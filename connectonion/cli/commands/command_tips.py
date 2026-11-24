@@ -421,6 +421,8 @@ NEXT = {
     "co granola notes": HANDLER,
     "co granola changes": HANDLER,
     "co granola show": HANDLER,
+    "co notion changes": HANDLER,
+    "co notion show": HANDLER,
     "co youtube *": HANDLER,
     "co tiktok *": HANDLER,
 }
