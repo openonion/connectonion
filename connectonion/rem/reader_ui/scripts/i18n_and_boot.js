@@ -1428,7 +1428,7 @@ function renderLangProgress() {
 }
 // The badge says what it counts, in words (rc35 check: a bare "373" pill beside 遮敏感 / EN read as nothing); a narrower
 // bar swaps to the short words, never to the number alone.
-Object.assign(UI.zh, { "{n} untranslated": "{n} 页待翻译", "{n} to do": "{n} 待译", "Translating {n}/{m}": "翻译中 {n}/{m}" });
+Object.assign(UI.zh, { "{n} untranslated": "{n} 页待翻译", "{n} to do": "{n} 待译", "Translating {n}/{m}": "翻译中 {n}/{m}", "Completed": "已完成", "Queued: budget used up": "排队中：额度用尽" });
 function langBadgeWords(job, left) {
   if (job) return [el("span", { text: t("Translating {n}/{m}", { n: job.done, m: job.total }) })];
   return [el("span", { class: "lb-long", text: t("{n} untranslated", { n: left }) }), el("span", { class: "lb-short", text: t("{n} to do", { n: left }) })];
