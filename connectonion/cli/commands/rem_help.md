@@ -1037,6 +1037,9 @@ Next:     co rem status
 Back:     co rem --help
 Tasks:    tasks.auto is true by default: the night starts owed work after its drafts.
           co rem config set tasks.auto false leaves it for morning approval.
+Memory:   memory.generate is true by default: code may merge or distil worker memory lines into
+          .state/memory-model.md, each marked model with the ids of the lines it came from.
+          co rem config set memory.generate false stops that; worker lines are never changed.
 ```
 
 ## co rem upgrade

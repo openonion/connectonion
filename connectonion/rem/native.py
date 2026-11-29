@@ -956,6 +956,13 @@ def _save(root, cursor, task):
     today = re.findall(r"Today is (\d{4}-\d{2}-\d{2})", skill + prompt)[-1]
     memory = state_path(root, "memory.md")
     context = _memory_lines(memory.read_text(encoding="utf-8"), task["record"]) if memory.is_file() else ""
+    # Two lanes (#2828, owner's decision C): worker lines as written, then code's model lines apart.
+    from . import memory_lanes
+    known = memory_lanes.verbatim(root)
+    shown = set(context.splitlines())
+    model = [row for row in memory_lanes.generated(root, known)
+             if any(known[source] in shown for source in row["sources"])]
+    context = memory_lanes.render(context, model, {"verbatim": len(known), "model": len(memory_lanes.generated(root, known))})
     # What the owner did in the day (#3174), first, so a stage never re-opens what he closed or redoes his work.
     from .owner_today import note as owner_note
     from .threads import closed_note
@@ -1451,7 +1458,8 @@ def _promoted(root, task):
 def _accept(root, cursor, task, result):
     from . import native_round
     _readable_files(Path(task["directory"]))
-    append_memory_note(root, task)
+    from . import memory_lanes
+    memory_lanes.after_accept(root, task["record"] or "", result.get("report", ""), append_memory_note(root, task))
     task.update(status="accepted", last_result={"outcome": "accepted"}, accepted_result=result)
     review = read_json(Path(task["directory"]) / "review.json", {})
     audit = {key: review[key] for key in ("sources_unavailable", "factual_quality")

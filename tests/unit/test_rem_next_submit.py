@@ -150,7 +150,8 @@ def test_a_native_prompt_puts_the_task_first_and_memory_last(trial):
         "name: rem-maintain", "Notebook memory and prior reports are evidence", "End of memory evidence.")]
     assert order == sorted(order) and order[1] < len(prompt) // 20
     memory = prompt[order[5]:order[6]].splitlines()[1:]
-    kept = [line for line in memory if line]
+    # The worker lane's heading (#2828) names the lane; it is not a memory line.
+    kept = [line for line in memory if line and not line.startswith("Worker memory lines, as workers wrote them")]
     assert own in kept, "the line about this record is kept although 100 newer lines are about other pages"
     assert set(kept) <= {own, *others, "Today is 1999-01-01: an old note"}, "no line is cut"
     assert others[-1] in kept and others[0] not in kept

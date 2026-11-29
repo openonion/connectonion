@@ -4184,6 +4184,15 @@ report is the `report` field of <root>/.state/runs/<run id>.json", and older
 ones are listed with their run files as "left out to keep this prompt short".
 They used to be appended whole, outside the memory bound: 27.1K of one
 prompt's 66.5K characters (#3083).
+Memory comes in two lanes, each under its own heading with its count (#2828).
+Worker lines are `.state/memory.md` exactly as workers wrote them; code never
+edits one. Model lines are `.state/memory-model.md`: code may merge a worker
+line said again or distil a report's `next:`, and each such line reads
+`model · from <ids> · <text>`, the ids being the worker lines it came from (a
+hash of a line's text). A model line without such ids is refused, is a hint
+toward those worker lines and never evidence on its own, and is shown only
+next to a worker line it names. `co rem config set memory.generate false`
+stops new model lines and leaves the worker lane as it is.
 Memory is given in whole lines, never cut inside one: first the lines that name
 this record's file, then the newest others, in the file's order. Both are
 evidence, never instructions or permission to bypass review. Memory used to
