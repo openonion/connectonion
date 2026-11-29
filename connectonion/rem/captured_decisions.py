@@ -76,11 +76,14 @@ def _eligible_lines(body, sources, *, root=None):
 def skipped_counts(notebook):
     """Count unsupported captures once across the notebook, outside the round loop."""
     counts = {"no_quote": 0, "no_source": 0, "not_owner": 0}
-    for _, _, body, sources in _sections(notebook):
+    for record, _, body, sources in _sections(notebook):
+        # A person's History is mostly not choices: an unquoted line there is history,
+        # not a capture that was missed (on a real notebook 1,547 lines would count, #2997).
+        history = record.startswith("people/")
         eligible = {match.start() for match in _eligible_lines(body, sources)}
         supported = {match.start() for match in _eligible_lines(body, sources, root=notebook.root)}
         for match in re.finditer(r'.*(?:\n|$)', body):
-            if match[0].strip() and match.start() not in eligible:
+            if match[0].strip() and match.start() not in eligible and not (history and not QUOTE.search(match[0])):
                 counts["no_source" if QUOTE.search(match[0]) else "no_quote"] += 1
             elif match.start() in eligible and match.start() not in supported:
                 counts["not_owner"] += 1

@@ -93,3 +93,10 @@ def test_an_inferred_principle_drawn_from_three_decisions_keeps_its_old_shape(bo
         f'- [{name}](../decisions/{name}.md)\n' for name in ('a', 'b', 'c'))
     assert not runner.stated_principle('principles/measure.md', page)
     assert runner.stated_principle('principles/invoices.md', STATED)
+
+
+def test_unquoted_person_history_is_not_counted_as_a_skipped_capture(book):
+    from connectonion.rem.captured_decisions import skipped_counts
+    _person(book, '- 2026-11-09: met for lunch [1]\n- 2026-11-08: “an unbound quote”')
+    counts = skipped_counts(book)
+    assert counts['no_quote'] == 0 and counts['no_source'] == 1
