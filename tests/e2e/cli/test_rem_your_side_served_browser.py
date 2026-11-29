@@ -94,7 +94,7 @@ def served(tmp_path, monkeypatch):
             page.set_viewport_size({"width": width, "height": 900 if width > 400 else 844})
             page.evaluate("""([where]) => { setInterfaceLanguage("zh"); location.hash = "r=" + encodeURIComponent(where); }""",
                           [where], isolated_context=False)
-            page.locator("#main .ov-org-tree").first.wait_for()
+            page.locator("#main .ov-people").first.wait_for()
             return page
 
         yield go
@@ -118,9 +118,9 @@ def test_the_served_details_carry_your_side(tmp_path, monkeypatch):
 @pytest.mark.parametrize("width", [1440, 390])
 def test_the_live_page_draws_your_side_from_the_served_details(served, width):
     page = served(CLIENT, width)
-    yours = page.locator("#main .ov-org-tree .ov-yours")
+    yours = page.locator("#main .ov-people .ov-yours")
     yours.wait_for()
-    assert page.locator("#main .ov-org-tree .ov-yours-h").inner_text().strip() == "你这边对接的人"
+    assert page.locator("#main .ov-people .ov-yours-h").inner_text().strip() == "你这边对接的人"
     assert any("Kit Brennan" in text for text in yours.locator("li").all_inner_texts())
     orgs = page.evaluate("() => REM.records.filter(r => r.category === 'orgs')", isolated_context=False)
     assert orgs and all("your_side" in org for org in orgs)
@@ -129,14 +129,15 @@ def test_the_live_page_draws_your_side_from_the_served_details(served, width):
 @pytest.mark.parametrize("width", [1440, 390])
 def test_a_teammate_titled_by_an_address_never_reads_as_half_an_address(served, width):
     page = served(OWN, width)
-    tree = page.locator("#main .ov-org-tree")
-    opening = page.locator("#main .ov-opening").first.inner_text()
-    assert "Dana" in opening and ADDRESS not in opening, opening
+    tree = page.locator("#main .ov-people")
+    # The opening is one sentence about the organisation and names nobody (#3090); no heading or sentence on the
+    # page reads an address as a name.
+    assert ADDRESS not in page.locator("#main .ov-say").inner_text()
 
     def row(address):
         link = tree.locator(f'a[title="{address}"]').first
-        return link.evaluate("a => { const item = a.closest('[role=treeitem]'); return { label: a.textContent, "
-                             "note: item.querySelector('.ov-tk')?.textContent || '', aria: item.getAttribute('aria-label') }; }")
+        return link.evaluate("a => { const item = a.closest('.ov-prow'); return { label: a.textContent, "
+                             "note: item.querySelector('.ov-prole')?.textContent || '' }; }")
 
     # A name-like local part becomes the name; the address is the muted second line, never 未知姓名.
     dana = row(ADDRESS)
@@ -145,7 +146,7 @@ def test_a_teammate_titled_by_an_address_never_reads_as_half_an_address(served, 
     for address in (ODD, ROLE):
         odd = row(address)
         assert odd["label"] == address and odd["note"] == "只知道邮箱", odd
-    texts = tree.locator("[role=treeitem] .ov-trow").all_inner_texts()
+    texts = tree.locator(".ov-prow").all_inner_texts()
     assert not [text for text in texts if "未知姓名" in text], texts
     assert not [text for text in tree.locator("a").all_inner_texts() if text.endswith(("j23x", "info", "dana"))]
     SHOTS.mkdir(parents=True, exist_ok=True)

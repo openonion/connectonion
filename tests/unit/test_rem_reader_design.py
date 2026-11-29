@@ -266,7 +266,7 @@ def test_overdue_is_red_and_waiting_and_changed_keep_a_mark_of_their_own():
     """Collapsing amber and indigo onto ink left overdue, waiting and changed looking like nothing."""
     css = TEMPLATE.read_text(encoding="utf-8")
     for selector in ['.overdue, .thread .when.overdue', '.next-exchanges .when.overdue', '.r4 .chip.late',
-                     '.ov-chip.late', '.qhead .qage.late']:
+                     '.qhead .qage.late']:
         assert 'color: var(--red)' in (_rule(css, selector) or ''), selector
     # An overdue chip is red on paper with a red edge, never a grey box.
     late = _rule(css, '.r4 .chip.late')
@@ -276,3 +276,5 @@ def test_overdue_is_red_and_waiting_and_changed_keep_a_mark_of_their_own():
     changed, dt = _rule(css, '.person-insight dt.changed'), _rule(css, '.person-insight dt')
     assert changed and 'color' not in changed and changed.strip() != dt.strip()
     assert _rule(css, '.person-insight dt.at-stake') is None
+    # Organisation pages carry no task chips at all (#3036, #3090): the overdue chip went with them.
+    assert '.ov-chip' not in css

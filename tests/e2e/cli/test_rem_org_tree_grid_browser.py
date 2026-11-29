@@ -1,6 +1,5 @@
-"""The main organisation table exposes the notebook's hierarchy at first paint (#3037)."""
+"""The organisation list says a notebook's hierarchy inside the parent's row (#3037, #3090): no tree to open."""
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -12,85 +11,76 @@ from test_rem_reader_design_browser import org_reader  # noqa: E402,F401
 pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
                               reason="opt in with CO_REM_BROWSER_TEST=1; requires installed Chrome")
 
+ROOT = 'orgs/fernhill-university.md'
+
 
 def _open(org_reader, width=1440):
     page = org_reader(width, language="zh")
     page.evaluate("location.hash = 'c=orgs'", isolated_context=False)
-    page.locator('.org-table tbody tr').first.wait_for()
+    page.locator('.org-row').first.wait_for()
     return page
 
 
 def _row(page, name):
-    return page.locator('.org-table tbody tr').filter(has=page.locator('.c-name a').filter(has_text=re.compile('^' + re.escape(name) + '$')))
+    return page.locator('.org-row').filter(has=page.get_by_role('link', name=name, exact=True).and_(page.locator('.org-name a')))
+
+
+def _tree(page):
+    return page.evaluate("""root => {
+      const visit = (r, depth) => [{name:r.title, depth, path:r.path}, ...(r.children || []).flatMap(p => visit(byPath(p), depth+1))];
+      return visit(byPath(root), 0);
+    }""", ROOT, isolated_context=False)
 
 
 @pytest.mark.parametrize('width', [1440, 390])
-def test_structure_is_expanded_at_first_paint_to_every_depth(org_reader, width):
+def test_units_are_said_inside_the_parents_row_and_none_is_a_row_of_its_own(org_reader, width):
     page = _open(org_reader, width)
+    tree = _tree(page)
+    direct = [unit['name'] for unit in tree if unit['depth'] == 1]
+    deeper = [unit['name'] for unit in tree if unit['depth'] > 1]
+    assert direct and deeper, 'the fixture has units at two depths'
     root = _row(page, 'Fernhill University')
-    assert root.locator('.org-disclosure').inner_text() == '▾'
-    assert root.locator('.org-unit-summary').inner_text() == '3 个下属单位 · 12 人'
+    assert root.count() == 1
+    # the direct units are links in the university's own row; deeper ones belong to their unit's page
+    assert root.locator('.org-units a').all_inner_texts() == direct
+    assert root.locator('.org-units').inner_text() == '包括：' + '、'.join(direct)
+    rows = page.locator('.org-row .org-name a').all_inner_texts()
+    assert not set(rows) & set(direct + deeper)
+    assert not set(page.locator('.org-thin a').all_inner_texts()) & set(direct + deeper)
+    # every person anywhere under it is counted once
     assert page.evaluate("orgMembers(byPath('orgs/fernhill-university.md')).length", isolated_context=False) == 12
-    expected = page.evaluate("""() => {
-      const visit = (r, depth) => [{name:r.title, depth}, ...(r.children || []).flatMap(p => visit(byPath(p), depth+1))];
-      return visit(byPath('orgs/fernhill-university.md'), 0);
-    }""", isolated_context=False)
-    names = page.locator('.org-table tbody .c-name a').all_inner_texts()
-    positions = {name: names.index(name) for name in [r['name'] for r in expected]}
-    root_x = root.locator('.c-name a').bounding_box()['x']
-    for unit in expected:
-        row = _row(page, unit['name'])
-        assert row.locator('td').count() == 8
-        assert row.locator('.org-table-name').evaluate('e => parseInt(e.style.paddingLeft)') == unit['depth'] * 18
-        assert abs(row.locator('.c-name a').bounding_box()['x'] - root_x - unit['depth'] * 18) < 1
-        if unit['depth']:
-            assert row.locator('.org-tree-guide').count() == unit['depth']
-            assert row.locator('.org-tree-guide').first.evaluate("e => getComputedStyle(e).borderLeftWidth") == '1px'
-    # The entire branch is contiguous; no independent organisation interrupts it.
-    assert sorted(positions.values()) == list(range(positions['Fernhill University'], positions['Fernhill University'] + len(expected)))
-    assert page.locator('.org-layout-switch').get_by_role('button', name='按结构', exact=True).get_attribute('aria-pressed') == 'true'
+    assert root.locator('.org-meta').inner_text().startswith('12 人 · ')
+    # nothing to expand, flatten or switch
+    assert page.locator('.org-list :is(button, select, table, [aria-expanded], [aria-pressed])').count() == 0
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    box, frame = root.bounding_box(), page.locator('.org-list').bounding_box()
+    assert box['x'] >= frame['x'] - 9 and box['x'] + box['width'] <= frame['x'] + frame['width'] + 9
+    # a unit's link opens the unit, which says where it sits
+    root.locator('.org-units a').first.click()
+    page.locator('.ov-page').wait_for()
+    assert page.locator('.ov-name').inner_text() == direct[0]
+    assert 'Fernhill University' in page.locator('.ov-crumb').inner_text()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
-def test_collapse_is_remembered_per_organisation_after_reload(org_reader):
+def test_the_list_remembers_no_collapse_or_column_choice_after_reload(org_reader):
     page = _open(org_reader)
-    root = _row(page, 'Fernhill University')
-    root.locator('.org-disclosure').click()
-    assert _row(page, 'Fieldwork studio').count() == 0
+    before = page.locator('.org-row .org-name a').all_inner_texts()
+    units = _row(page, 'Fernhill University').locator('.org-units').inner_text()
     page.reload()
-    page.locator('.org-table tbody tr').first.wait_for()
-    assert root.locator('.org-disclosure').inner_text() == '▸'
-    assert _row(page, 'Fieldwork studio').count() == 0
-    root.locator('.org-disclosure').click()
-    assert _row(page, 'Heron squad').count() == 1
-    _row(page, 'Fieldwork studio').locator('.org-disclosure').click()
-    page.reload()
-    page.locator('.org-table tbody tr').first.wait_for()
-    assert root.locator('.org-disclosure').inner_text() == '▾'
-    assert _row(page, 'Fieldwork studio').locator('.org-disclosure').inner_text() == '▸'
-    assert _row(page, 'Heron squad').count() == 0
+    page.locator('.org-row').first.wait_for()
+    assert page.locator('.org-row .org-name a').all_inner_texts() == before
+    assert _row(page, 'Fernhill University').locator('.org-units').inner_text() == units
+    stored = page.evaluate('Object.keys(localStorage)')
+    assert not [key for key in stored if 'org-collapsed' in key or 'org-columns' in key or 'org-sort' in key or 'org-mode' in key], stored
 
 
-@pytest.mark.parametrize('trigger', ['last', 'kind', 'switch', 'phone-sort'])
-def test_sort_and_kind_filter_flatten_with_context_and_structure_can_return(org_reader, trigger):
-    page = _open(org_reader, 390 if trigger == 'phone-sort' else 1440)
-    if trigger == 'last':
-        page.locator('.org-table th.c-last button').click()
-    elif trigger == 'phone-sort':
-        page.locator('.people-sort').select_option('last')
-    elif trigger == 'kind':
-        page.locator('.org-kind-filters').get_by_role('button', name='团队', exact=True).click()
-    else:
-        page.locator('.org-layout-switch').get_by_role('button', name='平铺', exact=True).click()
-    assert page.locator('.org-layout-switch').get_by_role('button', name='平铺', exact=True).get_attribute('aria-pressed') == 'true'
-    heron = _row(page, 'Heron squad')
-    assert heron.locator('.org-unit-path').inner_text() == 'Fernhill University › Fieldwork studio › Heron squad'
-    assert heron.locator('.org-table-name').evaluate('e => parseInt(e.style.paddingLeft)') == 0
-    assert page.locator('.org-disclosure').count() == 0
-    if trigger == 'kind':
-        assert page.locator('.org-table tbody tr').count() == 6
-        assert _row(page, 'Fernhill University').count() == 0
-    page.locator('.org-layout-switch').get_by_role('button', name='按结构', exact=True).click()
-    assert _row(page, 'Fernhill University').locator('.org-disclosure').inner_text() == '▾'
-    assert heron.locator('.org-unit-path').count() == 0
-    assert heron.locator('.org-table-name').evaluate('e => parseInt(e.style.paddingLeft)') == 36
+@pytest.mark.parametrize('depth', [1, 2])
+def test_searching_for_a_unit_at_any_depth_finds_the_organisation_it_belongs_to(org_reader, depth):
+    page = _open(org_reader, 390 if depth == 2 else 1440)
+    unit = next(unit['name'] for unit in _tree(page) if unit['depth'] == depth)
+    page.locator('.org-find').fill(unit)
+    # there is no flat mode: the match keeps its context, the organisation's own row
+    assert page.locator('.org-row .org-name a').all_inner_texts() == ['Fernhill University']
+    assert page.locator('.org-thin').count() == 0
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

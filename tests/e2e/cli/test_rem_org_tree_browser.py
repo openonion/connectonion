@@ -1,9 +1,10 @@
-"""An organisation reads as a tree (issue #2992), in a real browser (opt in).
+"""An organisation's people, by where they sit (#2992, #3090, #3307), in a real browser (opt in).
 
 Owner, 2026-11-13: «Organization 页面：那应该是一个树状图吧» — the radial picture of
-units and people read as scattered dots. The page now draws the organisation as an
-indented tree, org → units → people, most active branch first, each level collapsible
-from the keyboard; the list shows units expanded beneath the organisation they belong to. Fernhill University is invented
+units and people read as scattered dots. The page drew an indented, collapsible tree after that;
+real organisations turned out shallow and wide, so #3090 says the same structure as flat rows under
+unit headings: every heading says where the unit sits and opens it, every row opens its person, the
+most active branch comes first. The list names an organisation's units inside its own row. Fernhill University is invented
 (tests/fixtures/rem_org_tree_notebook.py): three branches, six squads, twelve people.
 """
 
@@ -23,139 +24,125 @@ pytestmark = pytest.mark.skipif(
     reason="opt in with CO_REM_BROWSER_TEST=1; requires installed Chrome",
 )
 
-TREE = ".ov-org-tree [role=tree]"
+ROOT = "orgs/fernhill-university.md"
+VIEW = "orgView(byPath('" + ROOT + "'))"
 
 
-def _item(page, name, level):
-    """The tree item at this level whose own row carries this name."""
-    return page.locator(f"{TREE} [role=treeitem][aria-level='{level}']").filter(
-        has=page.locator(":scope > .ov-trow .ov-tl1 > a, :scope > .ov-trow .ov-tl1 > b").filter(has_text=re.compile("^" + re.escape(name) + "$")))
-
-
-def _row(item):
-    return item.locator(":scope > .ov-trow")
-
-
-def _count(item):
-    return str(item.locator('[role=group] .ov-trow[data-kind=person]').count())
-
-
-def _focused(page):
-    return page.evaluate("document.activeElement.querySelector(':scope > .ov-trow')?.innerText || ''", isolated_context=False)
+def _groups(page):
+    """What the directory shows: each group's heading words, where the heading leads, and its people."""
+    return page.locator(".ov-people .ov-group").evaluate_all("""groups => groups.map(g => ({
+      head: g.querySelector('.ov-unit')?.textContent || '', kind: g.querySelector('.ov-unit')?.dataset.kind || '',
+      link: g.querySelector('.ov-unit a')?.getAttribute('href') || '',
+      people: [...g.querySelectorAll('.ov-prow .ov-pname')].map(a => a.textContent),
+      text: g.textContent}))""")
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_org_page_tree_levels_and_counts_match_the_data(org_reader, width):
+def test_org_page_people_and_units_match_the_data(org_reader, width):
     page = org_reader(width, language="en")
-    assert page.locator(".ov-xsvg, .ov-node").count() == 0, "the radial picture is gone"
-    tree = page.locator(TREE)
-    assert tree.is_visible()
-    if width == 1440:  # beside the name, on the first screen
-        assert tree.bounding_box()["y"] < 900
-    root = _item(page, "Fernhill University", 1)
-    assert root.get_attribute("aria-expanded") == "true"
-    assert "You know 12 people here." in page.locator(".ov-opening").inner_text()
-    assert _count(root) == "12" == str(page.evaluate("orgMembers(byPath('orgs/fernhill-university.md')).length", isolated_context=False))
-    branches = [_row(item).locator("a, b").first.inner_text() for item in page.locator(f"{TREE} [aria-level='2']").all()]
-    # The most active branch leads; people with no known unit are the last row, never a branch of their own.
-    assert branches[0] == "Fieldwork studio" and set(branches[1:3]) == {"Founders programme", "Global office"}
-    assert branches[3] == "Department not known yet"
-    assert [_count(_item(page, name, 2)) for name in ("Fieldwork studio", "Founders programme", "Global office")] == ["8", "2", "1"]
-    loose = _item(page, "Department not known yet", 2)
-    assert _count(loose) == "1" and loose.get_attribute("aria-expanded") == "false"
-    assert not loose.get_by_text("Petra Lund").is_visible()
-    studio = _item(page, "Fieldwork studio", 2)
-    under = [_row(item).inner_text().split("\n")[0] for item in studio.locator(":scope > [role=group] > [role=treeitem]").all()]
-    assert len(under) == 7 and "Basil Thorne" in under[0] and sum("squad" in name for name in under) == 6
-    osprey = _item(page, "Osprey squad", 3)
-    assert _count(osprey) == "2"
-    people = osprey.locator(":scope > [role=group] > [role=treeitem]").all_inner_texts()
-    assert any("Ilse Marr" in text for text in people) and any("Theo Brand" in text for text in people)
-    assert "Developer" in osprey.inner_text()
-    assert _row(osprey).locator("a").get_attribute("href") == "#r=orgs%2Fteam-osprey.md"
-    # Audit every recorded unit against the tree data, including nested/empty units.
-    units = page.evaluate("""() => {
-      const rows = [];
-      const visit = (u, level) => { for (const child of u.units) {
-        rows.push({name: child.name, level, count: unitPeople(child).length});
-        visit(child, level + 1);
-      }};
-      visit(orgCurrent.tree, 2);
-      return rows;
-    }""", isolated_context=False)
-    assert len(units) == 12
-    for unit in units:
-        item = _item(page, unit["name"], unit["level"])
-        assert item.count() == 1 and _count(item) == str(unit["count"]), unit
-    text = tree.inner_text()
-    assert "undefined" not in text and "null" not in text
+    assert page.locator(".ov-xsvg, .ov-node, .ov-org-tree, [role=tree], [role=treeitem]").count() == 0, "no picture and no tree widget"
+    people = page.locator(".ov-people")
+    assert people.count() == 1 and people.locator("h2").inner_text() == "People"
+    groups = _groups(page)
+    units = [group for group in groups if group["kind"] == "unit"]
+    # the count is said once, in words
+    assert people.locator(".ov-note").first.inner_text() == f"12 people in {len(units)} units, by last contact"
+    members = page.evaluate("orgMembers(byPath('" + ROOT + "')).map(p => p.title)", isolated_context=False)
+    shown = [name for group in groups for name in group["people"]]
+    assert len(members) == 12 and sorted(shown) == sorted(members), "every person once, nobody invented"
+    # The most active branch leads; people with no known unit are the last group, never a unit, and are readable.
+    assert groups[0]["head"] == "Fieldwork studio" and groups[0]["people"] == ["Basil Thorne"]
+    assert groups[-1]["head"] == "Department not known yet" and groups[-1]["kind"] == "loose" and groups[-1]["people"] == ["Petra Lund"]
+    assert page.locator(".ov-prow", has_text="Petra Lund").is_visible()
+    order = [group["head"].split(" › ")[0] for group in units]
+    assert order.index("Fieldwork studio") < min(order.index("Founders programme"), order.index("Global office"))
+    # a nested unit says where it sits, and its heading opens it
+    osprey = next(group for group in groups if group["head"] == "Fieldwork studio › Osprey squad")
+    assert osprey["link"] == "#r=orgs%2Fteam-osprey.md"
+    assert set(osprey["people"]) == {"Ilse Marr", "Theo Brand"} and "Developer" in osprey["text"]
+    assert sum(group["head"].startswith("Fieldwork studio › ") and "squad" in group["head"] for group in groups) == 6
+    # Audit against the tree data: the page shows exactly the groups the data gives, in that order.
+    data = page.evaluate("""() => orgPeopleGroups(""" + VIEW + """).map(g => ({
+      head: g.loose ? 'Department not known yet' : g.unit ? [...g.chain.map(u => u.name), g.unit.name].join(' › ') : '',
+      people: g.people.map(p => p.title)}))""", isolated_context=False)
+    assert [(group["head"], group["people"]) for group in groups] == [(group["head"], group["people"]) for group in data]
+    tree = page.evaluate("""() => { const rows = []; const visit = u => { for (const child of u.units) {
+      rows.push({name: child.name, people: unitPeople(child).map(p => p.title)}); visit(child); } };
+      visit(""" + VIEW + """.tree); return rows; }""", isolated_context=False)
+    assert len(tree) == 12
+    by_unit = {group["head"].split(" › ")[-1]: group["people"] for group in units}
+    for unit in tree:
+        # a unit's own heading never lists someone the data does not place in it
+        assert set(by_unit.get(unit["name"], [])) <= set(unit["people"]), unit
+    text = people.inner_text()
+    assert "undefined" not in text and "null" not in text and "—" not in text
+    # each row says the name, the role when known, and the last contact in words or as a date
+    row = page.locator(".ov-prow", has_text="Ilse Marr")
+    assert row.locator("time, .ov-pnone").count() == 1
+    for part in row.locator(":scope > *").all():
+        assert float(part.evaluate("e => parseFloat(getComputedStyle(e).fontSize)")) >= 13
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    frame = people.bounding_box()
+    for box in [node.bounding_box() for node in people.locator(".ov-prow, .ov-unit").all()]:
+        assert box["x"] >= frame["x"] - 9 and box["x"] + box["width"] <= frame["x"] + frame["width"] + 9
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_org_people_rows_open_the_person_and_headings_open_the_unit(org_reader, width):
+    page = org_reader(width, language="en")
+    row = page.locator(".ov-prow", has_text="Basil Thorne")
+    href = row.locator(".ov-pname").get_attribute("href")
+    assert href.startswith("#r=people%2F")
+    # the whole row is the name's link: a click away from the name still opens the person
+    row.scroll_into_view_if_needed()
+    box = row.bounding_box()
+    page.mouse.click(box["x"] + box["width"] - 8, box["y"] + box["height"] / 2)
+    page.wait_for_function("href => location.hash === href", arg=href)
+    page.go_back()
+    page.locator(".ov-people").wait_for()
+    # keyboard: every row is an ordinary link; the row shows the focus and Enter opens it
+    row = page.locator(".ov-prow", has_text="Basil Thorne")
+    # arrive by the keyboard (out and back in), so the browser shows focus as it does for a keyboard user
+    row.locator(".ov-pname").focus()
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.closest('.ov-people') !== null"), "the next stop is still in the directory"
+    page.keyboard.press("Shift+Tab")
+    assert page.evaluate("document.activeElement.textContent") == "Basil Thorne"
+    assert row.evaluate("e => getComputedStyle(e).outlineStyle") == "solid", "the focused row is outlined"
+    page.keyboard.press("Enter")
+    page.wait_for_function("href => location.hash === href", arg=href)
+    assert "Basil Thorne" in page.locator("#main h1").first.inner_text()
+    page.go_back()
+    page.locator(".ov-people").wait_for()
+    # a unit heading opens the unit, whose page lists its own people
+    page.locator(".ov-unit a", has_text="Fieldwork studio").first.click()
+    page.wait_for_function("location.hash === '#r=orgs%2Ffieldwork-studio.md'")
+    page.locator(".ov-name", has_text="Fieldwork studio").wait_for()
+    assert page.locator(".ov-people .ov-prow .ov-pname").count() == 8
+    assert page.locator(".ov-people .ov-note").first.inner_text().startswith("8 people in ")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_org_tree_expands_and_collapses_from_the_keyboard(org_reader):
-    page = org_reader(1440, language="en")
-    # One stop for Tab: the tree keeps a single focusable item (roving tabindex).
-    assert page.locator(f"{TREE} [role=treeitem][tabindex='0']").count() == 1
-    root = _item(page, "Fernhill University", 1)
-    root.focus()
-    page.keyboard.press("ArrowDown")
-    assert "Fieldwork studio" in _focused(page)
-    studio = _item(page, "Fieldwork studio", 2)
-    kestrel = _row(_item(page, "Kestrel squad", 3))
-    assert kestrel.is_visible()
-    page.keyboard.press("ArrowLeft")
-    assert studio.get_attribute("aria-expanded") == "false" and not kestrel.is_visible()
-    page.keyboard.press("ArrowLeft")
-    assert "Fernhill University" in _focused(page), "Left on a closed branch goes to its parent"
-    page.keyboard.press("ArrowDown")
-    page.keyboard.press("ArrowRight")
-    assert studio.get_attribute("aria-expanded") == "true" and kestrel.is_visible()
-    page.keyboard.press("ArrowRight")
-    assert "Basil Thorne" in _focused(page), "Right on an open branch steps into its first child"
-    page.keyboard.press("End")
-    assert "Department not known yet" in _focused(page)
-    page.keyboard.press(" ")
-    assert page.get_by_text("Petra Lund").first.is_visible()
-    assert page.locator(f"{TREE} [role=treeitem][tabindex='0']").count() == 1
-    # A mouse click on the row toggles too; the name is a link.
-    _row(studio).locator(".ov-twisty").click()
-    assert studio.get_attribute("aria-expanded") == "false"
-    page.keyboard.press("Home")
-    page.keyboard.press("ArrowDown")
-    page.keyboard.press("Enter")
-    page.wait_for_function("location.hash === '#r=orgs%2Ffieldwork-studio.md'")
-    page.locator(f"{TREE} [aria-level='1']").filter(has_text="Fieldwork studio").wait_for()
-    assert _count(_item(page, "Fieldwork studio", 1)) == "8"
-
-
 @pytest.mark.parametrize("width", [1440, 390])
-def test_org_list_expands_units_into_their_organisation_and_remembers_collapsed_search(org_reader, width):
+def test_org_list_names_units_inside_their_organisation_and_search_finds_it_by_a_unit(org_reader, width):
     page = org_reader(width, language="en")
     page.evaluate("() => { location.hash = 'c=orgs'; }", isolated_context=False)
-    page.locator(".ov-list .org-table-row").first.wait_for()
-    tops = page.evaluate("inCategory('orgs').filter(r => !r.parent).length", isolated_context=False)
-    assert page.locator(".ov-list h1").inner_text() == f"{tops} organisations"
-    rows = page.locator(".ov-list .org-table-row")
-    page.locator(".ov-more").evaluate_all("buttons => buttons.forEach(b => b.click())")
-    assert rows.filter(has_text="Kestrel squad").count() == 1 and rows.filter(has_text="Fieldwork studio").count() == 1
-    uni = rows.filter(has_text="Fernhill University")
-    toggle = uni.locator('.org-disclosure')
-    assert toggle.get_attribute('aria-expanded') == 'true'
-    assert rows.filter(has_text='Fieldwork studio').count() == 1
-    assert rows.filter(has_text='Fieldwork studio').locator('.org-table-name').evaluate('e => parseInt(e.style.paddingLeft)') == 18
-    toggle.click()
-    assert rows.filter(has_text='Fieldwork studio').count() == 0
-    assert rows.filter(has_text="Fernhill Labs").locator('.org-disclosure').count() == 0
-    # A unit's name still finds its organisation.
-    page.locator(".org-directory .people-find").fill("Kestrel")
-    assert rows.filter(has_text="Fernhill University").count() == 1
-    unit = rows.filter(has_text="Kestrel squad")
-    assert unit.count() == 1
-    assert unit.locator('.org-table-name').evaluate('e => parseInt(e.style.paddingLeft)') > 0
-    assert rows.filter(has_text="Fernhill Labs").count() == 0
-    # Search opens saved collapses temporarily, but the disclosure still works during search.
-    uni.locator('.org-disclosure').click()
-    assert rows.filter(has_text="Kestrel squad").count() == 0
-    page.locator(".org-directory .people-find").fill("")
-    assert rows.filter(has_text="Fieldwork studio").count() == 0
+    page.locator(".org-list .org-row").first.wait_for()
+    tops = page.evaluate("orgRows().length", isolated_context=False)
+    assert tops <= page.evaluate("inCategory('orgs').filter(r => !r.parent).length", isolated_context=False)
+    assert page.locator(".org-list h1").inner_text() == "Organisations"
+    assert page.locator(".org-list .category-head .mono").inner_text() == f"{tops} organisations"
+    names = page.locator(".org-row .org-name a").all_inner_texts()
+    assert "Kestrel squad" not in names and "Fieldwork studio" not in names
+    assert len(names) + page.locator(".org-thin a").count() == tops
+    uni = page.locator(".org-row").filter(has=page.get_by_role("link", name="Fernhill University", exact=True))
+    assert "Fieldwork studio" in uni.locator(".org-units a").all_inner_texts()
+    labs = page.locator(".org-row, .org-thin").filter(has=page.get_by_role("link", name="Fernhill Labs", exact=True))
+    assert labs.count() == 1 and labs.locator(".org-units").count() == 0
+    # A unit's name still finds its organisation, and only it.
+    page.locator(".org-find").fill("Kestrel")
+    assert page.locator(".org-row .org-name a").all_inner_texts() == ["Fernhill University"]
+    assert page.locator(".org-list").get_by_role("link", name="Fernhill Labs", exact=True).count() == 0
+    page.locator(".org-find").fill("")
+    assert page.locator(".org-row .org-name a").all_inner_texts() == names
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
