@@ -53,8 +53,9 @@ Repeat the verdict lines in your final message; a link to the report alone is no
 Copy the owner’s verbatim words into the body, immediately followed by its `[n]`.
 Keep the quote and its citation on the same line, before `## Sources`.
 Copy the quote exactly as captured in the supplied `## Decisions` or
-`## Key decisions`, or a person's `## History`, where choices made by mail and
-chat land (most History lines are `not-a-decision`); preserve its original
+`## Key decisions`, a person's `## History`, where choices made by mail and
+chat land (most History lines are `not-a-decision`), or a `## Stated rules`
+line; preserve its original
 source ID when renumbering citations.
 Under `## Sources`, define each `[n]` with its original source ID, and end every
 line with the page you read it on; a line without it is unfinished:
@@ -93,7 +94,11 @@ others lost, and whether it was ever reversed.
 A principle is **a reason that keeps coming back**; never extract one from a
 single source. The one exception is a rule the owner stated for every future
 case ("from now on…", "always", "never", "以后都…"): when an offered captured
-line holds it, write that principle from the line alone. Put the owner's
+line holds it, write that principle from the line alone. A line beginning
+`Stated rule —` comes from a page's `## Stated rules` and is one: write it, or
+give it `not-a-decision` if the words set no rule beyond one case. Review
+refuses a principle from one line unless that line is a stated rule or the
+owner's quoted words say always, never, from now on or the like. Put the owner's
 quote with its `[n]` in the body, define the original source under
 `## Sources` exactly as for a decision, and say its scope. Review checks it as
 a decision: the exact captured words, bound to their source, by the owner. A

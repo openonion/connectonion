@@ -97,7 +97,7 @@ def test_abstract_prompt_gives_body_example_and_separate_source_definition(task)
     # 2026-11-16: the example ended at the source ID and 0 of 82 Sources lines kept the originating page.
     assert 'Example source definition under ## Sources: - [1] codex:s1:347 — originating page: `sessions/storage.md`.\n' in prompt
     assert 'in the form - [n] source-id' not in prompt
-    assert 'Copy the quote exactly as captured in the supplied ## Decisions or ## Key decisions; preserve its original source ID when renumbering citations.' in prompt
+    assert 'Copy the quote exactly as captured in the supplied ## Decisions, ## Key decisions or ## History; preserve its original source ID when renumbering citations.' in prompt
     assert "owner's verbatim words and original source ID under ## Sources" not in prompt
 
 

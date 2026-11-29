@@ -1495,6 +1495,9 @@ def _promote_maintenance(notebook, working, before, items, directory, usage, loc
                 from .captured_decisions import quote_errors
                 from .page_review import unquoted_decisions
                 errors += unquoted_decisions(text, decision_page=True) + quote_errors(text, items) + authorship_errors
+                if stated:
+                    from .captured_decisions import stated_rule_errors
+                    errors += stated_rule_errors(text, items)
             errors += [shrunk] if shrunk else []
         if errors:
             refusal = {"record": record, "errors": errors}
@@ -1811,13 +1814,14 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                 prompt += (f"The canonical notebook at {notebook.root} is read-only evidence. "
                            f"Write or update at most {NIGHT_PAGE_LIMIT} pages, only decisions/, knowledge/ and principles/ in the output notebook. "
                            "This is a ceiling, not a target; zero pages is valid. "
-                           "Read session ## Decisions, project ## Key decisions and person ## History in the supplied material. "
+                           "Read session ## Decisions, project ## Key decisions and person ## History in the supplied material; "
+                           "a line starting \"Stated rule —\" comes from the page's ## Stated rules, a rule the owner set for every future case. "
                            "A person ## History line comes with page_context, the rest of that person's page: read it for the rejected alternative and the reason; "
                            "the quote must still be the captured line, and a fact taken from page_context is cited with its own source definition from there. "
                            "Skip any line without a bound verbatim quote and a supplied original source definition; "
                            "do not paraphrase a line into a quote or invent a source ID. "
                            "Every decision must copy the owner's verbatim words into the body, immediately followed by its [n]. "
-                           "Copy the quote exactly as captured in the supplied ## Decisions or ## Key decisions; "
+                           "Copy the quote exactly as captured in the supplied ## Decisions, ## Key decisions or ## History; "
                            "preserve its original source ID when renumbering citations. "
                            "Under ## Sources, define each [n] exactly once with the original source ID; put the originating page path inline as context. "
                            "Copy the supplied source definition's source ID, renumbering only the citation label, and end the line with the page you read it on. "
@@ -1831,6 +1835,9 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                            "then principles supported by at least three decisions. "
                            "A captured line in which the owner states a rule for every future case is a stated principle: "
                            "write it in principles/ from that line alone, with the owner's quote and its [n] in the body and its source under ## Sources. "
+                           "Every \"Stated rule —\" line is one: write its principle, or give it VERDICT <id> not-a-decision if the owner's words set no rule beyond one case. "
+                           "Any other line becomes a principle from one line only when the owner's quoted words say always, never, from now on or the like; "
+                           "a narrative or one-off choice is a decision or not-a-decision, never a principle. "
                            "Knowledge uses the same body quote and original citation rule as decisions. "
                            "Create knowledge pages or append clearly headed sections only; preserve every byte of existing knowledge, "
                            "including Investigate topic pages. A knowledge page ends with one ## Sources and nothing follows it: "

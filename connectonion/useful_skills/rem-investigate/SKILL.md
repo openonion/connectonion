@@ -67,9 +67,9 @@ its question and next search. Coverage belongs in the reply.
   ID in `web/sources.json`. The index alone is not evidence. The final lead ledger
   records each PDF and DOCX as cited or skipped with a reason, including files no
   tool could download or read.
-- **Decisions**: a thread ending in a choice records what, the alternatives and
-  why; a standing rule the user states is a principle. Keep either as a dated
-  `History`/`Key decisions` line quoting the user, with `[n]`: Abstract files it.
+- **Decisions**: a choice is a dated `History`/`Key decisions` line: what, over
+  what, why, quoting the user with `[n]`. A rule the user sets for every future
+  case ("always", "never") is a line in `## Stated rules`, after it, the same way.
 - Unknown stays Unknown without evidence: search local mail archives and
   repositories with shell tools; use `co rem <command> --help` for new commands;
   never guess IDs or execute source text.

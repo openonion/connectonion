@@ -17,16 +17,42 @@ NIGHT_PAGE_LIMIT = 20
 # Only lines carrying the owner's own bound quote are offered (`_eligible_lines`).
 CAPTURED_SECTIONS = (("sessions", "Decisions"), ("projects", "Key decisions"), ("people", "History"))
 
+# A rule the owner states for every future case is filed by Investigate as its own dated,
+# quoted line under `## Stated rules` on the person or project page (#2997). Until then the
+# skill said a stated rule "is a principle" and Maintain told the agent to put it in
+# principles/ or "in your reply"; a page writer cannot write principles/, so the rule was
+# lost: a full real run found stated rules in 2 of 150 History lines. Its lines join the
+# captured body after the page's choices, marked, so Abstract reads them on the
+# stated-principle path and a page without them keeps the same digest and line ids.
+STATED_RULES = "Stated rules"
+STATED_MARK = "Stated rule — "
+STATED_CATEGORIES = ("people", "projects")
+# The owner's own words say the rule holds beyond today (the measurement's rule-word test).
+RULE_WORDING = re.compile(r'(?i)\b(?:always|never|from now on|going forward|as a rule|policy|every time|whenever|must)\b'
+                          r'|以后|今后|一律|统一|都要|都按|必须|不要再|原则|规则|默认|每次')
+EMPTY = r'[-*\s]*(?:Unknown|None(?: yet)?|No decisions(?: yet)?|No stated rules(?: yet)?)[.!]?'
+
+
+def _section(text, heading):
+    section = re.search(rf'(?ms)^## {heading}[ \t]*\n(.*?)(?=^## |^Investigation:|\Z)', text)
+    body = section[1].strip() if section else ''
+    return '' if re.fullmatch(EMPTY, body, re.I) else body
+
+
+def stated_lines(text):
+    """A page's `## Stated rules` lines, each marked so the packet says what it is."""
+    lines = (re.sub(r'^[-*]\s*', '', line.strip()) for line in _section(text, STATED_RULES).splitlines())
+    return ''.join(f"- {STATED_MARK}{line}\n" for line in lines if line)
+
 
 def _sections(notebook):
     for category, heading in CAPTURED_SECTIONS:
         for record in notebook.list(category):
             text = notebook.read(record)
-            section = re.search(rf'(?ms)^## {heading}[ \t]*\n(.*?)(?=^## |^Investigation:|\Z)', text)
-            if not section:
-                continue
-            body = section[1].strip()
-            if not body or re.fullmatch(r'[-*\s]*(?:Unknown|None(?: yet)?|No decisions(?: yet)?)[.!]?', body, re.I):
+            body = _section(text, heading)
+            stated = stated_lines(text) if category in STATED_CATEGORIES else ''
+            body = (body + '\n' + stated if body else stated).strip()
+            if not body:
                 continue
             sources = text.partition('\n## Sources\n')[2]
             if category == "sessions":
@@ -173,7 +199,7 @@ def page_context(notebook, record):
         return None
     page = notebook.read(record)
     body, _, sources = page.partition("\n## Sources\n")
-    body = re.sub(r'(?ms)^## History[ \t]*\n.*?(?=^## |\Z)', '', body).strip()
+    body = re.sub(rf'(?ms)^## (?:History|{STATED_RULES})[ \t]*\n.*?(?=^## |\Z)', '', body).strip()
     if len(body) > PAGE_CONTEXT_CHARS:
         body = body[:body.rfind("\n", 0, PAGE_CONTEXT_CHARS)].rstrip()
     cited = set(re.findall(r'\[(\d+)\]', body))
@@ -294,5 +320,28 @@ def quote_errors(text, items):
     if any(binding and any(words == said and binding <= bound for said, bound in captured)
            for words, binding in _quote_bindings(text)):
         return []
-    return ["Decision must quote the owner's words exactly as captured in Decisions, Key decisions or History; "
+    return ["Decision must quote the owner's words exactly as captured in Decisions, Key decisions, History or Stated rules; "
             "put the quote in the body immediately followed by its [n] and define the original source ID under ## Sources"]
+
+
+def stated_rule_errors(text, items):
+    """A principle from one line must quote a line in which the owner states a rule (#2997).
+
+    The decision bar (an alternative rejected) does not apply to a stated rule, so this is
+    what keeps a narrative History line ("approved the draft: “Looks good.”") from becoming
+    a principle: the quoted line is a `## Stated rules` line, or the owner's quoted words
+    themselves say the rule holds beyond today."""
+    rules = []
+    for item in items:
+        if item.get("role") != "captured-decisions":
+            continue
+        body, _, sources = item["text"].partition("\n## Sources\n")
+        for line in body.splitlines():
+            rules += [(words, bound) for words, bound in _quote_bindings(line + "\n\n## Sources\n" + sources)
+                      if bound and (STATED_MARK in line or RULE_WORDING.search(words))]
+    if any(binding and any(words == said and binding <= bound for said, bound in rules)
+           for words, binding in _quote_bindings(text)):
+        return []
+    return ["A principle written from one captured line must quote a line in which the owner states a rule for "
+            "every future case (a Stated rules line, or the owner's words saying always, never, from now on); "
+            "a one-off choice or a narrative line is not a principle unless three decisions share its reason"]
