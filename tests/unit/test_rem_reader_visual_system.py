@@ -40,9 +40,9 @@ PLACES = (('projects', r'\.pd\b|\.pd-|\.pa\b|\.pa-|\.project-|\.projects-view|\.
           ('record', r'\.focus-|\.deep-|\.note\b|\.factlist|\.fact-|\.relation|\.evidence|\.memory-|\.cite\b'))
 # What is left to burn down, by place. Projects is done (#3096) and stays at zero. Lower a number in the
 # change that fixes its place; never raise one.
-CAPTION_ALLOWED = {'projects': 0, 'places': 0, 'people': 10, 'organisations': 0, 'knowledge': 25, 'agenda': 10, 'sessions': 31,
+CAPTION_ALLOWED = {'projects': 0, 'places': 0, 'people': 10, 'organisations': 0, 'knowledge': 23, 'agenda': 10, 'sessions': 31,
                    'today': 23, 'record': 27, 'shared': 179}
-LEADING_ALLOWED = {'projects': 0, 'places': 0, 'people': 10, 'organisations': 0, 'knowledge': 25, 'agenda': 8, 'sessions': 35,
+LEADING_ALLOWED = {'projects': 0, 'places': 0, 'people': 10, 'organisations': 0, 'knowledge': 20, 'agenda': 8, 'sessions': 35,
                    'today': 43, 'record': 34, 'shared': 144}
 
 

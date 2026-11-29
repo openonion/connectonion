@@ -2103,7 +2103,11 @@ pinned to that edge: it comes into view with the draft.
   organisations and projects that link to the entry, sessions that name it) show
   only the ones above zero, and the row is absent when all are zero. The side
   column keeps the local graph and related entries; **On this page** appears
-  from four sections up; on a phone the column folds below the text.
+  from four sections up (a shorter entry has no outline and, on a phone, no
+  jump bar); on a phone the column folds below the text. The local graph draws
+  at most the 24 most connected neighbours and says so when there are more
+  (*33 directly linked; the 24 most connected are drawn*, #2995); the whole
+  set is one link away in the knowledge graph.
 - **Headings name a page, they do not explain it** (#2994): a category page
   shows its name and its count, not a sentence about its order. Skills opens
   with its name, its view switch and its finder (*Find among N skills…*) on one

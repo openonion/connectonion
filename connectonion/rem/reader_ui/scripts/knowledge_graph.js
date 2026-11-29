@@ -16,7 +16,7 @@ const GRAPH_UI_ZH = {
   "Depth": "深度", "1 hop": "1 层", "2 hops": "2 层", "Direct links only": "只看直接相连", "{n} more further out": "再远 {n} 条",
   "{n} more": "其余 {n} 个", "Personal": "个人事项", "Person": "人物", "Organisation": "组织", "Project": "项目", "Skill · decision": "技能 · 决定", "Session": "会话", "Zoom in": "放大", "Zoom out": "缩小", "Fit": "适应窗口",
   "Last mentioned": "最近提到", "First mentioned": "首次提到", "Aliases": "别名", "About": "关于",
-  "In the knowledge graph": "知识图谱（相关部分）", "Open in the knowledge graph →": "在知识图谱中打开 →", "{n} directly linked": "{n} 条直接相连",
+  "In the knowledge graph": "知识图谱（相关部分）", "Open in the knowledge graph →": "在知识图谱中打开 →", "{n} directly linked": "{n} 条直接相连", "{n} directly linked; the {m} most connected are drawn": "{n} 条直接相连；图中画出联系最多的 {m} 条",
   "Related knowledge": "相关知识", "{n} shared records": "{n} 条共同记录", "REM is not sure": "REM 还不确定",
   "Linked here": "链接到这里", "Where you stand": "你现在在哪", "Timeline": "时间线", "Open threads": "还没结的线",
   "Maybe related": "可能也相关", "Only the words match; REM did not count these as links.": "只是字面相同，REM 没把它们算成链接。",
@@ -97,6 +97,7 @@ function graphModel() {
   GRAPH = { source: REM.graph, nodes, byId, edges, adj, linked, sim, isolated: nodes.filter(n => !adj.has(n.id)) };
   return GRAPH;
 }
+const GRAPH_LOCAL_MOST = 24;
 function graphDegree(n) { return GRAPH.adj.get(n.id)?.size || 0; }
 // A labelled-private record keeps its name only on this Mac and only while passages are shown.
 // A private page's name on the knowledge graph shows only at "Show all": a label cannot be curtained (#2840).
@@ -1610,7 +1611,10 @@ function entryReveal(heading) {
 function graphLocal(r) {
   const model = graphModel(), centre = model.byId.get(r.path);
   if (!centre || !model.adj.has(r.path)) return el("section", { class: "gx-local" }, [el("h4", { text: graphT("In the knowledge graph") }), el("p", { class: "gx-quiet-line", text: graphT("Not in the knowledge graph yet") })]);
-  const ring = [...model.adj.get(r.path)].map(id => model.byId.get(id))
+  // A page tied to a hundred others would draw a ball of marks nobody can point at: the most connected are drawn,
+  // the line under the drawing says how many there are, and the graph itself shows the rest (#2995).
+  const all = [...model.adj.get(r.path)].map(id => model.byId.get(id));
+  const ring = (all.length > GRAPH_LOCAL_MOST ? [...all].sort((a, b) => graphDegree(b) - graphDegree(a) || a.id.localeCompare(b.id)).slice(0, GRAPH_LOCAL_MOST) : all)
     .sort((a, b) => GRAPH_ORDER.indexOf(a.k) - GRAPH_ORDER.indexOf(b.k) || graphTitle(a).localeCompare(graphTitle(b)));
   const W = 236, H = 200, cx = W / 2, cy = H / 2, labelled = new Set([...ring].sort((a, b) => graphDegree(b) - graphDegree(a)).slice(0, 5).map(n => n.id));
   const marks = [], lines = [], labels = [];
@@ -1628,7 +1632,7 @@ function graphLocal(r) {
   const svg = svgEl("svg", { class: "gx-local-svg", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": graphT("In the knowledge graph") }, [svgEl("g", { class: "gx-local-lines" }, lines), ...marks,
     graphLocalMark(centre, cx, cy, 7, true), svgEl("text", { x: cx, y: cy + 21, "text-anchor": "middle", class: "centre" }, [document.createTextNode(graphShort(graphTitle(centre), 16))]), ...labels]);
   return el("section", { class: "gx-local" }, [el("h4", { text: graphT("In the knowledge graph") }), svg,
-    el("div", { class: "gx-local-foot" }, [el("span", { text: graphT("{n} directly linked", { n: ring.length }) }), el("a", { href: "#view=graph&focus=" + encodeURIComponent(r.path), text: graphT("Open in the knowledge graph →") })])]);
+    el("div", { class: "gx-local-foot" }, [el("span", { text: all.length > ring.length ? graphT("{n} directly linked; the {m} most connected are drawn", { n: all.length, m: ring.length }) : graphT("{n} directly linked", { n: all.length }) }), el("a", { href: "#view=graph&focus=" + encodeURIComponent(r.path), text: graphT("Open in the knowledge graph →") })])]);
 }
 // A label gets the room between its 7px offset and the card's edge (about 6.5 per letter), not a fixed 18;
 // under three letters it is only "…", so none.

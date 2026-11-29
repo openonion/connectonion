@@ -235,6 +235,77 @@ command for those pages to call.
 **Agent sessions** keep their list (#3091 only moved it last); its kicker, tabs, result line, day heads, excerpt
 and meta were lifted from 11px to `--s-ui` with `--lh-ui`.
 
+## Density and speed budgets (#2995)
+
+A place may be correct and still be too much. Three things are counted on every place of the rail and on one
+record of each kind (a person, an organisation, a project, a knowledge entry; the longest page of its kind), at
+1440×900 and at 390×844, by `scripts/measure_rem_reader_places.py`:
+
+- **Blocks on the first screen.** A block is one thing the eye has to take in before it scrolls. It is counted
+  inside `#main` with the page at its top; the rail and the top bar are the same on every place and are not
+  counted. The rules, in order:
+  1. only an element that is drawn and at least 8px inside the first screen counts; words set inside a line (a
+     link, a citation mark, a date) belong to their paragraph;
+  2. like siblings under one parent (two or more of the same tag and first class: the rows of a list, the
+     cards of a column, the columns of a board) are one block, however many there are;
+  3. any other element is one block, unless it covers 15 % or more of the first screen's content area and holds
+     a drawn child. Then it is a container, and its children are counted instead, by the same rules.
+- **Controls on the first screen**: links, buttons and fields that can be reached there.
+- **Speed**: `rendered` is the time from choosing a place in an open reader to the first frame that shows it;
+  `interactive` runs until the place's content has stopped gaining or losing elements for 300 ms and the page
+  answers a task again. A drawing that only moves, such as the graph settling, does not hold the clock. `elements`
+  is every element in the document with the place drawn.
+
+| Budget | Limit |
+|---|---|
+| Blocks on the first screen of a place | 8 |
+| Blocks on the first screen of a record | 9 |
+| Controls on a first screen | 80 |
+| Choosing a place, until it is interactive | under 1 s |
+| Elements in the document | under 5 000 |
+| Sideways scroll | none |
+
+`tests/e2e/cli/test_rem_density_budget_browser.py` holds every place to these on both invented notebooks. Block
+counts are exact; the clock has a wide margin because a place is there in under 100 ms. A place that was over
+when the budget was set has its measured count in the test's `OVER`, which may only go down, like the two
+columns of "What is left, by place" below.
+
+Measured before and after the first cuts. The fixture columns are the larger of the two invented notebooks; the
+`real` columns are one working notebook, measured on its owner's machine, numbers only.
+`a → b` is before → after; one number means no change. The fixture columns were measured again after
+#3090 and #3095; the `real` columns were not, and still describe the notebook before those two changes. Choosing a place took at most 83 ms on the fixtures and
+95 ms on the real notebook; opening the real notebook's file takes about one second to the first content.
+
+| Place | budget | blocks 1440 | blocks 390 | controls | elements | real: blocks 1440 / 390 | real: controls | real: elements | real: interactive ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Today | 8 | 13 | 12 | 38 | 664 | 12 / 12 | 38 | 649 | 35 |
+| Waiting | 8 | 6 | 6 | 18 | 331 | 6 / 7 | 46 | 895 | 24 |
+| People | 8 | 4 | 3 | 30 | 2105 | 4 / 3 | 47 | 3244 | 39 |
+| Organisations | 8 | 11 → 4 | 10 → 6 | 25 → 9 | 552 → 433 | 5 / 5 | 45 | 1706 | 29 |
+| Projects timeline | 8 | 8 | 8 | 13 | 3195 | 7 / 7 | 33 | 4077 | 95 |
+| Projects list | 8 | 4 | 5 | 11 | 998 → 966 | 4 / 5 | 34 | 1268 → 1248 | 25 |
+| Projects board | 8 | 2 | 2 | 13 | 386 | 3 / 4 | 39 | 677 | 22 |
+| Keys | 8 | 4 | 4 | 1 | 239 | 6 / 5 | 18 | 2880 | 20 |
+| Knowledge graph | 8 | 4 | 4 | 23 | 366 | 4 / 3 | 26 | 503 | 34 |
+| Knowledge entries | 8 | 2 | 3 | 27 | 357 | 2 / 2 | 64 | 681 | 15 |
+| Decisions | 8 | 3 → 4 | 3 → 4 | 6 → 26 | 272 → 417 | 3 / 3 | 27 | 974 | 21 |
+| Principles | 8 | 3 → 4 | 3 → 4 | 1 | 242 → 250 | 3 / 3 | 7 | 281 | 28 |
+| Skills | 8 | 4 | 5 | 16 | 319 | 5 / 4 | 72 | 2376 | 29 |
+| Sessions | 8 | 2 | 2 | 0 | 240 | 11 / 10 | 11 | 290 | 25 |
+| Changes | 8 | 7 | 8 | 6 | 298 | 5 / 6 | 3 | 254 | 29 |
+| Person record | 9 | 12 | 10 | 32 | 896 | 8 / 9 | 54 | 3041 | 94 |
+| Organisation record | 9 | 9 → 7 | 8 → 9 | 19 | 835 → 811 | 10 / 10 | 34 | 2849 | 76 |
+| Project record | 9 | 7 | 8 | 45 | 896 | 5 / 10 | 29 | 1745 | 51 |
+| Entry record | 9 | 4 | 6 | 71 → 67 | 925 → 910 | 8 / 6 | 118 → 52 | 1865 → 1535 | 30 |
+
+What was cut: an entry's side drawing draws at most its 24 most connected neighbours and counts the rest in
+words (one real entry had 91 marks, each a link, on its first screen: 118 controls became 52); an entry of fewer
+than five headings has no outline beside it and no jump bar on a phone; a project's row prints no dash where it
+has nothing to say; Organisations is one column of rows in place of its table (#3090: 11 and 10 blocks became
+4 and 6). Still over: Today on both sizes and the person record on the invented notebooks; on the real notebook also Sessions (11 and 10 against 8), the organisation record (10 and 10
+against 9) and the project record on a phone (10 against 9: the name, the state, Investigate, the sources link,
+the tags and the jump bar all stand above its first sentence).
+
 ## What is left, by place
 
 Counted by `inventory()` in the test: `caption` is a declaration at 11px, `leading` a line-height written out
@@ -246,7 +317,7 @@ Before #3096 Projects stood at 49 and 25; the whole reader at 468 and 372, now 4
 | Projects | 0 | 0 |
 | People | 18 | 10 |
 | Organisations | 0 | 0 |
-| Knowledge | 28 | 25 |
+| Knowledge | 23 | 20 |
 | Agenda | 10 | 8 |
 | Sessions | 31 | 35 |
 | Principles, Decisions, Opportunities, Works | 0 | 0 |
