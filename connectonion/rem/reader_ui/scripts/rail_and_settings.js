@@ -254,11 +254,17 @@ function renderSettings() {
   const words = remStateWords(s);
   const translating = translateAll();
   const row = (title, control, note) => el("div", { class: "set-row" }, [el("div", {}, [el("div", { class: "set-k", text: t(title) }), note ? el("div", { class: "set-note", text: note }) : null]), control]);
+  // Three groups, not one list of eleven rows: what the reader looks like, what it reads, and what runs it.
+  // The group's name is the only heading; a row is a label and its control, with one hairline between rows.
+  const group = (title, ...rows) => {
+    const found = rows.filter(Boolean);
+    return found.length ? el("section", { class: "set-group" }, [el("h3", { class: "set-group-title", text: t(title) }), ...found]) : null;
+  };
   foot.replaceChildren(
-    row("Interface language", languageSwitch), row("Skin", skinSwitch), row("Theme", themeSwitch), row("Reduce motion", motion),
-    // replaceChildren writes a null as the word "null": the rows only the live page has are left out instead.
-    notebookLanguages(), ...[translating && row("Translate pages", translating), ignoredSendersList()].filter(Boolean),
-    ...[modelsSection()].filter(Boolean),
+    group("Look", row("Interface language", languageSwitch), row("Skin", skinSwitch), row("Theme", themeSwitch),
+      row("Reduce motion", motion)),
+    group("Notebook", notebookLanguages(), ...[translating && row("Translate pages", translating), ignoredSendersList()].filter(Boolean)),
+    modelsSection(),
     el("div", { class: "set-rem" }, [icon("moon"), el("span", { class: "set-state", text: words })]),
     el("div", { class: "memory-legend" }, [el("span", { class: "memory-legend-dot", "aria-hidden": "true", text: "●" }), " " + t("updated last night") + "  ",
       el("span", { class: "uncertain-marker", "aria-hidden": "true", text: "◌" }), t("not confirmed by sources")]),
@@ -832,8 +838,11 @@ function modelIsLocal(model) {
 function modelKey(row) {
   return row.level === "investigate" ? "investigate" : row.level.replace("level ", "level");
 }
-function modelWords(row) {
-  return t("{run} at {effort}", { run: row.run_on, effort: t(row.effort) });
+function modelWords(row, runner = "") {
+  const words = t("{model} at {effort}", { model: row.model, effort: t(row.effort) });
+  // ConnectOnion can put a different provider behind each level; Codex and Claude Code cannot, so their rows
+  // do not repeat the runner's name five times (it is the Runner row directly above).
+  return runner === "coai" && row.run_on ? `${row.run_on} · ${words}` : words;
 }
 
 // The provider list is asked for once per sheet, and only in the live reader: a saved copy has no Host.
@@ -870,9 +879,9 @@ function modelsSection() {
   const saved = REM.models;
   if (!saved || !saved.levels) return null;
   const live = modelsLive();
-  const box = el("div", { class: "set-models" }, [
-    el("div", { class: "set-k", text: t("Models") }),
-    el("div", { class: "set-note", text: t("Which model runs each level. Choosing a local model (ollama/…) also switches the runner to ConnectOnion, because that is the loop that can run it.") }),
+  const box = el("section", { class: "set-group set-models" }, [
+    el("h3", { class: "set-group-title", text: t("Models") }),
+    el("div", { class: "set-note", text: t("Which model runs each level.") }),
     modelsRunnerRow(saved, live)]);
   if (live) box.appendChild(modelsSwitchRow(saved));
   for (const row of saved.levels) box.appendChild(modelsLevelRow(saved, row, live));
@@ -938,8 +947,12 @@ function modelsLevelRow(saved, row, live) {
   const key = modelKey(row);
   const overrides = Object.entries(saved.routes || {}).filter(([stage]) => (row.stages || []).includes(stage));
   const head = el("div", { class: "set-model-head" }, [
-    el("div", { class: "set-model-level", text: row.level === "investigate" ? t("Investigation") : t(row.level) }),
-    el("div", { class: "set-model-words", text: modelWords(row) })]);
+    el("div", { class: "set-model-level", text: row.level === "investigate" ? t("Investigation")
+      : (uiLanguage === "zh" ? t(row.level) : t(row.level).replace(/^./, letter => letter.toUpperCase())) }),
+    el("div", { class: "set-model-words" }, [
+      saved.runner === "coai" && row.run_on ? el("span", { class: "set-model-run", text: row.run_on }) : null,
+      el("code", { class: "set-model-id", text: row.model }),
+      el("span", { class: "set-model-effort", text: t(row.effort) })])]);
   const box = el("div", { class: "set-model-row" }, [head]);
   for (const [stage, route] of overrides) {
     box.appendChild(el("div", { class: "set-model-override" },
@@ -1053,6 +1066,8 @@ Object.assign(UI.zh, {
   "Model for {level}": "{level}用的模型", "Model for {stage}": "{stage}用的模型",
   "{stage} uses {run}": "{stage} 用 {run}", ", the rest of {level} uses {model}": "，{level}的其余用 {model}",
   "{run} at {effort}": "{run}，{effort}",
+  "{model} at {effort}": "{model}，{effort}",
+  "Which model runs each level.": "每一级用哪个模型。",
   "level 1": "第 1 级", "level 2": "第 2 级", "level 3": "第 3 级", "level 4": "第 4 级", "Investigation": "调查",
   "minimal": "极简", "low": "低", "medium": "中", "high": "高", "xhigh": "很高", "max": "最高"
 });

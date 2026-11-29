@@ -808,8 +808,10 @@ function passSummary() {
 function notebookLanguages() {
   const languages = REM.your_languages || [];
   // REM detects the languages you write (D-103); settings shows them, with no command to change them (D-60).
-  return el("div", { class: "notebook-languages" }, [
-    el("div", { text: t("Notebook languages") + (uiLanguage === "zh" ? "：" : ": ") + (languages.map(nativeName).join(" · ") || t("Unknown")) + " — " + t(REM.languages_from || "detected") })]);
+  // The sheet's own row grammar: a label on the left, its answer on the right, no sentence to parse.
+  return el("div", { class: "set-row notebook-languages" }, [
+    el("div", { class: "set-k", text: t("Notebook languages") }),
+    el("div", { class: "set-value", text: (languages.map(nativeName).join(" · ") || t("Unknown")) + " · " + t(REM.languages_from || "detected") })]);
 }
 // A page without a Chinese version keeps its original words everywhere; opening
 // it in the live reader queues the translation once and says so under the title.

@@ -163,9 +163,16 @@
   .ibtn { width: 38px; height: 38px; border-radius: var(--radius); display: inline-grid; place-items: center; color: var(--grey); background: none; border: 0; padding: 0; cursor: pointer; flex: none;
     transition: background var(--t-press) var(--ease-out), color var(--t-press) var(--ease-out); }
   .ibtn:hover { background: var(--well); color: var(--ink); }
-  .reader-settings .foot { display: flex; flex-direction: column; color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
-  .set-row { display: flex; align-items: center; justify-content: space-between; gap: var(--u3); padding: 12px 0; border-top: var(--hair) solid var(--rule); }
-  .set-k { color: var(--ink); font: var(--w-regular) var(--s-body)/1.4 var(--font); }
+  .reader-settings .foot { display: flex; flex-direction: column; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  /* Three named bands instead of eleven equal rows: what the reader looks like, what it reads, what runs it.
+     A heading opens a band; the hairline belongs between rows, never directly under a heading. */
+  .set-group { display: block; padding: 2px 0 6px; }
+  .set-group + .set-group { margin-top: var(--u2); border-top: var(--hair) solid var(--rule); padding-top: var(--u2); }
+  .set-group-title { margin: 0 0 var(--u1); color: var(--grey); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); letter-spacing: 0.08em; text-transform: uppercase; }
+  .set-row { display: flex; align-items: center; justify-content: space-between; gap: var(--u3); min-height: 44px; padding: var(--u1) 0; border-top: var(--hair) solid var(--rule); }
+  .set-group-title + .set-row, .set-group-title + .set-models-runner { border-top: 0; }
+  .set-k { color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-ui) var(--font); }
+  .set-value { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-align: right; }
   .set-ignored { padding: 12px 0; border-top: var(--hair) solid var(--rule); }
   .set-ignored ul { list-style: none; margin: 8px 0 0; padding: 0; }
   .set-ignored li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--u3); padding: 4px 0; overflow-wrap: anywhere; }
@@ -186,12 +193,16 @@
   @media (hover: none) { .people-table .not-person.compact { position: static; transform: none; visibility: visible; min-height: 44px; background: transparent; } }
   /* Models (#3496 PR 2): a level's words and its picker stack, because a model id is long; the provider list
      under them shows an unreachable one with the command that connects it, never hiding it. */
-  .set-models { display: flex; flex-direction: column; gap: var(--u1); padding: 12px 0; border-top: var(--hair) solid var(--rule); }
-  .set-models .set-k { font-weight: var(--w-bold); }
-  .set-model-row { display: flex; flex-direction: column; gap: var(--u1); padding: 8px 0; border-top: var(--hair) solid var(--rule); }
-  .set-model-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u2); flex-wrap: wrap; }
-  .set-model-level { color: var(--ink); font: var(--w-regular) var(--s-body)/1.4 var(--font); }
-  .set-model-words, .set-model-override { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); overflow-wrap: anywhere; min-width: 0; }
+  .set-models { display: flex; flex-direction: column; gap: var(--u1); }
+  /* A level reads down two columns: its name in grey, its model in mono on the right, so five rows compare. */
+  .set-model-row { display: flex; flex-direction: column; gap: var(--u1); padding: var(--u1) 0; border-top: var(--hair) solid var(--rule); }
+  .set-model-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u2); min-height: 32px; }
+  .set-model-level { flex: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .set-model-words { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; min-width: 0; }
+  .set-model-id { color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--mono); overflow-wrap: anywhere; }
+  .set-model-effort, .set-model-run { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .set-model-run::after, .set-model-effort::before { content: "·"; margin: 0 2px; color: var(--rule); }
+  .set-model-override { min-width: 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); overflow-wrap: anywhere; }
   .model-select, .model-stage-select { max-width: 100%; min-height: 44px; padding: 0 var(--u2); border: var(--hair) solid var(--rule);
     border-radius: var(--radius); background: var(--raised); color: var(--ink); font: var(--s-ui) var(--font); }
   .set-model-stages { color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }

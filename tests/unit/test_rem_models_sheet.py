@@ -107,7 +107,9 @@ def test_a_saved_copy_shows_what_rem_runs_on_and_nothing_to_click():
     section = _run(None, data={"models": MAPPING}, live=False)
     assert _node(section, tag="select") == [] and _node(section, tag="button") == []
     words = [node.get("text") for node in _node(section) if node.get("text")]
-    assert "codex · gpt-6-luna at medium" in words
+    # The runner is named once, in the Runner row above; five level rows do not repeat "codex ·" (owner,
+    # 2026-11-29: the sheet read as a wall of the same sentence).
+    assert "gpt-6-luna" in words and "medium" in words and "codex ·" not in words
     assert "ollama/deepseek-v4.1-flash:cloud" in " ".join(words)  # the stage override is named, not dropped
     assert "A saved copy shows what REM runs on. Change it in the app." in words
 
