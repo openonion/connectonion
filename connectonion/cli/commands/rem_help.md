@@ -656,7 +656,7 @@ source gets the new handle added to that page.
 
 Usage:    co rem map [people|orgs|projects|knowledge] --source NAME [--dry-run]
           co rem map people          people from every enabled source
-          co rem map devices         this machine's own page, from local facts (#3506)
+          co rem map devices         a page for this machine, from local facts (#3506)
 Example:  co rem map people --source wechat --dry-run
           --source    a source from co rem sources (enabled and approved)
           --dry-run   print what it would create and merge; writes nothing
