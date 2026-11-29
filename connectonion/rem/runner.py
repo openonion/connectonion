@@ -1830,6 +1830,8 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                            "Example body line: “Use Markdown so I can inspect the pages.” [1]\n"
                            "Example source definition under ## Sources: - [1] codex:s1:347 — originating page: `sessions/storage.md`.\n"
                            "An assistant's proposal is not a decision unless the owner said or explicitly accepted it. "
+                           "An approval alone (\"OK\", \"好\", \"go ahead\") is not-a-decision; it is a decision only when it changes a standing default "
+                           "(from now on this kind needs no asking, or a way of working becomes the rule): the replaced default is the rejected alternative, and the page still says why. "
                            "Preserve existing questions and edit their pages for reversals; skip choices already captured. "
                            "Write decisions first, then knowledge learned across at least two notebook pages named under Drawn from, "
                            "then principles supported by at least three decisions. "

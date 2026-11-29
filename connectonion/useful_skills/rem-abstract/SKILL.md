@@ -25,6 +25,11 @@ The test for whether something is a decision at all:
 launchd interval tick rather than a calendar trigger" has one, and a reason.
 Expect to discard most of what you read.
 
+**An approval alone is not a decision** ("OK", "好", "go ahead"): it is
+`not-a-decision`. It is one only when it changes a standing default: from now on
+this kind of thing needs no asking, or a way of working becomes the rule. The
+default it replaced is the rejected alternative; the page must still say why.
+
 Both must be on the pages you were given. A person's `## History` line is a
 dated log entry; its packet item carries `page_context`, the rest of that
 person's page, where the replaced option and the reason usually sit. Read it
