@@ -126,7 +126,7 @@ def atomic_write(path: Path, text: str) -> None:
 # Notebook.delete touch it; the lock's own files, rewritten or created by every
 # Host minute tick, are bookkeeping and do not (nor does the reader's full walk).
 CHANGED = "reader-changed"
-QUIET_STATE = {"maintenance-owner.json", "maintenance.lock", CHANGED}
+QUIET_STATE = {"maintenance-owner.json", "maintenance.lock", CHANGED, "status-card.json"}
 
 
 def _changed(path: Path) -> None:

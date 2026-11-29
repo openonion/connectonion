@@ -78,8 +78,8 @@ def last_activity(root: Path, record: str, *, state: dict | None = None, activit
     """The newest mail with this person the notebook knows of: the map's, or a later listing's."""
     state = _map(root) if state is None else state
     activity = _activity(root) if activity is None else activity
-    from .merge import aliases, resolve
-    records = {record, *(old for old in aliases(root) if resolve(root, old) == record)}
+    from .merge import records_for
+    records = records_for(root, record)
     values = [row.get("last") for row in state.get("people", []) if row.get("record") in records]
     values += [activity.get(key) for key in records]
     stamps = [stamp for value in values if (stamp := _stamp(value))]

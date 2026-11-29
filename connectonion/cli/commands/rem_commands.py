@@ -1659,7 +1659,7 @@ def make_rem_app(factory):
                 show("co rem")
                 typer.echo()
                 def operation(root):
-                    result = status(root)
+                    result = status(root, cached=True)
                     return result, ["investigate"] if result["configured"] else ["init"]
                 _handle(ctx, operation, ["config"], draw=_card(ctx))
 
@@ -2448,7 +2448,7 @@ def make_rem_app(factory):
         from .rem_status import status_next
 
         def operation(root):
-            value = status(root, include_quota=True)
+            value = status(root, include_quota=True, cached=True)
             if value.get("configured"):
                 value["schedule_window"] = codex_schedule.describe_schedule_window(read_config(root))
             last_upgrade = auto_upgrade.read_upgrade_state()
