@@ -80,13 +80,27 @@ co --version                          # confirm the CLI is on PATH
 
 ## Step 3: Initialize global credentials; create a project only when requested
 
-Plain **`co init` initializes global `~/.co/keys.env` and the machine identity**,
-then attempts authentication. It does not create or modify `.env`, `.co/`, or
-`agent.py` in the current directory, even when run inside a project. Use `--yes`
-for unattended setup:
+Plain **`co init` sets up this machine, not the current directory**: it writes
+`~/.co/keys.env` and a missing `agent.json`, links the bundled skills and
+refreshes the command index for installed Codex and Claude Code, then
+authenticates. It does not create or modify `.env`, `.co/`, or `agent.py` here,
+even when run inside a project.
+
+**Global init never asks questions.** Unless you pass `--no-rem`, it also grants
+REM access to the local Codex / Claude Code sessions and to any connected
+mailbox, installs background upkeep (launchd on macOS, systemd on Linux), and
+builds the first REM notebook in the foreground, spending managed credits on
+model calls. It also installs and starts the always-on background Host unless
+`--no-host` is given. `--yes` changes nothing for global setup — it exists for
+project setup.
+
+Ask the user before running a global init that is not `--no-rem`: it reads their
+coding sessions and mail, and starts background upkeep.
 
 ```bash
-co init --yes                     # global credentials only
+co init                     # machine setup: credentials, skills, Host and REM
+co init --no-rem            # credentials, skills and Host; no session or mail access
+co init --no-rem --no-host  # credentials and skills only
 # Only if the user wants a project:
 co init ./ --yes                  # existing folder: config, .env, and docs
 co init ./ --template co-ai --yes  # also add the hosted agent template
@@ -118,7 +132,9 @@ or print it.)
 >   `co auth` is safe to re-run any time; it refreshes the token in place.
 > - Project directory not empty → use `co init ./ --yes` to add configuration while
 >   preserving source files. Use `--force` only with approval to overwrite template files.
-> - Command hangs → you forgot `--yes`; re-run with it.
+> - Command seems to hang → global `co init` is building the notebook, not
+>   waiting for input. If the user only wanted credentials, stop it and re-run
+>   `co init --no-rem --no-host`.
 
 ## Step 4: Confirm the account is wired up
 
@@ -267,7 +283,8 @@ say it's not set up and offer. Keep it to the lines that matter to *this* person
   POSIX, named pipes on Windows); older versions need WSL on Windows.
 - **`co doctor` does not confirm the browser can launch** — it only checks the patchright
   library/stealth driver. The real proof is `co browser go_to example.com`.
-- `--yes` on `co init`/`co create` is mandatory for unattended runs.
+- `--yes` is mandatory for unattended `co create` and `co init ./`; global `co init` never
+  prompts, so it has no effect there.
 - Never print, log, or commit keys; templates gitignore `.env` — keep it that way.
 - State lives in `~/.co/` (global identity + keys.env) and the project's `.co/` + `.env`.
   Deleting one project never breaks another.
