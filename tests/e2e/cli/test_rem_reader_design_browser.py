@@ -4332,10 +4332,12 @@ def test_round_eight_fact_labels_and_phone_disclosure_alignment(reader, tmp_path
                 assert set(labels) | set(folded) >= {'时区', '链接', '如何认识', '首次联系', '签约主体', '语言', '别名'}
             assert page.evaluate(r'''() => document.documentElement.scrollWidth <= innerWidth''')
             continue
-        facts = page.locator('.panel').filter(has=page.locator('.factlist'))
+        # #3090: an organisation's facts are a plain list on the page, named for a screen reader instead of a panel title.
+        org = record.startswith('orgs/')
+        facts = page.locator('.ov-facts' if org else '.panel').filter(has=page.locator('.factlist'))
         assert facts.count() == 1
         if language == 'zh':
-            assert facts.locator('h3').inner_text() == '资料'
+            assert (facts.get_attribute('aria-label') if org else facts.locator('h3').inner_text()) == '资料'
             labels = facts.locator('.factlist dt').all_inner_texts()
             assert labels and all(not re.search('[A-Za-z]', label) for label in labels)
             assert '— not found' not in facts.inner_text()
@@ -4707,7 +4709,7 @@ def test_round10_list_empty_states_offer_one_working_next_action(reader):
     page, uri = reader
     for category in ('people', 'orgs', 'skills'):  # Projects is a board without a filter field
         page.goto(uri + '#c=' + category)
-        page.locator('.people-find, .sheet-find, .r4-find, .ov-find, .skills-find').first.fill('no-such-invented-page-zzzz')
+        page.locator('.people-find, .sheet-find, .r4-find, .org-find, .skills-find').first.fill('no-such-invented-page-zzzz')
         assert page.locator('.empty .lead').inner_text() == 'No matching pages'
         assert page.locator('.empty a').count() == 1
         page.locator('.empty a').click()

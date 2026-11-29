@@ -111,7 +111,7 @@ def test_org_people_rows_open_the_person_and_headings_open_the_unit(org_reader, 
     assert row.evaluate("e => getComputedStyle(e).outlineStyle") == "solid", "the focused row is outlined"
     page.keyboard.press("Enter")
     page.wait_for_function("href => location.hash === href", arg=href)
-    assert "Basil Thorne" in page.locator("#main h1").first.inner_text()
+    page.locator("#main h1", has_text="Basil Thorne").first.wait_for()  # the hash changes before the page is drawn
     page.go_back()
     page.locator(".ov-people").wait_for()
     # a unit heading opens the unit, whose page lists its own people

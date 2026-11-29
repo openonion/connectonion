@@ -392,7 +392,7 @@ function orgsView() {
   const draw = () => {
     const plan = orgListPlan(rows, orgFilter.query);
     body.replaceChildren(...[...plan.bands.map(([band, inBand]) => orgBandSection(band, inBand, scale)), orgThinRun(plan.thin),
-      plan.shown ? null : rows.length ? emptyState("No organisation matches", "Clear filters →", "#c=orgs", clear) : emptyState("No pages yet")].filter(Boolean));
+      plan.shown ? null : rows.length ? emptyState("No matching pages", "Clear filters →", "#c=orgs", clear) : emptyState("No pages yet")].filter(Boolean));
   };
   find.value = orgFilter.query;
   find.oninput = () => { orgFilter.query = find.value; draw(); };
