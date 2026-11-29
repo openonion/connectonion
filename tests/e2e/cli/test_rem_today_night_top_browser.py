@@ -351,7 +351,8 @@ def test_each_run_draws_at_the_depth_of_its_level_and_is_marked(page_file):
         assert ys["tr"] == by["level1"] and ys["inv"] == by["investigate"] and ys["abs"] == by["level4"] and ys["stuck"] == by["awake"], (ys, by)
         assert page.locator("#main .night-card .hypno-key").count() == 1  # what height means, said once
     finally:
-        browser.close(); api.stop()
+        browser.close()
+        api.stop()
 
 
 def test_a_phone_clusters_touching_runs_and_a_tap_opens_them(page_file):
@@ -376,4 +377,5 @@ def test_a_phone_clusters_touching_runs_and_a_tap_opens_them(page_file):
         assert page.locator("#main .night-card .hypno .run-tip").count() == 0
         assert page.evaluate("document.scrollingElement.scrollWidth", isolated_context=False) <= 390
     finally:
-        browser.close(); api.stop()
+        browser.close()
+        api.stop()
