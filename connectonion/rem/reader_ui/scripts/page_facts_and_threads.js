@@ -1853,6 +1853,8 @@ function runBand(run) {
   if (FAILED.test(String(run.outcome || "")) || STUCK.test(String(run.outcome || ""))) return "awake";
   return LEVEL_BANDS[(REM.stage_levels || {})[runStageName(run)]] || "unknown";
 }
+// A stage in the owner's words, never its identifier (no UI word names the data structure, #3140).
+const STAGE_LABELS = { "tag": "Tagging", "tag-node": "Tag summaries", "translate": "Translating", "extract": "Extracting", "sessions-summary": "Session summaries", "topic": "Topic pages", "same-person": "Same person", "plan": "Planning", "maintain": "Upkeep", "init": "First pages", "projects": "Project pages", "reply-draft": "Reply drafts", "native": "Round", "abstract": "Abstracting", "muse": "Musing", "claim-audit": "Claim audit", "insight-critic": "Insight review", "synthesize": "Synthesis", "task": "Tasks", "enrich": "Enriching", "investigate": "Investigating", "render": "Page render" };
 const BAND_DEPTH = { awake: 0, light: 1, unknown: 2, sound: 2, deep: 3 };
 // What one run did, in words, for its mark's hover and tap (#3504 point 2): its stage, how deep, how long, what came out.
 function runWords(run) {
@@ -1863,7 +1865,7 @@ function runWords(run) {
     : band === "awake" ? t("stopped early")
     : changed ? t(changed === 1 ? "changed {n} page" : "changed {n} pages", { n: changed })
     : items ? t(items === 1 ? "read {n} item" : "read {n} items", { n: num(items) }) : t("nothing came out");
-  return [hypnoTime(runTime(run)), stage ? t("stage:" + stage) : t("Unlabelled"), depth, t("{n} min", { n: minutes }), outcome].filter(Boolean).join(" · ");
+  return [hypnoTime(runTime(run)), stage ? t(STAGE_LABELS[stage] || "Unlabelled") : t("Unlabelled"), depth, t("{n} min", { n: minutes }), outcome].filter(Boolean).join(" · ");
 }
 function hypnogram(asOf, size = "") {
   const short = size === "short", mid = size === "mid";
