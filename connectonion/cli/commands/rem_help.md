@@ -1412,7 +1412,8 @@ Back:     co rem --help
 
 ```
 Turn settled notebook experience into decisions, knowledge, and principles, in that order.
-Knowledge records lessons from at least two pages; principles capture reasons shared by at least three decisions.
+Knowledge records lessons from at least two pages; principles capture reasons shared by
+at least three decisions, or a rule the owner stated, quoted from the page that captured it.
 Usage:    co rem abstract [--rounds N]
 Flags:    --rounds N  Stop after at most N rounds; N must be at least 1.
           --help      Show this help and exit.
