@@ -1247,13 +1247,16 @@ function nightUsage(asOf) {
   const compact = new Intl.NumberFormat(uiLocale(), { notation: "compact", maximumFractionDigits: 1 });
   const status = !rows.length ? t("No model calls recorded") : total == null ? t("Token count unavailable")
     : t(partial ? "{n} tokens recorded · partial" : "{n} tokens", { n: compact.format(total) });
-  return { summary: [status, ...allowance], tokens };
+  return { summary: [status, ...allowance], tokens, partial };
 }
 function nightUsageDetails(usage) {
   const fields = [["input_tokens", "Input tokens (including cache)"], ["cached_input_tokens", "Cached input tokens"], ["output_tokens", "Output tokens"]];
   if (!fields.some(([key]) => usage.tokens[key] != null)) return null;
-  return el("dl", { class: "night-usage-detail" }, fields.flatMap(([key, label]) => [
-    el("dt", { text: t(label) }), el("dd", { text: usage.tokens[key] == null ? t("Unavailable") : num(usage.tokens[key]) })]));
+  return el("div", {}, [
+    usage.partial ? el("p", { class: "night-usage-caption", text: t("Recorded usage (partial)") }) : null,
+    el("dl", { class: "night-usage-detail" }, fields.flatMap(([key, label]) => [
+      el("dt", { text: t(label) }), el("dd", { text: usage.tokens[key] == null ? t("Unavailable") : num(usage.tokens[key]) })]))
+  ]);
 }
 function nightLogPopover(asOf, gap, stall, usage) {
   const stretches = nightStretches(asOf);

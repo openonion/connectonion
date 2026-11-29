@@ -398,6 +398,7 @@
   .nh .nt { flex: none; white-space: nowrap; }
   .nh .night-sum { margin-left: 8px; min-width: 0; color: var(--night-sub); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
   .night-usage { margin: 4px 0 6px 23px; color: var(--night-ink); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
+  .night-usage-caption { margin: 4px 0; color: var(--night-sub); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
   .night-usage-detail { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px;
     margin: 4px 0 10px; color: var(--night-ink); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
   .night-usage-detail dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }

@@ -47,6 +47,8 @@ def test_overnight_usage_distinguishes_tokens_estimates_and_unavailable_data(tmp
         assert page.locator('.night-usage-detail dd').all_inner_texts() == ['1,880,000', '130,000', '120,000']
         page.evaluate('''() => { REM.night_runs[0].model_usage.tokens = {}; render(); }''', isolated_context=False)
         assert 'partial' in usage.inner_text()
+        page.locator('.nh-log summary').first.click()
+        assert page.locator('.night-usage-caption').inner_text() == 'Recorded usage (partial)'
         page.evaluate('''() => { REM.night_runs.forEach(run => delete run.model_usage); render(); }''', isolated_context=False)
         assert usage.inner_text() == 'No model calls recorded'
         assert not errors, errors

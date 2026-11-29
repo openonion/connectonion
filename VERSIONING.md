@@ -403,6 +403,8 @@ See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 ## Current Version: 1.9.7rc35
 Release candidate 1.9.7rc35 shows overnight model tokens and attributable Codex quota estimates in REM Today (#3488). Remote REM reads a cached compressed snapshot. Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc35.md).
 
+- 1.9.7rc35 (REM Today shows overnight model usage and Codex quota estimates where available, #3488. O Chat reads a cached compressed REM snapshot.)
+
 ### Previous candidate: 1.9.7rc34
 Release candidate 1.9.7rc34 fixes the unattended REM upgrade and reader handoff on macOS (#3483), and labels the full-screen writer in Today's task draft drawer (#3484). Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc34.md).
 

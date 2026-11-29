@@ -28,6 +28,7 @@ const UI = {
     "<0.1% of {runner} 7-day quota": "不到 {runner} 7 天额度的 0.1%",
     "≈{n}% of {runner} 7-day quota": "约占 {runner} 7 天额度的 {n}%",
     "{estimate} (recorded runs only)": "{estimate}（仅含可估算的运行）",
+    "Recorded usage (partial)": "已记录用量（部分）",
     "Input tokens (including cache)": "输入 tokens（含缓存）",
     "Cached input tokens": "缓存输入 tokens",
     "Output tokens": "输出 tokens",
