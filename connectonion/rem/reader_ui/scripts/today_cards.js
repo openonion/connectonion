@@ -14,11 +14,13 @@ function todayGroups(entries) {
   // A reply you sent, or one held for its 10 minutes, answers the person: they leave Today until Undo.
   // A promise gone stale is asked about at the side, not counted as someone waiting.
   entries = entries.filter(waitingOnYou);
-  // The owner's own rows are re-homed or dropped before the five places are counted, so none is wasted.
+  // The owner's own rows are re-homed or dropped, so none is wasted. Every item is a candidate now: the list is
+  // four rows and the rest go in its last row, so a person is never hidden because five entries came first
+  // (owner, 2026-11-29: two rows over «还有 9 件» hid nine items behind two people).
   const home = list => list.map(entry => entry.r.path !== REM.owner ? entry : (who => who && { ...entry, who })(ownerCounterpart(entry))).filter(Boolean);
-  const today = home(todayEntries(entries)), shown = new Set(today.slice(0, 5).map(doneKey));
-  const groups = personGroups([...today.slice(0, 5), ...home(morningEntries(entries.filter(entry => !shown.has(doneKey(entry)))))]);
-  // #3439: demote elapsed-appointment or needs-recheck draft cards below current actionable items.
+  const today = home(todayEntries(entries)), shown = new Set(today.map(doneKey));
+  const groups = personGroups([...today, ...home(morningEntries(entries.filter(entry => !shown.has(doneKey(entry)))))]);
+  // #3439: demote elapsed-appointment or needs-recheck cards below current actionable items.
   if (typeof groupNeedsRecheck !== "function") return groups;
   const active = [], demoted = [];
   for (const group of groups) (groupNeedsRecheck(group) ? demoted : active).push(group);
@@ -1079,14 +1081,21 @@ function rowDays(entry) {
 function rowReason(row, next) {
   const { group, also } = row, entry = next.entry;
   const same = also.length ? t("· {name} on the same thing", { name: firstName(also[0].group.r) }) : "";
+  const withSame = words => (same ? words + " " + same : words);
+  // "You can leave it today" is said only where it is true: a row the night had to recheck, or one an agent is
+  // working on right now. A row that is merely overdue is not one of those, and neither is a top row the page
+  // itself picked as the first thing to do (owner, 2026-11-29: the two most pressing rows both said 可以不管).
   if (typeof groupNeedsRecheck === "function" && groupNeedsRecheck(group)) return t("You can let this go today.");
-  const handWork = group.entries.every(item => handed(rowTask(item)));
-  if (handWork && !group.entries.some(item => overdueDays(item.t))) return t("Handed over — you can let this go today.");
-  if (threadDraft(entry)?.status === "prepared") return t("Draft ready — about 30 seconds to send.") + (same ? " " + same : "");
-  if (group.entries.length > 1) return t("{n} asks on the same thing.", { n: group.entries.length }) + (same ? " " + same : "");
-  if (overdueDays(entry.t)) return t("Promised, and {n} days late.", { n: overdueDays(entry.t) }) + (same ? " " + same : "");
-  if (entry.t.since && daysSince(entry.t.since) >= 7) return t("Waiting {n} days for an answer.", { n: daysSince(entry.t.since) }) + (same ? " " + same : "");
-  return same.replace(/^·\s*/, "");
+  if (group.entries.every(item => agentBusy(item))) return t("An agent is on it — you can let this go today.");
+  if (threadDraft(entry)?.status === "prepared") return withSame(t("Draft ready — about 30 seconds to send."));
+  if (group.entries.length > 1) return withSame(t("{n} asks on the same thing.", { n: group.entries.length }));
+  if (overdueDays(entry.t)) return withSame(t("Promised, and {n} days late.", { n: overdueDays(entry.t) }));
+  if (blocksWork(entry.t)) return withSame(t("Their work stops until you answer."));
+  const days = entry.t.since ? daysSince(entry.t.since) : null;
+  if (days >= 7) return withSame(t("Waiting {n} days for an answer.", { n: days }));
+  if (queuedReply(entry)?.state === "queued") return withSame(t("A reply is queued."));
+  if (days) return withSame(t("Waiting {n} days.", { n: days }));
+  return withSame(t("On your list today."));
 }
 // The ask, cut where a reader would cut it: the first sentence that fits, else 72 characters on a word boundary.
 function rowAsk(words) {
@@ -1111,7 +1120,11 @@ function rowMenu(group, next) {
 // it is and how many days. The second line is the reason it is here. No button until the row is hovered or focused.
 function compactRow(row, index, total) {
   const { group } = row, { r, entries } = group, next = groupStep(entries), entry = next.entry;
-  const state = rowState(entry), type = rowType(entry), days = rowDays(entry), reason = rowReason(row, next);
+  // A draft whose time has gone, or that still holds a placeholder, says so on the row (#3439): the index must not
+  // promise a ready send the detail will refuse.
+  const draft = (next.step === "send" || next.step === "recheck") ? threadDraft(entry) : null;
+  const recheck = draft && typeof draftRecheck === "function" ? draftRecheck(entry, draft) : null;
+  const state = recheck ? t("Recheck") : rowState(entry), type = rowType(entry), days = rowDays(entry), reason = rowReason(row, next);
   const open = el("button", { type: "button", class: "today-row-open", "aria-expanded": String(todayOpen === r.path),
     "aria-controls": "today-detail" }, [
     el("span", { class: "src-box" }, [kindBadge(entry)]),
@@ -1126,7 +1139,8 @@ function compactRow(row, index, total) {
   const menu = rowMenu(group, next);
   more.onclick = event => { event.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) menu.querySelector(".row-menu-item")?.focus(); };
   return el("li", { class: "today-row" + (todayOpen === r.path ? " on" : "") + (reason.includes("let this go") ? " row-let-go" : ""),
-    "data-path": r.path, "data-step": next.step, "data-type": type, "data-index": String(index + 1), "data-total": String(total) },
+    "data-path": r.path, "data-step": next.step, "data-type": type, "data-index": String(index + 1), "data-total": String(total),
+    ...(recheck ? { "data-recheck": recheck.kind } : {}) },
     [open, reason ? el("p", { class: "row-reason", text: reason }) : null,
       el("div", { class: "row-acts" }, [rowAction(next, group), more, menu])]);
 }
@@ -1134,6 +1148,12 @@ function compactRow(row, index, total) {
 // asks both name the same project page share a line; the second is named in that line's reason and keeps their own
 // row in Waiting on you. A person's own second ask is already the same line (personGroups).
 function topicKey(group) {
+  // One thread, one topic: two people on the same mail thread, the same chat or the same repository are one line
+  // (owner, 2026-11-29: two rows were the same PR series). A project page named in the asks is a topic too.
+  for (const entry of group.entries) {
+    const kind = threadKind(entry);
+    if (kind?.thread) return String(kind.kind) + ":" + String(kind.thread);
+  }
   const text = group.entries.map(entry => entry.t.originalText || entry.t.text || "").join(" ").toLowerCase();
   const named = (REM.records || []).find(record => record.category === "projects" && (record.title || "").length > 3
     && text.includes(record.title.toLowerCase()));

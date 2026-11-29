@@ -547,7 +547,12 @@ def test_today_card_speaks_chinese_where_rem_already_wrote_it():
 
 
 def test_the_owners_unnamed_rows_never_take_one_of_todays_five_places():
-    """Build 3b re-review: an owner row that names nobody is dropped before the five places are counted."""
+    """Build 3b re-review: an owner row that names nobody is dropped from Today.
+
+    The five-place cap moved out of grouping on 2026-11-29 (the list shows four rows and the rest go in
+    its last row), so grouping now keeps every named person; what this test still holds is that the
+    owner's own row never becomes a Today group.
+    """
     result = _run_reader_js(reader_functions('personGroups', 'answered', 'waitingOnYou', 'todayGroups') + r'''
       const REM = {owner: 'people/owner.md'};
       const row = (path, n) => ({r: {path, title: path}, t: {text: 'ask ' + n}});
@@ -556,7 +561,8 @@ def test_the_owners_unnamed_rows_never_take_one_of_todays_five_places():
       const doneKey = entry => entry.r.path + '\n' + entry.t.text;
       console.log(JSON.stringify(todayGroups(ranked).map(group => group.r.path)));
     ''')
-    assert result == ['people/p1.md', 'people/p2.md', 'people/p3.md', 'people/p4.md', 'people/p5.md']
+    assert result == ['people/p1.md', 'people/p2.md', 'people/p3.md', 'people/p4.md', 'people/p5.md', 'people/p6.md']
+    assert 'people/owner.md' not in result
 
 
 def test_the_queue_is_built_once_per_notebook_change(tmp_path, monkeypatch):
@@ -604,6 +610,7 @@ def _rows_js(body):
       const threadDraft = () => draft, queuedReply = () => reply, approvalTask = () => null, looksDone = () => false;
       const threadKind = () => ({kind: 'gmail', channel: 'Gmail', mail: true}), threadContact = () => null, liveReaderAction = () => null,
         rowTask = () => null, handed = () => false, threadUrl = () => null, groupNeedsRecheck = () => false,
+        agentBusy = () => false, draftRecheck = () => null, blocksWork = () => false,
         href = r => '#r=' + r.path, closeEntries = () => {},
         draftNowButton = () => null, mailtoLink = () => null;
       const group = (title, mark, extra = 0) => {

@@ -21,7 +21,7 @@
   .today-brief .today-row-open:hover .row-ask, .today-brief .today-row-open:focus-visible .row-ask {
     text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
   /* One optical size for every source mark: 14px inside a 24px neutral square, whatever the glyph's own viewBox. */
-  .today-brief .src-box { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--rule); }
+  .today-brief .src-box { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius); background: var(--rule); }
   .today-brief .src-box > [role="img"] { width: 14px; height: 14px; min-width: 14px; background-size: 14px 14px; margin: 0; }
   .today-brief .src-box .kind-badge { font-size: 0; padding: 0; margin: 0; border: 0; background: none; }
   .today-brief .src-box .kind-badge::before { content: "·"; font-size: var(--s-ui); color: var(--grey); }
@@ -83,7 +83,7 @@
   .today-brief .qcard:nth-child(2) { animation-delay: calc(var(--t-stagger) * 0.3); } .today-brief .qcard:nth-child(3) { animation-delay: calc(var(--t-stagger) * 0.6); }
   .today-brief .qcard:nth-child(4) { animation-delay: calc(var(--t-stagger) * 0.9); } .today-brief .qcard:nth-child(n+5) { animation-delay: calc(var(--t-stagger) * 1.2); }
   .today-brief .qcard.open { cursor: auto; }
-  .today-brief .qcard:focus-visible { outline: 0; background: var(--rule); }
+  .today-brief .qcard:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; background: var(--rule); }
   .today-brief .qcard.leaving, .today-brief .qitem.leaving { transform: translateX(64px); opacity: 0; }
   .qhead { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .qmark { flex: none; width: 8px; height: 8px; border-radius: var(--round); background: var(--ink); transform: translateY(-1px); }

@@ -575,14 +575,14 @@ function todayEntries(entries, section = "today") {
 
 // Today's top: 3–4 summary rows and, under the one that is open, its thread and its draft (owner, 2026-11-29).
 // The rows are the page's index; the detail is what a row is about, opened one at a time.
-function todayCards(groups, counts = null) {
+function todayCards(list, groups, counts = null) {
   const sent = sentNote();
   // A redraw asked for by Undo or a close brings that item back in front, so it opens again.
   if (todayLead && groups.some(group => group.r.path === todayLead)) todayOpen = todayLead;
   todayLead = null;
   if (!groups.length && !sent) return el("section", { class: "today-brief", "aria-label": t("Needs you") },
     [el("p", { class: "quiet-line", text: t("Nothing is due in the next three days.") })]);
-  let rows = todayRowGroups(groups);
+  let rows = list;
   // A row opened from a face, Agenda or a person's page is in the list even when it is one of the ones the list
   // does not show (a same-topic second line, or beyond the fourth): it goes on top for as long as it is open.
   if (todayOpen && !rows.some(row => row.group.r.path === todayOpen)) {
@@ -1111,12 +1111,12 @@ function overview() {
   main.textContent = "";
   const entries = threadEntries().filter(entry => !isDone(entry)), counts = threadCounts(), groups = todayGroups(entries.filter(entry => !agentBusy(entry)));
   approvalUndoBar();
-  const cards = deckOrder(groups);
+  const cards = deckOrder(groups), rows = todayRowGroups(cards);
   const ticked = groups.length < shownCount;
   shownCount = groups.length;
   main.append(...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, cards[0]?.r.path, ticked), workStrip(),
     todayNextLine(),
-    el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || cards[0]?.r.path, ticked), todayCards(cards, counts)]), todaySide(counts)]),
+    el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || cards[0]?.r.path, ticked, rows.length), todayCards(rows, groups, counts)]), todaySide(counts)]),
     showCalendar ? todayCalendar() : null, staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean));
   if (showCalendar) tcalScroll();
   if (inDeck) focusRaisedCard();  // a redraw (a save confirmed, new mail) never takes the keyboard out of the deck
@@ -1160,8 +1160,8 @@ function countLine(ticked, cards = 0) {
   if (!mine) return el("h1", { class: "count-line" }, [el("b", { class: "count", text: "0" }), el("span", { class: "count-words", text: t("Nobody is waiting on you today.") })]);
   return el("h1", { class: "count-line" }, [el("b", { class: "count" + (ticked ? " ticked" : ""), text: String(mine) }),
     el("span", { class: "count-words", text: t(mine === 1 ? "thing waiting on you" : "things waiting on you") }),
-    // The deck deals fewer cards than the count; the title says which set its ‹ 1 / k › pages through (#3379:
-    // «18 件在等你» over a card reading ‹ 1 / 2 ›, two numbers and nothing joining them).
+    // The list shows fewer rows than the count; the title says which set its rows are (owner, 2026-11-29: the
+    // number of rows must not read as the number of things waiting on you).
     cards && cards < mine ? el("span", { class: "count-scope", text: t(cards === 1 ? "· start with this one" : "· start with these {k}", { k: cards }) }) : null]);
 }
 // On a phone the chart folds under its title; the title opens it.
@@ -1198,14 +1198,14 @@ function nightWords(asOf = new Date(REM.as_of).getTime() || Date.now()) {
 // curve, the work under it on the same clock, what REM handled, and what it could not read, then who waits.
 // Who is waiting is the desk's title, over its first card (art director on #3371): the night block speaks only of
 // the night, on a phone too, where 昨夜's line says 昨夜 and nothing else.
-function waitingLine(groups, current, ticked) {
-  return el("div", { class: "nb solo" }, [el("div", { class: "faces" }, [countLine(ticked, groups.length), groups.length ? faceStrip(groups, current) : null])]);
+function waitingLine(groups, current, ticked, rows = 0) {
+  return el("div", { class: "nb solo" }, [el("div", { class: "faces" }, [countLine(ticked, rows || groups.length), groups.length ? faceStrip(groups, current) : null])]);
 }
 // A phone says it in one plain line with no faces (art director, #3371): the card's own ‹ 1/4 › already counts and
 // deals, and the four circles would cost 发送 its place on the first screen (D-10).
-function deskHead(groups, current, ticked) {
-  if (typeof window !== "undefined" && window.innerWidth <= 640) return el("div", { class: "desk-head plain" }, [countLine(ticked, groups.length)]);
-  return el("div", { class: "desk-head" }, [waitingLine(groups, current, ticked)]);
+function deskHead(groups, current, ticked, rows = 0) {
+  if (typeof window !== "undefined" && window.innerWidth <= 640) return el("div", { class: "desk-head plain" }, [countLine(ticked, rows)]);
+  return el("div", { class: "desk-head" }, [waitingLine(groups, current, ticked, rows)]);
 }
 function nightLogPopover(asOf, gap, stall) {
   const stretches = nightStretches(asOf);
