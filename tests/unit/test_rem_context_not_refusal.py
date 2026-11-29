@@ -314,7 +314,8 @@ def test_the_person_skill_and_the_code_keep_the_same_history_limit():
     maintain = (useful_skills_dir() / "rem-maintain/SKILL.md").read_text()
     assert "today's date, which the task states" in maintain
     abstract = (useful_skills_dir() / "rem-abstract/SKILL.md").read_text()
-    assert "already a\nprinciple, written by `rem-maintain`" in abstract
+    # #2997: a native maintenance task writes one page, so a stated rule reaches principles/ through Abstract.
+    assert "write that principle from the line alone" in abstract and "written by `rem-maintain`" not in abstract
 
 
 # ------------------------------------------- 11. what code removed is recorded, and refused work kept

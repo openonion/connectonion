@@ -11,8 +11,15 @@ from .page_review import QUOTE, _quote_bindings, _quoted_in
 NIGHT_PAGE_LIMIT = 20
 
 
+# Where captured choices live. Mail and chats reach the notebook as person pages, whose
+# choices are dated `History` lines; until #2997 Abstract read only sessions and
+# projects, so a choice the owner made by mail or chat was never offered to it.
+# Only lines carrying the owner's own bound quote are offered (`_eligible_lines`).
+CAPTURED_SECTIONS = (("sessions", "Decisions"), ("projects", "Key decisions"), ("people", "History"))
+
+
 def _sections(notebook):
-    for category, heading in (("sessions", "Decisions"), ("projects", "Key decisions")):
+    for category, heading in CAPTURED_SECTIONS:
         for record in notebook.list(category):
             text = notebook.read(record)
             section = re.search(rf'(?ms)^## {heading}[ \t]*\n(.*?)(?=^## |^Investigation:|\Z)', text)

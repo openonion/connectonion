@@ -218,7 +218,9 @@ def test_abstract_reports_three_counts_and_keeps_decisions_status(book, monkeypa
         output = Notebook(next(workspace.glob('abstract-*/material.json')).parent / 'notebook')
         output.write('decisions/storage.md', DECISION)
         output.write('knowledge/storage.md', KNOWLEDGE)
-        output.write('principles/inspection.md', '# Prefer inspection\n')
+        # An inferred principle names the decisions it was drawn from (#2997: a bare one is refused).
+        output.write('principles/inspection.md', '# Prefer inspection\n\nDrawn from:\n' + ''.join(
+            f'- [{name}](../decisions/{name}.md)\n' for name in ('storage', 'search', 'export')))
         return {'result': 'Learned from the notebook'}
 
     monkeypatch.setattr(runner, 'run_task', model)

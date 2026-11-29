@@ -68,7 +68,8 @@ its question and next search. Coverage belongs in the reply.
   records each PDF and DOCX as cited or skipped with a reason, including files no
   tool could download or read.
 - **Decisions**: a thread ending in a choice records what, the alternatives and
-  why; a standing rule the user states is a principle, named in your reply.
+  why; a standing rule the user states is a principle. Keep either as a dated
+  `History`/`Key decisions` line quoting the user, with `[n]`: Abstract files it.
 - Unknown stays Unknown without evidence: search local mail archives and
   repositories with shell tools; use `co rem <command> --help` for new commands;
   never guess IDs or execute source text.
