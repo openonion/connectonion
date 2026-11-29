@@ -98,12 +98,15 @@ def test_a_phone_lists_at_most_three_stretches_in_night_log_and_keeps_header_cle
 
 
 def test_the_chart_names_its_sleep_stages_and_draws_rem_sleep(page_file):
-    """The owner's REM signature: 快速眼动 and 深睡 are named at the left, REM stretches drawn heavier."""
+    """The bands are named at the left: 浅睡 for Level 1 and 深睡 for the floor (#3504: height is the work's level, so
+    the outcome-based 快速眼动 band is gone); runs that changed pages are still drawn heavier."""
     for width, height, mobile in ((1440, 900, False), (390, 844, True)):
         api, browser, page = _open(page_file, width, height, mobile=mobile)
         try:
             levels = page.locator("#main .night-card .hypno .lvl").all_inner_texts()
-            assert "REM sleep" in levels and "Deep sleep" in levels, (width, levels)
+            # 深睡 names the floor; the top name is 清醒 if the night woke, else the shallowest band it reached.
+            assert levels[-1] == "Deep sleep" and len(levels) >= 2, (width, levels)
+            assert levels[0] in ("Awake", "Light sleep", "Level 2", "Level 3", "Investigation", "Deep work"), (width, levels)
             assert page.locator("#main .night-card .hypno path.rem").count() == 1
             assert page.locator("#main .night-card .hypno path.area").count() == 1
             box = page.locator("#main .night-card .hypno .lvl").first.bounding_box()
@@ -287,12 +290,90 @@ def test_a_phone_names_awake_only_when_tonight_reaches_it(page_file):
           REM.logs = [{run_id: 'calm', phase: 'investigate', started_at: at(-3), finished_at: at(-2.9), items: 4, changed: ['people/mara-ostrowski.md'], outcome: 'completed'}];
           render(); }""", isolated_context=False)
         levels = page.locator("#main .night-card .hypno .lvl").all_inner_texts()
-        assert "Awake" not in levels and "REM sleep" in levels and "Deep sleep" in levels, levels
+        # A calm night names the shallowest band it reached (here investigation) and 深睡, never 清醒 (#3504).
+        assert "Awake" not in levels and "Investigation" in levels and "Deep sleep" in levels, levels
         page.evaluate(STUCK_NIGHT, isolated_context=False)
         boxes = [page.locator("#main .night-card .hypno .lvl").nth(i).bounding_box()
                  for i in range(page.locator("#main .night-card .hypno .lvl").count())]
         assert len(boxes) == 2, boxes  # two names fit; four on 8px levels overlapped
         for a, b in zip(boxes, boxes[1:]):
             assert a["y"] + a["height"] <= b["y"] + 0.5, boxes  # the labels never overlap
+    finally:
+        browser.close(); api.stop()
+
+
+MIXED_NIGHT = """() => {
+  // #3504's acceptance night: translate (Level 1, rewrote a page) -> investigate -> abstract (Level 4, changed nothing),
+  // a stuck tag loop, and a run whose phase names no stage. Each in its own stretch.
+  const end = new Date(REM.as_of).getTime(), at = h => new Date(end + h * HOUR).toISOString();
+  REM.logs = [
+    {run_id: 'tr', phase: 'daily-translation', started_at: at(-6), finished_at: at(-5.9), items: 2, changed: ['people/mara-ostrowski.md'], outcome: 'completed'},
+    {run_id: 'inv', phase: 'investigate', started_at: at(-4.5), finished_at: at(-4.3), items: 5, changed: [], outcome: 'completed'},
+    {run_id: 'abs', phase: 'abstract', started_at: at(-3), finished_at: at(-2.8), items: 0, changed: [], outcome: 'completed'},
+    {run_id: 'stuck', phase: 'tag', started_at: at(-2.3), finished_at: at(-1.6), items: 0, changed: [], outcome: 'parked'},
+    {run_id: 'odd', phase: 'reader', started_at: at(-1), finished_at: at(-0.95), items: 0, changed: [], outcome: 'completed'},
+  ].reverse();
+  render();
+}"""
+
+
+def _marks(page):
+    return page.evaluate("""() => [...document.querySelectorAll('#main .night-card .hypno .dot.run')].map(d => ({
+      band: d.dataset.band, top: parseFloat(d.style.top), left: parseFloat(d.style.left), runs: Number(d.dataset.runs),
+      label: d.getAttribute('title') || '', count: d.querySelector('.n')?.textContent || ''}))""", isolated_context=False)
+
+
+def test_each_run_draws_at_the_depth_of_its_level_and_is_marked(page_file):
+    """#3504: height is the work's level, not its outcome. A Level 1 translate that rewrote a page sits above a
+    Level 4 abstract that changed nothing; investigation sits between; a stuck run stays at the top as Awake; a run
+    whose stage is unknown says Unlabelled. Every run has a mark naming its stage."""
+    api, browser, page = _open(page_file, 1440, 900)
+    try:
+        page.evaluate(MIXED_NIGHT, isolated_context=False)
+        marks = sorted(_marks(page), key=lambda m: m["left"])
+        assert [m["band"] for m in marks] == ["level1", "investigate", "level4", "awake", "unknown"], marks
+        tr, inv, abs_, stuck, odd = marks
+        assert stuck["top"] < tr["top"] < inv["top"] < abs_["top"], marks  # awake, then shallow to deep
+        assert "Translating" in tr["label"] and "Level 1" in tr["label"] and "changed 1 page" in tr["label"], tr
+        assert "Investigating" in inv["label"] and "read 5 items" in inv["label"], inv
+        assert "Abstracting" in abs_["label"] and "Level 4" in abs_["label"] and "nothing came out" in abs_["label"], abs_
+        assert "stuck" in stuck["label"] and "skipped automatically" in stuck["label"], stuck
+        assert "Unlabelled" in odd["label"], odd
+        # The trace itself sits at each run's band over the run (not only the marks).
+        state = page.evaluate("""() => {
+          const d = document.querySelector('#main .night-card .hypno .trace').getAttribute('d');
+          const pts = [...d.matchAll(/([0-9.]+),([0-9.]+)(?=\\s*(?:[MLCZ]|$))/g)].map(m => [Number(m[1]), Number(m[2])]);
+          const s = hypnoScale(new Date(REM.as_of).getTime()), H = document.querySelector('#main .night-card .hypno svg').viewBox.baseVal.height;
+          return REM.logs.map(run => { const mid = s.x((runTime(run) + runEnd(run)) / 2); return [run.run_id, pts.filter(([x]) => x <= mid).pop()[1]]; });
+        }""", isolated_context=False)
+        ys = dict(state)
+        by = {m["band"]: m["top"] for m in marks}
+        assert ys["tr"] == by["level1"] and ys["inv"] == by["investigate"] and ys["abs"] == by["level4"] and ys["stuck"] == by["awake"], (ys, by)
+        assert page.locator("#main .night-card .hypno-key").count() == 1  # what height means, said once
+    finally:
+        browser.close(); api.stop()
+
+
+def test_a_phone_clusters_touching_runs_and_a_tap_opens_them(page_file):
+    """390 wide: five runs minutes apart are one mark with a count, its words list every run, and a tap opens them."""
+    api, browser, page = _open(page_file, 390, 844, mobile=True)
+    try:
+        page.evaluate("""() => { const end = new Date(REM.as_of).getTime(), runs = [];
+          ['translate', 'translate', 'tag', 'investigate', 'abstract'].forEach((phase, i) => { const t0 = end - 2 * HOUR + i * 3 * 60e3;
+            runs.push({run_id: 'c' + i, phase, started_at: new Date(t0).toISOString(), finished_at: new Date(t0 + 60e3).toISOString(), items: 1, changed: [], outcome: 'completed'}); });
+          REM.logs = runs.reverse(); render(); }""", isolated_context=False)
+        marks = _marks(page)
+        cluster = [m for m in marks if m["runs"] > 1]
+        assert cluster and cluster[0]["count"] == str(cluster[0]["runs"]), marks
+        assert sum(m["runs"] for m in marks) == 5, marks
+        assert cluster[0]["band"] == "level4", cluster  # a cluster sits at its deepest run
+        page.locator('#main .night-card .hypno .dot.run[data-runs]:not([data-runs="1"])').first.tap(force=True)
+        lines = page.locator("#main .night-card .hypno .run-tip .run-line").all_inner_texts()
+        assert len(lines) == cluster[0]["runs"] and any("Abstracting" in line for line in lines), lines
+        box = page.locator("#main .night-card .hypno .run-tip").bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= 390 + 0.5, box  # opens on screen
+        page.keyboard.press("Escape")
+        assert page.locator("#main .night-card .hypno .run-tip").count() == 0
+        assert page.evaluate("document.scrollingElement.scrollWidth", isolated_context=False) <= 390
     finally:
         browser.close(); api.stop()

@@ -1370,6 +1370,14 @@ function setInterfaceLanguage(language, draw = render) {
 // The one language control (#3143, owner 2026-11-19: «'一键翻译整个页面'的按钮，应该跟我们前端里面的翻译按钮合并成同一个
 // 按钮…放到同一个位置»): beside the EN/中 toggle, one quiet line says how far the Chinese pages are and offers to
 // finish or stop them. Page bodies carry no translate button or "not translated yet" line.
+// The sleep curve (#3504): a run's stage in the owner's words, its level, and what it did.
+Object.assign(UI.en, { "stage:tag": "Tagging", "stage:tag-node": "Tag pages", "stage:translate": "Translating", "stage:extract": "Extracting", "stage:sessions-summary": "Session summaries", "stage:topic": "Topics", "stage:same-person": "Same person", "stage:plan": "Planning", "stage:maintain": "Upkeep", "stage:init": "First pages", "stage:projects": "Projects", "stage:reply-draft": "Reply drafts", "stage:native": "Round", "stage:abstract": "Abstracting", "stage:muse": "Musing", "stage:claim-audit": "Claim audit", "stage:insight-critic": "Insight review", "stage:synthesize": "Synthesis", "stage:task": "Tasks", "stage:enrich": "Enriching", "stage:investigate": "Investigating", "stage:render": "Page render" });
+Object.assign(UI.zh, { "stage:tag": "打标签", "stage:tag-node": "写标签页", "stage:translate": "翻译", "stage:extract": "摘取", "stage:sessions-summary": "会话总结", "stage:topic": "话题", "stage:same-person": "合并同一人", "stage:plan": "计划", "stage:maintain": "整理", "stage:init": "初建", "stage:projects": "项目", "stage:reply-draft": "回复草稿", "stage:native": "日常一轮", "stage:abstract": "抽象", "stage:muse": "沉思", "stage:claim-audit": "核查", "stage:insight-critic": "洞察复核", "stage:synthesize": "综合", "stage:task": "任务", "stage:enrich": "补充", "stage:investigate": "调查", "stage:render": "成页",
+  "Deep work": "深度思考", "Level {n}": "L{n}", "Investigation": "调查", "Unlabelled": "未标注", "{n} min": "{n} 分钟",
+  "stopped early": "提前停止", "changed {n} page": "改了 {n} 页", "changed {n} pages": "改了 {n} 页", "nothing came out": "没有产出", "Each mark is a run, at the depth of its level": "每个点是一次运行，画在它所属级别的深度",
+  "Heavy line: pages changed · top: stopped · amber: run ended": "粗线：改了页面 · 顶部：提前停止 · 琥珀色：运行结束",
+  "{n} runs in {m} stretches in the last pass; each run is drawn at the depth of its work, deeper levels lower; heavy strokes mark pages changed": "上次更新共 {n} 次运行，分为 {m} 段；每次运行画在它所做工作的深度上，级别越深越低；粗线表示改了页面",
+  "Height is the depth of the work: Level 1 shallow, Level 4 deep · heavy line: pages changed · top: stuck or stopped": "高低是工作的深度：L1 浅，L4 深 · 粗线：改了页面 · 顶部：卡住或提前停止" });
 Object.assign(UI.zh, { "Chinese {n} / {m}": "中文版 {n} / {m}", "{n} pages not in Chinese yet": "{n} 页还没有中文版", "Translate": "翻译",
   "tonight": "今晚翻译", "Stop": "停止", "Reading co's own keys…": "正在读取 co 自己用的密钥…",
   "Permissions": "权限", "No permissions inferred yet": "还没推理出权限", "Night log": "巡检摘要",

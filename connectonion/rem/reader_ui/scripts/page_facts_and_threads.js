@@ -1820,22 +1820,57 @@ function hypnoScale(asOf) {
 function hypnoTime(t) {
   return new Date(t).toLocaleTimeString(uiLanguage === "zh" ? "zh-CN" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: REM.status?.timezone || "UTC" });
 }
-// A sleep chart, not a timeline (art director on #3371: «快速眼动期 and 深睡期 must be visible»). Each run is a step
-// to its stage: a run that changed pages is REM (dreaming: the night rewrote what it knew, drawn heavier), a run that
-// only read is light sleep, a run that stopped early woke him; between runs of one stretch the night dozes in light
-// sleep, and between stretches it sinks to deep sleep. The levels are named at the left when the chart is Today's.
+// A sleep chart, not a timeline (art director on #3371: «快速眼动期 and 深睡期 must be visible»). The owner's reading
+// (#3504, 2026-11-29: «越深度的任务（如 Level 4）对应深睡，越浅的任务对应浅睡»): a run's height is the depth of its work,
+// its stage's level in config.STAGE_LEVELS (REM.stage_levels), not its outcome. Level 1 (tag, translate …) is the
+// shallowest band, then Level 2 and 3, investigation, and Level 4 (abstract, muse …) deepest; between stretches the
+// night sinks to the deep-sleep floor and stays flat where the log has no run. A run that stopped early or got stuck
+// is still 清醒 at the top (#3382): that is a fact about the night, not about depth. A run whose stage is unknown sits
+// on a neutral band and says 未标注, never deep sleep by default. Every run is its own mark at its depth and time; runs
+// that touch cluster into one mark with a count, which a tap opens to its runs.
 // size "mid" is Today's desktop chart, "short" a phone's: two-thirds and half the height, so the first card's Send
 // stays in reach (D-10; owner, 2026-11-22: «手机上压缩时间轴»).
-const SLEEP_STAGES = ["Awake", "REM sleep", "Light sleep", "Deep sleep"];
-const STAGE_RANK = [1, 3, 2];  // which stage a merged cluster of runs shows: REM over light sleep over a stopped run
-function runStage(run) {
-  if (FAILED.test(String(run.outcome || "")) || STUCK.test(String(run.outcome || ""))) return 0;
-  return (run.changed || []).length ? 1 : 2;
+// Bands, top to bottom. "unknown" shares level 2's height (neutral, mid-chart); "floor" is the gap between stretches.
+const SLEEP_BANDS = ["awake", "level1", "level2", "level3", "investigate", "level4", "floor"];
+const BAND_LABELS = { awake: "Awake", level1: "Light sleep", level4: "Deep work", floor: "Deep sleep" };
+// Names a run's phase carries in the log that are not stage names: the round's own phases, and two-word phases
+// such as "investigate me" (run.stage, when it is a stage name, wins over the phase).
+const PHASE_STAGES = { "daily-translation": "translate", "daily-investigation": "investigate", "daily-update": "investigate", sync: "maintain" };
+function runStageName(run) {
+  const levels = REM.stage_levels || {};
+  for (const name of [run.stage, run.phase]) {
+    const key = String(name || "").trim().toLowerCase().replace(/\s+/g, "-");
+    if (levels[key]) return key;
+    const first = key.split("-")[0];
+    if (PHASE_STAGES[key] && levels[PHASE_STAGES[key]]) return PHASE_STAGES[key];
+    if (levels[first]) return first;
+  }
+  return "";
+}
+function runBand(run) {
+  if (FAILED.test(String(run.outcome || "")) || STUCK.test(String(run.outcome || ""))) return "awake";
+  return (REM.stage_levels || {})[runStageName(run)] || "unknown";
+}
+const BAND_DEPTH = { awake: 0, unknown: 2, level1: 1, level2: 2, level3: 3, investigate: 4, level4: 5 };
+// What one run did, in words, for its mark's hover and tap (#3504 point 2).
+function runWords(run) {
+  const stage = runStageName(run), band = runBand(run), minutes = Math.max(1, Math.round((runEnd(run) - runTime(run)) / 60e3));
+  const changed = (run.changed || []).length, items = Number(run.items) || 0;
+  const level = /^level\d$/.test(band) ? t("Level {n}", { n: band.slice(-1) }) : band === "investigate" ? t("Investigation") : "";
+  const outcome = stuckMinutes(run) ? t("stuck {n} min · skipped automatically", { n: stuckMinutes(run) })
+    : band === "awake" ? t("stopped early")
+    : changed ? t(changed === 1 ? "changed {n} page" : "changed {n} pages", { n: changed })
+    : items ? t(items === 1 ? "read {n} item" : "read {n} items", { n: num(items) }) : t("nothing came out");
+  return [hypnoTime(runTime(run)), stage ? t("stage:" + stage) : t("Unlabelled"), level, t("{n} min", { n: minutes }), outcome].filter(Boolean).join(" · ");
 }
 function hypnogram(asOf, size = "") {
   const short = size === "short", mid = size === "mid";
   const { runs, W, finished, start, end, segments, x } = hypnoScale(asOf);
-  const H = short ? 32 : mid ? 56 : 84, LEVEL = short ? [4, 12, 20, 28] : mid ? [6, 20, 34, 50] : [10, 28, 48, 72], DEEP = LEVEL[3], markers = [];
+  const H = short ? 32 : mid ? 56 : 84;
+  const top = short ? 3 : 6, bottom = H - (short ? 3 : 6), Y = {};
+  SLEEP_BANDS.forEach((band, i) => { Y[band] = +(top + (bottom - top) * i / (SLEEP_BANDS.length - 1)).toFixed(1); });
+  Y.unknown = Y.level2;
+  const DEEP = Y.floor, markers = [], runDots = [];
   const pct = v => (100 * v / W).toFixed(2) + "%";
   const time = hypnoTime;
   const svg = ['<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" aria-hidden="true">'];
@@ -1844,61 +1879,117 @@ function hypnogram(asOf, size = "") {
     svg.push('<line class="grid" x1="' + x(t).toFixed(1) + '" y1="2" x2="' + x(t).toFixed(1) + '" y2="' + (H - 2) + '"/>');
     over.push('<span class="day" style="left:' + pct(x(t)) + '">' + esc(time(t)) + "</span>");
   }
-  // Each stage is a faint band line, so even a quiet night reads as levels of sleep and not a flat timeline.
-  if (size) LEVEL.forEach(y => svg.push('<line class="lv" x1="4" y1="' + y + '" x2="' + (W - 4) + '" y2="' + y + '"/>'));
+  // Each band is a faint line, so even a quiet night reads as levels of depth and not a flat timeline.
+  if (size) SLEEP_BANDS.forEach(band => svg.push('<line class="lv" x1="4" y1="' + Y[band] + '" x2="' + (W - 4) + '" y2="' + Y[band] + '"/>'));
   let path = "M4," + DEEP, at = 4, level = DEEP;
-  const rem = [];
-  const num = v => String(+v.toFixed(1));  // 996, not 996.0
+  const rem = [], used = new Set();
+  const num1 = v => String(+v.toFixed(1));  // 996, not 996.0
   const go = (toX, y) => {
     toX = Math.max(at, Math.min(W - 4, toX));
     if (y !== level) {
       const span = Math.max(0, toX - at), ramp = Math.min(18, Math.max(4, span * 0.42));
       const endX = Math.min(toX, at + ramp);
-      path += " C" + num(at + (endX - at) * 0.48) + "," + level + " " + num(at + (endX - at) * 0.52) + "," + y + " " + num(endX) + "," + y;
-      if (toX > endX) path += " L" + num(toX) + "," + y;
+      path += " C" + num1(at + (endX - at) * 0.48) + "," + level + " " + num1(at + (endX - at) * 0.52) + "," + y + " " + num1(endX) + "," + y;
+      if (toX > endX) path += " L" + num1(toX) + "," + y;
     } else if (toX > at) {
-      path += " L" + num(toX) + "," + y;
+      path += " L" + num1(toX) + "," + y;
     }
     at = toX; level = y;
   };
   for (const segment of segments) {
     go(x(segment.start), DEEP);
-    // Runs closer than a few units apart are one step at the highest stage among them (REM over light over awake's
-    // absence), so a dense stretch reads as one block, not a comb.
+    // Runs closer than a few units apart are one step at the deepest work among them, so a dense stretch reads as
+    // one block, not a comb; each run still keeps its own mark.
     const steps = [];
     for (const run of [...segment.list].sort((a, b) => runTime(a) - runTime(b))) {
-      const x0 = x(runTime(run)), x1 = Math.max(x0 + 6, x(Math.min(asOf, runEnd(run)))), stage = runStage(run), last = steps[steps.length - 1];
-      const stuck = stuckMinutes(run) > 0;
-      // A stuck loop never merges with a run beside it: the run after it may change a page, and the loop must still
-      // read as awake (#3379). A brief stopped run inside a dense stretch still folds into the block (no comb).
-      if (last && x0 - last.x1 < 8 && !stuck && !last.stuck) { last.x1 = Math.max(last.x1, x1); if (STAGE_RANK[stage] > STAGE_RANK[last.stage]) last.stage = stage; }
-      else steps.push({ x0, x1, stage, stuck });
+      const x0 = x(runTime(run)), x1 = Math.max(x0 + 6, x(Math.min(asOf, runEnd(run)))), band = runBand(run), last = steps[steps.length - 1];
+      const stuck = stuckMinutes(run) > 0, wrote = (run.changed || []).length > 0;
+      runDots.push({ left: 100 * ((x0 + x1) / 2) / W, top: Y[band], band, words: runWords(run) });
+      // A stuck loop never merges with a run beside it (#3379): the loop must still read as awake.
+      if (last && x0 - last.x1 < 8 && !stuck && !last.stuck && band !== "awake" && last.band !== "awake") {
+        last.x1 = Math.max(last.x1, x1); last.wrote = last.wrote || wrote;
+        if (BAND_DEPTH[band] > BAND_DEPTH[last.band]) last.band = band;
+      } else steps.push({ x0, x1, band, stuck, wrote });
     }
-    steps.forEach(({ x0, x1, stage }, i) => {
-      if (i && x0 > at) go(x0, LEVEL[2]);  // dozing between two runs of the same stretch
-      go(x1, LEVEL[stage]);
-      if (stage === 1) rem.push("M" + Math.max(4, x0).toFixed(1) + "," + LEVEL[1] + " L" + Math.min(W - 4, x1).toFixed(1) + "," + LEVEL[1]);
+    steps.forEach(({ x0, x1, band, wrote }) => {
+      used.add(band === "unknown" ? "level2" : band);
+      go(x0, Y[band]); go(x1, Y[band]);
+      // A run that rewrote pages is drawn heavier at its own depth: the night dreamt there.
+      if (wrote) rem.push("M" + Math.max(4, x0).toFixed(1) + "," + Y[band] + " L" + Math.min(W - 4, x1).toFixed(1) + "," + Y[band]);
     });
     const x0 = x(segment.start), x1 = Math.min(W - 4, Math.max(x0 + 6, x(Math.min(asOf, segment.end))));
     const range = time(segment.start) + "–" + time(segment.end);
-    if (segment.failed) markers.push({ kind: "woke", left: 100 * x0 / W, top: LEVEL[0], title: range + " · " + t("{n} runs stopped early", { n: segment.failed }) });
-    if (segment.stuck) markers.push({ kind: "woke", left: 100 * x0 / W, top: LEVEL[0], title: range + " · " + t("stuck {n} min · skipped automatically", { n: segment.stuck }) });
-    // The dot sits over the runs that changed pages, not the stretch's middle: after a loop the middle is the loop (#3379).
+    if (segment.stuck) markers.push({ kind: "woke", left: 100 * x0 / W, top: Y.awake, title: range + " · " + t("stuck {n} min · skipped automatically", { n: segment.stuck }) });
     const wrote = segment.list.filter(run => (run.changed || []).length);
     const wroteAt = wrote.length ? (x(runTime(wrote[0])) + x(Math.min(asOf, runEnd(wrote[wrote.length - 1])))) / 2 : (x0 + x1) / 2;
-    if (segment.changed) markers.push({ kind: "changed", left: 100 * Math.min(W - 4, wroteAt) / W, top: LEVEL[1], title: range + " · " + t("{n} runs · {m} pages changed", { n: segment.runs, m: segment.changed }) });
+    // It sits just over the run that changed pages, at that run's depth, not on a fixed band (#3504).
+    if (segment.changed) markers.push({ kind: "changed", left: 100 * Math.min(W - 4, wroteAt) / W, top: Math.max(2, Y[runBand(wrote[0])] - (short ? 3 : 6)), title: range + " · " + t("{n} runs · {m} pages changed", { n: segment.runs, m: segment.changed }) });
   }
   go(W - 4, DEEP);
-  svg.push('<path class="area" d="' + path + " L" + num(W - 4) + "," + DEEP + " L4," + DEEP + ' Z"/>', '<path class="trace" pathLength="1" d="' + path + '"/>');
+  svg.push('<path class="area" d="' + path + " L" + num1(W - 4) + "," + DEEP + " L4," + DEEP + ' Z"/>', '<path class="trace" pathLength="1" d="' + path + '"/>');
   if (rem.length) svg.push('<path class="rem" d="' + rem.join(" ") + '"/>');
   svg.push("</svg>");
-  // The stage names at the left. A phone's levels stand 8px apart, too close for four words, so it names two: the
-  // highest level tonight's curve reached and 深睡 (art director on #3382: an unnamed top level read as REM, so a
-  // stuck night says 清醒 there; a calm night says 快速眼动, as before).
-  const top = Math.min(...(path.match(/,(\d+(?:\.\d+)?)/g) || [",0"]).map(v => Number(v.slice(1))).filter(y => LEVEL.includes(y)), DEEP);
-  if (size) LEVEL.forEach((y, i) => { if (!short || y === top || y === DEEP) over.push('<span class="lvl" style="top:' + y + 'px">' + esc(t(SLEEP_STAGES[i])) + "</span>"); });
+  // The band names at the left: 清醒 only when the night woke, Level 1 as 浅睡, Level 4 as 深度思考, the floor as
+  // 深睡. A phone's bands stand 4px apart, so it names two: the shallowest band tonight reached and 深睡 (art director
+  // on #3382: an unnamed top band read as the wrong stage).
+  // Names never overlap: a name is placed only where no placed name stands within 13px (a line of meta text), in
+  // this order: 深睡 (the floor), 清醒 when the night woke, the shallowest band reached, then 深度思考.
+  const reached = SLEEP_BANDS.filter(band => used.has(band));
+  const wanted = short ? [reached[0], "floor"] : ["floor", used.has("awake") ? "awake" : null, reached.find(band => band !== "awake"), "level4"];
+  const placed = [];
+  for (const band of wanted) if (band && !placed.includes(band) && placed.every(other => Math.abs(Y[other] - Y[band]) >= (short ? 8 : 13))) placed.push(band);
+  if (size) placed.sort((a, b) => Y[a] - Y[b]).forEach(band => over.push('<span class="lvl" data-band="' + band + '" style="top:' + Y[band] + 'px">' + esc(t(BAND_LABELS[band] || bandName(band))) + "</span>"));
   if (runs.length) over.push('<span class="dot dawn" style="left:' + pct(x(finished)) + ';top:' + DEEP + 'px" title="' + esc(t("Last run ended {time}", { time: fmtTime(new Date(finished).toISOString()) })) + '"></span>');
-  return '<div class="hypno' + (size ? " " + size : "") + '" role="img" aria-label="' + t("{n} runs in {m} stretches in the last pass; white dots mark pages changed; grey marks stopped runs; amber marks the last run ending", { n: runs.length, m: segments.length }) + '">' + svg.join("") + over.join("") + runMarkers(markers) + "</div>";
+  return '<div class="hypno' + (size ? " " + size : "") + '" role="img" aria-label="' + t("{n} runs in {m} stretches in the last pass; each run is drawn at the depth of its work, deeper levels lower; heavy strokes mark pages changed", { n: runs.length, m: segments.length }) + '">' + svg.join("") + over.join("") + runMarkers(markers) + runMarks(runDots, short) + "</div>";
+}
+function bandName(band) {
+  return /^level\d$/.test(band) ? t("Level {n}", { n: band.slice(-1) }) : band === "investigate" ? t("Investigation") : t(BAND_LABELS[band] || "Unlabelled");
+}
+// One mark per run at its depth (#3504). Marks that touch become one with a count; its words list every run in it.
+// A mark is not a control of its own (a 44px phone target, #3163, would cover the night-log row under a 32px curve):
+// the chart is the target. Hover shows a mark's words on a desk (its title); a tap or click on the chart opens the
+// nearest mark's words under it (runTip below). The chart's own label says how many runs it draws.
+function runMarks(dots, short) {
+  wireRunTips();
+  // Marks closer than a finger merge: a phone chart is about 300px wide, so 24px (WCAG 2.5.8) is 8%; a desk is
+  // hovered, not tapped, and keeps 1.6% (about 14px).
+  const gap = short ? 8 : 1.6, groups = [];
+  for (const dot of dots.sort((a, b) => a.left - b.left)) {
+    const last = groups[groups.length - 1];
+    // Chained: a run joins the group when it touches the group's last run, so a burst minutes apart is one mark.
+    if (last && dot.left - last.edge < gap) { last.runs.push(dot); last.edge = dot.left; if (BAND_DEPTH[dot.band] > BAND_DEPTH[last.band]) { last.band = dot.band; last.top = dot.top; } }
+    else groups.push({ left: dot.left, edge: dot.left, top: dot.top, band: dot.band, runs: [dot] });
+  }
+  return groups.map(group => {
+    const words = group.runs.map(dot => dot.words).join("\n"), count = group.runs.length;
+    group.left = (group.left + group.edge) / 2;
+    return '<span class="dot run" data-band="' + group.band + '" data-runs="' + count + '" style="left:' + group.left.toFixed(2)
+      + '%;top:' + group.top + 'px" title="' + esc(words) + '">' + (count > 1 ? '<span class="n">' + count + "</span>" : "") + "</span>";
+  }).join("");
+}
+// A tap or click on the curve opens the nearest run mark's words under it; another tap there, a tap elsewhere or
+// Escape closes them.
+function runTip(event) {
+  const chart = event.target.closest && event.target.closest(".hypno");
+  const opened = chart && chart.querySelector(".run-tip");
+  for (const tip of document.querySelectorAll(".hypno .run-tip")) tip.remove();
+  if (!chart || opened) return;
+  const box = chart.getBoundingClientRect(), marks = [...chart.querySelectorAll(".dot.run")];
+  if (!marks.length || !box.width) return;
+  const near = mark => Math.abs(mark.getBoundingClientRect().left + mark.offsetWidth / 2 - event.clientX);
+  const mark = marks.reduce((best, mark) => near(mark) < near(best) ? mark : best);
+  if (near(mark) > 32) return;
+  const tip = el("span", { class: "run-tip", role: "status" }, mark.title.split("\n").map(line => el("span", { class: "run-line", text: line })));
+  // It opens toward the side with room: from the mark's left edge on the left half, ending at its right on the right.
+  if (parseFloat(mark.style.left) > 50) tip.style.right = (100 - parseFloat(mark.style.left)).toFixed(2) + "%"; else tip.style.left = mark.style.left;
+  chart.appendChild(tip);
+}
+// Wired once, the first time a curve with run marks is drawn (as nightLogPopover wires its own close).
+function wireRunTips() {
+  if (wireRunTips.done || typeof document === "undefined" || !document.addEventListener) return;
+  wireRunTips.done = true;
+  document.addEventListener("click", runTip);
+  window.addEventListener("keydown", event => { if (event.key === "Escape") for (const tip of document.querySelectorAll(".hypno .run-tip")) tip.remove(); });
 }
 // The night under its curve (#3311, owner 2026-11-22: «那个线的下面，就是晚上做事情的时候»): each stretch's work sits
 // under the dip it made, on the curve's own time axis (hypnoScale), and opens to the pages it changed. Up to three
@@ -1965,6 +2056,8 @@ function nightTimeline(asOf) {
   const wrap = el("div", { class: "night-line" });
   const narrow = typeof window !== "undefined" && window.innerWidth <= 640;
   wrap.insertAdjacentHTML("beforeend", hypnogram(asOf, narrow ? "short" : "mid"));
+  // What height means, said once beside the chart (#3504 point 4); a phone has no room, its marks say it on tap.
+  if (!narrow) wrap.appendChild(el("p", { class: "hypno-key", text: t("Height is the depth of the work: Level 1 shallow, Level 4 deep · heavy line: pages changed · top: stuck or stopped") }));
   return wrap;
 }
 function nightBand(showActivityLink = true) {
@@ -1985,8 +2078,8 @@ function nightBand(showActivityLink = true) {
   const stage = (heading, detail) => stages.appendChild(el("div", { class: "stat" }, [el("b", { class: "v", text: heading }), el("span", { class: "k", text: detail })]));
   stage(t(pass.items === 1 ? "Read {n} item" : "Read {n} items", { n: num(pass.items) }), pass.sources.length ? listWords(pass.sources) : t("items from your sources"));
   stage(t(firstBuild(pass) ? "Wrote {n} pages" : pass.changed.length === 1 ? "Rewrote {n} page" : "Rewrote {n} pages", { n: pass.changed.length }), t(firstBuild(pass) ? "Pages in your new notebook" : "Page rewrites; see memory changes for findings"));
-  stage(t(pass.runs.length === 1 ? "{n} run" : "{n} runs", { n: pass.runs.length }), t("Dips show how much each run read"));
-  stage(pass.failed.length ? t("{n} stopped early", { n: pass.failed.length }) : t("Nothing stopped early"), t("White: changed · grey: stopped · amber: run ended"));
+  stage(t(pass.runs.length === 1 ? "{n} run" : "{n} runs", { n: pass.runs.length }), t("Each mark is a run, at the depth of its level"));
+  stage(pass.failed.length ? t("{n} stopped early", { n: pass.failed.length }) : t("Nothing stopped early"), t("Heavy line: pages changed · top: stopped · amber: run ended"));
   band.appendChild(stages);
   if (pass.changed.length) {
     const changes = el("div", { class: "changes" }, [el("span", { class: "k", text: t(firstBuild(pass) ? "Pages written" : "Pages rewritten") })]);
