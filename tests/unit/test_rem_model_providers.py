@@ -69,7 +69,7 @@ def test_ollama_lists_what_it_has_with_the_facts_worth_showing(monkeypatch):
     state = providers.state(providers.BY_ID["ollama"])
     assert state.reachable and state.endpoint == "http://localhost:11434/v1"
     assert seen[0][0] == "http://localhost:11434/api/tags"
-    assert state.models == [{"id": "deepseek-v4.1-flash:cloud", "parameters": "763B",
+    assert state.models == [{"id": "deepseek-v4.1-flash:cloud", "params": "763B",
                              "quantization": "FP8", "context": 1048576}]
 
 

@@ -2670,6 +2670,24 @@ in both: `ollama/<model>`, `co/<model>`, `groq/<model>`, `openrouter/<model>`,
 `claude-*`, `gemini-*`) that `co ai` infers. `OLLAMA_BASE_URL` moves Ollama's
 endpoint, and the command shows the one in force, not the default.
 
+`--json` prints the same rows as a document the reader's Models sheet draws
+without parsing prose; every provider carries the same keys whether or not it
+answered:
+
+```json
+{"provider": "ollama", "endpoint": "http://localhost:11434/v1",
+ "reachable": true, "connected": true, "reason": "", "detail": "",
+ "models": [{"id": "deepseek-v4.1-flash:cloud", "params": "763B",
+             "quantization": "FP8", "context": 1048576}],
+ "connect_command": ""}
+```
+
+`connect_command` is empty when there is nothing to fix, and otherwise the one
+command that connects the provider (`ollama serve`, `co auth`,
+`co env set OPENAI_API_KEY <key>`). There is no cost or quota field: a local
+model has no plan window, so what a level may spend is a REM setting, not a
+provider property.
+
 **A provider-qualified model runs on runner `coai` only.** `codex` and
 `claude-code` run on their own catalogue and cannot be handed an `ollama/`
 name; the save is refused before anything is written, naming the command that

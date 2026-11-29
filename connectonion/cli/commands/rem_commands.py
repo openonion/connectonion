@@ -2907,10 +2907,14 @@ def make_rem_app(factory):
         _handle(ctx, operation, ["config"])
 
     @rem.command("models", cls=V("co rem models"))
-    def list_models(ctx: typer.Context):
+    def list_models(ctx: typer.Context, as_json: bool = typer.Option(False, "--json")):
         from ...rem.config import read_config
         from ...rem.models import survey
         from .rem_models import card
+
+        if as_json:
+            # The reader's Models sheet reads this, and people type the flag after the command (#3496).
+            ctx.obj["json"] = True
 
         def operation(root):
             # One question per provider, asked once: what it holds and where it answered (#3496).

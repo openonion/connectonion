@@ -25,14 +25,21 @@ from .files import RemError
 
 
 def survey(config: dict, *, timeout: float = model_providers.DEFAULT_TIMEOUT) -> dict:
-    """Every provider, asked once, with what each level is set to run on."""
+    """Every provider, asked once, with what each level is set to run on.
+
+    The shape is a contract: `co rem models --json` is read by the reader's
+    Models sheet, so every row carries the same keys whether or not the
+    provider answered — `provider`, `endpoint`, `reachable`, `connected`,
+    `models` (each `id`, `params`, `quantization`, `context`) and
+    `connect_command`, empty when there is nothing to fix.
+    """
     rows = []
     for provider in model_providers.PROVIDERS:
         state = model_providers.state(provider, timeout=timeout)
         rows.append({"provider": provider.id, "endpoint": state.endpoint, "reachable": state.reachable,
                      "connected": state.connected, "reason": state.reason, "detail": state.detail,
                      "models": state.models,
-                     **({} if state.reachable else {"connect": _connect(provider, state)})})
+                     "connect_command": "" if state.reachable else _connect(provider, state)})
     return {"runner": config["runner"], "levels": level_rows(config), "providers": rows,
             "note": ("A provider-qualified model (ollama/<model>, co/<model>, groq/<model>, openrouter/<model>, "
                      "grok/<model>, mistral/<model>) runs on runner coai only.")}

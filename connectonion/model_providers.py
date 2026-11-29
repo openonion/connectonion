@@ -12,6 +12,10 @@ cannot drift.
 
 Nothing here logs or prints a key: a credential is looked up only to answer
 "connected?" and to send it in a request header.
+
+Nothing here is about cost or quota either. A provider answers "what do you
+have"; what a model may spend is a REM setting, and a local model has no plan
+window at all, so a percentage of one would be meaningless (#3496, PR 3).
 """
 
 from __future__ import annotations
@@ -202,11 +206,16 @@ def _listed(provider: Provider, address: str, key: str, timeout: float) -> list[
 
 
 def _entry(row: dict) -> dict:
-    """One model as every provider is reported: the four facts worth showing."""
+    """One model as every provider is reported: the facts worth showing, under the names a UI reads.
+
+    `params` and `context` are the two a reader can act on (763B, 1M); the key
+    names are the contract PR 2 draws from, so they do not drift to
+    `parameter_size`/`context_length` of whichever server answered.
+    """
     details = row.get("details") if isinstance(row.get("details"), dict) else {}
     context = details.get("context_length") or row.get("context_length")
     return {"id": str(row.get("id") or row.get("name") or ""),
-            "parameters": str(details.get("parameter_size") or ""),
+            "params": str(details.get("parameter_size") or ""),
             "quantization": str(details.get("quantization_level") or ""),
             "context": context if isinstance(context, int) and context > 0 else None}
 

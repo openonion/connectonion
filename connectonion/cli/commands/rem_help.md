@@ -1049,7 +1049,7 @@ Tasks:    tasks.auto is true by default: the night starts owed work after its dr
 Which providers REM can reach, the endpoint each one answers on, and what each
 level will run.
 
-Usage:    co rem models
+Usage:    co rem models [--json]
 Example:  co rem models
 
 Effects:  reads only. One request per provider (Ollama's /api/tags; /models for
@@ -1063,6 +1063,11 @@ Effects:  reads only. One request per provider (Ollama's /api/tags; /models for
           coai only; codex and claude-code keep their own catalogue. Saving one
           asks for both keys at once:
           co rem config set runner coai models.level1 ollama/<model>
+          --json prints {"provider", "endpoint", "reachable", "connected",
+          "reason", "models": [{"id", "params", "quantization", "context"}],
+          "connect_command"} per provider, the document the reader's Models
+          sheet draws from. There is no cost or quota field: a local model has
+          no plan window, so what a level may spend is a REM setting.
 Next:     co rem config
 Back:     co rem --help
 ```

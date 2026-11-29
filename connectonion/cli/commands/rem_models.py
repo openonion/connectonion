@@ -30,7 +30,7 @@ def _provider(row: dict, spell) -> list[str]:
     mark = rem_look.FINE if row["reachable"] else rem_look.BROKEN
     lines = [rem_look.row(row["provider"], f"{row['endpoint']} · {_state(row)}", mark=mark)]
     if not row["reachable"]:
-        return lines + [rem_look.follow(highlight(row["connect"]))]
+        return lines + [rem_look.follow(highlight(row["connect_command"]))]
     return lines + [rem_look.follow(_model(model), glyph="") for model in row["models"]]
 
 
@@ -48,7 +48,7 @@ def _state(row: dict) -> str:
 
 def _model(model: dict) -> str:
     """One model with the facts Ollama publishes: size, quantisation, context."""
-    facts = [fact for fact in (model["parameters"], model["quantization"]) if fact]
+    facts = [fact for fact in (model["params"], model["quantization"]) if fact]
     if model["context"]:
         facts.append(f"{_context(model['context'])} ctx")
     return model["id"] + (f"  {' · '.join(facts)}" if facts else "")
