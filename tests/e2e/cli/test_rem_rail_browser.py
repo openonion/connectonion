@@ -136,6 +136,8 @@ def test_at_900_the_rail_is_filled_and_only_the_overflow_is_under_more(browser, 
     assert [text.strip() for text in page.locator("#rail-more a").all_inner_texts()] == ["Works", "Memory changes", "Agent sessions"]
     page.locator('#rail-more a[href="#view=changes"]').click()
     page.wait_for_function("location.hash === '#view=changes'")
+    # The rail is redrawn by the route, one task after the hash changes; wait for it rather than race it.
+    page.wait_for_function("document.querySelector('.rail [aria-current=\"page\"]')?.getAttribute('href') === '#view=changes'")
     rail = page.evaluate(RAIL)
     assert rail["current"] == ["#view=changes"]  # named as the current page inside More
     assert "active" in page.locator(".nav.more").get_attribute("class")  # and More is the raised cell
