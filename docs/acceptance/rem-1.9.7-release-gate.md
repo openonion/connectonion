@@ -27,6 +27,7 @@ code". Read the failing check's name first.
 | Memory pipeline | #3511 | mail and chat choices reach Abstract; a stated rule can become a principle; a confined worker can write memory | 7,999 passed / 14 skipped / 3 failed (all three fail on `main`) |
 | Agenda | #3512 | a calendar block is today's only while the day it was read for is today | new test fails on pre-branch code (`[] == ['google','microsoft']`); 57 calendar tests |
 | Today | #3513 | the top is at most four summary rows with a source mark, and the detail opens beside them | 547 unit + 3 browser tests; the visual system's caption/leading budget only goes down |
+| Funding | #3541 | every provider says whose money it spends; credits and the runner's plan are read, the rest say why they cannot be | 11 funding tests, 157 models/funding tests; live: Codex 18% used, credits $34.14 |
 
 ## The rule the tests follow
 
@@ -41,9 +42,9 @@ code". Read the failing check's name first.
 
 ## Still open before release
 
-1. **#3496 PR3 — quota across funding sources** (own keys, OpenOnion credits, Ollama local and
-   cloud). No branch yet. The Models section can switch a model; it cannot yet say what a switch
-   costs or which budget it spends.
+1. **#3496 PR3 — enforcement.** #3541 reads every funding source (own key, credits, Ollama local and
+   cloud, the runner's plan); nothing yet stops a level because a balance is low, and no setting caps
+   spend. That is the remaining half of the quota work.
 2. **Browser coverage for Today and Models.** The Today drawer's keyboard path (Tab into a row,
    Enter, Escape) is asserted in DOM-level tests; the headless-Chromium truth suite runs, but the
    `co browser`-driven suites do not start on this machine (the WTF driver fails to install), so they
