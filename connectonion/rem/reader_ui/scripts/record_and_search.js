@@ -871,7 +871,7 @@ function record(path, heading) {
   if (ENTRY_KINDS.has(r.category)) {
     main.appendChild(entryPage(r));
     const gxRail = entryRail(r);
-    attachPageNav(main, r, gxRail ? [gxRail] : []);
+    attachPageNav(main, r, gxRail ? [gxRail] : [], ENTRY_OUTLINE_FROM);
     entryReveal(heading);
     return;
   }
