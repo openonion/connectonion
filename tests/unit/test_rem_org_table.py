@@ -1,4 +1,4 @@
-"""Organisation table facts and the shared directory behaviour (#3037)."""
+"""Organisation facts the list and the page are built from (#3037, #3090)."""
 import base64
 
 import pytest
@@ -32,14 +32,17 @@ def test_org_activity_sums_unique_people_and_keeps_unknown_blank():
     assert result[1] is None
 
 
-def test_org_units_expand_recursively_without_duplicates():
-    result = run_js(['orgVisibleRows'], r'''
-      const child = {r:{path:'child'}, children:[{r:{path:'leaf'},children:[]}]};
-      const root = {r:{path:'root'},children:[child]};
-      console.log(JSON.stringify([orgVisibleRows([root],new Set()),
-        orgVisibleRows([root],new Set(['root','child']))].map(rows=>rows.map(d=>[d.r.path,d.depth]))));
-    ''')
-    assert result == [[['root', 0], ['child', 1], ['leaf', 2]], [['root', 0]]]
+def test_org_units_are_named_once_in_the_parents_row_never_expanded_into_rows():
+    # The table expanded units into rows of their own. The list (#3090) names the direct ones in the parent's
+    # row; two child pages with one name are one unit, and a cycle cannot repeat a page.
+    result = run_js(['orgListUnits'], r"""
+      const pages = {root:{path:'root',title:'Root',children:['child','twin','root']}, child:{path:'child',title:'Child',children:['leaf']},
+        twin:{path:'twin',title:'child'}, leaf:{path:'leaf',title:'Leaf'}};
+      const byPath = path => pages[path], orgHidden = () => false, orgName = r => r.title;
+      console.log(JSON.stringify([orgListUnits({r:pages.root,pages:[pages.root]}), orgListUnits({r:pages.child,pages:[pages.child, pages.child]})]
+        .map(units => units.map(r => r.path))));
+    """)
+    assert result == [['child'], ['leaf']]
 
 
 @pytest.mark.parametrize('value', ['logos/fern.png', 'https://example.com/logo.png', '../escape.png', 'logos/link.png'])
@@ -70,15 +73,18 @@ def test_org_website_keeps_markdown_urls_and_hides_labelled_domains():
                       {'url':'https://public.example', 'derived':True}]
 
 
-def test_kind_filter_retains_matching_units_with_their_ancestor_context():
-    result = run_js(['orgFilterRows'], r'''
-      const leaf = {r:{path:'team'},kind:'team',text:'field squad',children:[]};
-      const root = {r:{path:'root'},kind:'company',text:'cedar',children:[leaf]};
-      const other = {r:{path:'service'},kind:'service',text:'desk',children:[]};
-      console.log(JSON.stringify([orgFilterRows([root,other],'team',''),
-        orgFilterRows([root,other],'all','squad')].map(rows=>rows.map(d=>[d.r.path,d.children.map(c=>c.r.path)]))));
-    ''')
-    assert result == [[['root', ['team']]], [['root', ['team']]]]
+def test_the_filter_keeps_an_organisation_whose_unit_matches_and_has_no_kind_tabs():
+    # The kind tabs went with the table (#3090). What they protected stays: a match on a unit keeps the
+    # organisation it belongs to on the page, because the unit is said inside that organisation's row.
+    result = run_js(['orgListPlan', 'orgBand', 'orgThin', 'orgListOrder'], r"""
+      const ORG_BANDS = [['recent'], ['year'], ['older']], orgHidden = () => false, orgName = r => r.path;
+      const daysSince = () => 3;
+      const row = (path, text) => ({r:{path}, text, last:'2026-09-28', people:[{}], summary:'', units:[]});
+      const rows = [row('root', 'cedar field squad'), row('service', 'desk')];
+      const plan = query => orgListPlan(rows, query);
+      console.log(JSON.stringify({squad:plan('squad').bands[0][1].map(d => d.r.path), all:plan('').shown, arity:orgListPlan.length}));
+    """)
+    assert result == {'squad': ['root'], 'all': 2, 'arity': 2}
 
 
 def test_logo_survives_live_data_and_self_contained_snapshot(tmp_path, monkeypatch):

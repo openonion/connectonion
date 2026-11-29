@@ -91,7 +91,7 @@ def reader(tmp_path, monkeypatch):
 
 def _shot(page, name, width):
     SHOTS.mkdir(parents=True, exist_ok=True)
-    page.locator("#main .ov-org-tree").scroll_into_view_if_needed()
+    page.locator("#main .ov-people").scroll_into_view_if_needed()
     page.screenshot(path=str(SHOTS / f"{name}-{width}.png"), full_page=False)
 
 
@@ -119,16 +119,14 @@ def test_a_related_page_card_never_shows_a_version_note_as_its_reason(reader):
 @pytest.mark.parametrize("width", [1440, 390])
 def test_the_owners_cofounder_is_your_side_not_inside_the_clients_tree(reader, width):
     page = reader(CLIENT, width)
-    root = page.locator("#main .ov-org-tree [role=treeitem][aria-level='1']").first
-    inside = root.locator("[role=treeitem]").all_inner_texts()
-    assert not [text for text in inside if "Kit Brennan" in text], inside
-    # Outside the company's tree, under a light heading with no fold: not one of its departments (#3400 review).
-    assert page.locator("#main .ov-org-tree [role=tree] [aria-level='1']").count() == 1
-    heading = page.locator("#main .ov-org-tree .ov-yours-h")
+    inside = page.locator("#main .ov-people .ov-group .ov-prow").all_inner_texts()
+    assert inside and not [text for text in inside if "Kit Brennan" in text], inside
+    # Outside the company's own people, under a light heading with no fold: not one of its departments (#3400 review).
+    heading = page.locator("#main .ov-people .ov-yours-h")
     assert heading.inner_text().strip() == "你这边对接的人"
-    yours = page.locator("#main .ov-org-tree .ov-yours")
-    assert yours.locator("[aria-expanded], .ov-twisty, [role=treeitem]").count() == 0
-    assert yours.evaluate("node => !node.closest('[role=tree]')")
+    yours = page.locator("#main .ov-people .ov-yours")
+    assert yours.locator("[aria-expanded], details, .ov-unit").count() == 0
+    assert yours.evaluate("node => !node.closest('.ov-group') && !node.nextElementSibling"), "after every unit, in none of them"
     assert any("Kit Brennan" in text for text in yours.locator("li").all_inner_texts())
-    assert page.locator("#main .ov-opening").inner_text().count("Kit Brennan") == 0
+    assert "Kit Brennan" not in page.locator("#main .ov-say").inner_text()
     _shot(page, "org-tree-yours", width)

@@ -56,7 +56,6 @@ function orgT(key, values = {}) {
 }
 const ORG_KINDS = { university: "University", investor: "Investor", client_partner: "Client or partner", supplier: "Supplier",
   community: "Community and events", own_company: "Your company", personal: "Personal" };
-const ORG_RECENT_DAYS = 45;
 const ORG_ICONS = {
   lock: '<rect x="4" y="11" width="16" height="10"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -66,7 +65,7 @@ const ORG_ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'
 };
 const revealedOrgs = new Set();
-let orgFilter = { query: "", tab: "all" };
+let orgFilter = { query: "" };
 
 function orgIcon(name) {
   const box = el("span", { "aria-hidden": "true", html: '<svg class="ov-i" viewBox="0 0 24 24">' + ORG_ICONS[name] + "</svg>" });
@@ -74,8 +73,6 @@ function orgIcon(name) {
 }
 // "University of New South Wales (UNSW)" is UNSW in lists and headings.
 function orgName(r) { return codedOrgName(r) || /\(([^()]{2,24})\)\s*$/.exec(r.title)?.[1] || r.title; }
-function orgUnknown(r) { return /^[\w-]+(?:\.[\w-]+)+$/.test(r.title.trim()); }
-function orgKind(r) { return r.unit_kind ? orgT(r.unit_kind) : r.kind ? orgT(ORG_KINDS[r.kind]) : orgUnknown(r) ? orgT("Not sure what this is yet") : ""; }
 function firstSentence(text) { return (text || "").split(/(?<=[.。!?！？])\s+/)[0]; }
 // Translation caches can retain "Unknown" beside a translated status. Normalize only
 // for comparison; findings keep their wording, markup and privacy boundaries.
@@ -182,13 +179,6 @@ function orgHidden(r) {
   }
   return false;
 }
-function orgTile(r, size = "") { return el("span", { class: "ov-tile " + size, "aria-hidden": "true", text: [...orgName(r)][0].toUpperCase() }); }
-function orgFace(p, size = "") {
-  const words = p.title.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/);
-  const initials = (words.length > 1 ? words[0][0] + words.at(-1)[0] : [...(words[0] || "?")].slice(0, 2).join("")).toUpperCase();
-  return el("span", { class: "ov-av " + size, "aria-hidden": "true", text: initials });
-}
-function orgChip(tone, text) { return el("span", { class: "ov-chip " + tone, text }); }
 function orgLock() { return el("span", { class: "ov-lock" }, [orgIcon("lock"), orgT("Personal · shown only on this Mac")]); }
 function orgFirstName(p) { return p.title.trim().split(/\s+/)[0]; }
 
@@ -249,21 +239,23 @@ function orgRows() {
     return { r, pages, people, units: pages.flatMap(page => orgUnitNames(page)), last: [...pages.map(page => known(page).last), ...people.map(orgLast)].filter(Boolean).sort().at(-1) || "" };
   });
 }
-// Organisations use the same chooser, blank-last sorter and phone cards as People.
-const ORG_TABLE_ZH = {
-  "By structure": "按结构", "Flat": "平铺", "List layout": "列表布局", "Subordinate units": "下属单位", "{n} units · {m} people": "{n} 个下属单位 · {m} 人",
-  "Kind": "类别", "Unclassified": "未分类", "Derived": "推断", "What they do / to you": "业务 / 与你的关系", "Website": "官网", "People known there": "认识的人", "Activity": "活跃度", "Legal entity": "法律实体", "Parent": "上级组织", "{n} messages · 90 days": "90 天 · {n} 条消息",
-  "company": "公司", "service": "服务", "team": "团队", "course": "课程", "event": "活动",
-  "club": "社团",
+// One zh map for the organisation pages: the kinds the pages write and the words the list says.
+Object.assign(ORG_UI_ZH, {
+  "Kind": "类别", "Unclassified": "未分类", "Website": "官网", "Legal entity": "法律实体", "Parent": "上级组织",
+  "company": "公司", "service": "服务", "event": "活动", "club": "社团",
   "Filter organisations, people, domains": "搜索组织、联系人或域名",
-};
-function orgTableT(key, values = {}) {
-  return uiLanguage === "zh" && ORG_TABLE_ZH[key] ? ORG_TABLE_ZH[key].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "") : orgT(key, values);
-}
-let orgTableColumns = null;
-const ORG_SORT = { sort: "last", desc: true, text: "" };
-let orgListMode = "tree";
-let orgCollapsed = new Set();
+  "In touch in the last 30 days": "最近 30 天有往来", "Earlier this year": "今年早些时候", "Longer ago, or no contact on record": "更早以前，或没有往来记录",
+  "Only a name so far": "目前只知道名字", "1 organisation": "1 个组织", "1 person": "1 人", "{n} people": "{n} 人",
+  "last contact {date}": "最近往来 {date}", "no contact on record": "没有往来记录",
+  "Includes": "包括", "Other units": "其他单位", "Units": "单位", "and {n} more": "等另外 {n} 个",
+  "{month}: no messages": "{month}：没有消息", "{month}: 1 message": "{month}：1 条消息", "{month}: {n} messages": "{month}：{n} 条消息",
+  "Messages with {org} over the last 12 months: {n}": "最近 12 个月与 {org} 的消息：{n} 条",
+  "Contact over the last 12 months": "最近 12 个月的往来", "1 message in the last 90 days": "最近 90 天 1 条消息", "{n} messages in the last 90 days": "最近 90 天 {n} 条消息",
+  "No messages in the last 90 days": "最近 90 天没有消息",
+  "People": "人物", "{people}, by last contact": "{people}，按最近往来排列", "{people} in {units}, by last contact": "{people}，分属 {units}，按最近往来排列", "1 unit": "1 个单位",
+  "1 more person": "还有 1 人", "{n} more people": "还有 {n} 人", "no contact on record yet": "还没有往来记录",
+  "Last contact {date}": "最近往来 {date}"
+});
 function orgFact(r, key, raw = false) {
   const fields = parseFacts(r).get(key) || r.facts?.[key] || [];
   const summary = ["What they do", "To you"].includes(key);
@@ -303,149 +295,113 @@ function orgActivity(people) {
     weekly_messages: Array.from({length: 52}, (_, i) => stats.reduce((n, s) => n + (s.weekly_messages?.[i] || 0), 0)),
     last_mail: stats.map(s => s.last_mail || "").sort().at(-1) || "" };
 }
-function orgTableRow(o) {
-  const {r, people} = o, hidden = orgHidden(r);
+
+// ---------- the contact strip: twelve months of messages, read against one scale ----------
+// weekly_messages is 52 weeks, oldest first. A cell is a month of them; its shade is its share of `scale`, the
+// busiest month of everything drawn beside it, so two strips on one page can be compared by eye. Every cell
+// says its month and its count in words: the colour is never the only carrier.
+function orgMonths(weekly) {
+  return Array.from({ length: 12 }, (_, i) => (weekly || []).slice(Math.round(i * 52 / 12), Math.round((i + 1) * 52 / 12)).reduce((n, x) => n + (x || 0), 0));
+}
+function orgHeat(n, scale) { return !n || !scale ? 0 : Math.max(1, Math.min(4, Math.ceil(4 * n / scale))); }
+function orgStrip(rel, scale, name) {
+  const months = rel ? orgMonths(rel.weekly_messages) : [], total = months.reduce((n, x) => n + x, 0);
+  if (!total) return null;
+  const now = new Date(calendarDay(REM.as_of || new Date().toISOString()) + "T00:00:00Z").getTime();
+  return el("ol", { class: "org-strip", "aria-label": orgT("Messages with {org} over the last 12 months: {n}", { org: name, n: total }) }, months.map((n, i) => {
+    const month = new Date(now - (52 - (i + .5) * 52 / 12) * 7 * DAY_MS).toLocaleDateString(uiLocale(), { timeZone: "UTC", month: "long", year: "numeric" });
+    const words = orgT(!n ? "{month}: no messages" : n === 1 ? "{month}: 1 message" : "{month}: {n} messages", { month, n });
+    return el("li", { "data-heat": String(orgHeat(n, scale || Math.max(...months))), "data-count": String(n), title: words, "aria-label": words });
+  }));
+}
+
+// ---------- the list (#3090): one column, the same at 1440 and at 390 ----------
+// Three worded bands by last contact, newest first inside each. A unit is said inside its organisation's row,
+// never as a row of its own. What is not known is left out, never drawn as a dash.
+const ORG_BANDS = [["recent", "In touch in the last 30 days"], ["year", "Earlier this year"], ["older", "Longer ago, or no contact on record"]];
+function orgListRow(o) {
+  const { r, people } = o, hidden = orgHidden(r);
   const rel = hidden ? null : orgActivity(people);
-  const dates = [r, ...people].map(p => orgFact(p, "First contact")).filter(Boolean).sort();
-  return { ...o, rel, website: hidden ? null : orgWebsite(r, people),
-    first: hidden ? "" : dates[0] || "", last: hidden ? "" : [o.last, rel?.last_mail?.slice(0, 10)].filter(Boolean).sort().at(-1) || "",
-    kind: hidden ? "" : r.unit_kind || r.kind || orgFact(r, "Kind"),
+  return { ...o, rel, last: hidden ? "" : [o.last, rel?.last_mail?.slice(0, 10)].filter(Boolean).sort().at(-1) || "",
     summary: hidden ? "" : orgSummary(orgFact(r, "What they do")) || orgSummary(orgRelation(r)),
-    location: hidden ? "" : orgFact(r, "Location"), legal: hidden ? "" : orgFact(r, "Legal entity"),
-    text: [orgName(r), hidden ? "" : [orgRelation(r), ...people.map(p => p.title), ...(o.units || []), r.domain || ""].join(" ")].join(" ").toLowerCase() };
+    text: [orgName(r), hidden ? "" : [orgRelation(r), ...people.map(p => p.title), ...(o.units || []), r.domain || "", orgWebsite(r, people)?.url.replace(/^https?:\/\/(?:www\.)?/i, "") || ""].join(" ")].join(" ").toLowerCase() };
 }
-function orgVisibleRows(rows, collapsed, depth = 0, seen = new Set()) {
-  return rows.flatMap(d => {
-    if (seen.has(d.r.path)) return [];
-    seen.add(d.r.path);
-    const expanded = !collapsed.has(d.r.path);
-    return [{...d, depth, expanded}, ...(expanded ? orgVisibleRows(d.children || [], collapsed, depth + 1, seen) : [])];
-  });
+// The units directly inside an organisation; two child pages with one name are one unit (#3160).
+function orgListUnits(d) {
+  if (orgHidden(d.r)) return [];
+  const named = new Map();
+  for (const r of d.pages.flatMap(page => (page.children || []).map(byPath).filter(Boolean)).filter(r => !d.pages.includes(r) && !personAsOrg(r) && !orgHidden(r)))
+    if (!named.has(orgName(r).toLowerCase())) named.set(orgName(r).toLowerCase(), r);
+  return [...named.values()];
 }
-function orgNameCell(d, draw) {
-  const {r} = d, hidden = orgHidden(r);
-  const logo = !hidden && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(r.logo || "")
-    ? el("img", {class: "org-logo", src: r.logo, alt: ""}) : orgTile(r, "org-logo");
-  const toggle = !d.flat && d.children?.length ? el("button", {type: "button", class: "org-disclosure", "aria-label": orgTableT("Units and people") + " · " + orgName(r),
-    "aria-expanded": String(!!d.expanded), text: d.expanded ? "▾" : "▸"}) : null;
-  if (toggle) toggle.onclick = () => {
-    const collapsed = d.expanded;
-    d.expanded = !collapsed;
-    for (const paths of [orgCollapsed, ORG_SORT.search?.collapsed].filter(Boolean)) {
-      collapsed ? paths.add(r.path) : paths.delete(r.path);
-    }
-    readerStorage("co-rem-org-collapsed", [...orgCollapsed].join("\n"));
-    draw();
-  };
-  const summary = d.unitCount && !hidden ? el("small", {class: "org-unit-summary", text: orgTableT("{n} units · {m} people", {n: d.unitCount, m: d.people.length})}) : null;
-  const path = d.flat && d.ancestors?.length ? el("small", {class: "org-unit-path", text: [...d.ancestors, orgName(r)].join(" › ")}) : null;
-  const guides = Array.from({length: d.depth || 0}, (_, i) => el("span", {class: "org-tree-guide", "aria-hidden": "true", style: `left:${i * 18 + 8}px`}));
-  const disclosure = toggle || (!d.flat ? el("span", {class: "org-disclosure-space", "aria-hidden": "true"}) : null);
-  return el("span", {class: "nm org-table-name", style: `padding-left:${(d.depth || 0) * 18}px`},
-    [...guides, disclosure, logo, el("span", {class: "org-name-text"}, [el("a", {href: href(r), text: orgName(r)}), summary, path]), hidden ? orgLock() : null]);
+function orgBand(d) {
+  const days = d.last ? daysSince(d.last.slice(0, 10)) : null;
+  return days == null ? "older" : days <= 30 ? "recent" : days <= 365 ? "year" : "older";
 }
-function orgWebsiteCell(d) {
-  return d.website ? el("span", {class: "org-site"}, [el("a", {href: d.website.url, target: "_blank", rel: "noopener",
-    text: d.website.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}), d.website.derived ? el("span", {class: "org-derived", title: orgTableT("Derived"), "aria-label": orgTableT("Derived")}) : null]) : textCell("");
+function orgThin(d) { return !orgHidden(d.r) && !d.people.length && !d.summary && !d.last && !d.units.length; }
+function orgListOrder(a, b) { return b.last.localeCompare(a.last) || b.people.length - a.people.length || orgName(a.r).localeCompare(orgName(b.r)); }
+function orgMetaWords(d) {
+  const n = d.people.length;
+  return [n ? orgT(n === 1 ? "1 person" : "{n} people", { n }) : "",
+    d.last ? orgT("last contact {date}", { date: calendarDate(d.last.slice(0, 10)) }) : orgT("no contact on record")].filter(Boolean).join(" · ");
 }
-const ORG_COLUMNS = [
-  {key: "name", label: "Organisation", sort: d => orgName(d.r), cell: orgNameCell},
-  {key: "kind", label: "Kind", sort: d => blank(d.kind), cell: d => textCell(ORG_KINDS[d.kind] ? orgTableT(ORG_KINDS[d.kind]) : orgTableT(d.kind))},
-  {key: "summary", label: "What they do / to you", sort: d => blank(d.summary), cell: d => textCell(d.summary)},
-  {key: "website", label: "Website", sort: d => blank(d.website?.url), cell: orgWebsiteCell},
-  {key: "location", label: "Location", sort: d => blank(d.location), cell: d => textCell(d.location)},
-  {key: "people", label: "People known there", num: true, desc: true, sort: d => orgHidden(d.r) ? null : d.people.length,
-    cell: d => orgHidden(d.r) ? textCell("") : el("span", {class: "mono", text: String(d.people.length)})},
-  {key: "activity", label: "Activity", desc: true, sort: d => d.rel?.messages_90d || null, cell: d => d.rel?.messages_90d ? el("span", {class: "org-activity"},
-    [el("span", {class: "mono", text: orgTableT("{n} messages · 90 days", {n: d.rel.messages_90d})})]) : textCell("")},
-  {key: "last", label: "Last contact", desc: true, sort: d => blank(d.last), cell: d => d.last ? el("span", {class: "mono", text: calendarDate(d.last)}) : textCell("")},
-  {key: "first", label: "First contact", extra: true, sort: d => blank(d.first), cell: d => d.first ? el("span", {class: "mono", text: calendarDate(d.first)}) : textCell("")},
-  {key: "units", label: "Subordinate units", extra: true, num: true, desc: true, sort: d => orgHidden(d.r) ? null : d.unitCount,
-    cell: d => orgHidden(d.r) ? textCell("") : el("span", {class: "mono", text: String(d.unitCount)})},
-  {key: "legal", label: "Legal entity", extra: true, sort: d => blank(d.legal), cell: d => textCell(d.legal)},
-  {key: "parent", label: "Parent", extra: true, sort: d => blank(byPath(d.r.parent)?.title), cell: d => byPath(d.r.parent) ? el("a", {href: href(byPath(d.r.parent)), text: orgName(byPath(d.r.parent))}) : textCell("")}
-];
-function orgTableChildren(d, seen = new Set()) {
-  if (seen.has(d.r.path) || orgHidden(d.r)) return [];
-  const next = new Set([...seen, d.r.path]);
-  const named = new Map();  // two child pages with one name under one parent are one unit (#3160)
-  for (const r of d.pages.flatMap(r => (r.children || []).map(byPath).filter(Boolean)).filter(r => !next.has(r.path) && !personAsOrg(r)))
-    if (!named.has(orgName(r).toLowerCase()) || orgHidden(r)) named.set(orgHidden(r) ? r.path : orgName(r).toLowerCase(), r);
-  return [...named.values()].map(r => {
-    const people = typeof orgMembership === "function" ? orgMembership(r).all : orgMembers(r), last = [known(r).last, ...people.map(orgLast)].filter(Boolean).sort().at(-1) || "";
-    const child = orgTableRow({r, pages: [r], people, last, units: orgUnitNames(r)});
-    child.ancestors = [...(d.ancestors || []), orgName(d.r)];
-    child.children = orgTableChildren(child, next);
-    child.unitCount = child.children.length;
-    return child;
-  });
+function orgUnitLine(d) {
+  const shown = d.units.slice(0, 6), more = d.units.length - shown.length;
+  if (!shown.length) return null;
+  const comma = uiLanguage === "zh" ? "、" : ", ";
+  return el("p", { class: "org-units" }, [orgT("Includes") + (uiLanguage === "zh" ? "：" : " "),
+    ...shown.flatMap((unit, i) => [i ? comma : "", el("a", { href: href(unit), text: orgName(unit) })]),
+    more > 0 ? (uiLanguage === "zh" ? "，" : ", ") + orgT("and {n} more", { n: more }) : ""]);
+}
+function orgListItem(d, scale) {
+  const { r } = d, hidden = orgHidden(r);
+  const logo = !hidden && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(r.logo || "") ? el("img", { class: "org-logo", src: r.logo, alt: "" }) : null;
+  return el("li", { class: "org-row" }, [
+    el("div", { class: "org-main" }, [el("h3", { class: "org-name" }, [logo, el("a", { href: href(r), text: orgName(r) })]),
+      hidden ? orgLock() : null, d.summary ? el("p", { class: "org-say" }, [orgProse(orgSentence(d.summary), { quote: false })]) : null, orgUnitLine(d)]),
+    hidden ? null : el("div", { class: "org-side" }, [orgStrip(d.rel, scale, orgName(r)), el("span", { class: "org-meta", text: orgMetaWords(d) })])]);
+}
+function orgBandSection([key, words], rows, scale) {
+  return rows.length ? el("section", { class: "org-band", "data-band": key }, [el("h2", { text: orgT(words) }),
+    el("ul", { class: "org-rows" }, rows.map(d => orgListItem(d, scale)))]) : null;
+}
+function orgThinRun(rows) {
+  if (!rows.length) return null;
+  return el("section", { class: "org-thin" }, [el("h2", { text: orgT("Only a name so far") }),
+    el("p", {}, rows.flatMap((d, i) => [i ? (uiLanguage === "zh" ? "、" : ", ") : "", el("a", { href: href(d.r), text: orgName(d.r) })]))]);
+}
+// One scale for every strip on the page: the busiest month of any organisation.
+function orgScale(rows) { return Math.max(0, ...rows.flatMap(d => d.rel ? orgMonths(d.rel.weekly_messages) : [])); }
+// What the list draws for a filter: the rows of each band in reading order, then the names that are only names.
+function orgListPlan(rows, query) {
+  const needle = (query || "").trim().toLowerCase(), shown = rows.filter(d => !needle || d.text.includes(needle));
+  const full = shown.filter(d => !orgThin(d)).sort(orgListOrder);
+  return { shown: shown.length, bands: ORG_BANDS.map(band => [band, full.filter(d => orgBand(d) === band[0])]),
+    thin: shown.filter(orgThin).sort((a, b) => orgName(a.r).localeCompare(orgName(b.r))) };
 }
 function orgsView() {
-  document.getElementById("main").textContent = "";
-  const rows = orgRows().map(orgTableRow);
-  // A column empty for 80% or more of the rows is left out of the default set (#3131, #3160); Columns still offers it.
-  const sparse = ORG_COLUMNS.filter(c => c.key !== "name" && rows.length >= 5 && rows.filter(d => c.sort(d) == null || c.sort(d) === "").length / rows.length >= 0.8).map(c => c.key);
-  orgTableColumns ??= peopleColumnKeys(null, ORG_COLUMNS).filter(key => !sparse.includes(key));
-  for (const d of rows) { d.children = orgTableChildren(d); d.unitCount = d.children.length; }
-  if (orgFilter.tab !== "all" && !rows.some(d => [d, ...orgDescendants(d)].some(child => child.kind === orgFilter.tab))) orgFilter.tab = "all";
-  peopleView([], {category: "orgs", translate: orgTableT,
-    widths: {name: 20, kind: 8, summary: 22, website: 13, location: 13, people: 6, activity: 10, last: 8, first: 9, legal: 16, parent: 14}, columns: ORG_COLUMNS, state: ORG_SORT, rows,
-    chosen: () => orgTableColumns, choose: keys => { orgTableColumns = keys; }, storage: "co-rem-org-columns",
-    clear: () => { ORG_SORT.text = ""; orgFilter.tab = "all"; orgsView(); },
-    className: "ov-list org-directory", tableClass: "org-table", rowClass: "org-table-row",
-    title: orgTableT("{n} organisations", {n: rows.length}), placeholder: "Filter organisations, people, domains",
-    matches: (d, needle) => orgFilterRows([d], orgFilter.tab, needle).length > 0,
-    visible: orgListRows, filters: draw => orgListControls(rows, draw)});
-  const directory = document.querySelector(".org-directory");
-  // Capture the user's sort intent, including clicking the already selected Last contact.
-  directory.addEventListener("click", event => { if (event.target.closest("th button")) orgListMode = "flat"; }, true);
-  directory.addEventListener("change", event => { if (event.target.matches(".people-sort")) orgListMode = "flat"; }, true);
-}
-function orgListRows(rows, col, state) {
-  const all = rows.flatMap(d => [d, ...orgDescendants(d)]);
-  for (const d of all) d.keys = {[col.key]: col.sort(d)};
-  const order = list => list.sort(peopleOrder(col, state.desc));
-  const needle = state.text.trim().toLowerCase();
-  if (state.search?.text !== needle) state.search = {text: needle, collapsed: new Set()};
-  document.querySelectorAll(".org-layout-switch button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === orgListMode)));
-  if (orgListMode === "flat") return order(all.filter(d => (orgFilter.tab === "all" || d.kind === orgFilter.tab) && (!needle || d.text.includes(needle))))
-    .map(d => ({...d, flat: true, depth: 0}));
-  const sortTree = list => order(list).map(d => ({...d, children: sortTree(d.children || [])}));
-  const filtered = sortTree(orgFilterRows(rows, "all", needle));
-  return orgVisibleRows(filtered, needle ? state.search.collapsed : orgCollapsed);
-}
-function orgListControls(rows, draw) {
-  const layout = el("div", {class: "org-layout-switch", role: "group", "aria-label": orgTableT("List layout")});
-  for (const [mode, label] of [["tree", "By structure"], ["flat", "Flat"]]) {
-    const button = el("button", {type: "button", "data-mode": mode, "aria-pressed": String(orgListMode === mode), text: orgTableT(label)});
-    button.onclick = () => {
-      orgListMode = mode;
-      if (mode === "tree") { orgFilter.tab = "all"; ORG_SORT.sort = "last"; ORG_SORT.desc = true; orgsView(); }
-      else draw();
-    };
-    layout.append(button);
-  }
-  return el("div", {class: "org-list-controls"}, [layout, orgKindFilters(rows, draw)]);
-}
-function orgFilterRows(rows, kind, needle) {
-  return rows.flatMap(d => {
-    const children = orgFilterRows(d.children || [], kind, needle);
-    const matches = (kind === "all" || d.kind === kind) && (!needle || d.text.includes(needle));
-    return matches || children.length ? [{...d, children}] : [];
-  });
-}
-function orgDescendants(d) { return (d.children || []).flatMap(child => [child, ...orgDescendants(child)]); }
-function orgKindFilters(rows, draw) {
-  const kinds = [...new Set(rows.flatMap(d => [d, ...orgDescendants(d)]).map(d => d.kind))].sort();
-  const bar = el("div", {class: "org-kind-filters", role: "group", "aria-label": orgTableT("Kind")});
-  const tabs = ["all", ...kinds];
-  if (!tabs.includes(orgFilter.tab)) orgFilter.tab = "all";
-  bar.append(...tabs.map(kind => {
-    const button = el("button", {type: "button", "aria-pressed": String(orgFilter.tab === kind), text: kind === "all" ? orgTableT("All") : orgTableT(ORG_KINDS[kind] || kind || "Unclassified")});
-    button.onclick = () => { orgFilter.tab = kind; orgListMode = "flat"; bar.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === button))); draw(); };
-    return button;
-  }));
-  return bar;
+  const main = document.getElementById("main");
+  main.textContent = "";
+  const rows = orgRows().map(orgListRow);
+  for (const d of rows) d.units = orgListUnits(d);
+  const scale = orgScale(rows);
+  const body = el("div", { class: "org-bands" });
+  const find = el("input", { type: "search", class: "org-find", placeholder: orgT("Filter organisations, people, domains"),
+    "aria-label": t("Filter {category}", { category: label("orgs").toLowerCase() }) });
+  const clear = () => { find.value = orgFilter.query = ""; draw(); find.focus(); };
+  const draw = () => {
+    const plan = orgListPlan(rows, orgFilter.query);
+    body.replaceChildren(...[...plan.bands.map(([band, inBand]) => orgBandSection(band, inBand, scale)), orgThinRun(plan.thin),
+      plan.shown ? null : rows.length ? emptyState("No matching pages", "Clear filters →", "#c=orgs", clear) : emptyState("No pages yet")].filter(Boolean));
+  };
+  find.value = orgFilter.query;
+  find.oninput = () => { orgFilter.query = find.value; draw(); };
+  // Enter opens the first match: type a name, press Enter, you are on the page.
+  find.onkeydown = event => { const first = body.querySelector(".org-name a, .org-thin a"); if (event.key === "Enter" && first) location.hash = first.getAttribute("href"); };
+  draw();
+  main.appendChild(el("div", { class: "ov org-list" }, [
+    el("div", { class: "category-head" }, [el("h1", { text: label("orgs") }), rows.length ? el("span", { class: "mono", text: orgT(rows.length === 1 ? "1 organisation" : "{n} organisations", { n: rows.length }) }) : null]),
+    rows.length ? find : null, body]));
 }
 function orgUnitNames(r, seen = new Set()) {
   if (!r || seen.has(r.path)) return [];
@@ -453,43 +409,18 @@ function orgUnitNames(r, seen = new Set()) {
   return (r.children || []).map(byPath).filter(child => child && !seen.has(child.path) && !orgHidden(child))
     .flatMap(child => [child.title, ...orgUnitNames(child, seen)]);
 }
-// The organisation's shape, compact: an icicle with one band per level (deeper units fold into the
-// second), each cell as wide as the people you know there. Both bands share the first band's
-// widths, so a unit sits under its branch; a branch's own people leave its part of band two empty.
-function orgShapeLine(r, people) {
-  const { tree } = orgUnitTree(r, people, []);
-  if (!tree.units.length) return null;
-  const loose = orgLoose(tree), branches = [...tree.units].sort(orgByActivity);
-  const cell = (n, name, cls = "") => el("i", { class: cls, style: `flex-grow:${n}`, title: name + " · " + n });
-  const part = (n, kids) => el("span", { style: `flex-grow:${n}` }, [...kids, el("b", { style: `flex-grow:${Math.max(0, n - kids.reduce((sum, kid) => sum + Number(kid.style.flexGrow), 0))}` })]);
-  const top = [...branches.map(u => cell(unitPeople(u).length, u.name)), loose.length ? cell(loose.length, orgT("Department not known yet"), "loose") : null].filter(Boolean);
-  const under = [...branches.map(u => part(unitPeople(u).length, [...u.units].sort(orgByActivity).map(child => cell(unitPeople(child).length, child.name)))),
-    loose.length ? part(loose.length, []) : null].filter(Boolean);
-  const bands = [el("span", { class: "ov-band" }, top), branches.some(u => u.units.length) ? el("span", { class: "ov-band" }, under) : null];
-  return el("div", { class: "ov-shape" }, [el("span", { class: "ov-icicle", "aria-hidden": "true" }, bands),
-    el("small", { class: "ov-meta", text: orgT("{n} units · {m} people", { n: orgUnitCount(tree), m: people.length }) })]);
-}
-function orgFaces(people) {
-  if (!people.length) return el("span", { class: "ov-stack" });
-  const shown = [...people].sort((a, b) => known(b).last.localeCompare(known(a).last)).slice(0, 3);
-  return el("span", { class: "ov-stack", title: people.map(p => p.title).join(", ") },
-    [...shown.map(p => orgFace(p, "xs")), people.length > 3 ? el("em", { text: "+" + (people.length - 3) }) : null]);
-}
 
-// ---------- one organisation: a knowledge article (#3036), read like a book ----------
-// Facts belong in sentences; the tree preserves the recorded structure (#2992).
-let orgCurrent = null;
-
+// ---------- one organisation (#3090): one column, said once ----------
+// Where it sits, its name, one sentence of what it is to you, the facts REM knows, twelve months of contact,
+// the people by unit, the history, what it connects to. A count is said once, in the place it belongs to.
 function orgPage(r) {
   const box = el("div", { class: "ov ov-page ov-r6" });
-  orgCurrent = null;
   if (orgHidden(r)) {
     box.append(el("section", { class: "ov-stage ov-closed" }, [orgOver(r), el("div", { class: "ov-say" }, [el("h1", { class: "ov-name", text: orgName(r) })])]), orgCurtain(r));
     return box;
   }
   const v = orgView(r);
-  orgCurrent = v;
-  box.append(...[orgStage(v), orgMilestones(v), orgConnections(v), orgCoda(v)].filter(Boolean));
+  box.append(...[orgStage(v), orgFacts(v), orgRhythm(v), orgPeople(v), orgMilestones(v), orgConnections(v)].filter(Boolean));
   return box;
 }
 function svgEl(tag, attrs = {}, children = []) {
@@ -500,12 +431,16 @@ function svgEl(tag, attrs = {}, children = []) {
 }
 
 function orgView(r) {
-  const fallbackAll = typeof orgMembership === "function" ? null : orgMembers(r);
-  const membership = fallbackAll ? { all: fallbackAll, direct: fallbackAll, descendant: [], totalCount: fallbackAll.length, directCount: fallbackAll.length, descendantCount: 0 } : orgMembership(r), people = membership.all, { tree } = orgUnitTree(r, people, []);
+  const membership = orgMembership(r), people = membership.all, { tree } = orgUnitTree(r, people, []);
   const v = { r, people, membership, tree };
   v.events = orgEvents(r, people);
+  // Mapped organisations often have no History: their contacts still carry mail and index dates.
+  v.first = orgFirstContact(v);
+  v.last = orgLastContact(v);
   return v;
 }
+function orgFirstContact(v) { return [...[v.r, ...v.people].flatMap(p => [facts(p).first, orgFact(p, "First contact")]), ...v.events.map(e => e.day)].filter(Boolean).sort()[0] || ""; }
+function orgLastContact(v) { return [known(v.r).last, ...v.people.map(orgLast), ...v.events.map(e => e.day)].filter(Boolean).sort().at(-1) || ""; }
 // A person's last contact: the page's own date, or the newest dated History line on it.
 function orgLast(p) {
   const days = [known(p).last, ...historyItems((section(p, "history") || { text: "" }).text).map(item => item.day).filter(day => day.length === 10)];
@@ -520,7 +455,7 @@ function orgCrumb(r) {
   const chain = [], seen = new Set([r.path]);
   for (let page = byPath(r.parent); page && !seen.has(page.path); page = byPath(page.parent)) { seen.add(page.path); chain.unshift(page); }
   const links = chain.length ? chain.map(page => el("a", { href: href(page), text: orgName(page) }))
-    : [el("a", { href: categoryHref("orgs"), text: label("orgs") }), ...(r.kind ? [document.createTextNode(orgTableT(ORG_KINDS[r.kind] || r.kind))] : [])];
+    : [el("a", { href: categoryHref("orgs"), text: label("orgs") }), ...(r.kind ? [document.createTextNode(orgT(ORG_KINDS[r.kind] || r.kind))] : [])];
   return el("div", { class: "ov-crumb", role: "navigation", "aria-label": orgT("Where this sits") }, links.flatMap((node, i) => i ? [" › ", node] : [node]));
 }
 function orgOver(r) {
@@ -530,7 +465,7 @@ function orgStage(v) {
   const r = v.r;
   return el("section", { class: "ov-stage" }, [orgOver(r),
     el("div", { class: "ov-say" }, [el("h1", { class: "ov-name", lang: nameLang(orgName(r)), "aria-label": orgName(r), text: orgName(r) }),
-      pageTagRow(r), orgOpening(v), recordActs(r)]), orgTree(v)]);
+      pageTagRow(r), orgOpening(v), recordActs(r)])]);
 }
 function stripStaleOrgPeopleCount(text) {
   if (!text) return "";
@@ -543,77 +478,133 @@ function stripStaleOrgPeopleCount(text) {
     .trim();
   return cleaned;
 }
-function orgOpening(v) {
-  const fallbackPeople = v.people || [];
-  const membership = v.membership || (typeof orgMembership === "function" && v.r ? orgMembership(v.r) : { all: fallbackPeople, direct: fallbackPeople, descendant: [], totalCount: fallbackPeople.length, directCount: fallbackPeople.length, descendantCount: 0 });
-  const cleanStale = typeof stripStaleOrgPeopleCount === "function" ? stripStaleOrgPeopleCount : (s => s);
-  const summary = cleanStale(orgSummary(known(v.r).summary));
-  const relation = cleanStale(orgRelation(v.r));
-  // Mapped organisations often have no History: their contacts still carry mail/index dates.
-  const first = [...[v.r, ...v.people].flatMap(p => [facts(p).first, orgFact(p, "First contact")]),
-    ...v.events.map(e => e.day)].filter(Boolean).sort()[0];
-  const last = [known(v.r).last, ...v.people.map(orgLast), ...v.events.map(e => e.day)].filter(Boolean).sort().at(-1);
-  const sentence = text => text ? text + (/[。.!?！？]$/.test(text) ? " " : uiLanguage === "zh" ? "。" : ". ") : "";
-  const { totalCount, directCount, descendantCount } = membership;
-  const count = descendantCount > 0
-    ? (uiLanguage === "zh"
-      ? `你认识这里共 ${totalCount} 人（直接在本机构 ${directCount} 人，下属单位 ${descendantCount} 人）。`
-      : `You know ${totalCount} ${totalCount === 1 ? "person" : "people"} ${directCount ? "here" : "across its units"} (${directCount} direct, ${descendantCount} in subordinate units). `)
-    : (uiLanguage === "zh"
-      ? `你认识这里的 ${totalCount} 个人。`
-      : `You know ${totalCount} ${totalCount === 1 ? "person" : "people"} here. `);
-  const through = [...v.people].sort((a, b) => orgLast(b).localeCompare(orgLast(a)) || a.title.localeCompare(b.title))
-    .slice(0, 4).map(orgPersonLabel).join(uiLanguage === "zh" ? "、" : ", ");
-  const recent = v.people.length > 4;
-  const contact = through ? (uiLanguage === "zh" ? `${recent ? "最近往来的 4 位联系人是" : "往来联系人包括"} ${through}。` : `${recent ? "Your most recent 4 contacts are" : "Your contacts include"} ${through}. `) : "";
-  const normalized = text => text.toLocaleLowerCase().replace(/[\s。.!?！？]+$/u, "").replace(/\s+/g, " ");
-  return el("p", { class: "ov-sub ov-opening" }, [orgProse(sentence(summary), { quote: false }),
-    relation && !normalized(summary).includes(normalized(relation)) ? orgProse(sentence(relation), { quote: false }) : null, count, contact,
-    first ? sentence(orgT("In touch since {date}", { date: calendarDate(first) })) : "",
-    last ? sentence(orgT("Last contact {date}", { date: calendarDate(last) })) : ""]);
+// The first sentence of a passage; a labelled passage is held as one token so it never ends the sentence.
+function orgSentence(text) {
+  const held = [];
+  const masked = privatePassages(String(text || ""), passage => "\u0006" + (held.push(passage) - 1) + "\u0006");
+  return firstSentence(masked).replace(/\u0006(\d+)\u0006/g, (_, i) => held[i]);
 }
-// ---------- the tree: organisation → units → people (#2992) ----------
-// The radial picture read as scattered dots (owner, 2026-11-13: «那应该是一个树状图吧»). Real
-// organisations are shallow (three levels) but wide, with long unit codes and most people not yet
-// placed in a unit, so an indented tree is the form that keeps every name whole at 390px: an org
-// chart runs off the side and an icicle has no room for the names. The most recently
-// active branch comes first; people whose unit is not known are the last row, never a branch.
-function orgUnitCount(unit) { return unit.units.reduce((n, child) => n + 1 + orgUnitCount(child), 0); }
+// One sentence of state: what the organisation is, or failing that what it is to you. People, dates and counts
+// are not recited here; each is said once below, where it can be read and followed.
+function orgOpening(v) {
+  const words = orgSentence(stripStaleOrgPeopleCount(orgSummary(known(v.r).summary))) || stripStaleOrgPeopleCount(orgRelation(v.r));
+  return words ? el("p", { class: "ov-sub ov-opening" }, [orgProse(words, { quote: false })]) : null;
+}
+// The facts REM knows, cited as the page cites them; a fact it does not know is not a row. Contact dates the
+// page does not state are read from the people there and marked as derived.
+// What the organisation is to the owner, as the page or the night's pass wrote it, whole.
+function orgToYou(r) {
+  const stated = (parseFacts(r).get("To you") || r.facts?.["To you"] || []).map(item => orgSummary(item.value)).filter(Boolean).join("; ");
+  return stated || orgSummary(r.to_you);
+}
+// The opening is one sentence. A recorded relationship it does not already say is a fact of its own, never dropped.
+function orgRelationFact(v) {
+  const plain = text => plainLine(String(text || ""), true).toLowerCase().replace(/[\s.。;；!！]+$/, "");
+  const toYou = orgToYou(v.r), opening = plain(orgOpening(v)?.textContent);
+  if (!toYou || (opening && (opening.includes(plain(toYou)) || plain(toYou).includes(opening)))) return null;
+  return orgProse(toYou, { quote: false });
+}
+function orgFactRows(v, stated) {
+  const derived = text => el("span", { class: "val derived", text });
+  const site = orgWebsite(v.r, v.people) || (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i.test(v.r.domain || "") ? { url: "https://" + v.r.domain } : null);
+  return [["Website", site ? el("a", { class: "val", href: site.url, target: "_blank", rel: "noopener", text: site.url.replace(/^https?:\/\//, "").replace(/\/$/, "") }) : null],
+    ["First contact", v.first ? derived(calendarDate(v.first)) : null], ["Last contact", v.last ? derived(calendarDate(v.last)) : null]]
+    .filter(([label, node]) => node && !stated.has(t(label)));
+}
+function orgFacts(v) {
+  const card = factList(v.r), dl = card?.querySelector(".factlist") || el("dl", { class: "factlist" });
+  // A stated fact that is only a mapped placeholder ("Unknown — not investigated yet", in any stored language) is no fact.
+  for (const dd of [...dl.querySelectorAll("dd")]) {
+    const words = dd.cloneNode(true);
+    words.querySelectorAll(".cite, .copy").forEach(node => node.remove());
+    if (words.textContent.trim() && !orgSummary(words.textContent)) { dd.previousElementSibling?.remove(); dd.remove(); }
+  }
+  const stated = new Set([...dl.querySelectorAll("dt")].map(dt => dt.textContent)), relation = stated.has(t("To you")) ? null : orgRelationFact(v);
+  if (relation) dl.prepend(el("dt", { text: t("To you") }), el("dd", {}, [relation]));
+  for (const [label, node] of orgFactRows(v, stated)) dl.append(el("dt", { text: t(label) }), el("dd", {}, [node]));
+  // First and last contact read as one pair, wherever the page's own facts put the first.
+  const dts = [...dl.querySelectorAll("dt")], first = dts.find(dt => dt.textContent === t("First contact")), last = dts.find(dt => dt.textContent === t("Last contact"));
+  if (first && last) first.nextElementSibling.after(last, last.nextElementSibling);
+  if (!dl.children.length) return null;
+  const missing = card?.querySelector(".fact-missing")?.textContent || null;
+  return el("section", { class: "ov-facts", "aria-label": t("Facts"), ...(missing ? { title: missing } : {}) }, [dl]);
+}
+function orgRhythm(v) {
+  const rel = orgActivity(v.people), strip = orgStrip(rel, 0, orgName(v.r));
+  if (!strip) return null;
+  const n = rel.messages_90d;
+  return el("section", { class: "ov-rhythm" }, [el("h2", { text: orgT("Contact over the last 12 months") }), strip,
+    el("p", { class: "ov-note", text: orgT(!n ? "No messages in the last 90 days" : n === 1 ? "1 message in the last 90 days" : "{n} messages in the last 90 days", { n }) })]);
+}
+// ---------- the people there, by where they sit (#2992, #3307) ----------
+// Real organisations are shallow but wide, with long unit names and most people not yet placed in a unit, so
+// the directory is flat rows under unit headings: every row opens its person, every heading its unit. The most
+// recently active unit comes first; people whose unit is not known are the last group, never a unit.
 function orgBranchLast(unit) { return unitPeople(unit).map(orgLast).filter(Boolean).sort().at(-1) || ""; }
 function orgByActivity(a, b) { return orgBranchLast(b).localeCompare(orgBranchLast(a)) || unitPeople(b).length - unitPeople(a).length || a.name.localeCompare(b.name); }
 function orgByLast(people) { return [...people].sort((a, b) => orgLast(b).localeCompare(orgLast(a)) || a.title.localeCompare(b.title)); }
 // People with no unit edge sit under the organisation itself; once it has units they are "not placed yet".
 function orgLoose(tree) { return tree.units.length ? tree.people.filter(p => !(p.units || []).length) : []; }
-function orgTree(v) {
-  const loose = orgLoose(v.tree);
-  const shown = new Set(), unitNames = new Map();
-  const collect = u => { if (u.path) unitNames.set(u.path, u.name); u.units.forEach(collect); };
+// A person is listed once, under the first unit that names them; a role held in another unit is said beside it.
+function orgPeopleGroups(v) {
+  const loose = orgLoose(v.tree), shown = new Set(), groups = [];
+  const take = people => orgByLast(people).filter(p => !shown.has(p.path) && shown.add(p.path));
+  const walk = (unit, chain) => {
+    const people = take(unit.people);
+    if (people.length) groups.push({ unit, chain, people });
+    [...unit.units].sort(orgByActivity).forEach(child => walk(child, [...chain, unit]));
+  };
+  const direct = take(v.tree.people.filter(p => !loose.includes(p)));
+  if (direct.length) groups.push({ unit: null, chain: [], people: direct });
+  [...v.tree.units].sort(orgByActivity).forEach(unit => walk(unit, []));
+  const rest = take(loose);
+  if (rest.length) groups.push({ unit: null, loose: true, chain: [], people: rest });
+  return groups;
+}
+function orgPersonRow(p, unitPath, unitNames) {
+  const roles = (p.units || []).filter(edge => unitNames.has(edge.path) && edge.role);
+  const scoped = roles.length > 1 || roles.some(edge => edge.path !== unitPath);
+  const role = scoped ? roles.map(edge => unlabelled(edge.role) + " · " + unitNames.get(edge.path)).join("; ")
+    : unlabelled(orgUnitRole(p, unitPath)) || orgRole(p, "span")?.textContent || "";
+  const last = orgLast(p), note = role || orgPersonNote(p);
+  return el("li", { class: "ov-prow" }, [el("a", { class: "ov-pname", href: href(p), text: orgPersonLabel(p), ...(orgPersonTip(p) ? { title: orgPersonTip(p) } : {}) }),
+    // A role the page wrote in English stays the page's words, marked as the original (#3410: 「team member」).
+    note ? el("span", { class: "ov-prole" }, [ourRole(note)]) : null,
+    last ? el("time", { datetime: last, title: orgT("Last contact {date}", { date: calendarDate(last) }), text: calendarDate(last) })
+      : el("span", { class: "ov-pnone", text: orgT("no contact on record yet") })]);
+}
+function orgPeopleGroup(group, v, unitNames) {
+  const path = group.unit?.path || v.r.path, rows = group.people.map(p => orgPersonRow(p, path, unitNames));
+  const name = group.unit ? (group.unit.path ? el("a", { href: href(byPath(group.unit.path)), text: group.unit.name }) : group.unit.name) : null;
+  const head = group.loose ? el("h3", { class: "ov-unit", "data-kind": "loose", text: orgT("Department not known yet") })
+    : name ? el("h3", { class: "ov-unit", "data-kind": "unit" }, [group.chain.length ? el("span", { class: "ov-unit-in", text: group.chain.map(unit => unit.name).join(" › ") + " › " }) : null, name]) : null;
+  // A unit with dozens of people shows the eight most recent; the rest are one press away.
+  const more = rows.length > 8 ? rows.splice(8) : [];
+  return el("div", { class: "ov-group" }, [head, el("ul", { class: "ov-prows" }, rows),
+    more.length ? el("details", { class: "ov-pmore" }, [el("summary", { text: orgT(more.length === 1 ? "1 more person" : "{n} more people", { n: more.length }) }), el("ul", { class: "ov-prows" }, more)]) : null]);
+}
+function orgOtherUnits(units, after) {
+  if (!units.length) return null;
+  const comma = uiLanguage === "zh" ? "、" : ", ";
+  return el("p", { class: "org-units ov-units-rest" }, [orgT(after ? "Other units" : "Units") + (uiLanguage === "zh" ? "：" : ": "),
+    ...units.flatMap((unit, i) => [i ? comma : "", el("a", { href: href(unit), text: orgName(unit) })])]);
+}
+function orgPeople(v) {
+  const groups = orgPeopleGroups(v), yours = orgYourSide(v), unitNames = new Map();
+  const collect = unit => { if (unit.path) unitNames.set(unit.path, unit.name); unit.units.forEach(collect); };
   collect(v.tree);
-  const person = (p, unitPath, level) => {
-    if (shown.has(p.path)) return null;
-    shown.add(p.path);
-    const roles = (p.units || []).filter(edge => unitNames.has(edge.path) && edge.role);
-    const scoped = roles.length > 1 || roles.some(edge => edge.path !== unitPath);
-    const meta = scoped ? roles.map(edge => unlabelled(edge.role) + " · " + unitNames.get(edge.path)).join("; ")
-      : unlabelled(orgUnitRole(p, unitPath)) || orgRole(p, "span")?.textContent || "";
-    return orgTreeItem({ level, kind: "person", label: orgPersonLabel(p), link: href(p), tip: orgPersonTip(p),
-      meta: meta || orgPersonNote(p) });
-  };
-  const unit = (u, level) => {
-    const kids = [...orgByLast(u.people).map(p => person(p, u.path, level + 1)), ...[...u.units].sort(orgByActivity).map(child => unit(child, level + 1))].filter(Boolean);
-    // A branch opens when its rows fit a glance; a unit with dozens of rows stays one line until asked.
-    return orgTreeItem({ level, kind: "unit", label: u.name, link: u.path ? href(byPath(u.path)) : "",
-      open: kids.length <= 8, kids });
-  };
-  const kids = [...orgByLast(v.tree.people.filter(p => !loose.includes(p))).map(p => person(p, v.r.path, 2)), ...[...v.tree.units].sort(orgByActivity).map(u => unit(u, 2)),
-    loose.length ? orgTreeItem({ level: 2, kind: "loose", label: orgT("Department not known yet"), open: false,
-      kids: orgByLast(loose).map(p => person(p, v.r.path, 3)).filter(Boolean) }) : null].filter(Boolean);
-  const root = orgTreeItem({ level: 1, kind: "root", label: orgName(v.r), open: true, kids });
-  root.tabIndex = 0;
-  const tree = el("ul", { role: "tree", "aria-label": orgT("How {org} is built", { org: orgName(v.r) }) }, [root]);
-  tree.addEventListener("keydown", event => orgTreeKey(tree, event));
-  return el("section", { class: "ov-org-tree" }, [el("h2", { class: "ov-tree-h", text: uiLanguage === "zh" ? "人物与组织结构" : "People and structure" }),
-    tree, orgYourSide(v)]);
+  // A unit with a page that heads no group (nobody is filed under it yet) is still part of the organisation: it is
+  // named once after the people, so every unit can be reached from here.
+  const heads = new Set(groups.map(group => group.unit?.path).filter(Boolean));
+  const rest = [...unitNames.keys()].filter(path => path !== v.r.path && !heads.has(path)).map(byPath).filter(Boolean);
+  if (!groups.length && !yours && !rest.length) return null;
+  // A unit linked here is linked once; Connections does not list it again.
+  v.headed = new Set([...heads, ...rest.map(r => r.path)]);
+  const n = v.people.length, units = groups.filter(group => group.unit).length;
+  const people = orgT(n === 1 ? "1 person" : "{n} people", { n }), inUnits = orgT(units === 1 ? "1 unit" : "{n} units", { n: units });
+  const said = !n ? "" : units ? orgT("{people} in {units}, by last contact", { people, units: inUnits }) : orgT("{people}, by last contact", { people });
+  return el("section", { class: "ov-people" }, [el("h2", { text: orgT("People") }), said ? el("p", { class: "ov-note", text: said }) : null,
+    ...groups.map(group => orgPeopleGroup(group, v, unitNames)), orgOtherUnits(rest, groups.length), yours]);
 }
 // The owner's own people this org's page names deal with it; they are not its members (#3397). They sit
 // below the tree under a light heading with no fold: level with the org's units, they read as one of its departments.
@@ -642,55 +633,6 @@ function orgYourSide(v) {
       orgRole(p, "span") ? el("small", { class: "ov-tk" }, [ourRole(orgRole(p, "span").textContent)])
         : orgPersonNote(p) ? el("small", { class: "ov-tk" }, [orgPersonNote(p)]) : null])))]) : null;
 }
-function orgTreeItem(d) {
-  const row = el("div", { class: "ov-trow", "data-kind": d.kind }, [el("span", { class: "ov-twisty", "aria-hidden": "true" }),
-    el("span", { class: "ov-tl1" }, [d.link ? el("a", { href: d.link, tabindex: "-1", text: d.label, ...(d.tip ? { title: d.tip } : {}) }) : el("b", { text: d.label }),
-      // A role the page wrote in English stays the page's words, marked as the original (#3410: 「team member」).
-      d.meta ? el("small", { class: "ov-tk" }, [ourRole(d.meta)]) : null])]);
-  const item = el("li", { role: "treeitem", "aria-level": String(d.level), tabindex: "-1", "aria-label": [d.label, d.meta].filter(Boolean).join(" · ") }, [row]);
-  if (d.kids?.length) {
-    item.setAttribute("aria-expanded", String(!!d.open));
-    item.append(el("ul", { role: "group" }, d.kids));
-  }
-  // The name is a link; the rest of the row opens and closes the branch.
-  row.addEventListener("click", event => {
-    if (event.target.closest("a")) return;
-    orgTreeToggle(item);
-    orgTreeFocus(item.closest("[role=tree]"), item);
-  });
-  return item;
-}
-function orgTreeToggle(item, open) {
-  if (!item.hasAttribute("aria-expanded")) return;
-  item.setAttribute("aria-expanded", String(open ?? item.getAttribute("aria-expanded") !== "true"));
-}
-// One Tab stop for the whole tree; the arrow keys move inside it (WAI-ARIA tree pattern).
-function orgTreeFocus(tree, item) {
-  if (!item) return;
-  tree.querySelectorAll("[role=treeitem][tabindex='0']").forEach(node => { node.tabIndex = -1; });
-  item.tabIndex = 0;
-  item.focus();
-}
-function orgTreeKey(tree, event) {
-  const item = event.target.closest("[role=treeitem]");
-  if (!item || event.altKey || event.ctrlKey || event.metaKey) return;
-  const shown = [...tree.querySelectorAll("[role=treeitem]")].filter(node => node.checkVisibility());
-  const at = shown.indexOf(item), open = item.getAttribute("aria-expanded");
-  const keys = {
-    ArrowDown: () => orgTreeFocus(tree, shown[at + 1]),
-    ArrowUp: () => orgTreeFocus(tree, shown[at - 1]),
-    Home: () => orgTreeFocus(tree, shown[0]),
-    End: () => orgTreeFocus(tree, shown.at(-1)),
-    ArrowRight: () => open === "false" ? orgTreeToggle(item, true) : open === "true" ? orgTreeFocus(tree, item.querySelector("[role=treeitem]")) : null,
-    ArrowLeft: () => open === "true" ? orgTreeToggle(item, false) : orgTreeFocus(tree, item.parentElement.closest("[role=treeitem]")),
-    Enter: () => { const link = item.querySelector(":scope > .ov-trow a"); link ? link.click() : orgTreeToggle(item); },
-    " ": () => orgTreeToggle(item)
-  };
-  if (!keys[event.key]) return;
-  event.preventDefault();
-  keys[event.key]();
-}
-
 // ---------- the time line: when you were in touch, from dated History only ----------
 // One event written on two pages ("Basil Thorne confirmed…" on the org, "Basil confirmed…" on
 // his own page) is one event: same day, same words once the person's name is set aside.
@@ -720,17 +662,19 @@ function orgMilestones(v) {
   const items = orgHistory(v.r, []).sort((a, b) => a.day.localeCompare(b.day));
   if (!items.length) return null;
   return el("section", { class: "ov-milestones" }, [el("h2", { text: uiLanguage === "zh" ? "往来历程" : "How the relationship developed" }),
-    ...items.map(item => el("p", {}, [el("time", { datetime: item.day, text: calendarDate(item.day) }), " — ", orgProse(item.words)]))]);
+    el("ol", {}, items.map(item => el("li", {}, [el("time", { datetime: item.day, text: calendarDate(item.day) }), el("p", {}, [orgProse(item.words)])])))]);
 }
 function orgConnections(v) {
   const paths = [...(v.r.projects || []), ...(v.r.organisations || []), ...(v.r.topics || []), ...(v.r.relations || []).map(edge => edge.path || edge.target)];
-  const pages = [...new Set(paths)].map(byPath).filter(p => p && p.path !== v.r.path && ["projects", "orgs", "knowledge"].includes(p.category) && !orgHidden(p));
-  if (!pages.length) return null;
   // The reason is the line on THIS page that links the two, never the other page's own summary: that summary
   // is about the other page (its latest version note, on the rc19 hunt), not about this pair (#3397).
   const edges = new Map((v.r.relations || []).map(link => [link.path || link.target, link]));
   const reasons = new Map([...edges].filter(([, link]) => link.basis)
     .map(([path, link]) => [path, relationReason(localizedRelation(link, v.r.path).basis, byPath(path), v.r)]).filter(([, reason]) => reason));
+  // A unit that already heads a group of people above is not said twice, unless this page wrote why it matters.
+  const pages = [...new Set(paths)].map(byPath).filter(p => p && p.path !== v.r.path && !(v.headed?.has(p.path) && !reasons.get(p.path))
+    && ["projects", "orgs", "knowledge"].includes(p.category) && !orgHidden(p));
+  if (!pages.length) return null;
   // No line says why: name only how the two pages meet, never borrow a sentence from elsewhere.
   // Which page names which: the edge says so; without one, this page's own organisations are named here and a
   // project or topic listed on it named this org from its own page.
@@ -742,19 +686,6 @@ function orgConnections(v) {
       return el("p", {}, [el("a", { href: href(p), text: pageName(p) }), " — ",
         reason ? orgProse(reason) : el("span", { class: "ov-conn-kind", text: singular(p.category) + " · " + t(how(p)) })]);
     })]);
-}
-function orgCoda(v) {
-  const fact = name => (parseFacts(v.r).get(name) || [])
-    .map(item => item.value + (name === "Location" && item.qualifier ? " (" + item.qualifier + ")" : ""))
-    .map(value => orgSummary(plainLine(value, true))).filter(value => value && (name === "What they do" || !/^unknown\b/i.test(value))).join("; ");
-  const what = fact("What they do"), place = fact("Location"), website = orgWebsite(v.r, v.people || [])
-    || (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i.test(v.r.domain || "") ? {url: "https://" + v.r.domain} : null);
-  const row = (label, value) => value ? el("div", {}, [el("dt", {text: label}), el("dd", {}, [value])]) : null;
-  return el("footer", { class: "ov-coda" }, [
-    el("dl", { class: "ov-about" }, [row(t("What they do"), orgProse(what)),
-      row(orgT("Where"), orgProse(place)), row(orgT("Website"), website ? el("a", {
-        href: website.url, target: "_blank", rel: "noopener", text: website.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}) : null)]),
-    el("a", { class: "ov-src", href: href(v.r) + "&h=full-memory-heading", text: t("Read full memory →") })]);
 }
 
 function orgCurtain(r) {

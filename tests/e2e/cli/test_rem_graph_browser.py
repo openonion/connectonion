@@ -110,8 +110,8 @@ def test_person_and_project_pages_carry_a_local_graph_and_their_topics(page):
     assert block.locator(".gx-local-svg a:not(.centre)").count() == 2
     assert block.locator(".gx-topic-line a").inner_text() == "Heat storage"
     page.goto(uri + "#r=projects%2Fcove.md")
-    assert page.locator(".gx-attach").evaluate_all(IN_FULL_MEMORY)
-    page.locator('details.deep-note').evaluate('d => d.open = true')
+    # The three-column record (#3470) keeps a page's place in the graph in its side column, never in the reading column.
+    assert page.locator(".gx-attach").evaluate_all("nodes => nodes.length === 1 && !!nodes[0].closest('aside.page-nav')")
     assert page.locator(".gx-attach").is_visible()
     assert page.locator(".gx-attach .gx-topic-line a").inner_text() == "Heat storage"
 
@@ -261,4 +261,29 @@ def test_a_long_linked_page_name_wraps_on_a_phone(tmp_path, monkeypatch):
         box = name.first.bounding_box()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert box["x"] + box["width"] <= 390 + 1
+        browser.close()
+
+
+def test_a_page_linked_to_many_draws_only_its_most_connected_and_says_so(tmp_path, monkeypatch):
+    """The side drawing is a glance, not the map (#2995): past 24 neighbours it draws the 24 most connected and
+    counts the rest in words. One entry of a real notebook put 91 marks, each a link, on its first screen."""
+    from patchright.sync_api import sync_playwright
+    from connectonion.rem.files import Notebook
+    from connectonion.rem.reader import render
+    monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
+    root = notebook(tmp_path / "rem")
+    for n in range(30):
+        Notebook(root).write(f"projects/barn-{n:02}.md", f"# Barn {n:02}\n## What it is\n- Barn {n:02} runs on heat storage. [1]\n\n"
+                             f"## Sources\n- [1] gmail:b{n} — 2026-01-11 — Cove\n")
+    path = tmp_path / "reader.html"
+    path.write_text(render(root, local=True), encoding="utf-8")
+    with sync_playwright() as api:
+        browser = api.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_page(viewport={"width": 1440, "height": 900}, locale="en-US")
+        page.route("http*://**/*", lambda route: route.abort())
+        page.goto(path.as_uri() + "#r=knowledge%2Fheat-storage.md")
+        local = page.locator(".gx-local").first
+        local.wait_for()
+        assert local.locator(".gx-local-svg a:not(.centre)").count() == 24
+        assert local.locator(".gx-local-foot span").inner_text() == "33 directly linked; the 24 most connected are drawn"
         browser.close()

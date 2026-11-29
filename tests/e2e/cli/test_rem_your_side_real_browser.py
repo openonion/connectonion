@@ -86,14 +86,13 @@ def reader(tmp_path, monkeypatch):
 @pytest.mark.parametrize("width", [1440, 390])
 def test_a_teammate_known_only_by_the_owners_mail_domain_is_your_side(reader, width):
     page = reader(CLIENT, width)
-    root = page.locator("#main .ov-org-tree [role=treeitem][aria-level='1']").first
-    inside = root.locator("[role=treeitem]").all_inner_texts()
-    assert not [text for text in inside if "Kit Brennan" in text], inside
-    yours = page.locator("#main .ov-org-tree .ov-yours")
-    assert page.locator("#main .ov-org-tree .ov-yours-h").inner_text().strip() == "你这边对接的人"
+    inside = page.locator("#main .ov-people .ov-group .ov-prow").all_inner_texts()
+    assert inside and not [text for text in inside if "Kit Brennan" in text], inside
+    yours = page.locator("#main .ov-people .ov-yours")
+    assert page.locator("#main .ov-people .ov-yours-h").inner_text().strip() == "你这边对接的人"
     assert any("Kit Brennan" in text for text in yours.locator("li").all_inner_texts())
     SHOTS.mkdir(parents=True, exist_ok=True)
-    page.locator("#main .ov-org-tree").scroll_into_view_if_needed()
+    page.locator("#main .ov-people").scroll_into_view_if_needed()
     page.screenshot(path=str(SHOTS / f"your-side-real-{width}.png"), full_page=False)
 
 

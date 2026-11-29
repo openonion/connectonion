@@ -1379,7 +1379,7 @@ function peopleView(items, config = {}) {
     scroller.hidden = !shown.length;
     const clearAll = config.clear || (() => { find.value = state.text = ""; if (urlFiltered) location.hash = "#c=" + category; else { draw(); find.focus(); } });
     empty.replaceChildren(...(shown.length ? [] : (rows.length || (urlFiltered && inCategory(category).length)) ? [emptyState("No matching pages", "Clear filters →", "#c=" + category, clearAll)]
-      : [emptyState(category === "orgs" ? "No pages yet" : "No contacts yet")]));
+      : [placeEmpty(category)]));
     sortSelect.replaceChildren(...cols.map(c => el("option", { value: c.key, text: translate(c.label) })));
     sortSelect.value = col ? col.key : "";
   };
@@ -1440,6 +1440,7 @@ function category(c) {
   if (c === "orgs") { orgsView(); return; }
   if (c === "skills" && inCategory("skills").length) { skillsView(); return; }
   if (c === "knowledge") { topicList(); return; }
+  if (DESIGNED_PLACES.includes(c)) { placeView(c); return; }
   if (c === "agenda") { agendaView(); return; }
   const main = document.getElementById("main");
   main.textContent = "";
@@ -1469,7 +1470,7 @@ function category(c) {
     main.appendChild(note);
   }
   if (!items.length && !other && !(c === "people" && (REM.contact_coverage || {}).incomplete)) {
-    main.appendChild(emptyState(c === "people" ? "No contacts yet" : "No pages yet"));
+    main.appendChild(placeEmpty(c));
     return;
   }
   if (c === "people") {

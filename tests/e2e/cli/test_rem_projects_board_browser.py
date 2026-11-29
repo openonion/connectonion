@@ -129,7 +129,7 @@ def test_full_size_board_renders_in_one_second_and_opens_project_and_citation(re
     expect(page.locator('.project-state')).to_contain_text('Active')
     expect(page.locator('.project-what')).to_have_text('A paid pilot of the weekly brief for Fernhill Labs.')
     # The steps are in the full memory as written (open on arrival, #3104), and a citation there still opens its evidence.
-    page.locator('.deep-note .person-threads a.cite').first.click()
+    page.locator('.deep-note a.cite').first.click()
     expect(page.locator('#evidence-panel')).to_be_visible()
     expect(page.locator('#evidence-panel')).to_contain_text('Project notes: You owe Mara the weekly chart report.')
 

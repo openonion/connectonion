@@ -267,8 +267,7 @@
   .face svg.ring .track { stroke: var(--rule); }
   .face svg.ring .burn { stroke: var(--red); stroke-linecap: round; animation: n3-burn var(--t-burn) var(--ease-out) both; animation-delay: var(--t-state); }
   .org-mark { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-org); border: 1.6px solid currentColor; flex: none;
-    font: var(--w-bold) var(--s-meta)/1 var(--font); color: var(--ink); }
-  .org-mark.l { width: 46px; height: 46px; font: var(--w-bold) var(--s-ui)/1 var(--font); }
+    font: var(--w-bold) var(--s-ui)/var(--lh-tight) var(--font); color: var(--ink); }
   .widget { background: var(--raised); border-radius: var(--r-card); box-shadow: var(--e1); padding: 18px 20px; animation: n3-rise var(--t-draw) var(--spring-soft) both; }
   .wt { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--grey); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
   .wt .ic { width: 15px; height: 15px; }
@@ -703,7 +702,7 @@
   .qhead .qmark.org { display: inline-block; width: 18px; height: 18px; border-radius: var(--r-org); border: 1.6px solid var(--ink); }
   .qhead .today-who { color: var(--ink); font: var(--w-bold) var(--s-head)/1.15 var(--font); letter-spacing: -0.01em; }
   .qhead .org-chip { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; max-width: 100%; padding: 4px 11px; border-radius: var(--r-pill); box-shadow: var(--e-ring);
-    color: var(--grey); font: var(--w-regular) var(--s-ui)/1.3 var(--font); white-space: normal; overflow: visible; }
+    color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); white-space: normal; overflow: visible; }
   .qhead-acts { margin-left: auto; display: flex; opacity: 0; transition: opacity var(--t-state) var(--ease-out); }
   .qhead-acts .ibtn { width: auto; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; color: var(--grey); font: var(--w-regular) var(--s-meta)/1 var(--font); white-space: nowrap; }
   .qhead-acts .ibtn:hover { color: var(--ink); }
@@ -1300,7 +1299,7 @@
   .person-sessions .wt a { color: var(--grey); }
   .rel-slot .gx-local { margin: 0; padding: 0; border: 0; }
   .rel-slot .gx-local-svg { width: 100%; height: auto; overflow: visible; }
-  .rel-slot .gx-local h4 { margin: 0 0 8px; color: var(--grey); font: var(--w-regular) var(--s-ui)/1.4 var(--font); }
+  .rel-slot .gx-local h4 { margin: 0 0 8px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .stack2 { display: grid; gap: 16px; align-content: start; }
   .row2 { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 18px; border: 0; cursor: pointer; text-align: left; color: var(--ink);
     font: var(--w-regular) var(--s-ui)/1.4 var(--font); text-decoration: none !important; transition: transform var(--t-state) var(--spring), box-shadow var(--t-state) var(--ease-out); }

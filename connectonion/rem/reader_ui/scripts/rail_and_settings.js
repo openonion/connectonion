@@ -108,10 +108,11 @@ function railPlaces(active) {
     // the wiki's entries and the graph All records drew; every record that list held is in its own category.
     category("knowledge", "book", 2), category("decisions", CATEGORY_ICON.decisions, 2), category("principles", CATEGORY_ICON.principles, 2),
     category("skills", "zap", 2),
-    // Raw material last (the owner, #3091), then the places that are the first to fold in a lower window.
-    category("sessions", CATEGORY_ICON.sessions, 3, t("Agent sessions, in the rail")),
-    category("opportunities", CATEGORY_ICON.opportunities, 3, t("Opportunities, in the rail")), category("works", CATEGORY_ICON.works, 3),
-    ["changes", "activity", t("Memory changes"), "#view=changes", t("Memory changes, in the rail"), 3]].filter(([key]) => railHas(key, active));
+    category("opportunities", CATEGORY_ICON.opportunities, 2, t("Opportunities, in the rail")), category("works", CATEGORY_ICON.works, 2),
+    // Raw material last (the owner, #3091): what the notebook was built from sits under everything it concluded,
+    // and Agent sessions, the rawest of it, is the last place of all and so the first to fold in a lower window.
+    ["changes", "activity", t("Memory changes"), "#view=changes", t("Memory changes, in the rail"), 3],
+    category("sessions", CATEGORY_ICON.sessions, 3, t("Agent sessions, in the rail"))].filter(([key]) => railHas(key, active));
 }
 // One rule, the one 更多 always had: the eight places every notebook has, and Memory changes, always show; a
 // record category that came later (Decisions, Principles, Agent sessions, Opportunities, Works) shows once it

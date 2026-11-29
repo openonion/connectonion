@@ -3614,17 +3614,17 @@ RETIRED_RAIL_DRAWINGS = ['M8.5 4h7A4.5 4.5 0 0 1 20 8.5v7', 'M12 4.5 20.5 19h-17
 # One ordered list (#3091): act | who and what | what the notebook concluded | raw material, then Settings.
 # #3152: the calendar is part of Today, so it has no place of its own in the rail. #3137 adds Keys after Projects.
 RAIL_LINKS = ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=keys', '#c=knowledge', '#c=decisions', '#c=principles',
-              '#c=skills', '#c=sessions', '#c=opportunities', '#c=works', '#view=changes']
+              '#c=skills', '#c=opportunities', '#c=works', '#view=changes', '#c=sessions']
 RAIL_PICTURES = ['sun', 'message-square-reply', 'users', 'building-2', 'folder', 'key', 'book', 'scale', 'quote', 'zap',
-                 'terminal', 'activity', 'doc', 'activity', 'settings']
+                 'activity', 'doc', 'activity', 'terminal', 'settings']
 RAIL = {
     'en': {'names': ['Today', 'Waiting on you', 'People', 'Organisations', 'Projects', 'Keys', 'Knowledge', 'Decisions', 'Principles',
-                     'Skills', 'Agent sessions', 'Opportunities', 'Works', 'Memory changes', 'Settings'],
+                     'Skills', 'Opportunities', 'Works', 'Memory changes', 'Agent sessions', 'Settings'],
            'words': ['Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Keys', 'Knowledge', 'Decisions', 'Principles',
-                     'Skills', 'Sessions', 'Opps', 'Works', 'Changes', 'Settings'],
+                     'Skills', 'Opps', 'Works', 'Changes', 'Sessions', 'Settings'],
            'you': 'You · Ada Example', 'tabs': ['Today', 'Waiting', 'People', 'Search', 'More']},
-    'zh': {'names': ['今天', '等你处理', '人物', '组织', '项目', '钥匙', '知识', '决定', '原则', '技能', '智能体会话', '机会', '作品', '记忆变化', '设置'],
-           'words': ['今天', '等你处理', '人物', '组织', '项目', '钥匙', '知识', '决定', '原则', '技能', '会话', '机会', '作品', '记忆变化', '设置'],
+    'zh': {'names': ['今天', '等你处理', '人物', '组织', '项目', '钥匙', '知识', '决定', '原则', '技能', '机会', '作品', '记忆变化', '智能体会话', '设置'],
+           'words': ['今天', '等你处理', '人物', '组织', '项目', '钥匙', '知识', '决定', '原则', '技能', '机会', '作品', '记忆变化', '会话', '设置'],
            'you': '你 · Ada Example', 'tabs': ['今天', '等你', '人物', '搜索', '更多']},
 }
 
@@ -3707,7 +3707,7 @@ def test_a_rail_with_room_shows_every_place_in_one_order_and_has_no_more(languag
     places = rail['cells'][:-2]  # then Settings and you
     assert [cell['href'] for cell in places] == RAIL_LINKS
     assert rail['menu'] == []  # nothing folded, so More is not drawn
-    assert [cell['href'] for cell in places if cell['group']] == ['#c=people', '#c=knowledge', '#c=sessions']
+    assert [cell['href'] for cell in places if cell['group']] == ['#c=people', '#c=knowledge', '#view=changes']
     # The active place is marked and named.
     assert [(cell['href'], cell['current']) for cell in places if cell['active'] or cell['current']] == [('#c=skills', 'page')]
 
@@ -4819,13 +4819,14 @@ def test_an_org_record_never_counts_today_even_with_mixed_obligations():
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
       const orgOver = () => 'breadcrumb', orgName = () => 'Fernhill', nameLang = () => 'en';
       const updatedMarker = () => null, orgSub = () => [], translationLine = () => null;
-      const orgOpening = () => 'facts', orgTree = () => 'tree', investigateControl = () => null, recordActs = () => null, pageTagRow = () => null;
+      const orgOpening = () => 'one sentence', investigateControl = () => null, recordActs = () => 'acts', pageTagRow = () => null;
       const orgTodayLink = () => { throw Error('Organisation requested Today counts'); };
       const owed = ['addendum', 'export', 'quiet', 'stale', 'done', 'held', 'merged copy'];
       console.log(JSON.stringify(orgStage({r: {}, people: [], owed})));
     ''')
-    assert 'tree' in str(result) and 'facts' in str(result)
-    assert 'Today' not in str(result)
+    # The head is the name, one sentence and the page's own actions (#3090); the people sit below, not in it.
+    assert 'Fernhill' in str(result) and 'one sentence' in str(result) and 'acts' in str(result)
+    assert 'Today' not in str(result) and 'addendum' not in str(result)
 
 
 def test_a_record_page_names_a_pending_translation_in_words_and_otherwise_says_nothing():
