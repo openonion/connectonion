@@ -34,7 +34,7 @@ On a test laptop, call it `example-laptop`, the page came out like this:
 
 ## Owner-private, and what it cost
 
-A device page names your machines and the folders they hold. So every page under `devices/` is now a private page: out of public snapshots and public queries, and never something to share with a partner. That cost us something we had not planned for. Private pages keep no searchable public text, so reader search does not find device pages at any privacy level. They are still listed and open normally in the owner's view. We kept the privacy rule and wrote the cost into the pull request rather than weakening the rule to get search back.
+A device page names your machines and the folders they hold. So every page under `devices/` is now a private page: out of public snapshots and public queries, and never something to share with a partner. The owner's own reader still finds a device page by any word in it, because it searches the owner's local snapshot. The cost is elsewhere: device pages are excluded from public queries and public snapshots, and the query service skips them at cover level. Even at the owner's level it matches them by title only, since a private page keeps no indexed body. We wrote that down rather than loosen the rule.
 
 ## How we checked it
 
