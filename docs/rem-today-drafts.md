@@ -10,7 +10,12 @@ Today's top is a list, not an opened thread: at most four rows (`TODAY_ROWS`),
 one per person or one per shared topic, each showing the source's mark, who is
 asking, the ask cut to one line, and on the right what it is and how many days.
 Nothing else is on the row. A row opens its thread and its draft in a drawer
-beside the list; the page under it is never replaced. Anything the rows do not
+beside the list; the page under it is never replaced. That drawer opens on a
+snapshot too, read-only: the card, its asks, its `Also on this:` names and its
+actions are drawn, and every verb but Close and Show more is disabled. A redraw
+builds the page and then swaps it in, so a draw that throws puts back the page it
+replaced instead of leaving `#main` empty (2026-11-30: a row that shared a topic
+threw inside the `Also on this:` line and the click went to a blank page). Anything the rows do not
 cover is one link to Waiting on you (`+N more · all M`), and the count in the
 title is the rail badge's count, so the header, the badge and the list never
 disagree.

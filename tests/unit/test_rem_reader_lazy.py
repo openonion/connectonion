@@ -119,6 +119,7 @@ def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monk
           style: {}, dataset: {}, addEventListener() {}, setProperty() {},  // Today's calendar (#3152) styles its blocks
           appendChild(node) {this.children.push(node); return node;},
           append(...nodes) {this.children.push(...nodes);},
+          get childNodes() {return this.children;},   // overview keeps what it drew until the new page is built
           cloneNode() {return this;},
           querySelector() {return null;}, querySelectorAll() {return [];}};
       }

@@ -618,8 +618,10 @@ function todayCards(list, groups, counts = null) {
         el("a", { class: "today-more-open", href: "#view=open", text: t("+{n} more · all {total}", { n: total - covering, total }) })]) : null]),
     open ? el("aside", { id: "today-detail", class: "today-detail", role: "dialog", "aria-label": t("{name}: what is being asked", { name: threadWho(open.r) }) },
       [personCard(open, true, groups.length, groups.indexOf(open)),
+       // flatMap, not map: a map of [separator, link] pairs is a list of lists, and a list handed to el() as one child
+       // is not a Node (2026-11-30: this line threw and the redraw left #main empty).
        openRow.also.length ? el("p", { class: "today-detail-also" }, [t("Also on this:"), " ",
-         ...openRow.also.map(({ group }, i) => [i ? ", " : "", el("a", { href: href(group.r), text: threadWho(group.r) })])]) : null]) : null]);
+         ...openRow.also.flatMap(({ group }, i) => [i ? ", " : "", el("a", { href: href(group.r), text: threadWho(group.r) })])]) : null]) : null]);
 }
 async function approvalRequest(payload) {
   const response = await fetch("/rem/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
@@ -1125,6 +1127,9 @@ function overview() {
   const cur = typeof route === "function" ? route() : {};
   const showCalendar = cur.view === "agenda" || cur.category === "agenda";
   const main = document.getElementById("main"), inDeck = !!document.activeElement?.closest("#main .qcard");
+  // Draw into a list, then swap it in (2026-11-30): a builder that throws half-way used to leave #main emptied, so one
+  // bad node in the drawer's "also on this" line turned a click into a blank page. Now the page a moment ago stays.
+  const previous = [...main.childNodes];
   main.textContent = "";
   const entries = threadEntries().filter(entry => !isDone(entry)), counts = threadCounts(), waiting = entries.filter(entry => !agentBusy(entry));
   approvalUndoBar();
@@ -1135,10 +1140,17 @@ function overview() {
   const groups = todayGroups(waiting), cards = deckOrder(todayCandidateGroups(groups, waiting)), rows = todayRowGroups(cards), first = rows[0]?.group.r.path;
   const ticked = groups.length < shownCount;
   shownCount = groups.length;
-  main.append(...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, first, ticked), workStrip(),
-    todayNextLine(),
-    el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || first, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
-    showCalendar ? todayCalendar() : null, staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean));
+  let parts;
+  try {
+    parts = [...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, first, ticked), workStrip(),
+      todayNextLine(),
+      el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || first, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
+      showCalendar ? todayCalendar() : null, staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean)];
+  } catch (error) {
+    main.replaceChildren(...previous);   // a draw that fails puts back what was there, never a blank page
+    throw error;
+  }
+  main.append(...parts);
   if (showCalendar) tcalScroll();
   if (inDeck) focusRaisedCard();  // a redraw (a save confirmed, new mail) never takes the keyboard out of the deck
 }
