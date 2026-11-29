@@ -1794,7 +1794,7 @@ function runMarkers(markers) {
 // gaps of three hours; a later stretch that begins between 09:00 and 18:00 local is dropped when a night precedes it.
 const NIGHT_GAP = 3 * HOUR;
 function localHour(t) {
-  return Number(new Date(t).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: REM.status?.timezone || "UTC" })) % 24;
+  return Number(new Date(t).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: notebookZone() })) % 24;
 }
 function nightOnly(runs) {
   const parts = [];
@@ -1818,7 +1818,7 @@ function hypnoScale(asOf) {
   return { runs, W, finished, start, end, segments: runSegments(runs, end - start), x: t => 4 + (W - 8) * (t - start) / (end - start) };
 }
 function hypnoTime(t) {
-  return new Date(t).toLocaleTimeString(uiLanguage === "zh" ? "zh-CN" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: REM.status?.timezone || "UTC" });
+  return new Date(t).toLocaleTimeString(uiLanguage === "zh" ? "zh-CN" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: notebookZone() });
 }
 // A sleep chart, not a timeline (art director on #3371: «快速眼动期 and 深睡期 must be visible»), read like a real
 // hypnogram (art director on #3520): the top line is 清醒 and idle time stays on it; each run sinks from it to the

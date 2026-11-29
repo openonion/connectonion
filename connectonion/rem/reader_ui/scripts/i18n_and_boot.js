@@ -1338,6 +1338,7 @@ const UI = {
     "1 page cites mail no longer in {provider}; REM stopped waiting for it": "1 页引用的邮件已不在 {provider}，不再等",
     "{n} pages cite mail no longer in {provider}; REM stopped waiting for them": "{n} 页引用的邮件已不在 {provider}，不再等",
     "Around today": "今天的其他事",
+    "Times in UTC: this notebook has no timezone set.": "时间按 UTC 显示：这本笔记还没有设定时区。",
     "See": "看", "REM handled 1 thing overnight": "昨夜 REM 处理了 1 件待办", "REM handled {n} things overnight": "昨夜 REM 处理了 {n} 件待办",
     "Skip to the next card": "跳到下一张", "Contact rhythm": "往来节奏", "In Today · {n} days overdue": "今天 · 逾期 {n} 天", "Relationships": "关系",
     "source": "来源", "sources": "来源", "session mentions them": "次会话提到 TA", "sessions mention them": "次会话提到 TA", "{n} entries": "{n} 条",

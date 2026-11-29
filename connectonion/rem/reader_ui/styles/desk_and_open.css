@@ -411,6 +411,7 @@
     font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .night-usage { margin: 4px 0 6px 23px; color: var(--night-ink); }
   .night-usage-caption { margin: 4px 0; color: var(--night-sub); }
+  .night-zone { margin: 2px 0 0 23px; color: var(--night-sub); font-size: 12px; }
   .night-usage-detail { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px;
     margin: 4px 0 10px; color: var(--night-ink); }
   .night-usage-detail dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }

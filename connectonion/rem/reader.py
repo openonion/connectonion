@@ -465,7 +465,11 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     home = Path.home().resolve()
     display = ("~" if absolute == home else "~/" + absolute.relative_to(home).as_posix()
                if absolute.is_relative_to(home) else str(absolute))
-    data = {"language": read_config(root, validated=False).get("language") or "en",
+    config = read_config(root, validated=False)
+    data = {"language": config.get("language") or "en",
+            # The notebook's clock, as config.yaml saves it (#3517): every time on the page is read in it. None when
+            # it has none, and the page then says it shows UTC rather than quietly printing UTC as local time.
+            "timezone": (config.get("schedule") or {}).get("timezone") or None,
             "your_languages": languages["languages"],
             # The interface's language, the same rule drafts and the night's translation use.
             "owner_language": owner_language(root),
