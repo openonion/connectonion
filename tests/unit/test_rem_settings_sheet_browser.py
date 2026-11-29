@@ -134,8 +134,10 @@ def test_a_models_section_lists_five_levels_and_stays_read_only(page_file):
         page, _ = _open(browser, page_file)
         try:
             body = page.inner_text("#foot")
-            if "Models" not in body:
-                pytest.skip("this branch has no Models section in the sheet")
+            # The section only exists on a branch that carries it; its five levels and their pickers are
+            # covered in detail by test_rem_models_sheet.py, this only checks the sheet renders it read-only.
+            if "Models" not in body and "模型" not in body:
+                pytest.skip("this snapshot carries no Models section")
             levels = re.findall(r"^level \d$", body, re.M)
             assert len(levels) == 4, body
             assert "Investigation" in body
