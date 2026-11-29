@@ -46,6 +46,7 @@ Background machinery
 Settings
   sources       Which mailboxes, coding tools and chats the notebook reads.
   config        Model, schedule times and limits.
+  models        Which providers REM can reach, and what each level runs on.
   upgrade       Atomic overnight ConnectOnion upgrades and morning REM reader schedule.
   logs          What each run did, and what it cost.
   morning       Preview or send one quiet morning note.
@@ -977,7 +978,10 @@ Back:     co rem --help
 
 ```
 Show or change settings. Changing validates every value before saving and never
-starts a run on your mail or sessions.
+starts a run on your mail or sessions. A model that names a provider
+(ollama/<model>, co/<model>, ...) is checked against that provider first:
+`co rem models` lists what is reachable, and runner coai is the one that can run
+one.
 
 Usage:    co rem config
           co rem config set KEY VALUE [KEY VALUE]... [--no-check]
@@ -1037,6 +1041,30 @@ Next:     co rem status
 Back:     co rem --help
 Tasks:    tasks.auto is true by default: the night starts owed work after its drafts.
           co rem config set tasks.auto false leaves it for morning approval.
+```
+
+## co rem models
+
+```
+Which providers REM can reach, the endpoint each one answers on, and what each
+level will run.
+
+Usage:    co rem models
+Example:  co rem models
+
+Effects:  reads only. One request per provider (Ollama's /api/tags; /models for
+          the rest); nothing is downloaded, saved or started. A provider that
+          does not answer shows the one command that connects it, and the
+          endpoint in use — OLLAMA_BASE_URL moves Ollama's.
+          ollama shows each model with its parameter count, quantisation and
+          context window when the server publishes them.
+          A provider-qualified model — ollama/<model>, co/<model>, groq/<model>,
+          openrouter/<model>, grok/<model>, mistral/<model> — runs on runner
+          coai only; codex and claude-code keep their own catalogue. Saving one
+          asks for both keys at once:
+          co rem config set runner coai models.level1 ollama/<model>
+Next:     co rem config
+Back:     co rem --help
 ```
 
 ## co rem upgrade
@@ -1104,10 +1132,16 @@ bad value saves nothing. Never starts a run on your mail or sessions.
 Usage:    co rem config set KEY VALUE [KEY VALUE]... [--no-check]
 Example:  co rem config set models.level3 gpt-6-luna limits.runner_calls_per_day 4
 Keys:     the list on co rem config --help
-          --no-check  save a new model or runner without checking its tier
+          --no-check  save a new model or runner without checking its tier or
+                      asking its provider
 Output:   The saved configuration, as co rem config prints it, and the tier.
 Effects:  Writes config.yaml. A new schedule time takes effect at the next run.
-          A new model or runner runs the capability check: one investigation of a
+          A new provider-qualified model is checked before anything is written:
+          the provider must be known and reachable, the model must be in its
+          list, and the runner must be coai (ollama/<model> under runner codex
+          could never run, and failed hours later, in the night). Every refusal
+          names the command that fixes it. A new model or runner runs the
+          capability check: one investigation of a
           built-in fixture page (two if tools fail), graded, then records the tier
           (agent or summary) in .state/tier.json. Calls the model; reads none of your data.
 Next:     co rem config
