@@ -65,7 +65,9 @@ def stored(root) -> list[dict]:
 
 
 # The one-click fixes Today's line offers, by kind. Fixed commands only: the request names a kind, never a command.
-FIX_COMMANDS = {"key_capture": "co wechat key capture"}
+FIX_COMMANDS = {"key_capture": "co wechat key capture",
+                # A mailbox whose sign-in expired (#3524): Today's 「重新连接 Gmail」 opens the same login co auth does.
+                "gmail_auth": "co auth google", "outlook_auth": "co auth microsoft"}
 
 
 def fix_kind(coverage: dict) -> str:

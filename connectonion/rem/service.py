@@ -928,6 +928,7 @@ def _status(root: Path, *, include_quota: bool = False, include_coverage: bool =
             "usage_today": usage, "usage_coverage": coverage,
             "last_run": _status_run(logs[0]) if logs else None,
             "mailboxes": _mailbox_lines(root),
+            **({"stale_sources": stale} if (stale := stale_sources(root, logs)) else {}),
             **({"people_coverage": people_coverage(root),
                 "translation_coverage": translation_coverage(root, next_run=slot)} if include_coverage else {}),
             # An unfinished init archive (#2035): investigations ask the servers until it is done.
@@ -1000,6 +1001,59 @@ def _mailbox_lines(root: Path) -> dict:
         lines[kind] = f"{state}: {fix}" if fix else state
     return lines
 
+
+
+# How long a connected mailbox or chat may bring nothing new before Today says so. The round reads them every
+# night, so two quiet days is not cadence but a stall: 2026-11-29 (#3524) Gmail and WeChat brought nothing for
+# six days while Today said nothing, and the owner found it himself.
+STALE_SOURCE_DAYS = 2
+
+
+def stale_sources(root: Path, logs: list[dict] | None = None) -> list[dict]:
+    """Each read source (mail, chat) that brought no new item for STALE_SOURCE_DAYS: since when, and why if known.
+
+    The evidence is the run log itself, the same record `co rem logs` prints: the newest run whose batch
+    carried items from that source. A source that never brought anything is measured from its consent."""
+    from .chat import CHAT_KINDS
+    logs = run_logs(root) if logs is None else logs
+    held = read_json(state_path(root, "round-held.json"), {}).get("reason", "")
+    rows = []
+    for name, source in subscriptions(root).items():
+        if source.get("kind") not in (*MAIL_KINDS, *CHAT_KINDS) or not source.get("enabled") or not source.get("consented"):
+            continue
+        last, failure = None, None
+        for run in logs:  # newest first
+            counts = {**(run.get("items_by_source") or {}), **((run.get("batch") or {}).get("items_by_source") or {})}
+            if counts.get(name):
+                last = run["started_at"]
+                break
+            if failure is None:
+                failure = next((row for row in run.get("source_failures") or [] if row.get("source") == name), None)
+        since = last or source.get("consented_at") or source.get("since")
+        if not since:
+            continue
+        quiet = now() - timestamp(since)
+        if quiet < timedelta(days=STALE_SOURCE_DAYS):
+            continue
+        error = str(failure.get("error", ""))[:200] if failure else ""
+        rows.append({"source": name, "kind": source["kind"], "last": last, "days": quiet.days,
+                     **({"error": error} if error else {}), **({"held": held} if held else {}),
+                     **_owner_fix(source["kind"], error)})
+    return rows
+
+
+# A read failure only the owner can clear, by what the error says, and the fixed fix Today's button starts
+# (rem.coverage.FIX_COMMANDS, through the existing /rem/source-fix route): never a command from the page.
+_SIGN_IN = ("401", "403", "invalid_grant", "unauthorized", "unauthenticated", "expired", "credential", "co auth",
+            "reconnect", "not connected", "consent")
+
+
+def _owner_fix(kind: str, error: str) -> dict:
+    from .coverage import FIX_COMMANDS
+    words = error.casefold()
+    fix = (f"{kind}_auth" if kind in MAIL_KINDS and any(sign in words for sign in _SIGN_IN)
+           else "key_capture" if kind == "wechat" and "key" in words else "")
+    return {"fix": fix, "command": FIX_COMMANDS[fix]} if fix else {}
 
 CAP_LIMIT = "Daily runner-attempt limit reached"
 

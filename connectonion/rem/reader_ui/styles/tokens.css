@@ -31,6 +31,7 @@
     --night-ink: #eef4f6;
     --night-sub: #94a6ae;
     --night-rule: #222e33;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     /* Lucid Viridian structural signal & <=1% Rose-Pink dawn awakening pulse */
     --viridian: #007a5a;
     --viridian-bright: #00dc96;
@@ -149,6 +150,7 @@
       --night-ink: #eef4f6;
       --night-sub: #95a5ad;
       --night-rule: #1f2b30;
+      --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
       --viridian: #00dc96;
       --viridian-bright: #00dc96;
       --viridian-wash: #102822;
@@ -186,6 +188,7 @@
     --night-ink: #eef4f6;
     --night-sub: #95a5ad;
     --night-rule: #1f2b30;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     --viridian: #00dc96;
     --viridian-bright: #00dc96;
     --viridian-wash: #102822;
@@ -211,6 +214,7 @@
     --night-ink: #f4f7ff;
     --night-sub: #b8c9ff;
     --night-rule: #1e42b5;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     --viridian: #0b35d9;
     --viridian-bright: #85abff;
     --viridian-wash: #edf2ff;
@@ -235,6 +239,7 @@
       --night: #08184f;
       --night-2: #0f2573;
       --night-rule: #1b3898;
+      --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     }
   }
   :root[data-skin="klein"][data-theme="dark"] {
@@ -255,6 +260,7 @@
     --night: #08184f;
     --night-2: #0f2573;
     --night-rule: #1b3898;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
   }
 
   /* Pluggable Skin 3 (#3470): Onion Bookcraft — Cold Bone Porcelain + Pure Obsidian + Crisp Onion Ruby */
@@ -267,6 +273,7 @@
     --night-ink: #f2f4f8;
     --night-sub: #9ba3b0;
     --night-rule: #272c36;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     --viridian: #9e1952;
     --viridian-bright: #ff5c97;
     --viridian-wash: #fdf0f5;
@@ -333,6 +340,7 @@
     --night-ink: #eef0ed;
     --night-sub: #9aa09a;
     --night-rule: #2a2e2a;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     --viridian: #121512;
     --viridian-bright: #eef0ed;
     --viridian-wash: #f5f6f4;
