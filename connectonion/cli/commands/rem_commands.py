@@ -2463,11 +2463,6 @@ def make_rem_app(factory):
                 value.pop("auto_upgrade", None)
             return value, status_next(value)
         from ...rem.tags import held
-        if not ctx.obj["json"] and sys.stderr.isatty():
-            # On a large notebook the counts take seconds; say so at once instead of
-            # sitting silent until the whole card is ready (#3514). stderr, so a pipe
-            # of the card stays the card.
-            typer.echo("co rem status · counting the notebook…", err=True)
         # The card asks for the run logs, the queues and the census again after
         # `status` returns; one hold across both reads the notebook once (#3514).
         with held(ctx.obj["root"]):
