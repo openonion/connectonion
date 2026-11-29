@@ -203,7 +203,7 @@
   .set-model-provider { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--u1) var(--u2); padding: var(--u1) 0; }
   .set-model-provider-name { min-width: 10ch; color: var(--ink); }
   .set-model-provider-state, .set-model-fix { color: var(--grey); overflow-wrap: anywhere; }
-  .set-model-fix { font-family: var(--mono); font-size: var(--s-meta); }
+  .set-model-fix { font-family: var(--mono); font-size: var(--s-ui); }
   .set-model-error { color: var(--red); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
   @media (max-width: 640px) {
     /* The runner row is a label and a three-way segment: side by side, the label was squeezed to one
