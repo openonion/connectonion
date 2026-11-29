@@ -169,7 +169,9 @@
   .set-group { display: block; padding: 2px 0 6px; }
   .set-group + .set-group { margin-top: var(--u2); border-top: var(--hair) solid var(--rule); padding-top: var(--u2); }
   .set-group-title { margin: 0 0 var(--u1); color: var(--grey); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); letter-spacing: 0.08em; text-transform: uppercase; }
-  .set-row { display: flex; align-items: center; justify-content: space-between; gap: var(--u3); min-height: 44px; padding: var(--u1) 0; border-top: var(--hair) solid var(--rule); }
+  .set-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--u1) var(--u3); min-height: 44px; padding: var(--u1) 0; border-top: var(--hair) solid var(--rule); }
+  /* A label is one word on a phone: it never hyphenates to two lines while a four-way segment takes the row. */
+  .set-k, .set-model-level { white-space: nowrap; }
   .set-group-title + .set-row, .set-group-title + .set-models-runner { border-top: 0; }
   .set-k { color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-ui) var(--font); }
   .set-value { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-align: right; }
@@ -198,7 +200,7 @@
   .set-model-row { display: flex; flex-direction: column; gap: var(--u1); padding: var(--u1) 0; border-top: var(--hair) solid var(--rule); }
   .set-model-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u2); min-height: 32px; }
   .set-model-level { flex: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
-  .set-model-words { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; min-width: 0; }
+  .set-model-words { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; min-width: 0; margin-left: auto; }
   .set-model-id { color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--mono); overflow-wrap: anywhere; }
   .set-model-effort, .set-model-run { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .set-model-run::after, .set-model-effort::before { content: "·"; margin: 0 2px; color: var(--rule); }
