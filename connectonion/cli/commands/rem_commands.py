@@ -2462,8 +2462,17 @@ def make_rem_app(factory):
                 value.pop("schedule_window", None)
                 value.pop("auto_upgrade", None)
             return value, status_next(value)
-        _handle(ctx, operation, ["config"],
-                draw=_card(ctx, verbose, show_private))
+        from ...rem.tags import held
+        if not ctx.obj["json"] and sys.stderr.isatty():
+            # On a large notebook the counts take seconds; say so at once instead of
+            # sitting silent until the whole card is ready (#3514). stderr, so a pipe
+            # of the card stays the card.
+            typer.echo("co rem status · counting the notebook…", err=True)
+        # The card asks for the run logs, the queues and the census again after
+        # `status` returns; one hold across both reads the notebook once (#3514).
+        with held(ctx.obj["root"]):
+            _handle(ctx, operation, ["config"],
+                    draw=_card(ctx, verbose, show_private))
 
     def _mark_record_kept(root, value):
         """The result with record_kept: False when the run its summary names was never written.
