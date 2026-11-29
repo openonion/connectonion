@@ -237,6 +237,24 @@ def _decoding(trace):
     return None
 
 
+def _map_devices(ctx, root, source: str, dry_run: bool):
+    """`co rem map devices`: this machine's own page from local facts, no model, no network (#3506)."""
+    from ...rem.devices import local_facts, map_this_device, page
+    from ...rem.files import Notebook, RemError, maintenance_lock
+    if source:
+        raise RemError("Devices come from this machine's own facts, not a source: co rem map devices")
+    if dry_run:
+        return page(local_facts(root)), ["map", "devices"]
+    with maintenance_lock(root):
+        result = map_this_device(Notebook(root))
+    if not result["record"]:
+        return "No device page: nothing on this machine names it (no hostname, no identity in ~/.co)", ["init"]
+    if ctx.obj["json"]:
+        return result, ["show", result["record"]]
+    said = "written" if result["written"] else "already up to date"
+    return f"{result['record']}: {said}", ["show", result["record"]]
+
+
 def _map_summary(report: dict, dry_run: bool) -> str:
     """`co rem map` in words: per source and kind, each count with its own names; names on the owner's terminal.
 
@@ -2225,8 +2243,10 @@ def make_rem_app(factory):
         from ...rem.service import subscriptions
 
         def operation(root):
+            if kind == "devices":
+                return _map_devices(ctx, root, source, dry_run)
             if kind and kind not in onboard.KIND_WORDS:
-                raise RemError(f"KIND is one of {', '.join(onboard.KIND_WORDS)}: co rem map people --source wechat")
+                raise RemError(f"KIND is one of {', '.join(onboard.KIND_WORDS)}, devices: co rem map people --source wechat")
             if not kind and not source:
                 raise RemError("Name a source or a kind: co rem map people --source wechat, or co rem map people")
             subs = subscriptions(root)
