@@ -109,6 +109,7 @@ _CLASS_WORDS = {
     "money": "spends money",
     "irreversible": "cannot be undone",
     "as_owner": "acts as the owner in the owner's own account",
+    "external_effect": "reaches outside this machine",
 }
 
 
@@ -121,16 +122,31 @@ def special(tool_name: str, args: dict, tool_func=None) -> str | None:
 
 
 def stops_here(agent) -> bool:
-    """A special-class call stops here when someone other than the owner asked
-    and nobody is connected to be asked: a chat message, an inbox turn, a
-    contact's unattended run.
+    """A special-class call stops here when someone other than the owner asked:
+    a chat message, an inbox turn, a contact's run.
 
     A local caller (the agent's own terminal, its schedules) is the owner, and
-    so is an admin. With a client connected, the approval flow asks that
-    person as it did before; asking the owner instead is #2408's next step.
+    so is an admin. A client being connected used to be enough to hand the
+    decision to that client — so a contact answered its own `rm -rf` and its own
+    mail send (#2506). It is the requester's level that decides, not whether a
+    socket happens to be open.
     """
     requester = (agent.current_session or {}).get("requester")
-    return bool(requester) and requester.get("level") != "admin" and agent.io is None
+    return bool(requester) and requester.get("level") != "admin"
+
+
+def external(tool_name: str, args: dict, tool_func=None) -> bool:
+    """A call that leaves this machine: a send, a public post, a deploy.
+
+    Not one of #2408's special classes — `co email send` goes out from the
+    agent's own mailbox, so it is not acting as the owner — but a contact's
+    session must not be the one that decides it either (#2506).
+    """
+    from .useful_plugins.tool_approval.policy import evaluate_auto_approve
+    try:
+        return evaluate_auto_approve(tool_name, args or {})["effect_class"] == "external_effect"
+    except Exception:
+        return False
 
 
 def needs_owner(klass: str, tool_name: str) -> str:

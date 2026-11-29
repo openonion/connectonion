@@ -16,13 +16,14 @@ from connectonion import Agent, approvals
 from connectonion.core.tool_executor import execute_single_tool
 from connectonion.network.host.server import _make_ws_exec
 from connectonion.network.trust import TrustAgent
-from connectonion.network.trust.tools import add_admin, promote_to_contact
+from connectonion.network.trust.tools import add_admin, promote_to_contact, promote_to_whitelist
 from connectonion.useful_plugins.tool_approval import tool_approval
 from connectonion.useful_plugins.tool_approval.approval import is_tool_permitted
 from connectonion.useful_plugins.tool_approval.policy import special_class
 from tests.utils.mock_helpers import MockLLM
 
 CONTACT = "0x" + "3" * 64
+WHITELISTED = "0x" + "2" * 64
 ADMIN = "0x" + "1" * 64
 
 
@@ -125,9 +126,20 @@ def test_a_chat_sender_cannot_send_as_the_owner(project):
     assert entry["status"] == "error" and "as_owner" in entry["result"]
 
 
-def test_the_agents_own_mail_is_not_held(project):
-    # No approval plugin, as on a hosted custom agent: only the class gate applies.
-    agent = _turn(project, [send_email], {"address": "feishu:ou_1", "level": "open"}, plugins=())
+def test_the_agents_own_mail_is_held_for_the_owner(project):
+    """`co email send` leaves from the agent's own mailbox, so it is not an
+    `as_owner` class (#2408). It still leaves the machine, so a contact's
+    session must not be the one that decides it (#2506)."""
+    agent = _turn(project, [send_email], {"address": "feishu:ou_1", "level": "contact"}, plugins=())
+
+    entry = _call(agent, "send_email", {"to": "bob@x.com"})
+
+    assert entry["status"] == "error" and "owner" in entry["result"]
+    assert special_class("send_email", {"to": "bob@x.com"}) is None
+
+
+def test_an_admin_sends_from_the_agents_own_mail(project):
+    agent = _turn(project, [send_email], {"address": ADMIN, "level": "admin"}, plugins=())
 
     assert _call(agent, "send_email", {"to": "bob@x.com"})["status"] == "success"
 
@@ -145,6 +157,7 @@ def test_the_owner_at_the_terminal_is_not_declined(project):
 def _exec(project, caller, command):
     trust = TrustAgent("careful", co_dir=project)
     promote_to_contact(CONTACT, project)
+    promote_to_whitelist(WHITELISTED, project)
     add_admin(ADMIN, project)
     permissions = {"Bash(co *)": {"allowed": True, "source": "config", "reason": "shipped default"}}
     handle = _make_ws_exec(lambda: Agent("t", tools=[bash], llm=MockLLM()), permissions, trust, project)
@@ -152,7 +165,7 @@ def _exec(project, caller, command):
 
 
 def test_a_whitelisted_exec_still_cannot_reach_a_special_class(project):
-    result = _exec(project, CONTACT, "co env get OPENAI_API_KEY")
+    result = _exec(project, WHITELISTED, "co env get OPENAI_API_KEY")
 
     assert result["status"] == "error" and result["class"] == "credentials"
     exec_line = [json.loads(l) for l in (project / approvals.RECORD).read_text().splitlines()][-1]
@@ -180,14 +193,24 @@ def test_a_subclass_of_the_owners_mailbox_still_sends_as_the_owner(project):
     assert "as_owner" in _call(agent, "send", {"to": "b", "subject": "s", "body": "b"})["result"]
 
 
-def test_with_someone_connected_the_approval_flow_still_asks(project):
-    """The owner in co ai's web UI is a contact, not an admin: invites promote
-    to contact. A hard decline there would refuse the owner; with a client
-    connected the call goes on to the existing approval flow, as before."""
+def test_with_someone_connected_a_contact_does_not_answer_for_the_owner(project):
+    """A client being connected used to hand the decision to that client, so a
+    contact approved its own money-class call (#2506). The requester's level
+    decides, not whether a socket happens to be open."""
     agent = _turn(project, [bash], {"address": CONTACT, "level": "contact"}, plugins=())
     agent.io = MagicMock()  # a connected client
 
     entry = _call(agent, "bash", {"command": "co server new prod"})
 
+    assert entry["status"] == "error" and "owner" in entry["result"]
+
+
+def test_with_someone_connected_an_admin_is_the_owner(project):
+    """The owner who chats through a connected client is an admin; that call is
+    theirs to make, so it is not declined."""
+    agent = _turn(project, [bash], {"address": ADMIN, "level": "admin"}, plugins=())
+    agent.io = MagicMock()
+
+    entry = _call(agent, "bash", {"command": "co server new prod"})
+
     assert entry["status"] == "success"
-    assert entry["class"] == "money"

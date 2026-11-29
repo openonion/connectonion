@@ -19,7 +19,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
-from ..approvals import needs_owner, special, stops_here
+from ..approvals import needs_owner, special, stops_here, external
 from ..debug.xray import clear_xray_context, inject_xray_context, is_xray_enabled
 from .interrupt import InterruptibleIO, UserInterrupt, run_interruptible
 from .tool_result import ToolFailure
@@ -411,9 +411,15 @@ def execute_single_tool(
         klass = special(tool_name, tool_args, tool_func)
         if klass:
             trace_entry["class"] = klass
-            if stops_here(agent):
-                agent.current_session.pop('pending_tool', None)
-                raise ValueError(needs_owner(klass, tool_name))
+        # A call that leaves the machine needs the owner too, even though it is
+        # not one of #2408's classes (#2506). `external` is only asked when a
+        # non-admin requester exists, so a local turn pays nothing.
+        holding = klass or ("external_effect"
+                            if stops_here(agent) and external(tool_name, tool_args, tool_func)
+                            else None)
+        if holding and stops_here(agent):
+            agent.current_session.pop('pending_tool', None)
+            raise ValueError(needs_owner(holding, tool_name))
 
         # Invoke before_each_tool events. A rejection or interrupt is control
         # flow, but pending_tool is transient in every outcome.
