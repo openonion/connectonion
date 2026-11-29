@@ -1360,3 +1360,9 @@
   .night-card .source-quiet-line > span { flex: 1 1 12em; min-width: 0; }
   .night-card .source-quiet-fix { color: var(--night-amber); font-weight: var(--w-bold); }
   .night-card .source-quiet-command { font-family: var(--mono); }
+  /* At phone width the fix button takes its own row under the sentence, aligned with it, so the sentence keeps the
+     whole row (#3524: beside it, 「重新连接 Gmail」 squeezed the sentence to three lines and left 「次。」 alone). */
+  .night-card.phone .source-quiet-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .night-card.phone .source-quiet-line > .source-quiet-fix, .night-card.phone .source-quiet-line > .source-quiet-command { grid-column: 2; justify-self: start; }
+  /* On its own row the 44px hit (#3163) takes real space instead of growing over the sentence. */
+  #main .night-card.phone .source-quiet-line > .source-quiet-fix { margin-block: 0; }
