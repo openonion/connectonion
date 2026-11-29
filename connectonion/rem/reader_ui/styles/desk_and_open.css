@@ -191,7 +191,7 @@
   .set-model-row { display: flex; flex-direction: column; gap: var(--u1); padding: 8px 0; border-top: var(--hair) solid var(--rule); }
   .set-model-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u2); flex-wrap: wrap; }
   .set-model-level { color: var(--ink); font: var(--w-regular) var(--s-body)/1.4 var(--font); }
-  .set-model-words, .set-model-override { color: var(--grey); font: var(--w-regular) var(--s-ui)/1.4 var(--font); overflow-wrap: anywhere; }
+  .set-model-words, .set-model-override { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); overflow-wrap: anywhere; min-width: 0; }
   .model-select, .model-stage-select { max-width: 100%; min-height: 44px; padding: 0 var(--u2); border: var(--hair) solid var(--rule);
     border-radius: var(--radius); background: var(--raised); color: var(--ink); font: var(--s-ui) var(--font); }
   .set-model-stages { color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
