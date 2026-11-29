@@ -8,12 +8,12 @@ switch: whose money does this model spend, and how much of it is left.
 On the owner's Mac the answer is three different things on one screen. `ollama` runs on this Mac and
 costs nothing — except `deepseek-v4.1-flash:cloud`, which is named like a local model and is not:
 it runs on Ollama's service against an Ollama plan. `co` spends OpenOnion credits, and the balance
-is readable: $34.14 that afternoon. `openai` bills the key in `OPENAI_API_KEY`, and OpenAI publishes
-no remaining balance for a project key at all. The runner adds a fourth: Codex reported **18% used**
+is readable — a number the row shows. `openai` bills the key in `OPENAI_API_KEY`, and OpenAI publishes
+no remaining balance for a project key at all. The runner adds a fourth: Codex reports a used percentage
 of its weekly window, read through `account/rateLimits/read` without starting a model turn.
 
 Four different kinds of answer, and only two of them are numbers. So the row says what it is rather
-than filling the gap: `this Mac`, `OpenOnion credits`, `your OpenAI key`, `your Codex plan · 18%
+than filling the gap: `this Mac`, `OpenOnion credits`, `your OpenAI key`, `your Codex plan · N%
 used`. Where a balance genuinely cannot be read, `unknown` carries the reason — "a project key has
 no balance endpoint; the provider bills the key and REM can only name it" — because a zero would be
 worse than a sentence. A person who sees `$0.00` stops investigating; a person who sees why looks at
