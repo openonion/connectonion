@@ -184,6 +184,36 @@
     background: var(--well); visibility: hidden; }
   .people-table tr:hover .not-person.compact, .people-table .not-person.compact:focus-visible { visibility: visible; }
   @media (hover: none) { .people-table .not-person.compact { position: static; transform: none; visibility: visible; min-height: 44px; background: transparent; } }
+  /* Models (#3496 PR 2): a level's words and its picker stack, because a model id is long; the provider list
+     under them shows an unreachable one with the command that connects it, never hiding it. */
+  .set-models { display: flex; flex-direction: column; gap: var(--u1); padding: 12px 0; border-top: var(--hair) solid var(--rule); }
+  .set-models .set-k { font-weight: var(--w-bold); }
+  .set-model-row { display: flex; flex-direction: column; gap: var(--u1); padding: 8px 0; border-top: var(--hair) solid var(--rule); }
+  .set-model-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u2); flex-wrap: wrap; }
+  .set-model-level { color: var(--ink); font: var(--w-regular) var(--s-body)/1.4 var(--font); }
+  .set-model-words, .set-model-override { color: var(--grey); font: var(--w-regular) var(--s-ui)/1.4 var(--font); overflow-wrap: anywhere; }
+  .model-select, .model-stage-select { max-width: 100%; min-height: 44px; padding: 0 var(--u2); border: var(--hair) solid var(--rule);
+    border-radius: var(--radius); background: var(--raised); color: var(--ink); font: var(--s-ui) var(--font); }
+  .set-model-stages { color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
+  .set-model-stages summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+  .set-model-stage { display: flex; align-items: center; justify-content: space-between; gap: var(--u2); padding: var(--u1) 0 var(--u1) var(--u3); }
+  .set-models-switch { display: flex; flex-direction: column; gap: var(--u1); padding-top: var(--u1); }
+  .set-model-switch-row { display: flex; flex-wrap: wrap; gap: var(--u2); }
+  .set-models-providers { padding-top: var(--u2); }
+  .set-model-provider { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--u1) var(--u2); padding: var(--u1) 0; }
+  .set-model-provider-name { min-width: 10ch; color: var(--ink); }
+  .set-model-provider-state, .set-model-fix { color: var(--grey); overflow-wrap: anywhere; }
+  .set-model-fix { font-family: var(--mono); font-size: var(--s-meta); }
+  .set-model-error { color: var(--red); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
+  @media (max-width: 640px) {
+    /* The runner row is a label and a three-way segment: side by side, the label was squeezed to one
+       character a line on a 390px phone (verified in the rc35 Models check). */
+    .set-row.set-models-runner { flex-direction: column; align-items: stretch; gap: var(--u1); }
+    .set-models-runner .n3-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
+    .set-model-head { flex-direction: column; gap: 0; }
+    .model-select, .model-stage-select { width: 100%; }
+    .set-model-stage { flex-direction: column; align-items: flex-start; gap: var(--u1); padding-left: var(--u2); }
+  }
   .set-note, .notebook-languages, .memory-legend, .foot-line { font: var(--w-regular) var(--s-ui)/1.5 var(--font); color: var(--grey); }
   .notebook-languages, .set-rem, .memory-legend, .foot-line { padding: 12px 0; border-top: var(--hair) solid var(--rule); }
   .set-rem { display: flex; align-items: center; gap: 8px; color: var(--ink); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
