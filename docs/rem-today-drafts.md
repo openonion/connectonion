@@ -15,6 +15,20 @@ cover is one link to Waiting on you (`+N more · all M`), and the count in the
 title is the rail badge's count, so the header, the badge and the list never
 disagree.
 
+The four rows are an index over everything waiting, not over the due list alone.
+The due and morning rows come first; when they are fewer than four, the queue's
+own next rows fill the rest in the same rank order (`todayCandidateGroups`), so a
+notebook with nothing due in three days no longer opens on two lines with nine
+items behind them. Every line, filled or not, keeps its grey reason line.
+
+Two rows are one line when they are one topic (`topicKeys`): the same archived
+conversation, the same project page named in the ask, or the same pull-request
+series — a `/pull/N`, a comment on one, or a repository's `/pulls` list. A topic
+is read from the row's own lead item, not from the person's every ask, so an item
+that cites three mails never swallows everyone those mails mention. The second
+person is named in the first line's grey reason (`· {name} on the same thing`)
+and keeps their own row in Waiting on you.
+
 An undrafted card explains its state in the interface language:
 
 - A draftable reply is queued for tonight, or waiting while background updates

@@ -567,10 +567,27 @@ function connectionReview() {
 }
 function todayEntries(entries, section = "today") {
   // Python's snapshot is the ranking authority for both the reader and the night.
-  return (REM.today_queue || []).filter(row => row.section === section).map(row =>
-    entries.find(entry => (row.keys || [row.key]).includes(doneKey(entry))
-      || entry.members?.some(member => (row.keys || [row.key]).includes(doneKey(member)))))
-    .filter((entry, i, rows) => entry && !isDone(entry) && rows.indexOf(entry) === i);
+  return queueEntries(entries, (REM.today_queue || []).filter(row => row.section === section));
+}
+// One entry per queue row, in the rows' own order, whatever section the night gave it. The four lines are an index
+// over what waits, not over the due list alone: a notebook with nothing due in three days still has work on it
+// (owner, 2026-11-29: two rows under «+9 more»), so the queue's next rows fill the lines the due section left empty.
+// A copied obligation carries several keys; the earliest entry in the page's own order wins, as it always did, so
+// attributing an item never depends on the order the night wrote its keys in. Keyed once: the queue is 250 rows and
+// the page 600 items, and a scan per row cost 24 ms on every redraw.
+function queueEntries(entries, rows) {
+  const first = new Map();
+  entries.forEach((entry, i) => {
+    for (const key of (entry.members || [entry]).map(doneKey)) if (!first.has(key)) first.set(key, { i, entry });
+  });
+  return rows.map(row => (row.keys || [row.key]).reduce((best, key) => {
+    const hit = first.get(key);
+    return hit && (!best || hit.i < best.i) ? hit : best;
+  }, null)?.entry)
+    .filter((entry, i, found) => entry && !isDone(entry) && found.indexOf(entry) === i);
+}
+function rankedEntries(entries) {
+  return queueEntries(entries, REM.today_queue || []);
 }
 
 // Today's top: 3–4 summary rows and, under the one that is open, its thread and its draft (owner, 2026-11-29).
@@ -1109,14 +1126,16 @@ function overview() {
   const showCalendar = cur.view === "agenda" || cur.category === "agenda";
   const main = document.getElementById("main"), inDeck = !!document.activeElement?.closest("#main .qcard");
   main.textContent = "";
-  const entries = threadEntries().filter(entry => !isDone(entry)), counts = threadCounts(), groups = todayGroups(entries.filter(entry => !agentBusy(entry)));
+  const entries = threadEntries().filter(entry => !isDone(entry)), counts = threadCounts(), waiting = entries.filter(entry => !agentBusy(entry));
   approvalUndoBar();
-  const cards = deckOrder(groups), rows = todayRowGroups(cards);
+  // Who waits (the head's faces, the night chart) and the index's candidates are not the same set: the due list can
+  // be shorter than the page, so the queue fills the four lines.
+  const groups = todayGroups(waiting), cards = deckOrder(todayCandidateGroups(groups, waiting)), rows = todayRowGroups(cards);
   const ticked = groups.length < shownCount;
   shownCount = groups.length;
   main.append(...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, cards[0]?.r.path, ticked), workStrip(),
     todayNextLine(),
-    el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || cards[0]?.r.path, ticked, rows.length), todayCards(rows, groups, counts)]), todaySide(counts)]),
+    el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || cards[0]?.r.path, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
     showCalendar ? todayCalendar() : null, staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean));
   if (showCalendar) tcalScroll();
   if (inDeck) focusRaisedCard();  // a redraw (a save confirmed, new mail) never takes the keyboard out of the deck

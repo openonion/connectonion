@@ -17,14 +17,26 @@ function todayGroups(entries) {
   // The owner's own rows are re-homed or dropped, so none is wasted. Every item is a candidate now: the list is
   // four rows and the rest go in its last row, so a person is never hidden because five entries came first
   // (owner, 2026-11-29: two rows over «还有 9 件» hid nine items behind two people).
-  const home = list => list.map(entry => entry.r.path !== REM.owner ? entry : (who => who && { ...entry, who })(ownerCounterpart(entry))).filter(Boolean);
-  const today = home(todayEntries(entries)), shown = new Set(today.map(doneKey));
-  const groups = personGroups([...today, ...home(morningEntries(entries.filter(entry => !shown.has(doneKey(entry)))))]);
+  const today = homeEntries(todayEntries(entries)), shown = new Set(today.map(doneKey));
+  const groups = personGroups([...today, ...homeEntries(morningEntries(entries.filter(entry => !shown.has(doneKey(entry)))))]);
   // #3439: demote elapsed-appointment or needs-recheck cards below current actionable items.
   if (typeof groupNeedsRecheck !== "function") return groups;
   const active = [], demoted = [];
   for (const group of groups) (groupNeedsRecheck(group) ? demoted : active).push(group);
   return [...active, ...demoted];
+}
+// The owner's own rows are re-homed to whoever they name, and dropped when they name nobody (build 3b review).
+function homeEntries(list) {
+  return list.map(entry => entry.r.path !== REM.owner ? entry
+    : (who => who && { ...entry, who })(ownerCounterpart(entry))).filter(Boolean);
+}
+// The four lines are an index over everything waiting, not over the due list alone. When the due and morning rows
+// come to fewer than four, the queue's own next rows fill the rest in the same order — so a notebook with nothing
+// due in three days no longer opens on two lines with nine items behind them (owner, 2026-11-29).
+function todayCandidateGroups(groups, entries) {
+  const shown = new Set(groups.flatMap(group => group.entries.map(doneKey)));
+  const fill = homeEntries(rankedEntries(entries).filter(entry => !shown.has(doneKey(entry)) && waitingOnYou(entry)));
+  return fill.length ? personGroups([...groups.flatMap(group => group.entries), ...fill]) : groups;
 }
 // A row on your own page is waiting on whoever it names: the person who asked or is owed. When it
 // names nobody it is your own note, and it is not a person waiting on you (build 3b review).
@@ -1147,26 +1159,50 @@ function compactRow(row, index, total) {
 // One topic, one line (sprint review: two of the three "start here" slots were one PR series). Two people whose
 // asks both name the same project page share a line; the second is named in that line's reason and keeps their own
 // row in Waiting on you. A person's own second ask is already the same line (personGroups).
-function topicKey(group) {
-  // One thread, one topic: two people on the same mail thread, the same chat or the same repository are one line
-  // (owner, 2026-11-29: two rows were the same PR series). A project page named in the asks is a topic too.
-  for (const entry of group.entries) {
-    const kind = threadKind(entry);
-    if (kind?.thread) return String(kind.kind) + ":" + String(kind.thread);
+// A line is one topic: the one its lead item is about. The person's other asks join the line through personGroups
+// and are counted there, so they must not lend their own threads to it — an item that cites three mails would
+// otherwise swallow everyone those mails mention.
+// The identities are what the lead is: the archived conversation it cites, the pull-request series a citation
+// points at, or a project page its words name. A pull series is what joins two asks whose citations name no shared
+// thread (owner, 2026-11-29: the same PR series came by mail, and each of the two pages cited a different source).
+function topicKeys(group) {
+  const keys = new Set(), text = group.entries.map(entry => entry.t.originalText || entry.t.text || "").join(" ").toLowerCase();
+  const lead = group.entries[0];
+  if (lead) {
+    const kind = threadKind(lead);
+    if (kind?.thread) keys.add(String(kind.kind) + ":" + String(kind.thread));
+    for (const id of citedIds(lead)) {
+      const series = pullSeries(id);
+      if (series) keys.add(series);
+    }
   }
-  const text = group.entries.map(entry => entry.t.originalText || entry.t.text || "").join(" ").toLowerCase();
   const named = (REM.records || []).find(record => record.category === "projects" && (record.title || "").length > 3
     && text.includes(record.title.toLowerCase()));
-  return named ? named.path : null;
+  if (named) keys.add(named.path);
+  return [...keys];
+}
+// Every source the ask cites, in the order the page lists them.
+function citedIds(entry) {
+  const ids = [];
+  for (const [, n] of String(entry.t.text || "").matchAll(/\[(W?\d{1,3})\]/g)) {
+    const id = citationId(entry.r, n);
+    if (id) ids.push(id);
+  }
+  return ids;
+}
+// A pull request, one of its comments, or the repository's pull list: one series, one topic, whichever page cited it.
+function pullSeries(id) {
+  const match = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s#?]+)\/(?:pull\/\d+|pulls)(?:[#?/]|$)/i.exec(String(id || ""));
+  return match ? "github:" + match[1].toLowerCase() + "/" + match[2].toLowerCase() + ":pulls" : null;
 }
 function todayRowGroups(groups, limit = TODAY_ROWS) {
   const rows = [], byTopic = new Map();
   for (const group of groups) {
-    const key = topicKey(group);
-    if (key && byTopic.has(key)) { byTopic.get(key).also.push({ group }); continue; }
+    const keys = topicKeys(group), host = keys.map(key => byTopic.get(key)).find(Boolean);
+    if (host) { host.also.push({ group }); for (const key of keys) byTopic.set(key, host); continue; }
     if (rows.length >= limit) continue;
     const row = { group, also: [] };
-    if (key) byTopic.set(key, row);
+    for (const key of keys) byTopic.set(key, row);
     rows.push(row);
   }
   return rows;

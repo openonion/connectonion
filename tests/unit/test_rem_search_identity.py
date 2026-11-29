@@ -185,7 +185,7 @@ def morning_result(tmp_path, people, prefix):
     rows = queue(tmp_path, records=records, as_of=date(2026, 11, 8))
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['morningEntries', 'todayEntries'])
+                          for name in ['morningEntries', 'queueEntries', 'todayEntries'])
     return _run_reader_js(functions + 'const REM = ' + json.dumps({'today_queue': rows}) + ';'
         + 'const records = ' + json.dumps(records) + ';' + r"""
       const doneKey = entry => entry.r.path + '\n' + entry.t.text, isDone = () => false;
