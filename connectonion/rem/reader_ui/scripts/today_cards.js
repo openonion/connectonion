@@ -1099,14 +1099,24 @@ function rowReason(row, next) {
   // itself picked as the first thing to do (owner, 2026-11-29: the two most pressing rows both said 可以不管).
   if (typeof groupNeedsRecheck === "function" && groupNeedsRecheck(group)) return t("You can let this go today.");
   if (group.entries.every(item => agentBusy(item))) return t("An agent is on it — you can let this go today.");
-  if (threadDraft(entry)?.status === "prepared") return withSame(t("Draft ready — about 30 seconds to send."));
+  // Why this line is up here (owner, 2026-11-30): a line with work says the work, never only how long it waited.
+  if (next.step === "send") return withSame(t("Draft ready — about 30 seconds to send."));
+  if (next.step === "approve") return withSame(t("REM prepared this — it only needs your yes/no."));
+  const finished = rowTask(entry), agent = (typeof AGENT_NAMES === "undefined" ? "" : AGENT_NAMES[finished?.agent || "codex"]) || "Codex";
+  if (finished?.result === "completed") {
+    const summary = typeof summaryHere === "function" ? summaryHere(finished.summary) : "";
+    // The agent's own sentence, cut where a row cuts one, so the line stays one line.
+    return withSame(summary ? t("{agent} finished — {summary}", { agent, summary: rowAsk(summary) })
+      : t("{agent} finished — the work is ready to use.", { agent }));
+  }
   if (group.entries.length > 1) return withSame(t("{n} asks on the same thing.", { n: group.entries.length }));
   if (overdueDays(entry.t)) return withSame(t("Promised, and {n} days late.", { n: overdueDays(entry.t) }));
   if (blocksWork(entry.t)) return withSame(t("Their work stops until you answer."));
   const days = entry.t.since ? daysSince(entry.t.since) : null;
-  if (days >= 7) return withSame(t("Waiting {n} days for an answer.", { n: days }));
+  // A line with no work is explained by its wait alone (owner, 2026-11-30): the days it has waited, said the way the
+  // row says them. "A reply is queued" is left for an item with no day to count, so the reason never dodges the wait.
+  if (days) return withSame(days >= 7 ? t("Waiting {n} days for an answer.", { n: days }) : t("Waiting {n} days.", { n: days }));
   if (queuedReply(entry)?.state === "queued") return withSame(t("A reply is queued."));
-  if (days) return withSame(t("Waiting {n} days.", { n: days }));
   return withSame(t("On your list today."));
 }
 // The ask, cut where a reader would cut it: the first sentence that fits, else 72 characters on a word boundary.
@@ -1195,9 +1205,28 @@ function pullSeries(id) {
   const match = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s#?]+)\/(?:pull\/\d+|pulls)(?:[#?/]|$)/i.exec(String(id || ""));
   return match ? "github:" + match[1].toLowerCase() + "/" + match[2].toLowerCase() + ":pulls" : null;
 }
+// Today's order (owner, 2026-11-30, option A): work he can do in one click comes before work he cannot, and inside a
+// tier the ask that has waited longest comes first. "Ready" is the row's own lead step — a reply REM prepared, a
+// yes/no REM prepared — or an agent that has already finished. Nothing new is introduced for it: it is cardStep,
+// the approval REM recorded and the task's own result. Ties keep Python's rank, which the sort's stability keeps.
+function workReady(group) {
+  if (["send", "approve"].includes(groupStep(group.entries).step)) return true;
+  return group.entries.some(entry => rowTask(entry)?.result === "completed");
+}
+// How long the line has waited, in the number the row itself shows and says in its reason: the days it is late by
+// when it had a date, else the days since it arrived. The list is then monotonic in what the reader can read.
+function waitDays(group) {
+  const entry = groupStep(group.entries).entry || group.entries[0];
+  if (!entry?.t) return 0;
+  const late = overdueDays(entry.t), days = late || (entry.t.since ? daysSince(entry.t.since) : null);
+  return days == null ? 0 : days;
+}
+function todayRowOrder(groups) {
+  return [...groups].sort((a, b) => (workReady(b) ? 1 : 0) - (workReady(a) ? 1 : 0) || waitDays(b) - waitDays(a));
+}
 function todayRowGroups(groups, limit = TODAY_ROWS) {
   const rows = [], byTopic = new Map();
-  for (const group of groups) {
+  for (const group of todayRowOrder(groups)) {
     const keys = topicKeys(group), host = keys.map(key => byTopic.get(key)).find(Boolean);
     if (host) { host.also.push({ group }); for (const key of keys) byTopic.set(key, host); continue; }
     if (rows.length >= limit) continue;

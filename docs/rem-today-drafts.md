@@ -21,6 +21,19 @@ own next rows fill the rest in the same rank order (`todayCandidateGroups`), so 
 notebook with nothing due in three days no longer opens on two lines with nine
 items behind them. Every line, filled or not, keeps its grey reason line.
 
+Their order is the owner's (2026-11-30, option A): **work first, then days**
+(`todayRowOrder`). A line with something to do in one click — a reply REM
+prepared (`send`), a yes/no REM prepared (`approve`), or an agent that has
+finished (`task.result === "completed"`) — is above every line that only waits,
+however old the waiting one is; inside a tier the longest wait comes first, and
+ties keep the queue's rank. Nothing new is introduced for "ready": it is the
+row's own lead step plus the task's own result.
+
+The grey reason says why the line is where it is: a line with work names the
+work (`Draft ready — about 30 seconds to send.`, `REM prepared this — it only
+needs your yes/no.`, `{agent} finished — {summary}`), and only a line with
+nothing to do is explained by its days (`Waiting {n} days for an answer.`).
+
 Two rows are one line when they are one topic (`topicKeys`): the same archived
 conversation, the same project page named in the ask, or the same pull-request
 series — a `/pull/N`, a comment on one, or a repository's `/pulls` list. A topic

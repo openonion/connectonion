@@ -597,15 +597,15 @@ TODAY_ROW = ['openToday', 'compactRow', 'rowAction', 'rowType', 'rowState', 'row
 # deck's order, and the four lines the index draws from them.
 TODAY_LIST = ['todayGroups', 'todayCandidateGroups', 'homeEntries', 'personGroups', 'queueEntries', 'todayEntries',
               'rankedEntries', 'morningEntries', 'threadKind', 'deckOrder', 'todayRowGroups', 'topicKeys', 'citedIds',
-              'pullSeries', 'sourceChannel'] + TODAY_ROW
+              'pullSeries', 'sourceChannel', 'todayRowOrder', 'workReady', 'waitDays'] + TODAY_ROW
 
 
 def _rows_js(body, names=TODAY_ROW, prelude=None):
     page = TEMPLATE.read_text()
-    # The line count is the page's own constant, read from the sheet rather than restated here, so a wrong
-    # TODAY_ROWS fails these tests instead of agreeing with them.
-    steps = re.search(r'const STEPS = .*?;', page).group(0) + '\n' + re.search(r'const TODAY_ROWS = .*?;', page).group(0)
-    return _run_reader_js(steps + '\n' + reader_functions(*names) + (prelude or ROWS_PRELUDE + THREAD_KIND_STUB) + body)
+    # The page's own constants — the steps, the line count and the agents' names — read from the sheet rather than
+    # restated here, so a wrong TODAY_ROWS or a renamed step fails these tests instead of agreeing with them.
+    consts = '\n'.join(re.search(r'const ' + name + r' = .*?;', page).group(0) for name in ('STEPS', 'TODAY_ROWS', 'AGENT_NAMES'))
+    return _run_reader_js(consts + '\n' + reader_functions(*names) + (prelude or ROWS_PRELUDE + THREAD_KIND_STUB) + body)
 
 
 ROWS_PRELUDE = r'''
@@ -614,15 +614,16 @@ ROWS_PRELUDE = r'''
       const redrawKeepingScroll = () => { redraws += 1; }, openDraft = card => focused.push(card), document = {querySelector: () => 'the-card'};
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(Boolean)});
       const morningWords = () => ({words: 'Review the pilot.', context: ''});
-      const threadWho = r => r.title, threadAge = () => '5 days', overdueDays = () => 0, groupLate = () => 0, daysSince = () => 12;
+      const threadWho = r => r.title, threadAge = () => '5 days', overdueDays = () => 0, groupLate = () => 0;
+      let daysSince = () => 12;
       const qageNode = (late, t, r) => ({tag: 'span', class: 'qage' + (late ? ' late' : ''), text: late ? '2 days overdue' : '5 days'});
       const firstName = r => r.title.split(' ')[0];
       const kindBadge = entry => ({tag: 'span', class: entry.mark});
       let reply = null, draft = null;
-      const threadDraft = () => draft, queuedReply = entry => (entry && entry._reply) || reply,
-        approvalTask = () => null, looksDone = () => false;
+      const threadDraft = entry => (entry && entry._draft) || draft, queuedReply = entry => (entry && entry._reply) || reply,
+        approvalTask = entry => (entry && entry._approval) || null, looksDone = () => false;
       const threadContact = () => null, liveReaderAction = () => null,
-        rowTask = () => null, handed = () => false, threadUrl = () => null, groupNeedsRecheck = () => false,
+        rowTask = entry => (entry && entry._task) || null, handed = () => false, threadUrl = () => null, groupNeedsRecheck = () => false,
         agentBusy = () => false, draftRecheck = () => null, blocksWork = () => false, isDone = () => false,
         href = r => '#r=' + r.path, closeEntries = () => {},
         draftNowButton = () => null, mailtoLink = () => null;
@@ -770,3 +771,77 @@ def test_two_asks_with_nothing_in_common_keep_their_own_rows():
     """, names=TODAY_LIST, prelude=TODAY_LIST_PRELUDE)
     assert result['rows'] == 2 and result['also'] == [0, 0]
 
+
+
+# Owner, 2026-11-30 (option A): the four lines are ordered by work first, then by how long the ask has waited. A line
+# with something to do — a draft REM prepared, a yes/no REM prepared, an agent that has finished — is above every
+# line that only waits, however old the waiting one is; within a tier the longest wait comes first; and the grey
+# reason of a line with work says the work, never only the days.
+WORK_TODAY = ['summaryHere'] + TODAY_LIST
+DAYS_JS = r'''
+      // The day an ask arrived, counted back from the page's own as_of.
+      const at = days => new Date(Date.UTC(2026, 10, 8) - days * 86400000).toISOString().slice(0, 10);
+      daysSince = since => Math.round((Date.UTC(2026, 10, 8) - Date.parse(since + 'T00:00:00Z')) / 86400000);
+'''
+
+
+def test_a_line_with_work_ready_is_above_a_line_that_only_waited_longer():
+    result = _rows_js(r"""
+      const old = page('Ines Okafor', 'Ines asked for the invoice.', '- [1] outlook:cite-ines — 2026-09-14',
+        {provider: 'outlook', thread: 'mail:outlook:ines', state: 'queued'}, {since: at(55)});
+      const ready = page('Mara Ostrowski', 'Mara asked for a pilot review.', '- [1] outlook:cite-mara — 2026-10-27',
+        {provider: 'outlook', thread: 'mail:outlook:mara', state: 'queued'}, {since: at(12)});
+      ready._task = {agent: 'codex', result: 'completed', summary: 'Organised 91 pages of the pilot.'};
+      // Python ranked the 55-day one first; the work is what decides.
+      REM.today_queue = [queued(old, 'today'), queued(ready, 'today')];
+      const rows = todayRowGroups(todayGroups([old, ready]));
+      console.log(JSON.stringify({who: rows.map(row => row.group.r.title), work: rows.map(row => workReady(row.group)),
+        waiting: rows.map(row => waitDays(row.group)),
+        reasons: rows.map((row, i) => compactRow(row, i, rows.length).children[1]?.text)}));
+    """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
+    # The finished agent's line is first, whatever the other one's age, and it says what can be done with it.
+    assert result['who'] == ['Mara Ostrowski', 'Ines Okafor']
+    assert result['work'] == [True, False] and result['waiting'] == [12, 55]
+    assert result['reasons'][0] == 'Codex finished — Organised 91 pages of the pilot.'
+    # The line with nothing to do still says its days, and only its days.
+    assert result['reasons'][1] == 'Waiting 55 days for an answer.'
+
+
+def test_a_prepared_draft_leads_and_says_it_can_be_sent_in_one_click():
+    result = _rows_js(r"""
+      const old = page('Fern Vale', 'Fern asked about the invoice.', '- [1] outlook:cite-fern — 2026-10-09',
+        {provider: 'outlook', thread: 'mail:outlook:fern', state: 'queued'}, {since: at(30)});
+      const drafted = page('Bea Lindqvist', 'Bea asked for the pilot numbers.', '- [1] outlook:cite-bea — 2026-11-03',
+        {provider: 'outlook', thread: 'mail:outlook:bea', state: 'queued'}, {since: at(5)});
+      drafted._draft = {status: 'prepared', provider: 'outlook', thread: 'mail:outlook:bea', body: ''};
+      REM.today_queue = [queued(old, 'today'), queued(drafted, 'today')];
+      const rows = todayRowGroups(todayGroups([old, drafted]));
+      console.log(JSON.stringify({who: rows.map(row => row.group.r.title), work: rows.map(row => workReady(row.group)),
+        reason: compactRow(rows[0], 0, rows.length).children[1]?.text}));
+    """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
+    assert result['who'] == ['Bea Lindqvist', 'Fern Vale'] and result['work'] == [True, False]
+    assert result['reason'] == 'Draft ready — about 30 seconds to send.'
+
+
+def test_a_prepared_yes_no_is_work_and_only_waits_are_counted_by_days():
+    result = _rows_js(r"""
+      const ask = (name, days, i) => page(name, 'The user owes ' + name + ' an answer.', '- [1] outlook:cite-' + i + ' — 2026-11-01',
+        {provider: 'outlook', thread: 'mail:outlook:' + i, state: 'queued'}, {since: at(days)});
+      const short = ask('Mara Ostrowski', 3, 'mara'), long = ask('Vern Chan', 40, 'vern'), mid = ask('Tom Reilly', 12, 'tom');
+      const approve = ask('Dina Titkova', 2, 'dina');
+      // A yes/no REM prepared: the item is a task, not a queued reply, so its step is approve (as in the queue).
+      approve._reply = {provider: 'outlook', thread: 'mail:outlook:dina', state: 'task'};
+      approve._approval = {kind: 'task', keys: [doneKey(approve)]};
+      // Python's order is the day it ranked them; the owner's order is work, then the longest wait.
+      REM.today_queue = [short, long, mid, approve].map(entry => queued(entry, 'today'));
+      const rows = todayRowGroups(todayGroups([short, long, mid, approve]));
+      console.log(JSON.stringify({who: rows.map(row => row.group.r.title), work: rows.map(row => workReady(row.group)),
+        reason: compactRow(rows[0], 0, rows.length).children[1]?.text,
+        rest: rows.slice(1).map((row, i) => compactRow(row, i + 1, rows.length).children[1]?.text)}));
+    """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
+    # The REM-prepared yes/no is first although it is the newest; the rest wait longest first.
+    assert result['who'] == ['Dina Titkova', 'Vern Chan', 'Tom Reilly', 'Mara Ostrowski']
+    assert result['work'] == [True, False, False, False]
+    assert result['reason'] == 'REM prepared this — it only needs your yes/no.'
+    # The row's own words for a wait: "for an answer" from a week on, the plain days before it.
+    assert result['rest'] == ['Waiting 40 days for an answer.', 'Waiting 12 days for an answer.', 'Waiting 3 days.']

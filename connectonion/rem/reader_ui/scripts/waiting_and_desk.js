@@ -1130,12 +1130,14 @@ function overview() {
   approvalUndoBar();
   // Who waits (the head's faces, the night chart) and the index's candidates are not the same set: the due list can
   // be shorter than the page, so the queue fills the four lines.
-  const groups = todayGroups(waiting), cards = deckOrder(todayCandidateGroups(groups, waiting)), rows = todayRowGroups(cards);
+  // The rows are ordered by the owner's rule (work first, then days), so the face the head lights and the detail the
+  // page opens follow the first line, not the deck's own order.
+  const groups = todayGroups(waiting), cards = deckOrder(todayCandidateGroups(groups, waiting)), rows = todayRowGroups(cards), first = rows[0]?.group.r.path;
   const ticked = groups.length < shownCount;
   shownCount = groups.length;
-  main.append(...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, cards[0]?.r.path, ticked), workStrip(),
+  main.append(...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, first, ticked), workStrip(),
     todayNextLine(),
-    el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || cards[0]?.r.path, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
+    el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || first, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
     showCalendar ? todayCalendar() : null, staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean));
   if (showCalendar) tcalScroll();
   if (inDeck) focusRaisedCard();  // a redraw (a save confirmed, new mail) never takes the keyboard out of the deck

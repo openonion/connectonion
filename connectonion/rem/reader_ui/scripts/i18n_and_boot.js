@@ -520,6 +520,10 @@ const UI = {
     "The most pressing {k} of the {n} waiting on you.": "等你处理的有 {n} 件，这里是最要紧的 {k} 件。",
     "Open this item": "打开这一条", "· and {n} more": "· 另有 {n} 条", "{name}: what is being asked": "{name}：要你做什么",
     "Draft ready": "草稿已备", "Draft ready — about 30 seconds to send.": "草稿已备，30 秒可发。",
+    // Why a line is at the top (owner, 2026-11-30): a line with work says the work, a line without it says the days.
+    "REM prepared this — it only needs your yes/no.": "REM 已备好，等你一句话。",
+    "{agent} finished — {summary}": "{agent} 已做完：{summary}",
+    "{agent} finished — the work is ready to use.": "{agent} 已做完，成果可以直接用。",
     "No reply needed": "无需回复", "FYI": "知会", "1d": "1 天", "{n}d": "{n} 天",
     "You can let this go today.": "今天可以不管。", "Handed over — you can let this go today.": "已交给智能体 — 今天可以不管。",
     "{n} asks on the same thing.": "{n} 条是同一件事。", "Promised, and {n} days late.": "承诺过，已经拖了 {n} 天。",
