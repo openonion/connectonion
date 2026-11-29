@@ -100,3 +100,35 @@ def test_unquoted_person_history_is_not_counted_as_a_skipped_capture(book):
     _person(book, '- 2026-11-09: met for lunch [1]\n- 2026-11-08: “an unbound quote”')
     counts = skipped_counts(book)
     assert counts['no_quote'] == 0 and counts['no_source'] == 1
+
+
+def test_a_history_line_comes_with_the_rest_of_its_page_for_the_alternative_and_reason(book):
+    """2026-11-29: a real round called 20 of 20 History lines not a decision, saying the
+    alternatives and reasons "cannot be recovered from this packet"; one page held them
+    outside History. The item carries that page context; the captured text does not change."""
+    book.write('people/ada.md', '# Ada\n\nAda runs billing. [2]\n\n- Changed: the company account replaced '
+               'the personal one after a failed delivery. [2]\n\n## History\n'
+               f'- 2026-11-10: set how invoices go out: “{RULE}” [1]\n\n## Sources\n'
+               f'- [1] {SOURCE}\n- [2] codex:fixture:10\n- [3] codex:fixture:11\n')
+    [item] = material(book)
+    context = item['page_context']
+    assert 'replaced the personal one after a failed delivery' in context
+    assert '## History' not in context and RULE not in context
+    assert '- [2] codex:fixture:10' in context and 'codex:fixture:11' not in context
+    assert 'failed delivery' not in item['text'] and item['sources'] == [SOURCE]
+    book.write('projects/billing.md', f'# Billing\n\n## Key decisions\n- 2026-11-10: “{RULE}” [1]\n\n'
+               f'## Sources\n- [1] {SOURCE}\n')
+    assert all('page_context' not in row for row in material(book) if row['record'].startswith('projects/'))
+
+
+@pytest.mark.parametrize('cited, refused', [({'codex:fixture:9'}, False), ({'codex:fixture:9', 'codex:fixture:10'}, False),
+                                            ({'codex:fixture:11'}, True), ({'codex:fixture:9', 'codex:fixture:11'}, True)])
+def test_a_quote_the_line_cites_twice_may_keep_one_of_its_sources_never_another(cited, refused):
+    """2026-11-29: the first decision from a History line cited one of the line's two sources and was refused."""
+    from connectonion.rem.captured_decisions import quote_errors
+    item = {'role': 'captured-decisions', 'text': f'## History\n- 2026-11-10: “{RULE}” [1][2]\n\n## Sources\n'
+                                                  '- [1] codex:fixture:9\n- [2] codex:fixture:10\n'}
+    labels = sorted(cited)
+    page = (f'# Invoices\n\n“{RULE}” ' + ''.join(f'[{n}]' for n in range(1, len(labels) + 1)) + '\n\n## Sources\n'
+            + ''.join(f'- [{n}] {source} — originating page: `people/ada.md`\n' for n, source in enumerate(labels, 1)))
+    assert bool(quote_errors(page, [item])) is refused

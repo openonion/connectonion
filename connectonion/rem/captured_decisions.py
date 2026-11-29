@@ -155,6 +155,32 @@ def pending_count(notebook, *, attempted=()):
     return sum(len(lines) for *_, lines in _pending(notebook, attempted))
 
 
+PAGE_CONTEXT_CHARS = 8000
+
+
+def page_context(notebook, record):
+    """The rest of a person page, for the alternative and the reason behind a History line (#2997).
+
+    A History line is a dated log entry: "the user approved X" with the owner's quote. On
+    2026-11-29 one real round on the owner's notebook read 20 such lines and called all 20
+    not a decision; its report said the alternatives and reasons "cannot be recovered from
+    this packet". For one of them the same page said, outside History, which instructions the
+    chosen guide replaced and why. Session and project lines carry their why in the line;
+    a person page keeps it in its lead and its Now/Changed lines. The quote is still the
+    captured line (`quote_errors` reads only `text`); this is context, with its own sources."""
+    from .reader_model import SOURCE
+    if not record.startswith("people/"):
+        return None
+    page = notebook.read(record)
+    body, _, sources = page.partition("\n## Sources\n")
+    body = re.sub(r'(?ms)^## History[ \t]*\n.*?(?=^## |\Z)', '', body).strip()
+    if len(body) > PAGE_CONTEXT_CHARS:
+        body = body[:body.rfind("\n", 0, PAGE_CONTEXT_CHARS)].rstrip()
+    cited = set(re.findall(r'\[(\d+)\]', body))
+    definitions = [line for line in sources.splitlines() if (match := SOURCE.match(line)) and match[1] in cited]
+    return body + ("\n\n## Sources\n" + "\n".join(definitions) if definitions else "")
+
+
 def material(notebook, config=None, *, attempted=()):
     from .config import read_config
     budget = (config or read_config(notebook.root))["limits"]["input_chars_per_batch"]
@@ -169,6 +195,9 @@ def material(notebook, config=None, *, attempted=()):
                     "section_sha256": digest, "section_start": offset, "section_end": end,
                     "sources": sorted({source for _, binding in _quote_bindings(text)
                                        if binding for source in binding}), "text": text}
+            context = page_context(notebook, record)
+            if context:
+                item["page_context"] = context
             excess = len(json.dumps(_readable_json([*items, item]), ensure_ascii=False, indent=2)) + 1 - budget
             if excess <= 0:
                 break
@@ -258,7 +287,12 @@ def quote_errors(text, items):
     """A lifted choice must keep a captured quote bound to the same original."""
     captured = [pair for item in items if item.get("role") == "captured-decisions"
                 for pair in _quote_bindings(item["text"]) if pair[1]]
-    if any(binding and (words, binding) in captured for words, binding in _quote_bindings(text)):
+    # A captured line may cite one quote with two sources ("…” [3][4]); a page citing either is still
+    # bound to that line. 2026-11-29: the first decision lifted from a person History line cited one of
+    # its two and was refused. Every cited source must be one the line gave these words; whether the
+    # owner wrote them is decision_authorship's check, per source.
+    if any(binding and any(words == said and binding <= bound for said, bound in captured)
+           for words, binding in _quote_bindings(text)):
         return []
-    return ["Decision must quote the owner's words exactly as captured in Decisions or Key decisions; "
+    return ["Decision must quote the owner's words exactly as captured in Decisions, Key decisions or History; "
             "put the quote in the body immediately followed by its [n] and define the original source ID under ## Sources"]

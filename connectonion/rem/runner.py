@@ -1812,6 +1812,8 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                            f"Write or update at most {NIGHT_PAGE_LIMIT} pages, only decisions/, knowledge/ and principles/ in the output notebook. "
                            "This is a ceiling, not a target; zero pages is valid. "
                            "Read session ## Decisions, project ## Key decisions and person ## History in the supplied material. "
+                           "A person ## History line comes with page_context, the rest of that person's page: read it for the rejected alternative and the reason; "
+                           "the quote must still be the captured line, and a fact taken from page_context is cited with its own source definition from there. "
                            "Skip any line without a bound verbatim quote and a supplied original source definition; "
                            "do not paraphrase a line into a quote or invent a source ID. "
                            "Every decision must copy the owner's verbatim words into the body, immediately followed by its [n]. "

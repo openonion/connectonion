@@ -25,7 +25,10 @@ The test for whether something is a decision at all:
 launchd interval tick rather than a calendar trigger" has one, and a reason.
 Expect to discard most of what you read.
 
-Both must be on the pages you were given. **If the page would have to say that
+Both must be on the pages you were given. A person's `## History` line is a
+dated log entry; its packet item carries `page_context`, the rest of that
+person's page, where the replaced option and the reason usually sit. Read it
+before giving a History line `not-a-decision`. **If the page would have to say that
 the alternative or the reason is unknown or inferred, the verdict is
 `not-a-decision`**: do not write the page. Review refuses one that says so.
 
