@@ -69,6 +69,10 @@ Search stayed linear and nobody minded. [2]
 - [1] codex:s1:12 — originating page: `decisions/trigger-choice.md`.
 - [2] codex:s3:7 — originating page: `decisions/receipts.md`.
 """
+LONG = "knowledge/a-day-of-ticks.md"
+LONG_TEXT = "# A day of ticks\n\nA tick ran each hour. [1]\n\n" + "".join(
+    f"## {part}\nThe {part.lower()} tick wrote its receipt. [1]\n\n" for part in ("Morning", "Noon", "Evening", "Night")
+) + "## Sources\n- [1] codex:s9:1 — owner, 2026-02-05\n"
 DECISION = "decisions/trigger-choice.md"
 DECISION_TEXT = """# Trigger choice: a tick or a calendar
 
@@ -104,6 +108,7 @@ def notebook(root):
     nb = Notebook(root)
     nb.write(OLD, OLD_TEXT)
     nb.write(NEW, NEW_TEXT)
+    nb.write(LONG, LONG_TEXT)
     nb.write(DECISION, DECISION_TEXT)
     nb.write("decisions/receipts.md", "# Receipts are written by the job\n\nThe job writes it. “Write a receipt.” [1]\n\n"
              "## Why\nA schedule is a promise.\n\n## Sources\n- [1] codex:s3:7 — owner, 2026-02-04\n")
@@ -211,7 +216,15 @@ def test_an_alias_equal_to_the_title_and_counters_at_zero_are_not_shown(page):
     entry = open_entry(page, uri, OLD)
     assert "Also known as" not in page.locator("#main").inner_text()
     assert entry.locator(".gx-stats, .entry-counts").count() == 0
-    assert entry.locator(".toc").count() == 0  # two sections: no outline
+    # Two sections: the side column does not print the headings again, on a desk or as the phone's jump bar.
+    assert page.locator("#main .toc, #main .jump").count() == 0
+    assert page.locator("#main .page-nav .gx-local").count() == 1  # its place in the graph keeps its place
+
+
+def test_a_long_entry_keeps_its_outline(page):
+    page, uri = page
+    open_entry(page, uri, LONG)
+    assert page.locator("#main .page-nav .toc a").all_inner_texts() == ["Morning", "Noon", "Evening", "Night", "Sources"]
 
 
 def test_headings_have_more_room_above_than_below_and_the_text_has_room(page):
