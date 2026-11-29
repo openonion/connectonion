@@ -31,8 +31,18 @@ row's own lead step plus the task's own result.
 
 The grey reason says why the line is where it is: a line with work names the
 work (`Draft ready — about 30 seconds to send.`, `REM prepared this — it only
-needs your yes/no.`, `{agent} finished — {summary}`), and only a line with
-nothing to do is explained by its days (`Waiting {n} days for an answer.`).
+needs your yes/no.`), and only a line with nothing to do is explained by its
+days (`Waiting {n} days for an answer.`).
+
+A finished agent's report is not pasted under the line (owner, 2026-11-30: the
+whole report was long, cut by the row, and still the report's own voice). The
+row keeps the first clause, the verb and the amount, and the one thing the owner
+must do (`Codex 已整理 91 条，等你确认`): `agentClause` cuts at the first sentence
+end or at a comma that turns (`，尚未/但/留待…`), drops the agent's own timing
+(`留待早晨确认`), and keeps the leading verb and its count; `glanceCut` holds the
+result to 30 汉字 or 60 characters with an ellipsis; `agentWaits` adds
+`，等你确认` (`waiting for your yes`) when the report itself says it waits for him.
+A report with nothing to say is `{agent} is done` / `{agent} 已做完`.
 
 Two rows are one line when they are one topic (`topicKeys`): the same archived
 conversation, the same project page named in the ask, or the same pull-request

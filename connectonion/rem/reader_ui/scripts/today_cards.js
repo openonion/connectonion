@@ -1090,6 +1090,46 @@ function rowDays(entry) {
 // Why this is on the list at all, in one grey line (owner, sprint review: he does not mind the information, he
 // has no reliable way to decide). It also names the rows he can leave alone today, and the person a second row
 // about the same thing would have been.
+// The agent's report as a row reads it (owner, 2026-11-30: the whole report pasted under the line was long, cut by
+// the row, and still the report's own voice). A row keeps the first clause, the verb and the amount, and the one
+// thing the owner must do — never its narration about when it will confirm, nor the rest of what it audited.
+function agentClause(summary) {
+  let text = String(summary || "").replace(/[ \t]+/g, " ").trim();
+  // 1. The first thing it reported: a sentence end, or a comma that turns to what is still open.
+  text = text.split(/[；;。！？!?]/)[0];
+  text = text.split(/[，,]\s*(?=但|却|然而|不过|尚未|尚|仍然|仍|还|留待|待你|留给|未完成|其余|剩余|but |however |still |left |remaining )/i)[0];
+  // 2. Its own timing is not something it did ("…，留待早晨确认").
+  text = text.replace(/[，,]?\s*(?:留待|静待|等待|待|请|需要你|由你|留给)\s*(?:你)?\s*(?:早晨|明早|明天|早上|下周|稍后|之后|再)?\s*(?:确认|核实|复核|过目|拍板|审批|决定|回复)[\s\S]*$/u, "").trim();
+  // 3. The row keeps the verb and the amount; what the amount is of stays on the card.
+  const amount = /^(.*?\d[\d,. ]*\s*(?:条|个|页|份|项|篇|封|件|张|位|人|家|次|轮|批|prs?|items?|pages?|files?|documents?|threads?|replies?|mails?))/iu.exec(text);
+  if (amount) text = amount[1];
+  return glanceCut(text);
+}
+// A row's grey line is a glance: 30 汉字 or 60 characters, whichever comes first, cut at a word edge and said to be cut.
+function glanceCut(text, han = 30, chars = 60) {
+  const source = String(text || "").trim(), hanRe = /[\u3400-\u9fff]/;
+  let out = "", counted = 0;
+  for (const ch of source) {
+    if (out.length >= chars || (counted >= han && hanRe.test(ch))) break;
+    out += ch;
+    if (hanRe.test(ch)) counted += 1;
+  }
+  return out.length >= source.length ? out : out.replace(/[，,、\s]+\S*$/, "") + "…";
+}
+// Does the report itself say it waits for him? That is the one thing a row says he must do.
+function agentWaits(summary) {
+  return /留待|等你|待你|请你|需要你|由你(?:确认|决定)|留给(?:你|下周)|for your (?:review|approval|confirmation|yes)|awaiting your/i.test(String(summary || ""));
+}
+// "{agent} {what}", and the owner's own step when the report says it waits for him.
+function agentDone(agent, task) {
+  const report = typeof summaryHere === "function" ? summaryHere(task?.summary) : String(task?.summary || "");
+  const what = agentClause(report);
+  if (!what) return t("{agent} is done", { agent });
+  // An English report opens with its verb ("Organised 91 pages"); a label ("Barbara Watson — …") keeps its case.
+  const sentence = what.replace(/^([A-Z])([a-z]{2,}(?:ed|ing|ise|ize|es|s))\b/, (_, first, rest) => first.toLowerCase() + rest);
+  return agentWaits(report) ? t("{agent} {what}, {wait}", { agent, what: sentence, wait: t("waiting for your yes") })
+    : t("{agent} {what}", { agent, what: sentence });
+}
 function rowReason(row, next) {
   const { group, also } = row, entry = next.entry;
   const same = also.length ? t("· {name} on the same thing", { name: firstName(also[0].group.r) }) : "";
@@ -1103,12 +1143,7 @@ function rowReason(row, next) {
   if (next.step === "send") return withSame(t("Draft ready — about 30 seconds to send."));
   if (next.step === "approve") return withSame(t("REM prepared this — it only needs your yes/no."));
   const finished = rowTask(entry), agent = (typeof AGENT_NAMES === "undefined" ? "" : AGENT_NAMES[finished?.agent || "codex"]) || "Codex";
-  if (finished?.result === "completed") {
-    const summary = typeof summaryHere === "function" ? summaryHere(finished.summary) : "";
-    // The agent's own sentence, cut where a row cuts one, so the line stays one line.
-    return withSame(summary ? t("{agent} finished — {summary}", { agent, summary: rowAsk(summary) })
-      : t("{agent} finished — the work is ready to use.", { agent }));
-  }
+  if (finished?.result === "completed") return withSame(agentDone(agent, finished));
   if (group.entries.length > 1) return withSame(t("{n} asks on the same thing.", { n: group.entries.length }));
   if (overdueDays(entry.t)) return withSame(t("Promised, and {n} days late.", { n: overdueDays(entry.t) }));
   if (blocksWork(entry.t)) return withSame(t("Their work stops until you answer."));

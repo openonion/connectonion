@@ -777,7 +777,7 @@ def test_two_asks_with_nothing_in_common_keep_their_own_rows():
 # with something to do — a draft REM prepared, a yes/no REM prepared, an agent that has finished — is above every
 # line that only waits, however old the waiting one is; within a tier the longest wait comes first; and the grey
 # reason of a line with work says the work, never only the days.
-WORK_TODAY = ['summaryHere'] + TODAY_LIST
+WORK_TODAY = ['summaryHere', 'agentDone', 'agentClause', 'agentWaits', 'glanceCut'] + TODAY_LIST
 DAYS_JS = r'''
       // The day an ask arrived, counted back from the page's own as_of.
       const at = days => new Date(Date.UTC(2026, 10, 8) - days * 86400000).toISOString().slice(0, 10);
@@ -802,7 +802,8 @@ def test_a_line_with_work_ready_is_above_a_line_that_only_waited_longer():
     # The finished agent's line is first, whatever the other one's age, and it says what can be done with it.
     assert result['who'] == ['Mara Ostrowski', 'Ines Okafor']
     assert result['work'] == [True, False] and result['waiting'] == [12, 55]
-    assert result['reasons'][0] == 'Codex finished — Organised 91 pages of the pilot.'
+    # The report's own sentence, in the row's short shape: the verb and the amount (owner, 2026-11-30).
+    assert result['reasons'][0] == 'Codex organised 91 pages'
     # The line with nothing to do still says its days, and only its days.
     assert result['reasons'][1] == 'Waiting 55 days for an answer.'
 
@@ -845,3 +846,62 @@ def test_a_prepared_yes_no_is_work_and_only_waits_are_counted_by_days():
     assert result['reason'] == 'REM prepared this — it only needs your yes/no.'
     # The row's own words for a wait: "for an answer" from a week on, the plain days before it.
     assert result['rest'] == ['Waiting 40 days for an answer.', 'Waiting 12 days for an answer.', 'Waiting 3 days.']
+
+
+# Owner, 2026-11-30: the grey line pasted the agent's whole report — "已整理 91 条 PR 的审查索引并确认截图证据缺口；
+# 尚未完成整组代码审查、测试或合并，留待早晨确认。" — which is long, cut by the row, and still the report's own voice.
+# The row takes the first clause, keeps the verb and the amount, says the one thing he must do, and never the narration.
+AGENT_REPORT = ('已整理 91 条 PR 的审查索引并确认截图证据缺口；尚未完成整组代码审查、测试或合并，留待早晨确认。')
+
+
+def _zh_js(body):
+    page = TEMPLATE.read_text()
+    ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
+    return ";\nUI.zh = " + ui + "; uiLanguage = 'zh';\n" + body
+
+
+def _report_row(entry_summary, name='Roger Yao'):
+    return _rows_js(r"""
+      const entry = page('""" + name + r"""', 'Jalaj asked the user to review and merge the team’s upstream PR series in order.',
+        '- [1] outlook:cite-roger — 2026-11-17', {provider: 'outlook', thread: 'mail:outlook:pr', state: 'task'},
+        {since: at(12)});
+      entry._task = {agent: 'codex', result: 'completed', summary: """ + json.dumps(entry_summary) + r"""};
+      REM.today_queue = [queued(entry, 'today')];
+      const row = todayRowGroups(todayGroups([entry]))[0];
+      const reason = compactRow(row, 0, 1).children[1].text;
+      console.log(JSON.stringify({reason, chars: [...reason].length, han: (reason.match(/[\u4e00-\u9fff]/g) || []).length}));
+    """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS + _zh_js(''))
+
+
+def test_the_agents_report_is_one_short_clause_the_owner_can_act_on():
+    result = _report_row(AGENT_REPORT)
+    # What it did, and what he must do — not its plan for the morning, and not the rest of the audit.
+    assert result['reason'] == 'Codex 已整理 91 条，等你确认'
+    # A row's reason is a glance: no more than 30 汉字 and 60 characters.
+    assert result['han'] <= 30 and result['chars'] <= 60
+
+
+def test_a_report_with_nothing_but_its_own_narration_says_only_that_it_is_done():
+    for summary in ['', '留待早晨确认。', '   ']:
+        result = _report_row(summary)
+        assert result['reason'] == 'Codex 已做完', summary
+
+
+def test_a_long_first_clause_is_cut_at_the_glance_and_ends_with_an_ellipsis():
+    result = _report_row('已核对完毕并整理了全部往来邮件证据与时间线以及每一封回信的措辞与附件共四十七件材料并逐项标注了缺口。')
+    assert result['reason'].endswith('…')
+    assert result['han'] <= 30 and result['chars'] <= 60
+
+
+def test_the_english_row_says_the_same_short_sentence():
+    result = _rows_js(r"""
+      const entry = page('Roger Yao', 'Jalaj asked the user to review and merge the team’s upstream PR series in order.',
+        '- [1] outlook:cite-roger — 2026-11-17', {provider: 'outlook', thread: 'mail:outlook:pr', state: 'task'},
+        {since: at(12)});
+      entry._task = {agent: 'codex', result: 'completed',
+        summary: 'Organised 91 pages of the pilot; still the raw specs, prices and cases are missing, awaiting your confirmation.'};
+      REM.today_queue = [queued(entry, 'today')];
+      const row = todayRowGroups(todayGroups([entry]))[0];
+      console.log(JSON.stringify({reason: compactRow(row, 0, 1).children[1].text}));
+    """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
+    assert result['reason'] == 'Codex organised 91 pages, waiting for your yes'
