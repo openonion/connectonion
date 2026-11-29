@@ -1419,10 +1419,12 @@ its own page; none is the generic list.
 - **Opportunities** and **Works** are one row each: the name, one sentence, and
   the day the page states, newest first.
 - **An empty place** says what it will hold and names the command that fills it:
-  `co rem abstract` for Knowledge, Decisions and Principles, `co rem investigate`
-  for People, Organisations and Projects, `co rem sync` for Opportunities, Works
-  and Devices, `co rem map-skills` for Skills. You run the command in a terminal;
-  the reader has no run button yet (#3086).
+  `co rem abstract` for Decisions and Principles, `co rem investigate` for
+  People and Projects, `co rem sync` for Opportunities, Works and Devices,
+  `co rem map-skills` for Skills. Knowledge keeps its own sentence (it is filed
+  on the night run) and Organisations its own until its list calls the same
+  component. You run the command in a terminal; the reader has no run button
+  yet (#3086).
 
 The design rules are in [rem-visual-system.md](rem-visual-system.md).
 

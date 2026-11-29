@@ -167,7 +167,6 @@ const UI = {
     "Pages are translated when you open them.": "打开页面时会翻译成中文。",
     "Getting to know them": "待了解",
     "More to learn": "还有待了解",
-    "No contacts yet": "还没有联系人",
     "No memory yet": "还没有记忆",
     "Contact · 52 weeks": "联系频率 · 52周",
     "Mail contact": "邮件往来",
