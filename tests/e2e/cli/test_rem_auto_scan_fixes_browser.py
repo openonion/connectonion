@@ -93,7 +93,7 @@ def test_a_skill_page_prints_only_what_is_known(reader):  # noqa: F811
 def test_changes_speak_in_the_readers_words_and_about_the_notebook(reader):  # noqa: F811
     open_page, _ = reader
     page = open_page("view=changes", width=1440)
-    page.evaluate("""async () => { await loadDetails(); REM.logs = []; REM.brief_logs = []; render(); }""", isolated_context=False)
+    page.evaluate("""() => { REM.logs = []; REM.brief_logs = []; render(); }""", isolated_context=False)
     text = page.locator("#main").inner_text()
     assert "已核实" not in text and "verified" not in text.lower()
     assert "昨夜没有页面内容改变" in text

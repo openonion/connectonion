@@ -1679,6 +1679,7 @@ function sameClaim(before, after) {
 // the brief ones fill in the start of the night, so the curve begins with the night and not 90 minutes before dawn.
 function passRuns() {
   const detailed = REM.logs?.length ? REM.logs : (REM.brief_logs || []);
+  if (!detailed.length) return [];
   const key = run => run.id || run.started_at + "|" + (run.phase || "");
   const seen = new Set(detailed.map(key));
   const brief = new Map((REM.night_runs || []).map(run => [key(run), run]));
