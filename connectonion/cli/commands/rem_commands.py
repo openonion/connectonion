@@ -3209,12 +3209,12 @@ def make_rem_app(factory):
     @rem.command("capture", cls=V("co rem capture"))
     def capture_session(ctx: typer.Context, transcript: Optional[Path] = typer.Argument(None),
                         source: str = typer.Option(..., "--source")):
-        from ...rem.capture import capture, hook_transcript
+        from ...rem.capture import capture, read_hook
 
         def operation(root):
-            # No FILE: run as a PreCompact / SessionEnd hook, which names it on stdin.
-            path = transcript.expanduser().resolve() if transcript else hook_transcript(sys.stdin.read())
-            return capture(root, path, source), ["sync", "--dry-run"]
+            # No FILE: run as a PreCompact / PostCompact / SessionEnd hook, which names it on stdin.
+            path, trigger = (transcript.expanduser().resolve(), None) if transcript else read_hook(sys.stdin.read())
+            return capture(root, path, source, trigger=trigger), ["sync", "--dry-run"]
         _handle(ctx, operation, ["status"])
 
     # ------------------- Project pages from the user's own messages (#1943)
