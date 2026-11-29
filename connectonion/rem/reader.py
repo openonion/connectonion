@@ -492,7 +492,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "first_run_at": logs[-1].get("started_at") if logs else None,
             # The whole last pass for Today's curve (#3391): `logs` keeps only the latest 21 runs, so on a busy
             # night the curve began 90 minutes before dawn and a stuck stretch at 01:12 fell off its left edge.
-            "night_runs": night_runs(logs),
+            "night_runs": night_runs(logs, root=root),
             # Investigations a night really completes (median of the last nights that ran), or None (#3420).
             "night_throughput": _night_throughput(root, logs),
             "reviews": [r for r in listing(root) if local or all(s in {p['path'] for p in records} for s in r['subjects'])],
@@ -594,7 +594,7 @@ def _today_data(data: dict) -> dict:
              ('records', 'source_context', 'conversations', 'logs', 'contact_candidates', 'contact_coverage', 'reviews', 'graph')}
     shell.update(records=records, source_context={key: value for key, value in data['source_context'].items() if key in ids})
     # The brief needs pass counts and changed-page ids, never run transcripts.
-    shell['brief_logs'] = [{key: run[key] for key in ('started_at', 'finished_at', 'outcome', 'phase', 'items', 'changed', 'sources')
+    shell['brief_logs'] = [{key: run[key] for key in ('id', 'started_at', 'finished_at', 'outcome', 'phase', 'items', 'changed', 'sources')
                            if key in run} for run in data['logs']]
     for brief, run in zip(shell['brief_logs'], data['logs']):
         brief['claim_changes'] = run.get('claim_changes', [])
@@ -615,18 +615,23 @@ def _night_throughput(root: Path, logs: list[dict]):
     return night_pace(root, logs)
 
 
-def night_runs(logs: list[dict]) -> list[dict]:
+def night_runs(logs: list[dict], *, root: Path | None = None) -> list[dict]:
     """The latest pass (every run in the 18 hours before the newest one, as lastPass() in the reader counts it),
     newest first, as start, end, outcome, phase, items and changed pages: what the sleep curve draws, no transcripts."""
     if not logs:
         return []
-    latest = datetime.fromisoformat(logs[0]["started_at"])
+    from .night_stats import fill_codex_usage, model_usage
+
+    after = datetime.fromisoformat(logs[0]["started_at"]) - timedelta(hours=18)
+    runs = [dict(run) for run in logs[:NIGHT_RUNS_MAX] if datetime.fromisoformat(run["started_at"]) >= after]
+    if root is not None:
+        fill_codex_usage(root, runs, after)
     rows = []
-    for run in logs[:NIGHT_RUNS_MAX]:
-        if (latest - datetime.fromisoformat(run["started_at"])).total_seconds() > 18 * 3600:
-            break
-        row = {key: run[key] for key in ("started_at", "finished_at", "phase", "items") if key in run}
+    for run in runs:
+        row = {key: run[key] for key in ("id", "started_at", "finished_at", "phase", "items") if key in run}
         row.update(outcome=seen_outcome(run), changed=list(run.get("changed") or [])[:NIGHT_CHANGED_MAX])
+        if not run.get("_usage_in_turn") and (usage := model_usage(run)) is not None:
+            row["model_usage"] = usage
         rows.append(row)
     return rows
 

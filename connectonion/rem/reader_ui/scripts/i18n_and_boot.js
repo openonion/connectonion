@@ -20,6 +20,18 @@ const UI = {
   // names do not fit under a picture at 11px, so the rail has a short word for each (the names stay in aria-label).
   en: { "More of this card": "More", "Waiting on you, in the rail": "Waiting", "Organisations, in the rail": "Orgs", "Agent sessions, in the rail": "Sessions", "Opportunities, in the rail": "Opps", "Memory changes, in the rail": "Changes" },
   zh: {
+    "No model calls recorded": "没有记录到模型调用",
+    "Token count unavailable": "暂无 token 用量",
+    "{n} tokens recorded · partial": "已记录 {n} tokens（部分）",
+    "{n} tokens": "{n} tokens",
+    "{runner} quota estimate unavailable": "暂无 {runner} 额度估算",
+    "<0.1% of {runner} 7-day quota": "不到 {runner} 7 天额度的 0.1%",
+    "≈{n}% of {runner} 7-day quota": "约占 {runner} 7 天额度的 {n}%",
+    "{estimate} (recorded runs only)": "{estimate}（仅含可估算的运行）",
+    "Input tokens (including cache)": "输入 tokens（含缓存）",
+    "Cached input tokens": "缓存输入 tokens",
+    "Output tokens": "输出 tokens",
+    "Unavailable": "暂无数据",
     "Update your browser to open this notebook.": "请更新浏览器以打开这本笔记。",
     "All day": "全天",
     "No title": "无标题",

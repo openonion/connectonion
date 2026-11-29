@@ -400,7 +400,10 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7rc34
+## Current Version: 1.9.7rc35
+Release candidate 1.9.7rc35 shows overnight model tokens and attributable Codex quota estimates in REM Today (#3488). Remote REM reads a cached compressed snapshot. Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc35.md).
+
+### Previous candidate: 1.9.7rc34
 Release candidate 1.9.7rc34 fixes the unattended REM upgrade and reader handoff on macOS (#3483), and labels the full-screen writer in Today's task draft drawer (#3484). Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc34.md).
 
 - 1.9.7rc34 (Nightly REM upgrades rebuild an incompatible reader index, preserve the usable page if preparation fails, and switch the reader on its existing URL once idle, #3483. Today's task draft drawer shows Write full screen, #3484).

@@ -1,7 +1,9 @@
 """reader.night_runs: the whole last pass for Today's curve, bounded (#3391)."""
 from datetime import datetime, timedelta, timezone
+import json
 
 from connectonion.rem import reader
+from connectonion.rem.files import state_path, write_json
 
 
 def _logs(n, *, minutes=1, changed=0):
@@ -30,3 +32,38 @@ def test_a_runaway_night_cannot_bloat_the_page():
 
 def test_no_runs_no_rows():
     assert reader.night_runs([]) == []
+
+
+def test_published_usage_uses_own_tokens_instead_of_account_change():
+    run = _logs(1)[0]
+    before = {"used_percent": 17, "resets_at": 1800000000, "window_minutes": 10080, "plan": "pro"}
+    run.update(harness="codex", effort="medium", speed="standard",
+               usage={"input_tokens": 300000, "cached_input_tokens": 150000, "output_tokens": 16000},
+               quota={"before": before, "after": {**before, "used_percent": 29}})
+    model = reader.night_runs([run])[0]["model_usage"]
+    assert model["tokens"] == run["usage"]
+    assert model["estimate"]["percent"] == 0.1  # 166k fresh tokens, regardless of the 12-point account delta
+    run["quota"]["after"]["resets_at"] += 7 * 86400
+    assert reader.night_runs([run])[0]["model_usage"]["estimate"] is None
+    run["harness"] = "claude-code"
+    assert reader.night_runs([run])[0]["model_usage"] == {"harness": "claude-code", "tokens": run["usage"], "estimate": None}
+
+
+def test_a_saved_cli_turn_counts_once_across_midnight(tmp_path):
+    logs = [{**run, "task_id": str(index), "harness": "codex", "runner_attempts": 1,
+             "started_at": f"2026-11-{day}T{time}:00+00:00"}
+            for index, (run, day, time) in enumerate(zip(_logs(2), (23, 22), ("00:10", "23:50")))]
+    path = state_path(tmp_path, "turns/20261122T233000.000000Z.json")
+    write_json(path, {"started_at": "2026-11-22T23:30:00+00:00", "finished_at": "2026-11-23T00:25:00+00:00"})
+    tokens = {"input_tokens": 300000, "cached_input_tokens": 125000, "output_tokens": 12000}
+    event = {"type": "turn.completed", "usage": tokens}
+    path.with_suffix(".jsonl").write_text('not a usage event\n' + json.dumps(event, separators=(",", ":")) + '\n')
+    rows = reader.night_runs(logs, root=tmp_path)
+    assert rows[0]["model_usage"]["tokens"] == tokens
+    assert "model_usage" not in rows[1]
+    assert "usage" not in logs[0]
+    # If a task already reports its own usage, do not add the enclosing whole turn again.
+    logs[1]["usage"] = tokens
+    rows = reader.night_runs(logs, root=tmp_path)
+    assert rows[0]["model_usage"]["tokens"] == {}
+    assert rows[1]["model_usage"]["tokens"] == tokens

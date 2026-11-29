@@ -311,6 +311,9 @@ def _run_locked(root, run, lock_fd):
             receipt['reason'] = message
         receipt.update(result=outcome, exit_code=code, killed_descendants=getattr(result, 'killed_descendants', 0),
                        finished_at=datetime.now(timezone.utc).isoformat())
+        from .night_stats import codex_turn_usage
+        if usage := codex_turn_usage(log):
+            receipt['usage'] = usage
         write_json(directory / f'{name}.json', receipt)
         write_json(state_path(root, 'last-turn.json'), receipt)
 

@@ -1188,10 +1188,13 @@ function chartToggle() {
 // the heading counted the latest 21 runs' reads as "mails" and the pass's investigations as pages written, the
 // captions counted each stretch, and the side line counted items on the desk. Now the heading and the captions are
 // the same numbers in the same words; the side line counts waiting items and says so.
+function recentNightSegments(asOf) {
+  return hypnoScale(asOf).segments.filter(segment => segment.end >= asOf - 18 * HOUR);
+}
 function nightTotals(asOf) {
   const totals = { read: 0, rewrote: 0, translated: 0, runs: 0 };
   // 昨夜 is the last 18 hours: a pass days old is not last night, so a quiet night gives the row back.
-  for (const segment of hypnoScale(asOf).segments.filter(segment => segment.end >= asOf - 18 * HOUR)) {
+  for (const segment of recentNightSegments(asOf)) {
     const counts = stretchCounts(segment);
     for (const key of ["read", "rewrote", "translated"]) totals[key] += counts[key];
     totals.runs += segment.list.length;
@@ -1219,13 +1222,47 @@ function deskHead(groups, current, ticked) {
   if (typeof window !== "undefined" && window.innerWidth <= 640) return el("div", { class: "desk-head plain" }, [countLine(ticked, groups.length)]);
   return el("div", { class: "desk-head" }, [waitingLine(groups, current, ticked)]);
 }
-function nightLogPopover(asOf, gap, stall) {
+function nightUsage(asOf) {
+  const rows = recentNightSegments(asOf).flatMap(segment => segment.list.map(run => run.model_usage).filter(Boolean));
+  const tokenFields = ["input_tokens", "cached_input_tokens", "output_tokens"];
+  const tokens = Object.fromEntries(tokenFields.map(key => {
+    const values = rows.map(row => row.tokens[key]).filter(Number.isFinite);
+    return [key, values.length ? values.reduce((total, value) => total + value, 0) : null];
+  }));
+  const partial = rows.some(row => row.tokens.input_tokens == null || row.tokens.output_tokens == null);
+  const total = tokens.input_tokens == null && tokens.output_tokens == null ? null : (tokens.input_tokens ?? 0) + (tokens.output_tokens ?? 0);
+  const names = { codex: "Codex", "claude-code": "Claude Code" };
+  const allowance = Object.entries(names).flatMap(([runner, name]) => {
+    const usage = rows.filter(row => row.harness === runner);
+    if (!usage.length) return [];
+    const estimates = usage.map(row => row.estimate).filter(Boolean);
+    const resets = estimates.map(reading => reading.resets_at);
+    if (!estimates.length || Math.max(...resets) - Math.min(...resets) > 3600)
+      return [t("{runner} quota estimate unavailable", { runner: name })];
+    const percent = estimates.reduce((sum, reading) => sum + reading.percent, 0);
+    const value = new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: 1 }).format(percent);
+    const estimate = t(percent < 0.1 ? "<0.1% of {runner} 7-day quota" : "≈{n}% of {runner} 7-day quota", { n: value, runner: name });
+    return [estimates.length === usage.length ? estimate : t("{estimate} (recorded runs only)", { estimate })];
+  });
+  const compact = new Intl.NumberFormat(uiLocale(), { notation: "compact", maximumFractionDigits: 1 });
+  const status = !rows.length ? t("No model calls recorded") : total == null ? t("Token count unavailable")
+    : t(partial ? "{n} tokens recorded · partial" : "{n} tokens", { n: compact.format(total) });
+  return { summary: [status, ...allowance], tokens };
+}
+function nightUsageDetails(usage) {
+  const fields = [["input_tokens", "Input tokens (including cache)"], ["cached_input_tokens", "Cached input tokens"], ["output_tokens", "Output tokens"]];
+  if (!fields.some(([key]) => usage.tokens[key] != null)) return null;
+  return el("dl", { class: "night-usage-detail" }, fields.flatMap(([key, label]) => [
+    el("dt", { text: t(label) }), el("dd", { text: usage.tokens[key] == null ? t("Unavailable") : num(usage.tokens[key]) })]));
+}
+function nightLogPopover(asOf, gap, stall, usage) {
   const stretches = nightStretches(asOf);
   const foot = gap ? el("div", { class: "night-foot" }, [el("div", { class: "night-unread" }, [el("span", { class: "night-unread-k", text: t("Still unread") }), gap])]) : null;
-  if (!stretches && !foot && !stall) return null;
+  const details = nightUsageDetails(usage);
+  if (!stretches && !foot && !stall && !details) return null;
   const pop = el("details", { class: "nh-log" }, [
     el("summary", {}, [el("span", { class: "nh-log-dot", "aria-hidden": "true" }), t("Night log"), " ▾"]),
-    el("div", { class: "nh-log-pop" }, [stretches, stall, foot].filter(Boolean))
+    el("div", { class: "nh-log-pop" }, [details, stretches, stall, foot].filter(Boolean))
   ]);
   pop.addEventListener("keydown", event => { if (event.key === "Escape" && pop.open) { pop.open = false; pop.querySelector("summary").focus(); } });
   if (!nightLogPopover.listening && typeof document !== "undefined" && document.addEventListener) {
@@ -1239,12 +1276,12 @@ function nightLogPopover(asOf, gap, stall) {
 function nightCard(groups, current, ticked) {
   const words = nightWords(), asOf = new Date(REM.as_of).getTime() || Date.now();
   const gap = coverageLine(), handled = nightLine(), phone = typeof window !== "undefined" && window.innerWidth <= 640;
-  const stall = nightStall(), logPop = nightLogPopover(asOf, gap, stall);
+  const usage = nightUsage(asOf), stall = nightStall(), logPop = nightLogPopover(asOf, gap, stall, usage);
   const timeline = nightTimeline(asOf);
   return el("section", { class: "night-card card sparse" + (phone ? " phone" : ""), "aria-label": t("Last night") }, [
-    phone ? el("div", { class: "nh" }, [icon("moon"), el("span", { class: "nt", text: t("Last night") })])
-      : (words || handled || logPop) ? el("div", { class: "nh" }, [icon("moon"), el("span", { class: "nt", text: t("Last night") }), words ? el("span", { class: "night-sum", text: words }) : null,
-        el("div", { class: "nh-end" }, [handled ? el("span", { class: "nh-handled" }, [handled]) : null, logPop].filter(Boolean))]) : null,
+    el("div", { class: "nh" }, [icon("moon"), el("span", { class: "nt", text: t("Last night") }), !phone && words ? el("span", { class: "night-sum", text: words }) : null,
+      !phone ? el("div", { class: "nh-end" }, [handled ? el("span", { class: "nh-handled" }, [handled]) : null, logPop].filter(Boolean)) : null].filter(Boolean)),
+    el("p", { class: "night-usage", text: usage.summary.join(" · ") }),
     timeline,
     phone ? logPop : null,
     // System health is the night's own business (#3156): one quiet line in its card, never above the work.

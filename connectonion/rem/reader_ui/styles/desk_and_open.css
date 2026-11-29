@@ -397,6 +397,10 @@
   /* A sparse three nights (nightSparse): one grey line under the title, and the people waiting take the row. */
   .nh .nt { flex: none; white-space: nowrap; }
   .nh .night-sum { margin-left: 8px; min-width: 0; color: var(--night-sub); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
+  .night-usage { margin: 4px 0 6px 23px; color: var(--night-ink); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
+  .night-usage-detail { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px;
+    margin: 4px 0 10px; color: var(--night-ink); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
+  .night-usage-detail dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
   .night-card.sparse .faces { flex-direction: row; align-items: center; gap: 24px; padding: 6px 0 4px; }
   /* Why the nights read nothing: one plain line under the title; the pages set aside fold beneath it. */
   .night-stall { margin: 4px 0 0 23px; color: var(--night-ink); font: var(--w-regular) var(--s-meta)/1.5 var(--font); }
