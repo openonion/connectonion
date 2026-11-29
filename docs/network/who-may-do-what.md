@@ -57,6 +57,28 @@ group:
 On WhatsApp, `careful`'s "ask" has nobody to ask, and no invite code or payment
 travels over chat, so a stranger is not answered.
 
+## What a level may run
+
+A level decides reach, and only the owner-facing approval classes decide whether
+anything is asked. Today:
+
+- **Direct execution (EXEC)** requires `admin`, `whitelist` or `contact`
+  (`network/host/server.py:84`), plus the tool being in the whitelist. A contact
+  reaches the whitelist without an approval step.
+- **The shipped whitelist** includes `Bash(co *)`. The classifier treats
+  `co gmail search`, `co browser …` and `co env` as ordinary commands, so a
+  contact runs them as the owner — `co browser` being the owner's logged-in
+  browser. `co email send` and `co deploy` are `external_effect` and
+  `publication`, which need approval.
+- **Who approves** is the gap. A call the policy classifies as special
+  (`credentials`, `authority`, `money`, `irreversible`, `as_owner`) stops for the
+  owner only when nobody is connected; while a client is connected the requester
+  is asked and may answer its own call (`approvals.py:123`). `external_effect` is
+  not a special class at all, so `co email send` never stops for the owner.
+
+Until #2506 lands, treat `contact` as **reach, not read-only**: a contact can
+read mail through the browser and can approve its own send.
+
 - **`co whatsapp consume`** checks a sender before running your command. It
   gives the command the result as `CO_CALLER_ADDRESS` and `CO_CALLER_TRUST`
   (and `CO_CHAT` for the group). These are the same two variables a restricted

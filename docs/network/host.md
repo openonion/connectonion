@@ -751,10 +751,13 @@ ws.onmessage = (event) => {
 
 Besides the LLM loop, a hosted agent exposes a **direct execution** fast path:
 clients can run one registered tool with no LLM via `EXEC` / `EXEC_RESULT`
-(`remote.call` in Python, `co call` from the shell). It's gated by the same
-`.co/host.yaml` `permissions` whitelist the LLM approval flow uses — nothing to
-enable, and only whitelisted commands run. See
-[remote-call.md](remote-call.md).
+(`remote.call` in Python, `co call` from the shell). Two gates apply, not one:
+the caller's level must be `admin`, `whitelist` or `contact`
+(`network/host/server.py:84`), **and** the tool must be in the `.co/host.yaml`
+`permissions` whitelist the LLM approval flow uses. A contact therefore reaches
+the whitelist with no approval step of its own — including the shipped
+`Bash(co *)`, whose ordinary subcommands the classifier allows outright.
+See [what a level may run](who-may-do-what.md#what-a-level-may-run) and #2506.
 
 ### Session Recovery
 
