@@ -1841,13 +1841,14 @@
   .pa-c.l2 { background: var(--heat-2); }
   .pa-c.l3 { background: var(--heat-3); }
   .pa-c.l4 { background: var(--heat-4); }
-  .pa-c.before { background: transparent; }
+  .pa-c.l0 { box-shadow: var(--e-ring); }  /* a week with nothing in it is still a week: outlined, so the row reads as time (#3096) */
+  .pa-c.before { background: transparent; box-shadow: none; }
   .pa-c.ahead { background: transparent; box-shadow: var(--e-ring); }
   .pa-c.now { outline: var(--hair) solid var(--ink); outline-offset: 2px; }
   .pa-c.now.l0 { outline-color: var(--pencil); }  /* this week with nothing in it: the column is marked, not shouted */
   .pa-strip { display: grid; grid-auto-flow: column; grid-auto-columns: var(--cell); gap: var(--cgap); align-items: center; }
   .pa-mini { width: max-content; }
-  .pa-mini .pa-c.before { background: var(--heat-0); }  /* twelve squares stay twelve: a short strip is read by its width */
+  .pa-mini .pa-c.before { background: var(--heat-0); box-shadow: var(--e-ring); }  /* twelve squares stay twelve: a short strip is read by its width */
   .pa-tip { position: fixed; z-index: 30; pointer-events: none; padding: 6px 12px; border-radius: var(--radius); background: var(--ink); color: var(--paper); box-shadow: var(--e3); font: var(--s-ui)/var(--lh-ui) var(--font); white-space: nowrap; }
 
   /* the timeline: names stay, time scrolls under one axis */
@@ -1949,6 +1950,7 @@
     .pl-state { display: flex; gap: 12px; }
     .pl-last { text-align: right; color: var(--grey); }
     .pl-last::before { content: attr(data-label) " "; }
+    .pl-last:empty::before { content: none; }
     .pl .pa-say { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; line-height: var(--lh-body); }
     .pd-cols, .pd-board[data-ask="drop"] .pd-cols { grid-template-columns: minmax(0, 1fr); }
     .pd-board .pd-answer { font-size: var(--s-body); }
