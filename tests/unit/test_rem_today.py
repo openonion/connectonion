@@ -394,18 +394,18 @@ def test_a_snapshot_today_row_closes_with_the_strips_words_like_the_live_one():
     assert result['closed'] == [['.qcard', ['feedback']]]
 
 
-@pytest.mark.parametrize('provider,label', [('outlook', 'Outlook reply'), ('gmail', 'Gmail reply'), ('lark', 'Lark'), ('session', 'session'), ('', 'Task')])
+@pytest.mark.parametrize('provider,label', [('outlook', 'Outlook reply'), ('gmail', 'Gmail reply'), ('whatsapp', 'WhatsApp reply'), ('lark', 'Lark reply'), ('codex', 'Session'), ('session', 'session'), ('', 'Task')])
 @pytest.mark.parametrize('prepared', [False, True])
 def test_task_state_never_overrides_channel_or_draft_badge(provider, label, prepared):
     if prepared and not provider:
         provider, label = 'gmail', 'Gmail reply'
-    result = _run_reader_js(reader_functions('threadKind', 'kindBadge', 'outlookMark') + r'''
+    result = _run_reader_js(reader_functions('threadKind', 'kindBadge', 'outlookMark', 'gmailMark', 'whatsappMark', 'larkMark', 'codexMark') + r'''
       const provider = PROVIDER, prepared = PREPARED;
       const entry = {r:{path:'people/fern.md', title:'Fern', category:'people'}, t:{text:provider ? 'You owe Fern feedback [1].' : 'You owe Fern feedback.'}};
       const draft = prepared ? {status:'prepared', provider, thread:'meeting'} : null;
       const REM = {owner:'people/avery.md', source_context:{}, today_queue:[{key:'fern', reply:{state:'task', provider, thread:provider ? 'mail:' + provider + ':meeting' : ''}}]};
       const doneKey = () => 'fern', citationId = () => provider + ':one';
-      const sourceChannel = kind => ({gmail:'Gmail', outlook:'Outlook', lark:'Lark', session:'session'}[kind] || kind);
+      const sourceChannel = kind => ({gmail:'Gmail', outlook:'Outlook', whatsapp:'WhatsApp', lark:'Lark', codex:'Session', session:'session'}[kind] || kind);
       const threadDraft = () => draft, morningWords = () => ({words:'Feedback', context:''}), contactFields = () => [];
       const company = () => '', calendarDay = day => day, threadWho = r => r.title;
       const href = () => '#fern', blockerTag = () => null, alsoOn = () => null, isDone = () => false;
@@ -413,7 +413,8 @@ def test_task_state_never_overrides_channel_or_draft_badge(provider, label, prep
       const el = (tag, attrs={}, children=[]) => ({tag, ...attrs, children});
       console.log(JSON.stringify(kindBadge(entry)));
     '''.replace('PROVIDER', json.dumps(provider)).replace('PREPARED', json.dumps(prepared)))
-    if provider == 'outlook':
+    # Every source that has a mark wears it (owner, 2026-11-29: 是什么显示什么); a source without one keeps its word.
+    if provider in ('outlook', 'gmail', 'whatsapp', 'lark', 'codex'):
         assert result['role'] == 'img' and result['aria-label'] == label
     else:
         assert result['text'] == label
@@ -423,7 +424,7 @@ def test_task_state_never_overrides_channel_or_draft_badge(provider, label, prep
 @pytest.mark.parametrize('status', ['prepared', 'no_reply'])
 def test_ready_draft_on_any_cited_thread_beats_owner_last(state, status):
     steps_order = re.search(r'const STEPS = .*?;', TEMPLATE.read_text()).group(0)
-    functions = steps_order + reader_functions('personCard', 'snapshotCloseLine', 'cardHead', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep',
+    functions = steps_order + reader_functions('personCard', 'snapshotCloseLine', 'cardHead', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'draftPanel', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep',
                                                'threadDraft', 'draftNote', 'mailboxLink', 'threadUrl')
     result = _run_reader_js(functions + 'const state = ' + json.dumps(state) + ', status = ' + json.dumps(status) + ';\n' + r'''
       const entry = {r:{path:'people/fern.md', title:'Fern'}, t:{text:'You owe Fern feedback. [1] [2]'}};
@@ -579,3 +580,86 @@ def test_the_queue_is_built_once_per_notebook_change(tmp_path, monkeypatch):
     assert today.queue(root)[0]["text"] != "changed by a caller"  # callers get their own copy
     book.write("projects/pilot.md", book.read("projects/pilot.md").replace("pilot review", "pilot review and invoice"))
     assert "invoice" in today.queue(root)[0]["text"] and len(built) == 2
+
+
+# Owner, 2026-11-29: the top of Today opened with the whole thread, its draft and its buttons — too much to read.
+# It is 3–4 summary lines now, each as light as a To-do or a Waiting row: where it came from, who, the one thing
+# being asked, how long, and the one action; the thread and the draft open under the line that is opened.
+TODAY_ROW = ['openToday', 'compactRow', 'rowAction', 'rowType', 'rowState', 'rowDays', 'rowReason', 'rowAsk', 'rowMenu', 'stepAction', 'cardStep', 'groupStep']
+
+
+def _rows_js(body):
+    steps = re.search(r'const STEPS = .*?;', TEMPLATE.read_text()).group(0)
+    return _run_reader_js(steps + '\n' + reader_functions(*TODAY_ROW) + r'''
+      const REM = {live: true, owner: 'people/avery.md', as_of: '2026-11-08', today_queue: []};
+      let todayOpen = null, redraws = 0, focused = [];
+      const redrawKeepingScroll = () => { redraws += 1; }, openDraft = card => focused.push(card), document = {querySelector: () => 'the-card'};
+      const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(Boolean)});
+      const morningWords = () => ({words: 'Review the pilot.', context: ''});
+      const threadWho = r => r.title, threadAge = () => '5 days', overdueDays = () => 0, groupLate = () => 0, daysSince = () => 12;
+      const qageNode = (late, t, r) => ({tag: 'span', class: 'qage' + (late ? ' late' : ''), text: late ? '2 days overdue' : '5 days'});
+      const firstName = r => r.title.split(' ')[0];
+      const kindBadge = entry => ({tag: 'span', class: entry.mark});
+      let reply = null, draft = null;
+      const threadDraft = () => draft, queuedReply = () => reply, approvalTask = () => null, looksDone = () => false;
+      const threadKind = () => ({kind: 'gmail', channel: 'Gmail', mail: true}), threadContact = () => null, liveReaderAction = () => null,
+        rowTask = () => null, handed = () => false, threadUrl = () => null, groupNeedsRecheck = () => false,
+        href = r => '#r=' + r.path, closeEntries = () => {},
+        draftNowButton = () => null, mailtoLink = () => null;
+      const group = (title, mark, extra = 0) => {
+        const r = {path: 'people/' + title.toLowerCase() + '.md', title}, rows = [{key: title, mark, r,
+          t: {dir: 'mine', text: 'You owe ' + title + ' a review.', since: '2026-11-03'}}];
+        for (let i = 0; i < extra; i += 1) rows.push({key: title + i, mark, r, t: {dir: 'mine', text: 'Another ask.', since: '2026-11-04'}});
+        return {r, entries: rows};
+      };
+''' + body)
+
+
+def test_today_top_is_three_or_four_summary_rows_that_open_the_thread_beneath():
+    result = _rows_js(r"""
+      const groups = [group('Mara', 'gmail-mark'), group('Ines', 'outlook-mark', 2), group('Fern', 'whatsapp-mark'),
+        group('Tom', 'codex-mark'), group('Bea', 'gmail-mark')];
+      const rows = groups.slice(0, 4).map((g, i) => compactRow({group: g, also: []}, i, 4));
+      const line = rows[0].children[0], end = line.children[3];
+      line.onclick();
+      const opened = todayOpen;
+      line.onclick();
+      console.log(JSON.stringify({count: rows.length, opened, closed: todayOpen, redraws,
+        line: line.children.map(child => child.class === 'row-who' ? child.text : (child.class || child.text)),
+        ask: line.children[2].text,
+        end: end.children.map(child => child.text ?? child),
+        acts: rows[0].children.filter(child => child.class === 'row-acts').length,
+        act: rows[0].children[2].children[0].class, word: rows[0].children[2].children[0].text}));
+    """)
+    # Four lines, never the whole deck: the rest are one row of their own (todayCards).
+    assert result['count'] == 4
+    # A line is the source's mark, the name, the one ask and, on the right, what it is and how many days.
+    assert result['line'] == ['row-ask', None, 'row-ask', 'row-end'] or result['line'][0] == 'src-box'
+    assert result['ask'] == 'Review the pilot.'
+    # The type is on the line, not buried in the seventh row's words, beside how many days it has waited.
+    assert result['end'] == ['Reply', '12d']
+    # Its click opens that item's thread beside the list, and the open line says so; clicking again puts it away.
+    assert result['opened'] == 'people/mara.md' and result['closed'] is None and result['redraws'] == 2
+    # One verb and a ⋯, in a strip the row shows on hover; a row with nothing to send says so in words.
+    assert result['acts'] == 1 and result['act'] == 'btn-quiet row-act' and result['word'] == 'Open this item'
+
+
+def test_a_row_with_several_asks_says_how_many_more_and_a_reply_leads_with_its_review():
+    result = _rows_js(r"""
+      const many = compactRow({group: group('Ines', 'outlook-mark', 2), also: []}, 0, 1);
+      const sendGroup = group('Bea', 'gmail-mark');
+      reply = {state: 'queued', provider: 'gmail', thread: 'mail:gmail:pilot'};
+      draft = {status: 'prepared', provider: 'gmail', thread: 'mail:gmail:pilot', body: ''};
+      const send = compactRow({group: sendGroup, also: []}, 0, 1);
+      send.children[2].children[0].onclick();
+      console.log(JSON.stringify({reason: many.children[1].text, state: send.children[0].children[3].children[0].text,
+        act: send.children[2].children[0].class, word: send.children[2].children[0].text,
+        open: todayOpen, drafted: focused}));
+    """)
+    # The second line is the reason it is here; a prepared reply says so before it is opened.
+    assert result['reason'] == '3 asks on the same thing.'
+    assert result['state'] == 'Draft ready'
+    # A prepared reply's one action is the review that opens it; the line itself opens the thread.
+    assert result['act'] == 'btn-line row-act review-reply'
+    assert result['word'] == 'Review the reply to Bea'
+    assert result['open'] == 'people/bea.md'

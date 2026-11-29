@@ -1,10 +1,19 @@
 # Today and prepared replies
 
 Today and the night's reply budget use the same Python queue, included as
-`today_queue` in the reader snapshot. Deadline cards come first, followed by
-the morning cards shown on Today, then the remaining threads. A copied
+`today_queue` in the reader snapshot. Deadline items come first, followed by
+the morning items shown on Today, then the remaining threads. A copied
 obligation has one group identity. The reader consumes these identities and
 their order without regrouping them.
+
+Today's top is a list, not an opened thread: at most four rows (`TODAY_ROWS`),
+one per person or one per shared topic, each showing the source's mark, who is
+asking, the ask cut to one line, and on the right what it is and how many days.
+Nothing else is on the row. A row opens its thread and its draft in a drawer
+beside the list; the page under it is never replaced. Anything the rows do not
+cover is one link to Waiting on you (`+N more · all M`), and the count in the
+title is the rail badge's count, so the header, the badge and the list never
+disagree.
 
 An undrafted card explains its state in the interface language:
 
