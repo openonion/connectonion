@@ -1352,3 +1352,11 @@
   /* A snapshot's disabled words read as unavailable: the second ink, never the first (#2990 review). --grey holds
      at least 4.5:1 on --paper in both themes; the id outranks every strip's own ink rule. */
   #main :is(.btn-quiet, .ibtn):disabled { color: var(--grey); }
+  /* A source that went quiet (#3524): the night card's first line, an amber rule and clock, body-colour words. Amber
+     warns; the card's green would say all is well. */
+  .night-card .source-quiet { display: flex; flex-direction: column; gap: var(--u1); margin: 0 0 var(--u2); }
+  .night-card .source-quiet-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--u1) var(--u2); margin: 0; padding-left: var(--u2); border-left: 2px solid var(--night-amber); color: var(--night-ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .night-card .source-quiet-line .icon { color: var(--night-amber); flex: none; }
+  .night-card .source-quiet-line > span { flex: 1 1 12em; min-width: 0; }
+  .night-card .source-quiet-fix { color: var(--night-amber); font-weight: var(--w-bold); }
+  .night-card .source-quiet-command { font-family: var(--mono); }

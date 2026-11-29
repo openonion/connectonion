@@ -1284,36 +1284,75 @@ function nightCard(groups, current, ticked) {
   return el("section", { class: "night-card card sparse" + (phone ? " phone" : ""), "aria-label": t("Last night") }, [
     el("div", { class: "nh" }, [icon("moon"), el("span", { class: "nt", text: t("Last night") }), !phone && words ? el("span", { class: "night-sum", text: words }) : null,
       !phone ? el("div", { class: "nh-end" }, [handled ? el("span", { class: "nh-handled" }, [handled]) : null, logPop].filter(Boolean)) : null].filter(Boolean)),
+    staleSources(),
     el("p", { class: "night-usage", text: usage.summary.join(" · ") }),
     timeline,
     phone ? logPop : null,
     // System health is the night's own business (#3156): one quiet line in its card, never above the work.
-    scheduleFailure(), staleSources()].filter(Boolean));
+    scheduleFailure()].filter(Boolean));
 }
 // A connected mailbox or chat that brought nothing new for two days (#3524): Gmail and WeChat were silent for six
-// days and Today said nothing; the owner found it himself. One line per source, in the night card, saying since
-// when and what is known. "Will try again" only when something will: a held round says it is held instead.
+// days and Today said nothing; the owner found it himself. The night card's first line, in amber (a warning: the
+// card's green means all is well). Sources quiet since the same day share a line, the longest silence first; the
+// cause and what happens next are on the same line, and a fix only the owner can make is a button.
 const SOURCE_NAMES = { gmail: "Gmail", outlook: "Outlook", wechat: "微信", whatsapp: "WhatsApp" };
-const SOURCE_NEWS = { gmail: ["新邮件", "new mail"], outlook: ["新邮件", "new mail"], wechat: ["新消息", "new messages"],
-  whatsapp: ["新消息", "new messages"] };
+const SOURCE_MAIL = new Set(["gmail", "outlook"]);
+const SOURCE_FIX = { gmail_auth: ["重新连接 Gmail", "Reconnect Gmail"], outlook_auth: ["重新连接 Outlook", "Reconnect Outlook"],
+  key_capture: ["补全微信", "Complete WeChat"] };
+function staleGroups(rows) {
+  const zone = REM.status?.timezone || undefined;
+  const day = iso => iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: zone }) : "";
+  const groups = new Map();
+  for (const row of rows) {
+    const cause = row.fix ? "fix:" + row.fix : row.held ? "held" : row.error ? "error" : "";
+    const key = day(row.last) + "|" + row.days + "|" + cause;
+    if (!groups.has(key)) groups.set(key, { ...row, kinds: [] });
+    groups.get(key).kinds.push(row.kind);
+  }
+  return [...groups.values()].sort((a, b) => b.days - a.days);
+}
+function staleSentence(group, zh, scheduled) {
+  const zone = REM.status?.timezone || undefined;
+  const names = group.kinds.map(kind => SOURCE_NAMES[kind] || kind);
+  const who = zh ? names.join("和") : names.join(" and ");
+  const mail = group.kinds.every(kind => SOURCE_MAIL.has(kind)), chat = group.kinds.every(kind => !SOURCE_MAIL.has(kind));
+  const news = zh ? (mail ? "新邮件" : chat ? "新消息" : "新内容") : (mail ? "new mail" : chat ? "new messages" : "anything new");
+  const last = group.last ? new Date(group.last).toLocaleDateString(zh ? "zh-CN" : "en-GB", { month: "numeric", day: "numeric", timeZone: zone }) : "";
+  // A space where Latin meets Chinese: 「Gmail 和微信已经」, 「微信已经」.
+  const spaced = text => text.replace(/([A-Za-z0-9])([\u4e00-\u9fff])/g, "$1 $2").replace(/([\u4e00-\u9fff])([A-Za-z0-9])/g, "$1 $2");
+  const head = zh ? `${spaced(who + "已经")} ${group.days} 天没有读到${news}${last ? ` · 上次 ${last}` : ""}`
+    : `${who}: ${group.days} days without ${news}${last ? ` · last ${last}` : ""}`;
+  // Cause and next step, on the same line. "会再读" only when a round is scheduled to do it.
+  const tail = group.fix ? (zh ? "：需要你重新登录一次" : " — needs you to sign in again")
+    : group.held ? (zh ? "：后台卡住了，恢复后会接着读" : " — the background round is held; it reads again once that clears")
+    : group.error ? (zh ? `：上次读取出错${scheduled ? "，下一轮会再读" : ""}` : ` — the last read failed${scheduled ? "; the next round tries again" : ""}`)
+    : "";
+  return head + tail + (zh ? "。" : ".");
+}
 function staleSources() {
   const rows = REM.status?.stale_sources || [];
   if (!rows.length) return null;
-  const zh = uiLanguage === "zh", zone = REM.status?.timezone || undefined;
-  const day = iso => iso ? new Date(iso).toLocaleDateString(zh ? "zh-CN" : "en-GB", { month: "numeric", day: "numeric", timeZone: zone }) : "";
-  return el("div", { class: "stale-sources", role: "status" }, rows.map(row => {
-    const name = SOURCE_NAMES[row.kind] || row.source, [newsZh, newsEn] = SOURCE_NEWS[row.kind] || ["新内容", "anything new"];
-    const last = row.last ? (zh ? ` · 上次 ${day(row.last)}` : ` · last ${day(row.last)}`) : "";
-    const why = row.held ? (zh ? "后台卡住了，没有在读" : "the background round is held and not reading")
-      : row.error ? (zh ? "上次读取出错" : "the last read failed") : "";
-    // Promise the next round only when one is scheduled: no schedule, no "会再读".
-    const scheduled = Boolean(REM.status?.next_run);
-    const next = row.held ? (zh ? "，它恢复后会接着读。" : "; it reads again once the hold clears.")
-      : scheduled ? (zh ? "，下一轮会再读。" : "; the next round reads it again.") : (zh ? "。" : ".");
-    const text = zh ? `${name} 已经 ${row.days} 天没有读到${newsZh}${last}${why ? `：${why}` : ""}${why ? next : "。"}`
-      : `${name}: ${row.days} days without ${newsEn}${last}${why ? ` — ${why}${next}` : "."}`;
-    return el("p", { class: "schedule-failure stale-source", title: row.error || row.held || "", text });
+  const zh = uiLanguage === "zh", scheduled = Boolean(REM.status?.next_run);
+  return el("div", { class: "source-quiet", role: "status" }, staleGroups(rows).map(group => {
+    const words = SOURCE_FIX[group.fix];
+    const action = words ? sourceFixButton(group.fix, zh ? words[0] : words[1], group.command || "") : null;
+    return el("p", { class: "source-quiet-line", title: group.error || group.held || "" },
+      [icon("clock"), el("span", { text: staleSentence(group, zh, scheduled) }), action].filter(Boolean));
   }));
+}
+// The owner's own fix, through the existing /rem/source-fix route (a fixed kind, never a command). Away from this
+// computer, or when the Host can't open a window, it shows the exact command to run instead.
+function sourceFixButton(kind, label, command) {
+  const button = el("button", { type: "button", class: "link-btn source-quiet-fix", text: label });
+  button.onclick = async () => {
+    const show = command => { button.replaceWith(el("code", { class: "source-quiet-command", text: command })); };
+    if (typeof liveHere !== "function" || !liveHere()) return show(command);
+    button.disabled = true;
+    const reply = await hostPost("/rem/source-fix", { fix: kind });
+    button.disabled = false;
+    if (!(reply.ok && reply.opened)) show(reply.command || command);
+  };
+  return button;
 }
 // Why the nights read nothing (sprint 14): a mailbox failed while REM prepared a page. One plain sentence, never
 // an exception name; the pages set aside fold under it with when each is tried again (fetch_stalls.last_night).

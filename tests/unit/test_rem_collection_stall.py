@@ -122,45 +122,86 @@ def test_a_read_failure_after_the_last_good_read_is_given(tmp_path, monkeypatch,
     assert row["error"] == "Wechat read failed: RemError" and row["days"] == 7
 
 
-# --- Today says it in the night card, honestly -------------------------------------------------------
+# --- Today says it first in the night card, honestly ------------------------------------------------
 
 def _today(language, rows, next_run="2026-11-30T01:00+11:00"):
+    """Today's quiet-source lines as text, with the fix button's label where there is one."""
     from connectonion.rem.reader import TEMPLATE
     from tests.unit.test_rem_reader import _run_reader_js
     source = TEMPLATE.read_text()
-    names = re.search(r"const SOURCE_NAMES = .*?;\n", source, re.S)[0]
-    news = re.search(r"const SOURCE_NEWS = .*?;\n", source, re.S)[0]
-    function = re.search(r"function staleSources\(\) \{.*?\n\}", source, re.S)[0]
+    consts = "".join(re.search(rf"const {name} = .*?;\n", source, re.S)[0]
+                     for name in ("SOURCE_NAMES", "SOURCE_MAIL", "SOURCE_FIX"))
+    functions = "".join(re.search(rf"function {name}\(.*?\n\}}\n", source, re.S)[0]
+                        for name in ("staleGroups", "staleSentence", "staleSources", "sourceFixButton"))
     script = (f"uiLanguage = {json.dumps(language)};\n"
-              "function el(tag, props, children) { return children ? children : props.text; }\n"
+              "function icon() { return null; }\n"
+              "function el(tag, props, children) {\n"
+              "  if (tag === 'button') return '[' + props.text + ']';\n"
+              "  if (!children) return props.text;\n"
+              "  const parts = children.filter(Boolean);\n"
+              "  return tag === 'div' ? parts : parts.join(' ');\n"
+              "}\n"
               f"const REM = {{status: {{timezone: 'Australia/Sydney', next_run: {json.dumps(next_run)}, "
-              f"stale_sources: {json.dumps(rows)}}}}};\n" + names + news + function
+              f"stale_sources: {json.dumps(rows)}}}}};\n" + consts + functions
               + "\nconsole.log(JSON.stringify(staleSources()));")
     return _run_reader_js(script)
 
 
 SIX = {"source": "gmail", "kind": "gmail", "last": "2026-11-23T09:00:00+00:00", "days": 6}
+WECHAT_SIX = {**SIX, "source": "wechat", "kind": "wechat"}
 
 
 def test_today_names_a_quiet_mailbox_in_chinese_with_its_last_day():
     assert _today("zh", [SIX]) == ["Gmail 已经 6 天没有读到新邮件 · 上次 11/23。"]
 
 
-def test_today_names_a_quiet_wechat():
-    line = _today("zh", [{**SIX, "source": "wechat", "kind": "wechat", "last": "2026-11-22T09:00:00+00:00"}])[0]
-    assert line.startswith("微信 已经 6 天没有读到新消息")
+def test_sources_quiet_since_the_same_day_share_one_line():
+    assert _today("zh", [SIX, WECHAT_SIX]) == ["Gmail 和微信已经 6 天没有读到新内容 · 上次 11/23。"]
 
 
-def test_a_held_round_says_held_not_will_retry():
+def test_different_days_get_their_own_lines_the_longest_silence_first():
+    nine = {**WECHAT_SIX, "last": "2026-11-20T09:00:00+00:00", "days": 9}
+    lines = _today("zh", [SIX, nine])
+    assert [line.split("已经")[0] for line in lines] == ["微信", "Gmail "]
+
+
+def test_a_held_round_is_the_cause_on_the_same_line_not_will_retry():
     line = _today("zh", [{**SIX, "held": "co rem next passed its deadline 5 times"}])[0]
-    assert "后台卡住了" in line and "它恢复后会接着读" in line and "下一轮会再读" not in line
+    assert line == "Gmail 已经 6 天没有读到新邮件 · 上次 11/23：后台卡住了，恢复后会接着读。"
 
 
 def test_a_failed_read_promises_the_next_round_only_when_one_is_scheduled():
     failed = {**SIX, "error": "Gmail read failed: timeout"}
-    assert "下一轮会再读" in _today("zh", [failed])[0]
+    assert _today("zh", [failed])[0].endswith("：上次读取出错，下一轮会再读。")
     assert "下一轮会再读" not in _today("zh", [failed], next_run=None)[0]
+
+
+def test_an_expired_sign_in_offers_the_reconnect_button():
+    expired = {**SIX, "error": "Gmail read failed: invalid_grant (token expired)", "fix": "gmail_auth",
+               "command": "co auth google"}
+    assert _today("zh", [expired]) == ["Gmail 已经 6 天没有读到新邮件 · 上次 11/23：需要你重新登录一次。 [重新连接 Gmail]"]
 
 
 def test_nothing_is_said_when_no_source_is_quiet():
     assert _today("zh", []) is None
+
+
+# --- status says which fix only the owner can make ---------------------------------------------------
+
+def test_an_expired_mailbox_sign_in_maps_to_the_fixed_reconnect_kind(tmp_path, monkeypatch, rem_clock):
+    from connectonion.rem.coverage import FIX_COMMANDS
+    _subscribed(tmp_path, monkeypatch)
+    failed = {"id": "run_f", "started_at": (service.now() - timedelta(hours=1)).isoformat(), "phase": "sync",
+              "source_failures": [{"source": "gmail", "error": "Gmail read failed: invalid_grant"}]}
+    logs = [failed, _run((service.now() - timedelta(days=6)).isoformat(), gmail=4)]
+    row = next(row for row in service.stale_sources(tmp_path, logs) if row["source"] == "gmail")
+    assert row["fix"] == "gmail_auth" and row["command"] == FIX_COMMANDS["gmail_auth"] == "co auth google"
+
+
+def test_a_timeout_is_not_offered_a_reconnect(tmp_path, monkeypatch, rem_clock):
+    _subscribed(tmp_path, monkeypatch)
+    failed = {"id": "run_f", "started_at": (service.now() - timedelta(hours=1)).isoformat(), "phase": "sync",
+              "source_failures": [{"source": "gmail", "error": "Gmail read failed: timeout"}]}
+    logs = [failed, _run((service.now() - timedelta(days=6)).isoformat(), gmail=4)]
+    row = next(row for row in service.stale_sources(tmp_path, logs) if row["source"] == "gmail")
+    assert "fix" not in row

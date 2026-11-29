@@ -1035,10 +1035,25 @@ def stale_sources(root: Path, logs: list[dict] | None = None) -> list[dict]:
         quiet = now() - timestamp(since)
         if quiet < timedelta(days=STALE_SOURCE_DAYS):
             continue
+        error = str(failure.get("error", ""))[:200] if failure else ""
         rows.append({"source": name, "kind": source["kind"], "last": last, "days": quiet.days,
-                     **({"error": str(failure.get("error", ""))[:200]} if failure else {}),
-                     **({"held": held} if held else {})})
+                     **({"error": error} if error else {}), **({"held": held} if held else {}),
+                     **_owner_fix(source["kind"], error)})
     return rows
+
+
+# A read failure only the owner can clear, by what the error says, and the fixed fix Today's button starts
+# (rem.coverage.FIX_COMMANDS, through the existing /rem/source-fix route): never a command from the page.
+_SIGN_IN = ("401", "403", "invalid_grant", "unauthorized", "unauthenticated", "expired", "credential", "co auth",
+            "reconnect", "not connected", "consent")
+
+
+def _owner_fix(kind: str, error: str) -> dict:
+    from .coverage import FIX_COMMANDS
+    words = error.casefold()
+    fix = (f"{kind}_auth" if kind in MAIL_KINDS and any(sign in words for sign in _SIGN_IN)
+           else "key_capture" if kind == "wechat" and "key" in words else "")
+    return {"fix": fix, "command": FIX_COMMANDS[fix]} if fix else {}
 
 CAP_LIMIT = "Daily runner-attempt limit reached"
 
