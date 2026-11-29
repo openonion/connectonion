@@ -49,10 +49,13 @@ async def handle_rem_read(data, send_msg, conn, routes):
             except (RemError, ValueError, TypeError) as error:
                 response["error"] = str(error)
         else:
-            from ....rem.reader import render
+            from ....rem.reader import SHARED_PAGE, cached_page
 
-            html = await asyncio.to_thread(render, root)
-            if len(html.encode("utf-8")) > MAX_WIKI_BYTES:
+            html, building = await asyncio.to_thread(cached_page, root, SHARED_PAGE)
+            if html is None:
+                response["error"] = ("REM is preparing your remote snapshot. Try again shortly." if building
+                                     else "The REM remote snapshot is unavailable. Check the Host's reader log.")
+            elif len(html.encode("utf-8")) > MAX_WIKI_BYTES:
                 response["error"] = "co rem reader exceeds the 16 MiB limit"
             else:
                 response.update(ok=True, html=html)

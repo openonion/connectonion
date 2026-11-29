@@ -20,6 +20,7 @@ const UI = {
   // names do not fit under a picture at 11px, so the rail has a short word for each (the names stay in aria-label).
   en: { "More of this card": "More", "Waiting on you, in the rail": "Waiting", "Organisations, in the rail": "Orgs", "Agent sessions, in the rail": "Sessions", "Opportunities, in the rail": "Opps", "Memory changes, in the rail": "Changes" },
   zh: {
+    "Update your browser to open this notebook.": "请更新浏览器以打开这本笔记。",
     "All day": "全天",
     "No title": "无标题",
     "Busy": "忙碌", "Busy ({calendar})": "忙碌（{calendar}）", "Focus time": "专注时间", "Out of office": "不在办公室",

@@ -4,6 +4,8 @@ File snapshots carry inert JSON for offline navigation. The live shell defers
 that same full snapshot to an authenticated sibling endpoint.
 """
 
+import base64
+import gzip
 import hashlib
 import html
 import json
@@ -27,6 +29,7 @@ from .service import run_logs, seen_outcome, status, subscriptions
 
 TEMPLATE: Path = ReaderTemplatePath(Path(__file__).with_name("reader.html"))
 PLACEHOLDER = "/*__REM_DATA__*/null"
+SHARED_PAGE = "shared.html"
 # The graph's layout and zoom, pinned and inlined so the page never fetches a script.
 D3 = Path(__file__).with_name("vendor") / "d3-7.9.0.min.js"
 # The 3D knowledge graph (#3309): three.js + d3-force-3d, one pinned UMD build (1.4 MB). It is not inlined: the
@@ -713,7 +716,7 @@ def render(root: Path, *, live: bool = False, local: bool = False) -> str:
     return _page(snapshot(root, local, today=live), live=live)
 
 
-def _page(full: dict, *, live: bool) -> str:
+def _page(full: dict, *, live: bool, compact: bool = False) -> str:
     shell = full if live else _today_data(full)
     from .live_host import live_link
     # Only the owner's own snapshot of the notebook a live reader serves links to it.
@@ -723,6 +726,10 @@ def _page(full: dict, *, live: bool) -> str:
                          # Only a page the Host serves can fetch the 3D engine; a snapshot draws the 2D map.
                          "graph_3d": GRAPH_3D_URL if live else ""})
     detail = '' if live else _script_json(_detail_data(full, shell))
+    if compact and len(detail) > 1024 * 1024:
+        encoded = base64.b64encode(gzip.compress(detail.encode("utf-8"), compresslevel=4, mtime=0)).decode("ascii")
+        if len(encoded) < len(detail):
+            detail = json.dumps({"encoding": "gzip+base64", "data": encoded})
     template = TEMPLATE.read_text(encoding="utf-8")
     if PLACEHOLDER not in template:
         raise RuntimeError("reader.html has lost its data placeholder")
@@ -809,7 +816,7 @@ def write_reader(root: Path) -> Path:
 # details, and every open did it again. Three builds, each keyed by reader_version:
 # "live" is the fast Today shell; "full" is its lazy JSON; "file" is the explicit
 # offline snapshot. A build runs once at a time, in a detached process.
-BUILDS = {"live.html": "live", "data.json": "full", "file.html": "file"}
+BUILDS = {"live.html": "live", "data.json": "full", "file.html": "file", SHARED_PAGE: "shared"}
 # A rebuild costs ~100 s of CPU on a real notebook under load, and a night run
 # keeps writing: at most one per interval unless the owner acted. Each interval
 # the background build walks the notebook (~17 s of stat calls, never on the
@@ -818,7 +825,7 @@ REBUILD_INTERVAL = 600
 # "Next pass" and schedule text move with the clock: at most this late.
 STALE_SCHEDULE_SECONDS = 3600
 # The live page asks for its details as soon as it loads, so it keeps both current.
-NEEDS = {"live.html": ("live", "full"), "data.json": ("full",), "file.html": ("file",)}
+NEEDS = {"live.html": ("live", "full"), "data.json": ("full",), "file.html": ("file",), SHARED_PAGE: ("shared",)}
 LOG_LINES = 200
 # Only with no saved page at all is one rendered while the owner waits, and then
 # a line says so at least this often (1.9.3's first open after the upgrade sat
@@ -941,12 +948,14 @@ def _render(root: Path, build: str, as_of: str | None = None) -> tuple[dict, str
     """({file name: text}, as_of, seconds it took) of one build; nothing is written.
     Builds published together share `as_of`, so the page and its details agree."""
     began = time.monotonic()
-    full = snapshot(root, local=True, today=True) if build == "live" else snapshot(root, local=True)
+    full = snapshot(root, local=True, today=True) if build == "live" else snapshot(root, local=build != "shared")
     full["as_of"] = as_of or full["as_of"]
     if build == "live":
         texts = {"live.html": _page(full, live=True)}
     elif build == "full":
         texts = {"data.json": json.dumps(full, ensure_ascii=False, default=str)}
+    elif build == "shared":
+        texts = {SHARED_PAGE: _page(full, live=False, compact=True)}
     else:
         texts = {"file.html": _page(full, live=False)}
     return texts, full["as_of"], time.monotonic() - began
@@ -1073,7 +1082,7 @@ def refresh(root: Path, builds=("live", "full")) -> bool:
 
 def _pending_builds(root: Path) -> list[str]:
     """Only explicitly requested builds wait behind the current worker."""
-    return [build for build in ("live", "full", "file") if _cached(root, f"pending-{build}").is_file()]
+    return [build for build in BUILDS.values() if _cached(root, f"pending-{build}").is_file()]
 
 
 def _refresh_once(root: Path, builds):
@@ -1084,7 +1093,7 @@ def _refresh_once(root: Path, builds):
         from .store import prepare_reader_index
         index_rebuilt = prepare_reader_index(root)
         pending = _pending_builds(root)
-        wanted = [build for build in ("live", "full", "file") if build in builds or build in pending]
+        wanted = [build for build in BUILDS.values() if build in builds or build in pending]
         for build in pending:
             _cached(root, f"pending-{build}").unlink()
         for _ in range(3):
@@ -1184,19 +1193,24 @@ def _spawn_refresh(root: Path, builds) -> bool:
     return True
 
 
-def cached_page(root: Path, name: str, *, owner: bool = False, say=None) -> tuple[str, bool]:
+def cached_page(root: Path, name: str, *, owner: bool = False, say=None) -> tuple[str | None, bool]:
     """(the saved page, whether a newer one is being built). Never waits on a build:
     any saved page, an older release's included, is returned at once, marked
     "Updating…" while its rebuild runs behind it (at once when the owner asked,
     `owner`, or the release changed). Only with no page at all is the first built
     here, saying so through `say`. A cache folder that is refused is not used: the
-    page is rendered now, as before saved pages."""
+    owner page is rendered now, as before saved pages. A remote request never
+    builds in line, because its client has a short request deadline."""
     try:
         version = reader_version(root)
         text = _saved_page(root, name)
     except CacheRefused:
+        if name == SHARED_PAGE:
+            return None, False
         with _saying(say, "Rendering the notebook (its saved pages cannot be used)"):
             return _render(root, BUILDS[name])[0][name], False
+    if name == SHARED_PAGE:
+        return text, _rebuild_stale(root, name, version)
     if text is None:
         text = _first_page(root, name, version, say)
     building = _rebuild_stale(root, name, version, owner=owner)
@@ -1215,7 +1229,8 @@ def _saved_page(root: Path, name: str):
     stable file page (1.9.3rc64 kept it out of the manifest), also in place of a
     live page not built yet. None when there is none at all."""
     text = _read_page(root, name)
-    if text is None and name != "data.json":
+    # Neither a JSON response nor a redacted share can use the owner's file.
+    if text is None and name not in ("data.json", SHARED_PAGE):
         text = _read(_cached(root, "file.html"))
     return text
 
@@ -1299,9 +1314,8 @@ def _rebuild_stale(root: Path, name: str, version: list, *, owner: bool = False)
     upgraded = any(rows[build].get("release") != _release() for build in behind)
     pending = _pending_builds(root)
     if behind and (owner or upgraded):
-        if name == "file.html":
-            _replace(_cached(root, "pending-file"), "requested")
-            return _spawn_refresh(root, ("file",))
+        if name in ("file.html", SHARED_PAGE):
+            return _spawn_refresh(root, NEEDS[name])
         return owner_changed(root)
     if missing or behind and _now() - last >= REBUILD_INTERVAL:
         return _spawn_refresh(root, list(dict.fromkeys(pending + missing + behind + unchecked)))

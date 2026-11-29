@@ -2,6 +2,8 @@
 loopback-only, and able to ask co ai for a translation it then polls."""
 
 import asyncio
+import base64
+import gzip
 import json
 import re
 import socket
@@ -259,6 +261,57 @@ def test_a_host_on_an_unknown_port_is_named_not_duplicated(tmp_path, monkeypatch
 def test_the_rem_path_is_reserved_from_publisher_routes():
     from connectonion.network.host.http_routes import _RESERVED_PREFIXES
     assert "/rem" in _RESERVED_PREFIXES
+
+
+def test_remote_read_uses_only_the_cached_redacted_snapshot(host, cache, clock, monkeypatch):
+    from connectonion.network.host.ws_router.rem import handle_rem_read
+
+    owner_text = "An owner-only detail [sensitive]"
+    person = host.root / "people/alice-chen.md"
+    person.write_text(f"# Alice Chen\n\n## Insight\n- {owner_text}\n- Public note\n")
+    reader.refresh(host.root, ("file",))
+    assert owner_text in reader._read(reader._cached(host.root, "file.html"))
+    sent = []
+    trust = SimpleNamespace(is_admin=lambda address: address == "owner")
+    routes = {**host.routes, "trust_agent": trust}
+
+    async def send(message):
+        sent.append(message)
+
+    def read(address):
+        conn = {"authenticated": True, "signed_commands": True, "agent_address": address}
+        asyncio.run(handle_rem_read({"request_id": "request"}, send, conn, routes))
+        return sent[-1]
+
+    assert not read("guest")["ok"] and not cache
+    assert "preparing" in read("owner")["error"]
+    assert cache == [host.root]
+    reader.refresh(host.root, ("shared",))
+    cache.clear()
+
+    def no_inline_render(*args, **kwargs):
+        pytest.fail("a remote read rendered the notebook on the request path")
+
+    monkeypatch.setattr(reader, "snapshot", no_inline_render)
+    response = read("owner")
+    assert response["ok"] and "Public note" in response["html"]
+    assert "An owner-only detail" not in response["html"]
+    assert not read("guest")["ok"] and not cache
+    clock[0] += reader.STALE_SCHEDULE_SECONDS + 1
+    assert read("owner")["html"] == response["html"] and cache == [host.root]
+
+
+def test_remote_snapshot_compresses_large_details_without_dropping_content(host):
+    # Both the non-ASCII text and a literal script delimiter must survive the round trip.
+    full = reader.snapshot(host.root, local=False)
+    extra = "原始证据 </script>\n" * 1_300_000
+    full["records"][0]["text"] += extra
+    document = reader._page(full, live=False, compact=True)
+    packed = json.loads(document.split('id="rem-detail" type="application/json">', 1)[1].split("</script>", 1)[0])
+    detail = json.loads(gzip.decompress(base64.b64decode(packed["data"])))
+    assert packed["encoding"] == "gzip+base64"
+    assert len(document.encode("utf-8")) < 16 * 1024 * 1024
+    assert detail["records"][0]["text"].endswith(extra)
 
 
 def test_live_reader_reuses_its_page_until_notebook_or_template_changes(host, cache, clock, monkeypatch, tmp_path):

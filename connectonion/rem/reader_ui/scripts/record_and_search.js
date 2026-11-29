@@ -1573,6 +1573,15 @@ let detailLoad = null, detailReady = !REM?.deferred_details && !REM?.detail_url;
 function needsDetails(state) {
   return state.record || state.category || state.query || state.reviews || ["activity", "changes", "graph"].includes(state.view);
 }
+function offlineDetails() {
+  const detail = JSON.parse(document.getElementById("rem-detail").textContent);
+  if (detail.encoding !== "gzip+base64") return detail;
+  if (typeof DecompressionStream !== "function") throw Error(t("Update your browser to open this notebook."));
+  const binary = atob(detail.data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).json();
+}
 function loadDetails() {
   if (detailReady) return Promise.resolve();
   if (detailLoad) return detailLoad;
@@ -1582,7 +1591,7 @@ function loadDetails() {
   }) : new Promise(resolve => {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", resolve, { once: true });
     else resolve();
-  }).then(() => JSON.parse(document.getElementById("rem-detail").textContent))).then(data => {
+  }).then(offlineDetails)).then(data => {
     const records = new Map(REM.records.map(r => [r.path, r]));
     // The Today shell can be newer after an owner action that did not rebuild the full notebook.
     const state = {};

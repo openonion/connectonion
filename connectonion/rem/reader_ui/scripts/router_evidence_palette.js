@@ -1009,9 +1009,10 @@ async function checkForNewerRender() {
 if (REM?.live) {
   setTimeout(checkForNewerRender, 1000);
   setInterval(checkForNewerRender, 30000);
+  // A snapshot has nothing to reconcile. Redrawing on its first focus can remove a link mid-click.
+  window.addEventListener("focus", () => reconcileThreads().then(redraw));
+  window.addEventListener("online", () => reconcileThreads().then(redraw));
 }
-window.addEventListener("focus", () => reconcileThreads().then(redraw));
-window.addEventListener("online", () => reconcileThreads().then(redraw));
 document.addEventListener("keydown", ev => {
   if (ev.key !== "Escape") return;
   const tag = ev.target?.tagName;
@@ -1079,9 +1080,6 @@ Promise.all([readerStorage("co-rem-ui-language"), readerStorage("co-rem-theme"),
   setPrivacy(!REM?.shared && PRIVACY_LEVELS.includes(privacy) ? privacy : privacyDefault(), { save: false, redraw: false });
   render();
   // Offline snapshots finish loading after the shell without navigation.
-  if (!detailReady && !REM.detail_url) {
-    await loadDetails();
-    render();
-  }
-  reconcileThreads().then(redraw);
+  if (!detailReady && !REM.detail_url) await loadDetails().then(render, () => {});
+  if (REM.live) reconcileThreads().then(redraw);
 });

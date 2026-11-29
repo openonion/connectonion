@@ -139,6 +139,19 @@ def open_entry(page, uri, record):
     return page.locator(".entry")
 
 
+def test_focusing_a_snapshot_does_not_replace_its_navigation(page):
+    page, _ = page
+    page.locator('#nav a[href="#c=projects"]').first.wait_for(state="attached")
+    assert page.evaluate("""async () => {
+      await loadDetails();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const link = document.querySelector('#nav a[href="#c=projects"]');
+      window.dispatchEvent(new Event("focus"));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return link.isConnected;
+    }""", isolated_context=False)
+
+
 def test_the_entry_is_printed_once_and_sources_is_the_one_last_section(page):
     page, uri = page
     entry = open_entry(page, uri, OLD)
