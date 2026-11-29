@@ -2029,7 +2029,15 @@ def test_later_scheduled_slot_reoffers_advisory_translation_claim(trial, monkeyp
     moment = service.now() + timedelta(hours=hours)
     monkeypatch.setattr(service, 'now', lambda: moment)
     assert native.next_task(trial, scheduled=True)['id'] == task['id']
-    assert read_json(state_path(trial, 'round.json'), {}) == before
+    after = read_json(state_path(trial, 'round.json'), {})
+    # A slot on the next day re-reads the calendar and stamps the day it was read for (#3503); everything
+    # else in the cursor is still the round's own. Within the same day nothing is written at all.
+    rest = lambda state: {key: value for key, value in state.items() if key != 'calendar'}
+    assert rest(after) == rest(before)
+    if hours > 24:
+        assert after['calendar']['day'] == service.notebook_today(trial).isoformat()
+    else:
+        assert after['calendar'] == before['calendar']
     assert read_json(Path(task['material']) / 'task.json', {})['status'] == 'pending'
 
 
