@@ -22,9 +22,15 @@ def _verdicts(report):
     return {key: next(iter(rows)) for key, rows in verdicts.items() if len(rows) == 1}
 
 
+def _written(passed, bindings):
+    """A page quoting the line with some of its cited sources wrote it, as quote_errors allows."""
+    return any(words == bound_words and sources and bound and sources <= bound
+               for words, sources in passed for bound_words, bound in bindings)
+
+
 def _result(notebook, text, passed, changed, refusals, verdict, reason, unassigned):
     bindings = _quote_bindings(text)
-    if passed.intersection(bindings):
+    if _written(passed, bindings):
         return {'state': 'written'}
     state, page = verdict
     words = {words for words, _ in bindings}

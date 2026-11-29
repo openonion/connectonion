@@ -132,3 +132,14 @@ def test_a_quote_the_line_cites_twice_may_keep_one_of_its_sources_never_another(
     page = (f'# Invoices\n\n“{RULE}” ' + ''.join(f'[{n}]' for n in range(1, len(labels) + 1)) + '\n\n## Sources\n'
             + ''.join(f'- [{n}] {source} — originating page: `people/ada.md`\n' for n, source in enumerate(labels, 1)))
     assert bool(quote_errors(page, [item])) is refused
+
+
+@pytest.mark.parametrize('page, line, written', [
+    ({('q', frozenset({'a'}))}, [('q', frozenset({'a', 'b'}))], True),   # page cites one of the line's two sources
+    ({('q', frozenset({'a', 'b'}))}, [('q', frozenset({'a', 'b'}))], True),
+    ({('q', frozenset({'c'}))}, [('q', frozenset({'a', 'b'}))], False),  # a source the line never cited
+    ({('other', frozenset({'a'}))}, [('q', frozenset({'a'}))], False),   # other words
+])
+def test_a_line_receipt_counts_a_page_citing_a_subset_of_its_sources(page, line, written):
+    from connectonion.rem import decision_progress
+    assert decision_progress._written(page, line) is written
