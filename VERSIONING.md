@@ -400,7 +400,12 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7rc35
+## Current Version: 1.9.7rc36
+Release candidate 1.9.7rc36 for 1.9.7: co rem status reads each whole-notebook scan once and says it is counting, about twice as fast, and prints only its card (#3516, #3514); Today's sleep curve reads like a real hypnogram: idle is awake at the top, each run sinks to the depth of its work, every run is marked, and a run's stage reads in the owner's words (#3520, #3504); a round start that passes the deadline resumes after the steps it finished, and when Gmail or WeChat has brought nothing for days, the night card's first line says so in amber, grouped by day, with its cause and the owner's fix (#3525, #3524). Stable is 1.9.6. See [candidate notes](docs/releases/1.9.7rc36.md).
+
+- 1.9.7rc36 (status reads once #3516/#3514; hypnogram stage depth #3520/#3504; collection-stall resume and quiet-source line #3525/#3524).
+
+### Previous candidate: 1.9.7rc35
 Release candidate 1.9.7rc35 shows overnight model tokens and attributable Codex quota estimates in REM Today (#3488). Remote REM reads a cached compressed snapshot. Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc35.md).
 
 - 1.9.7rc35 (REM Today shows overnight model usage and Codex quota estimates where available, #3488. O Chat reads a cached compressed REM snapshot.)
