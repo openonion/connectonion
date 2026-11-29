@@ -1820,19 +1820,20 @@ function hypnoScale(asOf) {
 function hypnoTime(t) {
   return new Date(t).toLocaleTimeString(uiLanguage === "zh" ? "zh-CN" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: REM.status?.timezone || "UTC" });
 }
-// A sleep chart, not a timeline (art director on #3371: «快速眼动期 and 深睡期 must be visible»). The owner's reading
-// (#3504, 2026-11-29: «越深度的任务（如 Level 4）对应深睡，越浅的任务对应浅睡»): a run's height is the depth of its work,
-// its stage's level in config.STAGE_LEVELS (REM.stage_levels), not its outcome. Level 1 (tag, translate …) is the
-// shallowest band, then Level 2 and 3, investigation, and Level 4 (abstract, muse …) deepest; between stretches the
-// night sinks to the deep-sleep floor and stays flat where the log has no run. A run that stopped early or got stuck
-// is still 清醒 at the top (#3382): that is a fact about the night, not about depth. A run whose stage is unknown sits
-// on a neutral band and says 未标注, never deep sleep by default. Every run is its own mark at its depth and time; runs
-// that touch cluster into one mark with a count, which a tap opens to its runs.
+// A sleep chart, not a timeline (art director on #3371: «快速眼动期 and 深睡期 must be visible»), read like a real
+// hypnogram (art director on #3520): the top line is 清醒 and idle time stays on it; each run sinks from it to the
+// depth of its work, its stage's level in config.STAGE_LEVELS (REM.stage_levels), never its outcome (#3504, owner
+// 2026-11-29: «越深度的任务（如 Level 4）对应深睡，越浅的任务对应浅睡»). Level 1 sinks to 浅睡, Levels 2 and 3 to 熟睡,
+// investigation and Level 4 to the bottom, 深睡. A run that stopped early or got stuck never sinks: it stays on the
+// 清醒 line, told apart from idle time by its grey mark and its 卡住 caption (#3382). A run whose stage is unknown sinks
+// to the middle band and says 未标注. Visible words name depths, never level numbers. Every run is its own mark at
+// its depth and time; runs that touch cluster into one mark with a count, which a tap opens to its runs.
 // size "mid" is Today's desktop chart, "short" a phone's: two-thirds and half the height, so the first card's Send
 // stays in reach (D-10; owner, 2026-11-22: «手机上压缩时间轴»).
-// Bands, top to bottom. "unknown" shares level 2's height (neutral, mid-chart); "floor" is the gap between stretches.
-const SLEEP_BANDS = ["awake", "level1", "level2", "level3", "investigate", "level4", "floor"];
-const BAND_LABELS = { awake: "Awake", level1: "Light sleep", level4: "Deep work", floor: "Deep sleep" };
+// The four bands, top to bottom, and which stage levels sink to each.
+const SLEEP_BANDS = ["awake", "light", "sound", "deep"];
+const BAND_LABELS = { awake: "Awake", light: "Light sleep", sound: "Sound sleep", deep: "Deep sleep" };
+const LEVEL_BANDS = { level1: "light", level2: "sound", level3: "sound", investigate: "deep", level4: "deep" };
 // Names a run's phase carries in the log that are not stage names: the round's own phases, and two-word phases
 // such as "investigate me" (run.stage, when it is a stage name, wins over the phase).
 const PHASE_STAGES = { "daily-translation": "translate", "daily-investigation": "investigate", "daily-update": "investigate", sync: "maintain" };
@@ -1847,21 +1848,22 @@ function runStageName(run) {
   }
   return "";
 }
+// The band a run sinks to; "unknown" sits on the middle band and says so in words.
 function runBand(run) {
   if (FAILED.test(String(run.outcome || "")) || STUCK.test(String(run.outcome || ""))) return "awake";
-  return (REM.stage_levels || {})[runStageName(run)] || "unknown";
+  return LEVEL_BANDS[(REM.stage_levels || {})[runStageName(run)]] || "unknown";
 }
-const BAND_DEPTH = { awake: 0, unknown: 2, level1: 1, level2: 2, level3: 3, investigate: 4, level4: 5 };
-// What one run did, in words, for its mark's hover and tap (#3504 point 2).
+const BAND_DEPTH = { awake: 0, light: 1, unknown: 2, sound: 2, deep: 3 };
+// What one run did, in words, for its mark's hover and tap (#3504 point 2): its stage, how deep, how long, what came out.
 function runWords(run) {
   const stage = runStageName(run), band = runBand(run), minutes = Math.max(1, Math.round((runEnd(run) - runTime(run)) / 60e3));
   const changed = (run.changed || []).length, items = Number(run.items) || 0;
-  const level = /^level\d$/.test(band) ? t("Level {n}", { n: band.slice(-1) }) : band === "investigate" ? t("Investigation") : "";
+  const depth = band === "awake" || band === "unknown" ? "" : t(BAND_LABELS[band]);
   const outcome = stuckMinutes(run) ? t("stuck {n} min · skipped automatically", { n: stuckMinutes(run) })
     : band === "awake" ? t("stopped early")
     : changed ? t(changed === 1 ? "changed {n} page" : "changed {n} pages", { n: changed })
     : items ? t(items === 1 ? "read {n} item" : "read {n} items", { n: num(items) }) : t("nothing came out");
-  return [hypnoTime(runTime(run)), stage ? t("stage:" + stage) : t("Unlabelled"), level, t("{n} min", { n: minutes }), outcome].filter(Boolean).join(" · ");
+  return [hypnoTime(runTime(run)), stage ? t("stage:" + stage) : t("Unlabelled"), depth, t("{n} min", { n: minutes }), outcome].filter(Boolean).join(" · ");
 }
 function hypnogram(asOf, size = "") {
   const short = size === "short", mid = size === "mid";
@@ -1869,8 +1871,8 @@ function hypnogram(asOf, size = "") {
   const H = short ? 32 : mid ? 56 : 84;
   const top = short ? 3 : 6, bottom = H - (short ? 3 : 6), Y = {};
   SLEEP_BANDS.forEach((band, i) => { Y[band] = +(top + (bottom - top) * i / (SLEEP_BANDS.length - 1)).toFixed(1); });
-  Y.unknown = Y.level2;
-  const DEEP = Y.floor, markers = [], runDots = [];
+  Y.unknown = Y.sound;
+  const AWAKE = Y.awake, markers = [], runDots = [];
   const pct = v => (100 * v / W).toFixed(2) + "%";
   const time = hypnoTime;
   const svg = ['<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" aria-hidden="true">'];
@@ -1879,9 +1881,9 @@ function hypnogram(asOf, size = "") {
     svg.push('<line class="grid" x1="' + x(t).toFixed(1) + '" y1="2" x2="' + x(t).toFixed(1) + '" y2="' + (H - 2) + '"/>');
     over.push('<span class="day" style="left:' + pct(x(t)) + '">' + esc(time(t)) + "</span>");
   }
-  // Each band is a faint line, so even a quiet night reads as levels of depth and not a flat timeline.
+  // Each band is a faint line, so even a quiet night reads as levels of sleep and not a flat timeline.
   if (size) SLEEP_BANDS.forEach(band => svg.push('<line class="lv" x1="4" y1="' + Y[band] + '" x2="' + (W - 4) + '" y2="' + Y[band] + '"/>'));
-  let path = "M4," + DEEP, at = 4, level = DEEP;
+  let path = "M4," + AWAKE, at = 4, level = AWAKE;
   const rem = [], used = new Set();
   const num1 = v => String(+v.toFixed(1));  // 996, not 996.0
   const go = (toX, y) => {
@@ -1897,7 +1899,7 @@ function hypnogram(asOf, size = "") {
     at = toX; level = y;
   };
   for (const segment of segments) {
-    go(x(segment.start), DEEP);
+    go(x(segment.start), AWAKE);  // idle time is awake; a stretch sinks from the top
     // Runs closer than a few units apart are one step at the deepest work among them, so a dense stretch reads as
     // one block, not a comb; each run still keeps its own mark.
     const steps = [];
@@ -1912,7 +1914,7 @@ function hypnogram(asOf, size = "") {
       } else steps.push({ x0, x1, band, stuck, wrote });
     }
     steps.forEach(({ x0, x1, band, wrote }) => {
-      used.add(band === "unknown" ? "level2" : band);
+      used.add(band === "unknown" ? "sound" : band);
       go(x0, Y[band]); go(x1, Y[band]);
       // A run that rewrote pages is drawn heavier at its own depth: the night dreamt there.
       if (wrote) rem.push("M" + Math.max(4, x0).toFixed(1) + "," + Y[band] + " L" + Math.min(W - 4, x1).toFixed(1) + "," + Y[band]);
@@ -1923,27 +1925,24 @@ function hypnogram(asOf, size = "") {
     const wrote = segment.list.filter(run => (run.changed || []).length);
     const wroteAt = wrote.length ? (x(runTime(wrote[0])) + x(Math.min(asOf, runEnd(wrote[wrote.length - 1])))) / 2 : (x0 + x1) / 2;
     // It sits just over the run that changed pages, at that run's depth, not on a fixed band (#3504).
-    if (segment.changed) markers.push({ kind: "changed", left: 100 * Math.min(W - 4, wroteAt) / W, top: Math.max(2, Y[runBand(wrote[0])] - (short ? 3 : 6)), title: range + " · " + t("{n} runs · {m} pages changed", { n: segment.runs, m: segment.changed }) });
+    if (segment.changed) markers.push({ kind: "changed", left: 100 * Math.min(W - 4, wroteAt) / W, top: Math.min(H - 2, Y[runBand(wrote[0])] + (short ? 3 : 6)), title: range + " · " + t("{n} runs · {m} pages changed", { n: segment.runs, m: segment.changed }) });
   }
-  go(W - 4, DEEP);
-  svg.push('<path class="area" d="' + path + " L" + num1(W - 4) + "," + DEEP + " L4," + DEEP + ' Z"/>', '<path class="trace" pathLength="1" d="' + path + '"/>');
+  go(W - 4, AWAKE);
+  // The shade fills what the night slept: between the 清醒 line and the curve below it.
+  svg.push('<path class="area" d="' + path + " L" + num1(W - 4) + "," + AWAKE + " L4," + AWAKE + ' Z"/>', '<path class="trace" pathLength="1" d="' + path + '"/>');
   if (rem.length) svg.push('<path class="rem" d="' + rem.join(" ") + '"/>');
   svg.push("</svg>");
-  // The band names at the left: 清醒 only when the night woke, Level 1 as 浅睡, Level 4 as 深度思考, the floor as
-  // 深睡. A phone's bands stand 4px apart, so it names two: the shallowest band tonight reached and 深睡 (art director
-  // on #3382: an unnamed top band read as the wrong stage).
-  // Names never overlap: a name is placed only where no placed name stands within 13px (a line of meta text), in
-  // this order: 深睡 (the floor), 清醒 when the night woke, the shallowest band reached, then 深度思考.
-  const reached = SLEEP_BANDS.filter(band => used.has(band));
-  const wanted = short ? [reached[0], "floor"] : ["floor", used.has("awake") ? "awake" : null, reached.find(band => band !== "awake"), "level4"];
-  const placed = [];
-  for (const band of wanted) if (band && !placed.includes(band) && placed.every(other => Math.abs(Y[other] - Y[band]) >= (short ? 8 : 13))) placed.push(band);
-  if (size) placed.sort((a, b) => Y[a] - Y[b]).forEach(band => over.push('<span class="lvl" data-band="' + band + '" style="top:' + Y[band] + 'px">' + esc(t(BAND_LABELS[band] || bandName(band))) + "</span>"));
-  if (runs.length) over.push('<span class="dot dawn" style="left:' + pct(x(finished)) + ';top:' + DEEP + 'px" title="' + esc(t("Last run ended {time}", { time: fmtTime(new Date(finished).toISOString()) })) + '"></span>');
-  return '<div class="hypno' + (size ? " " + size : "") + '" role="img" aria-label="' + t("{n} runs in {m} stretches in the last pass; each run is drawn at the depth of its work, deeper levels lower; heavy strokes mark pages changed", { n: runs.length, m: segments.length }) + '">' + svg.join("") + over.join("") + runMarkers(markers) + runMarks(runDots, short) + "</div>";
-}
-function bandName(band) {
-  return /^level\d$/.test(band) ? t("Level {n}", { n: band.slice(-1) }) : band === "investigate" ? t("Investigation") : t(BAND_LABELS[band] || "Unlabelled");
+  // The band names at the left (art director on #3520: plain depth names, the same words the marks use). A desk
+  // names all four; a phone names the highest and lowest bands tonight's curve uses (#3382), 清醒 and the deepest.
+  const deepest = [...SLEEP_BANDS].reverse().find(band => used.has(band) && band !== "awake") || "light";
+  const placed = short ? ["awake", deepest] : SLEEP_BANDS;
+  // Two names on adjacent phone bands stand closer than a line of text: the upper sits above its line, the lower
+  // below its own, so they never overlap.
+  const close = short && Y[placed[1]] - Y[placed[0]] < 13;
+  if (size) placed.forEach((band, i) => over.push('<span class="lvl" data-band="' + band + '" style="top:' + Y[band] + "px"
+    + (close ? ";transform:translateY(" + (i ? "-8%" : "-92%") + ")" : "") + '">' + esc(t(BAND_LABELS[band])) + "</span>"));
+  if (runs.length) over.push('<span class="dot dawn" style="left:' + pct(x(finished)) + ';top:' + AWAKE + 'px" title="' + esc(t("Last run ended {time}", { time: fmtTime(new Date(finished).toISOString()) })) + '"></span>');
+  return '<div class="hypno' + (size ? " " + size : "") + '" role="img" aria-label="' + t("{n} runs in {m} stretches in the last pass; idle time is awake at the top, each run sinks to the depth of its work; heavy strokes mark pages changed", { n: runs.length, m: segments.length }) + '">' + svg.join("") + over.join("") + runMarkers(markers) + runMarks(runDots, short) + "</div>";
 }
 // One mark per run at its depth (#3504). Marks that touch become one with a count; its words list every run in it.
 // A mark is not a control of its own (a 44px phone target, #3163, would cover the night-log row under a 32px curve):
@@ -2056,8 +2055,6 @@ function nightTimeline(asOf) {
   const wrap = el("div", { class: "night-line" });
   const narrow = typeof window !== "undefined" && window.innerWidth <= 640;
   wrap.insertAdjacentHTML("beforeend", hypnogram(asOf, narrow ? "short" : "mid"));
-  // What height means, said once beside the chart (#3504 point 4); a phone has no room, its marks say it on tap.
-  if (!narrow) wrap.appendChild(el("p", { class: "hypno-key", text: t("Height is the depth of the work: Level 1 shallow, Level 4 deep · heavy line: pages changed · top: stuck or stopped") }));
   return wrap;
 }
 function nightBand(showActivityLink = true) {
@@ -2078,7 +2075,7 @@ function nightBand(showActivityLink = true) {
   const stage = (heading, detail) => stages.appendChild(el("div", { class: "stat" }, [el("b", { class: "v", text: heading }), el("span", { class: "k", text: detail })]));
   stage(t(pass.items === 1 ? "Read {n} item" : "Read {n} items", { n: num(pass.items) }), pass.sources.length ? listWords(pass.sources) : t("items from your sources"));
   stage(t(firstBuild(pass) ? "Wrote {n} pages" : pass.changed.length === 1 ? "Rewrote {n} page" : "Rewrote {n} pages", { n: pass.changed.length }), t(firstBuild(pass) ? "Pages in your new notebook" : "Page rewrites; see memory changes for findings"));
-  stage(t(pass.runs.length === 1 ? "{n} run" : "{n} runs", { n: pass.runs.length }), t("Each mark is a run, at the depth of its level"));
+  stage(t(pass.runs.length === 1 ? "{n} run" : "{n} runs", { n: pass.runs.length }), t("Each mark is a run; deeper work sinks lower"));
   stage(pass.failed.length ? t("{n} stopped early", { n: pass.failed.length }) : t("Nothing stopped early"), t("Heavy line: pages changed · top: stopped · amber: run ended"));
   band.appendChild(stages);
   if (pass.changed.length) {

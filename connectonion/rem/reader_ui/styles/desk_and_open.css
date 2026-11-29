@@ -327,9 +327,8 @@
   .hypno .run-tip { position: absolute; top: calc(100% + 4px); z-index: 3; display: grid; gap: 2px; width: max-content; max-width: min(24em, calc(100vw - 32px)); padding: 6px 8px; border-radius: var(--r-inner);
     background: var(--night-2); box-shadow: var(--e3); color: var(--night-ink); white-space: normal; }
   .hypno .run-tip .run-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .night-line .hypno-key { margin: 2px 0 0; color: var(--night-sub); }
-  /* The curve's small words share one caption size: a run's count, its words on tap, and what height means. */
-  .hypno .dot.run .n, .hypno .run-tip, .hypno-key { font: var(--w-regular) var(--s-meta)/var(--lh-tight) var(--font); }
+  /* The curve's small words share one caption size: a run's count and its words on tap. */
+  .hypno .dot.run .n, .hypno .run-tip { font: var(--w-regular) var(--s-meta)/var(--lh-tight) var(--font); }
   .hypno .dot.run .n { font-weight: var(--w-bold); }
   .stretches { position: relative; height: calc(var(--row, 1) * 28px); margin: 2px 0 4px; }
   /* A phone: the three biggest stretches in one row that scrolls sideways, under a curve two-thirds as tall. */
