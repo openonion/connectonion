@@ -21,7 +21,8 @@ no `AsyncClient`, and every remote agent call crashed.
 
 ## Current preview
 
-Release candidate **1.9.7rc35** shows recorded overnight tokens and estimated subscription usage in REM Today ([#3488](https://github.com/openonion/connectonion/issues/3488)). Remote REM serves the owner a cached, compressed snapshot. See [1.9.7rc35 notes](releases/1.9.7rc35.md).
+Release candidate **1.9.7rc36**: co rem status reads each whole-notebook scan once and says it is counting, about twice as fast, and prints only its card (#3516, #3514); Today's sleep curve reads like a real hypnogram: idle is awake at the top, each run sinks to the depth of its work, every run is marked, and a run's stage reads in the owner's words (#3520, #3504); a round start that passes the deadline resumes after the steps it finished, and when Gmail or WeChat has brought nothing for days, the night card's first line says so in amber, grouped by day, with its cause and the owner's fix (#3525, #3524). See [1.9.7rc36 notes](releases/1.9.7rc36.md).
+Before it, release candidate **1.9.7rc35** shows recorded overnight tokens and estimated subscription usage in REM Today ([#3488](https://github.com/openonion/connectonion/issues/3488)). Remote REM serves the owner a cached, compressed snapshot. See [1.9.7rc35 notes](releases/1.9.7rc35.md).
 
 Release candidate **1.9.7rc34** fixes the unattended REM upgrade on macOS. REM rebuilds an incompatible reader index before switching the idle reader on its existing URL. If preparation fails, the previous usable page stays available ([#3483](https://github.com/openonion/connectonion/issues/3483)). Today's task draft drawer shows **Write full screen** beside **More** and **Send** ([#3484](https://github.com/openonion/connectonion/pull/3484)). See [1.9.7rc34 notes](releases/1.9.7rc34.md).
 
