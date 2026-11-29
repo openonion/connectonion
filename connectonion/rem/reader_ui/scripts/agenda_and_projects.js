@@ -1140,9 +1140,9 @@ function projectListRow(r) {
   return el("div", { class: "pl-row", role: "row", "data-path": r.path }, [
     el("div", { class: "pl-name", role: "cell" }, [el("a", { class: "pa-title", href: href(r), text: r.title }), projectSayNode(r)]),
     el("div", { class: "pl-state", role: "cell" }, [el("span", { text: projectStateWord(r) }), late ? el("span", { class: "red", text: pdT("{n} days late", { n: late.days }) }) : null]),
-    el("div", { class: "pl-last", role: "cell", "data-label": pdT("Last active"), text: projectLastWords(r) || "—" }),
+    el("div", { class: "pl-last", role: "cell", "data-label": pdT("Last active"), text: projectLastWords(r) }),
     el("div", { class: "pl-strip", role: "cell" }, [paMini(r)]),
-    el("div", { class: "pl-open", role: "cell" }, [open ? projectTodayLink(r, pdT("{n} in Today", { n: open })) : el("span", { class: "mut", text: "—" })])]);
+    el("div", { class: "pl-open", role: "cell" }, [open ? projectTodayLink(r, pdT("{n} in Today", { n: open })) : null])]);
 }
 function projectList(all) {
   const [live, still] = paSplit(all);
