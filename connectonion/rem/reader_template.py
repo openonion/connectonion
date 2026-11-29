@@ -20,6 +20,7 @@ STYLE_PARTS: tuple[str, ...] = (
     "styles/today_and_overview.css",
     "styles/organisations.css",
     "styles/knowledge_graph.css",
+    "styles/principles_and_decisions.css",
     "styles/desk_and_open.css",
 )
 
@@ -32,6 +33,7 @@ SCRIPT_PARTS: tuple[str, ...] = (
     "scripts/today_cards.js",
     "scripts/waiting_and_desk.js",
     "scripts/people_and_keys.js",
+    "scripts/principles_and_decisions.js",
     "scripts/agenda_and_projects.js",
     "scripts/orgs_skills_sessions.js",
     "scripts/record_and_search.js",

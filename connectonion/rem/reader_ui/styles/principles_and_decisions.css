@@ -1,0 +1,91 @@
+  /* Principles, Decisions, Opportunities, Works, Devices and the empty place (#3095): every place the rail shows
+     has its own page. One column, one row, one card; every size, leading, colour and motion is a sheet token. */
+  .place { max-width: 1000px; margin: 0 auto; }
+  @keyframes place-rise { from { opacity: 0; transform: translateY(8px); } }
+
+  /* A principle is a card you read whole: the sentence, why it keeps coming back, the decisions it came from. */
+  .place-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--u3); }
+  .place-card { position: relative; display: flex; flex-direction: column; gap: var(--u3); min-width: 0; padding: var(--u4); background: var(--raised);
+    border-radius: var(--r-card); box-shadow: var(--e1); transition: box-shadow var(--t-state) var(--spring-soft), transform var(--t-state) var(--spring);
+    animation: place-rise var(--t-draw) var(--spring-soft) both; animation-delay: calc(var(--i) * var(--t-stagger)); }
+  .place-card:hover { box-shadow: var(--e2); transform: translateY(-2px); }
+  .place-card:active { transform: translateY(0); transition-duration: var(--t-press); }
+  .place-sentence { margin: 0; font: var(--w-bold) var(--s-head)/var(--lh-head) var(--font); letter-spacing: -.015em; text-wrap: balance; color: var(--ink); }
+  .place-sentence a { color: inherit; text-decoration: none; }
+  /* The whole card opens the principle; the decision links sit above that so each still goes to its own page. */
+  .place-sentence a::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-card); }
+  .place .place-sentence a:focus-visible { outline: none; }
+  .place-sentence a:focus-visible::after { outline: var(--rule-heavy) solid var(--ink); outline-offset: 2px; }
+  .place-reason { margin: 0; color: var(--ink); font: var(--s-body)/var(--lh-body) var(--font); text-wrap: pretty; }
+  .place-from { display: flex; flex-direction: column; gap: var(--u1); }
+  .place-from-n { color: var(--grey); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
+  .place-from ul { list-style: none; margin: 0; padding: 0 0 0 var(--u3); border-left: var(--hair) solid var(--rule); }
+  .place-from li { font: var(--s-body)/var(--lh-ui) var(--font); color: var(--grey); }
+  .place-from a { position: relative; z-index: 1; display: inline-block; padding: var(--u1) 0; color: var(--ink);
+    text-decoration: underline; text-decoration-color: var(--rule); text-decoration-thickness: var(--hair); text-underline-offset: 3px;
+    transition: text-decoration-color var(--t-press) var(--ease-out); }
+  .place-from a:hover { text-decoration-color: var(--ink); }
+  .place-reach { margin: auto 0 0; padding-top: var(--u3); border-top: var(--hair) solid var(--rule); color: var(--grey); font: var(--s-ui)/var(--lh-body) var(--font); }
+
+  /* The row every list here shares: a name in bold, one grey sentence, a date in words. */
+  .place-rows { list-style: none; margin: 0; padding: 0; border-top: var(--hair) solid var(--rule); }
+  .place-rows > li, .place-decision { border-bottom: var(--hair) solid var(--rule); }
+  .place-row { box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: var(--u3); row-gap: 2px; align-items: baseline;
+    min-height: 56px; padding: 12px var(--u2); margin: 0 calc(-1 * var(--u2)); border-radius: var(--radius); color: var(--ink); cursor: pointer; list-style: none;
+    transition: background var(--t-press) var(--ease-out); }
+  .place-row::-webkit-details-marker { display: none; }
+  a.place-row:hover { text-decoration: none; }
+  .place-row:hover { background: var(--fill-hover); }
+  .place-row:active { background: var(--fill-press); }
+  .place-name { grid-column: 1; grid-row: 1; min-width: 0; font: var(--w-bold) var(--s-body)/var(--lh-ui) var(--font); color: var(--ink); overflow-wrap: anywhere; }
+  .place-line { grid-column: 1; grid-row: 2; min-width: 0; color: var(--grey); font: var(--s-body)/var(--lh-body) var(--font);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .place-when { grid-column: 2; grid-row: 1; color: var(--grey); font: var(--s-ui)/var(--lh-ui) var(--font); white-space: nowrap; font-feature-settings: "tnum" 1; }
+  .place-turn { grid-column: 3; grid-row: 1; align-self: center; color: var(--grey); transition: transform var(--t-state) var(--spring); }
+  .place-decision[open] > summary .place-turn { transform: rotate(90deg); }
+  .place-decision[open] > summary .place-line { white-space: normal; }
+
+  /* Decisions sit under the project they were made in, and open where they are. */
+  .place-group + .place-group { margin-top: var(--u5); }
+  .place-group-head { display: flex; align-items: baseline; gap: var(--u2); margin: 0 0 var(--u2); padding: 0; border: 0;
+    font: var(--w-bold) var(--s-lead)/var(--lh-head) var(--font); letter-spacing: 0; text-transform: none; color: var(--ink); }
+  .place-group-head a { color: inherit; }
+  .place-group-n { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .place-open { padding: var(--u2) 0 var(--u4); animation: place-rise var(--t-state) var(--spring-soft) both; }
+  .place-open dl { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--u3) var(--u4); margin: 0; max-width: 760px; }
+  .place-open dt { color: var(--grey); font: var(--s-ui)/var(--lh-body) var(--font); padding-top: 2px; }
+  .place-open dd { margin: 0; min-width: 0; color: var(--ink); font: var(--s-body)/var(--lh-body) var(--font); }
+  .place-prose > :first-child { margin-top: 0; }
+  .place-prose > :last-child { margin-bottom: 0; }
+  .place-prose p { font: var(--s-body)/var(--lh-body) var(--font); }
+  .place-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--u1); color: var(--grey); }
+  .place-links a, .place-full { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule); text-decoration-thickness: var(--hair);
+    text-underline-offset: 3px; transition: text-decoration-color var(--t-press) var(--ease-out); }
+  .place-links a:hover, .place-full:hover { text-decoration-color: var(--ink); }
+  .place-full { display: inline-flex; align-items: center; min-height: 44px; margin: var(--u2) 0 0 calc(104px + var(--u4)); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
+
+  /* An empty place says what it will hold and what fills it. The run slot is empty until it has a button. */
+  .place-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--u2); max-width: var(--measure-read); margin-top: var(--u5);
+    animation: place-rise var(--t-draw) var(--spring-soft) both; }
+  .place > .place-empty { margin-top: var(--u4); }
+  .place-empty-mark { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: var(--u2); border-radius: var(--round); background: var(--raised); box-shadow: var(--e1); color: var(--grey); }
+  .place-empty-lead { margin: 0; color: var(--ink); font: var(--s-lead)/var(--lh-body) var(--font); text-wrap: pretty; }
+  .place-empty-how { margin: 0; color: var(--grey); font: var(--s-body)/var(--lh-read) var(--font); }
+  .place-command { padding: 3px var(--u2); border-radius: var(--radius); background: var(--well); color: var(--ink); font: var(--s-ui)/var(--lh-ui) var(--mono);
+    white-space: nowrap; user-select: all; }
+  .place-empty-run:empty { display: none; }
+
+  @media (max-width: 1100px) { .place-cards { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 719px) {
+    .place-card { padding: var(--u3); }
+    .place-sentence { font-size: var(--s-title); }
+    .place-from a { display: flex; align-items: center; min-height: 44px; padding: 0; }
+    .place-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .place-line { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    .place-decision[open] > summary .place-line { display: block; }
+    .place-when { grid-column: 1; grid-row: 3; }
+    .place-turn { grid-column: 2; }
+    .place-open dl { grid-template-columns: minmax(0, 1fr); gap: var(--u1); }
+    .place-open dd { margin-bottom: var(--u3); }
+    .place-full { margin-left: 0; }
+  }

@@ -1403,6 +1403,29 @@ translation-only exec rounds skip the slot.
 
 ### What the reader shows
 
+**Principles, Decisions, Opportunities, Works (#3095).** Each of these places has
+its own page; none is the generic list.
+
+- **Principles** are cards you read whole: the sentence, the reason it keeps coming
+  back, "From 3 decisions" (出自 3 项决定) with a link to each decision it was drawn
+  from, and when to reach for it. The card opens the principle's page.
+- **Decisions** are grouped under the project each was made in, the project with
+  most decisions first and "No project" (未归入项目) last. A row opens in place
+  (click, Enter or Space) and shows Chosen, Why, What it cost, the principle drawn
+  from it and the source in words ("Your words · Sep 7 · the session's page"),
+  with "Open the full page →" for the rest. "Decided Sep 2" appears only when the
+  page itself states the day ("Chosen 2026-09-02"); a page that states none shows
+  none, never the day the file was written.
+- **Opportunities** and **Works** are one row each: the name, one sentence, and
+  the day the page states, newest first.
+- **An empty place** says what it will hold and names the command that fills it:
+  `co rem abstract` for Knowledge, Decisions and Principles, `co rem investigate`
+  for People, Organisations and Projects, `co rem sync` for Opportunities, Works
+  and Devices, `co rem map-skills` for Skills. You run the command in a terminal;
+  the reader has no run button yet (#3086).
+
+The design rules are in [rem-visual-system.md](rem-visual-system.md).
+
 **The Investigate button (#3105).** A person's, organisation's and project's head
 has one button whose verb never changes: **Investigate** (调查), or **Up to date**
 (已是最新), greyed, when there is nothing to do. The reason is the line under it,
