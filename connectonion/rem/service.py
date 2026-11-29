@@ -1854,7 +1854,7 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
     getattr(runner, "preflight", lambda: None)()
     from . import quota
     # What this run cost in points of the owner's Codex week (#1843), measured.
-    record.update(outcome="running", runner_attempts=attempts, quota={"before": quota.read(config)},
+    record.update(outcome="running", runner_attempts=attempts, harness=config["runner"], quota={"before": quota.read(config)},
                   **running_marker())
     write_json(path, record)  # Reserve the attempts before starting a COAI process.
     usage = {}

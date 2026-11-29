@@ -1680,9 +1680,11 @@ function sameClaim(before, after) {
 function passRuns() {
   const detailed = REM.logs?.length ? REM.logs : (REM.brief_logs || []);
   if (!detailed.length) return [];
-  const key = run => run.started_at + "|" + (run.phase || "");
+  const key = run => run.id || run.started_at + "|" + (run.phase || "");
   const seen = new Set(detailed.map(key));
-  return [...detailed, ...(REM.night_runs || []).filter(run => !seen.has(key(run)))];
+  const brief = new Map((REM.night_runs || []).map(run => [key(run), run]));
+  return [...detailed.map(run => ({ ...brief.get(key(run)), ...run })),
+    ...[...brief.values()].filter(run => !seen.has(key(run)))];
 }
 function lastPass() {
   const logs = passRuns().filter(run => !isNaN(runTime(run)));

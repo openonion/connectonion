@@ -3065,6 +3065,21 @@ a later maintenance failure. Reported tokens are not account quota or dollars.
 The input-character limit bounds gathered/digested material, not every tool
 read a delegated agent may perform.
 
+### Overnight usage in Today
+
+**Last night** shows the recorded input and output tokens for the same overnight
+runs as the chart. **Night log** shows the exact breakdown. Cached inputs are
+already included in input tokens. When a saved run used a model but did not
+report usage, the total is labeled partial or unavailable. Completed Codex CLI
+turns can supply usage when the tasks inside them have no usage of their own.
+
+On Codex Pro, when the run settings and 7-day quota window are known, REM
+estimates the share consumed from the night’s own measured tokens. Manual
+account activity is excluded. A missing or reset window yields no estimate.
+Claude Code tokens can be shown when recorded. Its subscription estimate stays
+unavailable when provider usage cannot be attributed to REM. Opening the reader
+starts no model call.
+
 ### Codex quota (#1843)
 
 With the Codex runner, the notebook reads your Codex plan's own meter: the

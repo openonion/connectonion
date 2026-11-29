@@ -3,6 +3,7 @@
 import asyncio
 
 from connectonion.network.host.ws_router.rem import handle_rem_read
+from connectonion.rem import reader
 from connectonion.rem.config import prepare
 from connectonion.rem.files import Notebook
 
@@ -29,6 +30,7 @@ def test_owner_reads_rem_html_but_other_peer_cannot(tmp_path):
     root = tmp_path / "rem"
     prepare(root)
     Notebook(root).write("projects/example.md", "# Example\n\nOwner-only note.")
+    assert reader.refresh(root, ("shared",))
 
     allowed = request(root)
     assert allowed["ok"] is True
