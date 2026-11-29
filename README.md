@@ -155,7 +155,7 @@ for account setup, source choices and model costs. Daily scheduling currently
 requires **macOS**. Then run:
 
 ```bash
-pip install --upgrade 'connectonion==1.9.6'
+python3 -m pip install --upgrade 'connectonion==1.9.6'
 # build your map and first pages; approve nightly upkeep when prompted
 co rem init
 # read the local notebook
@@ -191,8 +191,8 @@ co commands         # everything else; add --help to any
 <summary>With pip instead</summary>
 
 ```bash
-# Python 3.11+
-pip install connectonion
+# Python 3.11+ (macOS has no bare `pip`; `python3 -m pip` is the same thing)
+python3 -m pip install connectonion
 co init
 ```
 
