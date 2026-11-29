@@ -1,0 +1,146 @@
+"""Every control in the Settings sheet is clicked, checked and screenshotted (owner, 2026-11-29).
+
+The sheet is the one surface a person uses to change the reader itself, and it was only ever read as
+markup: rows present, labels correct. That cannot catch a theme button that does nothing, a skin that
+does not reach `<html>`, a language switch that leaves its own labels behind, or a dialog that will not
+close with Escape.
+
+Snapshot mode (`local=True`) is deliberate. Theme, skin, language and motion are the page's own
+state, so they are real without a host; the rows only a live page has (Translate pages, Ignored
+senders) are absent, and this test does not pretend to cover them. A Models section, when the branch
+carries one, is checked for its five levels and its read-only sentence — never clicked, because a
+snapshot must not write.
+"""
+
+import re
+
+import pytest
+
+from connectonion.rem import reader as rem_reader
+from connectonion.rem.config import prepare
+
+playwright_api = pytest.importorskip("playwright.sync_api")
+
+
+@pytest.fixture()
+def page_file(tmp_path):
+    root = tmp_path / "rem"
+    root.mkdir()
+    prepare(root)
+    path = tmp_path / "reader.html"
+    path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
+    return path
+
+
+def _open(browser, path):
+    page = browser.new_page(viewport={"width": 1440, "height": 1000})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+    page.goto(path.as_uri())
+    page.wait_for_selector(".settings-open")
+    page.click(".settings-open")
+    page.wait_for_selector("#settings[open]")
+    page.wait_for_function("() => getComputedStyle(document.querySelector('#settings')).opacity === '1'")
+    return page, errors
+
+
+def test_every_settings_row_is_there_and_the_sheet_is_readable(page_file, tmp_path):
+    with playwright_api.sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Exception as error:  # no browser on this machine: the markup tests still hold
+            pytest.skip(f"headless browser unavailable: {error}")
+        page, errors = _open(browser, page_file)
+        try:
+            labels = [text.strip() for text in page.eval_on_selector_all("#foot .set-row .set-k", "els => els.map(e => e.textContent)")]
+            assert labels[:4] == ["Interface language", "Skin", "Theme", "Reduce motion"], labels
+            # The sheet is not a see-through overlay when it settles.
+            colour = page.evaluate("() => getComputedStyle(document.querySelector('#foot .set-k')).color")
+            assert colour == "rgb(13, 19, 21)", colour
+            page.screenshot(path=str(tmp_path / "settings-en-light.png"))
+            assert not errors, errors
+        finally:
+            browser.close()
+
+
+def test_theme_buttons_change_the_document_and_report_themselves(page_file, tmp_path):
+    with playwright_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page, errors = _open(browser, page_file)
+        try:
+            for mode in ("Dark", "Light", "Auto"):
+                page.click(f"#foot .theme-switch .theme-btn:has-text('{mode}')")
+                # Auto is the default and lives as the absence of data-theme.
+                state = page.evaluate("() => [(document.documentElement.dataset.theme || 'auto'), "
+                                      "document.querySelector('#foot .theme-switch:not(.skin-switch) [aria-checked=true]').textContent]")
+                assert state == [mode.lower(), mode], (mode, state)
+                page.screenshot(path=str(tmp_path / f"theme-{mode.lower()}.png"))
+            assert not errors, errors
+        finally:
+            browser.close()
+
+
+def test_every_skin_reaches_the_document(page_file, tmp_path):
+    with playwright_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page, _ = _open(browser, page_file)
+        try:
+            names = [text.strip() for text in page.eval_on_selector_all("#foot .skin-switch .theme-btn", "els => els.map(e => e.textContent)")]
+            assert len(names) >= 4, names
+            for name in names:
+                page.click(f"#foot .skin-switch .theme-btn:has-text('{name}')")
+                # Porcelain is the default and lives as the absence of data-skin, not as its value.
+                applied = page.evaluate("() => document.documentElement.dataset.skin || 'porcelain'")
+                assert applied == name.lower(), (name, applied)
+                page.screenshot(path=str(tmp_path / f"skin-{applied}.png"))
+        finally:
+            browser.close()
+
+
+def test_interface_language_switches_the_sheets_own_labels(page_file, tmp_path):
+    with playwright_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page, _ = _open(browser, page_file)
+        try:
+            page.click("#foot .language-switch button[lang='zh']")
+            page.wait_for_function("() => document.querySelector('#foot .set-row .set-k').textContent.trim() === '界面语言'")
+            labels = [text.strip() for text in page.eval_on_selector_all("#foot .set-row .set-k", "els => els.map(e => e.textContent)")]
+            assert labels[:4] == ["界面语言", "皮肤", "主题", "减少动态效果"], labels
+            page.screenshot(path=str(tmp_path / "settings-zh.png"))
+        finally:
+            browser.close()
+
+
+def test_reduce_motion_is_a_switch_and_escape_closes_the_sheet(page_file):
+    with playwright_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page, _ = _open(browser, page_file)
+        try:
+            assert page.evaluate("() => document.documentElement.classList.contains('calm')") is False
+            page.click("#calm-toggle")
+            assert page.evaluate("() => [document.documentElement.classList.contains('calm'), "
+                                 "document.getElementById('calm-toggle').getAttribute('aria-checked')]") == [True, "true"]
+            page.keyboard.press("Escape")
+            page.wait_for_function("() => !document.getElementById('settings').open")
+        finally:
+            browser.close()
+
+
+def test_a_models_section_lists_five_levels_and_stays_read_only(page_file):
+    """When the branch carries Models, a snapshot shows it and says where to change it."""
+    with playwright_api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page, _ = _open(browser, page_file)
+        try:
+            body = page.inner_text("#foot")
+            if "Models" not in body:
+                pytest.skip("this branch has no Models section in the sheet")
+            levels = re.findall(r"^level \d$", body, re.M)
+            assert len(levels) == 4, body
+            assert "Investigation" in body
+            assert "Change it in the app" in body
+            # Nothing in a snapshot writes: no selector and no switch inside the section.
+            assert page.eval_on_selector_all("#foot select, #foot .set-model-row button", "els => els.length") == 0
+        finally:
+            browser.close()
