@@ -341,6 +341,21 @@ def test_init_grant_admits_later_mail_on_scheduled_selection(rem_setup, monkeypa
     assert service.subscriptions(root)[kind]["unsubscribed"]
 
 
+def test_a_later_mailbox_does_not_consent_a_new_coding_scope(rem_setup, monkeypatch):
+    """#2858: admitting a later mailbox approved a source the owner never saw."""
+    root, _ = rem_setup
+    rem_commands.init_global_rem()
+    monkeypatch.setattr(service, "mail_available", lambda name: name == "gmail")
+    scope = service.toggle_source(root, "codex", True, project="/tmp/unapproved-project")
+    asked = []
+
+    assert not service.ensure_consent(root, confirm=lambda summary: asked.append(summary) or False)
+
+    assert asked, "a later mailbox approved a coding scope without asking"
+    assert any(scope in change for change in asked[0]["changes"])
+    assert not service.subscriptions(root)[scope]["consented"]
+
+
 def test_init_grant_does_not_approve_new_chat(rem_setup):
     root, _ = rem_setup
     rem_commands.init_global_rem()
