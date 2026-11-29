@@ -103,9 +103,14 @@ def level_rows(config: dict) -> list[dict]:
 
 def _run_on(config: dict, model: str) -> str:
     """What will supply the tokens for this level, in one field."""
+    return run_on(config["runner"], model)
+
+
+def run_on(runner: str, model: str) -> str:
+    """A model as the one field that says who runs it: `ollama/x`, or `codex · gpt-6-luna`."""
     from .. import model_providers
     provider = model_providers.provider_for(model)
-    return model if provider and provider.qualified else f"{model_providers.shown(model, config['runner'])} · {model}"
+    return model if provider and provider.qualified else f"{model_providers.shown(model, runner)} · {model}"
 
 
 def default_config() -> dict:

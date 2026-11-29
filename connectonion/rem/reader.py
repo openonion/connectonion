@@ -511,6 +511,14 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     data['ignored_senders'] = ignored_senders(root) if local else {}
     from .threads import person_marks
     data['person_marks'] = person_marks(root) if local else {}
+    # Settings → Models (#3496 PR 2): the saved mapping, without asking any provider, so a page
+    # build stays fast; the provider list arrives when the sheet opens (GET /rem/models). A shared
+    # page carries neither the model names nor the runner: they say how this machine spends.
+    if local:
+        from .inquiry import routing
+        from .models import can_undo, mapping
+        data['models'] = {**mapping(read_config(root, validated=False), routing(root)),
+                          "can_undo": can_undo(root)}
     # Address-book friends with nothing to read yet: People folds them out of the table (#3347).
     from .onboard import activity, backfill, idle
     if local:

@@ -192,6 +192,21 @@ async def handle_rem_http(scope, receive, send, routes):
             ACTIVE_READER_SEEN[str(root)] = now_m
         payload = {**await asyncio.to_thread(latest, root), "active_reader_age_s": age_s}
         await _reply(send, 200, json.dumps(payload), "application/json")
+    elif scope["method"] == "GET" and scope["path"] == "/rem/models":
+        # Settings → Models (#3496 PR 2): the same document as `co rem models --json`, so the
+        # sheet reads one shape and the CLI cannot drift from it. Asking every provider is a
+        # few hundred milliseconds locally, so it is asked on demand, never during a page build.
+        from ...rem.config import read_config
+        from ...rem.files import RemError
+        from ...rem.inquiry import routing
+        from ...rem.models import can_undo, survey
+        try:
+            payload = await asyncio.to_thread(
+                lambda: {**survey(read_config(root), routes=routing(root)), "can_undo": can_undo(root)})
+        except (RemError, ValueError) as error:
+            await _reply(send, 409, json.dumps({"error": str(error)}), "application/json")
+            return
+        await _reply(send, 200, json.dumps(payload), "application/json")
     elif scope["method"] == "GET" and scope["path"] == "/rem/query":
         await _query(scope, send, root)
     elif scope["method"] == "GET" and scope["path"] == "/rem/task-file":
@@ -209,7 +224,7 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/models"):
         await _action(scope, receive, send, root, headers)
     else:
         await _reply(send, 404, "not found")
@@ -417,6 +432,14 @@ async def _action(scope, receive, send, root, headers):
             await _reply(send, 400, json.dumps({"error": "Expected a person's page and tier partner, close, none or never"}), "application/json")
             return
         operation = lambda: direct_send.set_tier(root, body["page"], body["tier"], body.get("reason", ""))
+    elif scope["path"] == "/rem/models":
+        # Settings → Models, the save (#3496 PR 2): {"action": save|runner|preset|undo, ...}.
+        # Every value is re-validated by rem.models.apply, which writes through set_config(check=True).
+        from ...rem import models
+        if body.get("action") not in ("save", "runner", "preset", "undo"):
+            await _reply(send, 400, json.dumps({"error": "Expected action save, runner, preset or undo"}), "application/json")
+            return
+        operation = lambda: models.apply(root, body)
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
         operation = lambda: request_language(root, body.get("language"))
