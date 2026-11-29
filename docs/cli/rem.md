@@ -1969,9 +1969,10 @@ pinned to that edge: it comes into view with the draft.
   built from. A short hairline parts the four groups:
   **Today**, **Waiting on you** (*Waiting*) | **People**,
   **Organisations** (*Orgs*), **Projects** | **Knowledge**, **Decisions**,
-  **Principles**, **Skills** | **Agent sessions** (*Sessions*),
-  **Opportunities** (*Opps*), **Works**, **Memory changes** (*Changes*). At
-  the foot are **Settings** and your face.
+  **Principles**, **Skills**, **Opportunities** (*Opps*), **Works** |
+  **Memory changes** (*Changes*), **Agent sessions** (*Sessions*). Agent
+  sessions are the rawest material, so they are the last place of all and the
+  first to fold. At the foot are **Settings** and your face.
   **The rail shows as many places as its height holds, in that order, and only
   what does not fit goes under More**: at 1440×900 twelve cells fit (eleven
   places and More, or all twelve places of a notebook with no Opportunities or
