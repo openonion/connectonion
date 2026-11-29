@@ -752,7 +752,8 @@ function turnTrouble(failure) {
   const evidence = String(failure.evidence || "");
   if (failure.failures) {
     // Local time in the reader's words (#3156: an ISO timestamp in UTC read as a system log).
-    const zone = typeof notebookZone === "function" && !zoneGuessed() ? notebookZone() : undefined;
+    const zone = typeof notebookZone === "function" ? (zoneGuessed() ? undefined : notebookZone())
+      : (typeof REM !== "undefined" && REM.status?.timezone) || undefined;
     const since = failure.since ? new Date(failure.since).toLocaleString(uiLanguage === "zh" ? "zh-CN" : "en-GB",
       { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }) : "";
     // `empty`: turns that exited cleanly with no task served and nothing submitted (1.9.6rc18).
