@@ -7,7 +7,27 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .files import RemError, read_json, state_path, write_json
-from .source import KINDS, SKIPPED, UNFAMILIAR, _verify_prefix, session_source
+from .source import KINDS, SKIPPED, UNFAMILIAR, _verify_prefix, automated, rem_task, session_source
+
+# The summary Claude Code writes when it compacts a session (#1520). Kept, but as
+# the model's paraphrase, never as the user's words: its own role says so. Codex's
+# compaction summary is encrypted in the rollout, so there is none to keep.
+MODEL_SUMMARY = "model-summary"
+SUMMARY_NOTE = ("Written by the coding tool's model when it compacted this session: "
+                "a paraphrase, not the user's words. Prefer the user's own messages.")
+MAX_SUMMARY_CHARS = 16000
+
+
+def _compact_summary(row: dict) -> dict | None:
+    if not row.get("isCompactSummary") or row.get("isSidechain") or rem_task(row.get("cwd")) or automated(row):
+        return None
+    content = (row.get("message") or {}).get("content")
+    if isinstance(content, list):
+        content = "\n".join(p["text"] for p in content if isinstance(p, dict) and isinstance(p.get("text"), str))
+    if not isinstance(content, str) or not content.strip():
+        return None
+    return {"role": MODEL_SUMMARY, "text": content[:MAX_SUMMARY_CHARS], "note": SUMMARY_NOTE,
+            "timestamp": row["timestamp"], "cwd": row.get("cwd", ""), "session": row.get("sessionId")}
 
 
 def hook_transcript(payload: str) -> Path:
@@ -50,7 +70,8 @@ def capture(root: Path, transcript: Path, kind: str, *, seconds: float = .5) -> 
                 break
             try:
                 row = json.loads(line)
-                item = KINDS[kind]['message'](row, datetime.min.replace(tzinfo=timezone.utc), meta)
+                item = (kind == 'claude-code' and _compact_summary(row)) or \
+                    KINDS[kind]['message'](row, datetime.min.replace(tzinfo=timezone.utc), meta)
             except (ValueError, TypeError, AttributeError) as error:
                 raise RemError("Malformed transcript; already captured records remain available") from error
             if item is SKIPPED or item is UNFAMILIAR:

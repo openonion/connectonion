@@ -20,8 +20,10 @@ def _claude_transcript(path):
                 "timestamp": "2026-11-20T10:00:00Z", "message": {"role": kind, "content": content}, **extra}
     rows = [row("user", "Ship the cache fix in 1.9.7, not 1.10"),
             row("assistant", [{"type": "text", "text": "Done."}]),
-            # The tool's own compaction summary is not the user's words.
-            row("user", "This session is being continued from a previous conversation.", isCompactSummary=True)]
+            # The tool's own compaction summary: kept, but as the model's paraphrase.
+            row("user", "This session is being continued from a previous conversation. Decided: ship in 1.9.7.",
+                isCompactSummary=True),
+            row("user", "Sidechain summary", isCompactSummary=True, isSidechain=True)]
     path.write_text("".join(json.dumps(r) + "\n" for r in rows))
     return path
 
@@ -41,8 +43,11 @@ def test_precompact_payload_on_stdin_queues_the_users_words(tmp_path):
 
     transcript.unlink()  # the tool deletes its transcript; the queue keeps the words
     items = pending(tmp_path / "nb", [], 20, 100000)
-    assert [i["text"] for i in items] == ["Ship the cache fix in 1.9.7, not 1.10"]
-    assert items[0]["project"] == "/work/tide"
+    assert [(i["role"], i["text"]) for i in items] == [
+        ("user", "Ship the cache fix in 1.9.7, not 1.10"),
+        ("model-summary", "This session is being continued from a previous conversation. Decided: ship in 1.9.7.")]
+    assert all(i["project"] == "/work/tide" for i in items)
+    assert "not the user's words" in items[1]["note"]
 
 
 @pytest.mark.parametrize("payload", ["not json", "[]", "{}", '{"transcript_path": null}'])

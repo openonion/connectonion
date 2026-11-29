@@ -1436,6 +1436,7 @@ Usage:    co rem capture [FILE] --source codex|claude-code
 Example:  co rem capture ~/.claude/projects/-work-tide/3994b2ee.jsonl --source claude-code
 Hook:     co rem capture --source claude-code   (PreCompact or SessionEnd; reads transcript_path from stdin)
 Effects:  Appends to the notebook's capture queue. The next sync reads it.
+          Claude Code's compaction summary is queued too, marked model-summary: the model's paraphrase, not your words.
 Next:     co rem sync --dry-run
 Back:     co rem advanced --help
 ```
