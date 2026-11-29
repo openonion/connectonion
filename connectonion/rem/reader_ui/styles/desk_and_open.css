@@ -305,8 +305,6 @@
   .nh-log-pop .night-foot { margin: 4px 0 0; padding-top: 8px; border-top: var(--hair) solid var(--night-rule); }
   .nh .ic { width: 15px; height: 15px; color: var(--viridian-bright); }
   .nh .chart-toggle { display: none; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--night-ink); cursor: pointer; font: var(--w-bold) var(--s-ui)/1.4 var(--font); }
-  .nh .legend { margin-left: 8px; color: var(--night-sub); font: var(--w-regular) var(--s-meta)/1.4 var(--font); opacity: 0; transition: opacity var(--t-press) var(--ease-out); }
-  .night-card:hover .legend, .night-card:focus-within .legend { opacity: 1; }
   .nb { display: flex; align-items: center; gap: 28px; }
   .night-line { position: relative; margin: 6px 0 0; padding-left: 64px; }
   .hypno .lvl { left: -64px; top: 0; padding: 0; transform: translateY(-50%); }
@@ -320,6 +318,18 @@
   .night-card .hypno .dot { background: var(--viridian-bright); }
   .night-card .hypno .dawn { background: var(--rose-bright); }
   .night-card .hypno .dot.woke { background: var(--night-sub); }
+  /* One mark per run at its depth (#3504); the chart is the tap target, so a mark is drawing, not a control. */
+  .hypno .dot.run { width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; background: var(--night-ink); }
+  .hypno .dot.run[data-band="awake"] { background: var(--night-sub); }
+  .hypno .dot.run[data-runs]:not([data-runs="1"]) { width: 15px; height: 15px; margin: -7.5px 0 0 -7.5px; }
+  .hypno .dot.run .n { display: block; color: var(--night); font-weight: var(--w-bold); text-align: center; }
+  .night-card .hypno { cursor: pointer; }
+  .hypno .run-tip { position: absolute; top: calc(100% + 4px); z-index: 3; display: grid; gap: 2px; width: max-content; max-width: min(24em, calc(100vw - 32px)); padding: 6px 8px; border-radius: var(--r-inner);
+    background: var(--night-2); box-shadow: var(--e3); color: var(--night-ink); white-space: normal; }
+  .hypno .run-tip .run-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The curve's small words share one caption size: a run's count and its words on tap. */
+  .hypno .dot.run .n, .hypno .run-tip { font: var(--w-regular) var(--s-meta)/var(--lh-tight) var(--font); }
+  .hypno .dot.run .n { font-weight: var(--w-bold); }
   .stretches { position: relative; height: calc(var(--row, 1) * 28px); margin: 2px 0 4px; }
   /* A phone: the three biggest stretches in one row that scrolls sideways, under a curve two-thirds as tall. */
   /* A phone: at most three stretches listed under the chart, one line each, then 全部 → (art director on #3371). */

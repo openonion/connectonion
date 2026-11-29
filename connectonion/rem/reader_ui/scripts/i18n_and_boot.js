@@ -1370,6 +1370,13 @@ function setInterfaceLanguage(language, draw = render) {
 // The one language control (#3143, owner 2026-11-19: «'一键翻译整个页面'的按钮，应该跟我们前端里面的翻译按钮合并成同一个
 // 按钮…放到同一个位置»): beside the EN/中 toggle, one quiet line says how far the Chinese pages are and offers to
 // finish or stop them. Page bodies carry no translate button or "not translated yet" line.
+// The sleep curve (#3504): a run's stage in the owner's words, its level, and what it did.
+Object.assign(UI.zh, { "Tagging": "打标签", "Tag summaries": "整理标签", "Translating": "翻译", "Extracting": "摘取", "Session summaries": "会话总结", "Topic pages": "主题页", "Same person": "合并同一人", "Planning": "计划", "Upkeep": "整理", "First pages": "初建", "Project pages": "项目页", "Reply drafts": "回复草稿", "Round": "日常一轮", "Abstracting": "抽象", "Musing": "沉思", "Claim audit": "核查", "Insight review": "洞察复核", "Synthesis": "综合", "Tasks": "任务", "Enriching": "补充", "Investigating": "调查", "Page render": "成页",
+  "Sound sleep": "熟睡", "Unlabelled": "未标注", "{n} min": "{n} 分钟",
+  "stopped early": "提前停止", "changed {n} page": "改了 {n} 页", "changed {n} pages": "改了 {n} 页", "nothing came out": "没有产出",
+  "Each mark is a run; deeper work sinks lower": "每个点是一次运行，越深的工作沉得越低",
+  "Heavy line: pages changed · top: stopped · amber: run ended": "粗线：改了页面 · 顶部：提前停止 · 琥珀色：运行结束",
+  "{n} runs in {m} stretches in the last pass; idle time is awake at the top, each run sinks to the depth of its work; heavy strokes mark pages changed": "上次更新共 {n} 次运行，分为 {m} 段；空闲时在顶部清醒，每次运行沉到它所做工作的深度；粗线表示改了页面" });
 Object.assign(UI.zh, { "Chinese {n} / {m}": "中文版 {n} / {m}", "{n} pages not in Chinese yet": "{n} 页还没有中文版", "Translate": "翻译",
   "tonight": "今晚翻译", "Stop": "停止", "Reading co's own keys…": "正在读取 co 自己用的密钥…",
   "Permissions": "权限", "No permissions inferred yet": "还没推理出权限", "Night log": "巡检摘要",
