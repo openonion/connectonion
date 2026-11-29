@@ -35,10 +35,18 @@ WeChat 4.x for Mac keeps SQLite databases under:
 ```
 
 Reading that container triggers a macOS privacy (TCC) prompt. An unattended `find`
-or `ls` there blocks on the prompt — observed twice while researching this. So the
-command asks for access up front (`co wechat doctor` names the folder and tells the
-owner to grant the terminal Full Disk Access) and never traverses the container in
-a way that can hang a non-interactive run.
+or `ls` there blocks on the prompt — observed twice while researching this, and
+once more in the field for 51 minutes during `co rem status`. So the command asks
+for access up front (`co wechat doctor` names the folder and tells the owner to
+grant the terminal Full Disk Access) and never traverses the container in a way
+that can hang a non-interactive run.
+
+Concretely: presence is one `stat`. The account folder is looked at once, shallow,
+under a 2 s deadline (`useful_tools/bounded_fs`), and the result is saved in
+`~/.co/wechat/account.json`; REM and later commands then only `stat` that path.
+A directory read that does not return is recorded and shown with its fix
+("… timed out after 2s and was skipped: <path>") instead of waited on, and the
+account is never found by walking the tree.
 
 ## Encryption, and why no new dependency is needed
 
