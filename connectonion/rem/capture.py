@@ -10,6 +10,22 @@ from .files import RemError, read_json, state_path, write_json
 from .source import KINDS, SKIPPED, UNFAMILIAR, _verify_prefix, session_source
 
 
+def hook_transcript(payload: str) -> Path:
+    """The transcript a PreCompact / SessionEnd hook names on stdin (#1520).
+
+    Claude Code and Codex both hand their hook a JSON object carrying
+    `transcript_path`, so the hook command needs no wrapper script to find it.
+    """
+    try:
+        data = json.loads(payload)
+    except ValueError as error:
+        raise RemError("Capture hook input is not JSON; pass the session FILE instead") from error
+    path = data.get("transcript_path") if isinstance(data, dict) else None
+    if not isinstance(path, str) or not path:
+        raise RemError("Capture hook input names no transcript_path; pass the session FILE instead")
+    return Path(path).expanduser().resolve()
+
+
 def capture(root: Path, transcript: Path, kind: str, *, seconds: float = .5) -> dict:
     if kind not in KINDS or transcript.is_symlink() or not transcript.is_file():
         raise RemError("Capture requires a regular Codex or Claude Code transcript")
