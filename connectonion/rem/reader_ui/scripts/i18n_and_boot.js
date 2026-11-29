@@ -530,6 +530,21 @@ const UI = {
     "You put this off on {date}; it is back as you asked.": "你在 {date} 推后了这件事；到了你定的时间，所以回来了。",
     "This card is the most pressing 1 of the {n} waiting on you.": "等你处理的有 {n} 件，这张卡片是最要紧的 1 件。",
     "These cards are the most pressing {k} of the {n} waiting on you.": "等你处理的有 {n} 件，这些卡片是最要紧的 {k} 件。", "See all {n} →": "看全部 {n} 件 →",
+    // Today's top as 3–4 summary rows (owner, 2026-11-29, sprint review): what it is, how long, and why it is here.
+    "The most pressing {k} of the {n} waiting on you.": "等你处理的有 {n} 件，这里是最要紧的 {k} 件。",
+    "Open this item": "打开这一条", "· and {n} more": "· 另有 {n} 条", "{name}: what is being asked": "{name}：要你做什么",
+    "Draft ready": "草稿已备", "Draft ready — about 30 seconds to send.": "草稿已备，30 秒可发。",
+    // Why a line is at the top (owner, 2026-11-30): a line with work says the work, a line without it says the days.
+    "REM prepared this — it only needs your yes/no.": "REM 已备好，等你一句话。",
+    // A finished agent's row says what it did in one clause and what the owner must do (owner, 2026-11-30).
+    "{agent} is done": "{agent} 已做完", "{agent} {what}": "{agent} {what}",
+    "{agent} {what}, {wait}": "{agent} {what}，{wait}", "waiting for your yes": "等你确认",
+    "No reply needed": "无需回复", "FYI": "知会", "1d": "1 天", "{n}d": "{n} 天",
+    "You can let this go today.": "今天可以不管。", "Handed over — you can let this go today.": "已交给智能体 — 今天可以不管。",
+    "{n} asks on the same thing.": "{n} 条是同一件事。", "Promised, and {n} days late.": "承诺过，已经拖了 {n} 天。",
+    "Waiting {n} days for an answer.": "已经等了 {n} 天没回。", "· {name} on the same thing": "· 同一件事还有 {name}",
+    "Open {name}'s page": "打开 {name} 的页面", "+{n} more · all {total}": "还有 {n} 件 · 全部 {total} 件",
+    "Also on this:": "同一件事还有：", "{channel} thread": "{channel} 会话",
     "Handing 1 thing to {agent}…": "正在把 1 件事交给 {agent}…", "Handing {n} things to {agent}…": "正在把 {n} 件事交给 {agent}…",
     "{agent} is working on 1 thing": "{agent} 正在做 1 件事", "{agent} is working on {n} things": "{agent} 正在做 {n} 件事",
     "{agent} finished 1 thing": "{agent} 做完了 1 件事", "{agent} finished {n} things": "{agent} 做完了 {n} 件事",
