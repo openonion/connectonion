@@ -64,8 +64,11 @@ def multi_edit(
     if not edits:
         return ToolFailure("Error: No edits provided")
 
-    # Read original content
-    original_content = path.read_text(encoding="utf-8")
+    # Read original content. newline="" keeps the bytes as they are on disk:
+    # text mode would turn every CRLF into LF here and turn every LF into
+    # os.linesep on write, so one edit would rewrite the whole file's endings.
+    with open(path, "r", encoding="utf-8", newline="") as f:
+        original_content = f.read()
     content = original_content
 
     # Validate and apply edits
@@ -111,8 +114,11 @@ def multi_edit(
             content = content.replace(old_string, new_string, 1)
             applied.append({"old": old_string[:50], "count": 1})
 
-    # All edits validated and applied in memory - now write to file
-    path.write_text(content, encoding="utf-8")
+    # All edits validated and applied in memory - now write to file.
+    # newline="" writes the string back byte for byte, so untouched lines keep
+    # the endings they had.
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(content)
 
     # Build success message
     total_replacements = sum(e["count"] for e in applied)
