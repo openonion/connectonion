@@ -66,9 +66,9 @@
   .today-detail { position: fixed; z-index: 80; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); overflow-y: auto;
     padding: 20px 24px 48px; border-left: 1px solid var(--rule); background: var(--paper); }
   .today-detail .qcard { border-top: 0; }
-  /* The drawer is a layer, not a hole: a hairline and a soft edge say the list continues behind it, so a row
-     ending at its edge reads as covered rather than broken (owner, 2026-11-29). */
-  .today-detail { box-shadow: -18px 0 36px -24px rgb(0 0 0 / 0.28); }
+  /* The drawer is a layer, not a hole: the token sheet's own edge (a hairline and the scrim) says the list
+     continues behind it, so a row ending at its edge reads as covered rather than broken (owner, 2026-11-29).
+     No hand-written shadow: the reader paints from the sheet. */
   /* One row of verbs on the detail: a two-character word is never stacked into a column. */
   .today-detail .card-acts { flex-wrap: nowrap; }
   /* The menu's trigger is a word by design (D-100); give it the width a word needs instead of stacking it. */
