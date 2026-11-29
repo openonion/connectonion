@@ -1093,8 +1093,7 @@ function putOffNote(entry) {
 // says so in words and links the whole list (#3071, #3085: four different numbers on one page, none named).
 function deckRest(groups, counts) {
   const shown = groups.reduce((n, group) => n + group.entries.length, 0);
-  const held = threadEntries().filter(entry => !isDone(entry) && waitingOnYou(entry) && agentBusy(entry)).length;
-  if (!shown || shown + held >= counts.mine) return null;
+  if (!shown || shown >= counts.mine) return null;
   return el("p", { class: "deck-rest quiet-line" }, [t(shown === 1 ? "This card is the most pressing 1 of the {n} waiting on you." : "These cards are the most pressing {k} of the {n} waiting on you.", { k: shown, n: counts.mine }), " ",
     el("a", { href: "#view=open", text: t("See all {n} →", { n: counts.mine }) })]);
 }
