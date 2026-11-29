@@ -1288,7 +1288,32 @@ function nightCard(groups, current, ticked) {
     timeline,
     phone ? logPop : null,
     // System health is the night's own business (#3156): one quiet line in its card, never above the work.
-    scheduleFailure()].filter(Boolean));
+    scheduleFailure(), staleSources()].filter(Boolean));
+}
+// A connected mailbox or chat that brought nothing new for two days (#3524): Gmail and WeChat were silent for six
+// days and Today said nothing; the owner found it himself. One line per source, in the night card, saying since
+// when and what is known. "Will try again" only when something will: a held round says it is held instead.
+const SOURCE_NAMES = { gmail: "Gmail", outlook: "Outlook", wechat: "微信", whatsapp: "WhatsApp" };
+const SOURCE_NEWS = { gmail: ["新邮件", "new mail"], outlook: ["新邮件", "new mail"], wechat: ["新消息", "new messages"],
+  whatsapp: ["新消息", "new messages"] };
+function staleSources() {
+  const rows = REM.status?.stale_sources || [];
+  if (!rows.length) return null;
+  const zh = uiLanguage === "zh", zone = REM.status?.timezone || undefined;
+  const day = iso => iso ? new Date(iso).toLocaleDateString(zh ? "zh-CN" : "en-GB", { month: "numeric", day: "numeric", timeZone: zone }) : "";
+  return el("div", { class: "stale-sources", role: "status" }, rows.map(row => {
+    const name = SOURCE_NAMES[row.kind] || row.source, [newsZh, newsEn] = SOURCE_NEWS[row.kind] || ["新内容", "anything new"];
+    const last = row.last ? (zh ? ` · 上次 ${day(row.last)}` : ` · last ${day(row.last)}`) : "";
+    const why = row.held ? (zh ? "后台卡住了，没有在读" : "the background round is held and not reading")
+      : row.error ? (zh ? "上次读取出错" : "the last read failed") : "";
+    // Promise the next round only when one is scheduled: no schedule, no "会再读".
+    const scheduled = Boolean(REM.status?.next_run);
+    const next = row.held ? (zh ? "，它恢复后会接着读。" : "; it reads again once the hold clears.")
+      : scheduled ? (zh ? "，下一轮会再读。" : "; the next round reads it again.") : (zh ? "。" : ".");
+    const text = zh ? `${name} 已经 ${row.days} 天没有读到${newsZh}${last}${why ? `：${why}` : ""}${why ? next : "。"}`
+      : `${name}: ${row.days} days without ${newsEn}${last}${why ? ` — ${why}${next}` : "."}`;
+    return el("p", { class: "schedule-failure stale-source", title: row.error || row.held || "", text });
+  }));
 }
 // Why the nights read nothing (sprint 14): a mailbox failed while REM prepared a page. One plain sentence, never
 // an exception name; the pages set aside fold under it with when each is tried again (fetch_stalls.last_night).
