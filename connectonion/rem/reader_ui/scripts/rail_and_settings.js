@@ -1068,6 +1068,7 @@ Object.assign(UI.zh, {
   "{run} at {effort}": "{run}，{effort}",
   "{model} at {effort}": "{model}，{effort}",
   "Which model runs each level.": "每一级用哪个模型。",
+  "Look": "外观", "Notebook": "笔记本",
   "level 1": "第 1 级", "level 2": "第 2 级", "level 3": "第 3 级", "level 4": "第 4 级", "Investigation": "调查",
   "minimal": "极简", "low": "低", "medium": "中", "high": "高", "xhigh": "很高", "max": "最高"
 });
