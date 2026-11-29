@@ -24,9 +24,9 @@ pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
 FROZEN = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
 # #3152: the calendar is part of Today and has no place of its own.
 ORDER = ["#", "#view=open", "#c=people", "#c=orgs", "#c=projects", "#c=keys",  # Keys after Projects (#3137)
-         "#c=knowledge", "#c=decisions", "#c=principles", "#c=skills",
-         "#c=sessions", "#c=opportunities", "#c=works", "#view=changes"]
-GROUP_STARTS = ["#c=people", "#c=knowledge", "#c=sessions"]
+         "#c=knowledge", "#c=decisions", "#c=principles", "#c=skills", "#c=opportunities", "#c=works",
+         "#view=changes", "#c=sessions"]  # raw material last, Agent sessions the last place of all (#3091)
+GROUP_STARTS = ["#c=people", "#c=knowledge", "#view=changes"]
 # name, matches, days since the last one, what it does
 SKILLS = [("lark-im", 23, 2, "Send and read Lark messages."), ("lark-doc", 3, 30, "Read and edit Lark documents."),
           ("lark-base", 0, 0, "Work with Lark Base tables."), ("co-browser", 40, 5, "Drive one persistent browser."),
@@ -102,7 +102,7 @@ def test_a_tall_rail_shows_every_place_in_order_and_has_no_more(browser, tmp_pat
     assert rail["current"] == ["#"]  # the active place is marked and named
     words = page.locator("#nav > a.nav .w").all_inner_texts()
     assert words == ["Today", "Waiting", "People", "Orgs", "Projects", "Keys", "Knowledge", "Decisions", "Principles", "Skills",
-                     "Sessions", "Opps", "Works", "Changes"]
+                     "Opps", "Works", "Changes", "Sessions"]
     fits = page.locator("#nav > a.nav").evaluate_all("""cells => cells.every(cell => {
       const w = cell.querySelector('.w').getBoundingClientRect(), c = cell.getBoundingClientRect(); return w.left >= c.left && w.right <= c.right; })""")
     assert fits  # no word is wider than its cell
@@ -126,16 +126,18 @@ def test_the_keyboard_walks_the_rail_in_the_order_you_see(browser, tmp_path, mon
 def test_at_900_the_rail_is_filled_and_only_the_overflow_is_under_more(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
     rail = page.evaluate(RAIL)
-    # The calendar left the rail (#3152) and Keys joined it (#3137): Sessions is again the last place above the fold.
+    # The calendar left the rail (#3152) and Keys joined it (#3137): the raw material is what folds first (#3091).
     assert rail["places"] == ORDER[:11] and rail["more"]  # nothing he uses is folded
     assert rail["menu"] == ORDER[11:]
     assert rail["inside"] and rail["apart"] and not rail["scrolls"]
     page.locator(".nav.more").click()
     menu = page.locator("#rail-more").bounding_box()
     assert menu["x"] >= 64 and menu["y"] >= 0 and menu["y"] + menu["height"] <= 900
-    assert [text.strip() for text in page.locator("#rail-more a").all_inner_texts()] == ["Opportunities", "Works", "Memory changes"]
+    assert [text.strip() for text in page.locator("#rail-more a").all_inner_texts()] == ["Works", "Memory changes", "Agent sessions"]
     page.locator('#rail-more a[href="#view=changes"]').click()
     page.wait_for_function("location.hash === '#view=changes'")
+    # The rail is redrawn by the route, one task after the hash changes; wait for it rather than race it.
+    page.wait_for_function("document.querySelector('.rail [aria-current=\"page\"]')?.getAttribute('href') === '#view=changes'")
     rail = page.evaluate(RAIL)
     assert rail["current"] == ["#view=changes"]  # named as the current page inside More
     assert "active" in page.locator(".nav.more").get_attribute("class")  # and More is the raised cell
@@ -167,7 +169,7 @@ def test_the_phone_more_sheet_lists_every_place_in_the_rails_order(browser, tmp_
     assert rail["places"] == ORDER and not rail["more"] and rail["groups"] == GROUP_STARTS
     names = page.locator("#nav > a.nav").evaluate_all("cells => cells.map(a => getComputedStyle(a, '::after').content.replace(/\"/g, ''))")
     assert names == ["Today", "Waiting on you", "People", "Organisations", "Projects", "Keys", "Knowledge", "Decisions", "Principles",
-                     "Skills", "Agent sessions", "Opportunities", "Works", "Memory changes"]
+                     "Skills", "Opportunities", "Works", "Memory changes", "Agent sessions"]
     lines = page.locator("#nav > a.nav.group").evaluate_all("""cells => cells.map(a => { const s = getComputedStyle(a, '::before');
       return parseFloat(s.borderTopWidth) > 0 && parseFloat(s.width) > 200; })""")
     assert lines == [True] * 3  # the same three hairlines, the sheet's width
