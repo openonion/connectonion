@@ -95,6 +95,7 @@ def test_local_mark_names_and_enlarges_the_focus_link():
 def test_local_graph_shrinks_hit_radius_on_dense_rings_to_avoid_overlap():
     out = _run_node(
         "const GRAPH_ORDER = ['knowledge', 'people', 'orgs', 'projects', 'notes', 'sessions'];\n"
+        "const GRAPH_LOCAL_MOST = 24;\n"
         + _graph_cut() + "\n"
         + _kg_function("graphLocalLabel") + "\n"
         + _kg_function("graphLocalMark") + "\n"
