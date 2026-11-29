@@ -449,12 +449,15 @@ def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path):
 
               location.hash = '#r=' + encodeURIComponent('orgs/fernhill-labs.md');
               render();
+              // #3090: the count is said once, over the people it counts; the opening is one sentence about the organisation.
+              const said = () => document.querySelector('#main .ov-people .ov-note')?.innerText || '';
+              const rows = () => document.querySelectorAll('#main .ov-people .ov-group .ov-prow').length;
               const openingEn = document.querySelector('#main .ov-opening')?.innerText || '';
-              const treePeople = document.querySelectorAll('#main .ov-org-tree .ov-trow[data-kind="person"]').length;
+              const saidEn = said(), treePeople = rows();
 
               setInterfaceLanguage('zh');
               render();
-              const openingZh = document.querySelector('#main .ov-opening')?.innerText || '';
+              const saidZh = said(), pageZh = document.querySelector('#main .ov-page').innerText;
 
               // Also test 0 direct + 2 descendants
               const lab = byPath('orgs/fernhill-labs.md');
@@ -462,18 +465,24 @@ def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path):
               lab.people = [];
               setInterfaceLanguage('en');
               render();
-              const zeroDirectEn = document.querySelector('#main .ov-opening')?.innerText || '';
+              const zeroDirectEn = said(), zeroRows = rows();
+              // with nobody directly in the organisation, every row sits under the unit it belongs to
+              const zeroHeaded = [...document.querySelectorAll('#main .ov-people .ov-group')].every(g => g.querySelector('.ov-unit'));
+              const zeroPage = document.querySelector('#main .ov-page').innerText;
               lab.people = origPeople;
-              return { listCount, treePeople, openingEn, openingZh, zeroDirectEn };
+              return { listCount, treePeople, openingEn, saidEn, saidZh, pageZh, zeroDirectEn, zeroRows, zeroHeaded, zeroPage };
             }""",
             isolated_context=False,
         )
         assert org_truth["listCount"] == org_truth["treePeople"] >= 3, org_truth
         assert "0 people" not in org_truth["openingEn"] and "0 contacts" not in org_truth["openingEn"], org_truth
-        assert str(org_truth["listCount"]) in org_truth["openingEn"], org_truth
-        assert "direct" in org_truth["openingEn"].lower() and "subordinate" in org_truth["openingEn"].lower(), org_truth
-        assert "暂无联系人" not in org_truth["openingZh"] and "下属单位" in org_truth["openingZh"], org_truth
-        assert "0 direct" in org_truth["zeroDirectEn"].lower() and "subordinate" in org_truth["zeroDirectEn"].lower(), org_truth
+        # The list's count, the page's sentence and the rows under it are one number.
+        assert org_truth["saidEn"].startswith(f"{org_truth['listCount']} people"), org_truth
+        assert str(org_truth["listCount"]) in org_truth["saidZh"] and "暂无联系人" not in org_truth["pageZh"], org_truth
+        # People in units only are counted as who they are, under their unit; the page never says "0 people".
+        assert org_truth["zeroRows"] >= 2 and org_truth["zeroHeaded"], org_truth
+        assert org_truth["zeroDirectEn"].startswith(f"{org_truth['zeroRows']} people in ") and "unit" in org_truth["zeroDirectEn"], org_truth
+        assert "0 people" not in org_truth["zeroPage"] and "0 direct" not in org_truth["zeroPage"].lower(), org_truth
 
         # ---- 4. #3364 Part A: Single authoritative translation count across all routes & Settings ----
         trans_truth = page.evaluate(

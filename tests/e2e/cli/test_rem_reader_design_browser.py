@@ -279,17 +279,19 @@ def test_org_display_name_keeps_domain_secondary_and_in_table(reader, width, the
       r.text += '\n\n## Facts\n- Website: https://connectonion.com [1]\n';
       KNOWN.clear(); FACTS.clear(); render();
     }""", isolated_context=False)
-    # The name heads the record; the domain follows it in the facts line, smaller.
+    # The name heads the record; the domain follows it among the facts, as a link.
     assert _name(page.locator('.ov-say .ov-name')) == 'ConnectOnion'
-    domain = page.locator('.ov-coda .ov-about dd a')
+    domain = page.locator('.ov-facts dd a[href="https://connectonion.com"]')
     assert domain.inner_text() == 'connectonion.com'
     assert domain.is_visible()
     assert domain.bounding_box()['y'] >= page.locator('.ov-say .ov-name').bounding_box()['y']
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.goto(uri + '#c=orgs')
-    row = page.locator('.org-table-row').filter(has_text='ConnectOnion')
-    assert row.locator('.c-website a').inner_text() == 'connectonion.com'
-    assert row.locator('.c-website a').is_visible()
+    # #3090: the list has no website column; the row goes by the name, and the one filter still finds it by its domain.
+    assert 'ConnectOnion' in page.locator('.org-list .org-name a').all_inner_texts()
+    assert 'connectonion.com' not in page.locator('.org-list .org-name').all_inner_texts()
+    page.locator('.org-find').fill('connectonion.com')
+    assert page.locator('.org-list .org-name a').all_inner_texts() == ['ConnectOnion']
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
@@ -3276,7 +3278,7 @@ def test_activity_discloses_five_complete_rows_and_filters(reader, path, width):
         rows = page.locator('.ov-milestones p')
         assert rows.count() == 12
         assert all(text.count('Complete history text.') == 8 for text in rows.all_inner_texts())
-        assert rows.locator('time').evaluate_all('nodes => nodes.map(n => n.dateTime)') == [f'2026-09-{i:02d}' for i in range(1, 13)]
+        assert page.locator('.ov-milestones li > time').evaluate_all('nodes => nodes.map(n => n.dateTime)') == [f'2026-09-{i:02d}' for i in range(1, 13)]
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         return
     # The project lead has three recent rows; the full five-row activity and filters stay folded.
@@ -3644,7 +3646,7 @@ def test_latest_pass_page_and_field_markers_and_uncertain_citations(reader, widt
     assert page.locator('.sheet tbody .fresh-dot').count() == 0
     assert page.locator('.sheet tbody tr').filter(has_text='Tomás Reyes').locator('.fresh-label').count() == 0
     page.goto(uri + '#c=orgs')
-    assert page.locator('.org-table tbody tr').count() > 0
+    assert page.locator('.org-list :is(.org-row, .org-thin a)').count() > 0
     assert page.locator('.fresh-label, .fresh-dot').count() == 0  # #3036: no alert badges in this directory
     page.goto(uri)
     page.locator('.week-details summary').click()
@@ -3945,10 +3947,10 @@ def test_cached_facts_translate_subtitles_and_connected_context(reader, width):
     assert row.locator('.c-org').is_visible()
     assert '理学院教授' in row.locator('.c-role').inner_text()
     page.evaluate(r'''() => { location.hash = 'c=orgs'; }''', isolated_context=False)
-    org = page.locator('.ov-list .org-table-row').filter(has_text='Fernhill Labs')
+    org = page.locator('.org-list .org-name a', has_text='Fernhill Labs')
     assert org.count() == 1
     page.evaluate(r'''() => { location.hash = 'r=orgs%2Ffernhill-labs.md'; }''', isolated_context=False)
-    assert '研究气候数据' in page.locator('.ov-about').inner_text()
+    assert '研究气候数据' in page.locator('.ov-say, .ov-facts').all_inner_texts().__str__()
     page.evaluate(r'''() => { location.hash = 'r=people%2Fmara-ostrowski.md'; }''', isolated_context=False)
     assert '理学院教授' in page.locator('.r4-sub').inner_text()
     assert page.locator('.r4-sub').inner_text().strip().endswith('Fernhill Labs')  # #3157: the organisation's own name
@@ -4330,10 +4332,12 @@ def test_round_eight_fact_labels_and_phone_disclosure_alignment(reader, tmp_path
                 assert set(labels) | set(folded) >= {'时区', '链接', '如何认识', '首次联系', '签约主体', '语言', '别名'}
             assert page.evaluate(r'''() => document.documentElement.scrollWidth <= innerWidth''')
             continue
-        facts = page.locator('.panel').filter(has=page.locator('.factlist'))
+        # #3090: an organisation's facts are a plain list on the page, named for a screen reader instead of a panel title.
+        org = record.startswith('orgs/')
+        facts = page.locator('.ov-facts' if org else '.panel').filter(has=page.locator('.factlist'))
         assert facts.count() == 1
         if language == 'zh':
-            assert facts.locator('h3').inner_text() == '资料'
+            assert (facts.get_attribute('aria-label') if org else facts.locator('h3').inner_text()) == '资料'
             labels = facts.locator('.factlist dt').all_inner_texts()
             assert labels and all(not re.search('[A-Za-z]', label) for label in labels)
             assert '— not found' not in facts.inner_text()
@@ -4705,7 +4709,7 @@ def test_round10_list_empty_states_offer_one_working_next_action(reader):
     page, uri = reader
     for category in ('people', 'orgs', 'skills'):  # Projects is a board without a filter field
         page.goto(uri + '#c=' + category)
-        page.locator('.people-find, .sheet-find, .r4-find, .ov-find, .skills-find').first.fill('no-such-invented-page-zzzz')
+        page.locator('.people-find, .sheet-find, .r4-find, .org-find, .skills-find').first.fill('no-such-invented-page-zzzz')
         assert page.locator('.empty .lead').inner_text() == 'No matching pages'
         assert page.locator('.empty a').count() == 1
         page.locator('.empty a').click()
@@ -5571,18 +5575,19 @@ def test_sessions_filters_notebook_calendar_and_groups(session_reader, width):
 def test_org_list_is_a_record_without_today_links_or_waiting_groups(reader, width, theme):
     page, uri = reader
     _org_view(page, uri, "#c=orgs", width, theme)
-    assert re.fullmatch(r"\d+ organisations", page.locator(".ov-list h1").inner_text().strip())
+    assert page.locator(".org-list h1").inner_text().strip() == "Organisations"
+    assert re.fullmatch(r"\d+ organisations?", page.locator(".org-list .category-head .mono").inner_text().strip())
     assert page.locator(".ov-focal").count() == 0
     assert page.evaluate(GREEN) == 0
-    assert page.locator(".ov-list .list-today, .ov-grp, .ov-chip.late").count() == 0
+    assert page.locator(".org-list .list-today, .ov-grp, .ov-chip").count() == 0
     assert "Waiting on you" not in page.locator("#main").inner_text()
-    row = page.locator(".org-table-row").filter(has_text="Fernhill Labs")
-    assert row.locator(".ov-tile").evaluate("node => getComputedStyle(node).borderRadius") != "50%"
-    assert page.locator(".org-kind-filters button").count() >= 1
-    assert page.locator(".org-table thead th").count() == 8
-    assert page.locator(".org-directory .people-find").count() == 1
-    page.locator(".org-directory .people-find").fill("no such organisation")
-    assert page.locator(".org-table-row").count() == 0
+    row = page.locator(".org-row").filter(has_text="Fernhill Labs")
+    # #3090: no monogram stands in for a logo, and the list is not a table with kind tabs
+    assert row.count() == 1 and row.locator(".ov-tile, .org-mark").count() == 0
+    assert page.locator(".org-kind-filters, .org-list table, .org-list button").count() == 0
+    assert page.locator(".org-list .org-find").count() == 1
+    page.locator(".org-list .org-find").fill("no such organisation")
+    assert page.locator(".org-row, .org-thin a").count() == 0
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -5591,15 +5596,16 @@ def test_org_list_is_a_record_without_today_links_or_waiting_groups(reader, widt
 def test_org_page_answers_who_they_are_and_who_you_know(reader, width, theme):
     page, uri = reader
     _org_view(page, uri, "#r=orgs%2Ffernhill-labs.md", width, theme)
-    # A record of the organisation: its name, structure and contact history.
+    # A record of the organisation: its name, what is known, who you know there, and its history.
     assert _name(page.locator(".ov-say .ov-name")) == "Fernhill Labs"
-    assert page.locator(".ov-today, .ov-key, .ov-people").count() == 0
+    assert page.locator(".ov-today, .ov-key").count() == 0
     assert page.evaluate(GREEN) == 0
-    for selector in (".ov-org-tree [role=treeitem]", ".ov-org-tree .ov-trow[data-kind=person]", ".ov-coda .ov-src"):
+    for selector in (".ov-facts dd", ".ov-people .ov-prow .ov-pname"):
         assert page.locator(selector).first.is_visible(), selector
     assert page.locator(".ov-owed, .ov-ball").count() == 0
-    assert "Mara Ostrowski" in page.locator(".ov-org-tree").inner_text()
-    assert page.locator(".ov-coda").bounding_box()["y"] > page.locator(".ov-org-tree").bounding_box()["y"]
+    assert "Mara Ostrowski" in page.locator(".ov-people .ov-pname").all_inner_texts()
+    # the full memory and its sources follow the page's own words
+    assert page.locator(".deep-note").bounding_box()["y"] > page.locator(".ov-people").bounding_box()["y"]
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
@@ -5612,8 +5618,8 @@ def test_org_with_nothing_owed_has_no_green_button(reader, width):
     assert page.locator(".ov-primary").count() == 0
     assert page.locator(".ov-today").count() == 0
     page.evaluate("() => { location.hash = 'c=orgs'; }", isolated_context=False)
-    page.locator(".ov-list").wait_for()
-    assert page.locator(".ov-list .list-today").count() == 0
+    page.locator(".org-list").wait_for()
+    assert page.locator(".org-list .list-today").count() == 0
     assert page.evaluate(GREEN) == 0
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
@@ -5622,10 +5628,10 @@ def test_private_org_keeps_its_relationship_out_of_the_dom_until_shown(reader):
     page, uri = reader
     _org_view(page, uri, "#c=orgs", 1440, "light")
     page.evaluate("() => { const r = byPath('orgs/fernhill-labs.md'); r.private = true; r.to_you = 'A recorded private studio relationship.'; render(); }", isolated_context=False)
-    row = page.locator(".org-table-row").filter(has_text="Fernhill Labs")
+    row = page.locator(".org-row").filter(has_text="Fernhill Labs")
     assert "Personal · shown only on this Mac" in row.inner_text()
     assert page.locator(".ov-focal").count() == 0
-    assert row.locator(".ov-dot, .ov-chip").count() == 0
+    assert row.locator(".ov-dot, .ov-chip, .org-strip, .org-units").count() == 0
     assert "pilot" not in page.locator("#main").inner_html().lower()
     assert "A recorded private studio relationship" not in page.locator("#main").inner_html()
     page.evaluate("() => { location.hash = 'r=orgs%2Ffernhill-labs.md'; }", isolated_context=False)
@@ -5634,8 +5640,8 @@ def test_private_org_keeps_its_relationship_out_of_the_dom_until_shown(reader):
     assert "climate" not in page.locator("#main").inner_html().lower()
     assert "A recorded private studio relationship" not in page.locator("#main").inner_html()
     page.get_by_role("button", name="Show", exact=True).click()
-    assert page.locator(".ov-org-tree [role=treeitem]").count() >= 2
-    assert "A recorded private studio relationship" in page.locator(".ov-opening").inner_text()
+    assert page.locator(".ov-people .ov-prow").count() >= 1
+    assert page.locator(".ov-page").inner_text().count("A recorded private studio relationship") == 1
     assert page.locator(".ov-today").count() == 0
     assert page.evaluate(GREEN) == 0
 
@@ -5652,14 +5658,20 @@ def test_org_page_shows_each_labelled_passage_with_its_own_reveal(reader, width)
       org.text = org.text.replace('## Domains', '## Facts\\n- What they do: Climate data. Founder is in a lawsuit [sensitive] [1]\\n\\n'
         + '## History\\n- ' + REM.as_of.slice(0, 7) + '-02: Pilot kickoff with Mara [1]\\n- ' + REM.as_of.slice(0, 7) + '-03: Mara shared a diagnosis [personal] [1]\\n\\n## Domains');
       KNOWN.clear(); FACTS.clear(); render(); }""", isolated_context=False)
-    sub, about, lately = page.locator(".ov-sub"), page.locator(".ov-about"), page.locator(".ov-milestones")
-    assert "Your first paying pilot." in sub.inner_text()
-    for box, secret in ((sub, "family illness"), (about, "lawsuit"), (lately, "diagnosis")):
+    sub, about, lately = page.locator(".ov-sub"), page.locator(".ov-facts"), page.locator(".ov-milestones")
+    # #3090: the opening is the page's one sentence; what the organisation is to you is whole among the facts,
+    # said once, with its labelled passage inside it.
+    assert sub.count() == 1 and "family illness" not in sub.inner_text()
+    assert about.inner_text().count("Your first paying pilot.") == 1
+    for box, secret in ((about, "family illness"), (about, "lawsuit"), (lately, "diagnosis")):
         assert secret in box.inner_text(), (secret, box.inner_text())
         assert box.locator(".private .privacy-tag").count() >= 1
+    assert about.locator(".private .privacy-tag").count() >= 2
     page.evaluate("togglePrivate()", isolated_context=False)
-    for box, secret in ((sub, "family illness"), (about, "lawsuit"), (lately, "diagnosis")):
+    for box, secret in ((about, "family illness"), (about, "lawsuit"), (lately, "diagnosis")):
         assert secret not in box.inner_text()
+    assert "family illness" not in page.locator("#main .ov-page").inner_html() or page.locator(".ov-page .private").count() >= 1
+    assert "Your first paying pilot." in about.inner_text()
     assert "Pilot kickoff" in lately.inner_text() and "Climate data." in about.inner_text()
     # The fuse's tooltips never carry a labelled exchange.
     assert page.locator(".ov-time").count() == 0
@@ -5669,16 +5681,17 @@ def test_org_page_shows_each_labelled_passage_with_its_own_reveal(reader, width)
 def test_org_kind_and_teams_appear_when_the_page_records_them(reader):
     page, uri = reader
     _org_view(page, uri, "#r=orgs%2Ffernhill-labs.md", 1440, "light")
-    assert "Client or partner" not in page.locator(".ov-sub").inner_text()
-    assert page.locator(".ov-org-tree .ov-trow[data-kind=unit]").count() == 0
+    assert "Client or partner" not in page.locator(".ov-say").inner_text()
+    assert page.locator(".ov-people .ov-unit[data-kind=unit]").count() == 0
     page.evaluate("""() => { const org = byPath('orgs/fernhill-labs.md');
       org.kind = 'client_partner'; org.to_you = 'Your first paying pilot.';
       byPath('people/mara-ostrowski.md').team = 'Pilot squad'; render(); }""", isolated_context=False)
-    assert page.locator(".ov-opening").inner_text().casefold().count("your first paying pilot") == 1
-    # A free-text team groups its people in the tree without inventing a unit link.
-    assert page.locator(".ov-org-tree .ov-trow[data-kind=unit]").count() == 1
-    team = page.locator(".ov-trow").filter(has_text="Pilot squad")
-    assert team.count() == 1 and team.locator("a").count() == 0
+    assert page.locator(".ov-page").inner_text().casefold().count("your first paying pilot") == 1
+    # A free-text team groups its people under its name without inventing a unit link.
+    assert page.locator(".ov-people .ov-unit[data-kind=unit]").count() == 1
+    team = _org_group(page, "Pilot squad")
+    assert team.count() == 1 and team.locator(".ov-unit a").count() == 0
+    assert team.locator(".ov-pname").all_inner_texts() == ["Mara Ostrowski"]
 
 
 @pytest.mark.parametrize('width', [1440, 390])
@@ -5699,31 +5712,30 @@ def test_org_hierarchy_links_nested_units_and_their_people_with_roles(reader, wi
       org.obligations.forEach(row => row.units = [team.path]);
       render();
     }""", isolated_context=False)
-    # Nested tree levels link the course and team; both scoped memberships remain.
-    assert _org_item(page, 'Pilot course', 2).count() == 1
-    assert _org_item(page, 'Pilot squad', 3).count() == 1
-    course_link = page.locator('.ov-org-tree .ov-tl1 > a').filter(has_text='Pilot course')
-    team_link = page.locator('.ov-org-tree .ov-tl1 > a').filter(has_text='Pilot squad')
-    expect(course_link).to_be_visible()
-    expect(team_link).to_be_visible()
-    expect(team_link).to_have_attribute('href', '#r=orgs%2Fpilot-squad.md')
-    mara = page.locator('.ov-org-tree [role=treeitem]').filter(has=page.locator(':scope > .ov-trow[data-kind=person]')).filter(has_text='Mara Ostrowski')
+    # Mara is in the course and in its team: she is one row, under a heading that links her unit, with both roles.
+    mara = page.locator('.ov-people .ov-prow').filter(has_text='Mara Ostrowski')
     expect(mara).to_have_count(1)
     expect(mara).to_contain_text('Tutor')
-    expect(mara.filter(has_text='Product Owner')).to_have_count(1)
+    expect(mara).to_contain_text('Product Owner')
+    course_link = page.locator('.ov-people .ov-unit a').filter(has_text='Pilot course')
+    expect(course_link).to_be_visible()
+    expect(course_link).to_have_attribute('href', '#r=orgs%2Fpilot-course.md')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     course_link.click()
-    page.locator('.ov-page').wait_for()
-    direct = _org_item(page, 'Mara Ostrowski', 2).locator(':scope > .ov-trow')
+    page.locator('.ov-name', has_text='Pilot course').wait_for()
+    # on the course's own page she is filed under the course itself; its team is still named once, as a link
+    expect(page.locator('.ov-people a[href="#r=orgs%2Fpilot-squad.md"]')).to_have_count(1)
+    expect(page.locator('.ov-people a[href="#r=orgs%2Fpilot-squad.md"]')).to_be_visible()
+    direct = page.locator('.ov-people .ov-prow').filter(has_text='Mara Ostrowski')
+    expect(direct).to_have_count(1)
     expect(direct).to_contain_text('Tutor')
-    assert 'department not known yet' not in page.locator('.ov-org-tree').inner_text()
+    assert 'department not known yet' not in page.locator('.ov-people').inner_text().lower()
     direct.locator("a").click()
     page.locator('.r4-person').wait_for()
     expect(page.locator('.r4-sub a[href="#r=orgs%2Fpilot-squad.md"]')).to_contain_text('Product Owner')
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
-# ---------- Organisation page, round 6 ("Bauhaus lightness") on an invented university ----------
 ORG_TREE = "#r=orgs%2Ffernhill-university.md"
 LATE = RED  # the sheet's red; the old literals had drifted from it, so this audit could not see red
 # What competes on the first screen of #main (the art-direction audit, ported).
@@ -5798,9 +5810,9 @@ def org_reader(tmp_path, monkeypatch):
     assert not errors, errors
 
 
-def _org_item(page, name, level):
-    return page.locator(f'.ov-org-tree [role=treeitem][aria-level="{level}"]').filter(
-        has=page.locator(':scope > .ov-trow .ov-tl1 > a, :scope > .ov-trow .ov-tl1 > b').filter(has_text=re.compile('^' + re.escape(name) + '$')))
+def _org_group(page, head):
+    """The people group under one unit heading; `head` is the heading as it reads ("Fieldwork studio › Osprey squad")."""
+    return page.locator('.ov-people .ov-group').filter(has=page.locator('.ov-unit', has_text=re.compile('^' + re.escape(head) + '$')))
 
 
 def _people_known(page):
@@ -5808,19 +5820,20 @@ def _people_known(page):
     return page.evaluate("orgMembers(byPath('orgs/fernhill-university.md')).length", isolated_context=False)
 
 
-# The page is a record of the organisation (owner, 2026-11-08): what it is, how it is built,
-# who you know there and how long you have been in touch. To-dos live in Today.
 @pytest.mark.parametrize("width", [1440, 390])
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_org_first_screen_is_a_record_with_one_tree(org_reader, width, theme):
+def test_org_first_screen_is_a_record_with_one_people_directory(org_reader, width, theme):
     page = org_reader(width, theme)
     name = page.locator(".ov-say h1.ov-name")
     assert _name(name) == "Fernhill University"
     # The organisation's name is the page title: the head size on every reading page (#3131; it was 44/36, N3).
     assert name.evaluate("node => getComputedStyle(node).fontSize") == "24px"
-    facts = page.locator(".ov-opening").inner_text()
-    assert f"你认识这里的 {_people_known(page)} 个人" in facts and "起有往来" in facts and "最近往来" in facts
-    assert page.locator(".ov-today, .ov-key, .ov-people").count() == 0
+    # #3090: one sentence of what it is; the count sits over the people, the dates among the facts.
+    assert page.locator(".ov-opening").count() == 1 and not re.search(r"\d+ ?(个人|人)", page.locator(".ov-opening").inner_text())
+    assert page.locator(".ov-people .ov-note").first.inner_text().startswith(f"{_people_known(page)} 人")
+    facts = page.locator(".ov-facts").inner_text()
+    assert "首次联系" in facts and "最近联系" in facts, facts
+    assert page.locator(".ov-today, .ov-key").count() == 0 and page.locator(".ov-people").count() == 1
     audit = page.evaluate(FIRST_SCREEN, isolated_context=False)
     assert audit["text"] <= 70, audit
     assert audit["buttons"] == [], audit["buttons"]
@@ -5828,12 +5841,10 @@ def test_org_first_screen_is_a_record_with_one_tree(org_reader, width, theme):
     assert audit["red"] == 0, audit
     assert set(audit["weights"]) <= {"400", "600"}  # N3: regular and semibold, audit["weights"]
     assert page.evaluate(GREEN, isolated_context=False) <= 1
-    # Every recorded unit has its own row; the root counts distinct people.
-    assert page.locator('.ov-org-tree .ov-trow[data-kind=unit]').count() == 12
-    assert page.locator('.ov-trow[data-kind=unit] .ov-tk').count() == 0
-    root = _org_item(page, 'Fernhill University', 1)
-    assert page.locator(".ov-tc, .ov-tbar, .ov-mk").count() == 0
-    assert page.locator('.ov-org-tree [role=tree]').is_visible()
+    # Every recorded unit that has people heads a group; a heading carries no count or badge.
+    heads = page.locator('.ov-people .ov-unit[data-kind=unit]')
+    assert 3 <= heads.count() <= 12 and page.locator('.ov-unit .ov-tk, .ov-unit small').count() == 0
+    assert page.locator(".ov-tc, .ov-tbar, .ov-mk, [role=tree]").count() == 0
     assert page.locator(".ov-time").count() == 0
     assert page.locator(".ov-milestones time").count() == 4
     # Nothing on the page is a to-do ledger.
@@ -5845,11 +5856,12 @@ def test_org_has_no_today_link_regardless_of_obligations(org_reader):
     page = org_reader(1440, language="en")
     assert page.locator(".ov-today").count() == 0
     assert page.evaluate(GREEN, isolated_context=False) == 0
+    people = page.locator(".ov-people .ov-pname").all_inner_texts()
     page.evaluate("""() => { for (const r of REM.records) if (r.category === 'orgs') r.obligations = r.obligations.filter(row => row.dir !== 'mine'); render(); }""",
                   isolated_context=False)
     assert page.locator(".ov-today").count() == 0
     assert _name(page.locator(".ov-say h1")) == "Fernhill University"
-    assert page.locator(".ov-org-tree .ov-trow[data-kind=unit]").count() == 12
+    assert page.locator(".ov-people .ov-pname").all_inner_texts() == people and len(people) == 12
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -5864,49 +5876,45 @@ def test_org_reduced_motion_shows_the_still_end_state(org_reader, width):
 
 
 
-def test_org_tree_has_no_warmth_or_cooling_dashboard(org_reader):
+def test_org_people_have_no_warmth_or_cooling_dashboard(org_reader):
     page = org_reader(1440)
     assert page.locator('.ov-page .ov-legend, .ov-page .ov-mk, .ov-page .fresh').count() == 0
     page.evaluate("""() => { byPath('people/juno-hale.md').index = {relationship: {trend: 'cooling', last_mail: '2026-09-01',
       weekly_messages: Array(52).fill(0), change_percent: -60, quiet: false}}; render(); }""", isolated_context=False)
     assert page.locator(".ov-cool, .ov-sq").count() == 0
-    assert "Juno Hale" in page.locator(".ov-org-tree").inner_text()
-    assert _org_item(page, 'Wren squad', 3).is_visible()
+    juno = page.locator(".ov-people .ov-prow").filter(has_text="Juno Hale")
+    assert juno.count() == 1 and "cooling" not in juno.inner_text().lower() and "-60" not in juno.inner_text()
+    assert _org_group(page, 'Fieldwork studio › Wren squad').is_visible()
 
 
 @pytest.mark.parametrize("width", [1440, 390])
 def test_org_units_and_people_are_listed_with_roles_and_links(org_reader, width):
     page = org_reader(width)
-    kestrel = _org_item(page, 'Kestrel squad', 3)
-    assert kestrel.locator(':scope > .ov-trow a').get_attribute('href') == '#r=orgs%2Fteam-kestrel.md'
-    fern = _org_item(page, 'Fern Okafor', 4)
-    assert 'Product Owner' in fern.locator(':scope > .ov-trow').inner_text()
-    loose = _org_item(page, '还不清楚在哪个部门', 2)
-    loose.focus()
-    page.keyboard.press('ArrowRight')
-    assert 'Petra Lund' in loose.inner_text()
-    assert 'Basil Thorne' in page.locator('.ov-org-tree').inner_text()
-    assert page.locator('.ov-people').count() == 0
+    kestrel = _org_group(page, 'Fieldwork studio › Kestrel squad')
+    assert kestrel.locator('.ov-unit a').get_attribute('href') == '#r=orgs%2Fteam-kestrel.md'
+    fern = kestrel.locator('.ov-prow').filter(has_text='Fern Okafor')
+    assert '产品负责人' in fern.inner_text()
+    # nobody is hidden behind a fold: people with no known unit are the last group, readable as it stands
+    loose = _org_group(page, '还不清楚在哪个部门')
+    assert loose.locator('.ov-pname').all_inner_texts() == ['Petra Lund'] and loose.locator('.ov-pname').is_visible()
+    assert loose.evaluate("g => !g.nextElementSibling || !g.nextElementSibling.matches('.ov-group')")
+    assert 'Basil Thorne' in page.locator('.ov-people .ov-pname').all_inner_texts()
+    assert page.locator('.ov-people').count() == 1
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
-def test_org_clicking_a_team_toggles_its_members_and_its_name_opens_the_record(org_reader):
+def test_org_team_shows_its_members_as_it_stands_and_its_name_opens_the_record(org_reader):
     page = org_reader(1440)
-    node = _org_item(page, 'Osprey squad', 3)
-    row = node.locator(':scope > .ov-trow')
-    assert 'Ilse Marr' in node.inner_text() and 'Theo Brand' in node.inner_text()
-    row.locator('.ov-twisty').click()
-    assert node.get_attribute('aria-expanded') == 'false'
-    assert not node.locator(':scope > [role=group]').is_visible()
-    row.locator('.ov-twisty').click()
-    assert node.get_attribute('aria-expanded') == 'true'
-    assert node.locator(':scope > [role=group]').is_visible()
+    node = _org_group(page, 'Fieldwork studio › Osprey squad')
+    # #3090: nothing to expand; a team's people are on the page under its name
+    assert set(node.locator('.ov-pname').all_inner_texts()) == {'Ilse Marr', 'Theo Brand'}
+    assert all(link.is_visible() for link in node.locator('.ov-pname').all())
+    assert node.locator('[aria-expanded], .ov-twisty, button').count() == 0
     assert 'null' not in node.inner_text() and 'undefined' not in node.inner_text()
-    row.locator('a').click()
+    node.locator('.ov-unit a').click()
     page.wait_for_function("location.hash === '#r=orgs%2Fteam-osprey.md'")
 
 
-# Round 2: keyboard use, large organisations, resize, the unit chain, and the whole scrolled page.
 OVERLAPS = r"""() => {
   const texts = [...document.querySelectorAll('.ov-stage svg text')].filter(t => t.textContent.trim() && t.checkVisibility());
   const boxes = texts.map(t => [t.textContent, t.getBoundingClientRect()]);
@@ -5923,58 +5931,59 @@ OVERLAPS = r"""() => {
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_org_milestones_have_real_dates_and_the_hierarchy_steps_down_for_the_keyboard(org_reader, width):
+def test_org_milestones_have_real_dates_and_the_keyboard_reads_people_in_page_order(org_reader, width):
     page = org_reader(width, language="en")
-    expected = page.evaluate("orgHistory(orgCurrent.r, []).map(e => e.day).sort()", isolated_context=False)
+    expected = page.evaluate("orgHistory(byPath('orgs/fernhill-university.md'), []).map(e => e.day).sort()", isolated_context=False)
     dates = page.locator('.ov-milestones time')
     assert dates.count() == len(expected) == 4
     assert dates.evaluate_all("nodes => nodes.map(n => n.dateTime)") == expected
     assert all(re.search(r'\d', text) for text in dates.all_inner_texts())
     assert page.locator('.ov-page .ov-time, .ov-page svg:not(.inv svg)').count() == 0
-    # Nested tree rows indent, and arrow navigation follows their reading order.
-    steps = page.evaluate("""() => [...document.querySelectorAll('.ov-org-tree [role=treeitem] [role=treeitem]')]
-      .filter(n => n.checkVisibility()).map(n => [n.querySelector('.ov-trow').getBoundingClientRect().x,
-        n.parentElement.closest('[role=treeitem]').querySelector('.ov-trow').getBoundingClientRect().x])""", isolated_context=False)
-    assert steps and all(child > parent for child, parent in steps), steps
-    root = _org_item(page, 'Fernhill University', 1)
-    root.focus()
-    page.keyboard.press('ArrowDown')
-    assert page.evaluate("document.activeElement.getAttribute('aria-level')", isolated_context=False) == '2'
-    assert page.locator('.ov-org-tree [tabindex="0"]').count() == 1
+    # Where a unit sits is said in its heading's words, not by indentation: every row starts at one left edge.
+    lefts = page.locator('.ov-people .ov-prow:visible').evaluate_all("rows => rows.map(r => Math.round(r.getBoundingClientRect().x))")
+    assert len(set(lefts)) == 1, lefts
+    # Tab walks the directory in reading order, one stop per heading link and per person.
+    stops = page.locator('.ov-people :is(.ov-unit a, .ov-pname):visible')
+    stops.first.focus()
+    page.keyboard.press('Tab')
+    assert page.evaluate("document.activeElement === [...document.querySelectorAll('.ov-people :is(.ov-unit a, .ov-pname)')].filter(a => a.checkVisibility())[1]", isolated_context=False)
+    assert page.locator('.ov-people [tabindex]').count() == 0
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
-def test_org_space_keeps_keyboard_focus_and_enter_opens_the_unit(org_reader):
+def test_org_enter_on_a_unit_heading_opens_the_unit(org_reader):
     page = org_reader(1440, motion='no-preference')
-    node = _org_item(page, 'Osprey squad', 3)
-    node.focus()
+    link = _org_group(page, 'Fieldwork studio › Osprey squad').locator('.ov-unit a')
+    link.focus()
+    # Space is not a second meaning on a link: it does not fold anything or leave the page
     page.keyboard.press(' ')
-    assert node.get_attribute('aria-expanded') == 'false'
-    assert node.evaluate('node => node === document.activeElement')
-    page.keyboard.press(' ')
-    assert node.get_attribute('aria-expanded') == 'true'
-    assert node.evaluate('node => node === document.activeElement')
+    assert page.evaluate("location.hash") == '#r=orgs%2Ffernhill-university.md'
+    assert _org_group(page, 'Fieldwork studio › Osprey squad').locator('.ov-pname').first.is_visible()
+    link.focus()
     page.keyboard.press('Enter')
     page.wait_for_function("location.hash === '#r=orgs%2Fteam-osprey.md'")
-    assert _org_item(page, 'Osprey squad', 1).is_visible()
+    assert _name(page.locator('.ov-say .ov-name')) == 'Osprey squad'
+    assert set(page.locator('.ov-people .ov-pname').all_inner_texts()) >= {'Ilse Marr', 'Theo Brand'}
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_org_focus_ring_shows_on_every_node(org_reader, width):
+def test_org_focus_ring_shows_on_every_row(org_reader, width):
     page = org_reader(width)
-    root = _org_item(page, 'Fernhill University', 1)
-    root.focus()
-    for _ in range(4):
-        page.keyboard.press('ArrowDown')
-        assert page.evaluate("getComputedStyle(document.activeElement.querySelector('.ov-trow')).outlineStyle", isolated_context=False) == 'solid'
-        assert page.locator('.ov-org-tree [role=treeitem][tabindex="0"]').count() == 1
-    page.keyboard.press('Tab')
-    assert page.evaluate("!document.activeElement.closest('.ov-org-tree')", isolated_context=False)
+    page.locator('.ov-people :is(.ov-unit a, .ov-pname)').first.focus()
+    seen = 0
+    for _ in range(6):
+        page.keyboard.press('Tab')
+        ring = page.evaluate("""() => { const a = document.activeElement; if (!a.closest('.ov-people')) return null;
+          return [getComputedStyle(a).outlineStyle, getComputedStyle(a.closest('.ov-prow') || a).outlineStyle]; }""", isolated_context=False)
+        assert ring and 'solid' in ring, ring
+        seen += 1
+    assert seen == 6
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_org_large_organisation_folds_wide_branches_and_keeps_names_on_screen(org_reader, width):
+def test_org_large_organisation_stays_short_and_keeps_names_on_screen(org_reader, width):
     page = org_reader(width)
+    before = page.locator('.ov-people .ov-unit').all_inner_texts()
     page.evaluate("""() => {
       const course = byPath('orgs/fieldwork-studio.md');
       for (let i = 1; i <= 32; i++) {
@@ -5983,18 +5992,27 @@ def test_org_large_organisation_folds_wide_branches_and_keeps_names_on_screen(or
           children: [], people: [], obligations: [], private: false, text: '# Extra squad ' + i, relations: []});
         course.children.push(path);
       }
+      const squad = byPath('orgs/team-osprey.md');
+      for (let i = 1; i <= 20; i++) {
+        const path = 'people/extra-' + i + '.md';
+        REM.records.push({...byPath('people/ilse-marr.md'), path, title: 'Extra Person ' + i, text: '# Extra Person ' + i, units: [{path: squad.path, role: 'Member'}]});
+        squad.people.push(path);
+      }
       render();
     }""", isolated_context=False)
-    studio = _org_item(page, 'Fieldwork studio', 2)
-    assert studio.locator(':scope > [role=group] .ov-trow[data-kind=unit]').count() == 38
-    assert studio.get_attribute('aria-expanded') == 'false'
-    studio.focus()
-    page.keyboard.press('ArrowRight')
-    assert studio.get_attribute('aria-expanded') == 'true'
-    assert _org_item(page, 'Extra squad 32', 3).is_visible()
-    audit = page.evaluate(FIRST_SCREEN, isolated_context=False)
-    assert audit["text"] <= 70, audit
-    outside = page.evaluate("""() => [...document.querySelectorAll('.ov-org-tree .ov-tl1')].filter(t => t.checkVisibility())
+    # Thirty-two units nobody is known in add no headings: they are one closing line of links, all reachable.
+    assert page.locator('.ov-people .ov-unit').all_inner_texts() == before
+    rest = page.locator('.ov-people .ov-units-rest a')
+    assert sum(text.startswith('Extra squad ') for text in rest.all_inner_texts()) == 32
+    assert rest.filter(has_text=re.compile('^Extra squad 32$')).is_visible()
+    # A unit with many people shows its eight most recent; the rest are one press away, and nobody is lost.
+    osprey = _org_group(page, 'Fieldwork studio › Osprey squad')
+    assert osprey.locator(':scope > .ov-prows > .ov-prow').count() == 8
+    more = osprey.locator('details.ov-pmore')
+    assert more.locator('summary').inner_text() == '还有 14 人'
+    more.locator('summary').click()
+    assert osprey.locator('.ov-pname:visible').count() == 22
+    outside = page.evaluate("""() => [...document.querySelectorAll('.ov-people :is(.ov-unit, .ov-prow > *)')].filter(t => t.checkVisibility())
       .map(t => t.getBoundingClientRect()).filter(r => r.left < 0 || r.right > innerWidth).length""", isolated_context=False)
     assert outside == 0
     assert page.evaluate(OVERLAPS, isolated_context=False) == []
@@ -6007,19 +6025,19 @@ def test_org_resize_keeps_the_still_frame_and_redraws_across_the_phone_width(org
     page.wait_for_timeout(2600)
     page.set_viewport_size({"width": 1200, "height": 900})
     page.wait_for_timeout(50)
-    assert page.evaluate("[...document.querySelectorAll('.ov-time *')].filter(n => n.getAnimations().some(a => a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity)).length",
+    assert page.evaluate("document.getAnimations().filter(a => a.playState === 'running' && a.effect.getComputedTiming().iterations !== Infinity).length",
                          isolated_context=False) == 0
     page.set_viewport_size({"width": 600, "height": 900})
     page.wait_for_timeout(50)
-    assert _org_item(page, 'Fieldwork studio', 2).is_visible()
-    assert page.locator('.ov-org-tree .ov-tl1 a').first.evaluate('node => getComputedStyle(node).fontSize') == '15px'
+    assert _org_group(page, 'Fieldwork studio').locator('.ov-unit').is_visible()
+    assert page.locator('.ov-people .ov-pname').first.evaluate('node => getComputedStyle(node).fontSize') == '15px'
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
 def test_org_as_of_guard_and_unit_page_has_its_chain(org_reader):
     page = org_reader(1440)
     page.evaluate("() => { REM.as_of = ''; render(); }", isolated_context=False)
-    assert 'Invalid Date' not in page.locator('.ov-opening').inner_text()
+    assert 'Invalid Date' not in page.locator('.ov-page').inner_text()
     assert page.locator('.ov-mk, .ov-time').count() == 0
     page.evaluate("() => { location.hash = 'r=orgs%2Fteam-kestrel.md'; }", isolated_context=False)
     page.locator(".ov-crumb a").first.wait_for()
@@ -6038,9 +6056,10 @@ def test_org_full_page_reads_cleanly_to_the_bottom(org_reader, width, theme):
     assert sum("confirmed the final demo week" in text for text in entries) == 1
     assert page.locator('.ov-page').bounding_box()['width'] <= 760
     assert page.locator('.ov-two, .ov-time').count() == 0
-    # Branches and the units you are in touch with are visible in the tree, phone included.
+    # Branches and the units you are in touch with are named and linked in the directory, phone included.
+    heads = page.locator('.ov-people :is(.ov-unit, .ov-units-rest) a')
     for name in ("Fieldwork studio", "Founders programme", "Global office", "Kestrel squad", "Heron squad", "Wren squad"):
-        label = _org_item(page, name, 2 if name in ("Fieldwork studio", "Founders programme", "Global office") else 3).locator(":scope > .ov-trow a")
+        label = heads.filter(has_text=re.compile('^' + name + '$'))
         assert label.count() == 1 and label.is_visible(), name
     times = page.locator('.ov-milestones time').all_text_contents()
     assert len(times) == 4 and all('月' in text for text in times), times
@@ -6072,19 +6091,22 @@ def test_org_page_name_starts_at_the_top_and_each_role_sits_under_its_own_person
       isolated_context=False)
     assert page.locator(".ov-say h1").bounding_box()["y"] < 180  # under N3's 76px top bar
     assert page.locator(".ov-key").count() == 0
-    assert "Former sales and marketing intern" in page.locator(".ov-org-tree").inner_text()
-    for item in page.locator(".ov-trow[data-kind=person]:visible").all():
-        name = item.locator(".ov-tl1 a").bounding_box()
-        role = item.locator(".ov-tk")
+    assert "Former sales and marketing intern" in page.locator(".ov-people").inner_text()
+    rows = page.locator(".ov-people .ov-prow:visible").all()
+    assert rows
+    for item in rows:
+        box, name = item.bounding_box(), item.locator(".ov-pname").bounding_box()
+        role = item.locator(".ov-prole")
         if role.count():
             meta = role.bounding_box()
             assert role.inner_text().strip()
+            # the role stays inside its own person's row, however long it is
+            assert meta["y"] >= box["y"] - 1 and meta["y"] + meta["height"] <= box["y"] + box["height"] + 1
             if width == 390:
                 assert meta["y"] >= name["y"] + name["height"] - 1
                 assert abs(meta["x"] - name["x"]) < 1
             else:
-                assert meta["y"] >= name["y"] + name["height"] - 1
-
+                assert meta["x"] >= name["x"] + name["width"] - 1
 
 
 @pytest.mark.parametrize("width", [1440, 390])

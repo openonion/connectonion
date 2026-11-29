@@ -169,6 +169,32 @@ project's record instead of opening it.
 **A phone** shows the name and its sentence above the squares, which scroll under them: 14px squares, about
 twenty weeks, the same scale.
 
+## Organisations (#3090)
+
+One idea per view: the list answers "who have I been in touch with, and when"; the record says what is known.
+
+| View | The one idea | What a row holds |
+|---|---|---|
+| List (`#c=orgs`) | organisations by last contact | name in bold; one sentence; its units as links inside the row; twelve months of contact; "N people · last <date>" in words |
+| Record (`#r=orgs/...`) | what is known, in reading order | one sentence of state; known facts as a definition list; the same twelve months; people as rows under unit headings; history with hanging dates |
+
+**No table.** An organisation has few comparable numbers and many missing facts, so columns were mostly
+dashes. The list is one column at every width: nothing to pick, sort, collapse or switch.
+
+**Three worded bands** by last contact (the last 30 days, the rest of the last twelve months, longer ago or never), the newest
+contact first inside each, then more people. An empty band is not drawn; an organisation with only a name
+joins one closing run of linked names instead of taking an empty row.
+
+**One scale** for the contact strip, as for Projects: `--heat-0` to `--heat-4`, the four steps above nothing
+being the quartiles of every organisation's active months together. Each square says its month and count in
+words. No dated messages, no strip.
+
+**Missing facts take no room.** No dash, no "unknown", no monogram standing in for a logo, no inferred kind.
+A sentence, a fact row, a strip or a people group is drawn only when the notebook holds it.
+
+**People are rows, not a tree.** Units are headings that say where they sit and open the unit; each person is
+one link row (name, role, last contact). Depth is said in the heading's words, never by indentation.
+
 ## What is left, by place
 
 Counted by `inventory()` in the test: `caption` is a declaration at 11px, `leading` a line-height written out
@@ -179,7 +205,7 @@ Before #3096 Projects stood at 49 and 25; the whole reader at 468 and 372, now 4
 |---|---|---|
 | Projects | 0 | 0 |
 | People | 18 | 10 |
-| Organisations | 58 | 37 |
+| Organisations | 0 | 0 |
 | Knowledge | 28 | 25 |
 | Agenda | 10 | 8 |
 | Sessions | 37 | 39 |

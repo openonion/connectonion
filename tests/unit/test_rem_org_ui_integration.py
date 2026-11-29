@@ -36,14 +36,23 @@ def run_js(names, script):
 TAG_ROUTE = 'const route = () => ({}), TAG_LISTS = [];\n'
 
 
-TREE_FUNCTIONS = ['orgTree', 'orgYourSide', 'orgPersonLabel', 'orgPersonNote', 'orgPersonTip', 'addressTitle', 'addressName', 'orgLoose', 'orgUnitCount', 'orgByLast', 'orgByActivity', 'orgBranchLast']
-TREE_DOM = r'''
+# The people directory of an organisation's page (#3090, #3307): flat rows under unit headings.
+PEOPLE_FUNCTIONS = ['orgPeople', 'orgOtherUnits', 'orgPeopleGroups', 'orgPeopleGroup', 'orgPersonRow', 'orgYourSide', 'orgPersonLabel', 'orgPersonNote',
+                    'orgPersonTip', 'addressTitle', 'addressName', 'orgLoose', 'orgByLast', 'orgByActivity', 'orgBranchLast', 'unitPeople']
+PEOPLE_DOM = r'''
   const uiLanguage = 'en';
-  const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children, addEventListener() {}});
-  const orgTreeItem = d => d;
-  const orgT = (key, v = {}) => key.replace(/\{(\w+)\}/g, (m, k) => v[k]);
-  const orgFresh = day => !!day, orgUnitRole = (p, path) => (p.units || []).find(e => e.path === path)?.role;
-  const orgLast = p => p.last || '', orgRole = () => null, unlabelled = t => t;
+  const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
+  const orgT = (key, v = {}) => key.replace(/\{(\w+)\}/g, (m, k) => v[k]), t = text => text;
+  const orgUnitRole = (p, path) => (p.units || []).find(e => e.path === path)?.role;
+  const orgLast = p => p.last || '', orgRole = () => null, unlabelled = t => t, ourRole = text => text, calendarDate = day => day;
+  const said = n => n == null ? '' : typeof n === 'string' ? n : (n.text || '') + (n.children || []).map(said).join('');
+  const rowsOf = n => !n || typeof n !== 'object' ? [] : [...(n.class === 'ov-prow' ? [n] : []), ...(n.children || []).flatMap(rowsOf)];
+  // What the directory says: each group's heading, where the heading leads, and its people in reading order.
+  const directory = v => orgPeople(v).children.filter(c => c && c.class === 'ov-group').map(group => {
+    const head = group.children[0];
+    return {head: said(head), kind: head?.['data-kind'] || '', link: (head?.children || []).find(c => c && c.tag === 'a')?.href || '',
+      people: rowsOf(group).map(row => ({name: row.children[0].text, href: row.children[0].href, role: said(row.children[1]), last: said(row.children[2])}))};
+  });
 '''
 
 
@@ -76,7 +85,7 @@ def test_org_wording_does_not_overwrite_today_translation():
 
 
 def test_explicit_unit_tree_keeps_nested_members_roles_and_unique_rollups():
-    result = run_js(['orgMembers', 'orgUnitTree', 'unitPeople', 'unitOwed', *TREE_FUNCTIONS], TREE_DOM + r'''
+    result = run_js(['orgMembers', 'orgUnitTree', 'unitOwed', *PEOPLE_FUNCTIONS], PEOPLE_DOM + r'''
       const mara = {path: 'people/mara.md', title: 'Mara', units: [{path: 'orgs/team.md', role: 'Product Owner'}]};
       const avery = {path: 'people/avery.md', title: 'Avery'};
       const team = {path: 'orgs/team.md', title: 'Pilot squad', people: [mara.path], children: []};
@@ -88,10 +97,11 @@ def test_explicit_unit_tree_keeps_nested_members_roles_and_unique_rollups():
       const owedPerson = () => mara, overdue = () => false;
       const href = r => '#' + r.path;
       const people = orgMembers(org), {tree} = orgUnitTree(org, people, [entry]);
+      const v = {r: org, people, tree};
       console.log(JSON.stringify({people: people.map(p => p.path), loose: tree.people.map(p => p.path),
         course: tree.units[0].name, team: tree.units[0].units[0].name,
         rolledPeople: unitPeople(tree).map(p => p.path), owed: unitOwed(tree).length,
-        card: orgTree({r: org, people, tree})}));
+        groups: directory(v), headed: [...v.headed], card: orgPeople(v)}));
     ''')
     assert result['people'] == ['people/mara.md', 'people/avery.md']
     assert result['loose'] == ['people/avery.md']
@@ -100,6 +110,13 @@ def test_explicit_unit_tree_keeps_nested_members_roles_and_unique_rollups():
     assert result['owed'] == 1
     text = json.dumps(result['card'])
     assert '#orgs/team.md' in text and '#people/mara.md' in text and 'Product Owner' in text
+    # the directory: the unit heading says where it sits and opens the unit; whoever is not placed comes last
+    assert [(group['head'], group['kind'], group['link']) for group in result['groups']] == [
+        ('Pilot course › Pilot squad', 'unit', '#orgs/team.md'), ('Department not known yet', 'loose', '')]
+    assert [[p['name'] for p in group['people']] for group in result['groups']] == [['Mara'], ['Avery']]
+    assert result['groups'][0]['people'][0] == {'name': 'Mara', 'href': '#people/mara.md', 'role': 'Product Owner', 'last': 'no contact on record yet'}
+    assert set(result['headed']) == {'orgs/team.md', 'orgs/course.md'}
+    assert 'owed' not in text and 'Overdue' not in text
 
 
 def test_old_free_text_team_remains_a_group_without_inventing_a_unit_link():
@@ -141,7 +158,7 @@ def test_hidden_parent_also_hides_obligations_of_an_unmarked_child():
 
 
 def test_explicit_parent_and_child_memberships_keep_both_scoped_roles():
-    result = run_js(['orgUnitTree', 'unitPeople', 'unitOwed', *TREE_FUNCTIONS], TREE_DOM + r'''
+    result = run_js(['orgUnitTree', 'unitOwed', *PEOPLE_FUNCTIONS], PEOPLE_DOM + r'''
       const parent = {path: 'orgs/course.md', title: 'Course', people: ['people/mara.md'], children: ['orgs/team.md']};
       const child = {path: 'orgs/team.md', title: 'Squad', people: ['people/mara.md'], children: []};
       const mara = {path: 'people/mara.md', title: 'Mara', units: [
@@ -150,43 +167,44 @@ def test_explicit_parent_and_child_memberships_keep_both_scoped_roles():
       const orgName = r => r.title, orgHidden = () => false, owedPerson = () => null;
       const href = r => '#' + r.path;
       const {tree} = orgUnitTree(parent, [mara], []);
-      console.log(JSON.stringify({parentMembers: tree.people.length, total: unitPeople(tree).length, card: orgTree({r: parent, people: [mara], tree})}));
+      console.log(JSON.stringify({parentMembers: tree.people.length, total: unitPeople(tree).length, groups: directory({r: parent, people: [mara], tree})}));
     ''')
     assert result['parentMembers'] == result['total'] == 1
-    assert 'Tutor' in json.dumps(result['card']) and 'Product Owner' in json.dumps(result['card'])
+    rows = [person for group in result['groups'] for person in group['people']]
+    assert len(rows) == 1 and 'Tutor' in rows[0]['role'] and 'Product Owner' in rows[0]['role']
 
 
 def test_parent_unit_page_renders_direct_members_in_their_known_unit():
-    result = run_js(['unitPeople', *TREE_FUNCTIONS], TREE_DOM + r'''
+    result = run_js(PEOPLE_FUNCTIONS, PEOPLE_DOM + r'''
       const mara = {path: 'people/mara.md', title: 'Mara', units: [{path: 'orgs/course.md', role: 'Tutor'}]};
       const child = {name: 'Squad', people: [], units: [], owed: []};
       const tree = {people: [mara], units: [child]};
       const orgName = r => r.path, href = r => r.path, byPath = path => ({path});
-      const page = orgTree({r: {path: 'orgs/course.md', unit_kind: 'course'}, people: [mara], tree});
-      console.log(JSON.stringify(page.children[1].children[0].kids));
+      console.log(JSON.stringify(directory({r: {path: 'orgs/course.md', unit_kind: 'course'}, people: [mara], tree})));
     ''')
-    assert result[0]['label'] == 'Mara' and result[0]['meta'] == 'Tutor'
-    assert result[0]['level'] == 2 and result[0]['kind'] == 'person'
-    assert all(row['kind'] != 'loose' for row in result)
-
+    # A member of the unit whose page this is sits directly under it: no heading above, never "not known yet".
+    assert len(result) == 1 and result[0]['head'] == '' and result[0]['kind'] == ''
+    assert result[0]['people'] == [{'name': 'Mara', 'href': 'people/mara.md', 'role': 'Tutor', 'last': 'no contact on record yet'}]
 
 
 @pytest.mark.parametrize('unit_kind', ['team', ''])
-def test_org_sources_do_not_prompt_for_missing_organisation_kind(unit_kind):
-    result = run_js(['orgCoda'], r'''
-      const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
-      const parseFacts = () => new Map(), plainLine = x => x, orgProse = x => x;
-      const orgT = x => x, t = x => x, href = () => '#r=orgs/test.md';
-      const orgWebsite = () => null, orgTableT = x => x;
-      const sourceList = () => [], orgQuestions = () => ['What kind of organisation this is'];
-      console.log(JSON.stringify(orgCoda({r: {unit_kind: ''' + json.dumps(unit_kind) + r'''}})));
+def test_org_page_does_not_prompt_for_missing_organisation_kind(unit_kind):
+    # The page used to end in a coda with a "Read full memory" link; the memory now follows the page itself.
+    # What this guarded stays: no part of the organisation's page asks the reader a question about its kind.
+    result = run_js(['orgPage', 'orgStage', 'orgOver'], r'''
+      const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children, append(...nodes) { this.children.push(...nodes); }});
+      const orgHidden = () => false, orgView = r => ({r, people: []}), orgCrumb = () => 'crumb', orgName = () => 'Field desk', nameLang = () => 'en';
+      const orgOpening = () => null, recordActs = () => null, orgFacts = () => null, orgRhythm = () => null, orgPeople = () => null;
+      const orgMilestones = () => null, orgConnections = () => null;
+      const orgQuestions = () => ['What kind of organisation this is'];
+      console.log(JSON.stringify(orgPage({unit_kind: ''' + json.dumps(unit_kind) + r'''})));
     ''')
     text = json.dumps(result, ensure_ascii=False)
-    assert 'questions' not in text and 'What kind of organisation' not in text, 'organisation sources still ask questions'
-    assert 'Read full memory →' in text and 'Full memory and sources' not in text
+    assert 'questions' not in text and 'What kind of organisation' not in text, 'organisation page still asks questions'
+    assert 'Field desk' in text
+    assert 'function orgQuestions' not in TEMPLATE.read_text() and 'function orgCoda' not in TEMPLATE.read_text()
 
 
-# The page's own "last contact" lags when REM has not re-read the organisation; its people wrote later.
 ROLLUP = r'''
   const org = {path: 'orgs/fernhill.md', title: 'Fernhill', people: ['people/mara.md', 'people/avery.md']};
   const days = {'orgs/fernhill.md': '2026-10-10', 'people/mara.md': '2026-11-07', 'people/avery.md': '2026-09-02'};
@@ -207,16 +225,14 @@ def test_an_org_row_takes_its_last_contact_from_the_newest_exchange_of_anyone_th
 
 
 def test_an_org_page_says_last_contact_from_its_people_not_the_page_date():
-    result = run_js(['orgOpening', 'orgPersonLabel', 'addressTitle', 'addressName'], ROLLUP + r'''
-      const orgSummary = text => text || '';
-      const orgUnitCount = () => 0, orgT = (key, v = {}) => key.replace(/\{(\w+)\}/g, (m, k) => v[k]), calendarDate = day => day;
-      const el = (tag, attrs = {}, children = []) => [attrs.text, ...children.flat()].filter(Boolean).join('');
-      const uiLanguage = 'en', facts = () => ({}), orgRelation = () => '', orgProse = x => x;
-      const orgFact = () => '';
-      const v = {r: org, people: org.people.map(byPath), events: [{day: '2026-03-01'}]};
-      console.log(JSON.stringify(orgOpening(v)));
+    result = run_js(['orgLastContact', 'orgFactRows'], ROLLUP + r'''
+      const t = x => x, calendarDate = day => day, orgWebsite = () => null;
+      const el = (tag, attrs = {}, children = []) => attrs.text;
+      const v = {r: org, people: org.people.map(byPath), events: [{day: '2026-03-01'}], first: ''};
+      v.last = orgLastContact(v);
+      console.log(JSON.stringify(orgFactRows(v, new Set())));
     ''')
-    assert 'Last contact 2026-11-07' in result and '2026-10-10' not in result
+    assert result == [['Last contact', '2026-11-07']]
 
 
 def test_org_list_folds_only_resolved_units_and_keeps_orphans_findable():
@@ -234,33 +250,31 @@ def test_org_list_folds_only_resolved_units_and_keeps_orphans_findable():
     assert result == [{'title': 'Fernhill', 'units': ['Fieldwork']}, {'title': 'Unplaced squad', 'units': []}]
 
 
-def test_org_tree_counts_unique_people_sorts_branches_and_keeps_all_levels():
-    result = run_js(['unitPeople', *TREE_FUNCTIONS], TREE_DOM + r'''
+def test_org_people_list_each_person_once_newest_branch_first_and_unplaced_last():
+    result = run_js(PEOPLE_FUNCTIONS, PEOPLE_DOM + r'''
       const old = {path: 'people/old.md', title: 'Aster', last: '2026-01-01'};
       const recent = {path: 'people/new.md', title: 'Birch', last: '2026-11-01'};
       const loose = {path: 'people/loose.md', title: 'Cedar'};
-      const squad = {name: 'Squad', path: 'orgs/squad.md', people: [recent], units: []};
+      const deep = {path: 'people/deep.md', title: 'Dill', last: '2026-05-01'};
+      const squad = {name: 'Squad', path: 'orgs/squad.md', people: [recent, deep], units: []};
       const older = {name: 'Older branch', path: 'orgs/older.md', people: [old], units: []};
       const newer = {name: 'Newer branch', path: 'orgs/newer.md', people: [recent], units: [squad]};
       const tree = {people: [loose], units: [older, newer]};
       const r = {path: 'orgs/root.md', title: 'Fernhill'};
       const orgName = r => r.title, href = r => '#' + r.path, byPath = path => ({path});
-      console.log(JSON.stringify(orgTree({r, tree, people: [old, recent, loose]})));
+      const section = orgPeople({r, tree, people: [old, recent, loose, deep]});
+      console.log(JSON.stringify({groups: directory({r, tree, people: [old, recent, loose, deep]}), heading: section.children[0].text, note: section.children[1].text}));
     ''')
-    root = result['children'][1]['children'][0]
-    assert root['level'] == 1 and root['open'] is True
-    assert 'count' not in root
-    newer, older, loose = root['kids']
-    assert [newer['label'], older['label']] == ['Newer branch', 'Older branch']
-    assert 'count' not in newer  # Counts are expressed in the opening, not UI signals.
-    squad = newer['kids'][1]
-    assert squad['level'] == 3 and squad['kids'] == []
-    # Membership counts stay intact; Birch is displayed once in the first branch.
-    def person_labels(item):
-        return ([item['label']] if item.get('kind') == 'person' else []) + [
-            label for child in item.get('kids', []) for label in person_labels(child)]
-    assert sorted(person_labels(root)) == ['Aster', 'Birch', 'Cedar']
-    assert loose['kind'] == 'loose' and loose['open'] is False
+    groups = result['groups']
+    # the branch with the newest contact first; every level is kept and says where it sits; unplaced people last
+    assert [group['head'] for group in groups] == ['Newer branch', 'Newer branch › Squad', 'Older branch', 'Department not known yet']
+    assert [group['kind'] for group in groups] == ['unit', 'unit', 'unit', 'loose']
+    assert [group['link'] for group in groups[:3]] == ['#orgs/newer.md', '#orgs/squad.md', '#orgs/older.md']
+    # Birch is in two units and is listed once, under the first that names them
+    assert [[p['name'] for p in group['people']] for group in groups] == [['Birch'], ['Dill'], ['Aster'], ['Cedar']]
+    # the count is said once, in words, under the heading: never as a badge on a branch
+    assert result['heading'] == 'People' and result['note'] == '4 people in 3 units, by last contact'
+    assert not any(ch.isdigit() for group in groups for ch in group['head'])
 
 
 def test_org_unit_search_never_exposes_private_branch_names():
@@ -275,38 +289,22 @@ def test_org_unit_search_never_exposes_private_branch_names():
     assert result == ['Visible branch']
 
 
-def test_org_tree_keyboard_collapses_expands_and_moves_focus_without_navigation():
-    result = run_js(['orgTreeKey', 'orgTreeToggle', 'orgTreeFocus'], r'''
-      const items = [];
-      function item(label, parent = null, open = null) {
-        const node = {label, tabIndex: items.length ? -1 : 0, parent, kids: [], open,
-          hasAttribute: key => key === 'aria-expanded' && node.open !== null,
-          getAttribute: () => node.open,
-          setAttribute: (key, value) => { node.open = value; },
-          closest: () => node,
-          checkVisibility: () => !parent || parent.open === 'true' && parent.checkVisibility(),
-          querySelector: selector => selector.includes('.ov-trow') ? null : node.kids[0],
-          focus: () => { focused = node; }};
-        node.parentElement = {closest: () => parent};
-        if (parent) parent.kids.push(node);
-        items.push(node);
-        return node;
-      }
-      const root = item('Root', null, 'true'), branch = item('Branch', root, 'true');
-      const person = item('Person', branch), other = item('Other', root);
-      const tree = {querySelectorAll: selector => selector.includes('tabindex') ? items.filter(n => n.tabIndex === 0) : items};
-      let focused = root, prevented = 0;
-      const key = value => orgTreeKey(tree, {target: focused, key: value, preventDefault: () => prevented++});
-      const steps = [];
-      key('ArrowDown'); steps.push(focused.label);
-      key('ArrowLeft'); steps.push(branch.open, person.checkVisibility());
-      key('ArrowLeft'); steps.push(focused.label);
-      key('ArrowDown'); key('ArrowRight'); steps.push(branch.open);
-      key('ArrowRight'); steps.push(focused.label);
-      key('End'); steps.push(focused.label);
-      key('Home'); steps.push(focused.label);
-      key(' '); steps.push(root.open, other.checkVisibility());
-      console.log(JSON.stringify({steps, stops: items.filter(n => n.tabIndex === 0).length, prevented}));
+def test_org_people_are_plain_links_so_the_keyboard_needs_no_tree_widget():
+    # The tree was an ARIA tree with its own arrow-key handling. The directory is rows of ordinary links
+    # (#3090, #3307): Tab reaches every person and every unit, Enter opens it, and nothing has to be expanded
+    # except the native <details> that holds the people beyond the first eight.
+    result = run_js(PEOPLE_FUNCTIONS, PEOPLE_DOM + r'''
+      const href = r => '#' + r.path, byPath = path => ({path});
+      const people = Array.from({length:10}, (_, i) => ({title:'Person ' + i, path:'people/p' + i + '.md', last:'2026-02-' + String(i + 1).padStart(2, '0')}));
+      const unit = {name: 'Branch', path: 'orgs/branch.md', people, units: []};
+      const section = orgPeople({r: {path: 'orgs/root.md'}, people, tree: {people: [], units: [unit]}});
+      const all = n => !n || typeof n !== 'object' ? [] : [n, ...(n.children || []).flatMap(all)];
+      const nodes = all(section);
+      console.log(JSON.stringify({links: nodes.filter(n => n.tag === 'a').map(n => n.href), handlers: nodes.filter(n => Object.keys(n).some(k => /^on|^role$|^tabindex$|^aria-expanded$/i.test(k))).length,
+        folds: nodes.filter(n => n.tag === 'details').length, summary: nodes.filter(n => n.tag === 'summary').map(n => n.text)}));
     ''')
-    assert result == {'steps': ['Branch', 'false', False, 'Root', 'true', 'Person', 'Other', 'Root', 'false', False],
-                      'stops': 1, 'prevented': 9}
+    assert result['links'] == ['#orgs/branch.md'] + ['#people/p' + str(i) + '.md' for i in range(9, -1, -1)]
+    assert result['handlers'] == 0
+    assert result['folds'] == 1 and result['summary'] == ['2 more people']
+    page = TEMPLATE.read_text()
+    assert 'orgTreeKey' not in page and 'ov-trow' not in page

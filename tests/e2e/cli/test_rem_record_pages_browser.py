@@ -218,7 +218,7 @@ def test_org_record_has_no_today_projection(reader):
       threadEntries.cached = null; render();
     }""", isolated_context=False)
     assert page.locator(".ov-today").count() == 0
-    assert page.locator(".ov-org-tree [role=tree]").is_visible()
+    assert page.locator(".ov-people .ov-prow").first.is_visible()
 
 
 # 7. The profile card is the first thing on the person page (owner, 2026-11-18): every known fact under the name,
@@ -349,14 +349,14 @@ def test_orgs_merge_same_named_units_keep_people_out_and_hide_empty_columns(read
       REM.records.push(org('orgs/eng-a.md', 'Faculty of Engineering', {unit_kind: 'faculty'}), org('orgs/eng-b.md', 'Faculty of Engineering', {unit_kind: 'faculty'}),
         org('orgs/deputy.md', 'Deputy Director, Research Partnerships'));
       for (let i = 0; i < 6; i++) REM.records.push(org('orgs/filler-' + i + '.md', 'Filler Company ' + i));
-      KNOWN.clear(); FACTS.clear(); orgTableColumns = null; render();
+      KNOWN.clear(); FACTS.clear(); render();
     }""", isolated_context=False)
-    names = page.locator(".org-table tbody td.c-name a").all_inner_texts()
+    names = page.locator(".org-list :is(.org-name, .org-thin) a").all_inner_texts()
     assert names.count("Faculty of Engineering") == 1
     assert not any("Deputy Director" in n for n in names)
-    headers = page.locator(".org-table thead th").all_inner_texts()
-    assert not any("位置" in h for h in headers)  # empty for 80%+ of rows
-    assert page.locator(".org-table .org-site small").count() == 0  # 推断 is a dot with a tooltip, not a line
+    # #3090: no columns at all, so nothing mostly empty and no "inferred" mark beside a website
+    assert page.locator(".org-list :is(table, th, small)").count() == 0
+    assert "位置" not in page.locator(".org-list").inner_text() and "推断" not in page.locator(".org-list").inner_text()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
