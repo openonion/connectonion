@@ -2890,7 +2890,7 @@ def make_rem_app(factory):
             for stage, _ in routes:
                 if stage not in ROUTABLE:
                     raise RemError(f"route.{stage}: the stages are {', '.join(ROUTABLE)}")
-            config = set_config(root, rest) if rest else read_config(root)
+            config = set_config(root, rest, check=not no_check) if rest else read_config(root)
             for stage, model in routes:
                 if model == "default":
                     clear_route(root, stage)
@@ -2905,6 +2905,17 @@ def make_rem_app(factory):
                 value["check"] = check_and_record(root, config)
             return value, ["config"]
         _handle(ctx, operation, ["config"])
+
+    @rem.command("models", cls=V("co rem models"))
+    def list_models(ctx: typer.Context):
+        from ...rem.config import read_config
+        from ...rem.models import survey
+        from .rem_models import card
+
+        def operation(root):
+            # One question per provider, asked once: what it holds and where it answered (#3496).
+            return survey(read_config(root)), ["config"]
+        _handle(ctx, operation, ["config"], draw=lambda value: card(value, lambda arguments: _next(ctx, arguments)))
 
     @rem.command("logs", cls=V("co rem logs"))
     def inspect_logs(ctx: typer.Context, run_id: str = typer.Argument(""),
@@ -3289,7 +3300,7 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map collect investigate deepen enrich muse abstract decisions translate tag catchup open list show search start stop status exec next submit sources config upgrade logs morning doctor history sync "
+    order = ("init map collect investigate deepen enrich muse abstract decisions translate tag catchup open list show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
              "advanced scan backfill map-skills stub merge person reflect reflections propose review capture "
              "unfinished people daily subscriptions subscribe unsubscribe route usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))
