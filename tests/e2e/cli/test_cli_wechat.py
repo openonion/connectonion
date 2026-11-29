@@ -149,6 +149,6 @@ def test_the_account_in_use_is_the_one_whose_chat_list_changed_last(tmp_path, mo
         (session / "session.db").write_bytes(b"x")
         stamp = time.time() - age
         os.utime(session / "session.db", (stamp, stamp))
-    monkeypatch.setattr(wc, "WECHAT_CONTAINER", root)
+    monkeypatch.setattr("connectonion.useful_tools.wechat.WECHAT_CONTAINER", root)
     # Alphabetical order would pick wxid_aaa_old; the account WeChat wrote last is wxid_zzz_new.
     assert wc._probe_container() == ("ok", root / "wxid_zzz_new")

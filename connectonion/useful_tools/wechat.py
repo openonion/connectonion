@@ -1,7 +1,7 @@
 """
 Purpose: decrypt the owner's own WeChat for Mac SQLCipher databases locally, read-only (#3146)
 LLM-Note:
-  Dependencies: imports from [hashlib, hmac, sqlite3, pathlib, cryptography.hazmat] | imported by [cli/commands/wechat_commands.py] | no new package: `cryptography` is already a transitive dependency
+  Dependencies: imports from [hashlib, hmac, sqlite3, pathlib, cryptography.hazmat, useful_tools/bounded_fs] | imported by [cli/commands/wechat_commands.py] | no new package: `cryptography` is already a transitive dependency
   Data flow: decrypt_db(path, key_hex) -> plaintext SQLite bytes (SQLCipher 4 page format: 16-byte salt header, per-page AES-256-CBC + HMAC-SHA512) | open_readonly(bytes) -> in-memory sqlite3.Connection via deserialize (no plaintext on disk) | tables(conn) -> [(name, rows)]
   State/Effects: pure/read-only — decrypt_db reads one encrypted file and returns bytes; it never writes, and open_readonly keeps the plaintext in memory
   Integration: the SQLCipher-4-default profile (page 4096, kdf_iter 256000, HMAC-SHA512, PBKDF2-HMAC-SHA512) is what WeChat 4.x uses; the page engine is validated against an independent sqlcipher-CLI oracle (tests/fixtures/wechat/)
@@ -14,6 +14,8 @@ import sqlite3
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from .bounded_fs import DEFAULT_TIMEOUT, BoundedTimeout, glob_bounded, listdir_bounded, walk_bounded
 
 # SQLCipher 4 defaults, which WeChat 4.x uses.
 PAGE = 4096
@@ -132,8 +134,8 @@ def tables(conn: sqlite3.Connection) -> list[tuple[str, int]]:
 
 
 def message_dbs(db_storage: Path) -> list[Path]:
-    """Every *.db file under a WeChat db_storage directory, sorted."""
-    return sorted(Path(db_storage).rglob("*.db"))
+    """Every *.db file under a WeChat db_storage directory, sorted; BoundedTimeout when the walk won't finish."""
+    return walk_bounded(db_storage, "*.db", timeout=DEFAULT_TIMEOUT)
 
 
 # ---------- reading chats (WeChat 4.1 for Mac schema, seen 2026-11-21) ----------
@@ -303,18 +305,108 @@ import re as _re
 
 WECHAT_CONTAINER = Path.home() / "Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files"
 KEY_MAP = Path.home() / ".co" / "wechat" / "keys.json"
+# The db_storage a successful look-up found, so REM finds it again with one stat (#3489).
+ACCOUNT_CACHE = Path.home() / ".co" / "wechat" / "account.json"
+
+_last_problem: str | None = None
+
+
+def container_problem() -> str | None:
+    """Why the last look at WeChat's folder found nothing (a deadline, a denial); None when there was no problem."""
+    return _last_problem
+
+
+def wechat_present() -> bool:
+    """Whether WeChat's data folder is here: one stat, never a directory read, so no privacy prompt can block (#3489)."""
+    try:
+        return WECHAT_CONTAINER.is_dir()
+    except OSError:
+        return False
+
+
+def _is_dir(path: Path) -> bool:
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def saved_db_storage() -> Path | None:
+    """The db_storage a successful look-up saved, verified with stat only; None when it is not there any more."""
+    try:
+        value = _json.loads(ACCOUNT_CACHE.read_text()).get("db_storage")
+    except (OSError, ValueError):
+        return None
+    if not value:
+        return None
+    path = Path(value)
+    try:
+        return path if path.is_dir() else None
+    except OSError:
+        return None
+
+
+def remember_db_storage(db_storage: Path) -> None:
+    """Save the account's db_storage, so later calls need no look at the folder at all."""
+    try:
+        ACCOUNT_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        ACCOUNT_CACHE.write_text(_json.dumps({"db_storage": str(db_storage)}))
+    except OSError:
+        pass
+
+
+def locate_db_storage(timeout: float | None = None) -> Path | None:
+    """The db_storage of the account WeChat wrote last, or None when WeChat's data isn't here.
+
+    A saved account is checked with stat only. Otherwise a single shallow look at the top level finds the
+    account folders, under a deadline: that read can block on macOS' privacy check or a wedged volume, and
+    it must never hang the caller (#3489). It never recurses. Raises BoundedTimeout, with the readable
+    reason in container_problem(), when the look did not return in time.
+    """
+    global _last_problem
+    timeout = DEFAULT_TIMEOUT if timeout is None else timeout
+    _last_problem = None
+    try:
+        saved = saved_db_storage()
+        if saved is not None and WECHAT_CONTAINER in saved.parents:
+            return saved
+        if not wechat_present():
+            return None
+        accounts = [a for a in listdir_bounded(WECHAT_CONTAINER, timeout=timeout) if _is_dir(a / "db_storage")]
+        if not accounts:
+            return None
+
+        def latest(account: Path) -> float:
+            try:
+                return max((p.stat().st_mtime for p in glob_bounded(account / "db_storage" / "session",
+                                                                    "session.db*", timeout=timeout)), default=0)
+            except OSError:  # a session folder that will not list cannot say which account is newest
+                return 0
+
+        db_storage = max(accounts, key=latest) / "db_storage"
+        remember_db_storage(db_storage)
+        return db_storage
+    except BoundedTimeout as exc:
+        _last_problem = exc.reason
+        raise
+    except PermissionError:
+        _last_problem = "macOS has not granted access to WeChat's folder (Full Disk Access)"
+        raise
 
 
 def db_storage_in_use() -> Path | None:
-    """The db_storage of the account WeChat wrote last, or None when WeChat's data isn't here/readable."""
+    """The db_storage of the account WeChat wrote last, or None when WeChat's data isn't here/readable.
+
+    Never waits past the deadline and never raises: a folder that will not list is reported through
+    container_problem(), so a REM status run comes back with a reason instead of hanging (#3489).
+    """
+    global _last_problem
     try:
-        accounts = [a for a in WECHAT_CONTAINER.iterdir() if (a / "db_storage").is_dir()]
-    except OSError:
+        return locate_db_storage()
+    except OSError as exc:
+        if _last_problem is None:
+            _last_problem = f"WeChat's folder could not be read: {exc}"
         return None
-    if not accounts:
-        return None
-    latest = lambda a: max((p.stat().st_mtime for p in (a / "db_storage" / "session").glob("session.db*")), default=0)
-    return max(accounts, key=latest) / "db_storage"
 
 
 def owner_username(db_storage: Path) -> str:
@@ -354,8 +446,11 @@ def key_opens(path: Path, key_hex: str) -> bool:
 
 
 def chat_databases(db_storage: Path) -> list[Path]:
-    """The message databases that hold chats (message_0.db, message_1.db, …), sorted."""
-    return sorted((Path(db_storage) / "message").glob("*message_[0-9]*.db"))
+    """The message databases that hold chats (message_0.db, message_1.db, …), sorted.
+
+    Raises BoundedTimeout when the message folder does not list in time, so the caller records it (#3489).
+    """
+    return glob_bounded(Path(db_storage) / "message", "*message_[0-9]*.db", timeout=DEFAULT_TIMEOUT)
 
 
 def message_coverage(db_storage: Path) -> dict:
@@ -365,7 +460,12 @@ def message_coverage(db_storage: Path) -> dict:
     the phone writes several) has none, and used to be skipped without a word (#3351).
     """
     skipped, read = [], 0
-    found = chat_databases(db_storage)
+    try:
+        found = chat_databases(db_storage)
+    except BoundedTimeout as exc:
+        # A folder that will not list in time is a recorded skip, never a silent zero and never a hang (#3489).
+        return {"source": "wechat", "found": 0, "read": 0, "missing_keys": 0,
+                "skipped": [{"item": "message databases", "reason": exc.reason, "fix": "co wechat doctor"}]}
     for path in found:
         key = key_for(path)
         reason = NO_KEY if not key else None if key_opens(path, key) else WRONG_KEY
@@ -423,7 +523,8 @@ def coverage_line(coverage: dict, language: str = "zh") -> str:
     found, keyed, missing = coverage["found"], coverage["read"], coverage["missing_keys"]
     other = len(coverage["skipped"]) - missing
     text = coverage.get("text")
-    fix = f" → {KEY_FIX}" if coverage["skipped"] else ""
+    # The first skip's own fix: a missing key wants a capture, a folder that timed out wants doctor (#3489).
+    fix = f" → {coverage['skipped'][0]['fix']}" if coverage["skipped"] else ""
     if language == "zh":
         head = (f"微信：好友 {text['friends']:,} · 找到聊天 {text['with_chats']:,} · 还缺 {text['missing']:,}；"
                 if text else "微信：")
