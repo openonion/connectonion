@@ -618,3 +618,83 @@ def test_an_ask_that_is_someone_elses_says_whose_it_is_by_name(host, monkeypatch
 
     assert card['why'] == {'code': 'ask-first', 'topic': 'our pilot', 'node': FERN, 'name': 'Fern Vale'}
     assert (card['approver'], card['approver_name']) == ('people/quinn', 'Quinn Alder')
+
+
+# 9. a project the owner said is public: one choice for the project, not one per person
+
+ONION = 'projects/onion'
+PUBLIC = 'Project: Onion (public)'
+
+
+def about_onion(root, monkeypatch, answer, *, mode='auto', confirmed=True, private=False, to=None, never=None):
+    """The thread is also an open item on an open-source project's page. The writer's answer goes through the
+    real check and REM's own send. Returns (task, checked draft, send result, client)."""
+    import json
+    Notebook(root).write(ONION + '.md', '# Onion\n\n## Facts\n- Repository: github.com/example/onion\n\n## Open threads\n'
+                         '- You owe Fern a pilot review of Onion. [1]\n\n## Sources\n- [1] gmail:one\n\nInvestigation: 2026-11-01\n')
+    row, client = prepared(root, monkeypatch, send='owner')
+    if confirmed:
+        nodes.set_public(root, ONION, mode)
+    else:
+        nodes.suggest_public(root, ONION, {'repo': 'example/onion'})
+    if never:
+        nodes.set_never(root, FERN, never)
+    nodes.compile(root)
+    row = {**row, **({'to': to} if to else {})}
+    task = drafts.prepare(root, row, read_config(root), directory=root)
+    draft = drafts.check(task, {'result': json.dumps({'body': 'Tuesday works.', 'sources': ['gmail:one'], **answer})})
+    drafts.promote(root, {**draft, 'private': private})
+    return task, draft, approvals.send_direct(root, row['id']), client
+
+
+def test_a_reply_about_a_public_project_goes_to_someone_with_a_page_and_no_tier(notebook, monkeypatch):
+    moment = _daytime(notebook, monkeypatch)
+
+    task, draft, held, client = about_onion(notebook, monkeypatch, {'topic': PUBLIC})
+
+    assert read_json(notebook / 'reply-material.json', {})['policy']['public'] == [PUBLIC]
+    assert draft['send'] == 'now' and held['results'][0]['status'] == 'held'
+    assert [item for item in approvals.outcomes(notebook) if item['kind'] == 'flow'] == []
+    decision = record.rows(notebook)[-1]
+    assert (decision['outcome'], decision['what'][0]['level'], ONION in decision['what'][0]['tags']) == ('allow', 'public', True)
+    approvals.release(notebook, at=moment + timedelta(minutes=11))
+    client.reply.assert_called_once()
+
+
+def test_a_public_project_set_to_ask_first_is_the_card(notebook, monkeypatch):
+    task, draft, held, client = about_onion(notebook, monkeypatch, {'topic': PUBLIC}, mode='ask')
+
+    card, = [item for item in approvals.outcomes(notebook) if item['kind'] == 'flow']
+    assert held is None and card['why']['code'] == 'ask-first' and card['why']['topic'] == PUBLIC
+    client.reply.assert_not_called()
+
+
+def test_a_public_project_never_overrides_what_he_said_never_to_mention_to_them(notebook, monkeypatch):
+    task, draft, held, client = about_onion(notebook, monkeypatch, {'topic': PUBLIC}, never='pilot')
+
+    assert held is None and record.rows(notebook)[-1]['outcome'] == 'deny'
+    client.reply.assert_not_called()
+
+
+def test_a_public_project_does_not_send_what_is_private(notebook, monkeypatch):
+    task, draft, held, client = about_onion(notebook, monkeypatch, {'topic': PUBLIC}, private=True)
+
+    assert held is None
+    client.reply.assert_not_called()
+
+
+def test_a_public_project_reply_to_an_address_nobody_knows_asks_the_first_time(notebook, monkeypatch):
+    task, draft, held, client = about_onion(notebook, monkeypatch, {'topic': PUBLIC}, to='stranger@elsewhere.test')
+
+    card, = [item for item in approvals.outcomes(notebook) if item['kind'] == 'flow']
+    # It asks either way: the address is nobody's page, and the thread it answers is Fern's, not this stranger's.
+    assert held is None and card['why']['code'] in ('unknown-recipient', 'about')
+    client.reply.assert_not_called()
+
+
+def test_a_project_the_night_only_suggested_is_public_changes_nothing(notebook, monkeypatch):
+    task, draft, held, client = about_onion(notebook, monkeypatch, {'topic': PUBLIC}, confirmed=False)
+
+    assert 'policy' not in read_json(notebook / 'reply-material.json', {})
+    assert 'topic' not in draft and draft['send'] == 'owner' and held is None
+    assert not (notebook / (FERN + nodes.SUFFIX)).exists()

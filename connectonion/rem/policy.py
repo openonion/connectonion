@@ -98,9 +98,33 @@ def _owner(root) -> str:
     return (read_json(state_path(root, 'map.json'), {}).get('owner') or {}).get('record', '')
 
 
+def public_topics(root, keys=()) -> dict[str, dict]:
+    """{topic label: {node, mode}} for the projects a thread belongs to that the owner said are public.
+
+    An open-source project's code, docs, published design and discussion are already everyone's, so the owner
+    chooses once for the project instead of once per person. The label is what the reply writer is shown and
+    may name (`项目：<title>（公开）`); `never` and a mere suggestion are not listed, so they change nothing.
+    """
+    from .languages import owner_language
+    known, found = nodes.index(root)['nodes'], {}
+    label = '项目：{}（公开）' if (owner_language(root) or '').startswith('zh') else 'Project: {} (public)'
+    for page in dict.fromkeys(flows._record(key) for key in keys):
+        mode = ((known.get(node(page)) or {}).get('public') or {}).get('mode') if page.startswith('projects/') else None
+        if mode in ('auto', 'ask'):
+            found[label.format(_name(root, node(page)))] = {'node': node(page), 'mode': mode}
+    return found
+
+
 def _what(root, item: dict, to: list) -> list[dict]:
-    return subject(item.get('subject') or item.get('title', ''), item.get('keys', ()), item.get('private'),
-                   to=to, owner=_owner(root), topic=item.get('topic', ''))
+    facts = subject(item.get('subject') or item.get('title', ''), item.get('keys', ()), item.get('private'),
+                    to=to, owner=_owner(root), topic=item.get('topic', ''))
+    project = public_topics(root, item.get('keys', ())).get(item.get('topic', ''))
+    # What is public about a project stays public only while the reply is about nothing else: a private label
+    # or another person's matter in the material keeps it personal, and the usual rules decide.
+    if project and not item.get('private') and not facts[0].get('about'):
+        facts[0]['tags'] = [*facts[0].get('tags', []), project['node']]
+        facts[0].update({'level': 'public'} if project['mode'] == 'auto' else {'ask_first': item['topic']})
+    return facts
 
 
 def governed(root, to: list) -> bool:
@@ -116,7 +140,15 @@ def _decision(root, ref: str) -> dict | None:
 def gate_reply(root, item: dict) -> flow.Flow | None:
     """May REM send this prepared reply itself? None when no policy file covers it and the tier decides."""
     to = recipients(root, item.get('to', ''))
-    if not governed(root, to):
+    if item.get('topic') in public_topics(root, item.get('keys', ())):
+        # A public-project reply is always decided by the policy, tier or no tier. Someone who has a page is a
+        # known counterpart and gets a policy file here (a stranger with nothing open); an address no page
+        # owns stays unknown, so the first reply to it asks.
+        book = Notebook(root)
+        if [target for target in to if target.startswith('people/') and book.exists(_page(target))
+                and nodes.ensure(root, target, {'kind': 'person'})]:
+            nodes.compile(root)
+    elif not governed(root, to):
         return None
     return flow.should_flow(root, _what(root, item, to), to, flows._via(item), judge=lambda brief: True,
                             ref='decision:drafts:' + item['draft_id'])
@@ -155,7 +187,7 @@ def stopped(root, item: dict) -> str:
     now = tier(root, to)
     if now in ('none', 'never'):
         return f'Direct send is now {now} for this person'
-    if not governed(root, to):
+    if not governed(root, to) and item.get('topic') not in public_topics(root, item.get('keys', ())):
         return ''
     cls, rule, _ = flow.classify(nodes.index(root), nodes.red_lines(root), _what(root, item, to), to)
     return rule if cls in ('denied', 'high') else ''

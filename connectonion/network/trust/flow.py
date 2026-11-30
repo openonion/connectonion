@@ -149,6 +149,10 @@ def _asks_first(known: list, reached: list, what: list) -> tuple[str, str, dict]
                     return (f'ask first: {entry.get("topic", "")} to {node_id}', entry.get('by', nodes.OWNER),
                             {'code': 'ask-first', 'topic': entry.get('topic', ''), 'node': node_id})
     for fact in what:
+        # The owner set what is public about this fact's project to ask first: his choice for the project.
+        if fact.get('ask_first'):
+            return f'ask first: {fact["ask_first"]}', nodes.OWNER, {'code': 'ask-first', 'topic': fact['ask_first']}
+    for fact in what:
         if fact.get('level', 'personal') == 'public':
             continue
         for about in fact.get('about', []):

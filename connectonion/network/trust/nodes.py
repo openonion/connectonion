@@ -53,7 +53,12 @@ import yaml
 from . import record
 from .fast_rules import parse_policy
 
-KINDS = {'people': 'person', 'orgs': 'organisation', 'agents': 'agent', 'devices': 'device', 'services': 'service'}
+KINDS = {'people': 'person', 'orgs': 'organisation', 'agents': 'agent', 'devices': 'device', 'services': 'service',
+         'projects': 'project'}
+# A project is a subject, not a counterpart: nothing is sent to it and it is in nobody's audience. Its policy
+# says one thing: whether what is already public about it (an open-source project's code, docs, published
+# design and discussion) may be told to people without a per-person choice.
+PUBLIC_MODES = ('auto', 'ask', 'never')
 LEVELS = ('public', 'personal', 'sensitive')
 TRUST = ('blocked', 'stranger', 'contact', 'whitelisted', 'admin')
 OWNER_ONLY_TRUST = ('whitelisted', 'admin')
@@ -165,6 +170,19 @@ def _standing_never(node: Node, before: dict, rules: list, problems: list) -> li
     return kept
 
 
+def _backed_public(node: Node, rules: list, problems: list) -> None:
+    """A project's `public` line counts only when it is the owner's latest choice for that project. One the
+    night or a hand wrote is kept as its suggestion and decides nothing."""
+    stated = node.extra.get('public')
+    if node.kind != 'project' or not isinstance(stated, dict):
+        return
+    said = [row for row in rules if row['flow'] == 'open' and row['to'] == [node.id]]
+    if said and said[-1]['what'][0]['title'] == stated.get('mode') and stated.get('mode') in PUBLIC_MODES:
+        return
+    node.extra.pop('public')
+    node.extra.setdefault('public_suggested', {'why': 'written in the file; the owner has not chosen'})
+
+
 def compile(root: Path) -> dict:
     """Read every policy file, apply the three owner-only rules, write and return .state/subjects.json."""
     root = Path(root)
@@ -173,6 +191,7 @@ def compile(root: Path) -> dict:
     owned = {row['id']: row for row in rules}
     problems, nodes, identities, edges = [], {}, {}, []
     for node in load(root):
+        _backed_public(node, rules, problems)
         nodes[node.id] = {
             'kind': node.kind, 'level': _backed_level(node, rules, problems),
             'never': _standing_never(node, before, rules, problems),
@@ -455,3 +474,33 @@ def set_owner(root: Path, node_id: str, mine: bool) -> None:
     _edit(root, node_id, change)
     record.append(root, flow='edge', what=[{'title': f'belongs_to {edge["to"]}'}], to=[node_id], via='policy',
                   decided_by='owner', outcome='allow', rule='owner')
+
+
+def set_public(root: Path, node_id: str, mode: str) -> None:
+    """The owner says how what is already public about a project flows: by itself, ask first, or never.
+    One row in the record; the file's line counts because of it."""
+    if not node_id.startswith('projects/'):
+        raise ValueError(f'{node_id!r} is not a project')
+    if mode not in PUBLIC_MODES:
+        raise ValueError(f'{mode!r} is not a choice: {", ".join(PUBLIC_MODES)}')
+    row = record.append(root, flow='open', what=[{'title': mode}], to=[node_id], via='policy',
+                        decided_by='owner', outcome='allow', rule='owner')
+
+    def change(config):
+        config['public'] = {'mode': mode, 'evidence': row['id'], 'since': row['at']}
+        config.pop('public_suggested', None)
+
+    _edit(root, node_id, change)
+
+
+def suggest_public(root: Path, node_id: str, why: dict) -> bool:
+    """The night thinks this project is public (its repository is, or its page says open source). It decides
+    nothing; the page shows it and waits for the owner. True when the suggestion is new."""
+    if not node_id.startswith('projects/'):
+        raise ValueError(f'{node_id!r} is not a project')
+    path = _path(root, node_id)
+    config = parse_policy(path.read_text(encoding='utf-8'), source=str(path))[0] if path.exists() else {}
+    if config.get('public') or config.get('public_suggested') == why:
+        return False
+    _edit(root, node_id, lambda config: config.update(public_suggested=why))
+    return True

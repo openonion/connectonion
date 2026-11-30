@@ -641,3 +641,44 @@ def test_every_stop_carries_its_reason_as_data(tmp_path):
     nodes.set_level(tmp_path, 'people/wang', 'blocked')
     nodes.compile(tmp_path)
     assert why_of(tmp_path, [NEWS], ['people/wang']) == {'code': 'blocked', 'node': 'people/wang'}
+
+
+# A project can be public: the owner's one choice for what is already public about it
+
+def test_a_projects_public_line_counts_only_as_the_owners_latest_choice(tmp_path):
+    policy(tmp_path, 'projects/onion', '---\nkind: project\npublic: {mode: auto}\n---\n')
+    compiled = nodes.compile(tmp_path)
+    assert 'public' not in compiled['nodes']['projects/onion'] and compiled['nodes']['projects/onion']['public_suggested']
+    assert compiled['problems'] == []   # a suggestion, not a fault
+
+    nodes.set_public(tmp_path, 'projects/onion', 'auto')
+    assert nodes.compile(tmp_path)['nodes']['projects/onion']['public']['mode'] == 'auto'
+    nodes.set_public(tmp_path, 'projects/onion', 'ask')
+    compiled = nodes.compile(tmp_path)
+    assert compiled['nodes']['projects/onion']['public']['mode'] == 'ask' and 'public_suggested' not in compiled['nodes']['projects/onion']
+    with pytest.raises(ValueError):
+        nodes.set_public(tmp_path, 'people/li', 'auto')
+    with pytest.raises(ValueError):
+        nodes.set_public(tmp_path, 'projects/onion', 'everything')
+
+
+def test_the_nights_suggestion_decides_nothing_and_never_replaces_his_choice(tmp_path):
+    assert nodes.suggest_public(tmp_path, 'projects/onion', {'repo': 'openonion/connectonion'}) is True
+    assert nodes.suggest_public(tmp_path, 'projects/onion', {'repo': 'openonion/connectonion'}) is False
+    compiled = nodes.compile(tmp_path)
+    assert compiled['nodes']['projects/onion']['public_suggested'] == {'repo': 'openonion/connectonion'}
+    assert 'public' not in compiled['nodes']['projects/onion']
+
+    nodes.set_public(tmp_path, 'projects/onion', 'never')
+    assert nodes.suggest_public(tmp_path, 'projects/onion', {'repo': 'openonion/connectonion'}) is False
+    assert nodes.compile(tmp_path)['nodes']['projects/onion']['public']['mode'] == 'never'
+
+
+def test_a_fact_whose_project_asks_first_is_an_ask_whoever_it_goes_to(tmp_path):
+    person(tmp_path)
+    nodes.compile(tmp_path)
+    fact = {'title': 'Re: install steps', 'level': 'personal', 'tags': ['projects/onion'], 'ask_first': 'Project: Onion (public)'}
+
+    decided = flow.should_flow(tmp_path, [fact], ['people/li'], 'gmail', judge=lambda brief: True)
+
+    assert (decided.outcome, decided.why) == ('ask', {'code': 'ask-first', 'topic': 'Project: Onion (public)'})

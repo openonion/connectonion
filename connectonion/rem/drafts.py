@@ -259,6 +259,11 @@ def prepare(root, row, config, *, directory):
     # The owner's own list for this recipient (#3542): the writer names at most one topic from it.
     from . import policy
     listed = policy.topics(root, row.get('to', ''))
+    # The projects this thread belongs to that the owner said are public (#3542): one more topic the writer may
+    # name, whoever the reply goes to.
+    public = policy.public_topics(root, [item['record'] for item in row.get('obligations', []) if item.get('record')])
+    if public:
+        listed = {**(listed or {'open': [], 'ask': [], 'never': []}), 'public': list(public)}
     write_json(material, {**row, 'channel': row.get('channel', 'mail'), **identities, 'owner_samples': _owner_samples(root, row),
                           **({'policy': listed} if listed else {})})
     candidate = directory / 'candidate.json'
@@ -275,7 +280,8 @@ def prepare(root, row, config, *, directory):
               f'Write JSON to {candidate} as the skill says. Never send or contact anyone. Reply DONE.')
     return {'row': row, 'person': identities['person'], 'verdict': read_json(directory / 'verdict.json', {}),
             'topics': [topic for part in (listed or {}).values() for topic in part],
-            'auto_topics': policy.auto_topics(root, row.get('to', '')), 'prompt': prompt, 'candidate': str(candidate), 'input_paths': [str(material)]}
+            # A public-project topic goes to the gate in either mode: `auto` passes it, `ask` makes it the card.
+            'auto_topics': [*policy.auto_topics(root, row.get('to', '')), *public], 'prompt': prompt, 'candidate': str(candidate), 'input_paths': [str(material)]}
 
 
 def _check_send(task, value, body, needs_owner):
