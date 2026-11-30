@@ -298,6 +298,86 @@ def has_slots(body):
     return bool(re.search(r'[\[\]［］【】]', body))
 
 
+# What kind of answer an owner slot wants (#3301): a time is picked from open slots, a yes/no from two
+# buttons, anything else is typed. The drafter declares it; a bare string slot from before is inferred.
+SLOT_KINDS = ('time', 'yes_no', 'choose', 'text')
+# Meeting words only: "补上发送日期" asks for a past date, and offering it future half-hours would be wrong.
+TIME_WORDS = re.compile(r'时间|几点|改期|开会|会面|通话|约个|可参加|meet|call|slot|reschedule|availab|\btime\b', re.I)
+ISO_DAY = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+ISO_MINUTE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$')
+# A text slot asking for a time is refused: the owner picks times, he doesn't type them (owner, 2026-11-22).
+ASKS_TIME = re.compile(TIME_WORDS.pattern + r'|什么时候|哪天|\bwhen\b', re.I)
+# "确认是否…" is a yes/no: it is drawn as 是 / 否, never as a box to type in (#3312 D; 3 of 8 live drafts).
+YES_NO_WORDS = re.compile(r'是否|能否|可否|要不要|whether|confirm if', re.I)
+# One answer per slot: a yes/no with a fill-in tacked on ("确认是否接受…，并填写地点") can't be answered in clicks.
+COMPOUND = re.compile(r'(?:是否|能否|可否|要不要|whether)[^—]*?(?:并|；|;|\band\b)\s*(?:填写|补上|提供|说明|写明|给出|fill|provide|add|give)', re.I)
+
+
+def slot_what(slot):
+    """The asked part of 【需要你：<what> — <by when>】, without the date after the dash."""
+    return re.sub(r'^需要你[:：]\s*', '', slot.strip('【】')).split(' — ')[0].strip()
+
+
+def slot_spec(entry):
+    """One needs_owner entry as {slot, kind, ...}; a plain string keeps its words and gets a kind by reading them."""
+    if isinstance(entry, str):
+        what = slot_what(entry)
+        kind = 'time' if TIME_WORDS.search(what) else 'yes_no' if YES_NO_WORDS.search(what) else 'text'
+        return {'slot': entry, 'kind': kind}
+    return dict(entry)
+
+
+def _slot_problem(entry, body):
+    """Why a declared slot is refused. Only what changes what the owner is asked: the slot, its kind, a time typed as text."""
+    if isinstance(entry, str):
+        return ''
+    if not isinstance(entry, dict) or not isinstance(entry.get('slot'), str) or entry['slot'] not in body:
+        return 'each needs_owner slot must be a slot from the body, verbatim'
+    if entry.get('kind') not in SLOT_KINDS:
+        return f'needs_owner kind must be one of {", ".join(SLOT_KINDS)}'
+    if entry['kind'] == 'text' and ASKS_TIME.search(slot_what(entry['slot'])):
+        return 'a slot asking for a time, times or availability is kind time, never text'
+    return ''
+
+
+def _choices_ok(choices, least, most):
+    return isinstance(choices, list) and least <= len(choices) <= most and all(
+        isinstance(choice, dict) and str(choice.get('label', '')).strip() and str(choice.get('text', '')).strip() for choice in choices)
+
+
+def _tidy_slot(entry):
+    """Keep a declared slot's extras only when well formed. A draft is not refused over a malformed hint (a clone
+    run on 2026-12-01 lost a good reply to a bad `window`): the slot still gets its kind, and the reader its defaults."""
+    if isinstance(entry, str):
+        return entry
+    kind, tidy = entry['kind'], {'slot': entry['slot'], 'kind': entry['kind']}
+    if kind == 'time':
+        window = entry.get('window')
+        if isinstance(window, dict):
+            days = {key: window[key] for key in ('from', 'to') if ISO_DAY.match(str(window.get(key, '')))}
+            if days:
+                tidy['window'] = days
+        if ISO_MINUTE.match(str(entry.get('proposed', ''))):
+            tidy['proposed'] = entry['proposed']
+        count = entry.get('count')
+        if isinstance(count, int) and not isinstance(count, bool) and 2 <= count <= 4:
+            tidy['count'] = count
+    elif kind == 'yes_no' and _choices_ok(entry.get('choices'), 2, 2):
+        tidy['choices'] = entry['choices']  # without them the reader offers a plain 是 / 否
+    elif kind == 'choose':
+        if _choices_ok(entry.get('choices'), 2, 5):
+            tidy['choices'] = entry['choices']
+        else:
+            tidy['kind'] = 'text'  # options that can't be shown are no choice at all
+    return tidy
+
+
+def slot_specs(body, needs_owner):
+    """Every slot in the body, in order, with its declared or inferred kind."""
+    declared = {spec['slot']: spec for spec in map(slot_spec, needs_owner or [])}
+    return [declared.get(slot) or slot_spec(slot) for slot in BRACKETED.findall(body) if OWNER_SLOT.fullmatch(slot)]
+
+
 def check(task, output):
     value = json.loads(output['result'])
     allowed = {item['source'] for item in task['row']['material']}
@@ -314,8 +394,16 @@ def check(task, output):
             or any(not OWNER_SLOT.fullmatch(slot) for slot in BRACKETED.findall(body))):
         raise RemError(f'Reply draft slot must use 【需要你：<what> — <by when or date not agreed>】. Fix {task.get("candidate", "candidate.json")}.')
     needs_owner = value.get('needs_owner', [])
-    if not isinstance(needs_owner, list) or any(not isinstance(slot, str) for slot in needs_owner):
+    if not isinstance(needs_owner, list):
         raise RemError('Reply draft needs_owner must be a list of slots')
+    compound = next((slot for slot in BRACKETED.findall(body) if COMPOUND.search(slot_what(slot))), '')
+    if compound:
+        raise RemError(f'Reply draft slot {compound} asks two things; one answer per slot: split it into a yes/no slot '
+                       f'and a separate slot for the detail. Fix {task.get("candidate", "candidate.json")}.')
+    problem = next(filter(None, (_slot_problem(entry, body) for entry in needs_owner)), '')
+    if problem:
+        raise RemError(f'Reply draft {problem}. Fix {task.get("candidate", "candidate.json")}.')
+    needs_owner = [_tidy_slot(entry) for entry in needs_owner]
     send = _check_send(task, value, body, needs_owner)
     notes = {key: value[key].strip() for key in ('gist', 'why') if isinstance(value.get(key), str) and value[key].strip()}
     return {key: val for key, val in task['row'].items() if key not in ('material', 'obligations')} | {

@@ -47,7 +47,7 @@ If an owner skill named `email-writing` is supplied with this task, it comes fir
 | Client, prospect, vendor | Concise and professional; "we" for shared work; a small, easy next step. No prices, commitments or approvals the material does not show. |
 | Someone the owner barely knows | Careful and brief; no commitments; ask one question that moves it forward. |
 
-Always: match the thread's language unless the table says otherwise; three or four short paragraphs at most for mail, one to three sentences and no greeting or sign-off for `lark` / `whatsapp`; only what the evidence supports; sign mail with the owner's first name. Chinese to a co-founder or partner: name and a comma as the only opener, no 您, no thanks line, sign with the first name or not at all.
+Always: match the thread's language, greeting included, unless the table says otherwise; three or four short paragraphs at most for mail, one to three sentences and no greeting or sign-off for `lark` / `whatsapp`; only what the evidence supports; sign mail with the owner's first name. Chinese to a co-founder or partner: name and a comma as the only opener, no 您, no thanks line, sign with the first name or not at all.
 
 ## 4. Hand it back as JSON
 
@@ -58,7 +58,11 @@ Write `candidate.json`:
 - `why`: three ordered clauses separated by `；`, in the owner's language: who this is (team, project or organisation · role · relationship to the owner); last agreement (date if supplied) or “no earlier agreement”; what the owner owes and its age if known. Dates must be in `material`.
 - `verdict`: `reply` or `no_reply` (copied from `verdict.json`).
 - `send`: `now` or `owner`, copied from `verdict.json`. You never raise it; you may lower it to `owner` and say why in one clause of `why`.
-- `needs_owner`: each slot in the body, verbatim (empty when none).
+- `needs_owner`: one entry per body slot (empty when none), naming the answer it wants so the owner clicks, not types:
+  - time (any ask for a time, times, a date to meet or availability; never `text`): `{"slot": "<verbatim>", "kind": "time", "window": {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}}`; `window`: the range asked or offered; `"proposed": "YYYY-MM-DDTHH:MM"` when they proposed a time to accept or change; `"count": N` when they want N options (omit any if none). REM offers that time, then free half-hours from the calendar. Never name a time the owner hasn't picked. Write the time zone into the body (theirs if `material` states it, else the owner's), never as a slot.
+  - yes/no, or pick one of named options: `{"slot": "<verbatim>", "kind": "yes_no" (two) or "choose" (2–5), "choices": [{"label": "<owner's language>", "text": "<body words>"}, …]}`; each `text` replaces the slot.
+  - else: `{"slot": "<verbatim>", "kind": "text"}`.
+  One answer per slot: "confirm X and give the place" is a yes/no slot plus a text slot.
 - `sources`: the `source` values, copied exactly, of the entries in `material` the reply relies on (at least one). Nothing else is accepted.
 
 The recipients, mailbox, subject and reply target are fixed. Never send, never contact anyone. Reply DONE.

@@ -682,9 +682,16 @@ def reply_drafts(root: Path, *, local=False, records=None, omitted=()) -> list[d
     if not local:
         return []
     from .drafts import listing
+    from .drafts import slot_specs
     from .writer_mail import attach_writer_mail
     drafts = listing(root, include_pending=True, **({'records': records} if records is not None else {}))
     attach_writer_mail(root, drafts, records, omitted)
+    for draft in drafts:
+        # What kind of answer each owner slot wants (#3301): the reader draws a yes/no as buttons and a time as
+        # openings from the calendar it already holds, instead of guessing from the slot's words.
+        specs = slot_specs(draft.get('body') or '', draft.get('needs_owner'))
+        if specs:
+            draft['slots'] = specs
     return drafts
 
 

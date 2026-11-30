@@ -11,7 +11,10 @@ def test_reply_draft_allows_undated_requests_within_its_instruction_budget():
     from connectonion.skills_catalog import useful_skills_dir
 
     text = (useful_skills_dir() / 'rem-reply-draft/SKILL.md').read_text()
-    assert len(text) < 6_000
+    # 6,000 until #3301/#3312: declaring each owner slot's kind (time with a window, a proposed time and a count;
+    # yes/no; choose; text) and putting the time zone in the body, so the owner clicks instead of typing, took
+    # ~910 characters. The trialled text above it was left as written rather than squeezed to fit.
+    assert len(text) < 7_000
     assert 'date not agreed' in text and 'no earlier agreement' in text
     assert 'days from Today if dated, else unknown' in text
     assert 'Dates must be in `material`' in text

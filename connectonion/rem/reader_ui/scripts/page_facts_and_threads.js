@@ -659,7 +659,7 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
     chips[i].textContent = fills[i] ?? slotWhat(part);
     chips[i].classList?.toggle("filled", !!fills[i]);
     notice.textContent = "";
-  }));
+  }, "", (draft.slots || []).find(spec => spec.slot === part), /[\u4e00-\u9fff]/.test(draft.body.replace(/【[^】]*】/g, ""))));
   // Keep the original template and restore each control independently, including a
   // meeting time whose required location is still blank. Answers are plain text.
   slots.forEach(([, i], n) => { if (answers[i]) rows[n].setAnswerState(answers[i]); });
@@ -807,7 +807,8 @@ function schedulingQuestion(what) {
     || /(?:方便|可用|可选|空闲|有空|会面|开会|会议|通话|见面|约谈|面试|演示).{0,8}(?:时间|时段)|(?:时间|时段).{0,6}(?:方便|有空)/.test(what)
     || /\b(?:available times?|time slots?|(?:your|my|meeting) availability|availability for (?:a |the )?(?:meeting|call)|times? that work for you|time (?:for|to) (?:a |the )?(?:meet(?:ing)?|call|chat|interview|demo)|(?:meeting|call|interview|demo) times?)\b/i.test(what);
 }
-function calendarSlotChoices(calendar, now = Date.now()) {
+// `range` is the window the correspondent asked for ({from, to} dates), when the drafter declared one (#3301).
+function calendarSlotChoices(calendar, now = Date.now(), range = null) {
   const window = calendar?.window;
   const instant = text => typeof text === "string" && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(text) ? Date.parse(text) : NaN;
   const saved = instant(calendar?.saved_at), start = instant(window?.start), end = instant(window?.end);
@@ -843,7 +844,7 @@ function calendarSlotChoices(calendar, now = Date.now()) {
   for (let at = first; at + halfHour <= Math.min(end, now + 21 * day) && choices.length < 3; at += halfHour) {
     const local = Object.fromEntries(clock.formatToParts(at).map(({type, value}) => [type, value]));
     const date = [local.year, local.month, local.day].join("-");
-    if (date === lastDay || ["Sat", "Sun"].includes(local.weekday) || +local.hour < 9 || +local.hour >= 17
+    if (date === lastDay || (range?.from && date < range.from) || (range?.to && date > range.to) || ["Sat", "Sun"].includes(local.weekday) || +local.hour < 9 || +local.hour >= 17
         || allDay.some(([from, to]) => from <= date && date < to)
         || busy.some(([from, to]) => from < at + halfHour && at < to)) continue;
     const until = new Date(at + halfHour);
@@ -853,8 +854,12 @@ function calendarSlotChoices(calendar, now = Date.now()) {
   }
   return choices;
 }
-function schedulingInputs(row, needsPlace, fills, i, onChange, keep) {
-  const suggestions = REM.shared ? [] : calendarSlotChoices(REM.calendar);
+function schedulingInputs(row, needsPlace, fills, i, onChange, keep, spec = null) {
+  const range = spec?.window || null;
+  // The time they proposed, declared by the drafter: accepting it is one click, shown first.
+  const proposed = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(spec?.proposed || "")
+    ? t("As proposed: {time}", { time: fmtDate(spec.proposed.slice(0, 10)) + " · " + spec.proposed.slice(11) }) : "";
+  const suggestions = [...(proposed ? [proposed] : []), ...(REM.shared ? [] : calendarSlotChoices(REM.calendar, Date.now(), range))];
   const field = (label, suffix) => el("input", { type: "text", "aria-label": t(label), placeholder: t(label),
     ...(keep ? { "data-keep": keep + ":" + i + suffix } : {}) });
   const time = field("Meeting time or alternatives", "");
@@ -866,18 +871,20 @@ function schedulingInputs(row, needsPlace, fills, i, onChange, keep) {
     const answer = time.value.trim(), location = place?.value.trim();
     fills[i] = answer && (!place || location) ? [answer, location].filter(Boolean).join(" · ") : undefined;
     const offered = times();
-    for (const [choice, button] of buttons) button.setAttribute("aria-pressed", String(offered.includes(choice)));
+    for (const [choice, button] of buttons) button.setAttribute("aria-pressed", String(offered.includes(said(choice))));
     onChange();
   };
-  row.appendChild(el("span", { text: t(suggestions.length ? "Choose one or more times, or enter your own."
+  row.appendChild(el("span", { text: spec?.count > 1 && suggestions.length ? t("Choose {n} times, or enter your own.", { n: spec.count })
+    : t(suggestions.length ? "Choose one or more times, or enter your own."
     : "No verified calendar times. Enter a time manually.") }));
+  const said = choice => choice === proposed ? choice.replace(/^[^:：]*[:：]\s*/, "") : choice;
   for (const choice of suggestions) {
     const button = el("button", { type: "button", "aria-pressed": "false", text: choice });
     buttons.set(choice, button);
     button.onclick = () => {
       const offered = times();
-      if (offered.includes(choice)) time.value = offered.filter(value => value !== choice).join(" / ");
-      else if (calendarSlotChoices(REM.calendar).includes(choice)) time.value = [...offered, choice].join(" / ");
+      if (offered.includes(said(choice))) time.value = offered.filter(value => value !== said(choice)).join(" / ");
+      else if (choice === proposed || calendarSlotChoices(REM.calendar, Date.now(), range).includes(choice)) time.value = [...offered, said(choice)].join(" / ");
       else { button.disabled = true; time.focus(); return; }
       time.dispatchEvent(new Event("input", { bubbles: true }));
     };
@@ -887,17 +894,24 @@ function schedulingInputs(row, needsPlace, fills, i, onChange, keep) {
   row.appendChild(time);
   if (place) { place.oninput = update; row.appendChild(place); }
 }
-function slotChoices(part, fills, i, onChange, keep) {
+// `spec` is what the drafter declared the slot wants (draft.slots, #3301): a time, a yes/no, one of named options, or
+// text. A yes/no is always two buttons, never a box: one declared before answers were written gets a plain 是 / 否.
+function slotChoices(part, fills, i, onChange, keep, spec = null, zh = false) {
   const what = slotWhat(part);
-  const choices = what.split(/\s+\/\s+|\s*／\s*|\s*｜\s*|\s+\|\s+|\s*还是\s*|\s*或者\s*/).filter(Boolean);
+  const split = what.split(/\s+\/\s+|\s*／\s*|\s*｜\s*|\s+\|\s+|\s*还是\s*|\s*或者\s*/).filter(Boolean);
   const needsPlace = /地点|地址|场地|\b(?:place|location|venue|address|where to meet)\b/i.test(what);
-  const schedule = schedulingQuestion(what) && (choices.length === 1 || needsPlace);
-  const label = choices.length > 1 && !schedule ? t("Your call") : what;
+  const schedule = spec?.kind === "time" || (schedulingQuestion(what) && (split.length === 1 || needsPlace));
+  const declared = !schedule && ["yes_no", "choose"].includes(spec?.kind);
+  const answers = !declared ? split.map(choice => ({ label: choice, text: choice })) : spec.choices?.length ? spec.choices
+    : [{ label: t("Yes"), text: zh ? "是的。" : "Yes." }, { label: t("No"), text: zh ? "不是。" : "No." }];
+  const choices = answers.map(answer => answer.text);
+  const label = !declared && choices.length > 1 && !schedule ? t("Your call") : what;
   const row = el("span", { class: "owner-slot choose", role: "group", "aria-label": label }, [el("span", { class: "k", text: label + (uiLanguage === "zh" ? "：" : ": ") })]);
   if (schedule) {
-    schedulingInputs(row, needsPlace, fills, i, onChange, keep);
-  } else if (choices.length > 1) for (const choice of choices) {
-    const button = el("button", { type: "button", "aria-pressed": "false", text: choice });
+    schedulingInputs(row, needsPlace, fills, i, onChange, keep, spec);
+  } else if (choices.length > 1) for (const answer of answers) {
+    const choice = answer.text;
+    const button = el("button", { type: "button", "aria-pressed": "false", "data-answer": choice, text: answer.label });
     button.onclick = () => {
       fills[i] = choice;
       for (const other of row.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
@@ -920,7 +934,7 @@ function slotChoices(part, fills, i, onChange, keep) {
       inputs[0].dispatchEvent(new Event("input", { bubbles: true }));
     } else {
       fills[i] = choices.includes(state[0]) ? state[0] : undefined;
-      for (const button of row.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.textContent === fills[i]));
+      for (const button of row.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.answer === fills[i]));
       onChange();
     }
   };
@@ -932,18 +946,17 @@ function slotName(parts, i) {
   const what = slotWhat(parts[i]).trim();
   return label || (what.length > 24 ? what.slice(0, 22).replace(/\s+\S*$/, "") + "…" : what);
 }
-// "Choose above" did not say what: the hint names each choice still open, and a tap on a name takes you to it.
+// The slot's words show once, as the label of its choice row; the hint beside Send is only a count, and a tap on it
+// goes to the first choice still open (owner, 2026-11-22: one pending choice showed three times on the card).
 function chooseHint(hint, open) {
-  const zh = uiLanguage === "zh";
-  hint.replaceChildren(t(open.length === 1 ? "1 choice left: " : "{n} choices left: ", { n: open.length }), ...open.flatMap(([name, row], k) => {
-    const jump = el("a", { href: "#", class: "slot-jump", text: name });
-    jump.onclick = event => {
-      event.preventDefault();
-      row.scrollIntoView({ block: "center", behavior: motionStilled() ? "auto" : "smooth" });
-      row.querySelector("button, input")?.focus({ preventScroll: true });
-    };
-    return [k ? (zh ? "、" : ", ") : "", jump];
-  }));
+  const jump = el("a", { href: "#", class: "slot-jump", text: t(open.length === 1 ? "1 choice left" : "{n} choices left", { n: open.length }) });
+  jump.onclick = event => {
+    event.preventDefault();
+    const row = open[0][1];
+    row.scrollIntoView({ block: "center", behavior: motionStilled() ? "auto" : "smooth" });
+    row.querySelector("button, input")?.focus({ preventScroll: true });
+  };
+  hint.replaceChildren(jump);
 }
 // What REM did, in one line: the message it read and what it wrote, on the card and in full screen alike.
 function remDid(draft) {
@@ -961,7 +974,7 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
   // the letter keeps a marker in their place that shows the answer once it is chosen.
   const isSlot = part => /^(?:\[|［|【)/.test(part), markers = {};
   const syncChoices = () => {
-    for (const [i, marker] of Object.entries(markers)) marker.textContent = fills[i] || slotWhat(parts[i]);
+    for (const [i, marker] of Object.entries(markers)) marker.textContent = fills[i] || t("to choose");
     status.textContent = "";
     // An open part leaves Send clickable and only looking unready (aria-disabled): a disabled button swallowed the
     // owner's click without a word (2026-11-18, a Lark reply to the Jane card); the click now says what is missing.
@@ -971,7 +984,7 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
     if (open.length) chooseHint(hint, open.map(i => [slotName(parts, i), rowAt[i]]));
   };
   const rowAt = {};
-  const choiceRows = parts.map((part, i) => isSlot(part) ? (rowAt[i] = slotChoices(part, fills, i, () => syncChoices(), draft.id && "slot:" + draft.id)) : null).filter(Boolean);
+  const choiceRows = parts.map((part, i) => isSlot(part) ? (rowAt[i] = slotChoices(part, fills, i, () => syncChoices(), draft.id && "slot:" + draft.id, (draft.slots || []).find(spec => spec.slot === part), /[\u4e00-\u9fff]/.test(draft.body.replace(/【[^】]*】/g, "")))) : null).filter(Boolean);
   const hint = el("span", { class: "choose-hint" });
   const provider = draft.provider === "gmail" ? "Gmail" : "Outlook";
   const status = el("p", { class: "quiet-line mail-status", role: "status" });
@@ -1022,7 +1035,7 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
     letter = el("div", { class: "mail-body" + (draft.gist ? " bilingual" : "") }, [
       el("div", { class: "mail-text", ...(parts.length > 1 ? {} : {text: draft.body}) },
         // The choice row is a block of its own, so the blank lines around it would only add height.
-        parts.length > 1 ? parts.map((part, i) => isSlot(part) ? (markers[i] = el("span", { class: "slot-ref", text: slotWhat(part) })) : part) : []),
+        parts.length > 1 ? parts.map((part, i) => isSlot(part) ? (markers[i] = el("span", { class: "slot-ref", text: t("to choose") })) : part) : []),
       // Why this reply sits under the owner's-language reading, beside the letter, not under it.
       draft.gist ? el("div", { class: "mail-gist" }, [el("span", { class: "k", text: gistTitle(draft.gist) }), el("p", { text: draft.gist }), why]) : null]),
     // The dock: REM's choices, a defect if any, and Send. On a phone it is pinned above the tab bar together, so
