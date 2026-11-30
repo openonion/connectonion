@@ -1510,9 +1510,16 @@ function permissionsPanel(r) {
   if (lines.length) {
     return panel("Permissions", [el("ul", { class: "perm-list" }, lines.map(line => el("li", { html: inline(line, r.path) })))]);
   }
-  // Nothing to list: the page's 策略 section says where they stand (#3542). The old "none inferred yet" line
-  // sat beside it and said the opposite.
-  return null;
+  // On the owner's own reader the page's 策略 section says where they stand (#3542): the panel points there in
+  // one line instead of saying "none inferred yet" beside a section that has just said otherwise.
+  const policy = typeof policyOf === "function" ? policyOf(r) : null;
+  if (policy) {
+    const count = mode => policy.topics.filter(row => row.mode === mode).length;
+    const words = [t({ blocked: "Blocked", stranger: "Stranger", contact: "Contact", whitelisted: "Whitelisted", admin: "Admin" }[policy.level] || "Stranger"),
+      t("{n} flow by themselves", { n: count("auto") }), t("{n} ask first", { n: count("ask") }), t("{n} never", { n: count("never") })];
+    return panel("Permissions", [el("p", { class: "perm-list" }, [el("a", { href: href(r) + "&h=policy", text: words.join(uiLanguage === "zh" ? "，" : ", ") })])]);
+  }
+  return panel("Permissions", [el("p", { class: "perm-empty", text: t("No permissions inferred yet") })]);
 }
 function pageJumpBar(r, toc) {
   if (toc.length < 2) return null;

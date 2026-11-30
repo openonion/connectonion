@@ -248,8 +248,13 @@ def test_the_section_speaks_chinese(reader):
     assert "到这里的内容，这些人都能看到：Mara Ostrowski、Tomás Reyes。" in reader(AGENT, language="zh").locator("#policy .pol-facts").inner_text()
 
 
-def test_someone_with_no_policy_has_no_section_and_a_saved_page_offers_no_controls(reader):
-    assert reader(INES).locator("#policy").count() == 0
+def test_someone_with_no_policy_is_a_stranger_in_words_and_a_saved_page_offers_no_controls(reader):
+    """Someone nobody wrote a policy for used to have no section at all. On a real notebook that is nearly
+    everyone, so the feature was invisible and the first choice had nowhere to be made: the section now
+    opens on where they stand, with the line for a first topic under it."""
+    unwritten = reader(INES).locator("#policy")
+    assert unwritten.locator(".pol-level").inner_text() == "Stranger: they cannot reach your agent."
+    assert unwritten.locator(".pol-topics li").count() == 0 and unwritten.locator(".pol-input").count() == 1
     page = reader(MARA, live=False)
     assert page.locator("#policy button, #policy input").count() == 0
     assert rows(page)["pricing"].locator(".pol-word").inner_text() == "Ask me first"
@@ -260,7 +265,7 @@ def test_memory_changes_says_which_policies_the_night_changed_and_links_each_to_
     rows = page.locator("#policy-changes li")
     lines = lambda row: [line for line in row.inner_text().split("\n") if line]
     assert lines(rows.nth(0)) == ["Mara Ostrowski", "Flows by itself: pilot usage", "Waits for you: pricing"]
-    assert lines(rows.nth(1)) == ["Tomás Reyes", "Waits for someone else: Mara's contract (people/mara-ostrowski)"]
+    assert lines(rows.nth(1)) == ["Tomás Reyes", "Waits for someone else: Mara's contract (Mara Ostrowski)"]
     assert rows.nth(0).locator("a").get_attribute("href") == "#r=people%2Fmara-ostrowski.md&h=policy"
     assert reader("view=changes", language="zh").locator("#policy-changes li p").first.inner_text() == "自动流动：pilot usage"
 

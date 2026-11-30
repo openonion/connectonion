@@ -789,6 +789,8 @@ const UI = {
     "How this topic flows": "这个话题怎么流动",
     "This line was not counted: {what}": "这一条没有生效：{what}",
     "Nobody has said whose machine this is, so anything stored here asks you first. Whose is it?": "还没人说过这台机器是谁的，所以往这里存东西都会先问你。它是谁的？",
+    "Blocked": "已拉黑", "Stranger": "陌生人", "Contact": "联系人", "Whitelisted": "白名单", "Admin": "管理员",
+    "{n} flow by themselves": "{n} 个自动", "{n} ask first": "{n} 个先问", "{n} never": "{n} 个不提",
     "Mine": "我的", "Someone else's": "别人的", "someone else": "别人",
     "1 thing for them is waiting for your answer": "有 1 件给对方的内容在等你决定",
     "{n} things for them are waiting for your answer": "有 {n} 件给对方的内容在等你决定",
