@@ -34,7 +34,9 @@ from ..network.trust import flow, nodes, record
 from . import flows
 from .files import EMAIL, Notebook, read_json, state_path
 
-DELIVERED = ('drafts:', 'approvals:')
+DELIVERED = ('drafts:', 'approvals:', 'sent:')
+SENT_DAYS = 365
+COVERAGE = 'policy-backfill.json'
 TIER_LINE = re.compile(r'^- Direct send: (partner|close|none|never)\b', re.M)
 
 
@@ -187,20 +189,69 @@ def _utc(stamp: str) -> datetime:
 
 
 def backfill(root) -> int:
-    """Copy what the old files say was sent into the record, once each, as `source: observed`.
+    """Copy what was sent before the record existed into it, once each, as `source: observed`.
 
-    The old files are pruned and rewritten; the record is not. Idempotent by `ref`.
+    Two places say so: the files REM's own send paths keep (drafts, the outbox), and the mail archive, which
+    holds everything the owner sent from his own mailbox. The second is nearly all of it: without it the
+    record knows one or two sends and no topic can be opened or suggested for anyone. Idempotent by `ref`.
     """
     have = {row.get('ref') for row in record.rows(root)}
-    added = 0
-    for row in reversed(flows.rows(root)):
-        if row['ref'] in have or 'disagrees' in row:
+    old = [{'at': _utc(row['at']).strftime('%Y-%m-%dT%H:%M:%SZ'), 'flow': row['flow'], 'ref': row['ref'],
+            'what': row['what'], 'to': [node(target) for target in row['to']], 'via': row['via'], 'outcome': 'allow',
+            'decided_by': 'owner' if row['decided_by'] == 'owner' else 'rule', 'rule': 'observed', 'source': 'observed'}
+           for row in reversed(flows.rows(root)) if row['ref'] not in have and 'disagrees' not in row]
+    record.extend(root, old)
+    return len(old) + backfill_sent(root)['added']
+
+
+def _sent_mail(root, since: str) -> list:
+    """(id, provider, time, subject, recipients) of every archived message the owner sent since `since`."""
+    import json
+    import sqlite3
+    from contextlib import closing
+    from .store_messages import owner_addresses
+    mine, database = sorted(owner_addresses(root)), state_path(root, 'rem.db')
+    if not mine or not database.is_file():
+        return []
+    with closing(sqlite3.connect(f'file:{database}?mode=ro', uri=True)) as db:
+        found = db.execute("select id, source, time, subject, recipients from messages where source in ('gmail', 'outlook') "
+                           'and lower(sender) in (' + ','.join('?' for _ in mine) + ') and time >= ? order by time, id',
+                           (*mine, since)).fetchall()
+    return [(key, source, time, subject or '', [address.casefold() for address in json.loads(to or '[]')
+                                                if address.casefold() not in mine])
+            for key, source, time, subject, to in found]
+
+
+def backfill_sent(root, now: datetime = None) -> dict:
+    """The owner's own sent mail of the last year, each message one observed `tell` he decided.
+
+    `ref` is `sent:<provider>:<message id>`, so a second run adds nothing. A recipient with a person page is
+    that node; any other stays `mail:<address>`. What was read and what was left out is written to
+    `.state/policy-backfill.json` and returned: a count nobody can check is not coverage.
+    """
+    from datetime import timedelta
+    since = ((now or datetime.now(timezone.utc)) - timedelta(days=SENT_DAYS)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    have, pages, new, skipped, reached = {row.get('ref') for row in record.rows(root)}, flows._pages_by_address(root), [], 0, set()
+    mail = _sent_mail(root, since)
+    for key, provider, time, subject, to in mail:
+        if not to or not time:
+            skipped += 1   # a note to himself, or a message the archive holds no date for
             continue
-        record.append(root, at=_utc(row['at']).strftime('%Y-%m-%dT%H:%M:%SZ'), flow=row['flow'], ref=row['ref'],
-                      what=row['what'], to=[node(target) for target in row['to']], via=row['via'], outcome='allow',
-                      decided_by='owner' if row['decided_by'] == 'owner' else 'rule', rule='observed', source='observed')
-        added += 1
-    return added
+        reached.update(to)
+        if 'sent:' + key not in have:
+            new.append({'at': _utc(time).strftime('%Y-%m-%dT%H:%M:%SZ'), 'flow': 'tell', 'ref': 'sent:' + key,
+                        'what': [{'title': subject, 'level': 'personal'}], 'via': provider, 'outcome': 'allow',
+                        'to': [node(pages.get(address, 'mail:' + address)) for address in to],
+                        'decided_by': 'owner', 'rule': 'observed', 'source': 'observed'})
+    record.extend(root, new)
+    coverage = {'at': record.now(), 'since': since, 'sent': len(mail), 'added': len(new),
+                'already': len(mail) - skipped - len(new), 'no_recipient_or_date': skipped,
+                'recipients': len(reached), 'recipients_with_page': sum(1 for address in reached if address in pages),
+                'not_read': 'chat messages the owner sent (WhatsApp, WeChat, Lark) are not in the message store'}
+    if mail:
+        from .files import write_json
+        write_json(state_path(root, COVERAGE), coverage, readable=True)
+    return coverage
 
 
 def _as_told(row: dict) -> dict:
@@ -217,6 +268,12 @@ def told(root) -> dict[str, list[dict]]:
             if row.get('ref', '').startswith(DELIVERED) and row.get('outcome') == 'allow']
     have = {row['ref'] for row in kept}
     rows = kept + [row for row in flows.rows(root) if row['ref'] not in have]
+    # A reply REM's own path sent is also in the mail archive: the same subject to the same people within
+    # minutes is one send, and the row that knows who decided it is kept.
+    own = {(row['what'][0]['title'], tuple(row['to']), _utc(row['at']).strftime('%Y-%m-%dT%H')) for row in rows
+           if not row['ref'].startswith('sent:')}
+    rows = [row for row in rows if not row['ref'].startswith('sent:')
+            or (row['what'][0]['title'], tuple(row['to']), _utc(row['at']).strftime('%Y-%m-%dT%H')) not in own]
     return flows.told(root, sorted(rows, key=lambda row: _utc(row['at']), reverse=True))
 
 

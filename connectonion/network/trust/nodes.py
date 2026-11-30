@@ -408,3 +408,28 @@ def set_topic(root: Path, node_id: str, topic: str, tags: list, mode: str, by: s
                         decided_by='owner', outcome='allow', rule='owner')
     entry = {'topic': topic, 'tags': tags, 'level': 'personal', 'evidence': row['id'], 'at': row['at']}
     _edit(root, node_id, lambda config: clear(config)['open'].append(entry))
+
+
+SOMEONE_ELSE = 'someone-else'
+
+
+def ensure(root: Path, node_id: str, fields: dict) -> bool:
+    """Create a node's policy file from facts code holds, if it has none. Never touches one that exists:
+    what the owner or the night wrote there stands. True when it was created."""
+    if _path(root, node_id).exists():
+        return False
+    _edit(root, node_id, lambda config: config.update(fields))
+    return True
+
+
+def set_owner(root: Path, node_id: str, mine: bool) -> None:
+    """The owner says whose machine a device is: his, or someone else's. Until he does it belongs to nobody
+    known, and everything stored there asks first. His answer is a row in the record like his other choices."""
+    edge = {'rel': 'belongs_to', 'to': OWNER if mine else SOMEONE_ELSE, 'verified': 'owner'}
+
+    def change(config):
+        config['edges'] = [kept for kept in config.get('edges') or [] if kept.get('rel') != 'belongs_to'] + [edge]
+
+    _edit(root, node_id, change)
+    record.append(root, flow='edge', what=[{'title': f'belongs_to {edge["to"]}'}], to=[node_id], via='policy',
+                  decided_by='owner', outcome='allow', rule='owner')

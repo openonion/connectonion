@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: stdlib only | imported by [nodes.py, flow.py, rem/policy.py] | tested by [tests/unit/test_policy_flow.py]
   Data flow: append(root, flow=…, what=…, to=…) → one JSON line in <notebook>/.state/flows.jsonl → rows(root)
   State/Effects: appends under an exclusive flock, fsynced; never rewrites or deletes a line
-  Integration: exposes append, rows, now | DD-082 "one record"
+  Integration: exposes append, extend, rows, now | DD-082 "one record"
 
 A row:
 
@@ -63,12 +63,11 @@ def _lock(handle) -> None:
         fcntl.flock(handle, fcntl.LOCK_EX)
 
 
-def append(root: Path, *, at: str = None, **fields) -> dict:
-    """Append one row and return it with its id. The lock makes the id's counter and the line one step.
-
-    The lock is on a file beside the record, held until the row is on disk, so the record itself is only
-    ever opened for reading and for appending.
-    """
+def extend(root: Path, new: list[dict]) -> list[dict]:
+    """Append many rows in one step: one lock, one read for the counter, one sync. Each row may carry its own
+    `at`; ids are still per day and count up from what is already there."""
+    if not new:
+        return []
     path = _file(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + '.lock'), 'a+b') as held:
@@ -76,10 +75,22 @@ def append(root: Path, *, at: str = None, **fields) -> dict:
             held.write(b'\0')
             held.flush()
         _lock(held)
-        at = at or now()
-        row = {'id': f'f-{at[:10].replace("-", "")}-{len(rows(root)) + 1}', 'at': at, 'source': 'system', **fields}
+        count, written = len(rows(root)), []
         with open(path, 'a', encoding='utf-8') as out:
-            out.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + '\n')
+            for number, fields in enumerate(new, count + 1):
+                at = fields.get('at') or now()
+                row = {'source': 'system', **fields, 'id': f'f-{at[:10].replace("-", "")}-{number}', 'at': at}
+                out.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + '\n')
+                written.append(row)
             out.flush()
             os.fsync(out.fileno())
-    return row
+    return written
+
+
+def append(root: Path, *, at: str = None, **fields) -> dict:
+    """Append one row and return it with its id. The lock makes the id's counter and the line one step.
+
+    The lock is on a file beside the record, held until the row is on disk, so the record itself is only
+    ever opened for reading and for appending.
+    """
+    return extend(root, [{**fields, **({'at': at} if at else {})}])[0]

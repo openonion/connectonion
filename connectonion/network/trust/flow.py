@@ -121,6 +121,11 @@ def _holds(compiled: dict, node_id: str, fact: dict) -> bool:
     node = compiled['nodes'].get(node_id)
     if not node or node['kind'] not in OWN:
         return node_id == nodes.OWNER
+    # A machine is the owner's when a verified edge says so. One nobody has claimed (a server `co server`
+    # knows only by its ssh target) is not his by default: what is stored there asks until he says whose it is.
+    if node['kind'] == 'device' and not any(edge['to'] == nodes.OWNER and edge['verified'] in nodes.VERIFIED
+                                            for edge in _edges(compiled, 'belongs_to', src=node_id)):
+        return False
     limit = node.get('store_level' if node['kind'] == 'device' else 'process_level', 'personal')
     return _rank(fact.get('level', 'personal')) <= _rank(limit)
 
