@@ -1,7 +1,7 @@
 """
 Purpose: read a directory with a deadline, so a wedged or privacy-prompting folder can never hang a command (#3489)
 LLM-Note:
-  Dependencies: imports from [os, threading, time, pathlib] | imported by [useful_tools/wechat.py, cli/commands/wechat_commands.py]
+  Dependencies: imports from [os, threading, time, fnmatch, pathlib] | imported by [useful_tools/wechat.py, cli/commands/wechat_commands.py]
   Data flow: listdir_bounded / glob_bounded / walk_bounded -> the names, or BoundedTimeout whose .reason names the folder and the deadline
   State/Effects: read-only | a read that timed out is remembered for STUCK_SECONDS, so a second call returns at once instead of leaving another thread blocked in open(2)
   Integration: the daemon thread is the only way to bound open(2)/readdir, which cannot be cancelled on macOS; the thread is abandoned, never joined
@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Callable
 
@@ -81,7 +82,17 @@ def listdir_bounded(directory: str | Path, timeout: float = DEFAULT_TIMEOUT) -> 
 def glob_bounded(directory: str | Path, pattern: str, timeout: float = DEFAULT_TIMEOUT) -> list[Path]:
     """One directory's matches for `pattern`, sorted; BoundedTimeout when the directory will not list."""
     path = Path(directory)
-    return _bounded(f"listing {pattern}", path, timeout, lambda: sorted(path.glob(pattern)))
+
+    def read() -> list[Path]:
+        # Listed with os.scandir, not Path.glob: on Python 3.13 pathlib binds its own scandir when it
+        # is imported, so a test that wedges os.scandir never reached glob and the timeout went untested.
+        try:
+            names = [entry.name for entry in os.scandir(path)]
+        except (FileNotFoundError, NotADirectoryError):
+            return []  # no such folder has no matches, as Path.glob answers
+        return sorted(path / name for name in names if fnmatchcase(name, pattern))
+
+    return _bounded(f"listing {pattern}", path, timeout, read)
 
 
 def walk_bounded(directory: str | Path, pattern: str = "*.db", timeout: float = DEFAULT_TIMEOUT) -> list[Path]:
