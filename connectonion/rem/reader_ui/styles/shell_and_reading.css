@@ -1784,7 +1784,7 @@
     .r4 .r4-name { margin-top: 0; }
     .r4-sub { font-size: var(--s-body); margin-top: var(--u3); }
     .r4-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .r4-said li, .r4-topics li { grid-template-columns: minmax(0, 1fr); gap: var(--u1); }
+    .r4-said li, .r4-topics li, .r4-told li { grid-template-columns: minmax(0, 1fr); gap: var(--u1); }
     .said-src { flex-direction: row; gap: var(--u2); }
     .tl-m { padding-left: 0; }
     .tl-e { grid-template-columns: 58px 16px minmax(0, 1fr); }

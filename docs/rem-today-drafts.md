@@ -107,7 +107,7 @@ Each person's page carries a send policy as its `Direct send` fact (D-101):
 | `never` | draft-only | a draft only; only the owner sets it, and REM's rule never raises it |
 
 - **Who sets it.** REM, from the relationship the page already states (co-founder or partner is `partner`); a line it wrote says `(set by REM, DATE; change it any time)`. The owner sets any person's tier in one click: **以后直接发给他 / Send to them directly from now on** or **以后先给我看 / Show me first from now on**, in the reply card's ⋯ and the person page's ⋯ (`POST /rem/direct-send`, `direct_send.set_tier`). His line reads `(set by you, DATE: reason)` and REM never changes it again.
-- **Every change is recorded,** REM's and the owner's, one JSON line each in `.state/direct_send.jsonl` with when, who and why.
+- **Every change is recorded,** REM's and the owner's, one JSON line each in `.state/direct_send.jsonl`: `at`, `page`, `value`, `by` (`owner` or `rem`) and `reason`. The night's digest of what the owner did (`.state/owner-today.md`) lists only his own changes; a tier REM set itself is not one.
 - **Never in the small hours.** A reply REM sends itself never leaves before 07:00 in the notebook's time zone: the hold ends at 07:00 instead, so the owner wakes to it with Undo.
 - **A private fact holds it.** A reply that carries a passage labelled private waits for the owner, whatever the tier.
 - **Today says so.** While REM's own reply is held, the Undo bar names it: **Sending to {name} at {time} · {left} to undo / {time} 发给 {name} · 还有 {left} 可撤销**. Sent ones are counted in "Replied to N people for you".

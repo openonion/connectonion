@@ -967,8 +967,23 @@ function personPage(r) {
   const bentoKids = [personFuse(r), personQuotes(r),
     el("div", { class: "stack2" }, [railUnsure(r), railSources(r)].filter(Boolean)), personSessions(r)]
     .filter(n => n && (!n.classList?.contains("stack2") || n.childElementCount > 0));
-  return el("div", { class: "r4 r4-person n3-person" }, [personHead(r), personTimeline(r, { lead: true }),
+  return el("div", { class: "r4 r4-person n3-person" }, [personHead(r), personTimeline(r, { lead: true }), personTold(r),
     bentoKids.length ? el("div", { class: "bento" }, bentoKids) : null].filter(Boolean));
+}
+// What they know from me (#3547): each thing sent to them, newest first, as a sentence that says who sent it and how.
+// A record of the past, so no count and no action; a person who was told nothing has no section at all.
+const TOLD_VIA = { outlook: "Outlook", gmail: "Gmail", lark: "Lark", whatsapp: "WhatsApp" };
+function personTold(r) {
+  if (!r.told?.length) return null;
+  const rows = r.told.map(row => {
+    const via = TOLD_VIA[row.via] || row.via;
+    const what = row.what.map(item => item.page && item.page !== r.path && byPath(item.page)
+      ? el("a", { href: "#r=" + encodeURIComponent(item.page), text: item.title }) : el("span", { text: item.title }));
+    const who = row.decided_by === "rem" ? t("REM wrote to them by {via}, on its own:", { via }) : t("You wrote to them by {via}:", { via });
+    const doubt = row.disagrees ? el("span", { class: "told-doubt", text: (uiLanguage === "zh" ? "" : " ") + t("The outbox and the draft do not agree about this send.") }) : null;
+    return el("li", {}, [el("span", { class: "d", text: fmtDate(row.at) }), el("span", { class: "x" }, [who + (uiLanguage === "zh" ? "" : " "), ...what, doubt])]);
+  });
+  return el("section", { class: "widget r4-sec r4-told", id: "what-they-know" }, [widgetHead("message-square-reply", t("What they know from me")), el("ol", {}, rows)]);
 }
 // The fuse: a heavy line from the first exchange REM knows to today, one tick per dated
 // exchange in the record. Positions are the real dates; nothing is spaced for looks.

@@ -2500,6 +2500,21 @@ pinned to that edge: it comes into view with the draft.
   queued for the next pass or background updates are off. A page simply in
   English with nothing requested says nothing. Opening the page only queues
   it, so the reader never says "translating"; cached translations preserve the original Sources lines.
+- **What they know from me** (**对方从我这里知道的**, #3547): on your own reader,
+  under the exchanges, every reply that reached this person, newest first, one
+  sentence each: the date, who sent it and how ("You wrote to them by Outlook:"
+  or "REM wrote to them by Outlook, on its own:") and its subject, linked to the
+  page its thread belongs to when that is another page. No count, no button. A
+  person nobody told anything has no such section, and a shared page never
+  carries one. The rows are derived when the page is built, read-only, from
+  `.state/approvals.json` and `.state/drafts/` by `connectonion/rem/flows.py`,
+  whose docstring holds the one flow schema; a recipient (the reply's `to`, and
+  an Outlook reply's cc) is matched to a person by the addresses on that
+  person's own Email line, and a chat recipient with no address is kept as
+  `<channel>:<to>`. When the outbox and the
+  draft tell one send differently, both are kept and the row says they do not
+  agree. A send-tier change, a consent and a mark tell nobody anything and are
+  not flows.
 - **Candidate correction for Related pages (#2624):** repeated snippets may be
   compacted only when their text, origin page, citation IDs, privacy state and
   original/translated state match. A destination page's introduction is never

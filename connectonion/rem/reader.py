@@ -380,6 +380,15 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     links = {} if today else relationships(records)
     for record in records:
         record["relations"] = links.get(record["path"], [])
+    if not strip_public and not today:
+        # What each person has been told, by the owner or by REM (#3547): only on his own private reader, since it
+        # names what was sent to whom; never a shared or public one. A person with none gets no key, so the page
+        # draws no empty section. The page texts are already read: the address lookup uses them.
+        from .flows import told
+        flowed = told(root, texts={r["path"]: r["text"] for r in records if r["category"] == "people"})
+        for record in records:
+            if record["path"] in flowed:
+                record["told"] = flowed[record["path"]]
     from .reader_model import graph_snapshot, topic_mentions
     from .topic_map import scan_topics, topic_aliases
     # A topic stub has no links of its own yet; the cited sentences that name it are the links.
