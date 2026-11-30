@@ -2512,7 +2512,28 @@ pinned to that edge: it comes into view with the draft.
   by the addresses on that person's own Email line. When the outbox and the
   draft tell one send differently, both are kept and the row says they do not
   agree. A send-tier change, a consent and a mark tell nobody anything and are
-  not flows.
+  not flows. Since #3542 the rows come first from the flow record,
+  `.state/flows.jsonl` (`connectonion/rem/policy.py`): every send writes a
+  delivery row when it leaves, and the night copies older sends in from the two
+  files once each. What the old files say and nobody copied yet is still shown,
+  so the page is the same before and after.
+- **A reply or hand-off REM would make by itself asks the policy first**
+  (#3542). When the person or agent it goes to has a policy file
+  (`people/<name>.policy.md`), `should_flow` decides: what is open to them goes
+  out through the usual 10-minute hold; anything else becomes **one card in
+  Today's approve list** that says what would go to whom and which line stopped
+  it. Approve answers it and the reply enters the same hold, with the same
+  Undo; Decline records a no and nothing is sent; unanswered for 24 hours it is
+  cancelled with that reason, and the reply stays yours to send. When the yes
+  is someone else's to give (a topic you marked "ask them first", or material
+  about a third person), the card reads as waiting on that person and your
+  click records their answer. With no policy file the direct-send tier decides
+  exactly as before. While a reply REM queued is held, the tier line on the
+  page and the policy are read again each minute: "never" said during the hold
+  stops it. Your own Send is never asked about; it is recorded as yours.
+- **The morning digest by email** goes only to an address the notebook knows
+  as your own; any other `notify.target` fails the send and `co rem doctor`
+  says why.
 - **Candidate correction for Related pages (#2624):** repeated snippets may be
   compacted only when their text, origin page, citation IDs, privacy state and
   original/translated state match. A destination page's introduction is never
