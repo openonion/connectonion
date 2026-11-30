@@ -146,6 +146,9 @@ def classify(compiled: dict, red: list, what: list, to: list) -> tuple[str, str,
 
 def _classify(compiled: dict, red: list, what: list, to: list) -> tuple[str, str, list, str]:
     reached, doubts = audience(compiled, to)
+    if not reached:
+        # Nobody named is not "stays on my own machines": with no audience every check below passes vacuously.
+        return 'high', 'no recipient this side can name', reached, nodes.OWNER
     known = [(node_id, compiled['nodes'][node_id]) for node_id in reached if node_id in compiled['nodes']]
     for node_id, node in known:
         if node['level'] == 'blocked':
@@ -188,11 +191,12 @@ def _brief(compiled: dict, root: Path, what: list, reached: list) -> dict:
     }
 
 
-def should_flow(root: Path, what: list, to: list, via: str, *, flow: str = 'tell', judge=None) -> Flow:
+def should_flow(root: Path, what: list, to: list, via: str, *, flow: str = 'tell', judge=None, ref: str = None) -> Flow:
     """May `what` go to `to` by `via`? Appends one row, whatever the answer.
 
     `judge(brief) -> bool` is asked only for a `low` flow. No judge, an exception from it, or anything but
-    True or False is `ask`: an unavailable judge is not an approving one.
+    True or False is `ask`: an unavailable judge is not an approving one. `ref` names what the caller was
+    deciding about (a draft, a task), so the row can be found again when that thing is sent or answered.
     """
     compiled = nodes.index(root)
     cls, rule, reached, approver = _classify(compiled, nodes.red_lines(root), what, to)
@@ -201,7 +205,7 @@ def should_flow(root: Path, what: list, to: list, via: str, *, flow: str = 'tell
         outcome, decided_by, rule = _judged(judge, _brief(compiled, Path(root), what, reached), rule)
     row = record.append(root, flow=flow, what=what, to=list(to), reached=reached, via=via,
                         **{'class': cls}, outcome=outcome, decided_by=decided_by, rule=rule,
-                        **({'approver': approver} if outcome == 'ask' else {}))
+                        **({'approver': approver} if outcome == 'ask' else {}), **({'ref': ref} if ref else {}))
     return Flow(outcome, cls, reached, rule, row['id'], approver)
 
 

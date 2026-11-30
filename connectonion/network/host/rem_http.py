@@ -371,7 +371,7 @@ async def _action(scope, receive, send, root, headers):
             return
     elif scope["path"] == "/rem/approve":
         from ...rem import approvals
-        if (body.get("action", "approve") not in ("approve", "undo")
+        if (body.get("action", "approve") not in ("approve", "undo", "decline")
                 or not isinstance(body.get("ids"), list) or len(body["ids"]) > 500
                 or any(not isinstance(key, str) for key in body["ids"])
                 or not isinstance(body.get("bodies", {}), dict)
@@ -379,6 +379,7 @@ async def _action(scope, receive, send, root, headers):
             await _reply(send, 400, json.dumps({"error": "Expected selected ids and reply bodies"}), "application/json")
             return
         operation = lambda: (approvals.undo(root, body["ids"]) if body.get("action") == "undo"
+                             else approvals.decline(root, body["ids"]) if body.get("action") == "decline"
                              else approvals.approve(root, body["ids"], bodies=body.get("bodies")))
     elif scope["path"] == "/rem/thread":
         if (not isinstance(body.get("key"), str) or "\n" not in body["key"]
@@ -596,13 +597,15 @@ def _progress(root, page: str, language: str) -> dict:
 def approval_tick(root, create_agent, storage, result_ttl, extra_tick=None):
     """Attach durable REM outbox delivery to the Host's existing minute clock."""
     async def tick(at):
-        from ...rem.approvals import release
+        from ...rem.approvals import expire_asks, release
         from ...rem.tasks import host_dispatch
 
         def dispatch(item):
             return host_dispatch(root, item)
 
         if root is not None and root.is_dir():
+            # An ask nobody answered in a day is a deny (DD-082); checked on the same clock as the outbox.
+            await asyncio.to_thread(expire_asks, root, at)
             await asyncio.to_thread(release, root, at=at, dispatch=dispatch)
         if extra_tick is not None:
             await extra_tick(at)

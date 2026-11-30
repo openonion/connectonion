@@ -489,6 +489,11 @@ def _send_locked(root, draft_id, body=None, *, held=False):
     # What REM prepared, kept when the owner changed it: the night learns his voice from the difference (#3174).
     prepared = {'prepared_body': saved['body']} if text != saved['body'] and 'prepared_body' not in saved else {}
     write_json(path(root, draft_id), {**saved, **prepared, 'body': text, 'status': 'sent', 'sent_at': now().isoformat(), 'sent_receipt': receipt})
+    if not held:
+        # His own click: his row in the flow record, the kind an `open` entry may cite. A held reply is
+        # recorded by the outbox when it is released, with who approved it.
+        from . import policy
+        policy.owner_sent(root, saved)
     return {'status': 'sent'}
 
 
