@@ -980,8 +980,8 @@ function personTold(r) {
     const what = row.what.map(item => item.page && item.page !== r.path && byPath(item.page)
       ? el("a", { href: "#r=" + encodeURIComponent(item.page), text: item.title }) : el("span", { text: item.title }));
     const who = row.decided_by === "rem" ? t("REM wrote to them by {via}, on its own:", { via }) : t("You wrote to them by {via}:", { via });
-    const doubt = row.disagrees ? el("span", { class: "told-doubt", text: " " + t("The outbox and the draft do not agree about this send.") }) : null;
-    return el("li", {}, [el("span", { class: "d", text: fmtDate(row.at) }), el("span", { class: "x" }, [who + " ", ...what, doubt])]);
+    const doubt = row.disagrees ? el("span", { class: "told-doubt", text: (uiLanguage === "zh" ? "" : " ") + t("The outbox and the draft do not agree about this send.") }) : null;
+    return el("li", {}, [el("span", { class: "d", text: fmtDate(row.at) }), el("span", { class: "x" }, [who + (uiLanguage === "zh" ? "" : " "), ...what, doubt])]);
   });
   return el("section", { class: "widget r4-sec r4-told", id: "what-they-know" }, [widgetHead("message-square-reply", t("What they know from me")), el("ol", {}, rows)]);
 }

@@ -96,7 +96,8 @@ def test_a_person_page_says_what_they_know_from_me_newest_first(reader, width):
 def test_the_section_speaks_chinese_without_assuming_a_gender(reader):
     page = reader(MARA, language="zh")
     assert page.locator("#what-they-know h2").inner_text() == "对方从我这里知道的"
-    assert "REM 自己通过 Outlook 写给对方：" in page.locator("#what-they-know li").first.inner_text()
+    # A full-width colon carries its own space: no second one before the subject.
+    assert "REM 自己通过 Outlook 写给对方：Re: Training dates" in page.locator("#what-they-know li").first.inner_text()
 
 
 def test_a_person_told_nothing_has_no_section(reader):
