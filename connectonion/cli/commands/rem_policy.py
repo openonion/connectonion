@@ -4,13 +4,14 @@ LLM-Note:
   Dependencies: imports from [network.trust.nodes, network.trust.flow, network.trust.record, rem.files.RemError] | imported by [rem_commands.py] | tested by [tests/e2e/cli/test_rem_policy.py]
   Data flow: co rem policy VERB → one function here (root → value) → rem_commands._handle prints it with its Next line
   State/Effects: write/open edit one NODE.policy.md; never/level also append the owner's row and compile; compile rewrites .state/subjects.json
-  Integration: exposes listing, show, flows, write, open_topic, compile, never, level | help pages in rem_help.md | docs/rem-policy.md
+  Integration: exposes listing, show, flows, write, open_topic, ask, topic, flows_by_itself, compile, never, level | help pages in rem_help.md | docs/rem-policy.md
 
 Every function returns the value `--json` prints; `text()` turns the same value into the lines a terminal
 shows, so the two cannot say different things. A refusal from the trust layer (ValueError) is the command's
 own refusal (RemError), with the command that finds what was missing.
 """
 
+from datetime import datetime
 from pathlib import Path
 
 from ...network.trust import flow, nodes, record
@@ -35,7 +36,8 @@ def listing(root: Path) -> dict:
     compiled = nodes.index(root)
     files = {node.id for node in nodes.load(root)}
     rows = [{'node': node_id, 'kind': node['kind'], 'level': node['level'],
-             'open': len(node['open']), 'never': len(node['never'])}
+             'open': len(node['open']), 'ask': len(node.get('ask', [])), 'suggested': len(node.get('suggest', [])),
+             'never': len(node['never'])}
             for node_id, node in sorted(compiled['nodes'].items())]
     return {'nodes': rows, 'problems': compiled['problems'],
             'compiled': (Path(root) / '.state' / 'subjects.json').exists(),
@@ -58,10 +60,16 @@ def show(root: Path, node_id: str) -> dict:
             'problems': [row for row in compiled['problems'] if row['node'] == node_id]}
 
 
-def flows(root: Path, to: str = '', owner: bool = False, last: int = 50) -> list[dict]:
+def flows(root: Path, to: str = '', owner: bool = False, last: int = 50, pending: bool = False) -> list[dict]:
     target = _node(root, to) if to else ''
-    rows = [row for row in record.rows(root)
+    rows = flow.pending(root) if pending else record.rows(root)
+    rows = [row for row in rows
             if (not target or target in row.get('to', [])) and (not owner or row.get('decided_by') == 'owner')]
+    if pending:
+        # Who answers it and until when: an ask nobody answers in 24 hours is a deny.
+        rows = [{**row, 'approver': row.get('approver', nodes.OWNER),
+                 'expires': (datetime.strptime(row['at'], '%Y-%m-%dT%H:%M:%SZ') + flow.ASK_EXPIRES).strftime('%Y-%m-%dT%H:%M:%SZ')}
+                for row in rows]
     return rows[-last:]
 
 
@@ -90,16 +98,52 @@ def write(root: Path, node_id: str, body: str, identities=(), edges=(), seen: st
     return {'node': node_id, 'file': str(nodes._path(root, node_id)), 'changed': changed}
 
 
-def open_topic(root: Path, node_id: str, topic: str, tags, level: str, evidence: str) -> dict:
-    node_id = _node(root, node_id)
+def _topic(topic: str) -> str:
     if not topic.strip() or topic.strip().casefold() in ('everything', 'all', 'anything'):
-        raise RemError('An open entry names one topic in a few words, never "everything". Nothing was opened')
+        raise RemError('A topic is one subject in a few words, never "everything". Nothing was written')
+    return topic.strip()
+
+
+def open_topic(root: Path, node_id: str, topic: str, tags, level: str, evidence: str, why: str = '') -> dict:
+    """With evidence: open the topic. Without: record REM's suggestion, which waits for the owner's choice."""
+    node_id, topic = _node(root, node_id), _topic(topic)
+    if not evidence:
+        already = nodes.add_suggest(root, node_id, topic, list(tags), why)
+        return {'node': node_id, 'suggested': topic, 'already': already}
     try:
         nodes.add_open(root, node_id, topic.strip(), list(tags), level, evidence)
     except ValueError as error:
         raise _refused(error, f'candidate rows: `co rem policy flows --owner --to {node_id}`') from None
     return {'node': node_id, 'opened': topic.strip(), 'tags': sorted({tag.casefold() for tag in tags}),
             'level': level, 'evidence': evidence}
+
+
+def ask(root: Path, node_id: str, topic: str, tags, by: str, seen: str = '') -> dict:
+    node_id, topic = _node(root, node_id), _topic(topic)
+    by = by if by == nodes.OWNER else _node(root, by)
+    return {'node': node_id, 'ask': topic, 'by': by, 'already': nodes.add_ask(root, node_id, topic, list(tags), by, seen)}
+
+
+def topic(root: Path, node_id: str, name: str, tags, mode: str, by: str) -> dict:
+    node_id, name = _node(root, node_id), _topic(name)
+    by = by if by == nodes.OWNER else _node(root, by)
+    try:
+        nodes.set_topic(root, node_id, name, list(tags), mode, by)
+    except ValueError as error:
+        raise _refused(error) from None
+    return {'node': node_id, 'topic': name, 'mode': mode, 'by': by, 'now': flows_by_itself(nodes.compile(root), node_id)}
+
+
+def flows_by_itself(compiled: dict, node_id: str) -> dict:
+    """One node in the owner's three words: what flows by itself, what waits for him, what waits for someone else."""
+    node = compiled['nodes'][node_id]
+    asks = node.get('ask', [])
+    return {'auto': [entry['topic'] for entry in node['open']],
+            'waits_for_you': [entry['topic'] for entry in asks if entry.get('by', nodes.OWNER) == nodes.OWNER]
+                             + [entry['topic'] + ' (REM suggests)' for entry in node.get('suggest', [])],
+            'waits_for_others': [f"{entry['topic']} ({entry['by']})" for entry in asks
+                                 if entry.get('by', nodes.OWNER) != nodes.OWNER],
+            'never': node['never']}
 
 
 def compile(root: Path) -> dict:
@@ -138,8 +182,8 @@ def text(verb: str, value) -> str:
     if verb == 'list':
         if not value['nodes'] and not value['not_compiled']:
             return 'No node has a policy file yet. The night writes them for whoever had activity that day.'
-        lines = [f"{row['node']}  {row['kind']}  {row['level']}  open {row['open']}  never {row['never']}"
-                 for row in value['nodes']]
+        lines = [f"{row['node']}  {row['kind']}  {row['level']}  open {row['open']}  ask {row['ask']}  "
+                 f"suggested {row['suggested']}  never {row['never']}" for row in value['nodes']]
         if value['not_compiled']:
             lines += ['', 'Not compiled yet: ' + ', '.join(value['not_compiled'])]
         return '\n'.join([*lines, *_problems(value['problems'])])
@@ -151,7 +195,11 @@ def text(verb: str, value) -> str:
             f"{value['node']}  {value['kind']}  {value['level']}", f"file: {value['file']}",
             'identities: ' + (', '.join(value['identities']) or 'none'),
             'never: ' + (', '.join(value['never']) or 'nothing'),
-            'open:' + ('' if opened else ' nothing yet'), *opened,
+            'open (flows by itself):' + ('' if opened else ' nothing yet'), *opened,
+            *(f"ask first: {entry['topic']}  [{', '.join(entry.get('tags', []))}]  approver {entry.get('by', nodes.OWNER)}"
+              for entry in value.get('ask', [])),
+            *(f"REM suggests, waiting for your choice: {entry['topic']}  [{', '.join(entry.get('tags', []))}]"
+              + (f"  ({entry['why']})" if entry.get('why') else '') for entry in value.get('suggest', [])),
             'edges:' + ('' if edges else ' none'), *edges,
             'reaches: ' + ', '.join(value['reaches']),
             *(f'doubt: {doubt}' for doubt in value['doubts']), *_problems(value['problems'])])
@@ -160,9 +208,25 @@ def text(verb: str, value) -> str:
             return 'No rows.'
         return '\n'.join(f"{row['id']}  {row['at']}  {row['flow']}  {row.get('outcome', '')}  {row.get('decided_by', '')}  "
                          f"{', '.join(row.get('to', []))}  {'; '.join(fact.get('title', '') for fact in row.get('what', []))}"
+                         + (f"  approver {row['approver']}  expires {row['expires']}" if 'expires' in row else '')
                          for row in value)
     if verb == 'write':
         return f"{'Wrote' if value['changed'] else 'Unchanged:'} {value['file']}"
+    if verb == 'open' and 'suggested' in value:
+        return (f"Suggested \"{value['suggested']}\" for {value['node']}; it opens nothing until the owner chooses"
+                if not value['already'] else
+                f"Not suggested: {value['node']} already has \"{value['suggested']}\" under {value['already']}")
+    if verb == 'ask':
+        return (f"Ask first: \"{value['ask']}\" to {value['node']}, approver {value['by']}" if not value['already'] else
+                f"Unchanged: {value['node']} already has \"{value['ask']}\" under {value['already']}; the owner's choice stands")
+    if verb == 'topic':
+        now = value['now']
+        return '\n'.join([f"{value['node']}: \"{value['topic']}\" is {value['mode']}"
+                          + (f" (approver {value['by']})" if value['mode'] == 'ask' else ''),
+                          'Flows by itself: ' + (', '.join(now['auto']) or 'nothing'),
+                          'Waits for you: ' + (', '.join(now['waits_for_you']) or 'nothing'),
+                          'Waits for someone else: ' + (', '.join(now['waits_for_others']) or 'nothing'),
+                          'Never: ' + (', '.join(now['never']) or 'nothing')])
     if verb == 'open':
         return f"Opened \"{value['opened']}\" to {value['node']} ({value['level']}), on the evidence of {value['evidence']}"
     if verb == 'compile':

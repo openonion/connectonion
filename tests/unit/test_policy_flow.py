@@ -525,3 +525,62 @@ def test_a_shared_agents_topic_can_wait_on_its_other_manager(tmp_path):
                                ['agents/shared'], 'agent', flow='hand', judge=lambda brief: True)
 
     assert (decided.outcome, decided.approver) == ('ask', 'people/wang')
+
+
+# What the night may add on its own: a question, or a suggestion. Neither undoes the owner's answer.
+
+def test_the_night_marks_a_topic_as_someone_elses_call_and_the_flow_waits_for_them(tmp_path):
+    person(tmp_path)
+    person(tmp_path, 'wang')
+    opened(tmp_path)
+
+    assert nodes.add_ask(tmp_path, 'people/li', 'the Wang contract', ['contract'], by='people/wang', seen='gmail:7') == ''
+    nodes.compile(tmp_path)
+    decided = flow.should_flow(tmp_path, [{'title': 'contract terms', 'tags': ['contract'], 'level': 'personal'}],
+                               ['people/li'], 'gmail', judge=lambda brief: True)
+
+    assert (decided.outcome, decided.approver) == ('ask', 'people/wang')
+    assert flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True).outcome == 'allow'
+
+
+def test_the_nights_question_does_not_replace_what_the_owner_already_chose(tmp_path):
+    person(tmp_path)
+    opened(tmp_path)
+    nodes.set_never(tmp_path, 'people/li', 'salary')
+    nodes.compile(tmp_path)
+
+    assert nodes.add_ask(tmp_path, 'people/li', 'money matters', ['finance']) == 'open'
+    assert nodes.add_ask(tmp_path, 'people/li', 'salary', []) == 'never'
+    assert nodes.add_suggest(tmp_path, 'people/li', 'project finances', ['finance']) == 'open'
+
+    nodes.compile(tmp_path)
+    assert flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True).outcome == 'allow'
+
+
+def test_a_suggestion_opens_nothing_until_the_owner_chooses(tmp_path):
+    person(tmp_path)
+
+    assert nodes.add_suggest(tmp_path, 'people/li', 'project finances', ['finance'], why='he sent the budget twice') == ''
+    assert nodes.add_suggest(tmp_path, 'people/li', 'Project Finances', ['finance']) == 'suggest'
+    compiled = nodes.compile(tmp_path)
+
+    assert [entry['topic'] for entry in compiled['nodes']['people/li']['suggest']] == ['project finances']
+    assert compiled['nodes']['people/li']['open'] == []
+    assert flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True).outcome == 'ask'
+
+    nodes.set_topic(tmp_path, 'people/li', 'project finances', ['finance'], 'auto')
+    compiled = nodes.compile(tmp_path)
+    assert 'suggest' not in compiled['nodes']['people/li'] or compiled['nodes']['people/li']['suggest'] == []
+    assert flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True).outcome == 'allow'
+
+
+def test_the_nights_body_write_keeps_ask_and_suggest_entries(tmp_path):
+    person(tmp_path)
+    nodes.add_ask(tmp_path, 'people/li', 'the Wang contract', ['contract'], by='people/wang')
+    nodes.add_suggest(tmp_path, 'people/li', 'project finances', ['finance'])
+    before, _ = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
+
+    nodes.write_body(tmp_path, 'people/li', 'A new body.')
+
+    after, _ = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
+    assert after['flow'] == before['flow']
