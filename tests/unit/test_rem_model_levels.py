@@ -179,7 +179,7 @@ def test_abstract_uses_level_four_for_knowledge_and_principles(tmp_path):
 def test_stage_groups_match_their_work():
     groups = {
         "level1": {"tag", "tag-node", "translate", "extract", "sessions-summary"},
-        "level2": {"topic", "same-person", "plan"},
+        "level2": {"topic", "same-person", "plan", "policy"},
         "level3": {"maintain", "init", "projects", "reply-draft", "native"},
         "level4": {"abstract", "muse", "claim-audit", "insight-critic", "synthesize", "task"},
         "investigate": {"investigate", "enrich", "render"},

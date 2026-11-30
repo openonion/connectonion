@@ -70,7 +70,7 @@ function tagPage(slug) {
     el("a", { class: "tag-written-open", href: href(written), text: t("Open the tag page →") })]));
   main.appendChild(el("p", { class: "lede", text: pages.length ? t(pages.length === 1 ? "1 page carries this tag" : "{n} pages carry this tag", { n: pages.length })
     : t("No page carries this tag yet") }));
-  const order = ["people", "orgs", "devices", "projects", "sessions", "skills", "decisions", "knowledge", "principles"];
+  const order = ["people", "orgs", "agents", "devices", "projects", "sessions", "skills", "decisions", "knowledge", "principles"];
   for (const kind of order) {
     const group = pages.filter(r => r.category === kind);
     if (!group.length) continue;
@@ -170,7 +170,7 @@ function tagBar(c, records) {
     el("a", { class: "chip" + (active ? "" : " on"), href: base, "aria-current": active ? null : "true", text: t("All") }),
     ...readable.map(link), more]);
 }
-const TAG_LISTS = ["people", "orgs", "devices", "projects", "skills", "decisions", "principles"];
+const TAG_LISTS = ["people", "orgs", "agents", "devices", "projects", "skills", "decisions", "principles"];
 // The notebook's clock (#3517): config.yaml's schedule.timezone, carried as REM.timezone. A notebook without a valid
 // one draws in UTC and says so (zoneGuessed); an older payload's status sentence «Unknown (UTC reporting fallback
 // only)» is not a zone, and handing it to Intl threw a RangeError instead of degrading.
@@ -878,7 +878,7 @@ function pageWords(text, link) {
   const out = (path, label) => link ? link(record(path), name(path, label)) : name(path, label);
   return String(text ?? "")
     .replace(/\[\[\s*([^\]|#]+?)\s*(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (m, path, label) => out(path, label))
-    .replace(/(?<![\w/.(\[-])((?:\.\.?\/)*(?:people|orgs|devices|projects|knowledge|skills|decisions|topics|tags)\/[\w.\/-]+?\.md)(?![\w/])/g,
+    .replace(/(?<![\w/.(\[-])((?:\.\.?\/)*(?:people|orgs|agents|devices|projects|knowledge|skills|decisions|topics|tags)\/[\w.\/-]+?\.md)(?![\w/])/g,
       (m, path) => out(path));
 }
 function plainLine(text, keepPrivate = false) {

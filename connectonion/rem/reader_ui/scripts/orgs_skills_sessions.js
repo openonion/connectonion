@@ -500,7 +500,7 @@ function orgPage(r) {
   }
   const v = orgView(r);
   orgCurrent = v;
-  box.append(...[orgStage(v), orgMilestones(v), orgConnections(v), orgCoda(v)].filter(Boolean));
+  box.append(...[orgStage(v), orgMilestones(v), orgConnections(v), typeof policySection === "function" ? policySection(r) : null, orgCoda(v)].filter(Boolean));
   return box;
 }
 function svgEl(tag, attrs = {}, children = []) {
@@ -1679,6 +1679,8 @@ if (typeof taskView === "function") {
         sectionHead("Recent metadata updates", "Date stamp updates"),
         el("ul", { class: "hits" }, stampChanged.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
     }
+    // Which policies the night changed (#3542), after the pages it rewrote.
+    if (typeof policyChanges === "function") main.append(policyChanges() || "");
     main.appendChild(el("a", { class: "rem-activity", href: "#view=activity", text: t("REM activity →") }));
     main.appendChild(el("a", { class: "rem-activity", href: "#reviews=1", text: t("Questions & connections →") }));
   };

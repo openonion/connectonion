@@ -200,7 +200,8 @@ def test_browser_3306_3417_3387_3437_3438_end_to_end(tmp_path):
         assert metrics["proseW"] >= 660, metrics
         assert metrics["navLeft"] >= metrics["proseRight"] + 20, metrics
         assert 240 <= metrics["navW"] <= 280 and metrics["navPos"] == "sticky", metrics
-        assert metrics["hasPerm"] and "No permissions inferred yet" in metrics["permText"], metrics
+        # With nothing inferred the panel says where the person stands and points at the page's Policy section (#3542).
+        assert metrics["hasPerm"] and "Cannot reach your agent yet" in metrics["permText"], metrics
         assert metrics["hasToc"], metrics
 
         # Evidence drawer open: .page-nav hides cleanly and middle heading/prose never crushes
