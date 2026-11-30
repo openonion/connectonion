@@ -1264,6 +1264,16 @@ function projectsView() {
   document.getElementById("main").replaceChildren(el("div", { class: "pd", "data-view": state.view }, [projectHead(all, state), body]));
   const time = document.querySelector(".pa-time");
   if (time) paToday(time);
+  document.querySelectorAll(".pd-card-say").forEach(fitClause);
+}
+// A two-line clamp cuts wherever the second line runs out, often after a verb with nothing left (「包括邮件、浏览…」,
+// #3540). An overflowing sentence is cut back to the last clause that fits; with no clause to cut at, the clamp stays
+// the net. The card's name opens the whole page.
+function fitClause(node) {
+  const full = node.textContent, over = () => node.scrollHeight > node.clientHeight + 1;
+  const cuts = [...full.matchAll(/[，、；：,;:]|\s[—–]\s/g)].map(match => match.index).filter(at => at >= 16);
+  for (let i = cuts.length - 1; i >= 0 && over(); i--) node.textContent = full.slice(0, cuts[i]).trimEnd() + "…";
+  if (over()) node.textContent = full;
 }
 
 // The hero line is a glance: each part is cut at its first clause.

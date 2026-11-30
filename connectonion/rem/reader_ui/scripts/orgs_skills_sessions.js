@@ -1153,12 +1153,20 @@ function sessionStateMark(r) {
   const outcome = r.session_summary ? r.session_outcome : "";
   return el("span", { class: "session-state " + (SESSION_STATE_MARK[outcome] ? outcome : "pending"), "aria-hidden": "true", text: SESSION_STATE_MARK[outcome] || "" });
 }
+// Each number on the row names what it counts (#3540). A run of same-titled sessions is one row: it read
+// 「1 轮 · 59 个会话」, the first session's turns beside the size of the run, so it looked like one session of 59
+// somethings. A run now says it is sessions with this title, and its turns are the whole run's.
+function sessionMeta(group, todo) {
+  const turns = group.reduce((n, r) => n + (r.session_turns || 0), 0);
+  const counts = group.length > 1 ? [t("{n} sessions with this title", { n: group.length }), t("{n} turns in all", { n: turns })]
+    : [t(turns === 1 ? "{n} turn" : "{n} turns", { n: turns })];
+  return [sessionPlace(group[0]), ...counts, todo ? t(todo === 1 ? "{n} to-do" : "{n} to-dos", { n: todo }) : ""].filter(Boolean).join(" · ");
+}
 function sessionRow(group, terms) {
   const r = group[0], state = route(), text = sessionText(r), todo = sessionFollowUps(r).length;
   const pending = !r.session_summary;
   const title = (pending ? t("Still being summarised") + " · " : "") + sessionPreview(text.title);
-  const meta = [sessionPlace(r), t(r.session_turns === 1 ? "{n} turn" : "{n} turns", { n: r.session_turns || 0 }),
-    group.length > 1 ? t("{n} sessions", { n: group.length }) : "", todo ? t(todo === 1 ? "{n} to-do" : "{n} to-dos", { n: todo }) : ""].filter(Boolean).join(" · ");
+  const meta = sessionMeta(group, todo);
   const excerpt = terms.length ? sessionExcerpt(r, terms) : null;
   return el("li", { class: "session-row" + (pending ? " pending" : "") }, [sessionStateMark(r), el("div", { class: "session-card-content" }, [
     el("a", { class: "session-title", href: href(r) + (state.find ? "&find=" + encodeURIComponent(state.find) : ""), html: sessionHighlight(title, terms) }),
