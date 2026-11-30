@@ -241,13 +241,14 @@ def with_edges(records: set[str], graph: dict) -> set[str]:
 
 
 def people_with_edges(found: dict, graph: dict) -> set[str]:
+    """The people known whom the graph links to anything: the people its sentence counts."""
     return with_edges(people_pages(found), graph)
 
 
 def totals(found: dict, graph: dict) -> dict:
     """The numbers every reader surface shows for people and organisations, each under its one definition."""
     people, orgs = people_pages(found), orgs_with_page(found)
-    return {"people": {"pages": len(people), "with_edges": len(with_edges(people, graph))},
+    return {"people": {"pages": len(people), "with_edges": len(people_with_edges(found, graph))},
             "orgs": {"pages": len(orgs), "with_edges": len(with_edges(orgs, graph))}}
 
 

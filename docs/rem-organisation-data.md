@@ -136,7 +136,8 @@ Each org record adds:
 
 The Organisations title counts every organisation with a page, units included
 (`census.orgs_with_page`, carried as `totals.orgs.pages`), the same number the
-knowledge graph and `co rem status` give (#3538). The list folds units under
+knowledge graph and `co rem status` give (#3538); under a tag filter it counts
+the pages the filtered list holds. The list folds units under
 their organisation, so beside the title it says how many rows are top level and
 how many units sit inside them, in words, never as a second bare total.
 

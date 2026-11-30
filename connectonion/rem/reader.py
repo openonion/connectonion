@@ -402,10 +402,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         entry['page'] = named.get(slug) or (topic if topic in present else '')
     for record in records:
         record['tags'] = page_tags(record['text'])
-    # The map draws what the lists list (#3538): a desk on a people page or a page held for review is no one People
-    # counts, so drawing it made the graph's people outnumber the People title. The owner stays as the map's hub.
-    graph = {} if today else graph_snapshot([r for r in records if r['path'] not in unnamed
-                                             and not (r.get('needs_review') or r.get('service'))], links,
+    graph = {} if today else graph_snapshot([r for r in records if r['path'] not in unnamed], links,
                                             {r['path']: [m['path'] for m in r['topic']['mentions']]
                                              for r in records if 'topic' in r}, tag_entries)
     # The owner's own reader holds every cited mail of a real notebook (960 citations, ~2.3M characters).

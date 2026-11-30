@@ -21,14 +21,21 @@ pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
                                 reason="opt in with CO_REM_BROWSER_TEST=1; requires installed Chrome")
 
 UNI = "orgs/fernhill-university.md"
+# A tag on two organisation pages, so Organisations can be read under a tag filter.
+TAGGED_ORGS = ("orgs/fernhill-university.md", "orgs/team-osprey.md")
+TAGS = {"partner": {"label": "partner", "kind": "topic", "aliases": []}}
 LINK = "- Company: [Fernhill University](../orgs/fernhill-university.md) [1]\n"
 
 
 def _notebook(root, now):
     from rem_org_tree_notebook import build
-    from connectonion.rem.files import Notebook, state_path
+    from connectonion.rem import tags
+    from connectonion.rem.files import Notebook, state_path, write_json
     build(root, now)
     book = Notebook(root)
+    for record in TAGGED_ORGS:
+        book.write(record, tags.with_tags(book.read(record), [{"tag": "partner", "citation": ""}]))
+    write_json(state_path(root, "tags.json"), {"tags": TAGS})
     for record, name, address in (("people/fernhill-helpdesk.md", "Fernhill Helpdesk", "support@fernhill.example"),
                                   ("people/maybe-someone.md", "Maybe Someone", "maybe@fernhill.example")):
         book.stub_person(record, name, [address], email=address)
@@ -85,8 +92,8 @@ def test_people_the_graph_and_organisations_agree_on_each_total(page_at, width):
     page = page_at(width, "#c=people")
     totals = page.evaluate("() => REM.totals", isolated_context=False)
     people, orgs = totals["people"]["pages"], totals["orgs"]["pages"]
-    # The desk and the held page are not people known; the owner is not one of the people he knows.
-    assert people == page.evaluate("() => inCategory('people').length", isolated_context=False)
+    # The page renders its totals from the live list (notebookTotal); they must be the census's, not a second copy.
+    assert page.evaluate("() => [notebookTotal('people'), notebookTotal('orgs')]", isolated_context=False) == [people, orgs]
     # The total is said under the table, where People says who it leaves out; the head stays the name (#2991).
     foot = page.locator(".r4-people .r4-foot .held-note")
     foot.wait_for()
@@ -100,7 +107,11 @@ def test_people_the_graph_and_organisations_agree_on_each_total(page_at, width):
     linked, unlinked = _number(says, "people"), _number(legend.partition(":")[2], "people")
     assert linked == totals["people"]["with_edges"] and linked + unlinked == people
     assert _number(says, "organisations") + _number(legend.partition(":")[2], "organisations") == orgs
-    assert "Fernhill Helpdesk" not in json.dumps(page.evaluate("() => graphModel().nodes.map(n => n.id)", isolated_context=False))
+    # The held page and the desk are still drawn; they are only left out of the counts, as People leaves them out.
+    drawn = page.evaluate("() => graphModel().nodes.map(n => n.id)", isolated_context=False)
+    counted = page.evaluate("() => graphTallied(graphModel().nodes).map(n => n.id)", isolated_context=False)
+    for held in ("people/maybe-someone.md", "people/fernhill-helpdesk.md"):
+        assert held in drawn and held not in counted
 
     page = page_at(width, "#c=orgs")
     page.locator(".ov-list .org-table-row").first.wait_for()
@@ -110,3 +121,15 @@ def test_people_the_graph_and_organisations_agree_on_each_total(page_at, width):
     units = page.evaluate("() => inCategory('orgs').filter(r => byPath(r.parent)).length", isolated_context=False)
     assert tops < orgs and units
     assert page.locator(".ov-list .head-total").inner_text() == f"{tops} at the top level · {units} units inside them"
+
+
+def test_the_organisations_title_follows_a_tag_filter(page_at):
+    page = page_at(1440, "#c=orgs&tag=partner")
+    page.locator(".ov-list .org-table-row").first.wait_for()
+    shown = page.evaluate("() => listRows('orgs').length", isolated_context=False)
+    total = page.evaluate("() => REM.totals.orgs.pages", isolated_context=False)
+    # The title counts the pages the filtered list holds, never the notebook's total over a narrower list.
+    assert shown == len(TAGGED_ORGS) < total
+    assert page.locator(".ov-list h1").inner_text() == f"{shown} organisations"
+    tops = page.evaluate("() => orgRows().length", isolated_context=False)
+    assert page.locator(".ov-list .head-total").inner_text() == f"{tops} at the top level · 1 unit inside them"

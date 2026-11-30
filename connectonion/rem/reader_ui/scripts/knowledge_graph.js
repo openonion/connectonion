@@ -311,9 +311,12 @@ function graphListed(parts) {
 // The first second (#3085): one sentence, counted from the map, that says what it shows. Each kind stands in
 // it beside its shape, so the sentence is also the key: no mark on the map is a shape alone, and the key is
 // where a newcomer starts reading, not under the fold. No instructions.
-// The owner is the map's hub, not one of the people he knows: the counts leave him out, as People does, so the
-// sentence's people and the unlinked ones add up to People's total (#3538).
-function graphTallied(nodes) { return nodes.filter(n => !(REM.owner && n.id === REM.owner)); }
+// The map draws every page, but counts what the lists count (#3538): the owner is its hub, not one of the people he
+// knows, and a page held for review or a desk, bot or agent on a people page is drawn yet left out, as People leaves
+// them out. So the sentence's people and the unlinked ones add up to People's total.
+function graphTallied(nodes) {
+  return nodes.filter(n => !(REM.owner && n.id === REM.owner) && !n.r?.needs_review && !n.r?.service);
+}
 function graphSays(model) {
   const count = {};
   for (const n of graphTallied(model.linked)) count[n.k] = (count[n.k] || 0) + 1;

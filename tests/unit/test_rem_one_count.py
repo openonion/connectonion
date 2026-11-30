@@ -43,16 +43,18 @@ def test_the_census_names_people_known_and_organisations_with_a_page(tmp_path):
     assert orgs_with_page(found) == {FERNHILL, LAB}
 
 
-def test_the_reader_carries_the_census_totals_and_the_graph_draws_the_same_pages(tmp_path):
+def test_the_graph_still_draws_held_pages_and_desks_and_the_totals_leave_them_out(tmp_path):
+    from connectonion.rem.census import pages, people_with_edges
     from connectonion.rem.reader import snapshot
     _notebook(tmp_path)
     data = snapshot(tmp_path)
     assert data["totals"] == {"people": {"pages": 2, "with_edges": 1}, "orgs": {"pages": 2, "with_edges": 2}}
+    assert people_with_edges(pages(tmp_path), data["graph"]) == {"people/mia-chen.md"}
     drawn = {node["id"] for node in data["graph"]["nodes"]}
-    # The map draws no page People leaves out, so its linked and unlinked people add up to the People title.
-    assert "people/fernhill-support.md" not in drawn and "people/maybe-someone.md" not in drawn
-    # The owner stays on the map: he is its hub, only not one of the people it counts.
-    assert "people/avery-lin.md" in drawn
-    people = {n["id"] for n in data["graph"]["nodes"] if n["kind"] == "people"} - {data["owner"]}
-    assert len(people) == data["totals"]["people"]["pages"]
+    # Nothing leaves the map: the held page, the desk and the owner are all drawn; only the counts leave them out.
+    assert {"people/maybe-someone.md", "people/fernhill-support.md", "people/avery-lin.md"} <= drawn
+    records = {r["path"]: r for r in data["records"]}
+    counted = {n["id"] for n in data["graph"]["nodes"] if n["kind"] == "people" and n["id"] != data["owner"]
+               and not records[n["id"]].get("needs_review") and not records[n["id"]].get("service")}
+    assert len(counted) == data["totals"]["people"]["pages"]
     assert {n["id"] for n in data["graph"]["nodes"] if n["kind"] == "orgs"} == {FERNHILL, LAB}

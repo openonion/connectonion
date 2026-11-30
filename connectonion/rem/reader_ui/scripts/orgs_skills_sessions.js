@@ -382,11 +382,13 @@ function orgTableChildren(d, seen = new Set()) {
   });
 }
 // The title counts every organisation with a page, a unit inside another included, as the graph does (#3538: the
-// title said 51 where the graph said 73). The list shows units under their organisation, so its rows are fewer,
-// and the head says how many in words rather than leaving a second bare total.
+// title said 51 where the graph said 73). A tag filter narrows it to the pages the list then holds; with none it is
+// the notebook's total. The list shows units under their organisation, so its rows are fewer, and the head says how
+// many in words rather than leaving a second bare total.
+function orgPagesShown() { return route().tag ? listRows("orgs").length : notebookTotal("orgs"); }
 function orgsTopLevel(rows) {
-  const units = inCategory("orgs").filter(page => byPath(page.parent)).length;
-  if (rows === notebookTotal("orgs")) return null;
+  const units = listRows("orgs").filter(page => byPath(page.parent)).length;
+  if (rows === orgPagesShown()) return null;
   return orgTableT("{n} at the top level", {n: rows}) + (units ? " · " + orgTableT(units === 1 ? "1 unit inside them" : "{n} units inside them", {n: units}) : "");
 }
 function orgsView() {
@@ -402,7 +404,7 @@ function orgsView() {
     chosen: () => orgTableColumns, choose: keys => { orgTableColumns = keys; }, storage: "co-rem-org-columns",
     clear: () => { ORG_SORT.text = ""; orgFilter.tab = "all"; orgsView(); },
     className: "ov-list org-directory", tableClass: "org-table", rowClass: "org-table-row",
-    title: orgTableT("{n} organisations", {n: notebookTotal("orgs")}), total: orgsTopLevel(rows.length), placeholder: "Filter organisations, people, domains",
+    title: orgTableT("{n} organisations", {n: orgPagesShown()}), total: orgsTopLevel(rows.length), placeholder: "Filter organisations, people, domains",
     matches: (d, needle) => orgFilterRows([d], orgFilter.tab, needle).length > 0,
     visible: orgListRows, filters: draw => orgListControls(rows, draw)});
   const directory = document.querySelector(".org-directory");
