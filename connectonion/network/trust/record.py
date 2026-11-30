@@ -48,20 +48,38 @@ def rows(root: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines() if line.strip()]
 
 
+def _lock(handle) -> None:
+    """One writer at a time, in this process or another. Blocks until the file is free.
+
+    POSIX locks the whole file. Windows has no fcntl: msvcrt locks one byte, and LK_LOCK retries for ten
+    seconds before raising, which for a write this short is a real failure and is left to surface.
+    """
+    if os.name == 'nt':
+        import msvcrt
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle, fcntl.LOCK_EX)
+
+
 def append(root: Path, *, at: str = None, **fields) -> dict:
-    """Append one row and return it with its id. The lock makes the id's counter and the line one step."""
+    """Append one row and return it with its id. The lock makes the id's counter and the line one step.
+
+    The lock is on a file beside the record, held until the row is on disk, so the record itself is only
+    ever opened for reading and for appending.
+    """
     path = _file(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Imported here: reading the record must work where there is no fcntl (the reader opens on Windows too);
-    # only appending needs the lock.
-    import fcntl
-    with open(path, 'a+', encoding='utf-8') as out:
-        fcntl.flock(out, fcntl.LOCK_EX)
-        out.seek(0)
-        count = sum(1 for line in out if line.strip())
+    with open(path.with_name(path.name + '.lock'), 'a+b') as held:
+        if not held.tell():
+            held.write(b'\0')
+            held.flush()
+        _lock(held)
         at = at or now()
-        row = {'id': f'f-{at[:10].replace("-", "")}-{count + 1}', 'at': at, 'source': 'system', **fields}
-        out.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + '\n')
-        out.flush()
-        os.fsync(out.fileno())
+        row = {'id': f'f-{at[:10].replace("-", "")}-{len(rows(root)) + 1}', 'at': at, 'source': 'system', **fields}
+        with open(path, 'a', encoding='utf-8') as out:
+            out.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + '\n')
+            out.flush()
+            os.fsync(out.fileno())
     return row

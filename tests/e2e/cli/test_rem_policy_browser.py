@@ -40,8 +40,7 @@ def notebook(root):
         path.write_text(text, encoding="utf-8")
 
     manages = "edges:\n  - {rel: manages, to: agents/harbour-desk, verified: %s}\n"
-    policy("people/mara-ostrowski", "---\nkind: person\ntrust: {level: contact}\nflow:\n  open:\n"
-           "    - {topic: training dates, tags: [training], level: personal, evidence: f-0}\n" + manages % "owner"
+    policy("people/mara-ostrowski", "---\nkind: person\ntrust: {level: contact}\n" + manages % "owner"
            + "---\nMain contact for the pilot.\n")
     policy("people/tomas-reyes", "---\nkind: person\n" + manages % "none" + "---\n")
     policy("orgs/fernhill-labs", "---\nkind: organisation\n---\nThe pilot's client.\n")
@@ -52,8 +51,6 @@ def notebook(root):
     (root / "devices/fernhill-server.md").write_text("# Fernhill server\n\nThe pilot's staging machine, in Fernhill's own rack.\n", encoding="utf-8")
     policy("devices/fernhill-server", "---\nkind: device\nreach: [ssh fernhill-staging]\nstore_level: personal\nedges:\n"
            "  - {rel: belongs_to, to: orgs/fernhill-labs, verified: owner}\n---\n")
-    policy("people/mara-ostrowski-login", "")  # an empty file beside the pages is nobody
-    (root / "people/mara-ostrowski-login.policy.md").unlink()
     policy("services/model-provider", "---\nkind: service\npurpose: writes the pages\nretention: 30 days\n---\n")
     nodes.set_topic(root, "people/mara-ostrowski", "pilot usage", ["pilot"], "auto")
     nodes.set_topic(root, "people/mara-ostrowski", "pricing", ["pricing"], "ask")
@@ -61,7 +58,12 @@ def notebook(root):
     nodes.set_topic(root, "people/tomas-reyes", "Mara's contract", ["contract"], "ask", by="people/mara-ostrowski")
     nodes.set_topic(root, "orgs/fernhill-labs", "other clients", ["clients"], "never")
     nodes.set_topic(root, "agents/harbour-desk", "pilot usage", ["pilot"], "auto")
+    nodes.add_suggest(root, "people/mara-ostrowski", "training dates", ["training"], why="she asked twice")
     nodes.compile(root)
+    from connectonion.rem.files import state_path, write_json
+    write_json(state_path(root, "policy-changes.json"), {"at": "2026-10-01T03:00:00Z", "refused": [], "problems": [], "policies": [
+        {"node": "people/mara-ostrowski", "flows_by_itself": ["pilot usage"], "waits_for_you": ["pricing"], "waits_for_others": []},
+        {"node": "people/tomas-reyes", "flows_by_itself": [], "waits_for_you": [], "waits_for_others": ["Mara's contract (people/mara-ostrowski)"]}]})
     return root
 
 
@@ -98,7 +100,7 @@ def serve_reader(api, root, monkeypatch, errors):
         page.goto(BASE)
         page.locator("#main .count-line .count").wait_for()
         page.evaluate("""([hash, language, live]) => { REM.live = live; setInterfaceLanguage(language); location.hash = hash; render(); }""",
-                      [target if target.startswith("c=") else "r=" + target.replace("/", "%2F"), language, live], isolated_context=False)
+                      [target if target.startswith(("c=", "view=")) else "r=" + target.replace("/", "%2F"), language, live], isolated_context=False)
         page.locator("#main h1").first.wait_for()
         return page
 
@@ -249,3 +251,18 @@ def test_someone_with_no_policy_has_no_section_and_a_saved_page_offers_no_contro
     page = reader(MARA, live=False)
     assert page.locator("#policy button, #policy input").count() == 0
     assert rows(page)["pricing"].locator(".pol-word").inner_text() == "Ask me first"
+
+
+def test_memory_changes_says_which_policies_the_night_changed_and_links_each_to_its_section(reader):
+    page = reader("view=changes")
+    rows = page.locator("#policy-changes li")
+    lines = lambda row: [line for line in row.inner_text().split("\n") if line]
+    assert lines(rows.nth(0)) == ["Mara Ostrowski", "Flows by itself: pilot usage", "Waits for you: pricing"]
+    assert lines(rows.nth(1)) == ["Tomás Reyes", "Waits for someone else: Mara's contract (people/mara-ostrowski)"]
+    assert rows.nth(0).locator("a").get_attribute("href") == "#r=people%2Fmara-ostrowski.md&h=policy"
+    assert reader("view=changes", language="zh").locator("#policy-changes li p").first.inner_text() == "自动流动：pilot usage"
+
+
+def test_a_night_that_changed_no_policy_draws_nothing_there(reader):
+    (reader.root / ".state/policy-changes.json").unlink()
+    assert reader("view=changes").locator("#policy-changes").count() == 0

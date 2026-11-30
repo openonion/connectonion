@@ -410,6 +410,47 @@ def test_blocked_in_the_list_beats_whitelisted_in_the_notebook_and_the_reverse(t
     assert trust.is_blocked('0xa11ce')
 
 
+# The night's write path: the body and what it saw, never the owner's lines
+
+def test_the_nights_write_replaces_the_body_and_leaves_the_owners_lines_as_they_were(tmp_path):
+    person(tmp_path, extra='flow:\n  never: [salary]\n')
+    opened(tmp_path)
+    nodes.set_level(tmp_path, 'people/li', 'whitelisted')
+    before, _ = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
+
+    assert nodes.write_body(tmp_path, 'people/li', 'Partner since 2023.\n\nKnows the Q4 plan.\n')
+
+    after, body = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
+    assert body == 'Partner since 2023.\n\nKnows the Q4 plan.'
+    assert (after['flow'], after['trust'], after['identities']) == (before['flow'], before['trust'], before['identities'])
+    assert not nodes.write_body(tmp_path, 'people/li', 'Partner since 2023.\n\nKnows the Q4 plan.')
+
+
+def test_what_the_night_adds_is_unverified_whatever_it_claims(tmp_path):
+    person(tmp_path)
+
+    nodes.write_body(tmp_path, 'agents/li-bot', 'Says it answers for Li.',
+                     identities=[{'id': '0xB07', 'type': 'agent', 'verified': 'signed', 'seen': 'gmail:1'},
+                                 {'id': '0xb07', 'type': 'agent'}],
+                     edges=[{'rel': 'acts_for', 'to': 'people/li', 'verified': 'owner', 'seen': 'gmail:1'}])
+    nodes.write_body(tmp_path, 'people/li', 'Partner.', identities=[{'id': 'MAIL:li@example.com', 'verified': 'none'}])
+
+    bot, _ = nodes.parse_policy((tmp_path / 'agents/li-bot.policy.md').read_text())
+    assert bot['kind'] == 'agent'
+    assert bot['identities'] == [{'id': '0xB07', 'type': 'agent', 'verified': 'none', 'seen': 'gmail:1'}]
+    assert bot['edges'] == [{'rel': 'acts_for', 'to': 'people/li', 'verified': 'none', 'seen': 'gmail:1'}]
+    li, _ = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
+    assert li['identities'] == [{'id': 'mail:li@example.com', 'type': 'email', 'verified': 'dkim'}]
+    nodes.compile(tmp_path)
+    assert flow.briefing_for(tmp_path, '0xb07')['kind'] == 'stranger'
+
+
+def test_the_night_cannot_invent_a_relation(tmp_path):
+    with pytest.raises(ValueError, match='not a relation'):
+        nodes.write_body(tmp_path, 'agents/x', 'x', edges=[{'rel': 'owns', 'to': 'me'}])
+    assert not (tmp_path / 'agents/x.policy.md').exists()
+
+
 def test_a_flow_to_nobody_this_side_can_name_asks(tmp_path):
     """With no audience every per-node check passes vacuously; that must not read as "stays on my machines"."""
     decided = flow.should_flow(tmp_path, [NEWS], [], 'lark', judge=lambda brief: True)
@@ -498,3 +539,71 @@ def test_a_shared_agents_topic_can_wait_on_its_other_manager(tmp_path):
                                ['agents/shared'], 'agent', flow='hand', judge=lambda brief: True)
 
     assert (decided.outcome, decided.approver) == ('ask', 'people/wang')
+
+
+def test_rows_written_at_once_from_many_threads_each_get_their_own_id(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(8) as pool:
+        ids = list(pool.map(lambda n: record.append(tmp_path, flow='tell', what=[NEWS], to=['people/li'], via='t')['id'], range(40)))
+
+    assert len(set(ids)) == 40
+    assert [row['id'] for row in record.rows(tmp_path)] == [f'{ids[0].rsplit("-", 1)[0]}-{n}' for n in range(1, 41)]
+
+
+# What the night may add on its own: a question, or a suggestion. Neither undoes the owner's answer.
+
+def test_the_night_marks_a_topic_as_someone_elses_call_and_the_flow_waits_for_them(tmp_path):
+    person(tmp_path)
+    person(tmp_path, 'wang')
+    opened(tmp_path)
+
+    assert nodes.add_ask(tmp_path, 'people/li', 'the Wang contract', ['contract'], by='people/wang', seen='gmail:7') == ''
+    nodes.compile(tmp_path)
+    decided = flow.should_flow(tmp_path, [{'title': 'contract terms', 'tags': ['contract'], 'level': 'personal'}],
+                               ['people/li'], 'gmail', judge=lambda brief: True)
+
+    assert (decided.outcome, decided.approver) == ('ask', 'people/wang')
+    assert flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True).outcome == 'allow'
+
+
+def test_the_nights_question_does_not_replace_what_the_owner_already_chose(tmp_path):
+    person(tmp_path)
+    opened(tmp_path)
+    nodes.set_never(tmp_path, 'people/li', 'salary')
+    nodes.compile(tmp_path)
+
+    assert nodes.add_ask(tmp_path, 'people/li', 'money matters', ['finance']) == 'open'
+    assert nodes.add_ask(tmp_path, 'people/li', 'salary', []) == 'never'
+    assert nodes.add_suggest(tmp_path, 'people/li', 'project finances', ['finance']) == 'open'
+
+    nodes.compile(tmp_path)
+    assert flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True).outcome == 'allow'
+
+
+def test_a_suggestion_opens_nothing_until_the_owner_chooses(tmp_path):
+    person(tmp_path)
+
+    assert nodes.add_suggest(tmp_path, 'people/li', 'project finances', ['finance'], why='he sent the budget twice') == ''
+    assert nodes.add_suggest(tmp_path, 'people/li', 'Project Finances', ['finance']) == 'suggest'
+    compiled = nodes.compile(tmp_path)
+
+    assert [entry['topic'] for entry in compiled['nodes']['people/li']['suggest']] == ['project finances']
+    assert compiled['nodes']['people/li']['open'] == []
+    assert flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True).outcome == 'ask'
+
+    nodes.set_topic(tmp_path, 'people/li', 'project finances', ['finance'], 'auto')
+    compiled = nodes.compile(tmp_path)
+    assert 'suggest' not in compiled['nodes']['people/li'] or compiled['nodes']['people/li']['suggest'] == []
+    assert flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True).outcome == 'allow'
+
+
+def test_the_nights_body_write_keeps_ask_and_suggest_entries(tmp_path):
+    person(tmp_path)
+    nodes.add_ask(tmp_path, 'people/li', 'the Wang contract', ['contract'], by='people/wang')
+    nodes.add_suggest(tmp_path, 'people/li', 'project finances', ['finance'])
+    before, _ = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
+
+    nodes.write_body(tmp_path, 'people/li', 'A new body.')
+
+    after, _ = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
+    assert after['flow'] == before['flow']

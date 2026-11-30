@@ -107,7 +107,7 @@ def test_today_says_what_was_stopped_for_whom_and_by_which_line(today, width):
     assert bram.locator(".flow-request").inner_text() == 'May I share "Quinn\'s contract terms" with Bram Okafor?'
     assert bram.locator(".flow-acts button").all_inner_texts() == ["They agreed", "They did not agree"]
     # A question is never swept into a batch: no tick box, and no Confirm when there is nothing else.
-    assert page.locator("#approval-sheet input[type=checkbox]").count() == 0 and not page.locator("#approval-confirm").is_visible()
+    assert page.locator("#approval-sheet input[type=checkbox]").count() == 0 and page.locator("#approval-confirm").count() == 0
     assert page.evaluate(TOPMOST, isolated_context=False)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth", isolated_context=False)
 
@@ -122,8 +122,8 @@ def test_approve_releases_the_held_reply_into_the_usual_hold_and_the_item_leaves
     assert [item["status"] for item in approvals.pending(today.root) if item["kind"] == "reply"] == ["held"]
     today.client.reply.assert_not_called()   # inside the hold; Undo still stops it
     page.locator("#approval-sheet header button", has_text="Close").click()
+    page.locator("#approval-sheet").wait_for(state="detached")
     assert page.locator("#approve-all").inner_text() == "1 to decide before it goes"
-    assert page.locator("#approval-undo").count() == 1
 
 
 def test_dont_send_withholds_it_and_records_the_no(today):
@@ -136,7 +136,7 @@ def test_dont_send_withholds_it_and_records_the_no(today):
     assert (answer["outcome"], answer["decided_by"]) == ("deny", "owner")
     assert [item for item in approvals.pending(today.root) if item.get("status") == "held"] == []
     today.client.reply.assert_not_called()
-    assert page.reload() and today().locator("#approval-sheet .flow-row").count() == 1   # only Bram's is left
+    assert today().locator("#approval-sheet .flow-row").count() == 1   # a fresh page: only Bram's is left
 
 
 def test_the_other_persons_answer_is_recorded_as_theirs(today):

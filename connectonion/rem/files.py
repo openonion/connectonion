@@ -56,7 +56,6 @@ CONTACT_LABELS = ALIAS_LABELS + EMAIL_LABELS + (
     "location:", "time zone:", "links:", "how we know them:", "first contact:", "last contact:",
     "电话:", "电话：", "公司:", "公司：")
 
-POLICY_SUFFIX = ".policy.md"
 CATEGORIES = ("people", "orgs", "devices", "agents", "projects", "skills", "knowledge", "keys", "opportunities",
               "decisions", "principles", "works", "agenda", "sessions", "notes", "logs")
 MAX_NOTE_BYTES = 1_000_000
@@ -466,9 +465,8 @@ class Notebook:
                 # every command refuse the whole notebook as a "hidden path".
                 if any(part.startswith(".") for part in PurePosixPath(record).parts):
                     continue
-                # Nor is a counterpart's policy file (`people/li.policy.md`, #3542): it sits beside the page
-                # so the two are found together, and would otherwise be listed as a second person.
-                if path.name.endswith(POLICY_SUFFIX):
+                # A counterpart's policy file sits beside its page and is not a page (#3542).
+                if record.endswith(".policy.md"):
                     continue
                 # A page no command can use is left out by name rather than failing
                 # every command; asking for that one page still refuses it (read()).

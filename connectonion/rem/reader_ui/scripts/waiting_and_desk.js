@@ -225,6 +225,18 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   main.appendChild(wrap);
 }
 
+// What last night changed in the policies (#3542): per counterpart, what now flows by itself, what waits for you and
+// what waits for someone else, each name opening that page at its Policy section. A night that changed none draws nothing.
+function policyChanges() {
+  const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page));
+  if (!rows.length) return null;
+  const join = uiLanguage === "zh" ? "、" : ", ";
+  const line = (words, items) => items.length ? el("p", { class: "pol-change", text: t(words) + (uiLanguage === "zh" ? "" : " ") + items.join(join) }) : null;
+  return el("section", { class: "changed-pages policy-changes", id: "policy-changes" }, [sectionHead("Policies changed", "Who may be told what"),
+    el("ul", { class: "pol-changes" }, rows.map(row => el("li", {}, [
+      el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
+      line("Flows by itself:", row.flows_by_itself), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)])))]);
+}
 function taskView(kind) {
   const main = document.getElementById("main");
   main.textContent = "";
@@ -683,13 +695,15 @@ function flowApprovalRow(item) {
     el("p", {class: "approval-subject", text: t("“{what}” would go to {to}; stopped by: {rule}", {what, to, rule: item.rule})}),
     request,
     el("p", {class: "quiet-line flow-expires", text: t("Unanswered, it is not sent after {when}.", {when})}),
-    el("p", {class: "flow-acts"}, [yes, no])]), result]);
+    el("p", {class: "flow-acts"}, [yes, no])])]);
+  // The answer's line joins the row when there is one to show.
+  const say = words => { result.textContent = words; if (!result.isConnected) row.append(result); };
   const answer = async (payload, declined) => {
     yes.disabled = no.disabled = true;
     const reply = await approvalRequest(payload).catch(error => ({error: error.message}));
     const value = reply.error ? {status: "error", error: reply.error} : (reply.results || [])[0] || {status: "error", error: t("Could not approve. Try again.")};
-    if (value.status === "error") { result.textContent = value.error; yes.disabled = no.disabled = false; return; }
-    result.textContent = declined ? t("Not sent") : approvalStatus(value);
+    if (value.status === "error") { say(value.error); yes.disabled = no.disabled = false; return; }
+    say(declined ? t("Not sent") : approvalStatus(value));
     REM.approval_outcomes = (REM.approval_outcomes || []).filter(other => other.id !== item.id);
     if (!declined && value.status === "held") REM.approval_pending = [...(REM.approval_pending || []).filter(other => other.id !== value.id), value];
     if (!declined && value.draft_id) REM.drafts = (REM.drafts || []).map(d => d.id === value.draft_id ? {...d, status: value.status} : d);
@@ -785,7 +799,7 @@ function openApprovalSheet(items) {
     reveal.onclick = () => { revealLabelled(); reveal.remove(); };
     dialog.querySelector("header").appendChild(reveal);
   }
-  if (!rows.length) confirm.hidden = true;  // only questions: each row answers itself
+  if (!rows.length) confirm.remove();  // only questions: each row answers itself
   document.body.appendChild(dialog); sync(); dialog.showModal();
 }
 let approvalTimer;

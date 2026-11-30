@@ -58,6 +58,11 @@ def source_labels(root: Path, records: list[dict], contexts: dict) -> dict[str, 
                 labels[source] = {"origin": origin}
     return labels
 
+def _policy_changes(root: Path):
+    from .policy_view import night_changes
+    return night_changes(root)
+
+
 def _services(root: Path) -> list[dict]:
     from .policy_view import services
     return services(root)
@@ -527,6 +532,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "owner": owner,
             # The services content is processed by (#3542): listed under Devices, on the owner's reader only.
             "services": _services(root) if local and not today and not public_only else [],
+            # What the last night changed in the policies, for 记忆变化 (#3542); None when it changed none.
+            "policy_changes": _policy_changes(root) if local and not public_only else None,
             # The owner's own addresses, so the reader can tell mail said to him from a list or Bcc copy.
             "owner_addresses": sorted(owner_addresses(root)) if local else []}
     from .project_data import enrich_records

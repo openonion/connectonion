@@ -1660,6 +1660,8 @@ if (typeof taskView === "function") {
         sectionHead("Recent metadata updates", "Date stamp updates"),
         el("ul", { class: "hits" }, stampChanged.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
     }
+    // Which policies the night changed (#3542), after the pages it rewrote.
+    main.append(policyChanges() || "");
     main.appendChild(el("a", { class: "rem-activity", href: "#view=activity", text: t("REM activity →") }));
     main.appendChild(el("a", { class: "rem-activity", href: "#reviews=1", text: t("Questions & connections →") }));
   };

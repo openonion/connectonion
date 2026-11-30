@@ -132,16 +132,32 @@ def test_one_topic_is_in_exactly_one_state_and_the_choice_decides_what_flows(tmp
     assert 'Partner for three years.' in (tmp_path / 'people/mara.policy.md').read_text()
 
 
-def test_what_the_night_proposed_without_the_owners_decision_waits_for_his_choice(tmp_path):
+def test_what_the_night_suggests_waits_for_his_choice_and_any_choice_settles_it(tmp_path):
     book(tmp_path)
-    policy(tmp_path, 'people/tomas', '---\nkind: person\nflow:\n  open:\n    - {topic: pricing, tags: [pricing], level: personal, evidence: f-1}\n---\n')
+    nodes.add_suggest(tmp_path, 'people/tomas', 'pricing', ['pricing'], why='he asked twice')
     nodes.compile(tmp_path)
 
     shown = records(tmp_path, local=True)['people/tomas.md']['policy']
-    assert modes(shown) == {'pricing': 'proposed'} and shown['open'] == [] and shown['problems'] == []
+    assert shown['topics'] == [{'topic': 'pricing', 'tags': ['pricing'], 'mode': 'proposed', 'why': 'he asked twice'}]
+    assert shown['open'] == []
 
-    chosen = policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'pricing', 'auto', ['pricing'])
-    assert modes(chosen['policy']) == {'pricing': 'auto'}
+    chosen = policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'pricing', 'ask', ['pricing'])
+    assert modes(chosen['policy']) == {'pricing': 'ask'}
+
+
+def test_the_nights_policy_changes_reach_the_owners_reader_and_an_absent_file_gives_none(tmp_path):
+    from connectonion.rem.files import state_path, write_json
+    book(tmp_path)
+    assert reader.snapshot(tmp_path, local=True)['policy_changes'] is None
+
+    write_json(state_path(tmp_path, 'policy-changes.json'), {'at': '2026-11-30T03:00:00Z', 'refused': [], 'problems': [], 'policies': [
+        {'node': 'people/mara', 'flows_by_itself': ['pilot usage'], 'waits_for_you': ['pricing'], 'waits_for_others': []},
+        {'node': 'services/model-provider', 'flows_by_itself': [], 'waits_for_you': [], 'waits_for_others': []}]})
+
+    assert reader.snapshot(tmp_path, local=True)['policy_changes'] == {'at': '2026-11-30T03:00:00Z', 'policies': [
+        {'page': 'people/mara.md', 'flows_by_itself': ['pilot usage'], 'waits_for_you': ['pricing'], 'waits_for_others': []}]}
+    assert reader.snapshot(tmp_path, local=False)['policy_changes'] is None
+    assert reader.snapshot(tmp_path, local=True, public_only=True)['policy_changes'] is None
 
 
 def test_an_ask_that_is_someone_elses_to_answer_names_them(tmp_path):

@@ -795,6 +795,8 @@ const UI = {
     "“{what}” would go to {to}; stopped by: {rule}": "「{what}」要发给 {to}，被这一条拦下：{rule}",
     "Unanswered, it is not sent after {when}.": "到 {when} 还没有答复，就不发。",
     "Don't send": "不发", "They agreed": "对方同意了", "They did not agree": "对方不同意", "Not sent": "没有发出",
+    "Policies changed": "策略变化", "Who may be told what": "谁可以知道什么",
+    "Flows by itself:": "自动流动：", "Waits for you:": "等你决定：", "Waits for someone else:": "等别人同意：",
     "Services your content passes through": "内容会经过的服务", "keeps it {how}": "保留 {how}",
     "You wrote to them by {via}:": "你通过 {via} 写给对方：",
     "REM wrote to them by {via}, on its own:": "REM 自己通过 {via} 写给对方：",

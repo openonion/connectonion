@@ -28,19 +28,18 @@ def _one(compiled: dict, node_id: str) -> dict:
                 for problem in compiled['problems'] if problem['node'] == node_id]
     opened = [{'topic': entry.get('topic', ''), 'level': entry.get('level', 'personal'), 'at': entry.get('at', '')}
               for entry in node['open']]
-    # One row per topic, in the one state the owner chose for it. What the night wrote into the file without
-    # his decision behind it is not in force: it is listed as proposed, waiting for his choice.
+    # One row per topic, in the one state the owner chose for it. What the night suggests could flow by itself
+    # decides nothing: it is listed as proposed, waiting for his choice.
     topics = ([{'topic': entry.get('topic', ''), 'tags': entry.get('tags', []), 'mode': 'auto', 'at': entry.get('at', '')}
                for entry in node['open']]
               + [{'topic': entry.get('topic', ''), 'tags': entry.get('tags', []), 'mode': 'ask', 'by': entry.get('by', nodes.OWNER)}
                  for entry in node.get('ask', [])]
               + [{'topic': term, 'tags': [term], 'mode': 'never'} for term in node['never']]
-              + [{'topic': problem['entry'], 'tags': [problem['entry'].casefold()], 'mode': 'proposed'}
-                 for problem in problems if problem['field'] == 'flow.open' and problem['entry']])
+              + [{'topic': entry.get('topic', ''), 'tags': entry.get('tags', []), 'mode': 'proposed',
+                  **({'why': entry['why']} if entry.get('why') else {})} for entry in node.get('suggest', [])])
     policy = {
         'level': node['level'], 'never': list(node['never']), 'autonomy': node.get('autonomy', 'draft'),
-        'open': opened, 'topics': topics, 'edges': edges,
-        'problems': [problem for problem in problems if problem['field'] != 'flow.open'],
+        'open': opened, 'topics': topics, 'edges': edges, 'problems': problems,
     }
     if node['kind'] in ('agent', 'device'):
         reached, _ = flow.audience(compiled, [node_id])
@@ -115,3 +114,16 @@ def edit(root: Path, page: str, action: str, words: str, mode: str = None, tags:
             nodes.set_topic(root, node_id, topic, known or [topic], mode)
         compiled = nodes.compile(root)
     return {'page': page, 'policy': {**_one(compiled, node_id), 'waiting': _waiting(root).get(node_id, 0)}}
+
+
+def night_changes(root: Path) -> dict | None:
+    """What the last night changed in the policies (`.state/policy-changes.json`, rem/policy_stage.py): per
+    counterpart, what now flows by itself, what waits for the owner and what waits for someone else."""
+    from .files import read_json, state_path
+    report = read_json(state_path(root, 'policy-changes.json'), None)
+    if not isinstance(report, dict) or not report.get('policies'):
+        return None
+    keys = ('flows_by_itself', 'waits_for_you', 'waits_for_others')
+    return {'at': report.get('at', ''), 'policies': [
+        {'page': row['node'] + '.md', **{key: [str(item) for item in row.get(key, [])] for key in keys}}
+        for row in report['policies'] if isinstance(row, dict) and str(row.get('node', '')).split('/', 1)[0] in SHOWN]}
