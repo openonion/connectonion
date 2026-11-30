@@ -1,7 +1,7 @@
 """
 Purpose: Read every counterpart's policy file in a notebook and compile them into one index the trust system reads
 LLM-Note:
-  Dependencies: imports from [fast_rules.parse_policy, record] | imported by [flow.py, trust_agent.py, rem/policy.py] | tested by [tests/unit/test_policy_nodes.py]
+  Dependencies: imports from [fast_rules.parse_policy, record] | imported by [flow.py, trust_agent.py, rem/policy.py] | tested by [tests/unit/test_policy_flow.py]
   Data flow: <kind>/<slug>.policy.md (frontmatter + body) → Node → compile() → .state/subjects.json {nodes, identities, edges, problems}
   State/Effects: compile() writes .state/subjects.json atomically; add_open/set_never/set_level rewrite one policy file and, for owner decisions, append a record row
   Integration: exposes load, compile, index, resolve, write_body, add_ask, add_suggest, add_open, set_never, set_level, KINDS, LEVELS, EDGES | DD-082, DD-083, #3542

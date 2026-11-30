@@ -2,7 +2,7 @@
 
 Status: implemented behind `co rem policy` and the night's `policy` stage (#3542). Design:
 [DD-082](design-decisions/082-a-flow-is-approved-not-a-permission.md) (mechanics) and
-[DD-083](design-decisions/083-nobody-reads-the-notebook.md) (why).
+DD-083 (design decision 083, in the repository under `docs/design-decisions/`) (why).
 
 Nobody reads the notebook. Each counterpart is given what was chosen for them, and every time something
 goes out, one row says what, to whom, who decided and why. Three things hold that:
