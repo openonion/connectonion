@@ -51,6 +51,8 @@ def _one(compiled: dict, node_id: str) -> dict:
     # A machine nobody claimed: the page asks whose it is, because until then everything stored there asks.
     if node['kind'] == 'device' and not any(edge['rel'] == 'belongs_to' and edge['out'] for edge in edges):
         policy['unclaimed'] = True
+    if node['kind'] == 'agent':
+        policy['handed'] = True   # filled by `policies`, which reads the record once for every agent
     if node['kind'] in ('agent', 'device'):
         reached, _ = flow.audience(compiled, [node_id])
         policy['reaches'] = [other for other in reached if other != node_id]
@@ -77,8 +79,32 @@ def policies(root: Path) -> dict:
     """{page path: policy} for every person, organisation, agent and device that has a compiled node."""
     compiled = nodes.index(root)
     waiting = _waiting(root)
-    return {node_id + '.md': {**_one(compiled, node_id), 'body': _body(root, node_id), 'waiting': waiting.get(node_id, 0)}
-            for node_id in compiled['nodes'] if node_id.split('/', 1)[0] in SHOWN}
+    found = {node_id + '.md': {**_one(compiled, node_id), 'body': _body(root, node_id), 'waiting': waiting.get(node_id, 0)}
+             for node_id in compiled['nodes'] if node_id.split('/', 1)[0] in SHOWN}
+    # What each agent was handed, newest first: an agent page that says only "it works for you" says nothing.
+    from ..network.trust import record
+    hands = [row for row in record.rows(root) if row.get('flow') == 'hand' and row.get('outcome') == 'allow']
+    for page, policy in found.items():
+        if policy.pop('handed', None):
+            policy['handed'] = [{'at': row['at'], 'title': row['what'][0].get('title', '')}
+                                for row in reversed(hands) if page[:-3] in row.get('to', [])][:5]
+    return found
+
+
+def project(compiled: dict, page: str) -> dict:
+    """A project page's policy: whether the owner said it is public and how that flows, or the night's reason
+    to think it is. Every project page has it, since any of them may be the one he opens next."""
+    node = compiled['nodes'].get(page[:-3], {})
+    return {'project': True, 'public': (node.get('public') or {}).get('mode'), 'suggested': node.get('public_suggested')}
+
+
+def public_projects(root: Path) -> list[dict]:
+    """The projects whose public content flows by itself, for the line on a person's page that says why a
+    reply went to them with no topic of theirs behind it."""
+    from .policy import _name
+    return [{'page': node_id + '.md', 'title': _name(root, node_id)}
+            for node_id, node in sorted(nodes.index(root)['nodes'].items())
+            if node['kind'] == 'project' and (node.get('public') or {}).get('mode') == 'auto']
 
 
 def unwritten() -> dict:
@@ -116,6 +142,8 @@ def editable(page, action, words, mode=None) -> bool:
     in a short sentence, on a node the reader shows."""
     if not (isinstance(page, str) and isinstance(words, str)):
         return False
+    if action == 'public':   # a project's public content: 自动 / 先问我 / 不提
+        return page.startswith('projects/') and page.endswith('.md') and '/' not in page[9:] and mode in nodes.PUBLIC_MODES
     if action == 'owner':   # 我的 / 别人的, on a device page
         return page.startswith('devices/') and page.endswith('.md') and '/' not in page[8:] and mode in ('mine', 'other')
     if not (action == 'lift' and mode is None or action == 'topic' and mode in nodes.MODES):
@@ -132,6 +160,10 @@ def edit(root: Path, page: str, action: str, words: str, mode: str = None, tags:
         raise RemError('Expected a person, organisation, agent or device page, a short sentence, '
                        'and a choice: auto, ask or never')
     node_id, topic = page[:-3], ' '.join(words.split())
+    if action == 'public':
+        with maintenance_lock(root):
+            nodes.set_public(root, node_id, mode)
+            return {'page': page, 'policy': project(nodes.compile(root), page)}
     with maintenance_lock(root):
         if action == 'owner':
             nodes.set_owner(root, node_id, mine=mode == 'mine')
@@ -150,14 +182,17 @@ def night_changes(root: Path) -> dict | None:
     counterpart, what now flows by itself, what waits for the owner and what waits for someone else."""
     from .files import read_json, state_path
     report = read_json(state_path(root, 'policy-changes.json'), None)
+    # A project the night thinks is public waits for his choice: said here once, until he chooses on its page.
+    waiting = [{'page': node_id + '.md', 'suggested_public': True} for node_id, node in sorted(nodes.index(root)['nodes'].items())
+               if node['kind'] == 'project' and node.get('public_suggested') and not node.get('public')]
     if not isinstance(report, dict) or not report.get('policies'):
-        return None
+        return {'at': '', 'policies': [], 'projects': waiting} if waiting else None
     import re
     from .policy import _name
     keys = ('flows_by_itself', 'discussed', 'waits_for_you', 'waits_for_others')
     # The night's line names the other approver by node id; the owner reads the name on that node's page.
     named = lambda item: re.sub(r'\(((?:%s)/[^)\s]+)\)' % '|'.join(SHOWN), lambda found: f'({_name(root, found.group(1))})', str(item))
-    return {'at': report.get('at', ''), 'policies': [
+    return {'at': report.get('at', ''), 'projects': waiting, 'policies': [
         {'page': row['node'] + '.md', **{key: [named(item) for item in row.get(key, [])] for key in keys}}
         for row in report['policies'] if isinstance(row, dict) and str(row.get('node', '')).split('/', 1)[0] in SHOWN
         # A counterpart whose file changed only in its body has nothing to say here: a name over no line read as a fault.

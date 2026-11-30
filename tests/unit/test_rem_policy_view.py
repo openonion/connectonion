@@ -159,7 +159,7 @@ def test_the_nights_policy_changes_reach_the_owners_reader_and_an_absent_file_gi
         {'node': 'people/mara', 'flows_by_itself': ['pilot usage'], 'waits_for_you': ['pricing'], 'waits_for_others': []},
         {'node': 'services/model-provider', 'flows_by_itself': [], 'waits_for_you': [], 'waits_for_others': []}]})
 
-    assert reader.snapshot(tmp_path, local=True)['policy_changes'] == {'at': '2026-11-30T03:00:00Z', 'policies': [
+    assert reader.snapshot(tmp_path, local=True)['policy_changes'] == {'at': '2026-11-30T03:00:00Z', 'projects': [], 'policies': [
         {'page': 'people/mara.md', 'flows_by_itself': ['pilot usage'], 'discussed': [], 'waits_for_you': ['pricing'], 'waits_for_others': []}]}
     assert reader.snapshot(tmp_path, local=False)['policy_changes'] is None
     assert reader.snapshot(tmp_path, local=True, public_only=True)['policy_changes'] is None
@@ -299,3 +299,39 @@ def test_a_file_written_before_the_order_was_kept_still_keeps_each_topic_on_its_
     policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'pricing', 'auto', ['pricing'])
 
     assert [row['topic'] for row in policy_view.policies(tmp_path)['people/tomas.md']['topics']] == ['pricing', 'pilot usage', 'renewal']
+
+
+# A project can be public: its page has the choice, a person's page says why something went, an agent says what it did
+
+def test_a_project_page_carries_the_owners_choice_or_the_nights_reason_and_the_route_sets_it(host):
+    page(host.root, 'projects/onion.md', 'Onion')
+    nodes.suggest_public(host.root, 'projects/onion', {'repo': 'example/onion'})
+    nodes.compile(host.root)
+    cookie = f'co_rem={host.token}'
+    assert records(host.root, local=True)['projects/onion.md']['policy'] == {
+        'project': True, 'public': None, 'suggested': {'repo': 'example/onion'}}
+    assert reader.snapshot(host.root, local=True)['policy_changes']['projects'] == [{'page': 'projects/onion.md', 'suggested_public': True}]
+
+    status, _, body = call(host.routes, 'POST', '/rem/policy', cookie=cookie,
+                           body=json.dumps({'page': 'projects/onion.md', 'action': 'public', 'mode': 'auto'}).encode())
+
+    assert status == 200 and json.loads(body)['policy'] == {'project': True, 'public': 'auto', 'suggested': None}
+    snapshot = reader.snapshot(host.root, local=True)
+    assert snapshot['public_projects'] == [{'page': 'projects/onion.md', 'title': 'Onion'}]
+    assert snapshot['policy_changes'] is None   # he chose: nothing waits
+    assert reader.snapshot(host.root, local=True, public_only=True)['public_projects'] == []
+    for bad in ({'page': 'people/mara.md', 'action': 'public', 'mode': 'auto'}, {'page': 'projects/onion.md', 'action': 'public', 'mode': 'all'}):
+        assert call(host.routes, 'POST', '/rem/policy', cookie=cookie, body=json.dumps(bad).encode())[0] == 400
+
+
+def test_an_agent_page_says_the_last_things_it_was_handed(tmp_path):
+    from connectonion.network.trust import record
+    book(tmp_path)
+    for number in range(7):
+        record.append(tmp_path, flow='hand', what=[{'title': f'task {number}'}], to=['agents/shared-desk'], via='task',
+                      decided_by='rule', outcome='allow', at=f'2026-11-2{number}T01:00:00Z')
+
+    handed = records(tmp_path, local=True)['agents/shared-desk.md']['policy']['handed']
+
+    assert [row['title'] for row in handed] == ['task 6', 'task 5', 'task 4', 'task 3', 'task 2']
+    assert 'handed' not in records(tmp_path, local=True)['people/mara.md']['policy']

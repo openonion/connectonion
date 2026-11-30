@@ -63,6 +63,11 @@ def _policy_changes(root: Path):
     return night_changes(root)
 
 
+def _public_projects(root: Path) -> list[dict]:
+    from .policy_view import public_projects
+    return public_projects(root)
+
+
 def _services(root: Path) -> list[dict]:
     from .policy_view import services
     return services(root)
@@ -405,11 +410,15 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         from . import policy_view
         records += policy_view.stubs(root, {record["path"] for record in records})
         held_policies = policy_view.policies(root)
+        from ..network.trust import nodes as policy_nodes
+        compiled_policies = policy_nodes.index(root)
         for record in records:
             if record["path"] in held_policies:
                 record["policy"] = held_policies[record["path"]]
             elif record.get("category") in ("people", "orgs") and record["path"] != owner:
                 record["policy"] = policy_view.unwritten()
+            elif record.get("category") == "projects":
+                record["policy"] = policy_view.project(compiled_policies, record["path"])
     from .reader_model import graph_snapshot, topic_mentions
     from .topic_map import scan_topics, topic_aliases
     # A topic stub has no links of its own yet; the cited sentences that name it are the links.
@@ -543,6 +552,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "services": _services(root) if local and not today and not public_only else [],
             # What the last night changed in the policies, for 记忆变化 (#3542); None when it changed none.
             "policy_changes": _policy_changes(root) if local and not public_only else None,
+            "public_projects": _public_projects(root) if local and not public_only else [],
             # The owner's own addresses, so the reader can tell mail said to him from a list or Bcc copy.
             "owner_addresses": sorted(owner_addresses(root)) if local else []}
     from .project_data import enrich_records
