@@ -1249,9 +1249,9 @@
   .bento > :nth-child(4) { animation-delay: calc(var(--t-stagger) * 3); }
   :is(.bento, .n3-person > .r4-topics) .wt h2 { margin: 0; color: inherit; font: inherit; }
   /* 往来 as the page's first block under the head (#3145): flat, no card, the reading width (#3131). */
-  .n3-person > .tl-lead { max-width: 760px; margin: 24px 0 8px; padding: 0 4px; background: none; box-shadow: none; border-radius: 0; animation: none; }
-  .n3-person > .tl-lead .wt { margin-bottom: 8px; }
-  .n3-person > .tl-lead .wt h2 { margin: 0; color: inherit; font: inherit; }
+  .n3-person > :is(.tl-lead, .r4-told) { max-width: 760px; margin: 24px 0 8px; padding: 0 4px; background: none; box-shadow: none; border-radius: 0; animation: none; }
+  .n3-person > :is(.tl-lead, .r4-told) .wt { margin-bottom: 8px; }
+  .n3-person > :is(.tl-lead, .r4-told) .wt h2 { margin: 0; color: inherit; font: inherit; }
   .n3-person > .tl-lead .wt .end { margin-left: auto; }
   .tl-e.tl-open { cursor: pointer; border-radius: var(--r-cell); }
   .tl-e.tl-open:hover { background: var(--well); }
@@ -1273,7 +1273,7 @@
   .n3-person .r4-stats { display: grid; grid-template-columns: none; grid-auto-flow: row; gap: 10px; min-width: 110px; margin: 0; padding: 0; border: 0; }
   .n3-person .r4-stats > div { display: flex; flex-direction: column; color: var(--grey); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
   .n3-person .r4-stats .late .big { color: var(--red); }
-  .n3-person .r4-said ol, .n3-person .tl, .n3-person .r4-topics ul { list-style: none; margin: 0; padding: 0; }
+  .n3-person .r4-said ol, .n3-person .tl, .n3-person .r4-topics ul, .n3-person .r4-told ol { list-style: none; margin: 0; padding: 0; }
   .n3-person .r4-said li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0; border: 0; }
   .n3-person .r4-said li + li { display: none; margin-top: 12px; padding-top: 12px; border-top: var(--hair) solid var(--rule); }
   .n3-person .r4-said ol.all li { display: grid; }
@@ -1283,13 +1283,15 @@
   .n3-person .tl .tl-e .d { text-align: right; color: var(--grey); font: var(--w-regular) var(--s-meta)/20px var(--font); }
   .n3-person .tl .tl-e .w i { display: block; width: 9px; height: 9px; margin-top: 6px; border-radius: var(--round); border: 1.6px solid var(--ink); background: none; }
   .n3-person .tl .tl-e .w i.me { background: var(--ink); }
-  .n3-person .tl .tl-e .x, .n3-person .r4-topics li .x { color: var(--ink); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
+  .n3-person .tl .tl-e .x, .n3-person .r4-topics li .x, .n3-person .r4-told li .x { color: var(--ink); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
   /* Three lines a row at rest; 显示全部 shows every row whole. */
   .n3-person :is(.tl, .r4-topics ul):not(.all) .x { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .n3-person :is(.tl, .r4-topics ul):not(.all) > .later { display: none; }
   .n3-person .tl-more { margin-top: 8px; }
-  .n3-person .r4-topics li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 6px 0; border: 0; }
-  .n3-person .r4-topics li .d { color: var(--grey); font: var(--w-regular) var(--s-meta)/20px var(--font); }
+  .n3-person :is(.r4-topics, .r4-told) li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 6px 0; border: 0; }
+  .n3-person :is(.r4-topics, .r4-told) li .d { color: var(--grey); font: var(--w-regular) var(--s-meta)/20px var(--font); }
+  /* Two files that tell one send differently say so in the row, in the quiet colour of a note (#3547). */
+  .n3-person .r4-told .told-doubt { color: var(--grey); }
   .rel-slot:empty { display: none; }
   /* Open topics lead the page under the header (sprint 15); the widgets follow. */
   .n3-person > .r4-topics { margin: 16px 0 0; padding: 18px 20px; border: 0; }
