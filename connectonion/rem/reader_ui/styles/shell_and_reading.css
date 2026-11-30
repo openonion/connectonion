@@ -1431,6 +1431,7 @@
   /* People (#2991): the page's name on one line with Columns, then the table; a phone gets the rows as cards. */
   .people-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
   .people-head h1 { margin: 0; }
+  .people-head .head-total { color: var(--grey); font-size: var(--s-ui); white-space: nowrap; }
   .people-find { margin-left: auto; width: 220px; min-width: 0; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius); background: var(--paper); outline: var(--hair) solid var(--rule); color: var(--ink); font: var(--s-meta) var(--font); }
   .people-find::placeholder { color: var(--grey); }
   .people-chooser { position: relative; }

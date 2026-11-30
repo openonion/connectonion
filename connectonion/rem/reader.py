@@ -288,7 +288,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     unnamed = {r["path"] for r in records if r["category"] == "knowledge" and generic_name(PRIVATE.sub("", r["title"]))}
     # What is counted, written, and when it was last active comes from one
     # place (`census`), the same that `co rem status` counts with (#2008).
-    from .census import counts, pages, written
+    from .census import counts, pages, totals, written
     found = pages(root, records=records)
     indexed = has_message_index(state_path(root, "rem.db"))
     mail, index = mail_facts(root), {} if today or public_only or not indexed else index_rows(root)
@@ -513,6 +513,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "night_throughput": _night_throughput(root, logs),
             "reviews": [r for r in listing(root) if local or all(s in {p['path'] for p in records} for s in r['subjects'])],
             "counts": counts(root, found),
+            # People and organisations, one named definition each (census.totals): every surface shows these.
+            "totals": totals(found, graph),
             "written_count": written_count,
             "untranslated_count": untranslated_count,
             "owner": owner,
