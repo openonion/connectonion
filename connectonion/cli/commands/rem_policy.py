@@ -29,6 +29,11 @@ def _node(root: Path, node_id: str) -> str:
         nodes._path(root, node_id)
     except ValueError as error:
         raise _refused(error) from None
+    # A project has a policy file too, but it is a subject, not someone a topic is opened to: these verbs are
+    # for counterparts. Its one choice (is what is public about it public?) is made on its page.
+    if node_id.startswith('projects/'):
+        raise _refused(ValueError(f'{node_id!r} is not a node these commands write: a project is not a counterpart. '
+                                  'Whether its public content flows is chosen on its page in the reader'))
     return node_id
 
 
