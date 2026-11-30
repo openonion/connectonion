@@ -246,6 +246,7 @@ def _edit(root: Path, node_id: str, change, body: str = None) -> None:
     config, kept = parse_policy(path.read_text(encoding='utf-8'), source=str(path)) if path.exists() else ({}, '')
     body = kept if body is None else body
     config.setdefault('kind', KINDS[node_id.split('/', 1)[0]])
+    _keep_order(config)   # a file written before `order` existed: its lines as they stand are the order
     change(config)
     _keep_order(config)
     front = yaml.safe_dump(config, allow_unicode=True, sort_keys=False).strip()

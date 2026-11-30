@@ -280,3 +280,22 @@ def test_a_topic_he_changes_stays_on_its_line_and_a_new_one_goes_last(tmp_path):
     assert order() == ['pricing', 'pilot usage', 'renewal', 'handover']
     assert modes(policy_view.policies(tmp_path)['people/tomas.md']) == {
         'pricing': 'auto', 'pilot usage': 'never', 'renewal': 'ask', 'handover': 'auto'}
+
+
+def test_a_file_written_before_the_order_was_kept_still_keeps_each_topic_on_its_line(tmp_path):
+    from connectonion.network.trust import record
+    book(tmp_path)
+    for topic in ('pricing', 'pilot usage', 'renewal'):
+        sent = record.append(tmp_path, flow='tell', what=[{'title': topic}], to=['people/tomas'], via='gmail',
+                             decided_by='owner', outcome='allow', rule='observed', source='observed')
+        nodes.add_open(tmp_path, 'people/tomas', topic, [topic], 'personal', sent['id'])
+    import yaml
+    file = tmp_path / 'people/tomas.policy.md'
+    config, body = nodes.parse_policy(file.read_text())
+    del config['flow']['order']   # as the night's first runs wrote it
+    file.write_text('---\n' + yaml.safe_dump(config, allow_unicode=True, sort_keys=False) + '---\n' + body + '\n')
+    assert 'order' not in file.read_text()
+
+    policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'pricing', 'auto', ['pricing'])
+
+    assert [row['topic'] for row in policy_view.policies(tmp_path)['people/tomas.md']['topics']] == ['pricing', 'pilot usage', 'renewal']
