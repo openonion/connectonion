@@ -124,3 +124,51 @@ def test_the_owners_reader_carries_a_persons_flows_and_a_shared_one_does_not(not
     assert 'told' not in records[QUINN], 'a person with no flows carries nothing, so the page draws no section'
     shared = {row['path']: row for row in reader.snapshot(notebook)['records']}
     assert 'told' not in shared[MIA]
+
+
+def test_a_chat_reply_whose_to_is_no_address_is_kept_as_its_channel_and_id(notebook):
+    """A row must not vanish because its recipient is not an email address."""
+    _draft(notebook, channel='whatsapp', to='Mia Chen', phone='64215550142')
+    [row] = flows.rows(notebook)
+    assert (row['via'], row['to']) == ('whatsapp', ['whatsapp:Mia Chen'])
+
+
+def test_a_chat_reply_on_a_mail_thread_is_told_to_the_person_with_that_address(notebook):
+    """drafts.redraft keeps the thread's address in `to` and sends by chat: the person is still found."""
+    _draft(notebook, channel='lark')
+    assert flows.rows(notebook)[0]['to'] == [MIA] and flows.rows(notebook)[0]['via'] == 'lark'
+
+
+def test_an_outlook_reply_tells_its_cc_too(notebook):
+    """drafts._send_locked passes cc only to an Outlook mail reply: those are the people who read it."""
+    _draft(notebook, cc='quinn@fernhill.example, sam@acme.example')
+    assert flows.rows(notebook)[0]['to'] == [MIA, QUINN, 'mail:sam@acme.example']
+    assert set(flows.told(notebook)) == {MIA, QUINN}
+    _draft(notebook, provider='gmail', cc='quinn@fernhill.example')
+    assert flows.rows(notebook)[0]['to'] == [MIA], 'a Gmail reply is sent without its cc'
+
+
+def test_an_outbox_item_saved_on_the_error_path_has_no_by_and_does_not_break_the_record(notebook):
+    """approvals._approve saves `by` only on success; an error claim carries none. The reader must still open."""
+    _draft(notebook)
+    _approval(notebook, status='error', error='Outlook timed out')
+    queue = json.loads(state_path(notebook, 'approvals.json').read_text())
+    for item in queue.values():
+        item.pop('by')
+    write_json(state_path(notebook, 'approvals.json'), queue)
+    [row] = flows.rows(notebook)
+    assert row['source'] == 'drafts' and row['decided_by'] == 'owner' and row['disagrees']['says'] == 'error'
+
+
+def test_the_record_reads_page_texts_it_is_given_instead_of_the_notebook(notebook):
+    """The reader already holds every page's text; the record must not read 1,350 pages again."""
+    _draft(notebook)
+    texts = {MIA: Notebook(notebook).read(MIA), QUINN: Notebook(notebook).read(QUINN)}
+    Notebook(notebook).write(MIA, texts[MIA].replace('mia@harbour.example', 'mia@elsewhere.example'))
+    assert flows.told(notebook, texts=texts)[MIA][0]['to'] == [MIA]
+
+
+def test_a_public_snapshot_of_the_owners_own_reader_carries_no_flows(notebook):
+    _draft(notebook)
+    public = {row['path']: row for row in reader.snapshot(notebook, local=True, public_only=True)['records']}
+    assert 'told' not in public[MIA]
