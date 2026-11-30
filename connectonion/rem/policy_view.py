@@ -19,7 +19,14 @@ SHOWN = {'people': 'person', 'orgs': 'organisation', 'agents': 'agent', 'devices
 KIND_FIELDS = ('audience', 'reach', 'store_level', 'last_seen')
 
 
-def _one(compiled: dict, node_id: str) -> dict:
+def _chosen(root: Path) -> set:
+    """Ids of the rows that are the owner's own "flows by itself" choice, as opposed to something he sent that
+    the night read a topic from."""
+    from ..network.trust import record
+    return {row['id'] for row in record.rows(root) if row.get('flow') in ('open', 'answer') and row.get('decided_by') == 'owner'}
+
+
+def _one(compiled: dict, node_id: str, chosen: set = frozenset()) -> dict:
     node = compiled['nodes'][node_id]
     edges = [{'rel': edge['rel'], 'other': edge['to'] if edge['from'] == node_id else edge['from'],
               'out': edge['from'] == node_id, 'verified': edge['verified'] in nodes.VERIFIED}
@@ -30,7 +37,9 @@ def _one(compiled: dict, node_id: str) -> dict:
               for entry in node['open']]
     # One row per topic, in the one state the owner chose for it. What the night suggests could flow by itself
     # decides nothing: it is listed as proposed, waiting for his choice.
-    topics = ([{'topic': entry.get('topic', ''), 'tags': entry.get('tags', []), 'mode': 'auto', 'at': entry.get('at', '')}
+    # Who opened it: his own choice, or the night, from a send of his it cites. He should be able to tell.
+    topics = ([{'topic': entry.get('topic', ''), 'tags': entry.get('tags', []), 'mode': 'auto', 'at': entry.get('at', ''),
+                **({} if entry.get('evidence') in chosen else {'by_rem': True})}
                for entry in node['open']]
               + [{'topic': entry.get('topic', ''), 'tags': entry.get('tags', []), 'mode': 'ask', 'by': entry.get('by', nodes.OWNER)}
                  for entry in node.get('ask', [])]
@@ -69,8 +78,8 @@ def _body(root: Path, node_id: str) -> str:
 def policies(root: Path) -> dict:
     """{page path: policy} for every person, organisation, agent and device that has a compiled node."""
     compiled = nodes.index(root)
-    waiting = _waiting(root)
-    return {node_id + '.md': {**_one(compiled, node_id), 'body': _body(root, node_id), 'waiting': waiting.get(node_id, 0)}
+    waiting, chosen = _waiting(root), _chosen(root)
+    return {node_id + '.md': {**_one(compiled, node_id, chosen), 'body': _body(root, node_id), 'waiting': waiting.get(node_id, 0)}
             for node_id in compiled['nodes'] if node_id.split('/', 1)[0] in SHOWN}
 
 
@@ -133,7 +142,7 @@ def edit(root: Path, page: str, action: str, words: str, mode: str = None, tags:
             known = [str(tag) for tag in tags or [] if isinstance(tag, str)][:12]
             nodes.set_topic(root, node_id, topic, known or [topic], mode)
         compiled = nodes.compile(root)
-    return {'page': page, 'policy': {**_one(compiled, node_id), 'body': _body(root, node_id),
+    return {'page': page, 'policy': {**_one(compiled, node_id, _chosen(root)), 'body': _body(root, node_id),
                                      'waiting': _waiting(root).get(node_id, 0)}}
 
 

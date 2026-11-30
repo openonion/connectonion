@@ -111,10 +111,11 @@ def _owner_rows(root: Path, node_id: str) -> list[dict]:
 
 
 def _language(root: Path) -> str:
-    """What the owner reads: the first of `languages`, else the language his pages are written in."""
+    """What the owner reads REM's own words in (`languages.owner_language`, the one rule drafts and the reader
+    use: a list of `en, zh` is a Chinese reader), else the language his pages are written in."""
     from .config import read_config
-    config = read_config(root)
-    return (config.get("languages") or [config.get("language") or "en"])[0]
+    from .languages import owner_language
+    return owner_language(root) or read_config(root).get("language") or "en"
 
 
 def prepare(root: Path, records: list[str], *, directory: Path, native: bool = False) -> dict:

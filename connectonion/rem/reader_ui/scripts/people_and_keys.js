@@ -1021,7 +1021,7 @@ function policyFacts(r, policy) {
       public: "Anyone can talk to it.", foreign: "It is run by someone else." }[policy.audience] || policy.audience));
   }
   if (r.category === "devices") {
-    if (policy.reach?.length) lines.push(t("Reached by {how}.", { how: join(policy.reach.map(String)) }));
+    if (policy.reach?.length) lines.push(t("Reached by {how}.", { how: join(policy.reach.map(how => how === "this machine" ? t("this machine") : String(how))) }));
     say("It belongs to {who}.", policyEdges(policy, "belongs_to", true).map(who => who === "someone else" ? t("someone else") : who));
     say("{who} can log in.", policyEdges(policy, "can_log_in", false));
     if (policy.store_level) lines.push(t({ public: "It may hold what is public.", personal: "It may hold what is personal, not what is sensitive.",
@@ -1074,7 +1074,8 @@ function policyChoice(name, current, pick, key) {
 function policyRow(r, row, section, index) {
   const others = row.mode === "ask" && row.by && row.by !== "me";
   const state = row.mode === "proposed" ? t("REM suggests opening this; waiting for your choice")
-    : others ? t("Ask {who} first", { who: policyName(row.by) }) : "";
+    : others ? t("Ask {who} first", { who: policyName(row.by) })
+    : row.by_rem ? t("REM opened this: you already write to them about it") : "";
   // An ask that is someone else's to answer is shown, not changed here.
   const end = !REM.live || others ? (others ? null : el("span", { class: "pol-word", text: t((POLICY_MODES.find(([mode]) => mode === row.mode) || [])[1] || "") }))
     : policyChoice(row.topic, row.mode, mode => policySave(r, { action: "topic", words: row.topic, tags: row.tags, mode }, section), "t" + index);

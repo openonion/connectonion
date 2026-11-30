@@ -231,21 +231,31 @@ def backfill_sent(root, now: datetime = None) -> dict:
     """
     from datetime import timedelta
     since = ((now or datetime.now(timezone.utc)) - timedelta(days=SENT_DAYS)).strftime('%Y-%m-%dT%H:%M:%SZ')
-    have, pages, new, skipped, reached = {row.get('ref') for row in record.rows(root)}, flows._pages_by_address(root), [], 0, set()
+    kept, pages, new, skipped, copies, reached = record.rows(root), flows._pages_by_address(root), [], 0, 0, set()
+    have = {row.get('ref') for row in kept}
+    # One mail is often archived twice (the Sent copy and the conversation copy, or two linked mailboxes): the
+    # same subject to the same people in the same minute is one send, whichever id it was first seen under.
+    seen = {(row['what'][0]['title'], tuple(sorted(row['to'])), row['at'][:16]) for row in kept if str(row.get('ref', '')).startswith('sent:')}
     mail = _sent_mail(root, since)
     for key, provider, time, subject, to in mail:
         if not to or not time:
             skipped += 1   # a note to himself, or a message the archive holds no date for
             continue
         reached.update(to)
+        targets = [node(pages.get(address, 'mail:' + address)) for address in to]
+        once = (subject, tuple(sorted(targets)), _utc(time).strftime('%Y-%m-%dT%H:%M'))
+        if 'sent:' + key not in have and once in seen:
+            copies += 1
+            continue
+        seen.add(once)
         if 'sent:' + key not in have:
             new.append({'at': _utc(time).strftime('%Y-%m-%dT%H:%M:%SZ'), 'flow': 'tell', 'ref': 'sent:' + key,
                         'what': [{'title': subject, 'level': 'personal'}], 'via': provider, 'outcome': 'allow',
-                        'to': [node(pages.get(address, 'mail:' + address)) for address in to],
+                        'to': targets,
                         'decided_by': 'owner', 'rule': 'observed', 'source': 'observed'})
     record.extend(root, new)
     coverage = {'at': record.now(), 'since': since, 'sent': len(mail), 'added': len(new),
-                'already': len(mail) - skipped - len(new), 'no_recipient_or_date': skipped,
+                'already': len(mail) - skipped - copies - len(new), 'second_copies': copies, 'no_recipient_or_date': skipped,
                 'recipients': len(reached), 'recipients_with_page': sum(1 for address in reached if address in pages),
                 'not_read': 'chat messages the owner sent (WhatsApp, WeChat, Lark) are not in the message store'}
     if mail:
@@ -274,7 +284,14 @@ def told(root) -> dict[str, list[dict]]:
            if not row['ref'].startswith('sent:')}
     rows = [row for row in rows if not row['ref'].startswith('sent:')
             or (row['what'][0]['title'], tuple(row['to']), _utc(row['at']).strftime('%Y-%m-%dT%H')) not in own]
-    return flows.told(root, sorted(rows, key=lambda row: _utc(row['at']), reverse=True))
+    once, single = set(), []
+    for row in sorted(rows, key=lambda row: _utc(row['at']), reverse=True):
+        key = (row['what'][0]['title'], tuple(sorted(row['to'])), _utc(row['at']).strftime('%Y-%m-%dT%H:%M'))
+        if row['ref'].startswith('sent:') and key in once:
+            continue   # the second archived copy of one mail, from a record written before backfill told them apart
+        once.add(key)
+        single.append(row)
+    return flows.told(root, single)
 
 
 def _name(root, target: str) -> str:

@@ -245,3 +245,17 @@ def test_a_counterpart_whose_policy_changed_only_in_its_body_is_not_listed_with_
         {'node': 'people/tomas', 'flows_by_itself': [], 'waits_for_you': ['pricing'], 'waits_for_others': []}]})
 
     assert [row['page'] for row in reader.snapshot(tmp_path, local=True)['policy_changes']['policies']] == ['people/tomas.md']
+
+
+def test_a_topic_the_night_opened_from_his_mail_says_so_and_his_own_choice_does_not(tmp_path):
+    from connectonion.network.trust import record
+    book(tmp_path)
+    sent = record.append(tmp_path, flow='tell', what=[{'title': 'Pilot pricing'}], to=['people/mara'], via='gmail',
+                         decided_by='owner', outcome='allow', rule='observed', source='observed')
+    nodes.add_open(tmp_path, 'people/mara', 'pilot pricing', ['pricing'], 'personal', sent['id'])
+    nodes.set_topic(tmp_path, 'people/mara', 'usage export', ['usage'], 'auto')
+    nodes.compile(tmp_path)
+
+    rows = {row['topic']: row for row in records(tmp_path, local=True)['people/mara.md']['policy']['topics']}
+
+    assert rows['pilot pricing'].get('by_rem') is True and 'by_rem' not in rows['usage export']

@@ -33,6 +33,7 @@ def archive(root):
     sent(root, 'b', ['fern@example.test', 'nobody@example.test'], 'Usage export', '2026-11-21T01:00:00+00:00')
     sent(root, 'old', ['fern@example.test'], 'Two years ago', '2024-01-01T01:00:00+00:00')
     sent(root, 'self', ['owner@example.test'], 'Note to self', '2026-11-22T01:00:00+00:00')
+    sent(root, 'a-copy', ['fern@example.test'], 'Pilot pricing', '2026-11-20T01:00:20+00:00')   # the Sent copy of 'a'
     sent(root, 'theirs', ['owner@example.test'], 'From Fern', '2026-11-23T01:00:00+00:00', sender='fern@example.test')
     refresh(root)
 
@@ -47,10 +48,10 @@ def test_the_owners_own_sent_mail_is_in_the_record_once_with_what_was_left_out(n
         ('sent:gmail:a', 'Pilot pricing', ['people/fern'], 'owner', 'observed', 'gmail'),
         ('sent:gmail:b', 'Usage export', ['people/fern', 'mail:nobody@example.test'], 'owner', 'observed', 'gmail')]
     assert rows[0]['at'] == '2026-11-20T01:00:00Z'
-    assert {key: first[key] for key in ('sent', 'added', 'already', 'no_recipient_or_date', 'recipients', 'recipients_with_page')} == {
-        'sent': 3, 'added': 2, 'already': 0, 'no_recipient_or_date': 1, 'recipients': 2, 'recipients_with_page': 1}
-    assert (second['added'], second['already']) == (0, 2)
-    assert read_json(state_path(notebook, policy.COVERAGE), {})['sent'] == 3
+    assert {key: first[key] for key in ('sent', 'added', 'already', 'second_copies', 'no_recipient_or_date', 'recipients', 'recipients_with_page')} == {
+        'sent': 4, 'added': 2, 'already': 0, 'second_copies': 1, 'no_recipient_or_date': 1, 'recipients': 2, 'recipients_with_page': 1}
+    assert (second['added'], second['already'], second['second_copies']) == (0, 2, 1)
+    assert read_json(state_path(notebook, policy.COVERAGE), {})['sent'] == 4
     assert 'chat' in first['not_read']
 
 
