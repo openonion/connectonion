@@ -153,3 +153,49 @@ def test_a_thread_answered_twice_in_a_day_is_one_line_with_its_count_and_the_rec
 
     assert shown == [('Re: Pilot pricing', '2026-11-21', 1), ('回复：Pilot pricing', '2026-11-20', 3), ('Usage export', '2026-11-20', 1)]
     assert len([row for row in record.rows(notebook) if row['ref'].startswith('sent:')]) == 5
+
+
+# A project whose repository is public is suggested as a public project; nothing is decided
+
+def projects(root):
+    book = Notebook(root)
+    book.write('projects/onion.md', '# Onion\n\n## Facts\n- Repository: github.com/example/onion\n')
+    book.write('projects/secret.md', '# Secret\n\n## Facts\n- Repository: github.com/example/secret\n')
+    book.write('projects/zine.md', '# Zine\n\n## Facts\n- What it is: an open source art zine\n')
+    book.write('projects/plain.md', '# Plain\n\n## Facts\n- What it is: a client engagement\n')
+
+
+def test_code_suggests_a_project_whose_repository_is_public_and_asks_github_once_a_week(notebook):
+    from connectonion.rem import policy_own
+    projects(notebook)
+    asked = []
+
+    def check(repo):
+        asked.append(repo)
+        return 'PUBLIC' if repo == 'example/onion' else 'PRIVATE'
+
+    first = policy_own.suggest_public_projects(notebook, check)
+    second = policy_own.suggest_public_projects(notebook, check)
+    compiled = nodes.compile(notebook)
+
+    assert (first, second) == ({'suggested': ['projects/onion', 'projects/zine'], 'unchecked': []}, {'suggested': [], 'unchecked': []})
+    assert sorted(asked) == ['example/onion', 'example/secret']   # each once: the answer is kept
+    assert compiled['nodes']['projects/onion']['public_suggested'] == {'repo': 'example/onion'}
+    assert compiled['nodes']['projects/zine']['public_suggested'] == {'page': 'open source'}
+    assert not any('public' in node for node in compiled['nodes'].values())
+    assert set(compiled['nodes']) == {'projects/onion', 'projects/zine'}
+
+
+def test_a_check_that_cannot_be_made_suggests_nothing_and_says_why(notebook):
+    from connectonion.rem import policy_own
+    projects(notebook)
+
+    def no_gh(repo):
+        raise FileNotFoundError('gh')
+
+    found = policy_own.suggest_public_projects(notebook, no_gh)
+
+    assert found['suggested'] == ['projects/zine']
+    assert [(row['project'], row['why']) for row in found['unchecked']] == [
+        ('projects/onion', 'FileNotFoundError: could not ask GitHub'), ('projects/secret', 'FileNotFoundError: could not ask GitHub')]
+    assert not (notebook / 'projects/onion.policy.md').exists()

@@ -790,7 +790,8 @@ def prepare_policy(root, cursor, config, directory):
     # The agents REM hands to, this machine and the registered servers get a policy file from what code
     # already knows, so the Agent and Device lists are not empty on a notebook that uses them every day.
     from . import policy_own
-    if policy_own.ensure(root):
+    # A project whose repository is public is suggested as a public project; the owner confirms on its page.
+    if policy_own.ensure(root) + policy_own.suggest_public_projects(root)["suggested"]:
         from ..network.trust import nodes
         nodes.compile(root)
     policy_stage.baseline(root)

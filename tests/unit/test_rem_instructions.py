@@ -11,8 +11,12 @@ def test_reply_draft_allows_undated_requests_within_its_instruction_budget():
     from connectonion.skills_catalog import useful_skills_dir
 
     text = (useful_skills_dir() / 'rem-reply-draft/SKILL.md').read_text()
-    # 6,000 until #3542 added the `topic` field (one line, 170 characters); every earlier rule is still there.
-    assert len(text) < 6_200
+    # 6,000 until #3542 added the `topic` field (one line, 170 characters), then the public-project rule on
+    # that line (330 more: when a reply may name a project the owner said is public, and what it must not
+    # touch). The budget was raised each time instead of tightening trialled rules to make room: every
+    # earlier rule is still there, word for word.
+    assert len(text) < 6_550
+    assert 'never when it touches unreleased plans, prices, customers' in text
     assert 'If it covers more than one or none, leave it empty' in text
     assert 'date not agreed' in text and 'no earlier agreement' in text
     assert 'days from Today if dated, else unknown' in text

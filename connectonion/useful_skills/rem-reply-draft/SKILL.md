@@ -59,7 +59,7 @@ Write `candidate.json`:
 - `verdict`: `reply` or `no_reply` (copied from `verdict.json`).
 - `send`: `now` or `owner`, copied from `verdict.json`. You never raise it; you may lower it to `owner` and say why in one clause of `why`.
 - `needs_owner`: each slot in the body, verbatim (empty when none).
-- `topic`: if the material has `policy`, the one topic in its `open`, `ask` or `never` list this reply is about, copied exactly. If it covers more than one or none, leave it empty.
+- `topic`: if the material has `policy`, the one topic in its `open`, `ask`, `never` or `public` list this reply is about, copied exactly. If it covers more than one or none, leave it empty. A `public` entry is a project the owner said is public: name it only when the whole reply is about what is already public about that project (its code, docs, published design and discussion), never when it touches unreleased plans, prices, customers, another person's private matters or an undisclosed vulnerability.
 - `sources`: the `source` values, copied exactly, of the entries in `material` the reply relies on (at least one). Nothing else is accepted.
 
 The recipients, mailbox, subject and reply target are fixed. Never send, never contact anyone. Reply DONE.

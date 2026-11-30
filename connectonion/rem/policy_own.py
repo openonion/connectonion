@@ -81,3 +81,58 @@ def ensure(root: Path, servers_file: Path = None) -> list[str]:
         if nodes.ensure(root, node_id, fields):
             made.append(node_id)
     return made
+
+
+REPOS = 'policy-repos.json'
+REPO_DAYS = 7
+REPO_CHECKS = 20
+OPEN_WORDS = re.compile(r'\bopen[- ]source\b|开源|\bMIT licen[sc]e\b|\bApache[- ]2', re.I)
+
+
+def repo_visibility(repo: str) -> str:
+    """`PUBLIC`, `PRIVATE` or `INTERNAL`, as GitHub says for a repository this machine's `gh` can see."""
+    import subprocess
+    done = subprocess.run(['gh', 'repo', 'view', repo, '--json', 'visibility', '-q', '.visibility'],
+                          capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=15, check=True)
+    return done.stdout.strip().upper()
+
+
+def suggest_public_projects(root: Path, check=None) -> dict:
+    """Which projects look public, said as suggestions for the owner to confirm. Code decides, not a model.
+
+    A project page's `Repository:` line names its repository; `check` asks whether that repository is public
+    (GitHub through `gh`; the answer is kept for a week in `.state/policy-repos.json`, and one run asks about at
+    most twenty). A page that says "open source" with no repository to check is suggested from its own words.
+    A check that cannot be made (no `gh`, no network, a private repository gh cannot see) suggests nothing and
+    is returned under `unchecked` with why, so a missing answer is never read as "private".
+    """
+    from datetime import datetime, timedelta, timezone
+    from .files import Notebook, read_json, state_path, write_json
+    from .project_tree import identity
+    check = check or repo_visibility   # looked up at call time: the test suite replaces it so no test asks GitHub
+    book, cache = Notebook(root), read_json(state_path(root, REPOS), {})
+    fresh = (datetime.now(timezone.utc) - timedelta(days=REPO_DAYS)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    suggested, unchecked, asked = [], [], 0
+    for path in book.list('projects'):
+        text, node_id = book.read(path), path[:-3]
+        repo = identity({'text': text, 'title': ''})['repo']
+        why = None
+        if repo:
+            known = cache.get(repo)
+            if not known or known['at'] < fresh:
+                if asked >= REPO_CHECKS:
+                    unchecked.append({'project': node_id, 'repo': repo, 'why': 'left for the next run'})
+                    continue
+                asked += 1
+                try:
+                    known = cache[repo] = {'visibility': check(repo), 'at': record.now()}
+                except Exception as failure:   # no gh, no network, not visible to this login: an expected answer
+                    unchecked.append({'project': node_id, 'repo': repo, 'why': f'{type(failure).__name__}: could not ask GitHub'})
+                    continue
+            why = {'repo': repo} if known['visibility'] == 'PUBLIC' else None
+        elif OPEN_WORDS.search(text):
+            why = {'page': OPEN_WORDS.search(text).group(0)}
+        if why and nodes.suggest_public(root, node_id, why):
+            suggested.append(node_id)
+    write_json(state_path(root, REPOS), cache)
+    return {'suggested': suggested, 'unchecked': unchecked}
