@@ -46,7 +46,7 @@ code from facts, never chosen by the model:
 | `high` | any `never` line or global red line matches; credentials, authority, money; a `sensitive` fact; an unverified edge; a device that belongs to a client; a `foreign` agent | code: ask the owner |
 | `denied` | a `never` line matches and the owner has not said otherwise for this exact topic | code: deny, record |
 
-A red line is not a prompt. The owner's own words in `flow.never` and in the global `flow.md` are
+A red line is not a prompt. The owner's own words in `flow.never` and in the global `policy.md` are
 matched by code against the fact's labels before any model is called, and no body, no claim and no
 "but they said it was fine" changes that.
 
@@ -90,7 +90,7 @@ An `open` entry is a learned permission, and it is only as good as its evidence:
 
 ## Data: one file per node, one record, one index
 
-- **`<kind>/<slug>.flow.md`** beside the page: `identities[]` with `verified`, `trust.level` + `set_by`,
+- **`<kind>/<slug>.policy.md`** beside the page: `identities[]` with `verified`, `trust.level` + `set_by`,
   `flow.never[]` (owner only), `flow.open[]` (evidence required), `flow.autonomy`, `edges[]`, plus
   kind-specific fields (agent `audience` / `acts_for` / `uses`, device `reach` / `store_level`, service
   `purpose` / `retention`, org `domains`).
@@ -133,6 +133,6 @@ One record per flow, but one action may carry several flows (mailing a partner t
 3. `briefing_for`, and the person page's "what they know from me".
 4. The `ask` card, its expiry and its record rows.
 5. Agent and device nodes, the stored edges, the compiled index and the generated lists.
-6. The night maintains `open`, the flow models, and backfills what the owner sent himself.
+6. The night maintains `open`, the policies, and backfills what the owner sent himself.
 
 Refs #3542 #2839 #3275 #3505 #3273 #2407 #2506 · DD-078 · DD-080
