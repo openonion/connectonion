@@ -105,3 +105,12 @@ def test_the_daily_cap_does_not_compute_the_whole_status_for_one_date(tmp_path, 
     cap = service.daily_cap(tmp_path)
     assert cap["limit"] == service.read_config(tmp_path)["limits"]["runner_calls_per_day"]
     assert cap["used"] == 0 and cap["remaining"] == cap["limit"]
+
+
+def test_the_card_saves_nothing_where_there_is_no_notebook(tmp_path):
+    """Looking at a notebook that was never started must not start it (#3550 broke the look rule)."""
+    from connectonion.rem import service
+
+    root = tmp_path / "not initialized"
+    service.status(root, cached=True, include_coverage=False)
+    assert not root.exists()
