@@ -4188,6 +4188,32 @@ old content is true. Additions may still affect discourse meaning; actual model
 and current native desktop/phone/accessibility acceptance remain unverified.
 Existing notebook pages are not automatically corrected.
 
+## Policy files: `co rem policy` (#3542)
+
+Every person, organisation, agent, device and service can have a policy file beside its page
+(`people/mira-osei.policy.md`): who they are to the owner, what flows to them by itself, what asks first
+and whose call that is, and what is never mentioned. The night writes them for whoever had activity that
+day; the owner corrects them in a sentence. [Policy files](../rem-policy.md) has the file format, the flow
+record, the classes and who may write which field.
+
+| Command | What it does |
+| --- | --- |
+| `co rem policy` (`list`) | Every node with a policy file: level, open / ask / suggested / never counts, and what the last compile refused. |
+| `co rem policy show NODE` | One node as code reads it, with its relations and everyone a flow to it reaches. |
+| `co rem policy flows [--to NODE] [--owner] [--pending] [--last N]` | Rows of the flow record. `--owner` rows are the evidence an `open` entry cites; `--pending` lists asks waiting, with approver and expiry. |
+| `co rem policy topic NODE TOPIC --mode auto\|ask\|never [--tag T] [--by NODE]` | **The owner's verb.** One choice per topic and node: it flows by itself, it asks first (and whose call), or never. |
+| `co rem policy never NODE WORDS [--lift]` | **The owner's verb.** A never line in his words, or lift one. |
+| `co rem policy level NODE LEVEL` | **The owner's verb.** The node's trust level. |
+| `co rem policy write NODE [--body-file F] [--identity ID] [--edge REL:NODE] [--seen WHERE]` | The night's verb: the body, and identities and relations seen, each recorded as unverified. Cannot change never, open, ask or the level. |
+| `co rem policy open NODE --topic T [--tag T] [--evidence ID] [--why W]` | The night's verb: open a topic on the evidence of a row the owner decided. Without evidence it is a suggestion that opens nothing. |
+| `co rem policy ask NODE --topic T [--tag T] [--by NODE]` | The night's verb: mark a topic ask-first and whose call it is. Never over a topic the owner already chose. |
+| `co rem policy compile` | Read every policy file into `.state/subjects.json`; report refused entries as Problems (exit 0). |
+
+The night's `policy` stage runs between portions of investigation, after tag pages, and at the round's
+close. It takes up to `limits.policies_per_round` (default 24) counterparts whose page changed since
+their policy was last written, 8 a level-2 turn, and writes its report to `.state/policy-changes.json`:
+per counterpart, what flows by itself, what waits for the owner, what waits for someone else.
+
 ## Native round: next and submit
 
 A Codex exec or desktop Scheduled session can do the model work itself. The `rem` skill

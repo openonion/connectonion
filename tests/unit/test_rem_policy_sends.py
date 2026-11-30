@@ -407,3 +407,12 @@ def test_a_hand_off_the_policy_stops_is_asked_once_and_the_ask_is_the_tasks_card
     card, = policy.asks(notebook)
     assert policy.holds(card, TASK) and not policy.holds(card, {**TASK, 'keys': ['projects/other.md\nx'], 'key': 'projects/other.md\nx'})
     assert card['title'] == 'Write the pilot report → agents/codex'
+
+
+def test_a_policy_file_beside_a_page_is_not_listed_as_a_page(tmp_path):
+    from connectonion.rem.files import Notebook
+    (tmp_path / 'people').mkdir()
+    (tmp_path / 'people' / 'li.md').write_text('# Li\n')
+    (tmp_path / 'people' / 'li.policy.md').write_text('---\nkind: person\n---\n')
+
+    assert Notebook(tmp_path).list('people') == ['people/li.md']

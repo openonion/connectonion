@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [fast_rules.parse_policy, record] | imported by [flow.py, trust_agent.py, rem/policy.py] | tested by [tests/unit/test_policy_nodes.py]
   Data flow: <kind>/<slug>.policy.md (frontmatter + body) → Node → compile() → .state/subjects.json {nodes, identities, edges, problems}
   State/Effects: compile() writes .state/subjects.json atomically; add_open/set_never/set_level rewrite one policy file and, for owner decisions, append a record row
-  Integration: exposes load, compile, index, resolve, add_open, set_never, set_level, KINDS, LEVELS | DD-082, DD-083, #3542
+  Integration: exposes load, compile, index, resolve, write_body, add_ask, add_suggest, add_open, set_never, set_level, KINDS, LEVELS, EDGES | DD-082, DD-083, #3542
 
 A node is a person, an organisation, an agent, a device or a service. Each has one policy file beside its
 page, in the same two-part format `parse_policy` reads for `policies/careful.md`:
@@ -71,6 +71,7 @@ class Node:
     never: list = field(default_factory=list)
     open: list = field(default_factory=list)
     ask: list = field(default_factory=list)
+    suggest: list = field(default_factory=list)
     autonomy: str = 'draft'
     edges: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
@@ -95,6 +96,7 @@ def _read(path: Path, node_id: str, kind: str) -> Node:
         identities=config.get('identities') or [],
         level=(config.get('trust') or {}).get('level', 'stranger'),
         never=_terms(flow.get('never')), open=flow.get('open') or [], ask=flow.get('ask') or [],
+        suggest=flow.get('suggest') or [],
         autonomy=flow.get('autonomy', 'draft'), edges=config.get('edges') or [],
         extra={key: value for key, value in config.items() if key not in known}, body=body,
     )
@@ -170,7 +172,8 @@ def compile(root: Path) -> dict:
         nodes[node.id] = {
             'kind': node.kind, 'level': _backed_level(node, rules, problems),
             'never': _standing_never(node, before, rules, problems),
-            'open': _backed_open(node, owned, problems), 'ask': node.ask, 'autonomy': node.autonomy, **node.extra,
+            'open': _backed_open(node, owned, problems), 'ask': node.ask, 'suggest': node.suggest,
+            'autonomy': node.autonomy, **node.extra,
         }
         for identity in node.identities:
             key = str(identity['id']).strip().casefold()
@@ -232,14 +235,104 @@ def _path(root: Path, node_id: str) -> Path:
     return Path(root) / folder / (slug + SUFFIX)
 
 
-def _edit(root: Path, node_id: str, change) -> None:
-    """Rewrite one policy file's frontmatter, keeping its body. Creates the file for a node that has none."""
+def _edit(root: Path, node_id: str, change, body: str = None) -> None:
+    """Rewrite one policy file's frontmatter, keeping its body unless a new one is given. Creates the file
+    for a node that has none."""
     path = _path(root, node_id)
-    config, body = parse_policy(path.read_text(encoding='utf-8'), source=str(path)) if path.exists() else ({}, '')
+    config, kept = parse_policy(path.read_text(encoding='utf-8'), source=str(path)) if path.exists() else ({}, '')
+    body = kept if body is None else body
     config.setdefault('kind', KINDS[node_id.split('/', 1)[0]])
     change(config)
     front = yaml.safe_dump(config, allow_unicode=True, sort_keys=False).strip()
     _write(path, f'---\n{front}\n---\n{body}\n' if body else f'---\n{front}\n---\n')
+
+
+EDGES = ('manages', 'acts_for', 'talks_to', 'runs_on', 'belongs_to', 'can_log_in', 'member_of', 'is', 'uses')
+
+
+def write_body(root: Path, node_id: str, body: str, identities: list = (), edges: list = ()) -> bool:
+    """The night's write: the body, and identities and edges it saw, each recorded as unverified.
+
+    It cannot reach `trust` or `flow`: those lines are carried over as they are. What it adds is marked
+    `verified: none` whatever it says, and an identity or edge already in the file keeps the mark it has,
+    so the night can neither verify a claim nor un-verify what code or the owner established.
+    Returns whether the file changed.
+    """
+    path = _path(root, node_id)
+    before = path.read_text(encoding='utf-8') if path.exists() else None
+
+    def change(config):
+        have = {str(row['id']).strip().casefold() for row in config.get('identities') or []}
+        for row in identities:
+            key = str(row.get('id', '')).strip()
+            if key and key.casefold() not in have:
+                have.add(key.casefold())
+                config.setdefault('identities', []).append(
+                    {'id': key, 'type': str(row.get('type', 'unknown')), 'verified': 'none',
+                     **({'seen': str(row['seen'])} if row.get('seen') else {})})
+        linked = {(row['rel'], row['to']) for row in config.get('edges') or []}
+        for row in edges:
+            rel, to = row.get('rel'), str(row.get('to', '')).strip()
+            if rel not in EDGES:
+                raise ValueError(f'{rel!r} is not a relation: {", ".join(EDGES)}')
+            if to and (rel, to) not in linked:
+                linked.add((rel, to))
+                config.setdefault('edges', []).append(
+                    {'rel': rel, 'to': to, 'verified': 'none', **({'seen': str(row['seen'])} if row.get('seen') else {})})
+
+    _edit(root, node_id, change, body=body.strip())
+    return path.read_text(encoding='utf-8') != before
+
+
+def _covered(flow: dict, topic: str, tags: list) -> str:
+    """Which of never / open / ask already speaks for this topic or one of its tags, or ''."""
+    words = {topic.casefold(), *tags}
+    if words & set(_terms(flow.get('never'))):
+        return 'never'
+    for part in ('open', 'ask'):
+        for entry in flow.get(part) or []:
+            if words & {entry.get('topic', '').casefold(), *entry.get('tags', [])}:
+                return part
+    return ''
+
+
+def _propose(root: Path, node_id: str, part: str, topic: str, tags: list, more: dict) -> str:
+    """Add an entry to `flow.ask` or `flow.suggest` unless a choice already covers the topic.
+
+    Returns '' when it was added, else the part that already speaks for it: the owner's `open`, `never` and
+    earlier `ask` entries stand, so the night can add a question but never undo an answer.
+    """
+    topic, tags = topic.strip(), sorted({tag.strip().casefold() for tag in tags if tag.strip()})
+    if not topic:
+        raise ValueError('a topic is a few words; nothing was written')
+    found = []
+
+    def change(config):
+        flow = config.setdefault('flow', {})
+        already = _covered(flow, topic, tags) or next(
+            ('suggest' for entry in flow.get('suggest') or [] if entry.get('topic', '').casefold() == topic.casefold()), '')
+        found.append(already)
+        if not already:
+            flow.setdefault(part, []).append({'topic': topic, 'tags': tags, **more})
+
+    _path(root, node_id)   # not a node: refused before anything is read
+    before = index(root)['nodes'].get(node_id, {})
+    if topic.casefold() in before.get('never', []) or set(tags) & set(before.get('never', [])):
+        return 'never'   # a never line still in force though it left the file
+    _edit(root, node_id, change)
+    return found[0]
+
+
+def add_ask(root: Path, node_id: str, topic: str, tags: list, by: str = OWNER, seen: str = '') -> str:
+    """The night marks a topic ask-first for a node, naming whose call it is. It only narrows, so it needs
+    no evidence; it does not replace a choice the owner already made (see `_propose`)."""
+    return _propose(root, node_id, 'ask', topic, tags, {'by': by, 'set_by': 'rem', **({'seen': seen} if seen else {})})
+
+
+def add_suggest(root: Path, node_id: str, topic: str, tags: list, why: str = '') -> str:
+    """The night suggests a topic could flow by itself. A suggestion decides nothing: no flow reads it. It
+    waits for the owner's choice (`set_topic`), which is what makes it open, ask-first or never."""
+    return _propose(root, node_id, 'suggest', topic, tags, {'at': record.now(), **({'why': why} if why else {})})
 
 
 def add_open(root: Path, node_id: str, topic: str, tags: list, level: str, evidence: str) -> None:
@@ -295,8 +388,10 @@ def set_topic(root: Path, node_id: str, topic: str, tags: list, mode: str, by: s
 
     def clear(config):
         flow = config.setdefault('flow', {})
-        for part in ('open', 'ask'):
+        for part in ('open', 'ask', 'suggest'):
             flow[part] = [entry for entry in flow.get(part, []) if not same(entry)]
+        if not flow['suggest']:
+            del flow['suggest']
         flow['never'] = [line for line in flow.get('never', []) if _terms([line])[:1] != [topic.casefold()]]
         return flow
 
