@@ -1,0 +1,270 @@
+"""
+Purpose: Read every counterpart's policy file in a notebook and compile them into one index the trust system reads
+LLM-Note:
+  Dependencies: imports from [fast_rules.parse_policy, record] | imported by [flow.py, trust_agent.py, rem/policy.py] | tested by [tests/unit/test_policy_nodes.py]
+  Data flow: <kind>/<slug>.policy.md (frontmatter + body) → Node → compile() → .state/subjects.json {nodes, identities, edges, problems}
+  State/Effects: compile() writes .state/subjects.json atomically; add_open/set_never/set_level rewrite one policy file and, for owner decisions, append a record row
+  Integration: exposes load, compile, index, resolve, add_open, set_never, set_level, KINDS, LEVELS | DD-082, DD-083, #3542
+
+A node is a person, an organisation, an agent, a device or a service. Each has one policy file beside its
+page, in the same two-part format `parse_policy` reads for `policies/careful.md`:
+
+    ---
+    kind: person
+    identities:
+      - {id: "mail:li@example.com", type: email, verified: dkim}
+    trust: {level: contact, set_by: owner}
+    flow:
+      never: [fundraising]
+      open:
+        - {topic: project finances, tags: [finance], level: personal, evidence: f-20261118-3}
+      autonomy: draft
+    edges:
+      - {rel: manages, to: agents/li-assistant, verified: owner}
+    ---
+    Partner for three years. Already knows the Q4 plan.
+
+The night writes these files and the owner corrects them, so the file alone is not trusted for the three
+things that widen what a counterpart gets. Each must be backed by a row the owner decided, in the flow record:
+
+- an `open` entry counts only if its `evidence` names such a row that reached this node;
+- a level above `contact` counts only if the owner set it (`set_level`);
+- a `never` line that vanished from the file stays in force until the owner removed it (`set_never`).
+
+compile() applies those three rules and lists what it refused under `problems`, so a wrong file narrows what
+flows and says so, and never widens it.
+"""
+
+import json
+import os
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from . import record
+from .fast_rules import parse_policy
+
+KINDS = {'people': 'person', 'orgs': 'organisation', 'agents': 'agent', 'devices': 'device', 'services': 'service'}
+LEVELS = ('public', 'personal', 'sensitive')
+TRUST = ('blocked', 'stranger', 'contact', 'whitelisted', 'admin')
+OWNER_ONLY_TRUST = ('whitelisted', 'admin')
+VERIFIED = ('signed', 'dkim', 'owner')
+OWNER = 'me'
+SUFFIX = '.policy.md'
+
+
+@dataclass
+class Node:
+    id: str
+    kind: str
+    identities: list = field(default_factory=list)
+    level: str = 'stranger'
+    never: list = field(default_factory=list)
+    open: list = field(default_factory=list)
+    autonomy: str = 'draft'
+    edges: list = field(default_factory=list)
+    extra: dict = field(default_factory=dict)
+    body: str = ''
+
+
+def _terms(lines) -> list[str]:
+    """A `never` line is the owner's words: a string, or {topic, tags}. Either way it is matched as terms."""
+    found = []
+    for line in lines or []:
+        parts = [line] if isinstance(line, str) else [line.get('topic', ''), *line.get('tags', [])]
+        found += [part.strip().casefold() for part in parts if part and part.strip()]
+    return found
+
+
+def _read(path: Path, node_id: str, kind: str) -> Node:
+    config, body = parse_policy(path.read_text(encoding='utf-8'), source=str(path))
+    flow = config.get('flow') or {}
+    known = ('id', 'kind', 'identities', 'trust', 'flow', 'edges')
+    return Node(
+        id=node_id, kind=config.get('kind', kind),
+        identities=config.get('identities') or [],
+        level=(config.get('trust') or {}).get('level', 'stranger'),
+        never=_terms(flow.get('never')), open=flow.get('open') or [],
+        autonomy=flow.get('autonomy', 'draft'), edges=config.get('edges') or [],
+        extra={key: value for key, value in config.items() if key not in known}, body=body,
+    )
+
+
+def load(root: Path) -> list[Node]:
+    """Every node that has a policy file. A page without one is a node nobody wrote a policy for: a stranger."""
+    nodes = []
+    for folder, kind in KINDS.items():
+        for path in sorted((Path(root) / folder).glob('*' + SUFFIX)):
+            nodes.append(_read(path, f'{folder}/{path.name[:-len(SUFFIX)]}', kind))
+    return nodes
+
+
+def red_lines(root: Path) -> list[str]:
+    """The owner's global red lines: `never` in the notebook's own policy.md. They ask first, for everyone."""
+    path = Path(root) / 'policy.md'
+    if not path.exists():
+        return []
+    config, _ = parse_policy(path.read_text(encoding='utf-8'), source=str(path))
+    return _terms(config.get('never'))
+
+
+def _owner_rows(root: Path) -> list[dict]:
+    return [row for row in record.rows(root) if row.get('decided_by') == 'owner']
+
+
+def _backed_open(node: Node, owned: dict, problems: list) -> list:
+    kept = []
+    for entry in node.open:
+        row = owned.get(entry.get('evidence'))
+        if row and node.id in row.get('to', []) and row.get('outcome') != 'deny':
+            kept.append(entry)
+        else:
+            problems.append({'node': node.id, 'field': 'flow.open', 'entry': entry.get('topic', ''),
+                             'why': 'its evidence is not a flow to this node that the owner decided'})
+    return kept
+
+
+def _backed_level(node: Node, rules: list, problems: list) -> str:
+    if node.level not in TRUST:
+        problems.append({'node': node.id, 'field': 'trust.level', 'entry': str(node.level), 'why': 'not a level'})
+        return 'stranger'
+    if node.level not in OWNER_ONLY_TRUST:
+        return node.level
+    said = [row for row in rules if row['flow'] == 'trust' and row['to'] == [node.id]]
+    if said and said[-1]['what'][0]['title'] == node.level:
+        return node.level
+    problems.append({'node': node.id, 'field': 'trust.level', 'entry': node.level,
+                     'why': 'only the owner sets this level; counted as contact'})
+    return 'contact'
+
+
+def _standing_never(node: Node, before: dict, rules: list, problems: list) -> list:
+    lifted = {row['what'][0]['title'] for row in rules if row['flow'] == 'unnever' and row['to'] == [node.id]}
+    kept = list(node.never)
+    for term in before.get(node.id, {}).get('never', []):
+        if term not in kept and term not in lifted:
+            kept.append(term)
+            problems.append({'node': node.id, 'field': 'flow.never', 'entry': term,
+                             'why': 'the line left the file but the owner did not remove it; still in force'})
+    return kept
+
+
+def compile(root: Path) -> dict:
+    """Read every policy file, apply the three owner-only rules, write and return .state/subjects.json."""
+    root = Path(root)
+    before = index(root).get('nodes', {})
+    rules = _owner_rows(root)
+    owned = {row['id']: row for row in rules}
+    problems, nodes, identities, edges = [], {}, {}, []
+    for node in load(root):
+        nodes[node.id] = {
+            'kind': node.kind, 'level': _backed_level(node, rules, problems),
+            'never': _standing_never(node, before, rules, problems),
+            'open': _backed_open(node, owned, problems), 'autonomy': node.autonomy, **node.extra,
+        }
+        for identity in node.identities:
+            key = str(identity['id']).strip().casefold()
+            other = identities.get(key)
+            if other and other['node'] != node.id:
+                problems.append({'node': node.id, 'field': 'identities', 'entry': key,
+                                 'why': f"also claimed by {other['node']}; neither is believed"})
+                other['verified'] = 'none'
+                continue
+            identities[key] = {'node': node.id, 'verified': identity.get('verified', 'none')}
+        edges += [{'from': node.id, 'rel': edge['rel'], 'to': edge['to'],
+                   'verified': edge.get('verified', 'none')} for edge in node.edges]
+    compiled = {'nodes': nodes, 'identities': identities, 'edges': edges, 'problems': problems}
+    _write(root / '.state' / 'subjects.json', json.dumps(compiled, ensure_ascii=False, indent=1, sort_keys=True))
+    return compiled
+
+
+def index(root: Path) -> dict:
+    """The compiled index, or an empty one when nothing was compiled yet."""
+    path = Path(root) / '.state' / 'subjects.json'
+    if not path.exists():
+        return {'nodes': {}, 'identities': {}, 'edges': [], 'problems': []}
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def resolve(compiled: dict, identity: str) -> tuple[str | None, bool]:
+    """(node id, is the binding verified) for an address, a mail address or a chat id. Unknown is (None, False)."""
+    if identity in compiled['nodes']:
+        return identity, True
+    found = compiled['identities'].get(str(identity).strip().casefold())
+    return (found['node'], found['verified'] in VERIFIED) if found else (None, False)
+
+
+def level_of(compiled: dict, identity: str) -> str | None:
+    """The level the index gives an identity; None when it does not know it or the binding is unverified.
+
+    An unverified binding gives nothing: a page that merely lists an address did not prove the address is
+    that person, so the caller stays whatever the project's own lists say it is.
+    """
+    node, verified = resolve(compiled, identity)
+    if node is None:
+        return None
+    level = compiled['nodes'][node]['level']
+    return level if verified or level == 'blocked' else None
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + '.')
+    with os.fdopen(handle, 'w', encoding='utf-8') as out:
+        out.write(text)
+    os.replace(name, path)
+
+
+def _path(root: Path, node_id: str) -> Path:
+    folder, slug = node_id.split('/', 1)
+    if folder not in KINDS or '/' in slug or slug.startswith('.'):
+        raise ValueError(f'{node_id!r} is not a node: expected <{"|".join(KINDS)}>/<name>')
+    return Path(root) / folder / (slug + SUFFIX)
+
+
+def _edit(root: Path, node_id: str, change) -> None:
+    """Rewrite one policy file's frontmatter, keeping its body. Creates the file for a node that has none."""
+    path = _path(root, node_id)
+    config, body = parse_policy(path.read_text(encoding='utf-8'), source=str(path)) if path.exists() else ({}, '')
+    config.setdefault('kind', KINDS[node_id.split('/', 1)[0]])
+    change(config)
+    front = yaml.safe_dump(config, allow_unicode=True, sort_keys=False).strip()
+    _write(path, f'---\n{front}\n---\n{body}\n' if body else f'---\n{front}\n---\n')
+
+
+def add_open(root: Path, node_id: str, topic: str, tags: list, level: str, evidence: str) -> None:
+    """Open a topic to a node. Refused unless `evidence` is a flow to this node that the owner decided."""
+    row = {row['id']: row for row in _owner_rows(root)}.get(evidence)
+    if not row or node_id not in row.get('to', []) or row.get('outcome') == 'deny':
+        raise ValueError(f'{evidence!r} is not a flow to {node_id} that the owner decided; nothing was opened')
+    if level not in LEVELS[:2]:
+        raise ValueError(f'a topic opens at {LEVELS[0]} or {LEVELS[1]}, not {level!r}')
+    entry = {'topic': topic, 'tags': sorted({tag.casefold() for tag in tags}), 'level': level,
+             'evidence': evidence, 'at': record.now()}
+    _edit(root, node_id, lambda config: config.setdefault('flow', {}).setdefault('open', []).append(entry))
+
+
+def set_never(root: Path, node_id: str, words: str, lifted: bool = False) -> None:
+    """The owner adds a `never` line in his own words, or lifts one. Both are rows in the record."""
+    term = words.strip()
+
+    def change(config):
+        lines = config.setdefault('flow', {}).setdefault('never', [])
+        lines[:] = [line for line in lines if _terms([line]) != [term.casefold()]]
+        if not lifted:
+            lines.append(term)
+
+    _edit(root, node_id, change)
+    record.append(root, flow='unnever' if lifted else 'never', what=[{'title': term.casefold()}], to=[node_id],
+                  via='policy', decided_by='owner', outcome='allow', rule='owner')
+
+
+def set_level(root: Path, node_id: str, level: str) -> None:
+    """The owner sets a node's trust level. Above `contact` this row is what makes the file's line count."""
+    if level not in TRUST:
+        raise ValueError(f'{level!r} is not a level: {", ".join(TRUST)}')
+    _edit(root, node_id, lambda config: config.update(trust={'level': level, 'set_by': 'owner', 'since': record.now()}))
+    record.append(root, flow='trust', what=[{'title': level}], to=[node_id], via='policy',
+                  decided_by='owner', outcome='allow', rule='owner')
