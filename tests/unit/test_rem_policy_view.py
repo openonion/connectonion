@@ -1,0 +1,148 @@
+"""The owner's reader shows each counterpart's policy and takes his never sentence (#3542). Fictional people only."""
+
+import json
+
+import pytest
+
+from connectonion.network.trust import nodes
+from connectonion.rem import policy_view, reader
+from connectonion.rem.files import Notebook, RemError
+from tests.unit.test_rem_live_reader import call, host  # noqa: F401
+
+
+def page(root, record, title):
+    path = root / record
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'# {title}\n\n## Facts\n- Email: {record.split("/")[1][:-3]}@example.com\n', encoding='utf-8')
+
+
+def policy(root, node_id, text):
+    path = root / (node_id + nodes.SUFFIX)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding='utf-8')
+
+
+def book(root):
+    """Two people who both manage one agent, the owner's own laptop, a client's server, and a model provider."""
+    page(root, 'people/mara.md', 'Mara Quill')
+    page(root, 'people/tomas.md', 'Tomas Reyes')
+    page(root, 'devices/client-server.md', 'Fernhill server')
+    manages = 'edges:\n  - {rel: manages, to: agents/shared-desk, verified: owner}\n'
+    policy(root, 'people/mara', '---\nkind: person\ntrust: {level: contact}\n' + manages + '---\nPartner for three years.\n')
+    policy(root, 'people/tomas', '---\nkind: person\nedges:\n  - {rel: manages, to: agents/shared-desk, verified: none}\n---\n')
+    policy(root, 'agents/shared-desk', '---\nkind: agent\naudience: private\n---\nThe team agent.\n')
+    policy(root, 'devices/my-laptop', '---\nkind: device\nreach: [local]\nstore_level: sensitive\n'
+           'edges:\n  - {rel: belongs_to, to: me, verified: owner}\n---\n')
+    policy(root, 'devices/client-server', '---\nkind: device\nreach: ["ssh fernhill"]\nstore_level: personal\n'
+           'edges:\n  - {rel: belongs_to, to: people/mara, verified: owner}\n---\n')
+    policy(root, 'services/model-provider', '---\nkind: service\npurpose: writes the pages\nretention: 30 days\n---\n')
+    nodes.set_never(root, 'people/mara', 'fundraising')
+    nodes.compile(root)
+    return root
+
+
+def records(root, **options):
+    return {record['path']: record for record in reader.snapshot(root, **options)['records']}
+
+
+def test_a_policy_file_beside_a_page_is_not_a_second_page(tmp_path):
+    book(tmp_path)
+
+    assert Notebook(tmp_path).list('people') == ['people/mara.md', 'people/tomas.md']
+
+
+def test_the_owners_reader_carries_each_policy_and_a_node_without_one_carries_none(tmp_path):
+    found = records(book(tmp_path), local=True)
+
+    mara = found['people/mara.md']['policy']
+    assert (mara['level'], mara['never'], mara['open']) == ('contact', ['fundraising'], [])
+    assert {'rel': 'manages', 'other': 'agents/shared-desk', 'out': True, 'verified': True} in mara['edges']
+    page(tmp_path, 'people/nobody.md', 'Nobody Yet')
+    assert 'policy' not in records(tmp_path, local=True)['people/nobody.md']
+
+
+def test_a_shared_agent_names_everyone_who_manages_it_and_which_links_are_verified(tmp_path):
+    agent = records(book(tmp_path), local=True)['agents/shared-desk.md']
+
+    assert agent['policy_only'] and agent['title'] == 'Shared Desk' and agent['category'] == 'agents'
+    assert set(agent['policy']['reaches']) == {'people/mara', 'people/tomas'}
+    assert {(edge['other'], edge['verified']) for edge in agent['policy']['edges']} == {
+        ('people/mara', True), ('people/tomas', False)}
+    assert agent['policy']['audience'] == 'private'
+
+
+def test_a_device_says_how_it_is_reached_and_whose_it_is(tmp_path):
+    found = records(book(tmp_path), local=True)
+
+    mine, theirs = found['devices/my-laptop.md']['policy'], found['devices/client-server.md']['policy']
+    assert (mine['reach'], mine['store_level'], mine['reaches']) == (['local'], 'sensitive', ['me'])
+    assert theirs['reaches'] == ['people/mara']
+    assert 'policy_only' not in found['devices/client-server.md']
+
+
+def test_services_are_listed_for_the_devices_page_and_are_not_records(tmp_path):
+    snapshot = reader.snapshot(book(tmp_path), local=True)
+
+    assert snapshot['services'] == [{'node': 'services/model-provider', 'title': 'Model Provider',
+                                     'purpose': 'writes the pages', 'retention': '30 days'}]
+    assert not [record for record in snapshot['records'] if record['path'].startswith('services/')]
+
+
+@pytest.mark.parametrize('options', [{'local': False}, {'local': True, 'public_only': True}])
+def test_no_policy_leaves_the_owners_own_reader(tmp_path, options):
+    snapshot = reader.snapshot(book(tmp_path), **options)
+
+    assert 'fundraising' not in json.dumps(snapshot)
+    assert not any('policy' in record or record.get('policy_only') for record in snapshot['records'])
+    assert snapshot['services'] == []
+
+
+def test_a_problem_the_compiler_found_is_shown_on_that_node_only(tmp_path):
+    book(tmp_path)
+    policy(tmp_path, 'people/tomas', '---\nkind: person\ntrust: {level: admin}\n---\n')
+    nodes.compile(tmp_path)
+    found = records(tmp_path, local=True)
+
+    assert [problem['field'] for problem in found['people/tomas.md']['policy']['problems']] == ['trust.level']
+    assert found['people/mara.md']['policy']['problems'] == []
+
+
+def test_the_owners_sentence_adds_a_never_line_and_lifting_removes_it(tmp_path):
+    book(tmp_path)
+
+    added = policy_view.edit(tmp_path, 'people/tomas.md', 'never', '  the  salary review ')
+    assert added == {'page': 'people/tomas.md', 'policy': {**added['policy'], 'never': ['the salary review']}}
+    assert 'Partner for three years.' in (tmp_path / 'people/mara.policy.md').read_text()
+
+    lifted = policy_view.edit(tmp_path, 'people/tomas.md', 'lift', 'the salary review')
+    assert lifted['policy']['never'] == []
+
+
+@pytest.mark.parametrize('target, action, words', [
+    ('people/../../etc.md', 'never', 'x'), ('projects/harbour.md', 'never', 'x'), ('services/model-provider.md', 'never', 'x'),
+    ('people/mara.md', 'open', 'x'), ('people/mara.md', 'never', '   '), ('people/mara.md', 'never', 'x' * 201)])
+def test_an_edit_the_page_does_not_offer_is_refused_and_changes_nothing(tmp_path, target, action, words):
+    book(tmp_path)
+    before = (tmp_path / '.state/flows.jsonl').read_text()
+
+    with pytest.raises(RemError):
+        policy_view.edit(tmp_path, target, action, words)
+
+    assert (tmp_path / '.state/flows.jsonl').read_text() == before
+
+
+def test_the_policy_route_is_the_owners_only(host):
+    page(host.root, 'people/mara.md', 'Mara Quill')
+    payload = json.dumps({'page': 'people/mara.md', 'action': 'never', 'words': 'fundraising'}).encode()
+    cookie = f'co_rem={host.token}'
+
+    assert call(host.routes, 'POST', '/rem/policy', body=payload)[0] == 401
+    assert not (host.root / 'people/mara.policy.md').exists()
+
+    status, _, body = call(host.routes, 'POST', '/rem/policy', cookie=cookie, body=payload)
+    assert status == 200 and json.loads(body)['policy']['never'] == ['fundraising']
+    assert nodes.index(host.root)['nodes']['people/mara']['never'] == ['fundraising']
+
+    for bad in ({'page': 'people/mara.md', 'action': 'level', 'words': 'admin'}, {'page': 'people/../x.md', 'action': 'never', 'words': 'x'},
+                {'page': 'people/mara.md', 'action': 'never'}, {'page': 'projects/x.md', 'action': 'never', 'words': 'x'}, []):
+        assert call(host.routes, 'POST', '/rem/policy', cookie=cookie, body=json.dumps(bad).encode())[0] == 400

@@ -16,6 +16,7 @@ agent about a row or an archived session (begin, say, read); POST /rem/review
 records the owner's verdict on a review in 问题与关联 (reviews.decide); POST /rem/sender
 ignores one mail sender from Today and the night's drafts, or undoes it (threads.ignore_sender);
 POST /rem/direct-send sets one person's send policy, the owner's own Direct send line (direct_send.set_tier);
+POST /rem/policy adds or lifts the owner's own never line on one counterpart's policy (policy_view.edit);
 POST /rem/translate-all starts, follows or stops translating every page (translate.every_page).
 POST /rem/investigate runs `co rem investigate PAGE --enrich` (or its quick and rewrite levels) for the
 Investigate button, follows it step by step, and undoes it or accepts or discards a rewrite (page_runs).
@@ -209,7 +210,7 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy"):
         await _action(scope, receive, send, root, headers)
     else:
         await _reply(send, 404, "not found")
@@ -417,6 +418,14 @@ async def _action(scope, receive, send, root, headers):
             await _reply(send, 400, json.dumps({"error": "Expected a person's page and tier partner, close, none or never"}), "application/json")
             return
         operation = lambda: direct_send.set_tier(root, body["page"], body["tier"], body.get("reason", ""))
+    elif scope["path"] == "/rem/policy":
+        # 别跟他提这件事 (#3542): the owner's own never line on one counterpart's policy, added or lifted.
+        # Levels and what is open are not set from the page.
+        from ...rem import policy_view
+        if not isinstance(body, dict) or not policy_view.editable(body.get("page"), body.get("action"), body.get("words")):
+            await _reply(send, 400, json.dumps({"error": "Expected a person, organisation, agent or device page, action never or lift, and a short sentence"}), "application/json")
+            return
+        operation = lambda: policy_view.edit(root, body["page"], body["action"], body["words"])
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
         operation = lambda: request_language(root, body.get("language"))

@@ -58,6 +58,11 @@ def source_labels(root: Path, records: list[dict], contexts: dict) -> dict[str, 
                 labels[source] = {"origin": origin}
     return labels
 
+def _services(root: Path) -> list[dict]:
+    from .policy_view import services
+    return services(root)
+
+
 def _title(record: str, text: str) -> str:
     """The page's heading, else an alias that names one thing, else the file's readable stem.
 
@@ -380,7 +385,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     links = {} if today else relationships(records)
     for record in records:
         record["relations"] = links.get(record["path"], [])
-    if local and not today:
+    if local and not today and not public_only:
         # What each person has been told, by the owner or by REM (#3547): only on his own reader, since it names
         # what was sent to whom. A person with none gets no key, so the page draws no empty section.
         from .flows import told
@@ -388,6 +393,15 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         for record in records:
             if record["path"] in flowed:
                 record["told"] = flowed[record["path"]]
+        # Each counterpart's policy (#3542): what is open to them, what is never mentioned, their level. The
+        # owner's own reader only, as it is his private judgement of each person. An agent or a device that
+        # has a policy file and no page yet still lists.
+        from . import policy_view
+        records += policy_view.stubs(root, {record["path"] for record in records})
+        held_policies = policy_view.policies(root)
+        for record in records:
+            if record["path"] in held_policies:
+                record["policy"] = held_policies[record["path"]]
     from .reader_model import graph_snapshot, topic_mentions
     from .topic_map import scan_topics, topic_aliases
     # A topic stub has no links of its own yet; the cited sentences that name it are the links.
@@ -511,6 +525,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "written_count": written_count,
             "untranslated_count": untranslated_count,
             "owner": owner,
+            # The services content is processed by (#3542): listed under Devices, on the owner's reader only.
+            "services": _services(root) if local and not today and not public_only else [],
             # The owner's own addresses, so the reader can tell mail said to him from a list or Bcc copy.
             "owner_addresses": sorted(owner_addresses(root)) if local else []}
     from .project_data import enrich_records
