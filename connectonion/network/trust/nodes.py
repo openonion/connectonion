@@ -98,7 +98,8 @@ def _read(path: Path, node_id: str, kind: str) -> Node:
         never=_terms(flow.get('never')), open=flow.get('open') or [], ask=flow.get('ask') or [],
         suggest=flow.get('suggest') or [],
         autonomy=flow.get('autonomy', 'draft'), edges=config.get('edges') or [],
-        extra={key: value for key, value in config.items() if key not in known}, body=body,
+        extra={**{key: value for key, value in config.items() if key not in known}, 'order': flow.get('order') or []},
+        body=body,
     )
 
 
@@ -246,8 +247,22 @@ def _edit(root: Path, node_id: str, change, body: str = None) -> None:
     body = kept if body is None else body
     config.setdefault('kind', KINDS[node_id.split('/', 1)[0]])
     change(config)
+    _keep_order(config)
     front = yaml.safe_dump(config, allow_unicode=True, sort_keys=False).strip()
     _write(path, f'---\n{front}\n---\n{body}\n' if body else f'---\n{front}\n---\n')
+
+
+def _keep_order(config: dict) -> None:
+    """`flow.order`: the topics in the order they first appeared. A topic moves between open, ask and never
+    when the owner changes his mind; on the page it must stay on its line, and a new one goes last."""
+    flow = config.get('flow')
+    if not isinstance(flow, dict):
+        return
+    present = [entry.get('topic', '') for part in ('open', 'ask', 'suggest') for entry in flow.get(part) or []]
+    present += [line if isinstance(line, str) else line.get('topic', '') for line in flow.get('never') or []]
+    seen = {topic.casefold(): topic for topic in present if topic}
+    order = [topic for topic in flow.get('order') or [] if topic.casefold() in seen]
+    flow['order'] = order + [topic for key, topic in seen.items() if key not in {kept.casefold() for kept in order}]
 
 
 EDGES = ('manages', 'acts_for', 'talks_to', 'runs_on', 'belongs_to', 'can_log_in', 'member_of', 'is', 'uses')
@@ -399,8 +414,11 @@ def set_topic(root: Path, node_id: str, topic: str, tags: list, mode: str, by: s
         return flow
 
     if mode == 'never':
-        _edit(root, node_id, clear)
-        return set_never(root, node_id, topic)
+        # One edit, so the topic never leaves the file and keeps its line; then his row, as `set_never` writes it.
+        _edit(root, node_id, lambda config: clear(config)['never'].append(topic))
+        record.append(root, flow='never', what=[{'title': topic.casefold()}], to=[node_id], via='policy',
+                      decided_by='owner', outcome='allow', rule='owner')
+        return None
     lifted = topic.casefold() in index(root).get('nodes', {}).get(node_id, {}).get('never', [])
     if lifted:
         record.append(root, flow='unnever', what=[{'title': topic.casefold()}], to=[node_id], via='policy',

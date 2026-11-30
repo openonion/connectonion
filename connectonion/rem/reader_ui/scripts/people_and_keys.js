@@ -982,7 +982,9 @@ function personTold(r) {
       ? el("a", { href: "#r=" + encodeURIComponent(item.page), text: item.title }) : el("span", { text: item.title }));
     const who = row.decided_by === "rem" ? t("REM wrote to them by {via}, on its own:", { via }) : t("You wrote to them by {via}:", { via });
     const doubt = row.disagrees ? el("span", { class: "told-doubt", text: (uiLanguage === "zh" ? "" : " ") + t("The outbox and the draft do not agree about this send.") }) : null;
-    return el("li", {}, [el("span", { class: "d", text: fmtDate(row.at) }), el("span", { class: "x" }, [who + (uiLanguage === "zh" ? "" : " "), ...what, doubt])]);
+    // Several sends about one thing on one day are one line with their count (the record keeps each).
+    const times = row.count > 1 ? el("span", { class: "told-count", text: " ×" + row.count }) : null;
+    return el("li", {}, [el("span", { class: "d", text: fmtDate(row.at) }), el("span", { class: "x" }, [who + (uiLanguage === "zh" ? "" : " "), ...what, times, doubt])]);
   });
   // A year of mail to one person is hundreds of rows: the newest eight, and the rest behind one button.
   const list = el("ol", {}, rows.slice(0, TOLD_SHOWN));
@@ -1097,6 +1099,30 @@ function policyRow(r, row, section, index) {
   return el("li", { "data-mode": row.mode }, [el("span", { class: "x" }, [el("span", { class: "pol-topic", text: row.topic }),
     state ? el("span", { class: "pol-note", text: state }) : null]), end]);
 }
+// One answer for every topic he has not chosen for yet: with four "you already discuss this" rows, four taps
+// to say the same thing is work the page should not hand him. One request a row, then the section once.
+function policyAll(r, rows, section) {
+  if (!REM.live || rows.length < 2) return null;
+  const apply = async mode => {
+    section.setAttribute("aria-busy", "true");
+    let policy = null;
+    for (const row of rows) {
+      const response = await fetch("/rem/policy", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ page: r.path, action: "topic", words: row.topic, tags: row.tags, mode }) }).catch(() => null);
+      if (!response?.ok) break;
+      policy = (await response.json()).policy;
+    }
+    if (policy) POLICY_OVERRIDE.set(r.path, policy);
+    section.replaceWith(policySection(r));
+  };
+  const button = (mode, words) => {
+    const one = el("button", { type: "button", class: "pol-all-b", "data-all": mode, text: t(words) });
+    one.onclick = () => apply(mode);
+    return one;
+  };
+  return el("p", { class: "pol-all" }, [el("span", { text: t("Set these {n} to:", { n: rows.length }) }),
+    button("auto", "Flows by itself"), el("span", { "aria-hidden": "true", text: "·" }), button("ask", "Ask me first")]);
+}
 function policyAdd(r, section) {
   const input = el("input", { type: "text", class: "pol-input", maxlength: "200", "data-focus": "new",
     "aria-label": t("A topic, in your own words"), placeholder: t("A topic, in your own words: fundraising, project progress…") });
@@ -1134,7 +1160,9 @@ function policySection(r) {
     text: t("This line was not counted: {what}", { what: problem.entry }) + (uiLanguage === "zh" ? "（" : " (") + problem.why + (uiLanguage === "zh" ? "）" : ")") }));
   const waiting = policy.waiting ? el("p", { class: "pol-waiting" }, [el("a", { href: "#view=open",
     text: t(policy.waiting === 1 ? "1 thing for them is waiting for your answer" : "{n} things for them are waiting for your answer", { n: policy.waiting }) })]) : null;
+  const undecided = policy.topics.filter(row => ["known", "suggested"].includes(row.mode));
   section.append(...[policyFacts(r, policy), claim, level, body, rows.length ? el("ul", { class: "pol-topics" }, rows) : null,
+    policyAll(r, undecided, section),
     REM.live ? policyAdd(r, section) : null, ...problems, waiting].filter(Boolean));
   return section;
 }

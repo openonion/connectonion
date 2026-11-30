@@ -1305,6 +1305,9 @@
   /* What the night wrote: two lines at rest, the whole paragraph when asked. */
   .r4-policy .pol-body { color: var(--ink); cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .r4-policy .pol-body[aria-expanded="true"] { display: block; }
+  .r4-policy .pol-all { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .pol-all-b { min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
+  .n3-person .r4-told .told-count { color: var(--grey); }
   .r4-policy .pol-claim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--ink); }
   .pol-claim-b { min-height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: var(--hair) solid var(--rule); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
   .pol-topics, .pol-services ul { list-style: none; margin: 0 0 8px; padding: 0; }

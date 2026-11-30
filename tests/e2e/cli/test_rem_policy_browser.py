@@ -295,3 +295,23 @@ def test_a_topic_he_only_discussed_has_no_choice_selected_until_he_makes_one(rea
     page.locator('#policy .pol-topics li[data-mode="auto"] .pol-topic', has_text="renewal terms").wait_for()
     assert chosen(rows(page)["renewal terms"]) == [auto]
     assert nodes.index(reader.root)["nodes"][node]["open"][0]["by"] == "owner"
+
+
+def test_one_tap_answers_every_topic_he_has_not_chosen_for_and_each_keeps_its_line(reader):
+    from connectonion.network.trust import nodes, record
+    node = INES[:-3]
+    for topic in ("renewal terms", "seat count", "invoice dates"):
+        sent = record.append(reader.root, flow="tell", what=[{"title": topic}], to=[node], via="outlook",
+                             decided_by="owner", outcome="allow", rule="observed", source="observed")
+        nodes.add_open(reader.root, node, topic, [topic.split()[0]], "personal", sent["id"])
+    nodes.compile(reader.root)
+
+    page = reader(INES, language="zh")
+    assert page.locator("#policy .pol-all").inner_text().replace("\n", "") == "这 3 个都设为：自动·先问我"
+    page.locator('#policy .pol-all [data-all="ask"]').click()
+    page.locator('#policy .pol-topics li[data-mode="ask"]').nth(2).wait_for()
+
+    assert list(rows(page)) == ["renewal terms", "seat count", "invoice dates"]
+    assert [chosen(row) for row in rows(page).values()] == [["先问我"]] * 3
+    assert page.locator("#policy .pol-all").count() == 0   # nothing left undecided
+    assert [entry["topic"] for entry in nodes.index(reader.root)["nodes"][node]["ask"]] == ["renewal terms", "seat count", "invoice dates"]

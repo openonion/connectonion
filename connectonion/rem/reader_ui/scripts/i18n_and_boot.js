@@ -795,6 +795,7 @@ const UI = {
     "{n} already discussed": "{n} 个聊过的话题",
     "this machine": "就是这台电脑", "This machine": "这台机器", "Works for you": "替你办事", "runs on {where}": "运行在 {where}",
     "nobody has said whose it is": "还没说是谁的", "yours": "你的", "someone else's": "别人的", "belongs to {who}": "属于 {who}",
+    "Set these {n} to:": "这 {n} 个都设为：",
     "Mine": "我的", "Someone else's": "别人的", "someone else": "别人",
     "1 thing for them is waiting for your answer": "有 1 件给对方的内容在等你决定",
     "{n} things for them are waiting for your answer": "有 {n} 件给对方的内容在等你决定",

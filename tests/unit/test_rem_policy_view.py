@@ -264,3 +264,19 @@ def test_a_topic_he_only_discussed_is_known_and_the_one_he_chose_is_auto(tmp_pat
 
     chosen = policy_view.edit(tmp_path, 'people/mara.md', 'topic', 'pilot pricing', 'auto', ['pricing'])
     assert {row['topic']: row['mode'] for row in chosen['policy']['topics']}['pilot pricing'] == 'auto'
+
+
+def test_a_topic_he_changes_stays_on_its_line_and_a_new_one_goes_last(tmp_path):
+    book(tmp_path)
+    for topic, mode in (('pricing', 'ask'), ('pilot usage', 'auto'), ('renewal', 'ask')):
+        policy_view.edit(tmp_path, 'people/tomas.md', 'topic', topic, mode)
+    order = lambda: [row['topic'] for row in records(tmp_path, local=True)['people/tomas.md']['policy']['topics']]
+    assert order() == ['pricing', 'pilot usage', 'renewal']
+
+    policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'pricing', 'auto')
+    policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'pilot usage', 'never')
+    policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'handover', 'auto')
+
+    assert order() == ['pricing', 'pilot usage', 'renewal', 'handover']
+    assert modes(policy_view.policies(tmp_path)['people/tomas.md']) == {
+        'pricing': 'auto', 'pilot usage': 'never', 'renewal': 'ask', 'handover': 'auto'}

@@ -40,6 +40,10 @@ def _one(compiled: dict, node_id: str) -> dict:
               + [{'topic': term, 'tags': [term], 'mode': 'never'} for term in node['never']]
               + [{'topic': entry.get('topic', ''), 'tags': entry.get('tags', []), 'mode': 'suggested',
                   **({'why': entry['why']} if entry.get('why') else {})} for entry in node.get('suggest', [])])
+    # On the line where it first appeared, whatever he has changed it to since; a topic the file's `order`
+    # does not know (a hand-edited file) keeps its place after the others.
+    place = {topic.casefold(): index for index, topic in enumerate(node.get('order', []))}
+    topics.sort(key=lambda row: place.get(row['topic'].casefold(), len(place)))
     policy = {
         'level': node['level'], 'never': list(node['never']), 'autonomy': node.get('autonomy', 'draft'),
         'open': opened, 'topics': topics, 'edges': edges, 'problems': problems,
