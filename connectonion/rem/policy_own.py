@@ -86,7 +86,6 @@ def ensure(root: Path, servers_file: Path = None) -> list[str]:
 REPOS = 'policy-repos.json'
 REPO_DAYS = 7
 REPO_CHECKS = 20
-OPEN_WORDS = re.compile(r'\bopen[- ]source\b|开源|\bMIT licen[sc]e\b|\bApache[- ]2', re.I)
 
 
 def repo_visibility(repo: str) -> str:
@@ -102,7 +101,8 @@ def suggest_public_projects(root: Path, check=None) -> dict:
 
     A project page's `Repository:` line names its repository; `check` asks whether that repository is public
     (GitHub through `gh`; the answer is kept for a week in `.state/policy-repos.json`, and one run asks about at
-    most twenty). A page that says "open source" with no repository to check is suggested from its own words.
+    most twenty). A page that only says "open source" suggests nothing: on a real notebook that wording put a
+    build of someone else's open-source code forward as the owner's public project. Public is what was checked.
     A check that cannot be made (no `gh`, no network, a private repository gh cannot see) suggests nothing and
     is returned under `unchecked` with why, so a missing answer is never read as "private".
     """
@@ -130,8 +130,6 @@ def suggest_public_projects(root: Path, check=None) -> dict:
                     unchecked.append({'project': node_id, 'repo': repo, 'why': f'{type(failure).__name__}: could not ask GitHub'})
                     continue
             why = {'repo': repo} if known['visibility'] == 'PUBLIC' else None
-        elif OPEN_WORDS.search(text):
-            why = {'page': OPEN_WORDS.search(text).group(0)}
         if why and nodes.suggest_public(root, node_id, why):
             suggested.append(node_id)
     write_json(state_path(root, REPOS), cache)

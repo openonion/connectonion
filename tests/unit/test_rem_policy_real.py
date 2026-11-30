@@ -178,12 +178,12 @@ def test_code_suggests_a_project_whose_repository_is_public_and_asks_github_once
     second = policy_own.suggest_public_projects(notebook, check)
     compiled = nodes.compile(notebook)
 
-    assert (first, second) == ({'suggested': ['projects/onion', 'projects/zine'], 'unchecked': []}, {'suggested': [], 'unchecked': []})
+    assert (first, second) == ({'suggested': ['projects/onion'], 'unchecked': []}, {'suggested': [], 'unchecked': []})
     assert sorted(asked) == ['example/onion', 'example/secret']   # each once: the answer is kept
     assert compiled['nodes']['projects/onion']['public_suggested'] == {'repo': 'example/onion'}
-    assert compiled['nodes']['projects/zine']['public_suggested'] == {'page': 'open source'}
+    # A page that only says "open source" is not suggested: public is what was checked, not what a page says.
     assert not any('public' in node for node in compiled['nodes'].values())
-    assert set(compiled['nodes']) == {'projects/onion', 'projects/zine'}
+    assert set(compiled['nodes']) == {'projects/onion'}
 
 
 def test_a_check_that_cannot_be_made_suggests_nothing_and_says_why(notebook):
@@ -195,7 +195,7 @@ def test_a_check_that_cannot_be_made_suggests_nothing_and_says_why(notebook):
 
     found = policy_own.suggest_public_projects(notebook, no_gh)
 
-    assert found['suggested'] == ['projects/zine']
+    assert found['suggested'] == []
     assert [(row['project'], row['why']) for row in found['unchecked']] == [
         ('projects/onion', 'FileNotFoundError: could not ask GitHub'), ('projects/secret', 'FileNotFoundError: could not ask GitHub')]
     assert not (notebook / 'projects/onion.policy.md').exists()
