@@ -998,7 +998,7 @@ function personTold(r) {
 // that is what the choice means for a shared agent or a client's machine. A node with no policy has no section.
 const POLICY_MODES = [["auto", "Flows by itself"], ["ask", "Ask me first"], ["never", "Never mention"]];
 const POLICY_LEVELS = { blocked: "Blocked: nothing goes to them and they cannot reach your agent.",
-  stranger: "Stranger: they cannot reach your agent.", contact: "Contact: they can talk with your agent.",
+  stranger: "They cannot reach your agent directly yet.", contact: "Contact: they can talk with your agent.",
   whitelisted: "Whitelisted: they can run tools on this machine.", admin: "Admin: they can change who is trusted." };
 const POLICY_OVERRIDE = new Map();
 function policyOf(r) { return POLICY_OVERRIDE.get(r.path) || r.policy; }
@@ -1099,6 +1099,36 @@ function policyRow(r, row, section, index) {
   return el("li", { "data-mode": row.mode }, [el("span", { class: "x" }, [el("span", { class: "pol-topic", text: row.topic }),
     state ? el("span", { class: "pol-note", text: state }) : null]), end]);
 }
+// A project's policy (#3542): one sentence and one choice. What is already public about an open-source project
+// (its code, docs, published design and discussion) is everyone's, so he chooses once for the project and not
+// once per person. Until he does, the night's reason to think it is public is said and nothing follows from it.
+function projectPolicy(r) {
+  const policy = policyOf(r);
+  if (!policy?.project) return null;
+  const section = el("section", { class: "widget r4-sec r4-policy", id: "policy" }, [widgetHead("key", t("Policy"))]);
+  const why = policy.suggested && !policy.public ? el("p", { class: "pol-note-line", text: t("REM thinks this is an open-source project; waiting for your choice.") + (uiLanguage === "zh" ? "" : " ")
+    + (policy.suggested.repo ? t("The GitHub repository {repo} is public.", { repo: policy.suggested.repo })
+      : policy.suggested.page ? t("Its page says: {words}.", { words: policy.suggested.page }) : "") }) : null;
+  const words = policy.public ? "This project is public. What is already public about it (code, docs, published design and discussion):"
+    : "If this project is public, what is already public about it (code, docs, published design and discussion):";
+  const end = REM.live ? policyChoice(t("How this project's public content flows"), policy.public || "", mode => policySaveProject(r, mode, section), "p")
+    : el("span", { class: "pol-word", text: t((POLICY_MODES.find(([mode]) => mode === policy.public) || [])[1] || "") });
+  section.append(...[why, el("ul", { class: "pol-topics" }, [el("li", { "data-mode": policy.public || "none" }, [el("span", { class: "x pol-topic", text: t(words) }), end])])].filter(Boolean));
+  return section;
+}
+async function policySaveProject(r, mode, section) {
+  section.setAttribute("aria-busy", "true");
+  const response = await fetch("/rem/policy", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ page: r.path, action: "public", mode }) }).catch(() => null);
+  const result = response?.ok ? await response.json() : null;
+  if (result) {
+    POLICY_OVERRIDE.set(r.path, result.policy);
+    REM.public_projects = (REM.public_projects || []).filter(project => project.page !== r.path).concat(mode === "auto" ? [{ page: r.path, title: pageName(r) }] : []);
+  }
+  const focus = document.activeElement?.dataset?.focus;
+  section.replaceWith(projectPolicy(r));
+  if (focus) document.querySelector(`#policy [data-focus="${CSS.escape(focus)}"]`)?.focus();
+}
 // One answer for every topic he has not chosen for yet: with four "you already discuss this" rows, four taps
 // to say the same thing is work the page should not hand him. One request a row, then the section once.
 function policyAll(r, rows, section) {
@@ -1163,8 +1193,24 @@ function policySection(r) {
   const waiting = policy.waiting ? el("p", { class: "pol-waiting" }, [el("a", { href: "#view=open",
     text: t(policy.waiting === 1 ? "1 thing for them is waiting for your answer" : "{n} things for them are waiting for your answer", { n: policy.waiting }) })]) : null;
   const undecided = policy.topics.filter(row => ["known", "suggested"].includes(row.mode));
-  section.append(...[policyFacts(r, policy), claim, level, body, rows.length ? el("ul", { class: "pol-topics" }, rows) : null,
-    policyAll(r, undecided, section),
+  // Rows in four small groups, each under its own word, so the three things he chose and the ones still
+  // waiting for him are told apart at a glance. Inside a group a topic keeps the line it first appeared on.
+  const groups = [["auto", "Flows by itself"], ["ask", "Asks first"], ["never", "Never mentioned"], ["known", "Already discussed"]].map(([mode, words]) => {
+    const mine = policy.topics.map((row, index) => [row, rows[index]]).filter(([row]) => (row.mode === "suggested" ? "known" : row.mode) === mode);
+    return mine.length ? el("div", { class: "pol-group", "data-group": mode }, [el("h3", { class: "pol-group-k", text: t(words) }),
+      el("ul", { class: "pol-topics" }, mine.map(([, node]) => node))]) : null;
+  });
+  // Why a reply may reach them with no topic of theirs behind it: a project he said is public.
+  const open = (REM.public_projects || []).filter(project => byPath(project.page));
+  const publicLine = open.length && ["people", "orgs"].includes(r.category) ? el("p", { class: "pol-public" }, [
+    el("span", { text: t("Public projects:") + (uiLanguage === "zh" ? "" : " ") }),
+    ...open.flatMap((project, index) => [index ? (uiLanguage === "zh" ? "、" : ", ") : "",
+      el("a", { href: "#r=" + encodeURIComponent(project.page) + "&h=policy", text: project.title })]),
+    el("span", { text: (uiLanguage === "zh" ? "" : " ") + t("What is already public about them is sent to them without asking.") })]) : null;
+  const handed = (policy.handed || []).length ? el("div", { class: "pol-handed" }, [el("h3", { class: "pol-group-k", text: t("Work it did for you") }),
+    el("ol", {}, policy.handed.map(row => el("li", {}, [el("span", { class: "d", text: fmtDate(row.at) }), el("span", { class: "x", text: row.title })])))]) : null;
+  section.append(...[policyFacts(r, policy), handed, claim, level, body, ...groups,
+    policyAll(r, undecided, section), publicLine,
     REM.live ? policyAdd(r, section) : null, ...problems, waiting].filter(Boolean));
   return section;
 }

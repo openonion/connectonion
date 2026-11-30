@@ -1521,7 +1521,7 @@ function permissionsPanel(r) {
   const policy = typeof policyOf === "function" ? policyOf(r) : null;
   if (policy) {
     const count = mode => policy.topics.filter(row => row.mode === mode).length;
-    const words = [t({ blocked: "Blocked", stranger: "Stranger", contact: "Contact", whitelisted: "Whitelisted", admin: "Admin" }[policy.level] || "Stranger"),
+    const words = [t({ blocked: "Blocked", stranger: "Cannot reach your agent yet", contact: "Contact", whitelisted: "Whitelisted", admin: "Admin" }[policy.level] || "Stranger"),
       ...[["auto", "{n} flow by themselves"], ["known", "{n} already discussed"], ["ask", "{n} ask first"], ["never", "{n} never"]]
         .filter(([mode]) => count(mode)).map(([mode, words]) => t(words, { n: count(mode) }))];
     return panel("Permissions", [el("p", { class: "perm-list" }, [el("a", { href: href(r) + "&h=policy", text: words.join(uiLanguage === "zh" ? "，" : ", ") })])]);

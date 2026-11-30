@@ -239,13 +239,17 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
 // what waits for someone else, each name opening that page at its Policy section. A night that changed none draws nothing.
 function policyChanges() {
   const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page));
-  if (!rows.length) return null;
+  const projects = (REM.policy_changes?.projects || []).filter(row => byPath(row.page));
+  if (!rows.length && !projects.length) return null;
   const join = uiLanguage === "zh" ? "、" : ", ";
   const line = (words, items) => items.length ? el("p", { class: "pol-change", text: t(words) + (uiLanguage === "zh" ? "" : " ") + items.join(join) }) : null;
   return el("section", { class: "changed-pages policy-changes", id: "policy-changes" }, [sectionHead("Policies changed", "Who may be told what"),
     el("ul", { class: "pol-changes" }, rows.map(row => el("li", {}, [
       el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
-      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)])))]);
+      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)]))
+      .concat(projects.map(row => el("li", {}, [
+        el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
+        el("p", { class: "pol-change", text: t("REM thinks this is an open-source project; waiting for your choice.") })]))))]);
 }
 function taskView(kind) {
   const main = document.getElementById("main");

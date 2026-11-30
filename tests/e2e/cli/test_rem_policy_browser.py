@@ -78,7 +78,7 @@ def serve_reader(api, root, monkeypatch, errors):
         path = route.request.url[len(BASE) - 1:].split("#")[0]
         if path == "/rem/policy":
             body = json.loads(route.request.post_data)
-            saved = policy_view.edit(root, body["page"], body["action"], body["words"], body.get("mode"), body.get("tags"))
+            saved = policy_view.edit(root, body["page"], body["action"], body.get("words", ""), body.get("mode"), body.get("tags"))
             drawn.clear()
             return route.fulfill(status=200, body=json.dumps(saved), content_type="application/json")
         if path.startswith("/rem/"):
@@ -253,7 +253,7 @@ def test_someone_with_no_policy_is_a_stranger_in_words_and_a_saved_page_offers_n
     everyone, so the feature was invisible and the first choice had nowhere to be made: the section now
     opens on where they stand, with the line for a first topic under it."""
     unwritten = reader(INES).locator("#policy")
-    assert unwritten.locator(".pol-level").inner_text() == "Stranger: they cannot reach your agent."
+    assert unwritten.locator(".pol-level").inner_text() == "They cannot reach your agent directly yet."
     assert unwritten.locator(".pol-topics li").count() == 0 and unwritten.locator(".pol-input").count() == 1
     page = reader(MARA, live=False)
     assert page.locator("#policy button, #policy input").count() == 0
@@ -315,3 +315,38 @@ def test_one_tap_answers_every_topic_he_has_not_chosen_for_and_each_keeps_its_li
     assert [chosen(row) for row in rows(page).values()] == [["先问我"]] * 3
     assert page.locator("#policy .pol-all").count() == 0   # nothing left undecided
     assert [entry["topic"] for entry in nodes.index(reader.root)["nodes"][node]["ask"]] == ["renewal terms", "seat count", "invoice dates"]
+
+
+def test_a_project_page_says_why_rem_thinks_it_is_public_and_his_choice_shows_on_a_persons_page(reader):
+    from connectonion.network.trust import nodes
+    nodes.suggest_public(reader.root, "projects/harbour", {"repo": "example/harbour"})
+    nodes.compile(reader.root)
+
+    page = reader("projects/harbour.md", language="zh")
+    section = page.locator("#policy")
+    assert section.locator(".pol-note-line").inner_text() == "REM 认为这是开源项目，等你选。GitHub 仓库 example/harbour 是公开的。"
+    assert section.locator('[role=radio][aria-checked="true"]').count() == 0
+    assert reader(MARA, language="zh").locator("#policy .pol-public").count() == 0   # a suggestion changes nothing
+
+    page = reader("projects/harbour.md", language="zh")
+    page.locator("#policy").get_by_role("radio", name="自动").click()
+    page.locator('#policy .pol-topics li[data-mode="auto"]').wait_for()
+    assert page.locator("#policy .pol-note-line").count() == 0
+    assert page.locator("#policy .pol-topic").inner_text().startswith("这个项目是公开的。")
+    assert nodes.index(reader.root)["nodes"]["projects/harbour"]["public"]["mode"] == "auto"
+
+    line = reader(MARA, language="zh").locator("#policy .pol-public")
+    assert line.inner_text() == "公开项目：Harbour的公开内容会自动发给对方。"
+    assert line.locator("a").get_attribute("href") == "#r=projects%2Fharbour.md&h=policy"
+
+
+def test_rows_sit_under_the_word_for_what_he_chose_and_an_agent_says_what_it_did(reader):
+    from connectonion.network.trust import record
+    record.append(reader.root, flow="hand", what=[{"title": "Fix the export"}], to=["agents/harbour-desk"], via="task",
+                  decided_by="rule", outcome="allow", at="2026-09-30T01:00:00Z")
+
+    page = reader(MARA, language="zh")
+    assert page.locator("#policy .pol-group-k").all_inner_texts() == ["自动", "先问", "不提", "聊过"]
+    assert page.locator("#policy .pol-level").inner_text() == "联系人：对方可以和你的 Agent 对话。"
+    agent = reader(AGENT, language="zh").locator("#policy .pol-handed")
+    assert agent.locator("h3").inner_text() == "替你做过" and "Fix the export" in agent.locator("li").inner_text()

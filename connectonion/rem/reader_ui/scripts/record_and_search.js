@@ -900,6 +900,8 @@ function record(path, heading) {
     if (!r.policy_only) main.appendChild(recordFocus(r));
     // An agent's or a device's policy leads its page: who sees what arrives there, then what may (#3542).
     if (["agents", "devices"].includes(r.category)) main.append(policySection(r) || "");
+    // A project's one choice: whether what is already public about it flows by itself.
+    if (r.category === "projects" && typeof projectPolicy === "function") main.append(projectPolicy(r) || "");
   }
   const decisions = threadDecisionHistory(r);
   if (decisions) main.appendChild(decisions);
