@@ -27,7 +27,6 @@ A row:
 The same flow asked twice is two rows. The record is what happened, not a cache.
 """
 
-import fcntl
 import json
 import os
 from datetime import datetime, timezone
@@ -53,6 +52,9 @@ def append(root: Path, *, at: str = None, **fields) -> dict:
     """Append one row and return it with its id. The lock makes the id's counter and the line one step."""
     path = _file(root)
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Imported here: reading the record must work where there is no fcntl (the reader opens on Windows too);
+    # only appending needs the lock.
+    import fcntl
     with open(path, 'a+', encoding='utf-8') as out:
         fcntl.flock(out, fcntl.LOCK_EX)
         out.seek(0)

@@ -395,7 +395,7 @@ def test_a_hand_off_to_an_agent_nobody_wrote_a_policy_for_is_not_gated(notebook)
 
 
 def test_a_hand_off_the_policy_stops_is_asked_once_and_the_ask_is_the_tasks_card(notebook):
-    (notebook / 'agents').mkdir()
+    (notebook / 'agents').mkdir(exist_ok=True)
     (notebook / 'agents/codex.policy.md').write_text('---\nkind: agent\naudience: private\n---\nRuns on this Mac.\n')
     nodes.compile(notebook)
 

@@ -894,7 +894,8 @@ function record(path, heading) {
     head.append(pageTagRow(r) || "");
     main.appendChild(head);
     // A page's translation state is the top bar's language control, not a line in the body (#3143).
-    main.appendChild(recordFocus(r));
+    // A node the night wrote a policy for before anyone wrote its page has nothing to summarise yet.
+    if (!r.policy_only) main.appendChild(recordFocus(r));
     // An agent's or a device's policy leads its page: who sees what arrives there, then what may (#3542).
     if (["agents", "devices"].includes(r.category)) main.append(policySection(r) || "");
   }

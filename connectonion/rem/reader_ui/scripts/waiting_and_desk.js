@@ -646,7 +646,7 @@ function approvalHeader() {
   // an item waiting for the owner to fill a gap is not approved by it. With none that can go there is no button,
   // never a greyed one or a "0" (TOP10 #9); an Undo that brings items back draws the widget again, button and all.
   const ready = readyCount(items);
-  const button = ready ? el("button", {id: "approve-all", class: "btn-line approve-all", type: "button", text: t("Approve the {n} REM prepared", {n: ready})}) : null;
+  const button = ready || askCount(items) ? el("button", {id: "approve-all", class: "btn-line approve-all", type: "button", text: approvalTitle(items)}) : null;
   if (button) {
     button.disabled = !REM.live;
     button.onclick = () => openApprovalSheet(REM.approval_outcomes || []);
@@ -655,7 +655,50 @@ function approvalHeader() {
 }
 // What can go now: an item waiting for the owner to fill a gap is not approved by the batch. The button and the
 // sheet's title both say this number.
-function readyCount(items) { return items.filter(item => !item.blocked).length; }
+function readyCount(items) { return items.filter(item => !item.blocked && item.kind !== "flow").length; }
+// A flow the policy stopped (#3542) is a question, never part of the batch: it is answered on its own row.
+function askCount(items) { return items.filter(item => item.kind === "flow").length; }
+function approvalTitle(items) {
+  const ready = readyCount(items), asks = askCount(items);
+  return ready ? t("Approve the {n} REM prepared", {n: ready}) : t(asks === 1 ? "1 to decide before it goes" : "{n} to decide before they go", {n: asks});
+}
+// One row for one stopped flow: what would go to whom and the line that stopped it, then yes or no. When the yes
+// is someone else's to give, the row says whose, shows the sentence to send them, and records their answer.
+function flowApprovalRow(item) {
+  const join = uiLanguage === "zh" ? "、" : ", ";
+  const to = (item.to_names || []).join(join), what = (item.what || []).filter(Boolean).join(uiLanguage === "zh" ? "；" : "; ");
+  const result = el("p", {class: "approval-result quiet-line", role: "status"});
+  const yes = el("button", {type: "button", class: "btn-act flow-yes", text: t(item.waiting ? "They agreed" : "Approve")});
+  const no = el("button", {type: "button", class: "btn-quiet flow-no", text: t(item.waiting ? "They did not agree" : "Don't send")});
+  const when = new Date(item.expires).toLocaleString(uiLanguage === "zh" ? "zh-CN" : "en-GB", {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  let request = null;
+  if (item.waiting && item.request) {
+    const copy = el("button", {type: "button", class: "btn-quiet flow-copy", text: t("Copy")});
+    copy.onclick = () => copyToClipboard(item.request, copy, t("Copied"));
+    request = el("p", {class: "approval-request"}, [el("span", {class: "flow-request", text: item.request}), " ", copy]);
+  }
+  const row = el("section", {class: "approval-row flow-row", "data-flow": item.flow_id}, [el("div", {class: "approval-content"}, [
+    el("strong", {text: to}),
+    el("span", {class: "kind-badge", text: t(item.waiting ? "Waiting for {name} to agree" : "Before it goes", {name: item.approver_name})}),
+    el("p", {class: "approval-subject", text: t("“{what}” would go to {to}; stopped by: {rule}", {what, to, rule: item.rule})}),
+    request,
+    el("p", {class: "quiet-line flow-expires", text: t("Unanswered, it is not sent after {when}.", {when})}),
+    el("p", {class: "flow-acts"}, [yes, no])]), result]);
+  const answer = async (payload, declined) => {
+    yes.disabled = no.disabled = true;
+    const reply = await approvalRequest(payload).catch(error => ({error: error.message}));
+    const value = reply.error ? {status: "error", error: reply.error} : (reply.results || [])[0] || {status: "error", error: t("Could not approve. Try again.")};
+    if (value.status === "error") { result.textContent = value.error; yes.disabled = no.disabled = false; return; }
+    result.textContent = declined ? t("Not sent") : approvalStatus(value);
+    REM.approval_outcomes = (REM.approval_outcomes || []).filter(other => other.id !== item.id);
+    if (!declined && value.status === "held") REM.approval_pending = [...(REM.approval_pending || []).filter(other => other.id !== value.id), value];
+    if (!declined && value.draft_id) REM.drafts = (REM.drafts || []).map(d => d.id === value.draft_id ? {...d, status: value.status} : d);
+    approvalUndoBar();
+  };
+  yes.onclick = () => answer({ids: [item.id]}, false);
+  no.onclick = () => answer({action: "decline", ids: [item.id]}, true);
+  return row;
+}
 function approvalStatus(value) {
   return value.error || t({held: "Held for 10 minutes", done: "Marked done", queued: "Task queued", dispatched: "Task dispatched", sent: "Sent", cancelled: "Cancelled"}[value.status] || value.status);
 }
@@ -667,11 +710,12 @@ function openApprovalSheet(items) {
   const notice = el("p", {class: "quiet-line", role: "status"});
   const list = el("div", {class: "approval-list"});
   const dialog = el("dialog", {id: "approval-sheet", "aria-labelledby": "approval-title"}, [
-    el("header", {}, [el("h2", {id: "approval-title", text: t("Approve the {n} REM prepared", {n: readyCount(items)})}), close]),
+    el("header", {}, [el("h2", {id: "approval-title", text: approvalTitle(items)}), close]),
     el("p", {class: "quiet-line", text: t("Replies wait 10 minutes. Undo cancels held replies. Handled items are marked done; tasks are queued now.")}),
     list, el("footer", {}, [confirm, notice])]);
   const sync = () => {confirm.disabled = busy || !rows.some(row => row.check.checked && !row.check.disabled);};
   for (const item of items) {
+    if (item.kind === "flow") { list.appendChild(flowApprovalRow(item)); continue; }
     const check = el("input", {type: "checkbox", "aria-label": item.to || item.title || item.kind});
     check.checked = !item.blocked;
     check.disabled = !!item.blocked;
@@ -741,6 +785,7 @@ function openApprovalSheet(items) {
     reveal.onclick = () => { revealLabelled(); reveal.remove(); };
     dialog.querySelector("header").appendChild(reveal);
   }
+  if (!rows.length) confirm.hidden = true;  // only questions: each row answers itself
   document.body.appendChild(dialog); sync(); dialog.showModal();
 }
 let approvalTimer;
