@@ -1516,7 +1516,8 @@ function permissionsPanel(r) {
   if (policy) {
     const count = mode => policy.topics.filter(row => row.mode === mode).length;
     const words = [t({ blocked: "Blocked", stranger: "Stranger", contact: "Contact", whitelisted: "Whitelisted", admin: "Admin" }[policy.level] || "Stranger"),
-      t("{n} flow by themselves", { n: count("auto") }), t("{n} ask first", { n: count("ask") }), t("{n} never", { n: count("never") })];
+      ...[["auto", "{n} flow by themselves"], ["known", "{n} already discussed"], ["ask", "{n} ask first"], ["never", "{n} never"]]
+        .filter(([mode]) => count(mode)).map(([mode, words]) => t(words, { n: count(mode) }))];
     return panel("Permissions", [el("p", { class: "perm-list" }, [el("a", { href: href(r) + "&h=policy", text: words.join(uiLanguage === "zh" ? "，" : ", ") })])]);
   }
   return panel("Permissions", [el("p", { class: "perm-empty", text: t("No permissions inferred yet") })]);

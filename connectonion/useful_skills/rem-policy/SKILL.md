@@ -42,7 +42,8 @@ Write every topic and every body in the language the task names, whatever
 language the page is in. Never copy the page's citation markers (`[1]`, `[13]`)
 into anything you write.
 
-**`body`**: 3 to 8 plain sentences:
+**`body`**: 3 to 8 plain sentences. The owner reads it on their page, so speak
+to him: "you" (你), never "the user", "the owner" or 用户.
 
 1. Who they are to the owner and since when.
 2. What they already know from the owner (use `flows/ID.json` and the page).
@@ -99,7 +100,7 @@ counterpart as they are.
 ```json
 {"policies": [
   {"id": "n1",
-   "body": "Mira Osei is a student in the owner's capstone course since March 2026. She already has the demo schedule and the marking rubric. The owner asked that her grades are discussed with her only.",
+   "body": "Mira Osei has been a student in your capstone course since March 2026. She already has the demo schedule and the marking rubric from you. You asked that her grades are discussed with her only.",
    "identities": [{"id": "mail:mira@example.com", "type": "email", "seen": "gmail:fixture:1"}],
    "edges": [{"rel": "member_of", "to": "orgs/harbour-university", "seen": "gmail:fixture:1"}],
    "open": [

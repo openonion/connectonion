@@ -76,30 +76,38 @@ def test_many_rows_written_at_once_keep_their_own_time_and_count_on(tmp_path):
 
 # Agents and devices exist without anyone writing them
 
-def test_code_makes_the_agents_it_hands_to_this_machine_and_each_registered_server(tmp_path, monkeypatch):
+def test_code_makes_the_agents_it_can_hand_to_this_machine_and_each_registered_server(notebook, monkeypatch):
     from connectonion.rem import policy_own
+    from connectonion.rem import policy_view
     monkeypatch.setattr(policy_own.socket, 'gethostname', lambda: 'Owners-MacBook.local')
-    record.append(tmp_path, flow='hand', what=[{'title': 'fix the build'}], to=['agents/codex'], via='task',
+    record.append(notebook, flow='hand', what=[{'title': 'fix the build'}], to=['agents/gemini'], via='task',
                   decided_by='rule', outcome='allow')
-    registry = tmp_path / 'servers.yaml'
-    registry.write_text('servers:\n  staging:\n    ssh: deploy@staging.example\n    last_check: ok\n')
+    registry = notebook / 'servers.yaml'
+    registry.write_text('servers:\n  dmg-orders:\n    ssh: deploy@staging.example\n    last_check: ok\n')
 
-    made = policy_own.ensure(tmp_path, registry)
-    again = policy_own.ensure(tmp_path, registry)
-    compiled = nodes.compile(tmp_path)
+    made = policy_own.ensure(notebook, registry)
+    again = policy_own.ensure(notebook, registry)
+    compiled = nodes.compile(notebook)
 
-    assert (sorted(made), again) == (['agents/codex', 'devices/owners-macbook-local', 'devices/staging'], [])
+    # The configured runner and its fallback, whether or not anything was handed to them yet, and the one that was.
+    assert (sorted(made), again) == (['agents/claude-code', 'agents/codex', 'agents/gemini', 'devices/dmg-orders',
+                                      'devices/owners-macbook'], [])
     assert compiled['nodes']['agents/codex']['audience'] == 'private'
-    assert {(edge['from'], edge['rel'], edge['to']) for edge in compiled['edges']} == {
-        ('agents/codex', 'acts_for', 'me'), ('agents/codex', 'runs_on', 'devices/owners-macbook-local'),
-        ('devices/owners-macbook-local', 'belongs_to', 'me')}
-    assert compiled['nodes']['devices/staging']['reach'] == ['ssh deploy@staging.example']
+    assert ('agents/codex', 'runs_on', 'devices/owners-macbook') in {(edge['from'], edge['rel'], edge['to']) for edge in compiled['edges']}
+    assert ('devices/owners-macbook', 'belongs_to', 'me') in {(edge['from'], edge['rel'], edge['to']) for edge in compiled['edges']}
+    assert compiled['nodes']['devices/dmg-orders']['reach'] == ['ssh deploy@staging.example']
     assert compiled['problems'] == []
+    # A name is shown as it was given: the server's as typed, this machine's without the network's `.local`.
+    titles = {stub['path']: stub['title'] for stub in policy_view.stubs(notebook, set())}
+    assert (titles['devices/dmg-orders.md'], titles['devices/owners-macbook.md'], titles['agents/claude-code.md']) == (
+        'dmg-orders', 'Owners-MacBook', 'claude-code')
+    assert policy_view.policies(notebook)['devices/owners-macbook.md']['this_machine'] is True
 
 
 def test_a_file_the_owner_or_the_night_wrote_is_never_rewritten(tmp_path, monkeypatch):
     from connectonion.rem import policy_own
     monkeypatch.setattr(policy_own.socket, 'gethostname', lambda: 'mac')
+    monkeypatch.setattr(policy_own, 'runners', lambda root: [])
     nodes.set_never(tmp_path, 'devices/mac', 'payroll')
     before = (tmp_path / 'devices/mac.policy.md').read_text()
 
@@ -110,6 +118,7 @@ def test_a_file_the_owner_or_the_night_wrote_is_never_rewritten(tmp_path, monkey
 def test_a_server_nobody_claimed_asks_until_the_owner_says_whose_it_is(tmp_path, monkeypatch):
     from connectonion.rem import policy_own
     monkeypatch.setattr(policy_own.socket, 'gethostname', lambda: 'mac')
+    monkeypatch.setattr(policy_own, 'runners', lambda root: [])
     registry = tmp_path / 'servers.yaml'
     registry.write_text('servers:\n  staging:\n    ssh: deploy@staging.example\n')
     policy_own.ensure(tmp_path, registry)

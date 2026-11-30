@@ -7,7 +7,7 @@ file that exists:
 
 | Node | From | What is written |
 | --- | --- | --- |
-| `agents/<name>` | every agent a `hand` row in the flow record went to | `audience: private`, acts for the owner, runs on this machine |
+| `agents/<name>` | the configured runner, its fallback, and every agent a `hand` row in the flow record went to | `audience: private`, acts for the owner, runs on this machine |
 | `devices/<host>` | this machine's hostname | belongs to the owner, may hold sensitive material |
 | `devices/<name>` | each entry of `~/.co/servers.yaml` | how it is reached (`ssh <target>`), and no owner |
 
@@ -30,9 +30,20 @@ from ..network.trust import nodes, record
 OWNED = {'rel': 'belongs_to', 'to': nodes.OWNER, 'verified': 'owner'}
 
 
+def _host() -> str:
+    """This machine's name as its owner knows it: the hostname without the `.local` the network adds."""
+    return socket.gethostname().strip().split('.')[0]
+
+
 def this_device() -> str:
-    name = re.sub(r'[^\w-]+', '-', socket.gethostname().strip().lower()).strip('-')[:60]
-    return 'devices/' + (name or 'this-machine')
+    return 'devices/' + (_slug(_host()) or 'this-machine')
+
+
+def runners(root: Path) -> list[str]:
+    """The agents REM is set up to hand work to: the configured runner, and the two it starts with or falls
+    back to (`config.first_runner`: Codex when it can run, otherwise Claude Code)."""
+    from .config import read_config
+    return list(dict.fromkeys([read_config(root)['runner'], 'codex', 'claude-code']))
 
 
 def _slug(name: str) -> str:
@@ -51,16 +62,20 @@ def servers(servers_file: Path = None) -> dict:
 def ensure(root: Path, servers_file: Path = None) -> list[str]:
     """Create the policy file of every agent and device code knows of and nobody wrote. Returns those created."""
     here, made = this_device(), []
-    wanted = {here: {'kind': 'device', 'store_level': 'sensitive', 'reach': ['this machine'], 'edges': [OWNED]}}
-    for row in record.rows(root):
-        for target in row.get('to', []) if row.get('flow') == 'hand' else []:
-            if target.startswith('agents/') and _slug(target[7:]) == target[7:]:
-                wanted[target] = {'kind': 'agent', 'audience': 'private', 'edges': [
-                    {'rel': 'acts_for', 'to': nodes.OWNER, 'verified': 'owner'},
-                    {'rel': 'runs_on', 'to': here, 'verified': 'owner'}]}
+    wanted = {here: {'kind': 'device', 'name': _host() or 'this machine', 'this_machine': True,
+                     'store_level': 'sensitive', 'reach': ['this machine'], 'edges': [OWNED]}}
+    handed = [target[7:] for row in record.rows(root) if row.get('flow') == 'hand' for target in row.get('to', [])
+              if target.startswith('agents/')]
+    # Every agent REM can hand to, not only those it already has: a notebook set up yesterday still lists them.
+    for name in dict.fromkeys([*runners(root), *handed]):
+        if _slug(name) == name:
+            wanted['agents/' + name] = {'kind': 'agent', 'name': name, 'audience': 'private', 'edges': [
+                {'rel': 'acts_for', 'to': nodes.OWNER, 'verified': 'owner'},
+                {'rel': 'runs_on', 'to': here, 'verified': 'owner'}]}
     for name, target in servers(servers_file).items():
         if _slug(name) and 'devices/' + _slug(name) != here:
-            wanted['devices/' + _slug(name)] = {'kind': 'device', 'store_level': 'personal',
+            # The name is kept as he typed it in `co server add`; only the file is named by its slug.
+            wanted['devices/' + _slug(name)] = {'kind': 'device', 'name': str(name), 'store_level': 'personal',
                                                 'reach': [f'ssh {target}' if target else 'ssh']}
     for node_id, fields in wanted.items():
         if nodes.ensure(root, node_id, fields):

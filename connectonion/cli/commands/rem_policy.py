@@ -138,7 +138,8 @@ def flows_by_itself(compiled: dict, node_id: str) -> dict:
     """One node in the owner's three words: what flows by itself, what waits for him, what waits for someone else."""
     node = compiled['nodes'][node_id]
     asks = node.get('ask', [])
-    return {'auto': [entry['topic'] for entry in node['open']],
+    return {'auto': [entry['topic'] for entry in node['open'] if entry.get('by') == 'owner'],
+            'discussed': [entry['topic'] for entry in node['open'] if entry.get('by') != 'owner'],
             'waits_for_you': [entry['topic'] for entry in asks if entry.get('by', nodes.OWNER) == nodes.OWNER]
                              + [entry['topic'] + ' (REM suggests)' for entry in node.get('suggest', [])],
             'waits_for_others': [f"{entry['topic']} ({entry['by']})" for entry in asks
@@ -224,6 +225,7 @@ def text(verb: str, value) -> str:
         return '\n'.join([f"{value['node']}: \"{value['topic']}\" is {value['mode']}"
                           + (f" (approver {value['by']})" if value['mode'] == 'ask' else ''),
                           'Flows by itself: ' + (', '.join(now['auto']) or 'nothing'),
+                          'Already discussed: ' + (', '.join(now['discussed']) or 'nothing'),
                           'Waits for you: ' + (', '.join(now['waits_for_you']) or 'nothing'),
                           'Waits for someone else: ' + (', '.join(now['waits_for_others']) or 'nothing'),
                           'Never: ' + (', '.join(now['never']) or 'nothing')])

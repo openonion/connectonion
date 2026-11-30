@@ -306,7 +306,8 @@ function toggleCalm() {
 // One page as one row: its name, what it is to you, what is open, when.
 function row(r, opts) {
   const k = known(r);
-  const meta = (opts && opts.kind) ? singular(r.category) : r.category === "people" ? company(r) : "";
+  const meta = (opts && opts.kind) ? singular(r.category) : r.category === "people" ? company(r)
+    : ["agents", "devices"].includes(r.category) && typeof policyRowWords === "function" ? policyRowWords(r) : "";
   const li = el("li", {}, [
     el("div", { class: "t" }, [
       el("span", {}, [el("a", { href: href(r), text: pageName(r) }), updatedMarker(r), meta ? el("span", { class: "meta", text: meta }) : null,

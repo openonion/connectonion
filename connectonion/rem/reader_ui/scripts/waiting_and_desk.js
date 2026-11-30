@@ -235,7 +235,7 @@ function policyChanges() {
   return el("section", { class: "changed-pages policy-changes", id: "policy-changes" }, [sectionHead("Policies changed", "Who may be told what"),
     el("ul", { class: "pol-changes" }, rows.map(row => el("li", {}, [
       el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
-      line("Flows by itself:", row.flows_by_itself), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)])))]);
+      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)])))]);
 }
 function taskView(kind) {
   const main = document.getElementById("main");

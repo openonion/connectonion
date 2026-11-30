@@ -1011,6 +1011,21 @@ function policyEdges(policy, rel, out) {
   return policy.edges.filter(edge => edge.rel === rel && edge.out === out)
     .map(edge => policyName(edge.other) + (edge.verified ? "" : t(" (not verified)")));
 }
+// What a list row says about an agent or a machine: which one it is, how it is reached, whose it is.
+function policyRowWords(r) {
+  const policy = policyOf(r);
+  if (!policy) return "";
+  const sep = uiLanguage === "zh" ? "，" : ", ";
+  if (r.category === "agents") {
+    const where = policyEdges(policy, "runs_on", true);
+    return [t("Works for you"), where.length ? t("runs on {where}", { where: where.join(sep) }) : ""].filter(Boolean).join(sep);
+  }
+  if (policy.this_machine) return t("This machine");
+  const owners = policy.edges.filter(edge => edge.rel === "belongs_to" && edge.out).map(edge => edge.other);
+  const whose = !owners.length ? t("nobody has said whose it is") : owners[0] === "me" ? t("yours")
+    : owners[0] === "someone-else" ? t("someone else's") : t("belongs to {who}", { who: policyName(owners[0]) });
+  return [...(policy.reach || []).map(String), whose].join(sep);
+}
 function policyFacts(r, policy) {
   const join = list => list.join(uiLanguage === "zh" ? "、" : ", "), lines = [];
   const say = (key, list) => { if (list.length) lines.push(t(key, { who: join(list) })); };
@@ -1073,9 +1088,9 @@ function policyChoice(name, current, pick, key) {
 }
 function policyRow(r, row, section, index) {
   const others = row.mode === "ask" && row.by && row.by !== "me";
-  const state = row.mode === "proposed" ? t("REM suggests opening this; waiting for your choice")
+  const state = row.mode === "suggested" ? t("REM suggests opening this; waiting for your choice")
     : others ? t("Ask {who} first", { who: policyName(row.by) })
-    : row.by_rem ? t("REM opened this: you already write to them about it") : "";
+    : row.mode === "known" ? t("You already discuss this with them") : "";
   // An ask that is someone else's to answer is shown, not changed here.
   const end = !REM.live || others ? (others ? null : el("span", { class: "pol-word", text: t((POLICY_MODES.find(([mode]) => mode === row.mode) || [])[1] || "") }))
     : policyChoice(row.topic, row.mode, mode => policySave(r, { action: "topic", words: row.topic, tags: row.tags, mode }, section), "t" + index);

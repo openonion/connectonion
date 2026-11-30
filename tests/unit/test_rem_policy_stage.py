@@ -103,11 +103,12 @@ def test_a_turn_writes_the_body_opens_on_the_owners_row_and_reports_three_lines(
 
     assert result["policy_files"] == ["people/mira-osei.policy.md"] and result["changed"] == []
     assert result["policies"] == [{
-        "node": "people/mira-osei", "flows_by_itself": ["project finances"],
+        # Opened on a send of his: a topic he already discusses with her. Only his own choice is "flows by itself".
+        "node": "people/mira-osei", "flows_by_itself": [], "discussed": ["project finances"],
         "waits_for_you": ["her grades", "course announcements (REM suggests)"],
         "waits_for_others": ["the Harbour contract (orgs/harbour-university)"]}]
     assert policy_stage.summary(result).splitlines() == [
-        "people/mira-osei", "  flows by itself: project finances",
+        "people/mira-osei", "  flows by itself: nothing", "  already discussed: project finances",
         "  waits for you: her grades, course announcements (REM suggests)",
         "  waits for someone else: the Harbour contract (orgs/harbour-university)"]
     assert read_json(state_path(book.root, policy_stage.REPORT), {})["policies"] == result["policies"]
@@ -249,3 +250,14 @@ def test_an_edge_in_another_shape_is_refused_out_loud_and_the_task_names_the_fil
         ("edges", 'expected {"rel": …, "to": "kind/name" or "me"}')]
     assert [(edge["rel"], edge["to"]) for edge in nodes.index(book.root)["edges"]] == [("member_of", "orgs/harbour-university")]
     assert "pages/n1.md" in task["prompt"] and "in the language `en`" in task["prompt"]
+
+
+def test_a_body_that_calls_the_owner_the_user_is_written_and_reported(book):
+    owner_sent(book.root)
+    _, result = run(book, ["people/mira-osei.md"], reply(n1={"body": "Mira is a student. 用户 asked that her grades stay private."}))
+
+    assert result["policy_findings"] == [{"node": "people/mira-osei", "field": "body", "why": "calls the owner 用户, not you"}]
+    assert "用户 asked" in (book.root / "people/mira-osei.policy.md").read_text()
+    assert "finding people/mira-osei body" in policy_stage.summary(result)
+    from pathlib import Path
+    assert 'never "the user"' in (Path(policy_stage.__file__).parent.parent / "useful_skills/rem-policy/SKILL.md").read_text()

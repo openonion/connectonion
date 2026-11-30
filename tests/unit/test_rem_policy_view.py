@@ -143,7 +143,7 @@ def test_what_the_night_suggests_waits_for_his_choice_and_any_choice_settles_it(
     nodes.compile(tmp_path)
 
     shown = records(tmp_path, local=True)['people/tomas.md']['policy']
-    assert shown['topics'] == [{'topic': 'pricing', 'tags': ['pricing'], 'mode': 'proposed', 'why': 'he asked twice'}]
+    assert shown['topics'] == [{'topic': 'pricing', 'tags': ['pricing'], 'mode': 'suggested', 'why': 'he asked twice'}]
     assert shown['open'] == []
 
     chosen = policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'pricing', 'ask', ['pricing'])
@@ -160,7 +160,7 @@ def test_the_nights_policy_changes_reach_the_owners_reader_and_an_absent_file_gi
         {'node': 'services/model-provider', 'flows_by_itself': [], 'waits_for_you': [], 'waits_for_others': []}]})
 
     assert reader.snapshot(tmp_path, local=True)['policy_changes'] == {'at': '2026-11-30T03:00:00Z', 'policies': [
-        {'page': 'people/mara.md', 'flows_by_itself': ['pilot usage'], 'waits_for_you': ['pricing'], 'waits_for_others': []}]}
+        {'page': 'people/mara.md', 'flows_by_itself': ['pilot usage'], 'discussed': [], 'waits_for_you': ['pricing'], 'waits_for_others': []}]}
     assert reader.snapshot(tmp_path, local=False)['policy_changes'] is None
     assert reader.snapshot(tmp_path, local=True, public_only=True)['policy_changes'] is None
 
@@ -247,7 +247,9 @@ def test_a_counterpart_whose_policy_changed_only_in_its_body_is_not_listed_with_
     assert [row['page'] for row in reader.snapshot(tmp_path, local=True)['policy_changes']['policies']] == ['people/tomas.md']
 
 
-def test_a_topic_the_night_opened_from_his_mail_says_so_and_his_own_choice_does_not(tmp_path):
+def test_a_topic_he_only_discussed_is_known_and_the_one_he_chose_is_auto(tmp_path):
+    """Both were drawn as 自动 selected, so 24 topics the night read from his mail looked like 24 things REM had
+    decided to send by itself. `known` has no choice selected; choosing 自动 on it makes it his."""
     from connectonion.network.trust import record
     book(tmp_path)
     sent = record.append(tmp_path, flow='tell', what=[{'title': 'Pilot pricing'}], to=['people/mara'], via='gmail',
@@ -258,4 +260,7 @@ def test_a_topic_the_night_opened_from_his_mail_says_so_and_his_own_choice_does_
 
     rows = {row['topic']: row for row in records(tmp_path, local=True)['people/mara.md']['policy']['topics']}
 
-    assert rows['pilot pricing'].get('by_rem') is True and 'by_rem' not in rows['usage export']
+    assert (rows['pilot pricing']['mode'], rows['usage export']['mode']) == ('known', 'auto')
+
+    chosen = policy_view.edit(tmp_path, 'people/mara.md', 'topic', 'pilot pricing', 'auto', ['pricing'])
+    assert {row['topic']: row['mode'] for row in chosen['policy']['topics']}['pilot pricing'] == 'auto'

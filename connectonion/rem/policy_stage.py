@@ -227,11 +227,13 @@ def _apply(root: Path, node_id: str, entry: dict, refused: list) -> None:
 
 
 def line(node_id: str, node: dict) -> dict:
-    """One counterpart in the owner's three words, a line each."""
+    """One counterpart, a line each for what he set to flow by itself, what he already discusses with them
+    (the night read it from his own sends; it sends nothing by itself), what waits for him and for others."""
     asks = node.get("ask", [])
     mine = [entry["topic"] for entry in asks if entry.get("by", nodes.OWNER) == nodes.OWNER]
     return {"node": node_id,
-            "flows_by_itself": [entry["topic"] for entry in node.get("open", [])],
+            "flows_by_itself": [entry["topic"] for entry in node.get("open", []) if entry.get("by") == "owner"],
+            "discussed": [entry["topic"] for entry in node.get("open", []) if entry.get("by") != "owner"],
             "waits_for_you": mine + [entry["topic"] + " (REM suggests)" for entry in node.get("suggest", [])],
             "waits_for_others": [f"{entry['topic']} ({entry['by']})" for entry in asks
                                  if entry.get("by", nodes.OWNER) != nodes.OWNER]}
@@ -256,12 +258,18 @@ def promote(root: Path, plan: dict) -> dict:
         marks[path] = digest(entry["before"])
     compiled = nodes.compile(root)
     write_json(state_path(root, MARKS), marks)
+    # The body is shown to the owner on the page, so it speaks to him. One that calls him "the user" is still
+    # written (rewriting a model's sentence by rule is how a wrong word becomes a wrong fact), and said here.
+    findings = [{"node": node_of(path), "field": "body", "why": "calls the owner " + found.group(0) + ", not you"}
+                for path, entry in plan["nodes"].items()
+                if (found := re.search(r"用户|\bthe (?:user|owner)\b", entry["body"], re.I))]
     lines = [line(node_id, compiled["nodes"][node_id]) for node_id in written]
-    report = {"at": record.now(), "policies": lines, "refused": refused, "problems": compiled["problems"]}
+    report = {"at": record.now(), "policies": lines, "refused": refused, "problems": compiled["problems"],
+              "findings": findings}
     if written or refused or compiled["problems"]:
         write_json(state_path(root, REPORT), report, readable=True)
     return {"changed": [], "policy_files": [node_id + nodes.SUFFIX for node_id in written], "policies": lines,
-            "refused_policy": refused, "policy_problems": compiled["problems"]}
+            "refused_policy": refused, "policy_problems": compiled["problems"], "policy_findings": findings}
 
 
 def summary(result: dict) -> str:
@@ -270,8 +278,10 @@ def summary(result: dict) -> str:
     for row in result["policies"]:
         out += [f"{row['node']}",
                 "  flows by itself: " + (", ".join(row["flows_by_itself"]) or "nothing"),
+                "  already discussed: " + (", ".join(row.get("discussed", [])) or "nothing"),
                 "  waits for you: " + (", ".join(row["waits_for_you"]) or "nothing"),
                 "  waits for someone else: " + (", ".join(row["waits_for_others"]) or "nothing")]
     out += [f"refused {row['node']} {row['field']} {row['entry']}: {row['why']}" for row in result["refused_policy"]]
     out += [f"problem {row['node']} {row['field']} {row['entry']}: {row['why']}" for row in result["policy_problems"]]
+    out += [f"finding {row['node']} {row['field']}: {row['why']}" for row in result.get("policy_findings", [])]
     return "\n".join(out) or "No policy changed."
