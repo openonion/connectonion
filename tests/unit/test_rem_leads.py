@@ -234,3 +234,18 @@ def test_a_never_investigated_page_matched_only_by_a_name_an_investigated_page_h
     assert "people/mia-chen.md" in leads
     assert "people/mia.md" not in leads
     assert "people/briar.md" in leads          # a stub nobody else claims the name of is still a lead
+
+
+def test_a_stub_whose_own_chat_id_is_in_the_batch_stays_a_lead_beside_a_namesake(tmp_path):
+    """Review of #3537: an investigated "David Lee" (alias David) and a chat stub "David" who is
+    someone else. A batch from the stub's own chat carries his chat id; leaving him out handed his
+    material only to David Lee, and the model would copy it into the wrong page."""
+    prepare(tmp_path)
+    notebook = Notebook(tmp_path)
+    notebook.stub_person("people/david-lee.md", "David Lee", ["David"], email="dlee@fernhill.example")
+    notebook.write("people/david-lee.md", notebook.read("people/david-lee.md").replace(
+        "not investigated yet", "investigated 2026-11-20"))
+    notebook.stub_person("people/david.md", "David", ["wxid_david02"])
+    items = [{"role": "extract", "source": "wechat:wxid_david02:41", "speaker": "wxid_david02",
+              "text": "David says the boat is ready on Saturday."}]
+    assert "people/david.md" in page_leads(notebook, items)

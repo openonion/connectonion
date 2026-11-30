@@ -95,15 +95,15 @@ def _close(roster: list[dict], mapped: dict) -> list[tuple[int, int]]:
 
 def candidates(root: Path, *, uninvestigated: bool | None = None) -> list[dict]:
     """Pairs of people pages that look alike and have not been judged, by code alone."""
-    from .merge import aliases, resolve
+    from .merge import _follow, aliases
     state = read_json(state_path(root, "map.json"), {})
     owner = (state.get("owner") or {}).get("record")
+    folded = aliases(root)
     # map.json keeps the page an address was first mapped to; a fold since then moved that
     # address's person into another page, and an address tied to an archived page ties nothing (#3537).
-    mapped = {address.casefold(): resolve(root, row["record"]) for row in state.get("people", [])
+    mapped = {address.casefold(): _follow(folded, row["record"]) for row in state.get("people", [])
               if row.get("record") for address in row.get("addresses") or [row.get("address") or ""] if address}
     judged = read_json(state_path(root, VERDICTS), {})
-    folded = aliases(root)
     roster = [person for person in Notebook(root).people() if person["path"] != owner and person["path"] not in folded]
     new = {person["path"] for person in roster
            if uninvestigated is not None and "· not investigated yet" in Notebook(root).read(person["path"])}
@@ -135,7 +135,7 @@ def _skipped(pair, usage=None, say=lambda text: None, *, asked=False):
             "runner_attempts": int(asked)}
 
 
-def _due(root: Path, verdict: dict | None, why: str) -> bool:
+def _due(root: Path, verdict: dict | None, why: str = "") -> bool:
     """Never judged, a judgement that failed before today, or an answer the pages have outgrown.
 
     An answer is kept for the evidence it was shown. A "no" given while the pair shared only a name

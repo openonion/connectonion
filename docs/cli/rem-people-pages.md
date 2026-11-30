@@ -68,7 +68,7 @@ later slot (up to two in-process, three native). In-process judgements appear
 as a `same-person` run in `co rem logs --usage`; all judgements count against
 the day's calls and the week's budget floor.
 
-A sync batch about a name hands its material to the investigated page that holds that name, not also to a never-investigated page found by that same name alone: a chat stub titled with a first name was given a colleague's mail, copied her page and showed her twice in People (#3537).
+A sync batch about a name hands its material to the investigated page that holds that name, not also to a never-investigated page found by that same name alone: a chat stub titled with a first name was given a colleague's mail, copied her page and showed her twice in People (#3537). A stub stays a lead when the batch carries its own address, handle or phone: that is its own chat, about someone else who shares the first name.
 
 A yes merges only when `address_role` is `their own`. A yes describing a
 delegate, shared mailbox, team inbox or unclear role is recorded as no.

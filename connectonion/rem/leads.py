@@ -13,7 +13,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .files import Notebook, read_json, state_path, write_json
+from .files import Notebook, read_json, split_handles, state_path, write_json
 from .investigate import project_paths
 
 MAX_LEADS = 15
@@ -60,7 +60,7 @@ def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
             if depth:
                 deepest = max(depth.values())
                 leads += [(10_000, record) for record, size in depth.items() if size == deepest]
-    leads += _people_named(notebook, text, skip)
+    leads += _people_named(notebook, text, skip, items)
     for record in notebook.list("projects"):
         page = notebook.read(record)
         if project_paths(page):
@@ -77,16 +77,29 @@ def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
     return _with_agendas(notebook, [record for _, record in leads[:MAX_LEADS]])
 
 
-def _people_named(notebook: Notebook, text: str, skip: set) -> list[tuple[int, str]]:
+def _own_ids(page: str) -> set[str]:
+    """The addresses, handles and phone a page lists: what only that person's own material carries."""
+    ids = set()
+    for line in page.splitlines()[:40]:
+        label, _, value = line.strip().lstrip("-").strip().partition(":")
+        if label.casefold() in ("email", "emails", "handles", "phone"):
+            ids |= {part.casefold() for part in split_handles(re.sub(r"\([^()]*\)", "", value)) if len(part) > 4}
+    return ids
+
+
+def _people_named(notebook: Notebook, text: str, skip: set, items: list[dict]) -> list[tuple[int, str]]:
     """(hits, record) for each person page the text names by its title or an alias.
 
     A never-investigated page is left out when every name it was found by is also a name of an
-    investigated page the text names: the material concerns the person the notebook already knows
-    by that name. #3537: mail about "Mia" went to her investigated page and to a chat stub titled
-    "Mia"; the stub's turn copied her facts onto it and People showed her twice. Whether the stub
-    is her as well is the same-person pass's question, not a maintenance turn's.
+    investigated page the text names, unless the batch carries the stub's own address, handle or
+    phone: then it is the stub's own chat, about someone else who shares a first name (review of
+    #3537). #3537: mail about "Mia" went to her investigated page and to a chat stub titled "Mia";
+    the stub's turn copied her facts onto it and People showed her twice. Whether the stub is her
+    as well is the same-person pass's question, not a maintenance turn's.
     """
+    import json
     from .merge import mapped_only
+    carried = json.dumps(items, ensure_ascii=False, default=str).casefold()
     found = []
     for person in notebook.people():
         if person["path"] in skip:
@@ -97,7 +110,8 @@ def _people_named(notebook: Notebook, text: str, skip: set) -> list[tuple[int, s
                           mapped_only(notebook.read(person["path"]))))
     known = {name.casefold() for _, _, names, stub in found if not stub for name in names}
     return [(hits, record) for hits, record, names, stub in found
-            if not stub or any(name.casefold() not in known for name in names)]
+            if not stub or any(name.casefold() not in known for name in names)
+            or any(own in carried for own in _own_ids(notebook.read(record)))]
 
 
 def _with_agendas(notebook: Notebook, leads: list[str]) -> list[str]:

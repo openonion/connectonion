@@ -258,3 +258,14 @@ def test_an_address_a_folded_page_was_made_from_belongs_to_the_page_it_folded_in
     found = next(found for found in same_person.candidates(root)
                  if found["pages"] == ["people/mia-chen.md", "people/mia.md"])
     assert found["why"] == "one page lists mia@acme.example, the address the other was made from"
+
+
+def test_one_name_one_organisation_and_one_last_contact_on_two_pages_is_proposed(root):
+    """#3537's acceptance shape: two pages with the same title, the same company and the same last
+    contact are put to the judge; nothing about them is decided by code alone."""
+    notebook = Notebook(root)
+    for record in ("people/mia-chen.md", "people/mia-chen-2.md"):
+        notebook.stub_person(record, "Mia Chen", [], company="Acme", last_contact="2026-11-22")
+    found = next(found for found in same_person.candidates(root)
+                 if found["pages"] == ["people/mia-chen-2.md", "people/mia-chen.md"])
+    assert found["why"] == "same name: mia chen"
