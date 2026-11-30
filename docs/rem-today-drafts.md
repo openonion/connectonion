@@ -1,10 +1,61 @@
 # Today and prepared replies
 
 Today and the night's reply budget use the same Python queue, included as
-`today_queue` in the reader snapshot. Deadline cards come first, followed by
-the morning cards shown on Today, then the remaining threads. A copied
+`today_queue` in the reader snapshot. Deadline items come first, followed by
+the morning items shown on Today, then the remaining threads. A copied
 obligation has one group identity. The reader consumes these identities and
 their order without regrouping them.
+
+Today's top is a list, not an opened thread: at most four rows (`TODAY_ROWS`),
+one per person or one per shared topic, each showing the source's mark, who is
+asking, the ask cut to one line, and on the right what it is and how many days.
+Nothing else is on the row. A row opens its thread and its draft in a drawer
+beside the list; the page under it is never replaced. That drawer opens on a
+snapshot too, read-only: the card, its asks, its `Also on this:` names and its
+actions are drawn, and every verb but Close and Show more is disabled. A redraw
+builds the page and then swaps it in, so a draw that throws puts back the page it
+replaced instead of leaving `#main` empty (2026-11-30: a row that shared a topic
+threw inside the `Also on this:` line and the click went to a blank page). Anything the rows do not
+cover is one link to Waiting on you (`+N more · all M`), and the count in the
+title is the rail badge's count, so the header, the badge and the list never
+disagree.
+
+The four rows are an index over everything waiting, not over the due list alone.
+The due and morning rows come first; when they are fewer than four, the queue's
+own next rows fill the rest in the same rank order (`todayCandidateGroups`), so a
+notebook with nothing due in three days no longer opens on two lines with nine
+items behind them. Every line, filled or not, keeps its grey reason line.
+
+Their order is the owner's (2026-11-30, option A): **work first, then days**
+(`todayRowOrder`). A line with something to do in one click — a reply REM
+prepared (`send`), a yes/no REM prepared (`approve`), or an agent that has
+finished (`task.result === "completed"`) — is above every line that only waits,
+however old the waiting one is; inside a tier the longest wait comes first, and
+ties keep the queue's rank. Nothing new is introduced for "ready": it is the
+row's own lead step plus the task's own result.
+
+The grey reason says why the line is where it is: a line with work names the
+work (`Draft ready — about 30 seconds to send.`, `REM prepared this — it only
+needs your yes/no.`), and only a line with nothing to do is explained by its
+days (`Waiting {n} days for an answer.`).
+
+A finished agent's report is not pasted under the line (owner, 2026-11-30: the
+whole report was long, cut by the row, and still the report's own voice). The
+row keeps the first clause, the verb and the amount, and the one thing the owner
+must do (`Codex 已整理 91 条，等你确认`): `agentClause` cuts at the first sentence
+end or at a comma that turns (`，尚未/但/留待…`), drops the agent's own timing
+(`留待早晨确认`), and keeps the leading verb and its count; `glanceCut` holds the
+result to 30 汉字 or 60 characters with an ellipsis; `agentWaits` adds
+`，等你确认` (`waiting for your yes`) when the report itself says it waits for him.
+A report with nothing to say is `{agent} is done` / `{agent} 已做完`.
+
+Two rows are one line when they are one topic (`topicKeys`): the same archived
+conversation, the same project page named in the ask, or the same pull-request
+series — a `/pull/N`, a comment on one, or a repository's `/pulls` list. A topic
+is read from the row's own lead item, not from the person's every ask, so an item
+that cites three mails never swallows everyone those mails mention. The second
+person is named in the first line's grey reason (`· {name} on the same thing`)
+and keeps their own row in Waiting on you.
 
 An undrafted card explains its state in the interface language:
 

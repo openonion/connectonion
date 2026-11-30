@@ -14,15 +14,29 @@ function todayGroups(entries) {
   // A reply you sent, or one held for its 10 minutes, answers the person: they leave Today until Undo.
   // A promise gone stale is asked about at the side, not counted as someone waiting.
   entries = entries.filter(waitingOnYou);
-  // The owner's own rows are re-homed or dropped before the five places are counted, so none is wasted.
-  const home = list => list.map(entry => entry.r.path !== REM.owner ? entry : (who => who && { ...entry, who })(ownerCounterpart(entry))).filter(Boolean);
-  const today = home(todayEntries(entries)), shown = new Set(today.slice(0, 5).map(doneKey));
-  const groups = personGroups([...today.slice(0, 5), ...home(morningEntries(entries.filter(entry => !shown.has(doneKey(entry)))))]);
-  // #3439: demote elapsed-appointment or needs-recheck draft cards below current actionable items.
+  // The owner's own rows are re-homed or dropped, so none is wasted. Every item is a candidate now: the list is
+  // four rows and the rest go in its last row, so a person is never hidden because five entries came first
+  // (owner, 2026-11-29: two rows over «还有 9 件» hid nine items behind two people).
+  const today = homeEntries(todayEntries(entries)), shown = new Set(today.map(doneKey));
+  const groups = personGroups([...today, ...homeEntries(morningEntries(entries.filter(entry => !shown.has(doneKey(entry)))))]);
+  // #3439: demote elapsed-appointment or needs-recheck cards below current actionable items.
   if (typeof groupNeedsRecheck !== "function") return groups;
   const active = [], demoted = [];
   for (const group of groups) (groupNeedsRecheck(group) ? demoted : active).push(group);
   return [...active, ...demoted];
+}
+// The owner's own rows are re-homed to whoever they name, and dropped when they name nobody (build 3b review).
+function homeEntries(list) {
+  return list.map(entry => entry.r.path !== REM.owner ? entry
+    : (who => who && { ...entry, who })(ownerCounterpart(entry))).filter(Boolean);
+}
+// The four lines are an index over everything waiting, not over the due list alone. When the due and morning rows
+// come to fewer than four, the queue's own next rows fill the rest in the same order — so a notebook with nothing
+// due in three days no longer opens on two lines with nine items behind them (owner, 2026-11-29).
+function todayCandidateGroups(groups, entries) {
+  const shown = new Set(groups.flatMap(group => group.entries.map(doneKey)));
+  const fill = homeEntries(rankedEntries(entries).filter(entry => !shown.has(doneKey(entry)) && waitingOnYou(entry)));
+  return fill.length ? personGroups([...groups.flatMap(group => group.entries), ...fill]) : groups;
 }
 // A row on your own page is waiting on whoever it names: the person who asked or is owed. When it
 // names nobody it is your own note, and it is not a person waiting on you (build 3b review).
@@ -126,16 +140,14 @@ function closeEntries(node, entries, state = "done", extra = null, until = null)
 // with rows left stays where it is, its next row moving up.
 function leadAfter(card, gone) {
   if (!card) return;
-  const cards = [...document.querySelectorAll("#main .today-brief .qcard")], at = cards.indexOf(card);
-  const empties = card.querySelectorAll(".qitem").length <= gone;
-  todayLead = empties && cards.length > 1 ? cards[(at + 1) % cards.length].dataset.path : card.dataset.path;
+  if (card.querySelectorAll(".qitem").length <= gone) todayOpen = null;  // the item left with its last row: the list is in front
 }
 // The card's head: the name (→ their page), their organisation as a chip, and the fuse: days overdue in red,
 // or how long it has waited. Skip to the next card appears on hover (S), and on a card of several rows so
 // does the tick that marks all of them done at once (E). A card of one row has no tick: it would only repeat that
 // row's own Mark done (one control per row, owner 2026-11-11); E still closes it. In a snapshot it is disabled.
 // tick: false where another control on the card already closes every row (personCard says when).
-function cardHead(group, late, skippable, tick = group.entries.length > 1, pos = null) {
+function cardHead(group, late, skippable, tick = group.entries.length > 1, pos = null, closeable = false) {
   const { r, entries } = group;
   const role = contactFields(r).find(f => f.label === "Role")?.value;
   const org = r.path === REM.owner ? "" : company(r), page = r.organisations?.length ? byPath(r.organisations[0]) : null;
@@ -144,19 +156,15 @@ function cardHead(group, late, skippable, tick = group.entries.length > 1, pos =
   const done = tick
     ? el("button", { type: "button", class: "ibtn", "aria-label": doneWord + " · E", title: doneWord + " · E", ...snapshotWhy("This is an offline snapshot; open REM to mark it.") }, [icon("check"), el("span", { text: doneWord })]) : null;
   if (done) done.onclick = event => event.currentTarget.closest(".qcard").markDone();
-  // ‹ 3 / 19 › at the top right, always visible (#3312 G): 下一张 used to be 11 px grey text that showed on hover.
-  const step = (dir, label, key) => {
-    const button = el("button", { type: "button", class: "ibtn qnav-step", "aria-label": t(label) + " · " + key, title: t(label) + " · " + key, text: dir < 0 ? "‹" : "›" });
-    button.onclick = () => dealNext(dir);
-    return button;
-  };
-  const skip = skippable ? el("span", { class: "qnav", role: "group", "aria-label": t("Next or previous card") }, [step(-1, "Previous card", "K"),
-    pos ? el("span", { class: "qcount", text: pos.i + " / " + pos.n }) : null, step(1, "Next card", "J")]) : null;
+  // No ‹ 1 / 2 › here: the list above is the index, and a second way to page people read as a second count.
+  // The detail opens beside the list, so it says how to put it away again.
+  const close = closeable ? el("button", { type: "button", class: "btn-quiet qclose", text: t("Close") }) : null;
+  if (close) close.onclick = () => { todayOpen = null; redrawKeepingScroll(); };
   return el("div", { class: "qhead" }, [
     el("span", { class: "qmark" + (r.category === "orgs" ? " org" : ""), title: t(r.category === "orgs" ? "Organisation" : "Person") }),
     el("a", { class: "today-who", href: href(r), text: threadWho(r) }),
     org ? el(page ? "a" : "span", { class: "meta org-chip", title: role ? plainLine(role) : "", ...(page ? { href: href(page) } : {}) }, [el("span", { class: "org-mark", "aria-hidden": "true", text: org.trim()[0]?.toUpperCase() || "" }), org]) : null,
-    el("span", { class: "qhead-acts" }, [done, skip]),
+    el("span", { class: "qhead-acts" }, [close, done]),
     qageNode(late, entries[0].t, r)]);
 }
 // On a 中文 reader the card speaks his language where REM already wrote it: the draft's gist.
@@ -187,20 +195,11 @@ function cardItem(entry, many, seen = new Set(), more = null, handled = false, l
   item.onclick = event => { if (!event.target.closest("a, button, textarea, input, select, summary, .talk")) item.classList.toggle("show"); };
   return item;
 }
-function cardDraft(draft, group, recheck = null) {
-  const n = group.entries.length;
-  const sent = held => {
-    // Sent at once: one reply answers every item on the card. Held: Undo must bring them all back.
-    if (!held && n > 1) setDone(group.entries[0], true, "done", group.entries);
-    todaySent = { name: threadWho(group.r), path: group.r.path, ...(held || {}) };
-    const card = document.querySelector('.qcard[data-path="' + CSS.escape(group.r.path) + '"]');
-    card?.classList.add("leaving");
-    // The card after it comes forward, as after every action; when another reply is ready to send, that one does
-    // (deckOrder puts it on top), so a run of Sends goes on without a card in between.
-    leadAfter(card, n);
-    if ([...document.querySelectorAll('#main .today-brief .qcard[data-step="send"]')].some(other => other !== card)) todayLead = null;
-    setTimeout(render, motionStilled() ? 0 : 320);
-  };
+// The reply draft is its own component (owner, 2026-11-29: «邮件草稿要成为独立的 component，不要再嵌在那张
+// 「要你做什么」的卡里»): one section with its own label, apart from the rows that say what is being asked,
+// so it can move or be shown on its own.
+function draftPanel(draft, group, recheck, onSent) {
+  const n = group.entries.length, sent = onSent;
   const entry = group.entries[0], ask = morningWords(entry.t.text, entry.r, entry.t).words;
   const close = (event, state = "done", extra = null, until = null) => closeEntries(event.currentTarget.closest(".qcard"), [entry], state, extra, until);
   const banner = recheck ? el("div", { class: "draft-recheck", role: "alert", "data-recheck": recheck.kind }, [
@@ -212,7 +211,7 @@ function cardDraft(draft, group, recheck = null) {
       : t("Fill or edit the remaining placeholder text before sending.") })
   ]) : null;
   const draftNode = replyDraftCard(draft, sent, group.r, { ask, triage: n === 1 && liveHere() ? handOff(entry, close, null, true) : null });
-  const wrap = el("div", { class: "qdraft" + (recheck ? " qdraft-recheck" : "") }, [
+  const wrap = el("section", { class: "today-draft qdraft" + (recheck ? " qdraft-recheck" : ""), "aria-label": t("Reply draft") }, [
     n > 1 ? el("p", { class: "quiet-line", text: t(n === 2 ? "One reply can answer both." : "One reply can answer all {n}.", { n }) }) : null,
     ...(banner ? [banner] : []), draftNode]);
   // #3439: demote Send for recheck drafts, including when a redraft replaces the card.
@@ -229,6 +228,23 @@ function cardDraft(draft, group, recheck = null) {
     }
   }
   return wrap;
+}
+// The card's own draft: what happens to the list after Send, and the panel above it.
+function cardDraft(draft, group, recheck = null) {
+  const n = group.entries.length;
+  const sent = held => {
+    // Sent at once: one reply answers every item on the card. Held: Undo must bring them all back.
+    if (!held && n > 1) setDone(group.entries[0], true, "done", group.entries);
+    todaySent = { name: threadWho(group.r), path: group.r.path, ...(held || {}) };
+    const card = document.querySelector('.qcard[data-path="' + CSS.escape(group.r.path) + '"]');
+    card?.classList.add("leaving");
+    // The row after it comes forward, as after every action; when another reply is ready to send, that one does
+    // (deckOrder puts it on top), so a run of Sends goes on without a row in between.
+    leadAfter(card, n);
+    todayOpen = null;  // the detail closes with it; a redraw shows the list and the sent note
+    setTimeout(render, motionStilled() ? 0 : 320);
+  };
+  return draftPanel(draft, group, recheck, sent);
 }
 // A snapshot can show the work but not do it: one plain line per page says so, never a command (D-60).
 function snapshotLine() {
@@ -1015,8 +1031,247 @@ function talkPanel(begin) {
   hostPost("/rem/talk", begin).then(paint);
   return box;
 }
-// The first card is open and carries the page's one green action; the others
-// show who and what, and reveal their action on hover, focus or tap.
+// Today's top is a list, not an opened thread (owner, 2026-11-29: «一上来就把整个线程、邮件草稿、操作按钮全
+// 摊开，信息量太大…改成 3～4 条概要行，跟 To-do list / Waiting 页的行一样轻»). One line per item: where it came
+// from, who, the one thing being asked, how long it has waited, and the one action. The thread and the draft
+// open under it, one row at a time.
+let todayOpen = null;   // the row whose detail is open; the list alone when null
+const TODAY_ROWS = 4;   // 3–4 lines above the fold; the rest are one link to Waiting on you
+// The row's own click opens its drawer, and the open row's click puts it away again. The focus follows it, so a
+// keyboard reader opens, reads and closes without leaving the list.
+function openToday(path) {
+  const closing = todayOpen === path;
+  todayOpen = closing ? null : path;
+  redrawKeepingScroll();
+  if (typeof requestAnimationFrame !== "function") return;
+  requestAnimationFrame(() => {
+    const target = closing ? document.querySelector('.today-row[data-path="' + CSS.escape(path) + '"] .today-row-open')
+      : document.querySelector("#today-detail .qclose");
+    target?.focus({ preventScroll: true });
+  });
+}
+// One action per line, the card's own lead, named for a list. "Open" is the line itself, so a row with nothing
+// to do still says so in words rather than leaving the click unsaid.
+function rowAction(next, group) {
+  const name = firstName(group.r);
+  if (next.step === "send" || next.step === "recheck") {
+    const button = el("button", { type: "button", class: "btn-line row-act review-reply", text: t("Review the reply to {name}", { name }) });
+    button.onclick = () => { todayOpen = group.r.path; redrawKeepingScroll(); openDraft(document.querySelector("#today-detail .qcard")); };
+    return button;
+  }
+  if (next.step === "open") {
+    const button = el("button", { type: "button", class: "btn-quiet row-act", text: t("Open this item") });
+    button.onclick = () => openToday(group.r.path);
+    return button;
+  }
+  return stepAction(next, group, next.step === "done" ? "btn-quiet row-act" : "btn-line row-act");
+}
+// What it is, said on the line (sprint review: the one task among eleven reads like a reply until it is opened).
+function rowType(entry) {
+  const draft = threadDraft(entry);
+  if (rowTask(entry) || approvalTask(entry)) return "task";
+  if (draft && /[\[［【]/.test(draft.body || "") && !draft.status?.startsWith("no_reply")) return "decision";
+  if (threadKind(entry) || draft?.provider || draft) return "reply";
+  return "fyi";
+}
+// The right end's first word: the draft's own state, when it has one.
+function rowState(entry) {
+  const draft = threadDraft(entry);
+  if (draft?.status === "prepared") return t("Draft ready");
+  if (draft?.status === "no_reply") return t("No reply needed");
+  return null;
+}
+// Days, compact and tabular: 12d, or 3d overdue in the red the cards used. Nothing to count says nothing.
+function rowDays(entry) {
+  const late = overdueDays(entry.t);
+  const days = late || (entry.t.since ? daysSince(entry.t.since) : null);
+  return days == null ? null : { text: days === 1 ? t("1d") : t("{n}d", { n: days }), late: !!late };
+}
+// Why this is on the list at all, in one grey line (owner, sprint review: he does not mind the information, he
+// has no reliable way to decide). It also names the rows he can leave alone today, and the person a second row
+// about the same thing would have been.
+// The agent's report as a row reads it (owner, 2026-11-30: the whole report pasted under the line was long, cut by
+// the row, and still the report's own voice). A row keeps the first clause, the verb and the amount, and the one
+// thing the owner must do — never its narration about when it will confirm, nor the rest of what it audited.
+function agentClause(summary) {
+  let text = String(summary || "").replace(/[ \t]+/g, " ").trim();
+  // 1. The first thing it reported: a sentence end, or a comma that turns to what is still open.
+  text = text.split(/[；;。！？!?]/)[0];
+  text = text.split(/[，,]\s*(?=但|却|然而|不过|尚未|尚|仍然|仍|还|留待|待你|留给|未完成|其余|剩余|but |however |still |left |remaining )/i)[0];
+  // 2. Its own timing is not something it did ("…，留待早晨确认").
+  text = text.replace(/[，,]?\s*(?:留待|静待|等待|待|请|需要你|由你|留给)\s*(?:你)?\s*(?:早晨|明早|明天|早上|下周|稍后|之后|再)?\s*(?:确认|核实|复核|过目|拍板|审批|决定|回复)[\s\S]*$/u, "").trim();
+  // 3. The row keeps the verb and the amount; what the amount is of stays on the card.
+  const amount = /^(.*?\d[\d,. ]*\s*(?:条|个|页|份|项|篇|封|件|张|位|人|家|次|轮|批|prs?|items?|pages?|files?|documents?|threads?|replies?|mails?))/iu.exec(text);
+  if (amount) text = amount[1];
+  return glanceCut(text);
+}
+// A row's grey line is a glance: 30 汉字 or 60 characters, whichever comes first, cut at a word edge and said to be cut.
+function glanceCut(text, han = 30, chars = 60) {
+  const source = String(text || "").trim(), hanRe = /[\u3400-\u9fff]/;
+  let out = "", counted = 0;
+  for (const ch of source) {
+    if (out.length >= chars || (counted >= han && hanRe.test(ch))) break;
+    out += ch;
+    if (hanRe.test(ch)) counted += 1;
+  }
+  return out.length >= source.length ? out : out.replace(/[，,、\s]+\S*$/, "") + "…";
+}
+// Does the report itself say it waits for him? That is the one thing a row says he must do.
+function agentWaits(summary) {
+  return /留待|等你|待你|请你|需要你|由你(?:确认|决定)|留给(?:你|下周)|for your (?:review|approval|confirmation|yes)|awaiting your/i.test(String(summary || ""));
+}
+// "{agent} {what}", and the owner's own step when the report says it waits for him.
+function agentDone(agent, task) {
+  const report = typeof summaryHere === "function" ? summaryHere(task?.summary) : String(task?.summary || "");
+  const what = agentClause(report);
+  if (!what) return t("{agent} is done", { agent });
+  // An English report opens with its verb ("Organised 91 pages"); a label ("Barbara Watson — …") keeps its case.
+  const sentence = what.replace(/^([A-Z])([a-z]{2,}(?:ed|ing|ise|ize|es|s))\b/, (_, first, rest) => first.toLowerCase() + rest);
+  return agentWaits(report) ? t("{agent} {what}, {wait}", { agent, what: sentence, wait: t("waiting for your yes") })
+    : t("{agent} {what}", { agent, what: sentence });
+}
+function rowReason(row, next) {
+  const { group, also } = row, entry = next.entry;
+  const same = also.length ? t("· {name} on the same thing", { name: firstName(also[0].group.r) }) : "";
+  const withSame = words => (same ? words + " " + same : words);
+  // "You can leave it today" is said only where it is true: a row the night had to recheck, or one an agent is
+  // working on right now. A row that is merely overdue is not one of those, and neither is a top row the page
+  // itself picked as the first thing to do (owner, 2026-11-29: the two most pressing rows both said 可以不管).
+  if (typeof groupNeedsRecheck === "function" && groupNeedsRecheck(group)) return t("You can let this go today.");
+  if (group.entries.every(item => agentBusy(item))) return t("An agent is on it — you can let this go today.");
+  // Why this line is up here (owner, 2026-11-30): a line with work says the work, never only how long it waited.
+  if (next.step === "send") return withSame(t("Draft ready — about 30 seconds to send."));
+  if (next.step === "approve") return withSame(t("REM prepared this — it only needs your yes/no."));
+  const finished = rowTask(entry), agent = (typeof AGENT_NAMES === "undefined" ? "" : AGENT_NAMES[finished?.agent || "codex"]) || "Codex";
+  if (finished?.result === "completed") return withSame(agentDone(agent, finished));
+  if (group.entries.length > 1) return withSame(t("{n} asks on the same thing.", { n: group.entries.length }));
+  if (overdueDays(entry.t)) return withSame(t("Promised, and {n} days late.", { n: overdueDays(entry.t) }));
+  if (blocksWork(entry.t)) return withSame(t("Their work stops until you answer."));
+  const days = entry.t.since ? daysSince(entry.t.since) : null;
+  // A line with no work is explained by its wait alone (owner, 2026-11-30): the days it has waited, said the way the
+  // row says them. "A reply is queued" is left for an item with no day to count, so the reason never dodges the wait.
+  if (days) return withSame(days >= 7 ? t("Waiting {n} days for an answer.", { n: days }) : t("Waiting {n} days.", { n: days }));
+  if (queuedReply(entry)?.state === "queued") return withSame(t("A reply is queued."));
+  return withSame(t("On your list today."));
+}
+// The ask, cut where a reader would cut it: the first sentence that fits, else 72 characters on a word boundary.
+function rowAsk(words) {
+  const text = String(words || "").trim();
+  if (text.length <= 72) return text;
+  const head = text.slice(0, 72), sentence = head.match(/^[\s\S]*[.。;；!?！？]/);
+  return sentence && sentence[0].trim().length >= 24 ? sentence[0].trim() : head.replace(/\s+\S*$/, "") + "…";
+}
+// The rest of the row's verbs, behind ⋯: the page, the mail thread, and the one name for closing it (Done).
+function rowMenu(group, next) {
+  const entry = next.entry, url = threadUrl(queuedReply(entry), threadKind(entry));
+  const close = (event) => closeEntries(event.currentTarget.closest(".today-row"), [entry]);
+  const done = el("button", { type: "button", class: "row-menu-item", role: "menuitem", text: t("Done"), ...snapshotWhy("This is an offline snapshot; open REM to mark it.") });
+  done.onclick = close;
+  const menu = el("div", { class: "row-menu", role: "menu", hidden: "" }, [
+    el("a", { class: "row-menu-item", role: "menuitem", href: href(group.r), text: t("Open {name}'s page", { name: firstName(group.r) }) }),
+    url ? el("a", { class: "row-menu-item", role: "menuitem", href: url.href, target: "_blank", rel: "noopener", text: t("Open the {channel} thread", { channel: url.channel }) }) : null,
+    done]);
+  return menu;
+}
+// The line itself, read in this order: the source's mark, who, the ask in verb-first words, and on the right what
+// it is and how many days. The second line is the reason it is here. No button until the row is hovered or focused.
+function compactRow(row, index, total) {
+  const { group } = row, { r, entries } = group, next = groupStep(entries), entry = next.entry;
+  // A draft whose time has gone, or that still holds a placeholder, says so on the row (#3439): the index must not
+  // promise a ready send the detail will refuse.
+  const draft = (next.step === "send" || next.step === "recheck") ? threadDraft(entry) : null;
+  const recheck = draft && typeof draftRecheck === "function" ? draftRecheck(entry, draft) : null;
+  const state = recheck ? t("Recheck") : rowState(entry), type = rowType(entry), days = rowDays(entry), reason = rowReason(row, next);
+  const open = el("button", { type: "button", class: "today-row-open", "aria-expanded": String(todayOpen === r.path),
+    "aria-controls": "today-detail" }, [
+    el("span", { class: "src-box" }, [kindBadge(entry)]),
+    el("span", { class: "row-who", text: threadWho(r) }),
+    el("span", { class: "row-ask", text: rowAsk(morningWords(entry.t.text, r, entry.t).words) }),
+    el("span", { class: "row-end" }, [
+      state ? el("span", { class: "row-state", text: state }) : null,
+      el("span", { class: "row-type", text: t({ reply: "Reply", task: "Task", decision: "Decision", fyi: "FYI" }[type]) }),
+      days ? el("span", { class: "row-when" + (days.late ? " late" : ""), text: days.text }) : null])]);
+  open.onclick = () => openToday(r.path);
+  const more = el("button", { type: "button", class: "row-more", "aria-haspopup": "menu", "aria-label": t("More actions") });
+  const menu = rowMenu(group, next);
+  more.onclick = event => { event.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) menu.querySelector(".row-menu-item")?.focus(); };
+  return el("li", { class: "today-row" + (todayOpen === r.path ? " on" : "") + (reason.includes("let this go") ? " row-let-go" : ""),
+    "data-path": r.path, "data-step": next.step, "data-type": type, "data-index": String(index + 1), "data-total": String(total),
+    ...(recheck ? { "data-recheck": recheck.kind } : {}) },
+    [open, reason ? el("p", { class: "row-reason", text: reason }) : null,
+      el("div", { class: "row-acts" }, [rowAction(next, group), more, menu])]);
+}
+// One topic, one line (sprint review: two of the three "start here" slots were one PR series). Two people whose
+// asks both name the same project page share a line; the second is named in that line's reason and keeps their own
+// row in Waiting on you. A person's own second ask is already the same line (personGroups).
+// A line is one topic: the one its lead item is about. The person's other asks join the line through personGroups
+// and are counted there, so they must not lend their own threads to it — an item that cites three mails would
+// otherwise swallow everyone those mails mention.
+// The identities are what the lead is: the archived conversation it cites, the pull-request series a citation
+// points at, or a project page its words name. A pull series is what joins two asks whose citations name no shared
+// thread (owner, 2026-11-29: the same PR series came by mail, and each of the two pages cited a different source).
+function topicKeys(group) {
+  const keys = new Set(), text = group.entries.map(entry => entry.t.originalText || entry.t.text || "").join(" ").toLowerCase();
+  const lead = group.entries[0];
+  if (lead) {
+    const kind = threadKind(lead);
+    if (kind?.thread) keys.add(String(kind.kind) + ":" + String(kind.thread));
+    for (const id of citedIds(lead)) {
+      const series = pullSeries(id);
+      if (series) keys.add(series);
+    }
+  }
+  const named = (REM.records || []).find(record => record.category === "projects" && (record.title || "").length > 3
+    && text.includes(record.title.toLowerCase()));
+  if (named) keys.add(named.path);
+  return [...keys];
+}
+// Every source the ask cites, in the order the page lists them.
+function citedIds(entry) {
+  const ids = [];
+  for (const [, n] of String(entry.t.text || "").matchAll(/\[(W?\d{1,3})\]/g)) {
+    const id = citationId(entry.r, n);
+    if (id) ids.push(id);
+  }
+  return ids;
+}
+// A pull request, one of its comments, or the repository's pull list: one series, one topic, whichever page cited it.
+function pullSeries(id) {
+  const match = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s#?]+)\/(?:pull\/\d+|pulls)(?:[#?/]|$)/i.exec(String(id || ""));
+  return match ? "github:" + match[1].toLowerCase() + "/" + match[2].toLowerCase() + ":pulls" : null;
+}
+// Today's order (owner, 2026-11-30, option A): work he can do in one click comes before work he cannot, and inside a
+// tier the ask that has waited longest comes first. "Ready" is the row's own lead step — a reply REM prepared, a
+// yes/no REM prepared — or an agent that has already finished. Nothing new is introduced for it: it is cardStep,
+// the approval REM recorded and the task's own result. Ties keep Python's rank, which the sort's stability keeps.
+function workReady(group) {
+  if (["send", "approve"].includes(groupStep(group.entries).step)) return true;
+  return group.entries.some(entry => rowTask(entry)?.result === "completed");
+}
+// How long the line has waited, in the number the row itself shows and says in its reason: the days it is late by
+// when it had a date, else the days since it arrived. The list is then monotonic in what the reader can read.
+function waitDays(group) {
+  const entry = groupStep(group.entries).entry || group.entries[0];
+  if (!entry?.t) return 0;
+  const late = overdueDays(entry.t), days = late || (entry.t.since ? daysSince(entry.t.since) : null);
+  return days == null ? 0 : days;
+}
+function todayRowOrder(groups) {
+  return [...groups].sort((a, b) => (workReady(b) ? 1 : 0) - (workReady(a) ? 1 : 0) || waitDays(b) - waitDays(a));
+}
+function todayRowGroups(groups, limit = TODAY_ROWS) {
+  const rows = [], byTopic = new Map();
+  for (const group of todayRowOrder(groups)) {
+    const keys = topicKeys(group), host = keys.map(key => byTopic.get(key)).find(Boolean);
+    if (host) { host.also.push({ group }); for (const key of keys) byTopic.set(key, host); continue; }
+    if (rows.length >= limit) continue;
+    const row = { group, also: [] };
+    for (const key of keys) byTopic.set(key, row);
+    rows.push(row);
+  }
+  return rows;
+}
+// The first row's detail is open and carries the page's one green action; the list above it is the page's index.
 function personCard(group, focal, total = 1, index = 0) {
   const { r, entries } = group, next = groupStep(entries), late = groupLate(group);
   const draft = (next.step === "send" || next.step === "recheck") ? threadDraft(next.entry) : null, seen = new Set();
@@ -1039,7 +1294,7 @@ function personCard(group, focal, total = 1, index = 0) {
   const triageInFooter = !!draft && entries.length === 1 && liveHere();
   const card = el("li", { class: "qcard" + (focal ? " open focal" : "") + (late ? " late" : "") + (triageInFooter ? " triage-footer" : "") + (recheck ? " recheck-draft" : ""),
     tabindex: "-1", "data-path": r.path, "data-step": next.step, ...(recheck ? { "data-recheck": recheck.kind } : {}) }, [
-    cardHead(group, late, total > 1, allClosed ? false : undefined, { i: index + 1, n: total }), el("ul", { class: "qitems" }, entries.map((entry, i) => cardItem(entry, entries.length > 1, seen, i ? null : more,
+    cardHead(group, late, total > 1, allClosed ? false : undefined, { i: index + 1, n: total }, focal), el("ul", { class: "qitems" }, entries.map((entry, i) => cardItem(entry, entries.length > 1, seen, i ? null : more,
       cardStep(entry) === "done" && !(step && closing.includes(entry)), entry === leadEntry ? leadKind : null))),
     draft ? cardDraft(draft, group, recheck) : null,
     el("div", { class: "card-acts" }, [step, notDoneAction(next), mailboxLink(next.entry)]), snapshotCloseLine()]);

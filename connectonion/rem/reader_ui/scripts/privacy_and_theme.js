@@ -285,7 +285,13 @@ function el(tag, attrs, children) {
     else if (v === true) node.setAttribute(k, "");
     else node.setAttribute(k, v);
   }
-  for (const child of children || []) if (child != null) node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+  // A child may itself be a list (a map of cells, a group of spans): flatten it here rather than making every caller
+  // remember, and leave out the falsy slots a conditional leaves behind. Handing appendChild a non-Node throws, and a
+  // throw mid-draw used to blank #main (2026-11-30).
+  for (const child of (children || []).flat(Infinity)) {
+    if (child == null || child === false) continue;
+    node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+  }
   return node;
 }
 const CATEGORY_LABEL = {
