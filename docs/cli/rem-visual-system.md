@@ -74,7 +74,7 @@ A 4px grid: every gap and padding is a multiple of 4. The named steps are `--u1`
 | `--green` | #0d1315 | **the one primary action** of a screen (Obsidian keycap on light, porcelain on dark) |
 | `--red` | #d41e63 | crisp Onion Rose-Pink for overdue items (replaces alarm red) |
 | `--night` / `--night-2` | #0d1315 / #151e22 | pure unmuddied Obsidian instrument surfaces (`.night-card`, execution dock, batch bar — zero purple mud) |
-| `--viridian` / `--viridian-bright` | #007a5a / #00dc96 | Lucid Viridian structural signal, active edge, and REM sleep hypnogram curve |
+| `--viridian` / `--viridian-bright` | #007a45 / #00ff85 | Lucid Viridian structural signal, active edge, and REM sleep hypnogram curve |
 | `--rose-bright` | #ff5492 | `<= 1%` Rose-Pink quiet lever & dawn awakening node on Obsidian |
 
 Pluggable skins (`#3470`) override these semantic tokens under `:root[data-skin="klein" | "onion" | "classic"]` inside `/* fuse:tokens */`, switchable in **Settings ▸ Skin** (`co-rem-skin`) or `⌘K`.
