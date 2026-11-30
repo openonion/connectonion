@@ -53,11 +53,26 @@ def recipients(root, to: str) -> list[str]:
     return [node(pages.get(address.casefold(), 'mail:' + address.casefold())) for address in EMAIL.findall(to or '')]
 
 
-def subject(title: str, keys=(), private=False) -> list[dict]:
-    """`what` for one reply or task. Never public: REM does not assume anything it holds is."""
-    page = flows._record(keys[0]) if keys else ''
+def subject(title: str, keys=(), private=False, *, to=(), owner='') -> list[dict]:
+    """`what` for one reply or task. Never public: REM does not assume anything it holds is.
+
+    `about` is the other people whose pages the material cites: a reply to Fern built on what is owed to
+    Quinn is partly Quinn's to release. The recipient and the owner are not "about".
+    """
+    pages = list(dict.fromkeys(flows._record(key) for key in keys))
+    page = pages[0] if pages else ''
+    about = [node(other) for other in pages if other.startswith('people/') and other != owner and node(other) not in to]
     return [{'title': title, 'level': 'sensitive' if private else 'personal',
-             **({'page': page, 'tags': [node(page)]} if page else {})}]
+             **({'page': page, 'tags': [node(page)]} if page else {}), **({'about': about} if about else {})}]
+
+
+def _owner(root) -> str:
+    return (read_json(state_path(root, 'map.json'), {}).get('owner') or {}).get('record', '')
+
+
+def _what(root, item: dict, to: list) -> list[dict]:
+    return subject(item.get('subject') or item.get('title', ''), item.get('keys', ()), item.get('private'),
+                   to=to, owner=_owner(root))
 
 
 def governed(root, to: list) -> bool:
@@ -75,20 +90,23 @@ def gate_reply(root, item: dict) -> flow.Flow | None:
     to = recipients(root, item.get('to', ''))
     if not governed(root, to):
         return None
-    return flow.should_flow(root, subject(item.get('subject') or item['title'], item['keys'], item.get('private')),
-                            to, flows._via(item), judge=lambda brief: True, ref='decision:drafts:' + item['draft_id'])
+    return flow.should_flow(root, _what(root, item, to), to, flows._via(item), judge=lambda brief: True,
+                            ref='decision:drafts:' + item['draft_id'])
+
+
+def task_ref(row: dict) -> str:
+    return 'decision:task:' + (row.get('key') or next(iter(row.get('keys') or []), ''))
 
 
 def gate_task(root, row: dict, agent: str) -> flow.Flow | None:
     """May REM hand this task to its agent unasked? Asked once per task: an earlier ask or deny stands."""
-    to, ref = ['agents/' + agent], 'decision:task:' + row['key']
+    to, ref = ['agents/' + agent], task_ref(row)
     if not governed(root, to):
         return None
     earlier = _decision(root, ref)
     if earlier and earlier['outcome'] != 'allow':
         return flow.Flow(earlier['outcome'], earlier['class'], earlier.get('reached', []), earlier['rule'], earlier['id'])
-    return flow.should_flow(root, subject(row['title'], row['keys']), to, 'task', flow='hand',
-                            judge=lambda brief: True, ref=ref)
+    return flow.should_flow(root, _what(root, row, to), to, 'task', flow='hand', judge=lambda brief: True, ref=ref)
 
 
 def tier(root, to: list) -> str | None:
@@ -111,17 +129,15 @@ def stopped(root, item: dict) -> str:
         return f'Direct send is now {now} for this person'
     if not governed(root, to):
         return ''
-    what = subject(item.get('subject') or item['title'], item['keys'], item.get('private'))
-    cls, rule, _ = flow.classify(nodes.index(root), nodes.red_lines(root), what, to)
+    cls, rule, _ = flow.classify(nodes.index(root), nodes.red_lines(root), _what(root, item, to), to)
     return rule if cls in ('denied', 'high') else ''
 
 
 def delivered(root, ref: str, saved: dict, *, kind='tell', to=None, decided_by='owner', rule='owner') -> dict:
     """Something left. One delivery row, keyed by the same ref the old files give it."""
+    to = to if to is not None else recipients(root, saved.get('to', ''))
     return record.append(root, flow=kind, ref=ref, via='task' if kind == 'hand' else flows._via(saved),
-                         what=subject(saved.get('subject') or saved.get('title', ''), saved.get('keys', ()), saved.get('private')),
-                         to=to if to is not None else recipients(root, saved.get('to', '')),
-                         outcome='allow', decided_by=decided_by, rule=rule)
+                         what=_what(root, saved, to), to=to, outcome='allow', decided_by=decided_by, rule=rule)
 
 
 def owner_sent(root, saved: dict) -> dict:
@@ -136,8 +152,8 @@ def owner_sent(root, saved: dict) -> dict:
 def released(root, item: dict) -> dict:
     """An outbox item left: the owner's approval is his decision; REM's is the policy's or the tier's."""
     if item['kind'] == 'task':
-        agent = flows._agent(root, item)
-        to, kind, ref = ['agents/' + agent], 'hand', 'decision:task:' + item.get('key', '')
+        agent = flows._agent(root, item) if item.get('receipt_id') else 'codex'  # `reserve` names codex when nobody chose
+        to, kind, ref = ['agents/' + agent], 'hand', task_ref(item)
     else:
         to, kind, ref = None, 'tell', 'decision:drafts:' + item['draft_id']
     if item.get('by') != 'rem':
@@ -149,7 +165,7 @@ def released(root, item: dict) -> dict:
 
 def _utc(stamp: str) -> datetime:
     moment = datetime.fromisoformat(stamp.replace('Z', '+00:00'))
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
 
 
 def backfill(root) -> int:
@@ -186,12 +202,44 @@ def told(root) -> dict[str, list[dict]]:
     return flows.told(root, sorted(rows, key=lambda row: _utc(row['at']), reverse=True))
 
 
+def _name(root, target: str) -> str:
+    """A node's name as its page says it; the node id when it has no page (an address, an agent with only a
+    policy file). Read from the path, since not every kind of node is a notebook category yet."""
+    page = Path(root) / _page(target)
+    if target.split('/')[0] not in nodes.KINDS or not page.is_file():
+        return target
+    first = page.read_text(encoding='utf-8').splitlines()[:1]
+    return first[0].lstrip('# ').strip() if first and first[0].startswith('#') else target
+
+
 def asks(root) -> list[dict]:
-    """Asks waiting for the owner that no Today card already carries. A reply REM held back is its own card
-    (the prepared draft), so only asks without a draft are listed."""
-    return [{'id': row['id'], 'at': row['at'], 'flow': row['flow'], 'title': row['what'][0].get('title', ''),
-             'to': row['to'], 'via': row['via'], 'reason': row['rule']}
-            for row in flow.pending(root) if not row.get('ref', '').startswith('decision:drafts:')]
+    """Every ask waiting for an answer, as Today draws it: what would go to whom, the line that stopped it,
+    whose yes it needs and when it lapses. `holds` names the reply or task the ask is keeping back."""
+    cards = []
+    for row in flow.pending(root):
+        approver = row.get('approver', nodes.OWNER)
+        titles = [fact.get('title', '') for fact in row['what']]
+        names = [_name(root, target) for target in row['to']]
+        waiting = approver != nodes.OWNER
+        cards.append({
+            'flow_id': row['id'], 'at': row['at'], 'flow': row['flow'], 'what': titles, 'to_nodes': row['to'],
+            'to_names': names, 'via': row['via'], 'rule': row['rule'], 'approver': approver,
+            'approver_name': _name(root, approver), 'waiting': waiting, 'holds': row.get('ref', ''),
+            'expires': (_utc(row['at']) + flow.ASK_EXPIRES).strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'title': '; '.join(titles) + ' → ' + ', '.join(names),
+            'text': (f'Waiting for {_name(root, approver)} to agree: {row["rule"]}.' if waiting
+                     else f'Not sent by itself: {row["rule"]}.'),
+            # What the owner can send that person to get their yes; there is no compose path to draft it into yet.
+            **({'request': f'May I share "{"; ".join(titles)}" with {", ".join(names)}?'} if waiting else {}),
+        })
+    return cards
+
+
+def holds(card: dict, item: dict) -> bool:
+    """Is this prepared reply or task the thing an ask is keeping back? Then the ask is its card."""
+    if item['kind'] == 'reply':
+        return card['holds'] == 'decision:drafts:' + item['draft_id']
+    return item['kind'] == 'task' and card['holds'] == task_ref(item)
 
 
 def hold_back(root, draft_id: str, rule: str) -> None:

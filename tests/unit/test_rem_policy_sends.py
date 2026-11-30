@@ -75,7 +75,7 @@ def test_a_reply_is_addressed_to_the_person_whose_page_holds_the_address(noteboo
 
 @pytest.mark.parametrize('private, level', [(False, 'personal'), (True, 'sensitive')])
 def test_what_a_reply_carries_is_never_assumed_public(private, level):
-    what, = policy.subject('Re: Pilot review', ['people/fern.md\nPilot review'], private)
+    what, = policy.subject('Re: Pilot review', ['people/fern.md\nPilot review'], private, to=[FERN])
 
     assert what == {'title': 'Re: Pilot review', 'level': level, 'page': 'people/fern.md', 'tags': [FERN]}
 
@@ -111,15 +111,17 @@ def test_a_topic_the_owner_opened_goes_out_and_the_record_says_who_decided(noteb
     assert (sent['decided_by'], sent['ref']) == ('agent', 'approvals:' + held['id'])
 
 
-def test_a_policy_that_opened_nothing_leaves_the_reply_as_the_owners_card_with_the_reason(notebook, monkeypatch):
+def test_a_policy_that_opened_nothing_makes_the_reply_one_card_that_asks(notebook, monkeypatch):
     row, client = prepared(notebook, monkeypatch)
     with_policy(notebook)
 
     assert approvals.send_direct(notebook, row['id']) is None
 
     assert queued(notebook) == []
-    card, = [item for item in approvals.outcomes(notebook) if item.get('draft_id') == row['id']]
-    assert 'nothing opened to people/fern' in card['policy']
+    card, = approvals.outcomes(notebook)  # the ask is the card; the reply is not listed a second time
+    assert (card['kind'], card['to_names'], card['approver'], card['waiting']) == ('flow', ['Fern Vale'], 'me', False)
+    assert 'nothing opened to people/fern' in card['text'] and card['what'] == ['Re: Pilot review']
+    assert card['expires'] > card['at']
     assert approvals.send_direct(notebook, row['id']) is None  # a later night does not ask again
     assert len(record.rows(notebook)) == 1
 
@@ -131,7 +133,8 @@ def test_a_never_line_withholds_rems_send_and_says_why(notebook, monkeypatch):
     assert approvals.send_direct(notebook, row['id']) is None
 
     assert record.rows(notebook)[-1]['outcome'] == 'deny'
-    assert read_json(drafts.path(notebook, row['id']), {})['policy'] == 'never to people/fern: pilot'
+    card, = approvals.outcomes(notebook)  # still his to send: the ordinary reply card, with the line that stopped REM
+    assert (card['kind'], card['policy']) == ('reply', 'never to people/fern: pilot')
 
 
 # 3. the hold is re-read
@@ -251,38 +254,118 @@ def test_a_decision_that_never_left_told_nobody(notebook, monkeypatch):
     assert policy.told(notebook) == {}
 
 
-# 6. asks
+# 6. an ask is a card in the one approve list
 
-def test_an_ask_with_no_card_of_its_own_is_listed_and_the_owner_answers_it(notebook):
-    with_policy(notebook)
-    asked = flow.should_flow(notebook, [{'title': 'Q4 budget', 'level': 'personal'}], [FERN], 'task', flow='hand')
-
-    card, = policy.asks(notebook)
-    assert (card['id'], card['title'], card['to']) == (asked.id, 'Q4 budget', [FERN])
-    flow.answer(notebook, card['id'], True)
-    assert policy.asks(notebook) == []
+from tests.unit.test_rem_live_reader import call, host  # noqa: E402,F401
 
 
-def test_a_held_back_reply_is_its_own_card_not_a_second_one(notebook, monkeypatch):
-    row, client = prepared(notebook, monkeypatch)
-    with_policy(notebook)
-    approvals.send_direct(notebook, row['id'])
+def post(host, action, ids):
+    import json
+    status, _, body = call(host.routes, 'POST', '/rem/approve', cookie=f'co_rem={host.token}',
+                           body=json.dumps({'action': action, 'ids': ids}).encode())
+    assert status == 200, body
+    return json.loads(body)['results']
 
-    assert policy.asks(notebook) == [] and len(flow.pending(notebook)) == 1
+
+def asked_reply(root, monkeypatch, extra=''):
+    moment = _daytime(root, monkeypatch)
+    row, client = prepared(root, monkeypatch)
+    with_policy(root, extra)
+    approvals.send_direct(root, row['id'])
+    card, = [item for item in approvals.outcomes(root) if item['kind'] == 'flow']
+    return moment, row, client, card
 
 
-def test_the_hosts_minute_tick_expires_an_ask_nobody_answered(notebook):
+def test_approving_the_ask_answers_it_and_the_reply_leaves_through_the_usual_hold_and_undo(host, monkeypatch):
+    moment, row, client, card = asked_reply(host.root, monkeypatch)
+
+    held, = post(host, 'approve', [card['id']])
+
+    assert (held['status'], held['kind'], held['by'], held['flow_id']) == ('held', 'reply', 'owner', card['flow_id'])
+    assert flow.pending(host.root) == []
+    assert approvals.release(host.root, at=moment + timedelta(minutes=5)) == []
+    client.reply.assert_not_called()  # still inside the hold
+    assert post(host, 'undo', [held['id']])[0]['status'] == 'cancelled'
+    assert approvals.release(host.root, at=moment + timedelta(minutes=11)) == []
+    client.reply.assert_not_called()
+
+
+def test_an_approved_ask_is_sent_after_the_hold_and_recorded_as_the_owners(host, monkeypatch):
+    moment, row, client, card = asked_reply(host.root, monkeypatch)
+
+    post(host, 'approve', [card['id']])
+    approvals.release(host.root, at=moment + timedelta(minutes=11))
+
+    client.reply.assert_called_once()
+    answer, sent = record.rows(host.root)[-2:]
+    assert (answer['flow'], answer['decided_by'], answer['outcome']) == ('answer', 'owner', 'allow')
+    assert (sent['decided_by'], sent['to']) == ('owner', [FERN])
+    assert [item for item in approvals.outcomes(host.root) if item.get('draft_id') == row['id'] or item['kind'] == 'flow'] == []
+
+
+def test_declining_the_ask_is_a_deny_and_nothing_is_sent(host, monkeypatch):
+    moment, row, client, card = asked_reply(host.root, monkeypatch)
+
+    declined, = post(host, 'decline', [card['id']])
+
+    assert (declined['status'], declined['stopped']) == ('cancelled', 'declined')
+    assert (record.rows(host.root)[-1]['outcome'], record.rows(host.root)[-1]['decided_by']) == ('deny', 'owner')
+    assert approvals.release(host.root, at=moment + timedelta(hours=1)) == []
+    client.reply.assert_not_called()
+    assert post(host, 'decline', [card['id']])[0]['status'] == 'error'  # it is no longer waiting
+
+
+def test_an_ask_nobody_answered_in_a_day_is_cancelled_with_the_reason_by_the_hosts_tick(host, monkeypatch):
     from connectonion.network.host.rem_http import approval_tick
-    with_policy(notebook)
-    asked = flow.should_flow(notebook, [{'title': 'Q4 budget', 'level': 'personal'}], [FERN], 'task', flow='hand')
-    tick = approval_tick(notebook, None, None, None)
+    moment, row, client, card = asked_reply(host.root, monkeypatch)
+    tick = approval_tick(host.root, None, None, None)
 
     asyncio.run(tick(datetime.now(timezone.utc) + timedelta(hours=1)))
-    assert len(flow.pending(notebook)) == 1
+    assert len(flow.pending(host.root)) == 1
     asyncio.run(tick(datetime.now(timezone.utc) + timedelta(hours=25)))
 
-    expired = record.rows(notebook)[-1]
-    assert (expired['ref'], expired['outcome'], expired['rule']) == (asked.id, 'deny', 'ask-expired')
+    expired = record.rows(host.root)[-1]
+    assert (expired['ref'], expired['outcome'], expired['rule']) == (card['flow_id'], 'deny', 'ask-expired')
+    item, = queued(host.root)
+    assert (item['id'], item['status'], item['stopped']) == (card['id'], 'cancelled', 'ask-expired')
+    client.reply.assert_not_called()
+    assert [item['kind'] for item in approvals.outcomes(host.root) if item.get('draft_id') == row['id']] == ['reply']  # his to send
+
+
+def test_an_ask_that_is_someone_elses_call_waits_on_them_and_their_yes_is_recorded_as_theirs(host, monkeypatch):
+    Notebook(host.root).write('people/quinn.md', '# Quinn Alder\n\n## Facts\n- Email: quinn@example.test\n')
+    moment, row, client, card = asked_reply(
+        host.root, monkeypatch, 'flow:\n  ask:\n    - {topic: our pilot, tags: [people/fern], by: people/quinn}\n')
+
+    assert (card['approver'], card['approver_name'], card['waiting']) == ('people/quinn', 'Quinn Alder', True)
+    assert card['text'].startswith('Waiting for Quinn Alder to agree') and 'Fern Vale' in card['request']
+
+    held, = post(host, 'approve', [card['id']])  # the owner records that Quinn said yes
+    approvals.release(host.root, at=moment + timedelta(minutes=11))
+
+    answer = next(row for row in record.rows(host.root) if row['flow'] == 'answer')
+    assert (answer['decided_by'], answer['outcome']) == ('people/quinn', 'allow')
+    client.reply.assert_called_once()
+    with pytest.raises(ValueError):  # another person's yes lets this one go; it does not open the topic
+        nodes.add_open(host.root, FERN, 'our pilot', [FERN], 'personal', answer['id'])
+
+
+def test_an_ask_that_holds_nothing_back_is_answered_and_done(host):
+    with_policy(host.root)
+    asked = flow.should_flow(host.root, [{'title': 'Q4 budget', 'level': 'personal'}], [FERN], 'ssh', flow='store')
+    card, = [item for item in approvals.outcomes(host.root) if item['kind'] == 'flow']
+
+    done, = post(host, 'approve', [card['id']])
+
+    assert (done['status'], done['answer'], card['flow_id']) == ('done', 'allow', asked.id)
+    assert flow.pending(host.root) == []
+
+
+def test_a_reply_built_on_what_is_owed_to_someone_else_is_about_them(notebook):
+    what, = policy.subject('Re: Pilot', ['people/fern.md\nPilot', 'people/quinn.md\nBudget', 'people/me.md\nx', 'projects/pilot.md\ny'],
+                           to=[FERN], owner='people/me.md')
+
+    assert what['about'] == ['people/quinn']
 
 
 # 7. the digest
@@ -298,3 +381,29 @@ def test_the_digest_by_email_goes_only_to_the_owners_own_address(notebook, targe
         with pytest.raises(RemError, match='your own'):
             morning.own_target(notebook, 'email', target)
     morning.own_target(notebook, 'telegram', 'any-chat')  # a chat id cannot be checked against the notebook
+
+
+# hand-offs
+
+TASK = {'key': 'projects/pilot.md\nWrite the pilot report', 'keys': ['projects/pilot.md\nWrite the pilot report'],
+        'kind': 'task', 'title': 'Write the pilot report', 'text': 'Write the pilot report'}
+
+
+def test_a_hand_off_to_an_agent_nobody_wrote_a_policy_for_is_not_gated(notebook):
+    assert policy.gate_task(notebook, TASK, 'codex') is None
+    assert record.rows(notebook) == []
+
+
+def test_a_hand_off_the_policy_stops_is_asked_once_and_the_ask_is_the_tasks_card(notebook):
+    (notebook / 'agents').mkdir()
+    (notebook / 'agents/codex.policy.md').write_text('---\nkind: agent\naudience: private\n---\nRuns on this Mac.\n')
+    nodes.compile(notebook)
+
+    first = policy.gate_task(notebook, TASK, 'codex')
+    again = policy.gate_task(notebook, TASK, 'codex')
+
+    assert (first.outcome, again.outcome, again.id) == ('ask', 'ask', first.id)
+    assert len(record.rows(notebook)) == 1
+    card, = policy.asks(notebook)
+    assert policy.holds(card, TASK) and not policy.holds(card, {**TASK, 'keys': ['projects/other.md\nx'], 'key': 'projects/other.md\nx'})
+    assert card['title'] == 'Write the pilot report → agents/codex'
