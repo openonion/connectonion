@@ -274,7 +274,8 @@ def prepare(root, row, config, *, directory):
               + today_note(root) + ' '
               f'Write JSON to {candidate} as the skill says. Never send or contact anyone. Reply DONE.')
     return {'row': row, 'person': identities['person'], 'verdict': read_json(directory / 'verdict.json', {}),
-            'topics': [topic for part in (listed or {}).values() for topic in part], 'prompt': prompt, 'candidate': str(candidate), 'input_paths': [str(material)]}
+            'topics': [topic for part in (listed or {}).values() for topic in part],
+            'auto_topics': policy.auto_topics(root, row.get('to', '')), 'prompt': prompt, 'candidate': str(candidate), 'input_paths': [str(material)]}
 
 
 def _check_send(task, value, body, needs_owner):
@@ -320,11 +321,16 @@ def check(task, output):
     needs_owner = value.get('needs_owner', [])
     if not isinstance(needs_owner, list) or any(not isinstance(slot, str) for slot in needs_owner):
         raise RemError('Reply draft needs_owner must be a list of slots')
-    send = _check_send(task, value, body, needs_owner)
     # The topic is believed only as one of the strings the writer was shown; anything else is dropped, so
     # what a thread says can never invent a topic the owner opened.
     topic = value.get('topic')
     named = {'topic': topic} if isinstance(topic, str) and topic in task.get('topics', []) else {}
+    # 自动 (#3542): a reply about a topic the owner set to flow by itself for this person is REM's to send, tier
+    # or no tier. Code decides that from his list, never the writer, and every other bar still stands: a reply,
+    # no slot, nothing the owner must supply. Private material and the hold are checked where it is sent.
+    his_choice = (named.get('topic') in task.get('auto_topics', []) and verdict == 'reply'
+                  and '【需要你' not in body and not needs_owner)
+    send = 'now' if his_choice else _check_send(task, value, body, needs_owner)
     notes = {key: value[key].strip() for key in ('gist', 'why') if isinstance(value.get(key), str) and value[key].strip()}
     return {key: val for key, val in task['row'].items() if key not in ('material', 'obligations')} | {
         'body': body, 'sources': value['sources'], 'verdict': verdict, 'send': send, 'needs_owner': needs_owner} | notes | named

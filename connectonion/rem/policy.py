@@ -69,6 +69,14 @@ def topics(root, to_line: str) -> dict | None:
             'never': list(dict.fromkeys(term for node in held for term in node['never']))}
 
 
+def auto_topics(root, to_line: str) -> list[str]:
+    """The topics the owner himself set to flow by itself for this reply's recipient. A reply about one of
+    them is REM's to send, whatever tier the page carries; a topic he merely discussed before is not here."""
+    known = nodes.index(root)['nodes']
+    return list(dict.fromkeys(entry.get('topic', '') for target in recipients(root, to_line) if target in known
+                              for entry in known[target].get('open', []) if entry.get('by') == 'owner' and entry.get('topic')))
+
+
 def subject(title: str, keys=(), private=False, *, to=(), owner='', topic='') -> list[dict]:
     """`what` for one reply or task. Never public: REM does not assume anything it holds is.
 

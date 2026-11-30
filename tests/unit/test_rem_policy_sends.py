@@ -463,9 +463,99 @@ def test_with_no_policy_file_the_writer_is_shown_no_topics_and_none_is_kept(note
     assert 'policy' not in material and 'topic' not in draft
 
 
-def test_naming_a_topic_does_not_let_the_writer_raise_send(notebook, monkeypatch):
+def known(root):
+    """Fern's policy after the night read his mail: one topic he already discusses with her, opened from a
+    send of his. He has chosen nothing for it."""
+    with_policy(root)
+    sent = record.append(root, flow='tell', what=[{'title': 'Pilot usage export'}], to=[FERN], via='gmail',
+                         decided_by='owner', outcome='allow', rule='observed', source='observed')
+    nodes.add_open(root, FERN, 'Pilot usage', ['pilot'], 'personal', sent['id'])
+    nodes.compile(root)
+
+
+def through(root, monkeypatch, answer, *, private=False, to=None, tier=None):
+    """The writer's answer through the real check and REM's own send. Returns (checked draft, send result, client)."""
     import json
+    row, client = prepared(root, monkeypatch, send='owner')
+    row = {**row, **({'to': to} if to else {})}
+    if tier:
+        direct_send.set_tier(root, 'people/fern.md', tier, 'works with me daily')
+    task = drafts.prepare(root, row, read_config(root), directory=root)
+    draft = drafts.check(task, {'result': json.dumps({'body': 'Tuesday works.', 'sources': ['gmail:one'], **answer})})
+    drafts.promote(root, {**draft, 'private': private})
+    return draft, approvals.send_direct(root, row['id']), client
+
+
+def test_a_topic_the_owner_set_to_flow_by_itself_sends_for_someone_with_no_tier(notebook, monkeypatch):
+    """自动 is his choice for that topic and that person. It used to do nothing unless the page also carried a
+    partner or close tier, so the control said one thing and REM did another."""
+    moment = _daytime(notebook, monkeypatch)
     choices(notebook)
+
+    draft, held, client = through(notebook, monkeypatch, {'topic': 'Pilot usage'})
+
+    assert draft['send'] == 'now' and held['results'][0]['status'] == 'held'
+    assert [item for item in approvals.outcomes(notebook) if item['kind'] == 'flow'] == []
+    approvals.release(notebook, at=moment + timedelta(minutes=11))
+    client.reply.assert_called_once()
+
+
+def test_a_topic_he_only_discussed_before_never_makes_rem_send_by_itself(notebook, monkeypatch):
+    known(notebook)
+
+    draft, held, client = through(notebook, monkeypatch, {'topic': 'Pilot usage'})
+
+    assert draft['send'] == 'owner' and held is None
+    assert [item for item in approvals.outcomes(notebook) if item['kind'] == 'flow'] == []   # it waits as a draft, no card
+    client.reply.assert_not_called()
+
+
+def test_a_topic_he_discussed_before_lets_a_trusted_persons_reply_pass_as_today(notebook, monkeypatch):
+    moment = _daytime(notebook, monkeypatch)
+    known(notebook)
+
+    draft, held, client = through(notebook, monkeypatch, {'topic': 'Pilot usage', 'send': 'now'}, tier='partner')
+
+    assert draft['send'] == 'now' and held['results'][0]['status'] == 'held'
+    approvals.release(notebook, at=moment + timedelta(minutes=11))
+    client.reply.assert_called_once()
+
+
+@pytest.mark.parametrize('answer', [
+    {'topic': 'Pilot usage', 'body': 'Tuesday works. 【需要你：which room — by Monday】'},
+    {'topic': 'Pilot usage', 'needs_owner': ['which room']},
+    {'topic': 'Pilot usage', 'verdict': 'no_reply'},
+    {'topic': 'pricing'}, {}])
+def test_his_auto_topic_still_meets_every_other_bar(notebook, monkeypatch, answer):
+    choices(notebook)
+
+    draft, held, client = through(notebook, monkeypatch, answer)
+
+    assert draft['send'] == 'owner'
+    client.reply.assert_not_called()
+
+
+def test_his_auto_topic_does_not_send_what_is_private(notebook, monkeypatch):
+    choices(notebook)
+
+    draft, held, client = through(notebook, monkeypatch, {'topic': 'Pilot usage'}, private=True)
+
+    assert draft['send'] == 'now' and held is None
+    client.reply.assert_not_called()
+
+
+def test_his_auto_topic_is_for_their_own_address_only(notebook, monkeypatch):
+    choices(notebook)
+
+    draft, held, client = through(notebook, monkeypatch, {'topic': 'Pilot usage'}, to='someone@elsewhere.test')
+
+    assert draft['send'] == 'owner' and 'topic' not in draft and held is None
+    client.reply.assert_not_called()
+
+
+def test_the_writer_cannot_raise_send_for_someone_with_no_tier_and_no_topic_he_set_to_auto(notebook, monkeypatch):
+    import json
+    known(notebook)
     row, _ = prepared(notebook, monkeypatch)
     task = drafts.prepare(notebook, row, read_config(notebook), directory=notebook)
     assert task['verdict']['send'] == 'owner'   # her page has no Direct send line

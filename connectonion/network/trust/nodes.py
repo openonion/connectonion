@@ -129,7 +129,10 @@ def _backed_open(node: Node, owned: dict, problems: list) -> list:
     for entry in node.open:
         row = owned.get(entry.get('evidence'))
         if row and node.id in row.get('to', []) and row.get('outcome') != 'deny':
-            kept.append(entry)
+            # Two things back an open topic, and they are not the same permission. `owner`: he chose "flows by
+            # itself" for it (`set_topic`), so REM may send a reply about it unasked. `observed`: he once sent
+            # them something about it, or approved one ask; they know the topic, and nothing more follows.
+            kept.append({**entry, 'by': 'owner' if row.get('flow') == 'open' else 'observed'})
         else:
             problems.append({'node': node.id, 'field': 'flow.open', 'entry': entry.get('topic', ''),
                              'why': 'its evidence is not a flow to this node that the owner decided'})
