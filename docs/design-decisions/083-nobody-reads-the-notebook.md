@@ -36,8 +36,11 @@ before being asked. Afterwards the owner sees who knows what. He is asked before
    it and report. Not recoverable and expensive: ask first.
 3. **The record comes before the rules.** What actually flowed is the source of truth; what is open to
    someone is learned from what the owner himself did.
-4. **The night maintains it.** Flow models, edges and "what they know" are written by the nightly tidy into
-   local files the owner can open.
+4. **The night maintains it.** Policies, edges and "what they know" are written by the nightly tidy into
+   local files the owner can open: one `<category>/<slug>.policy.md` beside each page, which the reader
+   shows as a Policy section on that page. It is a file of its own so the night can rewrite the page
+   without touching the owner's `never` lines. (Earlier drafts called it the flow file, `.flow.md`; the
+   owner's word, and the one `co trust` already uses, is policy.)
 5. **Only red lines are deterministic.** Everything else is judged by an agent that has the context.
 6. **The audience is a set.** A flow reaches everyone who can see that context.
 7. **The interface is a sentence.** There is no settings page.
@@ -97,7 +100,7 @@ list. From that the third draft concluded that a file per counterpart could not 
 policy should be computed at the moment of each flow. That conclusion was filed as #3544.
 
 The premise was that a person maintains the files. The night already rewrites the pages of whoever had
-activity that day; it can write that counterpart's flow model in the same pass. Written is better than
+activity that day; it can write that counterpart's policy in the same pass. Written is better than
 derived for three reasons: a decision reads a file instead of calling a model; the owner can open the file
 and sees each night's change; and only the people touched that day are updated.
 
@@ -118,7 +121,7 @@ And a machine the owner can log in to is not always his.
 
 What changed: agents and devices are separate categories joined by an optional *runs on* edge, and a device
 has its own *belongs to* edge. Storing data on a machine is telling everyone who can log in to it, so
-deploying to a client's server is a *tell* judged by that client's flow model, not a *store*.
+deploying to a client's server is a *tell* judged by that client's policy, not a *store*.
 
 ## Alternatives considered
 
@@ -165,7 +168,7 @@ that belongs to someone else).
 |---|---|
 | Low-cost flows happen first and are reported after | some will be wrong, and what was said cannot be unsaid; a correction only changes the future |
 | A model judges inside the low-cost class | injected text can still steer a low-cost flow |
-| The night writes the flow models | a wrong inference stands until the owner notices it |
+| The night writes the policies | a wrong inference stands until the owner notices it |
 | Ordinary relations stay derived from page text | derived edges sometimes connect the wrong things; a high-cost flow relies only on verified ones |
 | The owner's own private agents receive everything | the private agent has the largest exposure once it reads untrusted content |
 | Widening follows the owner's behaviour without a card, except into the high-cost class | this narrows the 2026-11-29 rule in #3275 ("AI proposes, the owner approves"); the owner agreed on 2026-11-30 |
