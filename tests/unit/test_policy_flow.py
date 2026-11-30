@@ -408,3 +408,16 @@ def test_blocked_in_the_list_beats_whitelisted_in_the_notebook_and_the_reverse(t
     nodes.compile(tmp_path / 'book')
     assert not trust.should_allow('0xa11ce').allow
     assert trust.is_blocked('0xa11ce')
+
+
+def test_a_flow_to_nobody_this_side_can_name_asks(tmp_path):
+    """With no audience every per-node check passes vacuously; that must not read as "stays on my machines"."""
+    decided = flow.should_flow(tmp_path, [NEWS], [], 'lark', judge=lambda brief: True)
+
+    assert (decided.outcome, decided.cls) == ('ask', 'high')
+
+
+def test_a_decision_can_be_found_again_by_what_it_was_about(tmp_path):
+    flow.should_flow(tmp_path, [NEWS], ['mail:who@example.com'], 'gmail', ref='decision:drafts:d1')
+
+    assert record.rows(tmp_path)[-1]['ref'] == 'decision:drafts:d1'
