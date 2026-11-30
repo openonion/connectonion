@@ -1325,7 +1325,11 @@
   .pol-choice { display: inline-flex; padding: 3px; border-radius: var(--r-pill); background: var(--well); gap: 2px; flex: none; }
   .pol-choice button { min-height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: 0; background: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; white-space: nowrap; }
   .pol-choice button:hover { color: var(--ink); }
-  .pol-choice button[aria-checked="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--e1); font-weight: var(--w-bold); cursor: default; }
+  /* The chosen answer is an Obsidian keycap, as the Today mode switch is; "by itself" alone takes the green signal,
+     because it is the one answer that lets something leave without him. */
+  .pol-choice button[aria-checked="true"] { background: var(--night); color: var(--night-ink); font-weight: var(--w-bold); cursor: default; }
+  .pol-choice button[data-mode="auto"][aria-checked="true"] { color: var(--viridian-bright); }
+  .pol-group[data-group="auto"] .pol-group-k { color: var(--viridian); }
   .r4-policy[aria-busy="true"] .pol-choice { opacity: .5; pointer-events: none; }
   .pol-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; padding-top: 8px; border-top: var(--hair) solid var(--rule); }
   .pol-input { flex: 1 1 240px; min-width: 0; height: 36px; padding: 0 12px; border: var(--hair) solid var(--rule); border-radius: var(--r-cell); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
