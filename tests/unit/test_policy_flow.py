@@ -607,3 +607,37 @@ def test_the_nights_body_write_keeps_ask_and_suggest_entries(tmp_path):
 
     after, _ = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
     assert after['flow'] == before['flow']
+
+
+# why: the reason as data, so a reader can say it in its own language with names instead of node ids
+
+def why_of(root, what, to, **options):
+    flow.should_flow(root, what, to, 'gmail', **options)
+    return record.rows(root)[-1].get('why')
+
+
+def test_every_stop_carries_its_reason_as_data(tmp_path):
+    person(tmp_path, extra='flow:\n  never: [salary]\n')
+    person(tmp_path, 'wang')
+    policy(tmp_path, 'agents/open-bot', '---\nkind: agent\naudience: public\n---\n')
+    policy(tmp_path, 'agents/li-bot', '---\nkind: agent\nedges:\n  - {rel: acts_for, to: people/li, verified: none}\n---\n')
+    nodes.set_topic(tmp_path, 'people/wang', 'pricing', ['pricing'], 'ask')
+    (tmp_path / 'policy.md').write_text('---\nnever: [merger]\n---\n')
+    nodes.compile(tmp_path)
+    fact = lambda title, **more: [{'title': title, 'level': 'personal', **more}]
+
+    assert why_of(tmp_path, fact('salary review'), ['people/li']) == {'code': 'never', 'term': 'salary', 'node': 'people/li'}
+    assert why_of(tmp_path, fact('Q4', tags=['pricing']), ['people/wang']) == {'code': 'ask-first', 'topic': 'pricing', 'node': 'people/wang'}
+    assert why_of(tmp_path, fact('Q4', about=['people/li']), ['people/wang']) == {'code': 'about', 'node': 'people/li'}
+    assert why_of(tmp_path, fact('merger plan'), ['people/wang']) == {'code': 'red-line', 'term': 'merger'}
+    assert why_of(tmp_path, [{'title': 'diagnosis', 'level': 'sensitive'}], ['people/wang']) == {'code': 'sensitive', 'topic': 'diagnosis'}
+    assert why_of(tmp_path, fact('Q4'), ['mail:who@example.com']) == {'code': 'unknown-recipient', 'node': 'mail:who@example.com'}
+    assert why_of(tmp_path, fact('Q4'), ['agents/li-bot']) == {'code': 'unverified', 'node': 'agents/li-bot'}
+    assert why_of(tmp_path, fact('Q4'), ['agents/open-bot']) == {'code': 'public-agent', 'node': 'agents/open-bot'}
+    assert why_of(tmp_path, fact('Q4'), ['people/wang']) == {'code': 'not-opened', 'topic': 'Q4', 'node': 'people/wang'}
+    assert why_of(tmp_path, [NEWS], ['people/wang'], judge=lambda brief: False) == {'code': 'judge-declined'}
+    assert why_of(tmp_path, [NEWS], ['people/wang']) == {'code': 'judge-unavailable'}
+    assert why_of(tmp_path, [NEWS], ['people/wang'], judge=lambda brief: True) is None   # it went: nothing stopped it
+    nodes.set_level(tmp_path, 'people/wang', 'blocked')
+    nodes.compile(tmp_path)
+    assert why_of(tmp_path, [NEWS], ['people/wang']) == {'code': 'blocked', 'node': 'people/wang'}

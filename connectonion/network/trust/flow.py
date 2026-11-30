@@ -44,6 +44,7 @@ class Flow:
     rule: str = ''
     id: str = ''
     approver: str = nodes.OWNER   # who answers an ask: the owner, or the node whose call it is
+    why: dict = field(default_factory=dict)   # the reason as data: {code, topic?, node?, term?}; empty when it went
 
     @property
     def allowed(self) -> bool:
@@ -71,7 +72,12 @@ def audience(compiled: dict, to: list) -> tuple[list, list]:
     A person or an organisation is themselves. An agent is the people it acts for and the people who manage
     it, all of them. A device is whoever it belongs to and whoever can log in. The owner is `me`.
     """
-    reached, doubts = [], []
+    return _audience(compiled, to)[:2]
+
+
+def _audience(compiled: dict, to: list) -> tuple[list, list, list]:
+    """`audience`, plus each doubt as data ({code, node}) beside its sentence."""
+    reached, doubts, whys = [], [], []
 
     def add(node_id):
         if node_id not in reached:
@@ -82,26 +88,32 @@ def audience(compiled: dict, to: list) -> tuple[list, list]:
             add(edge[pick])
             if edge['verified'] not in nodes.VERIFIED:
                 doubts.append(f'{why}: {edge["from"]} {edge["rel"]} {edge["to"]} is not verified')
+                whys.append({'code': 'unverified', 'node': target_id[0]})
 
+    target_id = ['']   # the node asked for, while its edges are followed
     for target in to:
         node_id, verified = nodes.resolve(compiled, target)
         if node_id is None:
             add(target)
             doubts.append(f'{target} is not a node anyone wrote a policy for')
+            whys.append({'code': 'unknown-recipient', 'node': target})
             continue
+        target_id[0] = node_id
         if not verified:
             doubts.append(f'{target} is listed on {node_id} but was never verified as theirs')
+            whys.append({'code': 'unverified', 'node': node_id})
         node = compiled['nodes'][node_id]
         add(node_id)
         if node['kind'] == 'agent':
             if node.get('audience', 'private') in ('foreign', 'public'):
                 doubts.append(f'{node_id} is a {node.get("audience")} agent')
+                whys.append({'code': 'public-agent', 'node': node_id})
             through(_edges(compiled, 'acts_for', src=node_id), 'to', 'audience')
             through(_edges(compiled, 'manages', dst=node_id), 'from', 'audience')
         if node['kind'] in OWN:
             through(_edges(compiled, 'belongs_to', src=node_id), 'to', 'audience')
             through(_edges(compiled, 'can_log_in', dst=node_id), 'from', 'audience')
-    return reached, doubts
+    return reached, doubts, whys
 
 
 def _holds(compiled: dict, node_id: str, fact: dict) -> bool:
@@ -122,21 +134,22 @@ def _opened(node: dict, fact: dict) -> bool:
                for entry in node.get('open', []))
 
 
-def _asks_first(known: list, reached: list, what: list) -> tuple[str, str]:
-    """(rule, approver) when the owner marked a topic ask-first, or a fact is someone else's to release."""
+def _asks_first(known: list, reached: list, what: list) -> tuple[str, str, dict]:
+    """(rule, approver, why) when the owner marked a topic ask-first, or a fact is someone else's to release."""
     for node_id, node in known:
         for fact in what:
             tags = {tag.casefold() for tag in fact.get('tags', [])}
             for entry in node.get('ask', []):
                 if tags & set(entry.get('tags', [])) or entry.get('topic', '').casefold() in tags | {fact.get('title', '').casefold()}:
-                    return f'ask first: {entry.get("topic", "")} to {node_id}', entry.get('by', nodes.OWNER)
+                    return (f'ask first: {entry.get("topic", "")} to {node_id}', entry.get('by', nodes.OWNER),
+                            {'code': 'ask-first', 'topic': entry.get('topic', ''), 'node': node_id})
     for fact in what:
         if fact.get('level', 'personal') == 'public':
             continue
         for about in fact.get('about', []):
             if about != nodes.OWNER and about not in reached:
-                return f'about {about}: theirs to release', about
-    return '', nodes.OWNER
+                return f'about {about}: theirs to release', about, {'code': 'about', 'node': about}
+    return '', nodes.OWNER, {}
 
 
 def classify(compiled: dict, red: list, what: list, to: list) -> tuple[str, str, list]:
@@ -144,40 +157,44 @@ def classify(compiled: dict, red: list, what: list, to: list) -> tuple[str, str,
     return _classify(compiled, red, what, to)[:3]
 
 
-def _classify(compiled: dict, red: list, what: list, to: list) -> tuple[str, str, list, str]:
-    reached, doubts = audience(compiled, to)
+def _classify(compiled: dict, red: list, what: list, to: list) -> tuple[str, str, list, str, dict]:
+    """(class, rule, audience, approver, why). `rule` is the sentence the record keeps; `why` is the same
+    reason as data, so a reader can say it in its own language and with names in place of node ids."""
+    me = nodes.OWNER
+    reached, doubts, whys = _audience(compiled, to)
     if not reached:
         # Nobody named is not "stays on my own machines": with no audience every check below passes vacuously.
-        return 'high', 'no recipient this side can name', reached, nodes.OWNER
+        return 'high', 'no recipient this side can name', reached, me, {'code': 'unknown-recipient'}
     known = [(node_id, compiled['nodes'][node_id]) for node_id in reached if node_id in compiled['nodes']]
     for node_id, node in known:
         if node['level'] == 'blocked':
-            return 'denied', f'{node_id} is blocked', reached, nodes.OWNER
+            return 'denied', f'{node_id} is blocked', reached, me, {'code': 'blocked', 'node': node_id}
         for fact in what:
             term = _match(node['never'], fact)
             if term:
-                return 'denied', f'never to {node_id}: {term}', reached, nodes.OWNER
-    rule, approver = _asks_first(known, reached, what)
+                return 'denied', f'never to {node_id}: {term}', reached, me, {'code': 'never', 'term': term, 'node': node_id}
+    rule, approver, why = _asks_first(known, reached, what)
     if rule:
-        return 'high', rule, reached, approver
+        return 'high', rule, reached, approver, why
     for fact in what:
         term = _match(red, fact) or _match(list(RED_TAGS), {'tags': fact.get('tags', [])})
         if term:
-            return 'high', f'red line: {term}', reached, nodes.OWNER
+            return 'high', f'red line: {term}', reached, me, {'code': 'red-line', 'term': term}
         if fact.get('level', 'personal') not in nodes.LEVELS[:2]:
-            return 'high', f'sensitive: {fact.get("title", "")}', reached, nodes.OWNER
+            return 'high', f'sensitive: {fact.get("title", "")}', reached, me, {'code': 'sensitive', 'topic': fact.get('title', '')}
     if doubts:
-        return 'high', doubts[0], reached, nodes.OWNER
+        return 'high', doubts[0], reached, me, whys[0]
     if all(_holds(compiled, node_id, fact) for node_id in reached for fact in what):
-        return 'recoverable', 'stays on the owner\'s own machines and services', reached, nodes.OWNER
+        return 'recoverable', 'stays on the owner\'s own machines and services', reached, me, {}
     for node_id in reached:
         node = compiled['nodes'].get(node_id)
         for fact in what:
             if _holds(compiled, node_id, fact):
                 continue
             if node is None or not _opened(node, fact):
-                return 'high', f'nothing opened to {node_id} covers: {fact.get("title", "")}', reached, nodes.OWNER
-    return 'low', 'every topic is public or already open to everyone it reaches', reached, nodes.OWNER
+                return ('high', f'nothing opened to {node_id} covers: {fact.get("title", "")}', reached, me,
+                        {'code': 'not-opened', 'topic': fact.get('title', ''), 'node': node_id})
+    return 'low', 'every topic is public or already open to everyone it reaches', reached, me, {}
 
 
 def _brief(compiled: dict, root: Path, what: list, reached: list) -> dict:
@@ -199,14 +216,16 @@ def should_flow(root: Path, what: list, to: list, via: str, *, flow: str = 'tell
     deciding about (a draft, a task), so the row can be found again when that thing is sent or answered.
     """
     compiled = nodes.index(root)
-    cls, rule, reached, approver = _classify(compiled, nodes.red_lines(root), what, to)
+    cls, rule, reached, approver, why = _classify(compiled, nodes.red_lines(root), what, to)
     outcome, decided_by = {'denied': 'deny', 'high': 'ask', 'recoverable': 'allow'}.get(cls), 'rule'
     if cls == 'low':
         outcome, decided_by, rule = _judged(judge, _brief(compiled, Path(root), what, reached), rule)
+        why = {} if outcome == 'allow' else {'code': 'judge-declined' if decided_by == 'agent' else 'judge-unavailable'}
     row = record.append(root, flow=flow, what=what, to=list(to), reached=reached, via=via,
                         **{'class': cls}, outcome=outcome, decided_by=decided_by, rule=rule,
+                        **({'why': why} if why else {}),
                         **({'approver': approver} if outcome == 'ask' else {}), **({'ref': ref} if ref else {}))
-    return Flow(outcome, cls, reached, rule, row['id'], approver)
+    return Flow(outcome, cls, reached, rule, row['id'], approver, why)
 
 
 def _judged(judge, brief: dict, rule: str) -> tuple[str, str, str]:

@@ -53,8 +53,25 @@ def recipients(root, to: str) -> list[str]:
     return [node(pages.get(address.casefold(), 'mail:' + address.casefold())) for address in EMAIL.findall(to or '')]
 
 
-def subject(title: str, keys=(), private=False, *, to=(), owner='') -> list[dict]:
+def topics(root, to_line: str) -> dict | None:
+    """The owner's own list for a reply's recipients: which topics flow by themselves, which ask first, what
+    is never mentioned. The reply writer is shown it and names at most one; None when nobody wrote a policy.
+    """
+    known = nodes.index(root)['nodes']
+    held = [known[target] for target in recipients(root, to_line) if target in known]
+    if not held:
+        return None
+    listed = lambda part: list(dict.fromkeys(entry.get('topic', '') for node in held for entry in node.get(part, [])
+                                             if entry.get('topic')))
+    return {'open': listed('open'), 'ask': listed('ask'),
+            'never': list(dict.fromkeys(term for node in held for term in node['never']))}
+
+
+def subject(title: str, keys=(), private=False, *, to=(), owner='', topic='') -> list[dict]:
     """`what` for one reply or task. Never public: REM does not assume anything it holds is.
+
+    `topic` is the one topic from the owner's list the writer said the reply is about (`drafts.check` kept it
+    only if it was on that list). It joins the tags, so his choice for that topic is what decides.
 
     `about` is the other people whose pages the material cites: a reply to Fern built on what is owed to
     Quinn is partly Quinn's to release. The recipient and the owner are not "about".
@@ -62,8 +79,9 @@ def subject(title: str, keys=(), private=False, *, to=(), owner='') -> list[dict
     pages = list(dict.fromkeys(flows._record(key) for key in keys))
     page = pages[0] if pages else ''
     about = [node(other) for other in pages if other.startswith('people/') and other != owner and node(other) not in to]
-    return [{'title': title, 'level': 'sensitive' if private else 'personal',
-             **({'page': page, 'tags': [node(page)]} if page else {}), **({'about': about} if about else {})}]
+    tags = ([node(page)] if page else []) + ([topic.casefold()] if topic else [])
+    return [{'title': title, 'level': 'sensitive' if private else 'personal', **({'page': page} if page else {}),
+             **({'tags': tags} if tags else {}), **({'about': about} if about else {})}]
 
 
 def _owner(root) -> str:
@@ -72,7 +90,7 @@ def _owner(root) -> str:
 
 def _what(root, item: dict, to: list) -> list[dict]:
     return subject(item.get('subject') or item.get('title', ''), item.get('keys', ()), item.get('private'),
-                   to=to, owner=_owner(root))
+                   to=to, owner=_owner(root), topic=item.get('topic', ''))
 
 
 def governed(root, to: list) -> bool:
@@ -225,6 +243,8 @@ def asks(root) -> list[dict]:
             'flow_id': row['id'], 'at': row['at'], 'flow': row['flow'], 'what': titles, 'to_nodes': row['to'],
             'to_names': names, 'via': row['via'], 'rule': row['rule'], 'approver': approver,
             'approver_name': _name(root, approver), 'waiting': waiting, 'holds': row.get('ref', ''),
+            # The reason as data, with the name its page gives the node: the reader says it in its own language.
+            'why': {**row.get('why', {}), **({'name': _name(root, row['why']['node'])} if row.get('why', {}).get('node') else {})},
             'expires': (_utc(row['at']) + flow.ASK_EXPIRES).strftime('%Y-%m-%dT%H:%M:%SZ'),
             'title': '; '.join(titles) + ' → ' + ', '.join(names),
             'text': (f'Waiting for {_name(root, approver)} to agree: {row["rule"]}.' if waiting

@@ -256,7 +256,11 @@ def prepare(root, row, config, *, directory):
         # The owner's tier on the People page is the permission; the writer may only lower it.
         tier = identities['person']['direct_send']
         write_json(directory / 'verdict.json', {'kind': 'reply', 'send': 'now' if tier in ('partner', 'close') else 'owner'})
-    write_json(material, {**row, 'channel': row.get('channel', 'mail'), **identities, 'owner_samples': _owner_samples(root, row)})
+    # The owner's own list for this recipient (#3542): the writer names at most one topic from it.
+    from . import policy
+    listed = policy.topics(root, row.get('to', ''))
+    write_json(material, {**row, 'channel': row.get('channel', 'mail'), **identities, 'owner_samples': _owner_samples(root, row),
+                          **({'policy': listed} if listed else {})})
     candidate = directory / 'candidate.json'
     language = owner_language(root) or config['language']
     skill = useful_skills_dir() / 'rem-reply-draft' / 'SKILL.md'
@@ -270,7 +274,7 @@ def prepare(root, row, config, *, directory):
               + today_note(root) + ' '
               f'Write JSON to {candidate} as the skill says. Never send or contact anyone. Reply DONE.')
     return {'row': row, 'person': identities['person'], 'verdict': read_json(directory / 'verdict.json', {}),
-            'prompt': prompt, 'candidate': str(candidate), 'input_paths': [str(material)]}
+            'topics': [topic for part in (listed or {}).values() for topic in part], 'prompt': prompt, 'candidate': str(candidate), 'input_paths': [str(material)]}
 
 
 def _check_send(task, value, body, needs_owner):
@@ -317,9 +321,13 @@ def check(task, output):
     if not isinstance(needs_owner, list) or any(not isinstance(slot, str) for slot in needs_owner):
         raise RemError('Reply draft needs_owner must be a list of slots')
     send = _check_send(task, value, body, needs_owner)
+    # The topic is believed only as one of the strings the writer was shown; anything else is dropped, so
+    # what a thread says can never invent a topic the owner opened.
+    topic = value.get('topic')
+    named = {'topic': topic} if isinstance(topic, str) and topic in task.get('topics', []) else {}
     notes = {key: value[key].strip() for key in ('gist', 'why') if isinstance(value.get(key), str) and value[key].strip()}
     return {key: val for key, val in task['row'].items() if key not in ('material', 'obligations')} | {
-        'body': body, 'sources': value['sources'], 'verdict': verdict, 'send': send, 'needs_owner': needs_owner} | notes
+        'body': body, 'sources': value['sources'], 'verdict': verdict, 'send': send, 'needs_owner': needs_owner} | notes | named
 
 
 def prepared_status(draft):

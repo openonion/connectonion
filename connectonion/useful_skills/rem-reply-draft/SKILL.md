@@ -59,6 +59,7 @@ Write `candidate.json`:
 - `verdict`: `reply` or `no_reply` (copied from `verdict.json`).
 - `send`: `now` or `owner`, copied from `verdict.json`. You never raise it; you may lower it to `owner` and say why in one clause of `why`.
 - `needs_owner`: each slot in the body, verbatim (empty when none).
+- `topic`: if the material has `policy`, the one topic in its `open`, `ask` or `never` list this reply is about, copied exactly. If it covers more than one or none, leave it empty.
 - `sources`: the `source` values, copied exactly, of the entries in `material` the reply relies on (at least one). Nothing else is accepted.
 
 The recipients, mailbox, subject and reply target are fixed. Never send, never contact anyone. Reply DONE.

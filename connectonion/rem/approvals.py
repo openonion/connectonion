@@ -35,6 +35,7 @@ def outcomes(root, *, rows=None, prepared=None):
                        'id': _id(kind, draft['id'] + draft['version']), 'kind': kind,
                        'draft_id': draft['id'], 'version': draft['version'], 'keys': keys, 'private': draft.get('private', False),
                        **({'policy': draft['policy']} if draft.get('policy') else {}),
+                       **({'topic': draft['topic']} if draft.get('topic') else {}),
                        'title': members[0]['title'] if members else draft.get('to', ''),
                        'text': draft.get('gist') or draft.get('why') or '',
                        'blocked': kind == 'reply' and drafts.has_slots(draft.get('body', ''))})

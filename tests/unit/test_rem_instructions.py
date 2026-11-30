@@ -11,7 +11,9 @@ def test_reply_draft_allows_undated_requests_within_its_instruction_budget():
     from connectonion.skills_catalog import useful_skills_dir
 
     text = (useful_skills_dir() / 'rem-reply-draft/SKILL.md').read_text()
-    assert len(text) < 6_000
+    # 6,000 until #3542 added the `topic` field (one line, 170 characters); every earlier rule is still there.
+    assert len(text) < 6_200
+    assert 'If it covers more than one or none, leave it empty' in text
     assert 'date not agreed' in text and 'no earlier agreement' in text
     assert 'days from Today if dated, else unknown' in text
     assert 'Dates must be in `material`' in text

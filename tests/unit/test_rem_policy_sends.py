@@ -27,7 +27,7 @@ def _daytime(root, monkeypatch):
     return moment
 
 
-def prepared(root, monkeypatch, *, send='now', private=False):
+def prepared(root, monkeypatch, *, send='now', private=False, topic=None):
     """Fern asked for a pilot review; the writer prepared a reply. Returns (draft row, the recording mail client)."""
     from connectonion.rem.mail_archive import retain_message
     from connectonion.rem.store import refresh
@@ -39,7 +39,8 @@ def prepared(root, monkeypatch, *, send='now', private=False):
                    'Please review the pilot.', fetched_at=service.now().isoformat())
     refresh(root)
     row = drafts.queue(root)[0]
-    drafts.promote(root, {**row, 'body': 'Tuesday works.', 'sources': ['gmail:one'], 'send': send, 'private': private})
+    drafts.promote(root, {**row, 'body': 'Tuesday works.', 'sources': ['gmail:one'], 'send': send, 'private': private,
+                          **({'topic': topic} if topic else {})})
     client = Mock()  # the recorder: nothing real is ever sent
     client.reply.return_value = 'sent'
     monkeypatch.setattr(drafts, 'mail_client', lambda kind: client)
@@ -416,3 +417,114 @@ def test_a_policy_file_beside_a_page_is_not_listed_as_a_page(tmp_path):
     (tmp_path / 'people' / 'li.policy.md').write_text('---\nkind: person\n---\n')
 
     assert Notebook(tmp_path).list('people') == ['people/li.md']
+
+
+# 8. the writer says which of the owner's topics a reply is about; code believes it only from his list
+
+def choices(root):
+    """Fern's policy: one topic that flows by itself, one that asks first, one never."""
+    with_policy(root)
+    nodes.set_topic(root, FERN, 'Pilot usage', ['pilot'], 'auto')
+    nodes.set_topic(root, FERN, 'pricing', ['pricing'], 'ask')
+    nodes.set_topic(root, FERN, 'fundraising', ['fundraising'], 'never')
+    nodes.compile(root)
+
+
+def written(root, monkeypatch, answer):
+    """What `check` keeps of the writer's answer for Fern's thread. Returns (the material, the checked draft)."""
+    import json
+    row, _ = prepared(root, monkeypatch)
+    task = drafts.prepare(root, row, read_config(root), directory=root)
+    material = read_json(root / 'reply-material.json', {})
+    return material, drafts.check(task, {'result': json.dumps({'body': 'Tuesday works.', 'sources': ['gmail:one'], **answer})})
+
+
+def test_the_writer_is_shown_the_recipients_topics_and_names_one_of_them(notebook, monkeypatch):
+    choices(notebook)
+
+    material, draft = written(notebook, monkeypatch, {'topic': 'Pilot usage'})
+
+    assert material['policy'] == {'open': ['Pilot usage'], 'ask': ['pricing'], 'never': ['fundraising']}
+    assert draft['topic'] == 'Pilot usage'
+
+
+@pytest.mark.parametrize('said', ['everything', 'pilot usage and pricing', ['Pilot usage'], '', None, 'our relationship'])
+def test_a_topic_that_is_not_on_the_owners_list_is_dropped(notebook, monkeypatch, said):
+    choices(notebook)
+
+    _, draft = written(notebook, monkeypatch, {'topic': said})
+
+    assert 'topic' not in draft
+
+
+def test_with_no_policy_file_the_writer_is_shown_no_topics_and_none_is_kept(notebook, monkeypatch):
+    material, draft = written(notebook, monkeypatch, {'topic': 'Pilot usage'})
+
+    assert 'policy' not in material and 'topic' not in draft
+
+
+def test_naming_a_topic_does_not_let_the_writer_raise_send(notebook, monkeypatch):
+    import json
+    choices(notebook)
+    row, _ = prepared(notebook, monkeypatch)
+    task = drafts.prepare(notebook, row, read_config(notebook), directory=notebook)
+    assert task['verdict']['send'] == 'owner'   # her page has no Direct send line
+
+    with pytest.raises(RemError, match='cannot raise send'):
+        drafts.check(task, {'result': json.dumps({'body': 'Tuesday works.', 'sources': ['gmail:one'], 'send': 'now', 'topic': 'Pilot usage'})})
+
+
+def test_a_reply_about_a_topic_that_flows_by_itself_leaves_without_a_card(notebook, monkeypatch):
+    moment = _daytime(notebook, monkeypatch)
+    row, client = prepared(notebook, monkeypatch, topic='Pilot usage')
+    choices(notebook)
+
+    held = approvals.send_direct(notebook, row['id'])['results'][0]
+
+    assert held['status'] == 'held' and [item for item in approvals.outcomes(notebook) if item['kind'] == 'flow'] == []
+    decision = record.rows(notebook)[-1]
+    assert (decision['outcome'], decision['what'][0]['tags']) == ('allow', [FERN, 'pilot usage'])
+    approvals.release(notebook, at=moment + timedelta(minutes=11))
+    client.reply.assert_called_once()
+
+
+def test_a_reply_about_an_ask_first_topic_is_the_card_and_says_which_topic(notebook, monkeypatch):
+    row, client = prepared(notebook, monkeypatch, topic='pricing')
+    choices(notebook)
+
+    assert approvals.send_direct(notebook, row['id']) is None
+
+    card, = [item for item in approvals.outcomes(notebook) if item['kind'] == 'flow']
+    assert card['why'] == {'code': 'ask-first', 'topic': 'pricing', 'node': FERN, 'name': 'Fern Vale'}
+    assert record.rows(notebook)[-1]['why'] == {'code': 'ask-first', 'topic': 'pricing', 'node': FERN}
+
+
+def test_a_reply_that_names_no_topic_is_the_card_and_says_nothing_he_opened_covers_it(notebook, monkeypatch):
+    row, client = prepared(notebook, monkeypatch)
+    choices(notebook)
+
+    assert approvals.send_direct(notebook, row['id']) is None
+
+    card, = [item for item in approvals.outcomes(notebook) if item['kind'] == 'flow']
+    assert card['why'] == {'code': 'not-opened', 'topic': 'Re: Pilot review', 'node': FERN, 'name': 'Fern Vale'}
+
+
+def test_a_reply_about_what_he_said_never_to_mention_is_withheld(notebook, monkeypatch):
+    row, client = prepared(notebook, monkeypatch, topic='fundraising')
+    choices(notebook)
+
+    assert approvals.send_direct(notebook, row['id']) is None
+
+    denied = record.rows(notebook)[-1]
+    assert (denied['outcome'], denied['why']) == ('deny', {'code': 'never', 'term': 'fundraising', 'node': FERN})
+    assert [item for item in approvals.outcomes(notebook) if item['kind'] == 'flow'] == []
+    client.reply.assert_not_called()
+
+
+def test_an_ask_that_is_someone_elses_says_whose_it_is_by_name(host, monkeypatch):
+    Notebook(host.root).write('people/quinn.md', '# Quinn Alder\n\n## Facts\n- Email: quinn@example.test\n')
+    moment, row, client, card = asked_reply(
+        host.root, monkeypatch, 'flow:\n  ask:\n    - {topic: our pilot, tags: [people/fern], by: people/quinn}\n')
+
+    assert card['why'] == {'code': 'ask-first', 'topic': 'our pilot', 'node': FERN, 'name': 'Fern Vale'}
+    assert (card['approver'], card['approver_name']) == ('people/quinn', 'Quinn Alder')
