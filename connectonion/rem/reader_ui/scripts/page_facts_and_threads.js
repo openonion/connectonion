@@ -1164,10 +1164,14 @@ function threadCounterpart({ r, t }, person) {
 }
 // A reply sent, or held for its 10 minutes, answers the item until Undo.
 function answered(entry) { return ["held", "sent"].includes(threadDraft(entry)?.status); }
-// The one "waiting on you": an item you owe, not quiet, not a stale promise (asked about apart), not answered.
-// Today's header, the rail badge and the rows of Waiting on you all read it, so they never disagree (sprint 14).
+// The one "waiting on you": an item you owe, not quiet, not a stale promise (asked about apart), not answered, and
+// not held by an agent right now. Today's header, the rail badge and the rows of Waiting on you all read it, so they
+// never disagree (sprint 14). A row an agent is working on waits on the agent: it sits in the work strip with who
+// holds it and since when (#3518: 「11 件在等你」 over cards that said the owner could leave them). Once the run ends,
+// finished or stopped, the row needs him again and is counted again.
 function waitingOnYou(entry) {
-  return entry.t.dir === "mine" && !entry.t.quiet && !staleEntry(entry) && !answered(entry);
+  return entry.t.dir === "mine" && !entry.t.quiet && !staleEntry(entry) && !answered(entry)
+    && !(typeof agentBusy === "function" && agentBusy(entry));
 }
 function threadCounts() {
   const counts = { mine: 0, theirs: 0, other: 0, quiet: 0, open: 0 };

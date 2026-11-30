@@ -691,6 +691,10 @@ function terminalButtons(entry, task, active) {
 }
 function workRow({ entry, task }) {
   const agent = AGENT_NAMES[task.agent || "codex"] || task.agent, active = ACTIVE_TASK.includes(task.result), who = entry.who || entry.r;
+  // The snapshot cannot stop or take back a run: it says who holds the row and since when, nothing to press.
+  if (!liveHere()) return el("li", { class: "work-row" }, [el("a", { href: href(who), text: threadWho(who) }),
+    wordsLine("work-what", morningWords(entry.t.text, entry.r, entry.t).words, entry.r, []),
+    el("p", { class: "work-state" }, dotted([taskStatusNode(task, entry), sinceWords(task.started_at || task.queued_at)]))]);
   const act = (action, label) => {
     const button = el("button", { type: "button", class: "btn-quiet", text: label });
     button.onclick = async () => {
@@ -712,12 +716,13 @@ function workRow({ entry, task }) {
       ...(task.sending ? [] : active ? [...terminalButtons(entry, task, true), act("stop", t("Stop")), act("undo", t("Take back from {agent}", { agent }))]
         : [taskPrimary(entry, task, redrawKeepingScroll), see, ...terminalButtons(entry, task, false), show, act("undo", t("Take back from {agent}", { agent }))])]))]);
 }
+// The snapshot shows the rows an agent holds (#3518): they left the waiting-on-you count, so they must be seen here.
 function workStrip() {
-  const rows = liveHere() ? workRows() : [];
+  const live = liveHere(), rows = workRows().filter(({ task }) => live || ACTIVE_TASK.includes(task.result));
   if (!rows.length) return null;
   const strip = el("details", { id: "work-strip", class: "work-strip" }, [el("summary", { text: workSummary(rows) }), el("ul", { class: "work-rows" }, rows.map(workRow))]);
   const failed = rows.filter(({ task }) => !ACTIVE_TASK.includes(task.result) && task.result !== 'completed');
-  if (failed.length) {
+  if (live && failed.length) {
     const clear = el('button', { type: 'button', class: 'btn-quiet clear-failed', text: t('Clear failed runs') });
     clear.onclick = async () => {
       const reply = await hostPost('/rem/task', { action: 'clear_failed' });
@@ -729,7 +734,7 @@ function workStrip() {
   }
   strip.open = workOpen;
   strip.addEventListener("toggle", () => { workOpen = strip.open; });
-  followWork();
+  if (live) followWork();
   return strip;
 }
 // The strip follows the runs by itself, one timer for all of them; a run that ends redraws only the strip, so
