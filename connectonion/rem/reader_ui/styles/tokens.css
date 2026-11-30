@@ -33,9 +33,9 @@
     --night-rule: #222e33;
     --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     /* Lucid Viridian structural signal & <=1% Rose-Pink dawn awakening pulse */
-    --viridian: #007a5a;
-    --viridian-bright: #00dc96;
-    --viridian-wash: #eaf8f3;
+    --viridian: #007a45;
+    --viridian-bright: #00ff85;
+    --viridian-wash: #e8faf0;
     --rose-bright: #ff5492;
     --scrim: rgba(237, 242, 247, .76); /* behind sheets */
     /* Viridian activity heat (#3231): five steps mixed from viridian and paper, adapting automatically in dark mode. */
@@ -151,9 +151,9 @@
       --night-sub: #95a5ad;
       --night-rule: #1f2b30;
       --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
-      --viridian: #00dc96;
-      --viridian-bright: #00dc96;
-      --viridian-wash: #102822;
+      --viridian: #00ff85;
+      --viridian-bright: #00ff85;
+      --viridian-wash: #0c2a1c;
       --rose-bright: #ff5c97;
       --e-fuse: inset 0 0 0 1.5px rgba(255, 92, 151, .34);
       --scrim: rgba(11, 15, 17, .68);
@@ -189,9 +189,9 @@
     --night-sub: #95a5ad;
     --night-rule: #1f2b30;
     --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
-    --viridian: #00dc96;
-    --viridian-bright: #00dc96;
-    --viridian-wash: #102822;
+    --viridian: #00ff85;
+    --viridian-bright: #00ff85;
+    --viridian-wash: #0c2a1c;
     --rose-bright: #ff5c97;
     --e-fuse: inset 0 0 0 1.5px rgba(255, 92, 151, .34);
     --scrim: rgba(11, 15, 17, .68);
@@ -277,7 +277,7 @@
     --viridian: #9e1952;
     --viridian-bright: #ff5c97;
     --viridian-wash: #fdf0f5;
-    --rose-bright: #00dc96;
+    --rose-bright: #00ff85;
     --radius: 3px;
     --r-card: 4px;
     --r-inner: 3px;
@@ -299,7 +299,7 @@
       --viridian: #ff5c97;
       --viridian-bright: #ff5c97;
       --viridian-wash: #29121d;
-      --rose-bright: #00dc96;
+      --rose-bright: #00ff85;
     }
   }
   :root[data-skin="onion"][data-theme="dark"] {
@@ -317,7 +317,7 @@
     --viridian: #ff5c97;
     --viridian-bright: #ff5c97;
     --viridian-wash: #29121d;
-    --rose-bright: #00dc96;
+    --rose-bright: #00ff85;
   }
 
   /* Pluggable Skin 4 (#3470): Classic Desk — Original N3 monochrome ink-on-paper */
