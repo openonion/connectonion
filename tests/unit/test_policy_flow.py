@@ -339,3 +339,72 @@ def test_setting_a_policy_keeps_the_body_the_night_wrote(tmp_path):
     assert (tmp_path / 'people/li.policy.md').read_text().endswith('Partner for three years.\n\nKnows the Q4 plan.\n')
     with pytest.raises(ValueError):
         nodes.set_never(tmp_path, 'people/../../etc', 'x')
+
+
+# 6, 7: the trust agent reads the same index
+
+def agent(tmp_path, notebook=True):
+    from connectonion.network.trust import TrustAgent
+    co_dir = tmp_path / '.co'
+    co_dir.mkdir(exist_ok=True)
+    return TrustAgent('strict', co_dir=co_dir, notebook=tmp_path / 'book' if notebook else None), co_dir
+
+
+def signed_person(book, level='contact'):
+    policy(book, 'people/li', '---\nkind: person\nidentities:\n  - {id: "0xa11ce", type: agent, verified: signed}\n---\n')
+    nodes.set_level(book, 'people/li', level)
+    nodes.compile(book)
+
+
+def test_with_no_notebook_the_lists_decide_exactly_as_before(tmp_path):
+    trust, co_dir = agent(tmp_path, notebook=False)
+    (co_dir / 'whitelist.txt').write_text('0xa11ce\n')
+
+    assert trust.should_allow('0xa11ce').allow
+    assert not trust.should_allow('0xother').allow
+    assert trust.get_level('0xa11ce') == 'whitelist'
+    assert trust.briefing_for('0xa11ce')['max'] == 'public'
+    with pytest.raises(ValueError, match='notebook'):
+        trust.should_flow([NEWS], ['people/li'], 'gmail')
+
+
+def test_a_notebook_with_no_policy_files_changes_nothing(tmp_path):
+    trust, co_dir = agent(tmp_path)
+    (co_dir / 'whitelist.txt').write_text('0xa11ce\n')
+
+    assert trust.should_allow('0xa11ce').allow
+    assert not trust.should_allow('0xother').allow
+
+
+def test_a_verified_identity_the_owner_whitelisted_in_the_notebook_is_admitted(tmp_path):
+    trust, _ = agent(tmp_path)
+    signed_person(tmp_path / 'book', 'whitelisted')
+
+    assert trust.should_allow('0xA11CE').allow
+    assert trust.get_level('0xa11ce') == 'whitelist'
+    assert not trust.is_admin('0xa11ce')
+
+
+def test_an_address_a_page_merely_lists_is_still_a_stranger(tmp_path):
+    trust, _ = agent(tmp_path)
+    book = tmp_path / 'book'
+    policy(book, 'people/li', '---\nkind: person\nidentities:\n  - {id: "0xa11ce", type: agent, verified: none}\ntrust: {level: contact}\n---\n')
+    nodes.compile(book)
+
+    assert not trust.should_allow('0xa11ce').allow
+    assert trust.get_level('0xa11ce') == 'stranger'
+
+
+def test_blocked_in_the_list_beats_whitelisted_in_the_notebook_and_the_reverse(tmp_path):
+    trust, co_dir = agent(tmp_path)
+    signed_person(tmp_path / 'book', 'whitelisted')
+    (co_dir / 'blocklist.txt').write_text('0xa11ce\n')
+    assert not trust.should_allow('0xa11ce').allow
+    assert trust.get_level('0xa11ce') == 'blocked'
+
+    (co_dir / 'blocklist.txt').write_text('')
+    (co_dir / 'whitelist.txt').write_text('0xa11ce\n')
+    nodes.set_level(tmp_path / 'book', 'people/li', 'blocked')
+    nodes.compile(tmp_path / 'book')
+    assert not trust.should_allow('0xa11ce').allow
+    assert trust.is_blocked('0xa11ce')
