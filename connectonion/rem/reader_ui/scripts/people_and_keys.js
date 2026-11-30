@@ -972,6 +972,7 @@ function personPage(r) {
 }
 // What they know from me (#3547): each thing sent to them, newest first, as a sentence that says who sent it and how.
 // A record of the past, so no count and no action; a person who was told nothing has no section at all.
+const TOLD_SHOWN = 8;
 const TOLD_VIA = { outlook: "Outlook", gmail: "Gmail", lark: "Lark", whatsapp: "WhatsApp" };
 function personTold(r) {
   if (!r.told?.length) return null;
@@ -983,7 +984,11 @@ function personTold(r) {
     const doubt = row.disagrees ? el("span", { class: "told-doubt", text: (uiLanguage === "zh" ? "" : " ") + t("The outbox and the draft do not agree about this send.") }) : null;
     return el("li", {}, [el("span", { class: "d", text: fmtDate(row.at) }), el("span", { class: "x" }, [who + (uiLanguage === "zh" ? "" : " "), ...what, doubt])]);
   });
-  return el("section", { class: "widget r4-sec r4-told", id: "what-they-know" }, [widgetHead("message-square-reply", t("What they know from me")), el("ol", {}, rows)]);
+  // A year of mail to one person is hundreds of rows: the newest eight, and the rest behind one button.
+  const list = el("ol", {}, rows.slice(0, TOLD_SHOWN));
+  const more = rows.length > TOLD_SHOWN ? el("button", { type: "button", class: "chip ghost tl-more", text: t("Show all {n} entries", { n: rows.length }) }) : null;
+  if (more) more.onclick = () => { list.append(...rows.slice(TOLD_SHOWN)); more.remove(); };
+  return el("section", { class: "widget r4-sec r4-told", id: "what-they-know" }, [widgetHead("message-square-reply", t("What they know from me")), list, more]);
 }
 // 策略 / Policy (#3542): what may flow to this counterpart, one row of words per topic, each in the one state the
 // owner chose: it flows by itself, it asks him first, or it is never mentioned. The same section on a person, an
@@ -1017,7 +1022,7 @@ function policyFacts(r, policy) {
   }
   if (r.category === "devices") {
     if (policy.reach?.length) lines.push(t("Reached by {how}.", { how: join(policy.reach.map(String)) }));
-    say("It belongs to {who}.", policyEdges(policy, "belongs_to", true));
+    say("It belongs to {who}.", policyEdges(policy, "belongs_to", true).map(who => who === "someone else" ? t("someone else") : who));
     say("{who} can log in.", policyEdges(policy, "can_log_in", false));
     if (policy.store_level) lines.push(t({ public: "It may hold what is public.", personal: "It may hold what is personal, not what is sensitive.",
       sensitive: "It may hold everything, sensitive material included." }[policy.store_level] || policy.store_level));
@@ -1091,13 +1096,29 @@ function policySection(r) {
   if (!policy) return null;
   const section = el("section", { class: "widget r4-sec r4-policy", id: "policy" }, [widgetHead("key", t("Policy"))]);
   const rows = policy.topics.map((row, index) => policyRow(r, row, section, index));
-  const level = POLICY_LEVELS[policy.level] && !["agents", "devices"].includes(r.category) && policy.level !== "stranger"
+  // Always the level, in words, a stranger's too: on a real notebook most people are strangers, and a section
+  // that opened on an empty input said nothing about where they stand.
+  const level = POLICY_LEVELS[policy.level] && !["agents", "devices"].includes(r.category)
     ? el("p", { class: "pol-level", text: t(POLICY_LEVELS[policy.level]) }) : null;
+  // What the night wrote about them: the relationship and what they already know. Two lines at rest.
+  const body = policy.body ? el("p", { class: "pol-body", tabindex: "0", role: "button", "aria-expanded": "false", text: policy.body }) : null;
+  if (body) body.onclick = body.onkeydown = event => {
+    if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
+    event.preventDefault();
+    body.setAttribute("aria-expanded", String(body.getAttribute("aria-expanded") !== "true"));
+  };
+  // A machine nobody claimed: until he says whose it is, everything stored there asks first.
+  const claim = policy.unclaimed ? el("p", { class: "pol-claim" }, [el("span", { text: t("Nobody has said whose machine this is, so anything stored here asks you first. Whose is it?") }),
+    ...(REM.live ? [["mine", "Mine"], ["other", "Someone else's"]].map(([mode, words]) => {
+      const button = el("button", { type: "button", class: "pol-claim-b", "data-focus": "claim:" + mode, text: t(words) });
+      button.onclick = () => policySave(r, { action: "owner", mode }, section);
+      return button;
+    }) : [])]) : null;
   const problems = policy.problems.map(problem => el("p", { class: "pol-problem",
     text: t("This line was not counted: {what}", { what: problem.entry }) + (uiLanguage === "zh" ? "（" : " (") + problem.why + (uiLanguage === "zh" ? "）" : ")") }));
   const waiting = policy.waiting ? el("p", { class: "pol-waiting" }, [el("a", { href: "#view=open",
     text: t(policy.waiting === 1 ? "1 thing for them is waiting for your answer" : "{n} things for them are waiting for your answer", { n: policy.waiting }) })]) : null;
-  section.append(...[policyFacts(r, policy), level, rows.length ? el("ul", { class: "pol-topics" }, rows) : null,
+  section.append(...[policyFacts(r, policy), claim, level, body, rows.length ? el("ul", { class: "pol-topics" }, rows) : null,
     REM.live ? policyAdd(r, section) : null, ...problems, waiting].filter(Boolean));
   return section;
 }

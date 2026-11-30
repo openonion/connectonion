@@ -51,14 +51,19 @@ def test_a_policy_file_beside_a_page_is_not_a_second_page(tmp_path):
     assert Notebook(tmp_path).list('people') == ['people/mara.md', 'people/tomas.md']
 
 
-def test_the_owners_reader_carries_each_policy_and_a_node_without_one_carries_none(tmp_path):
+def test_the_owners_reader_carries_each_policy_and_someone_without_one_is_a_stranger_with_nothing_open(tmp_path):
+    """A person nobody wrote a policy for used to carry no policy, so their page had no section and nowhere to
+    make the first choice; the old "no permissions inferred yet" panel sat there instead. They now carry the
+    unwritten one: a stranger, nothing open. The owner's own page carries none."""
     found = records(book(tmp_path), local=True)
 
     mara = found['people/mara.md']['policy']
     assert (mara['level'], mara['never'], mara['open'], mara['waiting']) == ('contact', ['fundraising'], [], 0)
     assert {'rel': 'manages', 'other': 'agents/shared-desk', 'out': True, 'verified': True} in mara['edges']
     page(tmp_path, 'people/nobody.md', 'Nobody Yet')
-    assert 'policy' not in records(tmp_path, local=True)['people/nobody.md']
+    nobody = records(tmp_path, local=True)['people/nobody.md']['policy']
+    assert (nobody['level'], nobody['topics'], nobody['unwritten']) == ('stranger', [], True)
+    assert 'unwritten' not in mara and mara['body'] == 'Partner for three years.'
 
 
 def test_a_shared_agent_names_everyone_who_manages_it_and_which_links_are_verified(tmp_path):
@@ -214,3 +219,29 @@ def test_the_nights_change_names_the_other_approver_as_their_page_does(tmp_path)
     changed = policy_view.night_changes(tmp_path)
 
     assert changed['policies'][0]['waits_for_others'] == ["Mara's contract (Mara Ostrowski)"]
+
+
+def test_a_machine_nobody_claimed_says_so_and_the_owners_answer_is_his_decision(host):
+    policy(host.root, 'devices/staging', '---\nkind: device\nreach: ["ssh deploy@staging"]\n---\n')
+    nodes.compile(host.root)
+    cookie = f'co_rem={host.token}'
+    assert records(host.root, local=True)['devices/staging.md']['policy']['unclaimed'] is True
+
+    status, _, body = call(host.routes, 'POST', '/rem/policy', cookie=cookie,
+                           body=json.dumps({'page': 'devices/staging.md', 'action': 'owner', 'mode': 'mine'}).encode())
+
+    answered = json.loads(body)['policy']
+    assert status == 200 and 'unclaimed' not in answered
+    assert {'rel': 'belongs_to', 'other': 'me', 'out': True, 'verified': True} in answered['edges']
+    for bad in ({'page': 'people/mara.md', 'action': 'owner', 'mode': 'mine'}, {'page': 'devices/staging.md', 'action': 'owner', 'mode': 'ours'}):
+        assert call(host.routes, 'POST', '/rem/policy', cookie=cookie, body=json.dumps(bad).encode())[0] == 400
+
+
+def test_a_counterpart_whose_policy_changed_only_in_its_body_is_not_listed_with_nothing_under_it(tmp_path):
+    from connectonion.rem.files import state_path, write_json
+    book(tmp_path)
+    write_json(state_path(tmp_path, 'policy-changes.json'), {'at': '2026-11-30T03:00:00Z', 'policies': [
+        {'node': 'people/mara', 'flows_by_itself': [], 'waits_for_you': [], 'waits_for_others': []},
+        {'node': 'people/tomas', 'flows_by_itself': [], 'waits_for_you': ['pricing'], 'waits_for_others': []}]})
+
+    assert [row['page'] for row in reader.snapshot(tmp_path, local=True)['policy_changes']['policies']] == ['people/tomas.md']

@@ -61,13 +61,24 @@ def _told(root: Path) -> set[str]:
     return {node + ".md" for row in record.rows(root) for node in row.get("to", [])}
 
 
+def _sends(root: Path) -> dict[str, int]:
+    """{page: how many things the owner himself sent them}: who a policy is worth writing for first."""
+    counts = {}
+    for row in record.rows(root):
+        if row.get("decided_by") == "owner" and row.get("flow") == "tell":
+            for node in row.get("to", []):
+                counts[node + ".md"] = counts.get(node + ".md", 0) + 1
+    return counts
+
+
 def candidates(root: Path) -> list[str]:
     """Counterpart pages whose policy waits: changed since it was written; before the baseline, those the
-    owner already sent something. Read-only."""
-    marks, pages = read_json(state_path(root, MARKS), None), _pages(root)
-    if marks is None:
-        return sorted(set(pages) & _told(root))
-    return sorted(path for path, text in pages.items() if marks.get(path) != digest(text))
+    owner already sent something. Whoever he writes to most comes first, because a round offers only
+    `limits.policies_per_round` of them and the rest wait for the next. Read-only."""
+    marks, pages, sends = read_json(state_path(root, MARKS), None), _pages(root), _sends(root)
+    waiting = (set(pages) & _told(root) if marks is None
+               else {path for path, text in pages.items() if marks.get(path) != digest(text)})
+    return sorted(waiting, key=lambda path: (-sends.get(path, 0), path))
 
 
 def baseline(root: Path) -> None:
@@ -99,6 +110,13 @@ def _owner_rows(root: Path, node_id: str) -> list[dict]:
     return [{key: row[key] for key in ("id", "at", "flow", "what", "via") if key in row} for row in rows[-OWNER_ROWS:]]
 
 
+def _language(root: Path) -> str:
+    """What the owner reads: the first of `languages`, else the language his pages are written in."""
+    from .config import read_config
+    config = read_config(root)
+    return (config.get("languages") or [config.get("language") or "en"])[0]
+
+
 def prepare(root: Path, records: list[str], *, directory: Path, native: bool = False) -> dict:
     book, compiled = Notebook(root), nodes.index(root)
     before = {path: book.read(path) for path in records}
@@ -113,8 +131,10 @@ def prepare(root: Path, records: list[str], *, directory: Path, native: bool = F
         write_json(directory / "flows" / f"{node_key}.json", _owner_rows(root, node_id), readable=True)
     output = directory / "candidate.json"
     task = (f"<co_rem_task> Write the policy for {len(ids)} counterparts: "
-            f"{', '.join(f'{key} = {node_of(path)}' for key, path in ids.items())}. For each read pages/ID.md, "
-            f"policies/ID.json and flows/ID.json in {directory}. Write the JSON object to {output}. </co_rem_task>")
+            f"{', '.join(f'{key} = {node_of(path)}' for key, path in ids.items())}. The files are named by these "
+            f"ids, not by the counterpart's name: for n1 read {directory}/pages/n1.md, {directory}/policies/n1.json "
+            f"and {directory}/flows/n1.json, and so on. Write every topic and every body in the language "
+            f"`{_language(root)}`. Write the JSON object to {output}. </co_rem_task>")
     if native:
         prompt = "/rem-policy " + task
     else:
@@ -143,10 +163,18 @@ def check(root: Path, task: dict, output: dict) -> dict:
     plan = {"nodes": {}, "usage": output.get("usage") or {}}
     for row in rows:
         path = task["ids"][row["id"]]
+        # An edge or an identity in another shape is said so in the night's report: dropping it silently read
+        # as "the model saw no relation", when it had written one the code could not read.
+        malformed = [{"field": part, "entry": json.dumps(entry, ensure_ascii=False)[:120], "why": f"expected {shape}"}
+                     for part, keys, shape in (("edges", ("rel", "to"), '{"rel": …, "to": "kind/name" or "me"}'),
+                                               ("identities", ("id",), '{"id": "mail:…", "type": …}'))
+                     for entry in (row.get(part) if isinstance(row.get(part), list) else [])
+                     if not isinstance(entry, dict) or any(not entry.get(key) for key in keys)]
         plan["nodes"][path] = {
+            "malformed": malformed,
             "before": task["before"][path], "body": str(row.get("body") or "").strip(),
-            "identities": _rows(row.get("identities"), ("id", "type", "seen")),
-            "edges": _rows(row.get("edges"), ("rel", "to", "seen")),
+            "identities": [found for found in _rows(row.get("identities"), ("id", "type", "seen")) if found.get("id")],
+            "edges": [edge for edge in _rows(row.get("edges"), ("rel", "to", "seen")) if edge.get("rel") and edge.get("to")],
             "open": _rows(row.get("open"), ("topic", "tags", "level", "evidence", "why")),
             "ask": _rows(row.get("ask"), ("topic", "tags", "by", "seen"))}
     return plan
@@ -164,9 +192,11 @@ def _apply(root: Path, node_id: str, entry: dict, refused: list) -> None:
     def refuse(part, what, why):
         refused.append({"node": node_id, "field": part, "entry": what, "why": why})
 
+    for bad in entry.get("malformed", []):
+        refuse(bad["field"], bad["entry"], bad["why"])
     edges = [edge for edge in entry["edges"] if edge.get("rel") in nodes.EDGES and _is_node(root, edge.get("to", ""))]
     for edge in entry["edges"]:
-        if edge not in edges:
+        if edge not in edges and edge.get("rel") and edge.get("to"):
             refuse("edges", f"{edge.get('rel')} {edge.get('to')}", "not a relation between nodes")
     path = nodes._path(root, node_id)
     kept = nodes.parse_policy(path.read_text(encoding="utf-8"), source=str(path))[1] if path.exists() else ""

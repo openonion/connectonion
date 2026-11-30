@@ -41,6 +41,9 @@ def _one(compiled: dict, node_id: str) -> dict:
         'level': node['level'], 'never': list(node['never']), 'autonomy': node.get('autonomy', 'draft'),
         'open': opened, 'topics': topics, 'edges': edges, 'problems': problems,
     }
+    # A machine nobody claimed: the page asks whose it is, because until then everything stored there asks.
+    if node['kind'] == 'device' and not any(edge['rel'] == 'belongs_to' and edge['out'] for edge in edges):
+        policy['unclaimed'] = True
     if node['kind'] in ('agent', 'device'):
         reached, _ = flow.audience(compiled, [node_id])
         policy['reaches'] = [other for other in reached if other != node_id]
@@ -57,12 +60,25 @@ def _waiting(root: Path) -> dict:
     return counts
 
 
+def _body(root: Path, node_id: str) -> str:
+    """What the night wrote about this counterpart, for the owner to read above his choices."""
+    path = nodes._path(root, node_id)
+    return nodes.parse_policy(path.read_text(encoding='utf-8'), source=str(path))[1].strip() if path.exists() else ''
+
+
 def policies(root: Path) -> dict:
     """{page path: policy} for every person, organisation, agent and device that has a compiled node."""
     compiled = nodes.index(root)
     waiting = _waiting(root)
-    return {node_id + '.md': {**_one(compiled, node_id), 'waiting': waiting.get(node_id, 0)}
+    return {node_id + '.md': {**_one(compiled, node_id), 'body': _body(root, node_id), 'waiting': waiting.get(node_id, 0)}
             for node_id in compiled['nodes'] if node_id.split('/', 1)[0] in SHOWN}
+
+
+def unwritten() -> dict:
+    """The policy of a person or organisation nobody wrote one for: a stranger, nothing open, nothing asked.
+    The page still has the section, because that is where the owner makes his first choice for them."""
+    return {'level': 'stranger', 'never': [], 'autonomy': 'draft', 'open': [], 'topics': [], 'edges': [],
+            'problems': [], 'body': '', 'waiting': 0, 'unwritten': True}
 
 
 def stubs(root: Path, have: set) -> list[dict]:
@@ -92,6 +108,8 @@ def editable(page, action, words, mode=None) -> bool:
     in a short sentence, on a node the reader shows."""
     if not (isinstance(page, str) and isinstance(words, str)):
         return False
+    if action == 'owner':   # 我的 / 别人的, on a device page
+        return page.startswith('devices/') and page.endswith('.md') and '/' not in page[8:] and mode in ('mine', 'other')
     if not (action == 'lift' and mode is None or action == 'topic' and mode in nodes.MODES):
         return False
     folder, _, name = page.partition('/')
@@ -107,13 +125,16 @@ def edit(root: Path, page: str, action: str, words: str, mode: str = None, tags:
                        'and a choice: auto, ask or never')
     node_id, topic = page[:-3], ' '.join(words.split())
     with maintenance_lock(root):
-        if action == 'lift':
+        if action == 'owner':
+            nodes.set_owner(root, node_id, mine=mode == 'mine')
+        elif action == 'lift':
             nodes.set_never(root, node_id, topic, lifted=True)
         else:
             known = [str(tag) for tag in tags or [] if isinstance(tag, str)][:12]
             nodes.set_topic(root, node_id, topic, known or [topic], mode)
         compiled = nodes.compile(root)
-    return {'page': page, 'policy': {**_one(compiled, node_id), 'waiting': _waiting(root).get(node_id, 0)}}
+    return {'page': page, 'policy': {**_one(compiled, node_id), 'body': _body(root, node_id),
+                                     'waiting': _waiting(root).get(node_id, 0)}}
 
 
 def night_changes(root: Path) -> dict | None:
@@ -130,4 +151,6 @@ def night_changes(root: Path) -> dict | None:
     named = lambda item: re.sub(r'\(((?:%s)/[^)\s]+)\)' % '|'.join(SHOWN), lambda found: f'({_name(root, found.group(1))})', str(item))
     return {'at': report.get('at', ''), 'policies': [
         {'page': row['node'] + '.md', **{key: [named(item) for item in row.get(key, [])] for key in keys}}
-        for row in report['policies'] if isinstance(row, dict) and str(row.get('node', '')).split('/', 1)[0] in SHOWN]}
+        for row in report['policies'] if isinstance(row, dict) and str(row.get('node', '')).split('/', 1)[0] in SHOWN
+        # A counterpart whose file changed only in its body has nothing to say here: a name over no line read as a fault.
+        and any(row.get(key) for key in keys)]}

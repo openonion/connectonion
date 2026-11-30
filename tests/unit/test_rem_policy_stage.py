@@ -227,3 +227,25 @@ def test_a_send_the_old_files_recorded_is_evidence_by_the_time_the_step_looks(bo
     assert [row["id"] for row in read_json(book.root / "t1/flows/n1.json", [])] == [rows[0]["id"]]
     native_round.prepare_policy(book.root, {"phase": "sync"}, read_config(book.root), book.root / "t2")
     assert len(json.loads(listing().output)["data"]) == 1      # copied once
+
+
+def test_whoever_the_owner_writes_to_most_waits_first(book):
+    book.write("people/adi.md", MIRA.replace("Mira Osei", "Adi Rao"))
+    owner_sent(book.root, "people/mira-osei")
+    for _ in range(3):
+        owner_sent(book.root, "people/adi")
+
+    assert policy_stage.candidates(book.root) == ["people/adi.md", "people/mira-osei.md"]
+
+
+def test_an_edge_in_another_shape_is_refused_out_loud_and_the_task_names_the_files_and_the_language(book):
+    owner_sent(book.root)
+    task, result = run(book, ["people/mira-osei.md"], reply(n1={
+        "body": "Mira is a student in the capstone course.",
+        "edges": [{"id": "orgs/harbour-university", "type": "member_of"},
+                  {"rel": "member_of", "to": "orgs/harbour-university", "seen": "gmail:fixture:1"}]}))
+
+    assert [(row["field"], row["why"]) for row in result["refused_policy"]] == [
+        ("edges", 'expected {"rel": …, "to": "kind/name" or "me"}')]
+    assert [(edge["rel"], edge["to"]) for edge in nodes.index(book.root)["edges"]] == [("member_of", "orgs/harbour-university")]
+    assert "pages/n1.md" in task["prompt"] and "in the language `en`" in task["prompt"]

@@ -407,6 +407,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         for record in records:
             if record["path"] in held_policies:
                 record["policy"] = held_policies[record["path"]]
+            elif record.get("category") in ("people", "orgs") and record["path"] != owner:
+                record["policy"] = policy_view.unwritten()
     from .reader_model import graph_snapshot, topic_mentions
     from .topic_map import scan_topics, topic_aliases
     # A topic stub has no links of its own yet; the cited sentences that name it are the links.

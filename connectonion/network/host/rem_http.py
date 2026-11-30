@@ -424,10 +424,10 @@ async def _action(scope, receive, send, root, headers):
         # not set from the page.
         from ...rem import policy_view
         if (not isinstance(body, dict) or not isinstance(body.get("tags", []), list)
-                or not policy_view.editable(body.get("page"), body.get("action"), body.get("words"), body.get("mode"))):
+                or not policy_view.editable(body.get("page"), body.get("action"), body.get("words", ""), body.get("mode"))):
             await _reply(send, 400, json.dumps({"error": "Expected a person, organisation, agent or device page, a short sentence, and a choice: auto, ask or never"}), "application/json")
             return
-        operation = lambda: policy_view.edit(root, body["page"], body["action"], body["words"], body.get("mode"), body.get("tags"))
+        operation = lambda: policy_view.edit(root, body["page"], body["action"], body.get("words") or "", body.get("mode"), body.get("tags"))
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
         operation = lambda: request_language(root, body.get("language"))

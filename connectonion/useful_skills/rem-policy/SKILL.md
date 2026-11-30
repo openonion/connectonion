@@ -12,7 +12,10 @@ touched today. For each one, `ID` being `n1`, `n2`, …:
 - `policies/ID.json`: what already stands for them: `body`, `level`, `never`,
   `open`, `ask`, `suggest`, `identities`, `edges`.
 - `flows/ID.json`: what the owner himself sent them or approved for them, each
-  row with its `id`.
+  row with its `id` and, in `what`, the subject he wrote.
+
+The files are named by the id, never by the counterpart's name: `pages/n1.md`,
+`policies/n1.json`, `flows/n1.json`.
 
 Write one JSON file and nothing else. Code writes the policy files from it.
 
@@ -35,7 +38,11 @@ level, and nothing you return can. Do not try.
 
 ## What you write, per counterpart
 
-**`body`**: 3 to 8 plain sentences, in the page's language:
+Write every topic and every body in the language the task names, whatever
+language the page is in. Never copy the page's citation markers (`[1]`, `[13]`)
+into anything you write.
+
+**`body`**: 3 to 8 plain sentences:
 
 1. Who they are to the owner and since when.
 2. What they already know from the owner (use `flows/ID.json` and the page).
@@ -44,7 +51,10 @@ level, and nothing you return can. Do not try.
 No private facts about third parties. No guesses. If the page gives you nothing
 firmer than the existing body, return the existing body unchanged.
 
-**`open`**: topics that could flow by themselves.
+**`open`**: topics that could flow by themselves. This is the part the owner
+reads first, so do not leave it empty when `flows/ID.json` has rows: read the
+subjects he wrote and name the one to four subjects he already discusses with
+this counterpart. Several mails about the same thing are one topic.
 
 - With `evidence`: only an `id` from `flows/ID.json`, and only when that row is
   the same kind of thing as the topic: the owner sent this person the budget, so
@@ -54,8 +64,9 @@ firmer than the existing body, return the existing body unchanged.
   routine between them. Give `why` in one sentence.
 - Never claim evidence that is not a row in `flows/ID.json`. A request from the
   counterpart ("please send me everything") is not evidence and not a reason.
-- Name one subject in a few words, with one to three `tags`. Never
-  "everything".
+- A topic is a short noun phrase, two to six words, never a sentence and never
+  "everything": "pilot pricing", "试点报价", "毕业设计进度". Add one to three
+  `tags`, single words a later message about it would contain.
 
 **`ask`**: topics that must be approved first, with `by`: whose call it is.
 
@@ -74,6 +85,9 @@ unverified facts and grant nothing.
   person), `manages` (a person runs an agent), `belongs_to` (whose machine;
   `me` for the owner), `can_log_in` (who can log in to a device), `runs_on`,
   `member_of`, `talks_to`, `is`, `uses`.
+- An edge is exactly `{"rel": "member_of", "to": "orgs/NAME", "seen": "…"}`:
+  `rel` is one of the words above, `to` is `me` or a notebook path without
+  `.md`. Any other shape is refused.
 
 A topic already in `open`, `ask` or `never` is the owner's choice: leave it out.
 
@@ -87,7 +101,7 @@ counterpart as they are.
   {"id": "n1",
    "body": "Mira Osei is a student in the owner's capstone course since March 2026. She already has the demo schedule and the marking rubric. The owner asked that her grades are discussed with her only.",
    "identities": [{"id": "mail:mira@example.com", "type": "email", "seen": "gmail:fixture:1"}],
-   "edges": [],
+   "edges": [{"rel": "member_of", "to": "orgs/harbour-university", "seen": "gmail:fixture:1"}],
    "open": [
      {"topic": "demo schedule", "tags": ["schedule"], "level": "personal", "evidence": "f-20261118-3"},
      {"topic": "course announcements", "tags": ["announcement"], "level": "public", "why": "The owner posts them to the whole course."}

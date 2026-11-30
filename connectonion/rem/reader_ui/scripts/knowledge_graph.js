@@ -1510,7 +1510,9 @@ function permissionsPanel(r) {
   if (lines.length) {
     return panel("Permissions", [el("ul", { class: "perm-list" }, lines.map(line => el("li", { html: inline(line, r.path) })))]);
   }
-  return panel("Permissions", [el("p", { class: "perm-empty", text: t("No permissions inferred yet") })]);
+  // Nothing to list: the page's 策略 section says where they stand (#3542). The old "none inferred yet" line
+  // sat beside it and said the opposite.
+  return null;
 }
 function pageJumpBar(r, toc) {
   if (toc.length < 2) return null;

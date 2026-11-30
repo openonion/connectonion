@@ -787,6 +787,12 @@ def prepare_policy(root, cursor, config, directory):
     # What the owner already sent, as the old files recorded it, is copied into the flow record first: those
     # rows are the evidence an `open` entry may cite, and the people in them are who waits before the baseline.
     policy.backfill(root)
+    # The agents REM hands to, this machine and the registered servers get a policy file from what code
+    # already knows, so the Agent and Device lists are not empty on a notebook that uses them every day.
+    from . import policy_own
+    if policy_own.ensure(root):
+        from ..network.trust import nodes
+        nodes.compile(root)
     policy_stage.baseline(root)
     attempted = cursor.setdefault("policy_attempts", [])
     room = config["limits"].get("policies_per_round", 0) - len(attempted)
