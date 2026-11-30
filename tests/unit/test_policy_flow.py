@@ -498,3 +498,12 @@ def test_a_shared_agents_topic_can_wait_on_its_other_manager(tmp_path):
                                ['agents/shared'], 'agent', flow='hand', judge=lambda brief: True)
 
     assert (decided.outcome, decided.approver) == ('ask', 'people/wang')
+
+
+def test_rows_written_at_once_from_many_threads_each_get_their_own_id(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(8) as pool:
+        ids = list(pool.map(lambda n: record.append(tmp_path, flow='tell', what=[NEWS], to=['people/li'], via='t')['id'], range(40)))
+
+    assert len(set(ids)) == 40
+    assert [row['id'] for row in record.rows(tmp_path)] == [f'{ids[0].rsplit("-", 1)[0]}-{n}' for n in range(1, 41)]
