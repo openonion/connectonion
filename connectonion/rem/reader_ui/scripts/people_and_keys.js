@@ -1463,10 +1463,12 @@ function peopleChooser(draw, config = {}) {
   button.onclick = () => { panel.hidden = !panel.hidden; button.setAttribute("aria-expanded", String(!panel.hidden)); };
   return el("div", { class: "people-chooser" }, [button, panel]);
 }
-// Who is not in the table, in one grey line under it: never a count of who is waiting.
+// Who is not in the table, in one grey line under it: never a count of who is waiting. It opens on everyone known
+// (#3538), the total the graph counts with, since the table above folds quiet friends away; the head stays the
+// page's name alone (#2991).
 function peopleFoot() {
   const { held, service } = peopleExclusions(), missing = REM.people_coverage?.missing;
-  const notes = [missing ? t("{n} people you write to have no page yet", { n: missing }) : "",
+  const notes = [t("{n} people known", { n: notebookTotal("people") }), missing ? t("{n} people you write to have no page yet", { n: missing }) : "",
     held ? t("{n} possible contacts are held for review, outside this list.", { n: held }) : "",
     service ? t("{n} service or institutional senders are excluded from People.", { n: service }) : ""].filter(Boolean);
   return el("div", { class: "r4-foot" }, [notes.length ? el("p", { class: "held-note", text: notes.join(" · ") }) : null, contactDirectory(), friendFold("resting"), friendFold("quiet"), machineDirectory()]);
@@ -1562,7 +1564,7 @@ function peopleView(items, config = {}) {
   });
   draw();
   main.appendChild(el("div", { class: "r4 r4-people wide " + (config.className || "") }, [
-    el("div", { class: "people-head" }, [el("h1", { text: config.title || label(category) }), config.views || null, find, sortSelect, peopleChooser(draw, config)]), config.filters ? config.filters(draw) : null, scroller, moreWrap, empty, config.foot ? config.foot() : category === "people" ? peopleFoot() : null]));
+    el("div", { class: "people-head" }, [el("h1", { text: config.title || label(category) }), config.total ? el("span", { class: "mono head-total", text: config.total }) : null, config.views || null, find, sortSelect, peopleChooser(draw, config)]), config.filters ? config.filters(draw) : null, scroller, moreWrap, empty, config.foot ? config.foot() : category === "people" ? peopleFoot() : null]));
 }
 
 function categoryCount(c, counts, total) {

@@ -5507,7 +5507,8 @@ def test_sessions_group_by_day_merge_repeats_curtain_private_work_and_lead_with_
     expect(page.locator(".session-day").first).to_have_text("TodayFri")
     merged = page.locator(".session-row").filter(has_text="Release the reader")
     expect(merged).to_have_count(1)
-    expect(merged.locator(".session-meta")).to_have_text("Alpha · 12 turns · 2 sessions · 1 to-do")
+    # Each number says what it counts (#3540): two same-titled sessions, and the turns of both, not the first one's.
+    expect(merged.locator(".session-meta")).to_have_text("Alpha · 2 sessions with this title · 24 turns in all · 1 to-do")
     curtains = page.locator(".session-curtain")
     expect(curtains).to_have_count(2)
     assert "Plan source citations" not in page.locator("#main").inner_text()

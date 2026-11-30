@@ -171,12 +171,25 @@ function tagBar(c, records) {
     ...readable.map(link), more]);
 }
 const TAG_LISTS = ["people", "orgs", "agents", "devices", "projects", "skills", "decisions", "principles"];
+// The notebook's clock (#3517): config.yaml's schedule.timezone, carried as REM.timezone. A notebook without a valid
+// one draws in UTC and says so (zoneGuessed); an older payload's status sentence «Unknown (UTC reporting fallback
+// only)» is not a zone, and handing it to Intl threw a RangeError instead of degrading.
+function notebookZone() {
+  const name = typeof REM !== "undefined" && REM ? REM.timezone ?? REM.status?.timezone ?? "" : "";
+  if (notebookZone.seen !== name) {
+    let valid = false;
+    try { valid = !!name && !!new Intl.DateTimeFormat("en-US", { timeZone: name }); } catch { valid = false; }
+    Object.assign(notebookZone, { seen: name, zone: valid ? name : "UTC", guessed: !valid });
+  }
+  return notebookZone.zone;
+}
+function zoneGuessed() { notebookZone(); return notebookZone.guessed; }
 function calendarDay(iso) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) return String(iso);
   const d = new Date(iso);
   if (isNaN(d)) return "";
   // One formatter per time zone: building one per call made a 1,400-person People table measurably slower (#3346).
-  const zone = REM.status?.timezone || "UTC";
+  const zone = notebookZone();
   // Kept on the function itself, so it travels with calendarDay wherever the function is used alone.
   if (calendarDay.zone !== zone) Object.assign(calendarDay, { zone, format: new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }) });
   const parts = calendarDay.format.formatToParts(d);
@@ -208,7 +221,7 @@ function datesInProse(text) {
 function fmtTime(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
-  return isNaN(d) ? iso : fmtDate(iso) + " · " + d.toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit", timeZone: REM.status?.timezone || "UTC" });
+  return isNaN(d) ? iso : fmtDate(iso) + " · " + d.toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit", timeZone: notebookZone() });
 }
 function shortDate(day) {
   return fmtDate(day);

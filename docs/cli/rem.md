@@ -2508,8 +2508,10 @@ pinned to that edge: it comes into view with the draft.
   person nobody told anything has no such section, and a shared page never
   carries one. The rows are derived when the page is built, read-only, from
   `.state/approvals.json` and `.state/drafts/` by `connectonion/rem/flows.py`,
-  whose docstring holds the one flow schema; a recipient is matched to a person
-  by the addresses on that person's own Email line. When the outbox and the
+  whose docstring holds the one flow schema; a recipient (the reply's `to`, and
+  an Outlook reply's cc) is matched to a person by the addresses on that
+  person's own Email line, and a chat recipient with no address is kept as
+  `<channel>:<to>`. When the outbox and the
   draft tell one send differently, both are kept and the row says they do not
   agree. A send-tier change, a consent and a mark tell nobody anything and are
   not flows. Since #3542 the rows come first from the flow record,

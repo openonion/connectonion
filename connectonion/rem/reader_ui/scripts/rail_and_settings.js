@@ -512,7 +512,7 @@ function firstMapBrief() {
   const mapped = counts.reduce((n, row) => n + (row.mapped || 0), 0);
   const written = counts.reduce((n, row) => n + (row.written || 0), 0);
   if (lastPass() || !mapped || written) return null;
-  const people = inCategory("people").length;
+  const people = notebookTotal("people");
   const { held, service } = peopleExclusions();
   const preview = el("span", { text: t(REM.status?.worker?.enabled ? "Unwritten pages queued for tonight" : "Unwritten pages pending — background updates off") });
   const brief = el("section", { class: "morning first-map", "aria-label": t("Source map and next step") }, [

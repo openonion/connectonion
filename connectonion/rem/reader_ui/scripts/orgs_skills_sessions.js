@@ -256,6 +256,7 @@ const ORG_TABLE_ZH = {
   "company": "公司", "service": "服务", "team": "团队", "course": "课程", "event": "活动",
   "club": "社团",
   "Filter organisations, people, domains": "搜索组织、联系人或域名",
+  "{n} at the top level": "顶层 {n} 个", "{n} units inside them": "下属单位 {n} 个", "1 unit inside them": "下属单位 1 个",
 };
 function orgTableT(key, values = {}) {
   return uiLanguage === "zh" && ORG_TABLE_ZH[key] ? ORG_TABLE_ZH[key].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "") : orgT(key, values);
@@ -380,6 +381,16 @@ function orgTableChildren(d, seen = new Set()) {
     return child;
   });
 }
+// The title counts every organisation with a page, a unit inside another included, as the graph does (#3538: the
+// title said 51 where the graph said 73). A tag filter narrows it to the pages the list then holds; with none it is
+// the notebook's total. The list shows units under their organisation, so its rows are fewer, and the head says how
+// many in words rather than leaving a second bare total.
+function orgPagesShown() { return route().tag ? listRows("orgs").length : notebookTotal("orgs"); }
+function orgsTopLevel(rows) {
+  const units = listRows("orgs").filter(page => byPath(page.parent)).length;
+  if (rows === orgPagesShown()) return null;
+  return orgTableT("{n} at the top level", {n: rows}) + (units ? " · " + orgTableT(units === 1 ? "1 unit inside them" : "{n} units inside them", {n: units}) : "");
+}
 function orgsView() {
   document.getElementById("main").textContent = "";
   const rows = orgRows().map(orgTableRow);
@@ -393,7 +404,7 @@ function orgsView() {
     chosen: () => orgTableColumns, choose: keys => { orgTableColumns = keys; }, storage: "co-rem-org-columns",
     clear: () => { ORG_SORT.text = ""; orgFilter.tab = "all"; orgsView(); },
     className: "ov-list org-directory", tableClass: "org-table", rowClass: "org-table-row",
-    title: orgTableT("{n} organisations", {n: rows.length}), placeholder: "Filter organisations, people, domains",
+    title: orgTableT("{n} organisations", {n: orgPagesShown()}), total: orgsTopLevel(rows.length), placeholder: "Filter organisations, people, domains",
     matches: (d, needle) => orgFilterRows([d], orgFilter.tab, needle).length > 0,
     visible: orgListRows, filters: draw => orgListControls(rows, draw)});
   const directory = document.querySelector(".org-directory");
@@ -1153,12 +1164,20 @@ function sessionStateMark(r) {
   const outcome = r.session_summary ? r.session_outcome : "";
   return el("span", { class: "session-state " + (SESSION_STATE_MARK[outcome] ? outcome : "pending"), "aria-hidden": "true", text: SESSION_STATE_MARK[outcome] || "" });
 }
+// Each number on the row names what it counts (#3540). A run of same-titled sessions is one row: it read
+// 「1 轮 · 59 个会话」, the first session's turns beside the size of the run, so it looked like one session of 59
+// somethings. A run now says it is sessions with this title, and its turns are the whole run's.
+function sessionMeta(group, todo) {
+  const turns = group.reduce((n, r) => n + (r.session_turns || 0), 0);
+  const counts = group.length > 1 ? [t("{n} sessions with this title", { n: group.length }), t("{n} turns in all", { n: turns })]
+    : [t(turns === 1 ? "{n} turn" : "{n} turns", { n: turns })];
+  return [sessionPlace(group[0]), ...counts, todo ? t(todo === 1 ? "{n} to-do" : "{n} to-dos", { n: todo }) : ""].filter(Boolean).join(" · ");
+}
 function sessionRow(group, terms) {
   const r = group[0], state = route(), text = sessionText(r), todo = sessionFollowUps(r).length;
   const pending = !r.session_summary;
   const title = (pending ? t("Still being summarised") + " · " : "") + sessionPreview(text.title);
-  const meta = [sessionPlace(r), t(r.session_turns === 1 ? "{n} turn" : "{n} turns", { n: r.session_turns || 0 }),
-    group.length > 1 ? t("{n} sessions", { n: group.length }) : "", todo ? t(todo === 1 ? "{n} to-do" : "{n} to-dos", { n: todo }) : ""].filter(Boolean).join(" · ");
+  const meta = sessionMeta(group, todo);
   const excerpt = terms.length ? sessionExcerpt(r, terms) : null;
   return el("li", { class: "session-row" + (pending ? " pending" : "") }, [sessionStateMark(r), el("div", { class: "session-card-content" }, [
     el("a", { class: "session-title", href: href(r) + (state.find ? "&find=" + encodeURIComponent(state.find) : ""), html: sessionHighlight(title, terms) }),

@@ -51,7 +51,7 @@ def _page(node_id: str) -> str:
 
 def recipients(root, to: str) -> list[str]:
     """Node ids for the addresses in a To line: the person page that owns the address, else `mail:<address>`."""
-    pages = flows._pages_by_address(root)
+    pages = flows._pages_by_address(root, None)
     return [node(pages.get(address.casefold(), 'mail:' + address.casefold())) for address in EMAIL.findall(to or '')]
 
 
@@ -239,7 +239,7 @@ def backfill_sent(root, now: datetime = None) -> dict:
     """
     from datetime import timedelta
     since = ((now or datetime.now(timezone.utc)) - timedelta(days=SENT_DAYS)).strftime('%Y-%m-%dT%H:%M:%SZ')
-    kept, pages, new, skipped, copies, reached = record.rows(root), flows._pages_by_address(root), [], 0, 0, set()
+    kept, pages, new, skipped, copies, reached = record.rows(root), flows._pages_by_address(root, None), [], 0, 0, set()
     have = {row.get('ref') for row in kept}
     # One mail is often archived twice (the Sent copy and the conversation copy, or two linked mailboxes): the
     # same subject to the same people in the same minute is one send, whichever id it was first seen under.
@@ -279,13 +279,13 @@ def _as_told(row: dict) -> dict:
             'source': row['ref'].split(':')[0], 'ref': row['ref']}
 
 
-def told(root) -> dict[str, list[dict]]:
+def told(root, texts: dict | None = None) -> dict[str, list[dict]]:
     """What each person has been told, newest first: the record's deliveries, and whatever the old files
     say that nobody has copied in yet. Reads only, so the reader never writes."""
     kept = [_as_told(row) for row in record.rows(Path(root))
             if row.get('ref', '').startswith(DELIVERED) and row.get('outcome') == 'allow']
     have = {row['ref'] for row in kept}
-    rows = kept + [row for row in flows.rows(root) if row['ref'] not in have]
+    rows = kept + [row for row in flows.rows(root, texts) if row['ref'] not in have]
     # A reply REM's own path sent is also in the mail archive: the same subject to the same people within
     # minutes is one send, and the row that knows who decided it is kept.
     own = {(row['what'][0]['title'], tuple(row['to']), _utc(row['at']).strftime('%Y-%m-%dT%H')) for row in rows
@@ -299,7 +299,24 @@ def told(root) -> dict[str, list[dict]]:
             continue   # the second archived copy of one mail, from a record written before backfill told them apart
         once.add(key)
         single.append(row)
-    return flows.told(root, single)
+    return flows.told(root, _one_a_day(single), texts)
+
+
+REPLY_PREFIX = re.compile(r'^(?:\s*(?:re|fwd?|fw|回复|答复|转发)\s*[:：]\s*)+', re.I)
+
+
+def _one_a_day(rows: list[dict]) -> list[dict]:
+    """A thread answered three times in a day is one line with "×3", not "RE: X", "Re: X", "RE: X". The view
+    collapses sends to the same people with the same subject (reply and forward prefixes aside) on the same
+    day; the record keeps every row. The newest stands for the day."""
+    kept = {}
+    for row in rows:
+        key = (REPLY_PREFIX.sub('', row['what'][0]['title']).strip().casefold(), tuple(sorted(row['to'])), _utc(row['at']).date())
+        if key in kept:
+            kept[key]['count'] = kept[key].get('count', 1) + 1
+        else:
+            kept[key] = dict(row)
+    return list(kept.values())
 
 
 def _name(root, target: str) -> str:

@@ -298,7 +298,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     unnamed = {r["path"] for r in records if r["category"] == "knowledge" and generic_name(PRIVATE.sub("", r["title"]))}
     # What is counted, written, and when it was last active comes from one
     # place (`census`), the same that `co rem status` counts with (#2008).
-    from .census import counts, pages, written
+    from .census import counts, pages, totals, written
     found = pages(root, records=records)
     indexed = has_message_index(state_path(root, "rem.db"))
     mail, index = mail_facts(root), {} if today or public_only or not indexed else index_rows(root)
@@ -390,16 +390,17 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     links = {} if today else relationships(records)
     for record in records:
         record["relations"] = links.get(record["path"], [])
-    if local and not today and not public_only:
-        # What each person has been told, by the owner or by REM (#3547): only on his own reader, since it names
-        # what was sent to whom. A person with none gets no key, so the page draws no empty section.
+    if not strip_public and not today:
+        # What each person has been told, by the owner or by REM (#3547): only on his own private reader, since it
+        # names what was sent to whom; never a shared or public one. A person with none gets no key, so the page
+        # draws no empty section. The page texts are already read: the address lookup uses them.
         from .policy import told
-        flowed = told(root)
+        flowed = told(root, texts={r["path"]: r["text"] for r in records if r["category"] == "people"})
         for record in records:
             if record["path"] in flowed:
                 record["told"] = flowed[record["path"]]
         # Each counterpart's policy (#3542): what is open to them, what is never mentioned, their level. The
-        # owner's own reader only, as it is his private judgement of each person. An agent or a device that
+        # owner's own private reader only, as it is his judgement of each person. An agent or a device that
         # has a policy file and no page yet still lists.
         from . import policy_view
         records += policy_view.stubs(root, {record["path"] for record in records})
@@ -494,7 +495,11 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     home = Path.home().resolve()
     display = ("~" if absolute == home else "~/" + absolute.relative_to(home).as_posix()
                if absolute.is_relative_to(home) else str(absolute))
-    data = {"language": read_config(root, validated=False).get("language") or "en",
+    config = read_config(root, validated=False)
+    data = {"language": config.get("language") or "en",
+            # The notebook's clock, as config.yaml saves it (#3517): every time on the page is read in it. None when
+            # it has none, and the page then says it shows UTC rather than quietly printing UTC as local time.
+            "timezone": (config.get("schedule") or {}).get("timezone") or None,
             "your_languages": languages["languages"],
             # The interface's language, the same rule drafts and the night's translation use.
             "owner_language": owner_language(root),
@@ -529,6 +534,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "night_throughput": _night_throughput(root, logs),
             "reviews": [r for r in listing(root) if local or all(s in {p['path'] for p in records} for s in r['subjects'])],
             "counts": counts(root, found),
+            # People and organisations, one named definition each (census.totals): every surface shows these.
+            "totals": totals(found, graph),
             "written_count": written_count,
             "untranslated_count": untranslated_count,
             "owner": owner,

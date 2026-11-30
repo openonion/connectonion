@@ -55,7 +55,17 @@ function openDisplayTitle(entry) {
   let cleanLead = cleanStitchedTitle(lead.replace(/\[W?\d{1,3}\]/g, ""));
   if (level && !/[\[［](?:personal|sensitive)[\]］]/i.test(cleanLead)) cleanLead += " [" + level + "]";
   const cleanQuote = quote ? cleanStitchedTitle(quote.replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "")) : "";
-  return { title: cleanLead || cleanQuote || plainLine(rawText), quote: cleanQuote, level };
+  if (!cleanLead) return { title: cleanQuote || plainLine(rawText), quote: cleanQuote, level };
+  return { ...openSubjectTitle(cleanLead, cleanQuote), level };
+}
+// "<person> asked you: “<question>”" splits into a lead and a quote, and the row shows the quote only on hover, so
+// the row read 「Mia 问你」 and nothing else (#3540). A lead that is only who spoke takes the quote as its subject;
+// with no words recorded it says so instead of ending on the verb.
+function openSubjectTitle(lead, quote) {
+  const speakerOnly = /^(?:.{1,40}?\s(?:asked|told|wrote(?: to)?|messaged|replied(?: to)?|said(?: to)?|reminded|pinged)(?:\s+(?:you|the user|the owner))?|.{1,20}?\s*(?:问你|(?<![疑提询访学顾])问|告诉你|对你说|跟你说|写道|回复你|提醒你))[.。]?$/u;
+  if (!speakerOnly.test(lead)) return { title: lead, quote };
+  const han = /\p{Script=Han}/u.test(lead), base = lead.replace(/[.。]$/, "");
+  return { title: base + (han ? "：" : ": ") + (quote || t("content not recorded")), quote: "" };
 }
 function dedupOpenEntries(items) {
   const byNorm = new Map(), out = [];
@@ -876,7 +886,8 @@ function turnTrouble(failure) {
   const evidence = String(failure.evidence || "");
   if (failure.failures) {
     // Local time in the reader's words (#3156: an ISO timestamp in UTC read as a system log).
-    const zone = (typeof REM !== "undefined" && REM.status?.timezone) || undefined;
+    const zone = typeof notebookZone === "function" ? (zoneGuessed() ? undefined : notebookZone())
+      : (typeof REM !== "undefined" && REM.status?.timezone) || undefined;
     const since = failure.since ? new Date(failure.since).toLocaleString(uiLanguage === "zh" ? "zh-CN" : "en-GB",
       { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }) : "";
     // `empty`: turns that exited cleanly with no task served and nothing submitted (1.9.6rc18).
@@ -1377,17 +1388,33 @@ function nightLogPopover(asOf, gap, stall, usage) {
   }
   return pop;
 }
+// 昨夜 names the night that ended this morning (#3517: the owner read 「昨夜」 over an axis of 14:00–22:00, runs
+// started by hand that afternoon). When every run on the curve began today after 09:00 local, the card says 今天.
+function nightHeading(asOf) {
+  const runs = hypnoScale(asOf).runs, today = calendarDay(new Date(asOf).toISOString());
+  const daytime = runs.length && runs.every(run => {
+    const at = new Date(runTime(run)).toISOString();
+    return calendarDay(at) === today && localHour(at) >= 9;
+  });
+  return daytime ? "Today" : "Last night";
+}
+// A notebook with no timezone draws its clock in UTC, and says so beside the curve (#3517).
+function zoneNote() {
+  return typeof zoneGuessed === "function" && zoneGuessed()
+    ? el("p", { class: "night-zone", text: t("Times in UTC: this notebook has no timezone set.") }) : null;
+}
 function nightCard(groups, current, ticked) {
-  const words = nightWords(), asOf = new Date(REM.as_of).getTime() || Date.now();
+  const words = nightWords(), asOf = new Date(REM.as_of).getTime() || Date.now(), heading = nightHeading(asOf);
   const gap = coverageLine(), handled = nightLine(), phone = typeof window !== "undefined" && window.innerWidth <= 640;
   const usage = nightUsage(asOf), stall = nightStall(), logPop = nightLogPopover(asOf, gap, stall, usage);
   const timeline = nightTimeline(asOf);
-  return el("section", { class: "night-card card sparse" + (phone ? " phone" : ""), "aria-label": t("Last night") }, [
-    el("div", { class: "nh" }, [icon("moon"), el("span", { class: "nt", text: t("Last night") }), !phone && words ? el("span", { class: "night-sum", text: words }) : null,
+  return el("section", { class: "night-card card sparse" + (phone ? " phone" : ""), "aria-label": t(heading) }, [
+    el("div", { class: "nh" }, [icon("moon"), el("span", { class: "nt", text: t(heading) }), !phone && words ? el("span", { class: "night-sum", text: words }) : null,
       !phone ? el("div", { class: "nh-end" }, [handled ? el("span", { class: "nh-handled" }, [handled]) : null, logPop].filter(Boolean)) : null].filter(Boolean)),
     staleSources(),
     el("p", { class: "night-usage", text: usage.summary.join(" · ") }),
     timeline,
+    timeline ? zoneNote() : null,
     phone ? logPop : null,
     // System health is the night's own business (#3156): one quiet line in its card, never above the work.
     scheduleFailure()].filter(Boolean));

@@ -137,3 +137,19 @@ def test_a_server_nobody_claimed_asks_until_the_owner_says_whose_it_is(tmp_path,
     theirs = flow.should_flow(tmp_path, notes, ['devices/staging'], 'ssh', flow='store')
     assert theirs.outcome == 'ask' and nodes.SOMEONE_ELSE in theirs.reached
     assert [row['flow'] for row in record.rows(tmp_path) if row['decided_by'] == 'owner'] == ['edge', 'edge']
+
+
+def test_a_thread_answered_twice_in_a_day_is_one_line_with_its_count_and_the_record_keeps_both(notebook):
+    from connectonion.rem.store import refresh
+    sent(notebook, 'r1', ['fern@example.test'], 'RE: Pilot pricing', '2026-11-20T01:00:00+00:00')
+    sent(notebook, 'r2', ['fern@example.test'], 'Re: Pilot pricing', '2026-11-20T05:00:00+00:00')
+    sent(notebook, 'r3', ['fern@example.test'], '回复：Pilot pricing', '2026-11-20T07:00:00+00:00')
+    sent(notebook, 'r4', ['fern@example.test'], 'Re: Pilot pricing', '2026-11-21T01:00:00+00:00')
+    sent(notebook, 'other', ['fern@example.test'], 'Usage export', '2026-11-20T02:00:00+00:00')
+    refresh(notebook)
+    policy.backfill(notebook)
+
+    shown = [(told['what'][0]['title'], told['at'][:10], told.get('count', 1)) for told in policy.told(notebook)['people/fern.md']]
+
+    assert shown == [('Re: Pilot pricing', '2026-11-21', 1), ('回复：Pilot pricing', '2026-11-20', 3), ('Usage export', '2026-11-20', 1)]
+    assert len([row for row in record.rows(notebook) if row['ref'].startswith('sent:')]) == 5

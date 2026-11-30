@@ -1164,10 +1164,14 @@ function threadCounterpart({ r, t }, person) {
 }
 // A reply sent, or held for its 10 minutes, answers the item until Undo.
 function answered(entry) { return ["held", "sent"].includes(threadDraft(entry)?.status); }
-// The one "waiting on you": an item you owe, not quiet, not a stale promise (asked about apart), not answered.
-// Today's header, the rail badge and the rows of Waiting on you all read it, so they never disagree (sprint 14).
+// The one "waiting on you": an item you owe, not quiet, not a stale promise (asked about apart), not answered, and
+// not held by an agent right now. Today's header, the rail badge and the rows of Waiting on you all read it, so they
+// never disagree (sprint 14). A row an agent is working on waits on the agent: it sits in the work strip with who
+// holds it and since when (#3518: 「11 件在等你」 over cards that said the owner could leave them). Once the run ends,
+// finished or stopped, the row needs him again and is counted again.
 function waitingOnYou(entry) {
-  return entry.t.dir === "mine" && !entry.t.quiet && !staleEntry(entry) && !answered(entry);
+  return entry.t.dir === "mine" && !entry.t.quiet && !staleEntry(entry) && !answered(entry)
+    && !(typeof agentBusy === "function" && agentBusy(entry));
 }
 function threadCounts() {
   const counts = { mine: 0, theirs: 0, other: 0, quiet: 0, open: 0 };
@@ -1830,7 +1834,7 @@ function runMarkers(markers) {
 // gaps of three hours; a later stretch that begins between 09:00 and 18:00 local is dropped when a night precedes it.
 const NIGHT_GAP = 3 * HOUR;
 function localHour(t) {
-  return Number(new Date(t).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: REM.status?.timezone || "UTC" })) % 24;
+  return Number(new Date(t).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: notebookZone() })) % 24;
 }
 function nightOnly(runs) {
   const parts = [];
@@ -1854,7 +1858,7 @@ function hypnoScale(asOf) {
   return { runs, W, finished, start, end, segments: runSegments(runs, end - start), x: t => 4 + (W - 8) * (t - start) / (end - start) };
 }
 function hypnoTime(t) {
-  return new Date(t).toLocaleTimeString(uiLanguage === "zh" ? "zh-CN" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: REM.status?.timezone || "UTC" });
+  return new Date(t).toLocaleTimeString(uiLanguage === "zh" ? "zh-CN" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: notebookZone() });
 }
 // A sleep chart, not a timeline (art director on #3371: «快速眼动期 and 深睡期 must be visible»), read like a real
 // hypnogram (art director on #3520): the top line is 清醒 and idle time stays on it; each run sinks from it to the
