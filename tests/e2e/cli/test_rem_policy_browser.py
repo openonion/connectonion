@@ -1,0 +1,251 @@
+"""A counterpart's page says what may flow to them, and the owner chooses per topic (#3542).
+
+An invented notebook (tests/fixtures/rem_reader_notebook.py) gets policy files for two people, the organisation
+one works at, an agent both manage, the owner's own laptop, a client's server and a model provider. The page is the
+owner's own reader; its one route, /rem/policy, is answered here by the function the Host calls (policy_view.edit),
+so a tap in the page changes the files and the next decision of `flow.should_flow`.
+"""
+
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "fixtures"))
+
+pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
+                                reason="opt in with CO_REM_BROWSER_TEST=1; requires installed Chrome")
+
+BASE = "http://rem.test/"
+MARA, TOMAS, INES = "people/mara-ostrowski.md", "people/tomas-reyes.md", "people/ines-halvorsen.md"
+ORG, AGENT, LAPTOP, SERVER = "orgs/fernhill-labs.md", "agents/harbour-desk.md", "devices/avery-laptop.md", "devices/fernhill-server.md"
+TOPMOST = """(selector) => [...document.querySelectorAll(selector)].every(node => {
+  const box = node.getBoundingClientRect(), inset = 3;
+  return [[box.left + inset, box.top + inset], [box.right - inset, box.top + inset], [box.left + inset, box.bottom - inset],
+          [box.right - inset, box.bottom - inset]].every(([x, y]) => node.contains(document.elementFromPoint(x, y)));
+})"""
+
+
+def notebook(root):
+    from rem_reader_notebook import build
+    from connectonion.network.trust import nodes
+    build(root, datetime(2026, 10, 1, 12, tzinfo=timezone.utc))
+
+    def policy(node_id, text):
+        path = root / (node_id + nodes.SUFFIX)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    manages = "edges:\n  - {rel: manages, to: agents/harbour-desk, verified: %s}\n"
+    policy("people/mara-ostrowski", "---\nkind: person\ntrust: {level: contact}\nflow:\n  open:\n"
+           "    - {topic: training dates, tags: [training], level: personal, evidence: f-0}\n" + manages % "owner"
+           + "---\nMain contact for the pilot.\n")
+    policy("people/tomas-reyes", "---\nkind: person\n" + manages % "none" + "---\n")
+    policy("orgs/fernhill-labs", "---\nkind: organisation\n---\nThe pilot's client.\n")
+    policy("agents/harbour-desk", "---\nkind: agent\naudience: private\n---\nThe pilot's shared desk agent.\n")
+    policy("devices/avery-laptop", "---\nkind: device\nreach: [this computer]\nstore_level: sensitive\n"
+           "edges:\n  - {rel: belongs_to, to: me, verified: owner}\n---\n")
+    (root / "devices").mkdir(exist_ok=True)
+    (root / "devices/fernhill-server.md").write_text("# Fernhill server\n\nThe pilot's staging machine, in Fernhill's own rack.\n", encoding="utf-8")
+    policy("devices/fernhill-server", "---\nkind: device\nreach: [ssh fernhill-staging]\nstore_level: personal\nedges:\n"
+           "  - {rel: belongs_to, to: orgs/fernhill-labs, verified: owner}\n---\n")
+    policy("people/mara-ostrowski-login", "")  # an empty file beside the pages is nobody
+    (root / "people/mara-ostrowski-login.policy.md").unlink()
+    policy("services/model-provider", "---\nkind: service\npurpose: writes the pages\nretention: 30 days\n---\n")
+    nodes.set_topic(root, "people/mara-ostrowski", "pilot usage", ["pilot"], "auto")
+    nodes.set_topic(root, "people/mara-ostrowski", "pricing", ["pricing"], "ask")
+    nodes.set_topic(root, "people/mara-ostrowski", "fundraising", ["fundraising"], "never")
+    nodes.set_topic(root, "people/tomas-reyes", "Mara's contract", ["contract"], "ask", by="people/mara-ostrowski")
+    nodes.set_topic(root, "orgs/fernhill-labs", "other clients", ["clients"], "never")
+    nodes.set_topic(root, "agents/harbour-desk", "pilot usage", ["pilot"], "auto")
+    nodes.compile(root)
+    return root
+
+
+def serve_reader(api, root, monkeypatch, errors):
+    """One page on the owner's own reader of `root`; /rem/policy is answered by the Host's own function."""
+    from connectonion.rem import policy_view, reader as rem_reader
+    monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
+
+    drawn = {}   # the page is drawn from the files once, and again after each change to them
+
+    def serve(route):
+        path = route.request.url[len(BASE) - 1:].split("#")[0]
+        if path == "/rem/policy":
+            body = json.loads(route.request.post_data)
+            saved = policy_view.edit(root, body["page"], body["action"], body["words"], body.get("mode"), body.get("tags"))
+            drawn.clear()
+            return route.fulfill(status=200, body=json.dumps(saved), content_type="application/json")
+        if path.startswith("/rem/"):
+            return route.fulfill(status=200, body=json.dumps({}), content_type="application/json")
+        if path in ("/", "/index.html"):
+            if "html" not in drawn:
+                drawn["html"] = rem_reader.render(root, local=True)
+            return route.fulfill(body=drawn["html"], content_type="text/html")
+        return route.abort()
+
+    browser = api.chromium.launch(channel="chrome", headless=True)
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US", reduced_motion="reduce")
+    page = context.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    context.route("http*://**/*", serve)
+
+    def open_page(target, width=1440, language="en", live=True):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(BASE)
+        page.locator("#main .count-line .count").wait_for()
+        page.evaluate("""([hash, language, live]) => { REM.live = live; setInterfaceLanguage(language); location.hash = hash; render(); }""",
+                      [target if target.startswith("c=") else "r=" + target.replace("/", "%2F"), language, live], isolated_context=False)
+        page.locator("#main h1").first.wait_for()
+        return page
+
+    return browser, open_page
+
+
+@pytest.fixture
+def reader(tmp_path, monkeypatch):
+    from patchright.sync_api import sync_playwright
+    errors, root = [], notebook(tmp_path / "rem")
+    with sync_playwright() as api:
+        browser, open_page = serve_reader(api, root, monkeypatch, errors)
+        open_page.root = root
+        yield open_page
+        browser.close()
+    assert not errors, errors
+
+
+def rows(page):
+    return {row.locator(".pol-topic").inner_text(): row for row in page.locator("#policy .pol-topics li").all()}
+
+
+def chosen(row):
+    return row.locator('[role=radio][aria-checked="true"]').all_inner_texts()
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_a_person_page_says_what_may_flow_one_topic_a_row_each_in_its_state(reader, width):
+    page = reader(MARA, width)
+    section = page.locator("#policy")
+    assert section.locator("h2").inner_text() == "Policy"
+    assert section.locator(".pol-level").inner_text() == "Contact: they can talk with your agent."
+    found = rows(page)
+    assert list(found) == ["pilot usage", "pricing", "fundraising", "training dates"]
+    assert [chosen(found[topic]) for topic in found] == [["Flows by itself"], ["Ask me first"], ["Never"], []]
+    assert "REM suggests opening this; waiting for your choice" in found["training dates"].inner_text()
+    # Words, not a form: no table, no checkbox, no switch, and nothing wider than the page.
+    assert section.locator("table, input[type=checkbox], .switch, select").count() == 0
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth", isolated_context=False)
+    section.scroll_into_view_if_needed()
+    assert page.evaluate(TOPMOST, "#policy .pol-choice button, #policy .pol-input", isolated_context=False)
+    if width == 390:  # the choice wraps under its sentence
+        row = found["pricing"]
+        assert row.locator(".pol-choice").bounding_box()["y"] >= row.locator(".x").bounding_box()["y"] + row.locator(".x").bounding_box()["height"] - 1
+
+
+def test_one_tap_changes_a_topic_survives_a_reload_and_decides_the_next_flow(reader):
+    from connectonion.network.trust import flow
+    fact = [{"title": "Q4 price list", "tags": ["pricing"], "level": "personal"}]
+    send = lambda: flow.should_flow(reader.root, fact, ["people/mara-ostrowski"], "outlook", judge=lambda brief: True).outcome
+    assert send() == "ask"
+
+    page = reader(MARA)
+    rows(page)["pricing"].get_by_role("radio", name="Flows by itself").click()
+    page.locator('#policy .pol-topics li[data-mode="auto"] .pol-topic', has_text="pricing").wait_for()
+    assert chosen(rows(page)["pricing"]) == ["Flows by itself"]
+    assert send() == "allow"
+
+    page = reader(MARA)  # a fresh page from the files
+    assert chosen(rows(page)["pricing"]) == ["Flows by itself"]
+    # The flow that asked before the change is still waiting, and the page says so in one line.
+    assert page.locator("#policy .pol-waiting a").inner_text() == "1 thing for them is waiting for your answer"
+
+    rows(page)["pricing"].get_by_role("radio", name="Never").click()
+    page.locator('#policy .pol-topics li[data-mode="never"] .pol-topic', has_text="pricing").wait_for()
+    assert send() == "deny"
+
+
+def test_a_new_topic_is_his_own_words_and_the_choice_he_taps_never_a_guess(reader):
+    page = reader(TOMAS)
+    add = page.locator("#policy .pol-add")
+    add.get_by_role("radio", name="Never").click()
+    assert page.locator("#policy .pol-say").inner_text() == "Write the topic first, then choose."
+    add.locator("input").fill("别跟他提融资")
+    add.get_by_role("radio", name="Flows by itself").click()   # the sentence says "don't"; the tap decides
+    page.locator('#policy .pol-topics li[data-mode="auto"]', has_text="别跟他提融资").wait_for()
+    assert page.locator("#policy .pol-add input").input_value() == ""
+
+
+def test_the_choice_is_reachable_by_keyboard(reader):
+    page = reader(MARA)
+    row = rows(page)["pricing"]
+    row.get_by_role("radio", name="Ask me first").focus()
+    page.keyboard.press("ArrowRight")
+    assert page.evaluate("document.activeElement.dataset.mode", isolated_context=False) == "never"
+    page.keyboard.press("Enter")
+    page.locator('#policy .pol-topics li[data-mode="never"] .pol-topic', has_text="pricing").wait_for()
+
+
+def test_an_ask_that_is_someone_elses_names_them_and_is_not_changed_here(reader):
+    page = reader(TOMAS)
+    row = rows(page)["Mara's contract"]
+    assert "Ask Mara Ostrowski first" in row.inner_text()
+    assert row.locator("button").count() == 0
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_a_shared_agent_opens_with_everyone_who_sees_what_arrives(reader, width):
+    page = reader(AGENT, width)
+    assert page.locator("#main h1").first.inner_text() == "Harbour Desk"
+    facts = page.locator("#policy .pol-facts").inner_text()
+    assert "It is managed by Mara Ostrowski, Tomás Reyes (not verified)." in facts
+    assert "It answers only the people above." in facts
+    assert "What arrives here can be seen by: Mara Ostrowski, Tomás Reyes." in facts
+    assert chosen(rows(page)["pilot usage"]) == ["Flows by itself"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth", isolated_context=False)
+
+
+def test_a_device_says_how_it_is_reached_whose_it_is_and_what_it_may_hold(reader):
+    mine = reader(LAPTOP).locator("#policy .pol-facts").inner_text()
+    assert mine == ("Reached by this computer. It belongs to you. It may hold everything, sensitive material included. "
+                    "What arrives here can be seen by: you.")
+    theirs = reader(SERVER).locator("#policy .pol-facts").inner_text()
+    assert "Reached by ssh fernhill-staging. It belongs to Fernhill Labs." in theirs
+    assert "What arrives here can be seen by: Fernhill Labs." in theirs
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_agents_and_devices_are_places_in_the_rail_and_services_close_the_devices_list(reader, width):
+    page = reader("c=agents", width)
+    assert page.locator("#main h1").first.inner_text() == "Agents"
+    assert page.locator("#main .hits a", has_text="Harbour Desk").count() == 1
+    page = reader("c=devices", width)
+    assert sorted(page.locator("#main .hits li .t a").all_inner_texts()) == ["Avery Laptop", "Fernhill server"]
+    assert page.locator("#services li span").all_inner_texts() == ["Model Provider", "writes the pages; keeps it 30 days"]
+    places = page.evaluate("""() => [...document.querySelectorAll('[href="#c=people"], [href="#c=orgs"], [href="#c=agents"], [href="#c=devices"], [href="#c=sessions"]')]
+        .map(a => a.getAttribute("href").slice(3)).filter((c, i, all) => all.indexOf(c) === i)""", isolated_context=False)
+    assert places == ["people", "orgs", "agents", "devices", "sessions"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth", isolated_context=False)
+
+
+def test_an_organisation_page_carries_the_same_section(reader):
+    page = reader(ORG)
+    assert chosen(rows(page)["other clients"]) == ["Never"]
+
+
+def test_the_section_speaks_chinese(reader):
+    page = reader(MARA, language="zh")
+    assert page.locator("#policy h2").inner_text() == "策略"
+    found = rows(page)
+    assert chosen(found["pilot usage"]) == ["自动"] and chosen(found["pricing"]) == ["先问我"] and chosen(found["fundraising"]) == ["不提"]
+    assert "REM 建议放开，等你选" in found["training dates"].inner_text()
+    assert "到这里的内容，这些人都能看到：Mara Ostrowski、Tomás Reyes。" in reader(AGENT, language="zh").locator("#policy .pol-facts").inner_text()
+
+
+def test_someone_with_no_policy_has_no_section_and_a_saved_page_offers_no_controls(reader):
+    assert reader(INES).locator("#policy").count() == 0
+    page = reader(MARA, live=False)
+    assert page.locator("#policy button, #policy input").count() == 0
+    assert rows(page)["pricing"].locator(".pol-word").inner_text() == "Ask me first"

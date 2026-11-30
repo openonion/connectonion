@@ -1785,6 +1785,9 @@
     .r4-sub { font-size: var(--s-body); margin-top: var(--u3); }
     .r4-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .r4-said li, .r4-topics li, .r4-told li { grid-template-columns: minmax(0, 1fr); gap: var(--u1); }
+    /* The choice wraps under its sentence, as wide as the thumb needs (#3542). */
+    .pol-topics li .x { flex-basis: 100%; }
+    .pol-choice button { min-height: 36px; }
     .said-src { flex-direction: row; gap: var(--u2); }
     .tl-m { padding-left: 0; }
     .tl-e { grid-template-columns: 58px 16px minmax(0, 1fr); }

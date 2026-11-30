@@ -55,7 +55,7 @@ def test_the_owners_reader_carries_each_policy_and_a_node_without_one_carries_no
     found = records(book(tmp_path), local=True)
 
     mara = found['people/mara.md']['policy']
-    assert (mara['level'], mara['never'], mara['open']) == ('contact', ['fundraising'], [])
+    assert (mara['level'], mara['never'], mara['open'], mara['waiting']) == ('contact', ['fundraising'], [], 0)
     assert {'rel': 'manages', 'other': 'agents/shared-desk', 'out': True, 'verified': True} in mara['edges']
     page(tmp_path, 'people/nobody.md', 'Nobody Yet')
     assert 'policy' not in records(tmp_path, local=True)['people/nobody.md']
@@ -107,33 +107,70 @@ def test_a_problem_the_compiler_found_is_shown_on_that_node_only(tmp_path):
     assert found['people/mara.md']['policy']['problems'] == []
 
 
-def test_the_owners_sentence_adds_a_never_line_and_lifting_removes_it(tmp_path):
-    book(tmp_path)
+def modes(policy):
+    return {row['topic']: row['mode'] for row in policy['topics']}
 
-    added = policy_view.edit(tmp_path, 'people/tomas.md', 'never', '  the  salary review ')
-    assert added == {'page': 'people/tomas.md', 'policy': {**added['policy'], 'never': ['the salary review']}}
+
+def test_one_topic_is_in_exactly_one_state_and_the_choice_decides_what_flows(tmp_path):
+    from connectonion.network.trust import flow
+    book(tmp_path)
+    fact = [{'title': 'Harbour progress', 'tags': ['project progress'], 'level': 'personal'}]
+    send = lambda: flow.should_flow(tmp_path, fact, ['people/tomas'], 'gmail', judge=lambda brief: True).outcome
+
+    auto = policy_view.edit(tmp_path, 'people/tomas.md', 'topic', '  project   progress ', 'auto')
+    assert modes(auto['policy']) == {'project progress': 'auto'} and send() == 'allow'
+
+    asks = policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'project progress', 'ask')
+    assert modes(asks['policy']) == {'project progress': 'ask'} and send() == 'ask'
+    assert asks['policy']['waiting'] == 0 and records(tmp_path, local=True)['people/tomas.md']['policy']['waiting'] == 1
+
+    never = policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'project progress', 'never')
+    assert modes(never['policy']) == {'project progress': 'never'} and send() == 'deny'
+
+    lifted = policy_view.edit(tmp_path, 'people/tomas.md', 'lift', 'project progress')
+    assert lifted['policy']['topics'] == []
     assert 'Partner for three years.' in (tmp_path / 'people/mara.policy.md').read_text()
 
-    lifted = policy_view.edit(tmp_path, 'people/tomas.md', 'lift', 'the salary review')
-    assert lifted['policy']['never'] == []
+
+def test_what_the_night_proposed_without_the_owners_decision_waits_for_his_choice(tmp_path):
+    book(tmp_path)
+    policy(tmp_path, 'people/tomas', '---\nkind: person\nflow:\n  open:\n    - {topic: pricing, tags: [pricing], level: personal, evidence: f-1}\n---\n')
+    nodes.compile(tmp_path)
+
+    shown = records(tmp_path, local=True)['people/tomas.md']['policy']
+    assert modes(shown) == {'pricing': 'proposed'} and shown['open'] == [] and shown['problems'] == []
+
+    chosen = policy_view.edit(tmp_path, 'people/tomas.md', 'topic', 'pricing', 'auto', ['pricing'])
+    assert modes(chosen['policy']) == {'pricing': 'auto'}
 
 
-@pytest.mark.parametrize('target, action, words', [
-    ('people/../../etc.md', 'never', 'x'), ('projects/harbour.md', 'never', 'x'), ('services/model-provider.md', 'never', 'x'),
-    ('people/mara.md', 'open', 'x'), ('people/mara.md', 'never', '   '), ('people/mara.md', 'never', 'x' * 201)])
-def test_an_edit_the_page_does_not_offer_is_refused_and_changes_nothing(tmp_path, target, action, words):
+def test_an_ask_that_is_someone_elses_to_answer_names_them(tmp_path):
+    book(tmp_path)
+    nodes.set_topic(tmp_path, 'people/tomas', 'her diagnosis', ['health'], 'ask', by='people/mara')
+    nodes.compile(tmp_path)
+
+    row = records(tmp_path, local=True)['people/tomas.md']['policy']['topics'][0]
+    assert (row['mode'], row['by']) == ('ask', 'people/mara')
+
+
+@pytest.mark.parametrize('target, action, words, mode', [
+    ('people/../../etc.md', 'topic', 'x', 'never'), ('projects/harbour.md', 'topic', 'x', 'never'),
+    ('services/model-provider.md', 'topic', 'x', 'never'), ('people/mara.md', 'topic', 'x', 'open'),
+    ('people/mara.md', 'topic', 'x', None), ('people/mara.md', 'never', 'x', None),
+    ('people/mara.md', 'topic', '   ', 'auto'), ('people/mara.md', 'topic', 'x' * 201, 'auto')])
+def test_an_edit_the_page_does_not_offer_is_refused_and_changes_nothing(tmp_path, target, action, words, mode):
     book(tmp_path)
     before = (tmp_path / '.state/flows.jsonl').read_text()
 
     with pytest.raises(RemError):
-        policy_view.edit(tmp_path, target, action, words)
+        policy_view.edit(tmp_path, target, action, words, mode)
 
     assert (tmp_path / '.state/flows.jsonl').read_text() == before
 
 
 def test_the_policy_route_is_the_owners_only(host):
     page(host.root, 'people/mara.md', 'Mara Quill')
-    payload = json.dumps({'page': 'people/mara.md', 'action': 'never', 'words': 'fundraising'}).encode()
+    payload = json.dumps({'page': 'people/mara.md', 'action': 'topic', 'words': 'fundraising', 'mode': 'never'}).encode()
     cookie = f'co_rem={host.token}'
 
     assert call(host.routes, 'POST', '/rem/policy', body=payload)[0] == 401
@@ -143,6 +180,7 @@ def test_the_policy_route_is_the_owners_only(host):
     assert status == 200 and json.loads(body)['policy']['never'] == ['fundraising']
     assert nodes.index(host.root)['nodes']['people/mara']['never'] == ['fundraising']
 
-    for bad in ({'page': 'people/mara.md', 'action': 'level', 'words': 'admin'}, {'page': 'people/../x.md', 'action': 'never', 'words': 'x'},
-                {'page': 'people/mara.md', 'action': 'never'}, {'page': 'projects/x.md', 'action': 'never', 'words': 'x'}, []):
+    for bad in ({'page': 'people/mara.md', 'action': 'level', 'words': 'admin'}, {'page': 'people/../x.md', 'action': 'topic', 'words': 'x', 'mode': 'never'},
+                {'page': 'people/mara.md', 'action': 'topic', 'mode': 'auto'}, {'page': 'projects/x.md', 'action': 'topic', 'words': 'x', 'mode': 'auto'},
+                {'page': 'people/mara.md', 'action': 'topic', 'words': 'x', 'mode': 'auto', 'tags': 'x'}, []):
         assert call(host.routes, 'POST', '/rem/policy', cookie=cookie, body=json.dumps(bad).encode())[0] == 400

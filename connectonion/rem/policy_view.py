@@ -24,13 +24,23 @@ def _one(compiled: dict, node_id: str) -> dict:
     edges = [{'rel': edge['rel'], 'other': edge['to'] if edge['from'] == node_id else edge['from'],
               'out': edge['from'] == node_id, 'verified': edge['verified'] in nodes.VERIFIED}
              for edge in compiled['edges'] if node_id in (edge['from'], edge['to'])]
+    problems = [{'field': problem['field'], 'entry': problem['entry'], 'why': problem['why']}
+                for problem in compiled['problems'] if problem['node'] == node_id]
+    opened = [{'topic': entry.get('topic', ''), 'level': entry.get('level', 'personal'), 'at': entry.get('at', '')}
+              for entry in node['open']]
+    # One row per topic, in the one state the owner chose for it. What the night wrote into the file without
+    # his decision behind it is not in force: it is listed as proposed, waiting for his choice.
+    topics = ([{'topic': entry.get('topic', ''), 'tags': entry.get('tags', []), 'mode': 'auto', 'at': entry.get('at', '')}
+               for entry in node['open']]
+              + [{'topic': entry.get('topic', ''), 'tags': entry.get('tags', []), 'mode': 'ask', 'by': entry.get('by', nodes.OWNER)}
+                 for entry in node.get('ask', [])]
+              + [{'topic': term, 'tags': [term], 'mode': 'never'} for term in node['never']]
+              + [{'topic': problem['entry'], 'tags': [problem['entry'].casefold()], 'mode': 'proposed'}
+                 for problem in problems if problem['field'] == 'flow.open' and problem['entry']])
     policy = {
         'level': node['level'], 'never': list(node['never']), 'autonomy': node.get('autonomy', 'draft'),
-        'open': [{'topic': entry.get('topic', ''), 'level': entry.get('level', 'personal'), 'at': entry.get('at', '')}
-                 for entry in node['open']],
-        'problems': [{'field': problem['field'], 'entry': problem['entry'], 'why': problem['why']}
-                     for problem in compiled['problems'] if problem['node'] == node_id],
-        'edges': edges,
+        'open': opened, 'topics': topics, 'edges': edges,
+        'problems': [problem for problem in problems if problem['field'] != 'flow.open'],
     }
     if node['kind'] in ('agent', 'device'):
         reached, _ = flow.audience(compiled, [node_id])
@@ -39,11 +49,21 @@ def _one(compiled: dict, node_id: str) -> dict:
     return policy
 
 
+def _waiting(root: Path) -> dict:
+    """{node id: how many flows to it are waiting for an answer}."""
+    counts = {}
+    for row in flow.pending(root):
+        for node_id in {*row.get('to', []), *row.get('reached', [])}:
+            counts[node_id] = counts.get(node_id, 0) + 1
+    return counts
+
+
 def policies(root: Path) -> dict:
     """{page path: policy} for every person, organisation, agent and device that has a compiled node."""
     compiled = nodes.index(root)
-    return {node_id + '.md': _one(compiled, node_id) for node_id in compiled['nodes']
-            if node_id.split('/', 1)[0] in SHOWN}
+    waiting = _waiting(root)
+    return {node_id + '.md': {**_one(compiled, node_id), 'waiting': waiting.get(node_id, 0)}
+            for node_id in compiled['nodes'] if node_id.split('/', 1)[0] in SHOWN}
 
 
 def stubs(root: Path, have: set) -> list[dict]:
@@ -68,21 +88,30 @@ def services(root: Path) -> list[dict]:
             for node_id, node in sorted(compiled['nodes'].items()) if node['kind'] == 'service']
 
 
-def editable(page, action, words) -> bool:
-    """Is this an edit the page offers: a never line added or lifted, in a short sentence, on a node the reader shows."""
-    if not (isinstance(page, str) and isinstance(words, str) and action in ('never', 'lift')):
+def editable(page, action, words, mode=None) -> bool:
+    """Is this an edit the page offers: one topic set to flow by itself, ask first or never, or a never line lifted,
+    in a short sentence, on a node the reader shows."""
+    if not (isinstance(page, str) and isinstance(words, str)):
+        return False
+    if not (action == 'lift' and mode is None or action == 'topic' and mode in nodes.MODES):
         return False
     folder, _, name = page.partition('/')
     return (folder in SHOWN and name.endswith('.md') and '/' not in name and not name.startswith('.')
             and 0 < len(' '.join(words.split())) <= 200)
 
 
-def edit(root: Path, page: str, action: str, words: str) -> dict:
-    """The owner's sentence on a page: never mention this to them, or lift a line he wrote before."""
-    if not editable(page, action, words):
-        raise RemError('Expected a person, organisation, agent or device page, action never or lift, and a short sentence')
-    node_id = page[:-3]
+def edit(root: Path, page: str, action: str, words: str, mode: str = None, tags: list = None) -> dict:
+    """The owner's choice for one topic and one counterpart, in his own words. Nothing is guessed from the
+    sentence: the mode is the choice he tapped."""
+    if not editable(page, action, words, mode):
+        raise RemError('Expected a person, organisation, agent or device page, a short sentence, '
+                       'and a choice: auto, ask or never')
+    node_id, topic = page[:-3], ' '.join(words.split())
     with maintenance_lock(root):
-        nodes.set_never(root, node_id, ' '.join(words.split()), lifted=action == 'lift')
+        if action == 'lift':
+            nodes.set_never(root, node_id, topic, lifted=True)
+        else:
+            known = [str(tag) for tag in tags or [] if isinstance(tag, str)][:12]
+            nodes.set_topic(root, node_id, topic, known or [topic], mode)
         compiled = nodes.compile(root)
-    return {'page': page, 'policy': _one(compiled, node_id)}
+    return {'page': page, 'policy': {**_one(compiled, node_id), 'waiting': _waiting(root).get(node_id, 0)}}

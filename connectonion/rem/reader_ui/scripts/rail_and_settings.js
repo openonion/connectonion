@@ -89,7 +89,7 @@ function icon(name, cls = "") {
     + '" viewBox="' + (brand ? "-2 -2 28 28" : "0 0 24 24") + '">' + (ICONS[name] || "") + "</svg>" });
 }
 // The pictures of the places that are also record categories.
-const CATEGORY_ICON = { devices: "layers", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
+const CATEGORY_ICON = { agents: "agent", devices: "layers", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
   opportunities: "activity", works: "doc" };
 // The rail (D-132, #2953, #3091): ONE ordered list of places, each a picture with its word under it, settings and
 // you at the foot. The order reads top to bottom as act, who and what, what the notebook concluded, then the raw
@@ -102,7 +102,7 @@ function railPlaces(active) {
   const category = (c, picture, group, word) => [c, picture, label(c), "#c=" + c, word, group];
   return [["today", "sun", t("Today"), "#", undefined, 0],
     ["open", "message-square-reply", t("Waiting on you"), "#view=open", t("Waiting on you, in the rail"), 0],
-    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("devices", CATEGORY_ICON.devices, 1), category("projects", "folder", 1),
+    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("agents", CATEGORY_ICON.agents, 1), category("devices", CATEGORY_ICON.devices, 1), category("projects", "folder", 1),
     category("keys", "key", 1),
     // One Knowledge place, not Knowledge plus All records (#2996): the owner could not tell them apart. It holds
     // the wiki's entries and the graph All records drew; every record that list held is in its own category.
@@ -116,7 +116,7 @@ function railPlaces(active) {
 // One rule, the one 更多 always had: the eight places every notebook has, and Memory changes, always show; a
 // record category that came later (Decisions, Principles, Agent sessions, Opportunities, Works) shows once it
 // holds a page, or while you are on it. Sessions' pages arrive with the details, so it shows until they are in.
-const RAIL_FILLED = ["devices", "decisions", "principles", "sessions", "opportunities", "works"];
+const RAIL_FILLED = ["agents", "devices", "decisions", "principles", "sessions", "opportunities", "works"];
 function railHas(key, active) {
   if (!RAIL_FILLED.includes(key)) return true;
   return memoryCategories().includes(key) && ((!detailReady && key === "sessions") || inCategory(key).length > 0 || active === key);

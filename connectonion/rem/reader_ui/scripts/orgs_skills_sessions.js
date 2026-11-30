@@ -489,7 +489,7 @@ function orgPage(r) {
   }
   const v = orgView(r);
   orgCurrent = v;
-  box.append(...[orgStage(v), orgMilestones(v), orgConnections(v), orgCoda(v)].filter(Boolean));
+  box.append(...[orgStage(v), orgMilestones(v), orgConnections(v), policySection(r), orgCoda(v)].filter(Boolean));
   return box;
 }
 function svgEl(tag, attrs = {}, children = []) {

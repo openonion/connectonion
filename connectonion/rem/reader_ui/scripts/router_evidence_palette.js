@@ -58,7 +58,7 @@ function render() {
   if (curHash !== "#today-calendar") window.scrollTo(0, 0);
   document.getElementById("main").classList.toggle("wide", !!(c && !r && !query && !reviews && ((COLUMNS[c] || c === "people" || c === "skills") && inCategory(c).length)));
   const reading = r && byPath(r);
-  document.getElementById("main").classList.toggle("reading", !query && !reviews && !!reading && ["people", "orgs", "projects", "skills", "devices", "keys", "notes", "agenda", ...ENTRY_KINDS].includes(reading.category) && reading.path !== "skills/catalog/index.md");
+  document.getElementById("main").classList.toggle("reading", !query && !reviews && !!reading && ["people", "orgs", "projects", "skills", "agents", "devices", "keys", "notes", "agenda", ...ENTRY_KINDS].includes(reading.category) && reading.path !== "skills/catalog/index.md");
   if (reviews) reviewPage();
   else if (query) search(query, related);
   else if (r) record(r, heading);
@@ -625,7 +625,7 @@ function paletteItems() {
   const skins = REM_SKINS.map(([key, name]) => ({ id: "skin:" + key, label: t("Skin: {skin}", { skin: t(name) }), hint: t("Skin"), run: () => setSkin(key) }));
   const themes = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]].map(([m, n]) => ({ id: "theme:" + m, label: t("Theme") + ": " + t(n), hint: t("Theme"), run: () => setTheme(m) }));
   const privs = PRIVACY_LEVELS.map(lv => ({ id: "privacy:" + lv, label: t("Privacy") + ": " + t(PRIVACY_WORDS[lv][0]), hint: t("Privacy"), run: () => setPrivacy(lv) }));
-  const records = listedRecords().filter(r => ["people", "orgs", "devices", "projects", "knowledge", "keys", "skills", "decisions", "principles", "sessions"].includes(r.category))
+  const records = listedRecords().filter(r => ["people", "orgs", "agents", "devices", "projects", "knowledge", "keys", "skills", "decisions", "principles", "sessions"].includes(r.category))
     .map(r => ({ id: "r:" + r.path, label: r.title, hint: singular(r.category), run: go(href(r)) }));
   return [...todayActions(), ...pages, ...skins, ...themes, ...privs, ...records];
 }

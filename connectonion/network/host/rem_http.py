@@ -16,7 +16,7 @@ agent about a row or an archived session (begin, say, read); POST /rem/review
 records the owner's verdict on a review in 问题与关联 (reviews.decide); POST /rem/sender
 ignores one mail sender from Today and the night's drafts, or undoes it (threads.ignore_sender);
 POST /rem/direct-send sets one person's send policy, the owner's own Direct send line (direct_send.set_tier);
-POST /rem/policy adds or lifts the owner's own never line on one counterpart's policy (policy_view.edit);
+POST /rem/policy sets one topic for one counterpart to flow by itself, ask first or never (policy_view.edit);
 POST /rem/translate-all starts, follows or stops translating every page (translate.every_page).
 POST /rem/investigate runs `co rem investigate PAGE --enrich` (or its quick and rewrite levels) for the
 Investigate button, follows it step by step, and undoes it or accepts or discards a rewrite (page_runs).
@@ -419,13 +419,14 @@ async def _action(scope, receive, send, root, headers):
             return
         operation = lambda: direct_send.set_tier(root, body["page"], body["tier"], body.get("reason", ""))
     elif scope["path"] == "/rem/policy":
-        # 别跟他提这件事 (#3542): the owner's own never line on one counterpart's policy, added or lifted.
-        # Levels and what is open are not set from the page.
+        # 自动 / 先问我 / 不提 (#3542): the owner's choice for one topic and one counterpart. Trust levels are
+        # not set from the page.
         from ...rem import policy_view
-        if not isinstance(body, dict) or not policy_view.editable(body.get("page"), body.get("action"), body.get("words")):
-            await _reply(send, 400, json.dumps({"error": "Expected a person, organisation, agent or device page, action never or lift, and a short sentence"}), "application/json")
+        if (not isinstance(body, dict) or not isinstance(body.get("tags", []), list)
+                or not policy_view.editable(body.get("page"), body.get("action"), body.get("words"), body.get("mode"))):
+            await _reply(send, 400, json.dumps({"error": "Expected a person, organisation, agent or device page, a short sentence, and a choice: auto, ask or never"}), "application/json")
             return
-        operation = lambda: policy_view.edit(root, body["page"], body["action"], body["words"])
+        operation = lambda: policy_view.edit(root, body["page"], body["action"], body["words"], body.get("mode"), body.get("tags"))
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
         operation = lambda: request_language(root, body.get("language"))

@@ -967,7 +967,7 @@ function personPage(r) {
   const bentoKids = [personFuse(r), personQuotes(r),
     el("div", { class: "stack2" }, [railUnsure(r), railSources(r)].filter(Boolean)), personSessions(r)]
     .filter(n => n && (!n.classList?.contains("stack2") || n.childElementCount > 0));
-  return el("div", { class: "r4 r4-person n3-person" }, [personHead(r), personTimeline(r, { lead: true }), personTold(r),
+  return el("div", { class: "r4 r4-person n3-person" }, [personHead(r), personTimeline(r, { lead: true }), personTold(r), policySection(r),
     bentoKids.length ? el("div", { class: "bento" }, bentoKids) : null].filter(Boolean));
 }
 // What they know from me (#3547): each thing sent to them, newest first, as a sentence that says who sent it and how.
@@ -984,6 +984,122 @@ function personTold(r) {
     return el("li", {}, [el("span", { class: "d", text: fmtDate(row.at) }), el("span", { class: "x" }, [who + (uiLanguage === "zh" ? "" : " "), ...what, doubt])]);
   });
   return el("section", { class: "widget r4-sec r4-told", id: "what-they-know" }, [widgetHead("message-square-reply", t("What they know from me")), el("ol", {}, rows)]);
+}
+// 策略 / Policy (#3542): what may flow to this counterpart, one row of words per topic, each in the one state the
+// owner chose: it flows by itself, it asks him first, or it is never mentioned. The same section on a person, an
+// organisation, an agent and a device; on the last two it opens with who else sees what arrives there, because
+// that is what the choice means for a shared agent or a client's machine. A node with no policy has no section.
+const POLICY_MODES = [["auto", "Flows by itself"], ["ask", "Ask me first"], ["never", "Never mention"]];
+const POLICY_LEVELS = { blocked: "Blocked: nothing goes to them and they cannot reach your agent.",
+  stranger: "Stranger: they cannot reach your agent.", contact: "Contact: they can talk with your agent.",
+  whitelisted: "Whitelisted: they can run tools on this machine.", admin: "Admin: they can change who is trusted." };
+const POLICY_OVERRIDE = new Map();
+function policyOf(r) { return POLICY_OVERRIDE.get(r.path) || r.policy; }
+function policyName(id) {
+  if (id === "me") return t("you");
+  const page = byPath(id + ".md");
+  return page ? pageName(page) : id.split("/").pop().replace(/[-_]/g, " ");
+}
+function policyNames(ids) { return ids.map(policyName).join(uiLanguage === "zh" ? "、" : ", "); }
+// One edge as words: who, and "(not verified)" when nobody proved the link.
+function policyEdges(policy, rel, out) {
+  return policy.edges.filter(edge => edge.rel === rel && edge.out === out)
+    .map(edge => policyName(edge.other) + (edge.verified ? "" : t(" (not verified)")));
+}
+function policyFacts(r, policy) {
+  const join = list => list.join(uiLanguage === "zh" ? "、" : ", "), lines = [];
+  const say = (key, list) => { if (list.length) lines.push(t(key, { who: join(list) })); };
+  if (r.category === "agents") {
+    say("It acts for {who}.", policyEdges(policy, "acts_for", true));
+    say("It is managed by {who}.", policyEdges(policy, "manages", false));
+    if (policy.audience) lines.push(t({ private: "It answers only the people above.", delegate: "It speaks for them to other people.",
+      public: "Anyone can talk to it.", foreign: "It is run by someone else." }[policy.audience] || policy.audience));
+  }
+  if (r.category === "devices") {
+    if (policy.reach?.length) lines.push(t("Reached by {how}.", { how: join(policy.reach.map(String)) }));
+    say("It belongs to {who}.", policyEdges(policy, "belongs_to", true));
+    say("{who} can log in.", policyEdges(policy, "can_log_in", false));
+    if (policy.store_level) lines.push(t({ public: "It may hold what is public.", personal: "It may hold what is personal, not what is sensitive.",
+      sensitive: "It may hold everything, sensitive material included." }[policy.store_level] || policy.store_level));
+    if (policy.last_seen) lines.push(t("Last seen {date}.", { date: fmtDate(String(policy.last_seen)) }));
+  }
+  if ((policy.reaches || []).length) lines.push(t("What arrives here can be seen by: {who}.", { who: policyNames(policy.reaches) }));
+  return lines.length ? el("p", { class: "pol-facts", text: lines.join(uiLanguage === "zh" ? "" : " ") }) : null;
+}
+async function policySave(r, body, section) {
+  section.setAttribute("aria-busy", "true");
+  const response = await fetch("/rem/policy", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ page: r.path, ...body }) }).catch(() => null);
+  const result = response ? await response.json().catch(() => ({})) : {};
+  if (!response?.ok) {
+    section.removeAttribute("aria-busy");
+    policySay(section, result.error || t("Could not do that: {why}", { why: t("Try again") }));
+    return;
+  }
+  POLICY_OVERRIDE.set(r.path, result.policy);
+  const focus = document.activeElement?.dataset?.focus;
+  section.replaceWith(policySection(r));
+  if (focus) document.querySelector(`#policy [data-focus="${CSS.escape(focus)}"]`)?.focus();
+}
+// What the section has to say back (a refusal, "write the topic first"): one line under the input, made when needed.
+function policySay(section, words) {
+  const line = section.querySelector(".pol-say") || el("p", { class: "pol-say", role: "status" });
+  line.textContent = words;
+  if (!line.isConnected) (section.querySelector(".pol-add") || section.lastElementChild).after(line);
+}
+// The three-way choice, as words. Radio semantics: arrow keys move, the chosen one is the tab stop.
+function policyChoice(name, current, pick, key) {
+  const group = el("span", { class: "pol-choice", role: "radiogroup", "aria-label": name });
+  POLICY_MODES.forEach(([mode, words]) => {
+    const on = mode === current;
+    const button = el("button", { type: "button", role: "radio", "aria-checked": String(on), "data-mode": mode, "data-focus": key + ":" + mode,
+      tabindex: on || (!current && mode === "auto") ? "0" : "-1", text: t(words) });
+    button.onclick = () => { if (!on) pick(mode); };
+    button.onkeydown = event => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const all = [...group.children];
+      all[(all.indexOf(button) + step + all.length) % all.length].focus();
+    };
+    group.append(button);
+  });
+  return group;
+}
+function policyRow(r, row, section, index) {
+  const others = row.mode === "ask" && row.by && row.by !== "me";
+  const state = row.mode === "proposed" ? t("REM suggests opening this; waiting for your choice")
+    : others ? t("Ask {who} first", { who: policyName(row.by) }) : "";
+  // An ask that is someone else's to answer is shown, not changed here.
+  const end = !REM.live || others ? (others ? null : el("span", { class: "pol-word", text: t((POLICY_MODES.find(([mode]) => mode === row.mode) || [])[1] || "") }))
+    : policyChoice(row.topic, row.mode, mode => policySave(r, { action: "topic", words: row.topic, tags: row.tags, mode }, section), "t" + index);
+  return el("li", { "data-mode": row.mode }, [el("span", { class: "x" }, [el("span", { class: "pol-topic", text: row.topic }),
+    state ? el("span", { class: "pol-note", text: state }) : null]), end]);
+}
+function policyAdd(r, section) {
+  const input = el("input", { type: "text", class: "pol-input", maxlength: "200", "data-focus": "new",
+    "aria-label": t("A topic, in your own words"), placeholder: t("A topic, in your own words: fundraising, project progress…") });
+  const pick = mode => {
+    const words = input.value.trim();
+    if (!words) { input.focus(); policySay(section, t("Write the topic first, then choose.")); return; }
+    policySave(r, { action: "topic", words, mode }, section);
+  };
+  return el("div", { class: "pol-add" }, [input, policyChoice(t("How this topic flows"), "", pick, "new")]);
+}
+function policySection(r) {
+  const policy = policyOf(r);
+  if (!policy) return null;
+  const section = el("section", { class: "widget r4-sec r4-policy", id: "policy" }, [widgetHead("key", t("Policy"))]);
+  const rows = policy.topics.map((row, index) => policyRow(r, row, section, index));
+  const level = POLICY_LEVELS[policy.level] && !["agents", "devices"].includes(r.category) && policy.level !== "stranger"
+    ? el("p", { class: "pol-level", text: t(POLICY_LEVELS[policy.level]) }) : null;
+  const problems = policy.problems.map(problem => el("p", { class: "pol-problem",
+    text: t("This line was not counted: {what}", { what: problem.entry }) + (uiLanguage === "zh" ? "（" : " (") + problem.why + (uiLanguage === "zh" ? "）" : ")") }));
+  const waiting = policy.waiting ? el("p", { class: "pol-waiting" }, [el("a", { href: "#view=open",
+    text: t(policy.waiting === 1 ? "1 thing for them is waiting for your answer" : "{n} things for them are waiting for your answer", { n: policy.waiting }) })]) : null;
+  section.append(...[policyFacts(r, policy), level, rows.length ? el("ul", { class: "pol-topics" }, rows) : null,
+    REM.live ? policyAdd(r, section) : null, ...problems, waiting].filter(Boolean));
+  return section;
 }
 // The fuse: a heavy line from the first exchange REM knows to today, one tick per dated
 // exchange in the record. Positions are the real dates; nothing is spaced for looks.
@@ -1485,6 +1601,7 @@ function category(c) {
   }
   if (!items.length && !other && !(c === "people" && (REM.contact_coverage || {}).incomplete)) {
     main.appendChild(emptyState(c === "people" ? "No contacts yet" : "No pages yet"));
+    if (c === "devices") main.append(serviceList() || "");
     return;
   }
   if (c === "people") {
@@ -1493,6 +1610,15 @@ function category(c) {
   }
   if (COLUMNS[c] && items.length) main.appendChild(sheet(c, items));
   else if (items.length) main.appendChild(el("ul", { class: "hits" + (c === "skills" ? " skills" : "") }, items.sort(byActivity).map(r => row(r))));
+  if (c === "devices") main.append(serviceList() || "");
+}
+// Services your content is processed by (#3542): not machines of yours and not a category, so they close the
+// Devices list as plain lines: what each is for and how long it keeps what it is given.
+function serviceList() {
+  if (!(REM.services || []).length) return null;
+  return el("section", { class: "pol-services", id: "services" }, [el("h2", { text: t("Services your content passes through") }),
+    el("ul", {}, REM.services.map(service => el("li", {}, [el("span", { class: "pol-topic", text: service.title }),
+      el("span", { class: "pol-note", text: [service.purpose, service.retention ? t("keeps it {how}", { how: service.retention }) : ""].filter(Boolean).join(uiLanguage === "zh" ? "；" : "; ") })])))]);
 }
 
 // ---------- 钥匙 / Keys (#3137, owner 2026-11-19: «类似于 LastPass 或者 1Password 那种») ----------

@@ -895,6 +895,8 @@ function record(path, heading) {
     main.appendChild(head);
     // A page's translation state is the top bar's language control, not a line in the body (#3143).
     main.appendChild(recordFocus(r));
+    // An agent's or a device's policy leads its page: who sees what arrives there, then what may (#3542).
+    if (["agents", "devices"].includes(r.category)) main.append(policySection(r) || "");
   }
   const decisions = threadDecisionHistory(r);
   if (decisions) main.appendChild(decisions);
@@ -1392,7 +1394,7 @@ function search(q, relatedPath = "") {
   else if (named.length === 1) main.appendChild(bestMatch(named[0]));
   // Grouped by kind, people first; one snippet a page, never a local path. Each group shows its first five and
   // "显示全部 N 个"; chips above filter to one kind (#3169: 232 hits used to be one 22-screen list).
-  const ORDER = ["people", "orgs", "projects", "knowledge", "skills", "decisions", "principles", "sessions"];
+  const ORDER = ["people", "orgs", "agents", "devices", "projects", "knowledge", "skills", "decisions", "principles", "sessions"];
   const rank = c => ORDER.includes(c) ? ORDER.indexOf(c) : ORDER.length;
   const groups = new Map();
   for (const hit of hits.sort((a, b) => rank(a.r.category) - rank(b.r.category))) {

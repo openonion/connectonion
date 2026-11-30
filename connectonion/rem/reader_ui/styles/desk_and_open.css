@@ -1292,6 +1292,31 @@
   .n3-person :is(.r4-topics, .r4-told) li .d { color: var(--grey); font: var(--w-regular) var(--s-meta)/20px var(--font); }
   /* Two files that tell one send differently say so in the row, in the quiet colour of a note (#3547). */
   .n3-person .r4-told .told-doubt { color: var(--grey); }
+  /* 策略 / Policy (#3542): a page of sentences, one per topic, each ending in the one choice the owner made for it.
+     Flat like 往来: no card, the reading width. The same block on a person, an organisation, an agent and a device. */
+  .r4-policy { max-width: 760px; margin: 24px 0 8px; padding: 0 4px; background: none; box-shadow: none; border-radius: 0; animation: none; }
+  .r4-policy .wt { margin-bottom: 8px; }
+  .r4-policy .wt h2 { margin: 0; color: inherit; font: inherit; }
+  .r4-policy p { margin: 0 0 8px; color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
+  .r4-policy .pol-facts { color: var(--ink); }
+  .r4-policy .pol-waiting a { color: var(--ink); }
+  .pol-topics, .pol-services ul { list-style: none; margin: 0 0 8px; padding: 0; }
+  .pol-topics li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 6px 0; border-top: var(--hair) solid var(--rule); }
+  .pol-topics li .x { flex: 1 1 200px; min-width: 0; font: var(--w-regular) var(--s-ui)/1.5 var(--font); overflow-wrap: anywhere; }
+  .pol-topic { color: var(--ink); }
+  .pol-note { margin-left: 8px; color: var(--grey); }
+  .pol-word { color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
+  .pol-choice { display: inline-flex; padding: 3px; border-radius: var(--r-pill); background: var(--well); gap: 2px; flex: none; }
+  .pol-choice button { min-height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: 0; background: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/1 var(--font); cursor: pointer; white-space: nowrap; }
+  .pol-choice button:hover { color: var(--ink); }
+  .pol-choice button[aria-checked="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--e1); font-weight: var(--w-bold); cursor: default; }
+  .r4-policy[aria-busy="true"] .pol-choice { opacity: .5; pointer-events: none; }
+  .pol-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; padding-top: 8px; border-top: var(--hair) solid var(--rule); }
+  .pol-input { flex: 1 1 240px; min-width: 0; height: 36px; padding: 0 12px; border: var(--hair) solid var(--rule); border-radius: var(--r-cell); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/1 var(--font); }
+  .pol-services { max-width: 760px; margin: 32px 0 8px; }
+  .pol-services h2 { margin: 0 0 8px; color: var(--grey); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
+  .pol-services li { padding: 6px 0; border-top: var(--hair) solid var(--rule); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
+  .ov-page > .r4-policy { margin-inline: auto; }
   .rel-slot:empty { display: none; }
   /* Open topics lead the page under the header (sprint 15); the widgets follow. */
   .n3-person > .r4-topics { margin: 16px 0 0; padding: 18px 20px; border: 0; }
