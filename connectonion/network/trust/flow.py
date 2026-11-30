@@ -13,9 +13,13 @@ failure of the judge is `ask`.
 | Class | When | Outcome |
 | --- | --- | --- |
 | `denied` | the audience includes a blocked node, or a `never` line of anyone in the audience matches | deny |
-| `high` | a global red line matches; credentials, authority or money; a `sensitive` fact; someone in the audience is unknown, reached over an unverified edge, or a foreign or public agent; a personal fact nobody opened | ask the owner |
+| `high` | the topic is marked ask-first for someone in the audience; the fact is about a third party; a global red line matches; credentials, authority or money; a `sensitive` fact; someone in the audience is unknown, reached over an unverified edge, or a foreign or public agent; a personal fact nobody opened | ask the owner |
 | `recoverable` | everything stays on the owner's own machines and services, at a level they may hold | allow |
 | `low` | public facts, or personal facts every audience node has an `open` entry for | the judge; ask if it cannot say |
+
+An ask is not always the owner's to answer. A topic marked ask-first names its approver, and a fact about
+someone who is not in the audience is theirs to release: the row carries `approver`, the owner sees it in
+Today as waiting on that person, and their yes covers that one flow and opens nothing.
 
 A `never` line and a red line are matched as words: a term matches a fact when it is one of the fact's tags
 or occurs in its title. That is crude on purpose. It can be re-read from the row, and it errs toward asking.
@@ -39,6 +43,7 @@ class Flow:
     reached: list = field(default_factory=list)
     rule: str = ''
     id: str = ''
+    approver: str = nodes.OWNER   # who answers an ask: the owner, or the node whose call it is
 
     @property
     def allowed(self) -> bool:
@@ -117,35 +122,59 @@ def _opened(node: dict, fact: dict) -> bool:
                for entry in node.get('open', []))
 
 
+def _asks_first(known: list, reached: list, what: list) -> tuple[str, str]:
+    """(rule, approver) when the owner marked a topic ask-first, or a fact is someone else's to release."""
+    for node_id, node in known:
+        for fact in what:
+            tags = {tag.casefold() for tag in fact.get('tags', [])}
+            for entry in node.get('ask', []):
+                if tags & set(entry.get('tags', [])) or entry.get('topic', '').casefold() in tags | {fact.get('title', '').casefold()}:
+                    return f'ask first: {entry.get("topic", "")} to {node_id}', entry.get('by', nodes.OWNER)
+    for fact in what:
+        if fact.get('level', 'personal') == 'public':
+            continue
+        for about in fact.get('about', []):
+            if about != nodes.OWNER and about not in reached:
+                return f'about {about}: theirs to release', about
+    return '', nodes.OWNER
+
+
 def classify(compiled: dict, red: list, what: list, to: list) -> tuple[str, str, list]:
     """(class, the rule that settled it, the audience). Pure: reads the index, writes nothing."""
+    return _classify(compiled, red, what, to)[:3]
+
+
+def _classify(compiled: dict, red: list, what: list, to: list) -> tuple[str, str, list, str]:
     reached, doubts = audience(compiled, to)
     known = [(node_id, compiled['nodes'][node_id]) for node_id in reached if node_id in compiled['nodes']]
     for node_id, node in known:
         if node['level'] == 'blocked':
-            return 'denied', f'{node_id} is blocked', reached
+            return 'denied', f'{node_id} is blocked', reached, nodes.OWNER
         for fact in what:
             term = _match(node['never'], fact)
             if term:
-                return 'denied', f'never to {node_id}: {term}', reached
+                return 'denied', f'never to {node_id}: {term}', reached, nodes.OWNER
+    rule, approver = _asks_first(known, reached, what)
+    if rule:
+        return 'high', rule, reached, approver
     for fact in what:
         term = _match(red, fact) or _match(list(RED_TAGS), {'tags': fact.get('tags', [])})
         if term:
-            return 'high', f'red line: {term}', reached
+            return 'high', f'red line: {term}', reached, nodes.OWNER
         if fact.get('level', 'personal') not in nodes.LEVELS[:2]:
-            return 'high', f'sensitive: {fact.get("title", "")}', reached
+            return 'high', f'sensitive: {fact.get("title", "")}', reached, nodes.OWNER
     if doubts:
-        return 'high', doubts[0], reached
+        return 'high', doubts[0], reached, nodes.OWNER
     if all(_holds(compiled, node_id, fact) for node_id in reached for fact in what):
-        return 'recoverable', 'stays on the owner\'s own machines and services', reached
+        return 'recoverable', 'stays on the owner\'s own machines and services', reached, nodes.OWNER
     for node_id in reached:
         node = compiled['nodes'].get(node_id)
         for fact in what:
             if _holds(compiled, node_id, fact):
                 continue
             if node is None or not _opened(node, fact):
-                return 'high', f'nothing opened to {node_id} covers: {fact.get("title", "")}', reached
-    return 'low', 'every topic is public or already open to everyone it reaches', reached
+                return 'high', f'nothing opened to {node_id} covers: {fact.get("title", "")}', reached, nodes.OWNER
+    return 'low', 'every topic is public or already open to everyone it reaches', reached, nodes.OWNER
 
 
 def _brief(compiled: dict, root: Path, what: list, reached: list) -> dict:
@@ -166,13 +195,14 @@ def should_flow(root: Path, what: list, to: list, via: str, *, flow: str = 'tell
     True or False is `ask`: an unavailable judge is not an approving one.
     """
     compiled = nodes.index(root)
-    cls, rule, reached = classify(compiled, nodes.red_lines(root), what, to)
+    cls, rule, reached, approver = _classify(compiled, nodes.red_lines(root), what, to)
     outcome, decided_by = {'denied': 'deny', 'high': 'ask', 'recoverable': 'allow'}.get(cls), 'rule'
     if cls == 'low':
         outcome, decided_by, rule = _judged(judge, _brief(compiled, Path(root), what, reached), rule)
     row = record.append(root, flow=flow, what=what, to=list(to), reached=reached, via=via,
-                        **{'class': cls}, outcome=outcome, decided_by=decided_by, rule=rule)
-    return Flow(outcome, cls, reached, rule, row['id'])
+                        **{'class': cls}, outcome=outcome, decided_by=decided_by, rule=rule,
+                        **({'approver': approver} if outcome == 'ask' else {}))
+    return Flow(outcome, cls, reached, rule, row['id'], approver)
 
 
 def _judged(judge, brief: dict, rule: str) -> tuple[str, str, str]:
@@ -197,8 +227,9 @@ def pending(root: Path) -> list[dict]:
 
 
 def answer(root: Path, ask_id: str, allow: bool, *, decided_by: str = 'owner', rule: str = 'owner') -> dict:
-    """The owner answers an ask. The answer is a row of its own that names the ask and repeats what and to,
-    so an `open` entry can cite it as the owner's decision."""
+    """An ask is answered. The answer is a row of its own that names the ask and repeats what and to, so an
+    `open` entry can cite it when the owner decided. When the ask was someone else's to answer, `decided_by`
+    is that node: their yes lets this one flow go and is not evidence for opening the topic."""
     asked = next((row for row in pending(root) if row['id'] == ask_id), None)
     if asked is None:
         raise ValueError(f'{ask_id!r} is not waiting for an answer')
@@ -227,4 +258,5 @@ def briefing_for(root: Path, identity: str) -> dict:
     if node['level'] == 'blocked':
         return {'node': node_id, 'kind': node['kind'], 'level': 'blocked', 'max': None, 'open': [], 'never': node['never']}
     return {'node': node_id, 'kind': node['kind'], 'level': node['level'],
-            'max': 'personal' if node['open'] else 'public', 'open': node['open'], 'never': node['never']}
+            'max': 'personal' if node['open'] else 'public', 'open': node['open'], 'never': node['never'],
+            'ask': node.get('ask', [])}
