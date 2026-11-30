@@ -1136,7 +1136,9 @@ function policyAdd(r, section) {
 function policySection(r) {
   const policy = policyOf(r);
   if (!policy) return null;
-  const section = el("section", { class: "widget r4-sec r4-policy", id: "policy" }, [widgetHead("key", t("Policy"))]);
+  // An organisation page is one column of words with no pictures (#3090), so its section head has no icon.
+  const head = r.category === "orgs" ? el("div", { class: "wt" }, [el("h2", { text: t("Policy") })]) : widgetHead("key", t("Policy"));
+  const section = el("section", { class: "widget r4-sec r4-policy", id: "policy" }, [head]);
   const rows = policy.topics.map((row, index) => policyRow(r, row, section, index));
   // Always the level, in words, a stranger's too: on a real notebook most people are strangers, and a section
   // that opened on an empty input said nothing about where they stand.
