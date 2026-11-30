@@ -288,7 +288,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     unnamed = {r["path"] for r in records if r["category"] == "knowledge" and generic_name(PRIVATE.sub("", r["title"]))}
     # What is counted, written, and when it was last active comes from one
     # place (`census`), the same that `co rem status` counts with (#2008).
-    from .census import counts, pages, written
+    from .census import counts, pages, totals, written
     found = pages(root, records=records)
     indexed = has_message_index(state_path(root, "rem.db"))
     mail, index = mail_facts(root), {} if today or public_only or not indexed else index_rows(root)
@@ -402,7 +402,10 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         entry['page'] = named.get(slug) or (topic if topic in present else '')
     for record in records:
         record['tags'] = page_tags(record['text'])
-    graph = {} if today else graph_snapshot([r for r in records if r['path'] not in unnamed], links,
+    # The map draws what the lists list (#3538): a desk on a people page or a page held for review is no one People
+    # counts, so drawing it made the graph's people outnumber the People title. The owner stays as the map's hub.
+    graph = {} if today else graph_snapshot([r for r in records if r['path'] not in unnamed
+                                             and not (r.get('needs_review') or r.get('service'))], links,
                                             {r['path']: [m['path'] for m in r['topic']['mentions']]
                                              for r in records if 'topic' in r}, tag_entries)
     # The owner's own reader holds every cited mail of a real notebook (960 citations, ~2.3M characters).
@@ -500,6 +503,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "night_throughput": _night_throughput(root, logs),
             "reviews": [r for r in listing(root) if local or all(s in {p['path'] for p in records} for s in r['subjects'])],
             "counts": counts(root, found),
+            # People and organisations, one named definition each (census.totals): every surface shows these.
+            "totals": totals(found, graph),
             "written_count": written_count,
             "untranslated_count": untranslated_count,
             "owner": owner,

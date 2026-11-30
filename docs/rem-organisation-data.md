@@ -134,8 +134,11 @@ Each org record adds:
 | `rollup` | `{open_owed: number, people: number, overdue: number}` across the subtree |
 | `unplaced` | `{people: [person paths], obligations: [Today keys]}` lacking a specific placement |
 
-Navigation counts top-level institutions from records with empty `unit_kind`,
-not all `orgs/` pages; the generic notebook page census still counts unit pages.
+The Organisations title counts every organisation with a page, units included
+(`census.orgs_with_page`, carried as `totals.orgs.pages`), the same number the
+knowledge graph and `co rem status` give (#3538). The list folds units under
+their organisation, so beside the title it says how many rows are top level and
+how many units sit inside them, in words, never as a second bare total.
 
 A person adds `units: [{path: "orgs/team-cake.md", role: "Product Owner"}]`.
 Only existing unit pages and cited Unit values qualify. Service pages, held

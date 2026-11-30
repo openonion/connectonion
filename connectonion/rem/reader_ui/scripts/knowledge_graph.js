@@ -311,9 +311,12 @@ function graphListed(parts) {
 // The first second (#3085): one sentence, counted from the map, that says what it shows. Each kind stands in
 // it beside its shape, so the sentence is also the key: no mark on the map is a shape alone, and the key is
 // where a newcomer starts reading, not under the fold. No instructions.
+// The owner is the map's hub, not one of the people he knows: the counts leave him out, as People does, so the
+// sentence's people and the unlinked ones add up to People's total (#3538).
+function graphTallied(nodes) { return nodes.filter(n => !(REM.owner && n.id === REM.owner)); }
 function graphSays(model) {
   const count = {};
-  for (const n of model.linked) count[n.k] = (count[n.k] || 0) + 1;
+  for (const n of graphTallied(model.linked)) count[n.k] = (count[n.k] || 0) + 1;
   const key = k => graphKey(k, count[k]), others = ["people", "projects", "orgs"].filter(k => count[k]).map(key);
   const hub = graphHubs(model.linked.filter(n => !graphHidden(n)), graphDegree, 1)[0];
   const open = hub && el("button", { type: "button", text: graphTitle(hub) });
@@ -325,25 +328,25 @@ function graphSays(model) {
 }
 // Under the map, quietly: what size means, and what the map does not draw.
 function graphLegend(model) {
-  const folded = REM.graph?.folded_sessions || 0, alone = {};
-  for (const n of model.isolated) alone[n.k] = (alone[n.k] || 0) + 1;
+  const folded = REM.graph?.folded_sessions || 0, alone = {}, isolated = graphTallied(model.isolated);
+  for (const n of isolated) alone[n.k] = (alone[n.k] || 0) + 1;
   const breakdown = Object.entries(alone).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => graphCount(k, n)).join(" · ");
   return el("footer", { class: "gx-legend" }, [el("span", { text: graphT("A bigger mark has more links") }),
     folded ? el("span", { text: graphT("{n} sessions folded into their projects", { n: folded }) }) : null,
-    model.isolated.length ? graphUnlinked(model, breakdown) : null]);
+    isolated.length ? graphUnlinked(isolated, breakdown) : null]);
 }
 // The records the map does not draw are one click away, as a list to open, never 372 dots (#3161). Tags give most of
 // them a link once the night tags them (#3093).
-function graphUnlinked(model, breakdown) {
-  const open = el("button", { type: "button", class: "gx-unlinked", text: graphT("Show the {n} unlinked records", { n: model.isolated.length }) });
+function graphUnlinked(isolated, breakdown) {
+  const open = el("button", { type: "button", class: "gx-unlinked", text: graphT("Show the {n} unlinked records", { n: isolated.length }) });
   open.onclick = () => {
     const kinds = new Map();
-    for (const n of model.isolated.filter(n => !graphHidden(n))) (kinds.get(n.k) || kinds.set(n.k, []).get(n.k)).push(n);
+    for (const n of isolated.filter(n => !graphHidden(n))) (kinds.get(n.k) || kinds.set(n.k, []).get(n.k)).push(n);
     openListSheet(graphT("Not linked yet"), el("div", { class: "gx-unlinked-list" }, [...kinds].map(([k, list]) =>
       el("section", {}, [el("h3", { text: graphCount(k, list.length) }), el("ul", {}, list.slice(0, 200).map(n =>
         el("li", {}, [n.r ? el("a", { href: href(n.r), text: graphTitle(n) }) : el("span", { text: graphTitle(n) })])))]))));
   };
-  return el("span", {}, [graphT("{n} records link to nothing yet", { n: model.isolated.length }) + ": " + breakdown + " · ", open]);
+  return el("span", {}, [graphT("{n} records link to nothing yet", { n: isolated.length }) + ": " + breakdown + " · ", open]);
 }
 function graphZoom() {
   return el("div", { class: "gx-zoom" }, [["+", "Zoom in", 1.4], ["−", "Zoom out", 1 / 1.4], ["⤢", "Fit", 0]].map(([text, name, by]) =>

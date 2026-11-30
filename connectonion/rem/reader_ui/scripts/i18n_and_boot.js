@@ -819,7 +819,7 @@ const UI = {
     "No coding-session input was assigned to this project in this {n}-day investigation.": "本次 {n} 天的调查没有为此项目分配编程会话输入。",
     "On ": "来自 ",
     "{n} person": "{n} 人",
-    "{n} people": "{n} 人",
+    "{n} people": "{n} 人", "{n} people known": "已知 {n} 人",
     "Read complete finding": "展开发现",
     "Read complete relationship": "展开关系",
     "Read full context": "展开背景",

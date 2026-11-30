@@ -314,6 +314,11 @@ function byPath(path) { const recs = REM?.records || [], c = byPath._c; if (!c |
 function privateTopicHidden(r) { return r.private && ["knowledge", ...STATEMENT_CATEGORIES].includes(r.category) && document.documentElement.classList.contains("hide-private"); }
 function listedRecords() { const recs = REM.records || [], hide = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private"), c = listedRecords._c; if (c && c[0] === recs && c[1] === recs.length && c[2] === hide) return c[3]; const all = recs.filter(r => !privateTopicHidden(r) && !r.catalog_parent && !r.needs_review && !r.unnamed && !r.service && !ACTIVITY.has(r.category) && r.path !== "skills/catalog/index.md"), byCat = new Map(); for (const r of all) if (r.category !== "people" || r.path !== REM.owner) (byCat.get(r.category) || byCat.set(r.category, []).get(r.category)).push(r); listedRecords._c = [recs, recs.length, hide, all, byCat]; return all; }
 function inCategory(category) { listedRecords(); return listedRecords._c[4].get(category) || []; }
+// People known and organisations with a page (#3538): every surface that shows either total reads it here, so People,
+// Organisations, Today and the graph never give one thing two numbers. It is census.people_pages / orgs_with_page
+// (REM.totals) read off the listed pages, not the payload, so marking someone 不是人 moves the total with the list at
+// once; test_rem_one_count_browser pins the two equal.
+function notebookTotal(kind) { return inCategory(kind).length; }
 // A list shows what the address's tag filter keeps (#3093): the list views read their rows through this.
 function listRows(category) {
   const { tag, category: shown, record, query, src } = route();
