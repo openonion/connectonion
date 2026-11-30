@@ -421,3 +421,80 @@ def test_a_decision_can_be_found_again_by_what_it_was_about(tmp_path):
     flow.should_flow(tmp_path, [NEWS], ['mail:who@example.com'], 'gmail', ref='decision:drafts:d1')
 
     assert record.rows(tmp_path)[-1]['ref'] == 'decision:drafts:d1'
+
+
+# The owner's one choice per topic: flows by itself, asks first, or never
+
+def test_a_topic_the_owner_set_to_flow_by_itself_goes_out_with_no_card(tmp_path):
+    person(tmp_path)
+    nodes.set_topic(tmp_path, 'people/li', 'project finances', ['finance'], 'auto')
+    nodes.compile(tmp_path)
+
+    decided = flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True)
+
+    assert decided.outcome == 'allow'
+    assert flow.pending(tmp_path) == []
+
+
+def test_a_topic_set_to_ask_first_becomes_an_item_waiting_for_the_owner(tmp_path):
+    person(tmp_path)
+    nodes.set_topic(tmp_path, 'people/li', 'project finances', ['finance'], 'auto')
+    nodes.set_topic(tmp_path, 'people/li', 'project finances', ['finance'], 'ask')
+    nodes.compile(tmp_path)
+
+    decided = flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True)
+
+    assert (decided.outcome, decided.approver) == ('ask', 'me')
+    assert [(row['id'], row['approver']) for row in flow.pending(tmp_path)] == [(decided.id, 'me')]
+    assert nodes.index(tmp_path)['nodes']['people/li']['open'] == []
+
+
+def test_never_then_auto_is_the_owner_changing_his_mind_and_it_holds(tmp_path):
+    person(tmp_path)
+    nodes.set_topic(tmp_path, 'people/li', 'finance', ['finance'], 'never')
+    nodes.compile(tmp_path)
+    assert flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail').outcome == 'deny'
+
+    nodes.set_topic(tmp_path, 'people/li', 'finance', ['finance'], 'auto')
+    compiled = nodes.compile(tmp_path)
+
+    assert compiled['nodes']['people/li']['never'] == [] and compiled['problems'] == []
+    assert flow.should_flow(tmp_path, [FINANCE], ['people/li'], 'gmail', judge=lambda brief: True).outcome == 'allow'
+
+
+def test_some_things_are_another_persons_to_approve(tmp_path):
+    """Li's matter told to Wang waits on Li, not on the owner; Li's yes lets that one flow go and opens nothing."""
+    person(tmp_path)
+    person(tmp_path, 'wang')
+    nodes.set_topic(tmp_path, 'people/wang', 'health', ['health'], 'auto')
+    nodes.compile(tmp_path)
+    news = {'title': "Li's surgery date", 'tags': ['health'], 'level': 'personal', 'about': ['people/li']}
+
+    decided = flow.should_flow(tmp_path, [news], ['people/wang'], 'gmail', judge=lambda brief: True)
+    assert (decided.outcome, decided.approver) == ('ask', 'people/li')
+
+    yes = flow.answer(tmp_path, decided.id, True, decided_by='people/li', rule='they said yes')
+    assert flow.pending(tmp_path) == []
+    with pytest.raises(ValueError):
+        nodes.add_open(tmp_path, 'people/wang', "Li's news", ['health'], 'personal', yes['id'])
+
+
+def test_telling_someone_their_own_matter_needs_nobody_elses_yes(tmp_path):
+    person(tmp_path)
+    nodes.set_topic(tmp_path, 'people/li', 'health', ['health'], 'auto')
+    nodes.compile(tmp_path)
+    news = {'title': 'your surgery date', 'tags': ['health'], 'level': 'personal', 'about': ['people/li']}
+
+    assert flow.should_flow(tmp_path, [news], ['people/li'], 'gmail', judge=lambda brief: True).outcome == 'allow'
+
+
+def test_a_shared_agents_topic_can_wait_on_its_other_manager(tmp_path):
+    person(tmp_path, 'wang', extra='edges:\n  - {rel: manages, to: agents/shared, verified: owner}\n')
+    policy(tmp_path, 'agents/shared', '---\nkind: agent\n---\n')
+    nodes.set_topic(tmp_path, 'agents/shared', 'deploys', ['deploy'], 'ask', by='people/wang')
+    nodes.compile(tmp_path)
+
+    decided = flow.should_flow(tmp_path, [{'title': 'deploy the site', 'tags': ['deploy'], 'level': 'public'}],
+                               ['agents/shared'], 'agent', flow='hand', judge=lambda brief: True)
+
+    assert (decided.outcome, decided.approver) == ('ask', 'people/wang')

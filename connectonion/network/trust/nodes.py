@@ -31,6 +31,13 @@ things that widen what a counterpart gets. Each must be backed by a row the owne
 - a level above `contact` counts only if the owner set it (`set_level`);
 - a `never` line that vanished from the file stays in force until the owner removed it (`set_never`).
 
+An `ask` entry (`flow.ask: [{topic, tags, by}]`) only ever narrows, so anyone may write one: it says this
+topic stops for approval first, and whose. `by` is `me` or another node, because some things are not the
+owner's to approve: a co-manager's, a client's, the person the fact is about.
+
+The owner does not edit these lists. He picks, per topic, one of three in the reader (`set_topic`):
+flow by itself, ask first, or never.
+
 compile() applies those three rules and lists what it refused under `problems`, so a wrong file narrows what
 flows and says so, and never widens it.
 """
@@ -63,6 +70,7 @@ class Node:
     level: str = 'stranger'
     never: list = field(default_factory=list)
     open: list = field(default_factory=list)
+    ask: list = field(default_factory=list)
     autonomy: str = 'draft'
     edges: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
@@ -86,7 +94,7 @@ def _read(path: Path, node_id: str, kind: str) -> Node:
         id=node_id, kind=config.get('kind', kind),
         identities=config.get('identities') or [],
         level=(config.get('trust') or {}).get('level', 'stranger'),
-        never=_terms(flow.get('never')), open=flow.get('open') or [],
+        never=_terms(flow.get('never')), open=flow.get('open') or [], ask=flow.get('ask') or [],
         autonomy=flow.get('autonomy', 'draft'), edges=config.get('edges') or [],
         extra={key: value for key, value in config.items() if key not in known}, body=body,
     )
@@ -162,7 +170,7 @@ def compile(root: Path) -> dict:
         nodes[node.id] = {
             'kind': node.kind, 'level': _backed_level(node, rules, problems),
             'never': _standing_never(node, before, rules, problems),
-            'open': _backed_open(node, owned, problems), 'autonomy': node.autonomy, **node.extra,
+            'open': _backed_open(node, owned, problems), 'ask': node.ask, 'autonomy': node.autonomy, **node.extra,
         }
         for identity in node.identities:
             key = str(identity['id']).strip().casefold()
@@ -268,3 +276,40 @@ def set_level(root: Path, node_id: str, level: str) -> None:
     _edit(root, node_id, lambda config: config.update(trust={'level': level, 'set_by': 'owner', 'since': record.now()}))
     record.append(root, flow='trust', what=[{'title': level}], to=[node_id], via='policy',
                   decided_by='owner', outcome='allow', rule='owner')
+
+
+MODES = ('auto', 'ask', 'never')
+
+
+def set_topic(root: Path, node_id: str, topic: str, tags: list, mode: str, by: str = OWNER) -> None:
+    """The owner's one choice per topic and counterpart: it flows by itself, it asks first, or never.
+
+    `auto` is an owner decision like a send he wrote himself, so it is a row in the record and the `open`
+    entry cites that row. `ask` names who approves: `me`, or the node whose call it is. `never` is his word.
+    A topic is in exactly one of the three afterwards.
+    """
+    if mode not in MODES:
+        raise ValueError(f'{mode!r} is not a choice: {", ".join(MODES)}')
+    topic, tags = topic.strip(), sorted({tag.strip().casefold() for tag in tags if tag.strip()})
+    same = lambda entry: entry.get('topic', '').casefold() == topic.casefold()
+
+    def clear(config):
+        flow = config.setdefault('flow', {})
+        for part in ('open', 'ask'):
+            flow[part] = [entry for entry in flow.get(part, []) if not same(entry)]
+        flow['never'] = [line for line in flow.get('never', []) if _terms([line])[:1] != [topic.casefold()]]
+        return flow
+
+    if mode == 'never':
+        _edit(root, node_id, clear)
+        return set_never(root, node_id, topic)
+    lifted = topic.casefold() in index(root).get('nodes', {}).get(node_id, {}).get('never', [])
+    if lifted:
+        record.append(root, flow='unnever', what=[{'title': topic.casefold()}], to=[node_id], via='policy',
+                      decided_by='owner', outcome='allow', rule='owner')
+    if mode == 'ask':
+        return _edit(root, node_id, lambda config: clear(config)['ask'].append({'topic': topic, 'tags': tags, 'by': by}))
+    row = record.append(root, flow='open', what=[{'title': topic, 'tags': tags}], to=[node_id], via='policy',
+                        decided_by='owner', outcome='allow', rule='owner')
+    entry = {'topic': topic, 'tags': tags, 'level': 'personal', 'evidence': row['id'], 'at': row['at']}
+    _edit(root, node_id, lambda config: clear(config)['open'].append(entry))
