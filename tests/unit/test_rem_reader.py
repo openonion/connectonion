@@ -862,7 +862,7 @@ def test_dynamic_reader_chrome_translates_without_changing_english():
 def test_undated_quiet_citation_uses_number_instead_of_source_label(source):
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['citationDate', 'calendarDay', 'fmtDate'])
+                          for name in ['citationDate', 'notebookZone', 'calendarDay', 'fmtDate'])
     result = _run_reader_js('\n'.join([
         functions, 'const REM = {source_context: {}};',
         'const citationSource = () => ' + json.dumps(source) + ', citationId = citationSource;',
@@ -990,7 +990,7 @@ def test_audited_chrome_uses_category_nouns_and_keeps_english_labels():
     page = TEMPLATE.read_text()
     interface = page[page.index('const UI ='):page.index('function setInterfaceLanguage(')]
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['categoryCount', 'usageCaption', 'refusalReason', 'sourceLabel', 'threadDate', 'fmtDate', 'calendarDay'])
+                          for name in ['categoryCount', 'usageCaption', 'refusalReason', 'sourceLabel', 'threadDate', 'fmtDate', 'notebookZone', 'calendarDay'])
     result = _run_reader_js('\n'.join([
         '(() => { let uiLanguage = "zh";', interface, functions,
         'const REM = {source_context: {"claude-code:12345678-1234-1234-1234-123456789abc:1": {time: "2026-09-03T12:00:00Z"}}};',
@@ -1052,7 +1052,7 @@ def test_activity_translates_known_refusals_before_joining_separate_errors():
 def test_source_labels_only_shorten_opaque_segments(source, dated, expected):
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['sourceLabel', 'threadDate', 'fmtDate', 'calendarDay'])
+                          for name in ['sourceLabel', 'threadDate', 'fmtDate', 'notebookZone', 'calendarDay'])
     context = {source: {'time': '2026-09-03T12:00:00Z'}} if dated else {}
     result = _run_reader_js('\n'.join([
         functions, 'const REM = {source_context: ' + json.dumps(context) + '};',
@@ -1125,7 +1125,7 @@ def test_skills_table_says_last_used_in_words_keeps_tab_and_view_in_the_address_
     (the default view adds nothing); the largest family is the first tab and Other the last."""
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['calendarDay', 'skillAgo', 'skillsHref', 'skillsState', 'skillFamilyCounts'])
+                          for name in ['notebookZone', 'calendarDay', 'skillAgo', 'skillsHref', 'skillsState', 'skillFamilyCounts'])
     result = _run_reader_js(re.search(r'const SKILL_VIEWS = .*', page)[0] + '\n' + functions + r"""
       const REM = {as_of: '2026-10-01T12:00:00Z'}, location = {hash: ''};
       const rows = ['Lark', 'Other', 'Other', 'Other', 'Other', 'co', 'co', 'Lark', 'Lark'].map(family => ({family}));
@@ -1930,7 +1930,7 @@ def test_dates_inside_a_sentence_use_the_pages_calendar_format():
     """The org lede printed "allocated the teams on 2026-09-23" on a page that says 10月29日 everywhere else."""
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['datesInProse', 'calendarDate', 'calendarDay'])
+                          for name in ['datesInProse', 'calendarDate', 'notebookZone', 'calendarDay'])
     result = _run_reader_js(functions + r'''
       const REM = {as_of: '2026-11-09T10:00:00Z', status: {timezone: 'UTC'}};
       uiLanguage = 'zh';
@@ -2149,7 +2149,7 @@ def test_cached_chinese_facts_reach_every_compact_value_path(tmp_path, monkeypat
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in [
         'parseFacts', 'topLevelParts', 'rawSection', 'facts', 'contactFields', 'company', 'contactStrip', 'personSub', 'roleLede', 'personOrg', 'orgNamed', 'domainName', 'startsWords', 'personDomain', 'sameCompany', 'personProject',
-        'factList', 'roleSummary', 'topLevelParts', 'plainLine', 'threadDate', 'fmtDate', 'calendarDay', 'threadWho', 'threadAge', 'cardHead', 'snapshotWhy', 'translatedRelationBasis',
+        'factList', 'roleSummary', 'topLevelParts', 'plainLine', 'threadDate', 'fmtDate', 'notebookZone', 'calendarDay', 'threadWho', 'threadAge', 'cardHead', 'snapshotWhy', 'translatedRelationBasis',
         'closeStripped', 'relationCard', 'markedText', 'privacyChip', 'localizedRelation', 'resolve', 'originalMark', 'pageWords'])
     labels = page[page.index('const FACT_LABELS ='):page.index('function legacyFact(')]
     columns = re.search(r'const PEOPLE_COLUMNS = \[.*?\}\];', page, re.S).group(0)
@@ -2198,7 +2198,7 @@ def test_cached_chinese_facts_reach_every_compact_value_path(tmp_path, monkeypat
 def test_record_header_dates_appear_once_and_strip_dates_are_localized():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in [
-        'recordEyebrow', 'leadRow', 'projectStateLine', 'recordFacts', 'fmtDate', 'calendarDay', 'daysSince', 'age'])
+        'recordEyebrow', 'leadRow', 'projectStateLine', 'recordFacts', 'fmtDate', 'notebookZone', 'calendarDay', 'daysSince', 'age'])
     ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
     result = _run_reader_js(functions + '\nUI.zh = ' + ui + r''';
       const REM = {as_of: '2026-10-20', owner: 'people/avery-lin.md'}, DAY_MS = 86400000;
@@ -2607,7 +2607,7 @@ def test_settings_say_nightly_updates_are_off_without_a_command():
 
 
 def test_citation_dates_share_the_notebook_local_calendar_and_reader_format():
-    names = ['calendarDay', 'fmtDate', 'fmtTime', 'shortDate', 'citationDate', 'chipLabel', 'messageMeta', 'isWebSource', 'webSource']
+    names = ['notebookZone', 'calendarDay', 'fmtDate', 'fmtTime', 'shortDate', 'citationDate', 'chipLabel', 'messageMeta', 'isWebSource', 'webSource']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0) for name in names)
     result = _run_reader_js(functions + r'''
       const REM = {status: {timezone: 'Australia/Sydney'}, as_of: '2026-10-28', source_context: {
@@ -2762,7 +2762,7 @@ def test_omitted_status_leaves_no_empty_field_or_header_separator():
 def test_plain_words_date_grammar_uses_notebook_year_and_week_boundary():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['calendarDay', 'fmtDate', 'threadDate', 'shortDate'])
+                          for name in ['notebookZone', 'calendarDay', 'fmtDate', 'threadDate', 'shortDate'])
     result = _run_reader_js(functions + r'''
       const REM = {as_of: '2026-11-07T01:00:00Z', status: {timezone: 'Australia/Sydney'}};
       uiLanguage = 'zh';
@@ -2785,7 +2785,7 @@ def test_plain_words_headlines_remove_dates_status_and_inline_citation_numbers(t
 
 def test_debt_age_ignores_observation_dates_and_uses_latest_request_evidence():
     page = TEMPLATE.read_text()
-    names = ['threads', 'writtenDates', 'writtenDatePattern', 'calendarDay', 'daysSince', 'rawSection', 'listItems', 'isCalm']
+    names = ['threads', 'writtenDates', 'writtenDatePattern', 'notebookZone', 'calendarDay', 'daysSince', 'rawSection', 'listItems', 'isCalm']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
     result = _run_reader_js(functions + r'''
       const REM = {as_of: '2026-11-07', source_context: {
@@ -2944,7 +2944,7 @@ def test_person_stats_strip_names_mail_first_contact_reply_time_and_who_wrote_la
     ui = page[page.index('const UI = {'):page.index('function t(')].strip()
     ui = ui.replace('const UI = ', 'Object.assign(UI, ', 1)[:-1] + ');'
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['personStats', 'replyDuration', 'firstName', 'fmtDate', 'calendarDay'])
+                          for name in ['personStats', 'replyDuration', 'firstName', 'fmtDate', 'notebookZone', 'calendarDay'])
     result = _run_reader_js(ui + functions + r"""
       uiLanguage = """ + json.dumps(language) + r""";
       const REM = {as_of: '2026-11-08T12:00:00Z'};
@@ -3035,7 +3035,7 @@ def test_today_keeps_safe_failure_recovery_without_runner_payload():
 
 
 def test_threads_use_current_original_and_preserve_translated_deadline():
-    names = ['threads', 'rawSection', 'listItems', 'isCalm', 'writtenDates', 'writtenDatePattern', 'calendarDay', 'daysSince']
+    names = ['threads', 'rawSection', 'listItems', 'isCalm', 'writtenDates', 'writtenDatePattern', 'notebookZone', 'calendarDay', 'daysSince']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0) for name in names)
     result = _run_reader_js(functions + r'''
       const REM = {as_of: '2026-10-03', source_context: {}}, DAY_MS = 86400000;
@@ -4864,7 +4864,7 @@ def _agenda_items(events, language='en'):
     """Each event's days as the calendar files them: [{day, card}], the card holding its title, its hours in words and its place."""
     page = TEMPLATE.read_text()
     line = lambda name: re.search(r'function ' + name + r'\(.*', page)[0]
-    functions = '\n'.join([_reader_function(name) for name in ['agT', 'agDay', 'agLastDay', 'agEvent', 'agendaEntries', 'agSegments', 'agHours', 'calendarDay', 'eventTitle']]
+    functions = '\n'.join([_reader_function(name) for name in ['agT', 'agDay', 'agLastDay', 'agEvent', 'agendaEntries', 'agSegments', 'agHours', 'notebookZone', 'calendarDay', 'eventTitle']]
                           + [line(name) for name in ['agMinutes', 'agToday', 'agTime', 'agClock', 'agOnStrip']])
     ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
     return _run_reader_js(re.search(r'const AG_ZH = \{.*?\n\};', page, re.S)[0] + functions + '\nUI.zh = ' + ui

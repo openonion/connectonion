@@ -87,7 +87,7 @@ function agLocale() { return uiLanguage === "zh" ? "zh-CN" : "en-GB"; }
 function agFormat(day, options) { return new Date(day + "T00:00:00Z").toLocaleDateString(agLocale(), { timeZone: "UTC", ...options }); }
 function agDate(day) { return agFormat(day, { weekday: "short", day: "numeric", month: "short" }); }
 // 24-hour in the notebook's zone, the zone calendarDay files the event under.
-function agTime(iso) { return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: REM.status?.timezone || "UTC" }); }
+function agTime(iso) { return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: notebookZone() }); }
 // Both calendars end an all-day event on the day after its last. A timed one runs to the day its last
 // minute falls on: ending at midnight is the day before, and a week away covers each of its days.
 function agLastDay(e, first) {

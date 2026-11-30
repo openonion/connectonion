@@ -796,7 +796,8 @@ function turnTrouble(failure) {
   const evidence = String(failure.evidence || "");
   if (failure.failures) {
     // Local time in the reader's words (#3156: an ISO timestamp in UTC read as a system log).
-    const zone = (typeof REM !== "undefined" && REM.status?.timezone) || undefined;
+    const zone = typeof notebookZone === "function" ? (zoneGuessed() ? undefined : notebookZone())
+      : (typeof REM !== "undefined" && REM.status?.timezone) || undefined;
     const since = failure.since ? new Date(failure.since).toLocaleString(uiLanguage === "zh" ? "zh-CN" : "en-GB",
       { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }) : "";
     // `empty`: turns that exited cleanly with no task served and nothing submitted (1.9.6rc18).
@@ -1297,17 +1298,33 @@ function nightLogPopover(asOf, gap, stall, usage) {
   }
   return pop;
 }
+// 昨夜 names the night that ended this morning (#3517: the owner read 「昨夜」 over an axis of 14:00–22:00, runs
+// started by hand that afternoon). When every run on the curve began today after 09:00 local, the card says 今天.
+function nightHeading(asOf) {
+  const runs = hypnoScale(asOf).runs, today = calendarDay(new Date(asOf).toISOString());
+  const daytime = runs.length && runs.every(run => {
+    const at = new Date(runTime(run)).toISOString();
+    return calendarDay(at) === today && localHour(at) >= 9;
+  });
+  return daytime ? "Today" : "Last night";
+}
+// A notebook with no timezone draws its clock in UTC, and says so beside the curve (#3517).
+function zoneNote() {
+  return typeof zoneGuessed === "function" && zoneGuessed()
+    ? el("p", { class: "night-zone", text: t("Times in UTC: this notebook has no timezone set.") }) : null;
+}
 function nightCard(groups, current, ticked) {
-  const words = nightWords(), asOf = new Date(REM.as_of).getTime() || Date.now();
+  const words = nightWords(), asOf = new Date(REM.as_of).getTime() || Date.now(), heading = nightHeading(asOf);
   const gap = coverageLine(), handled = nightLine(), phone = typeof window !== "undefined" && window.innerWidth <= 640;
   const usage = nightUsage(asOf), stall = nightStall(), logPop = nightLogPopover(asOf, gap, stall, usage);
   const timeline = nightTimeline(asOf);
-  return el("section", { class: "night-card card sparse" + (phone ? " phone" : ""), "aria-label": t("Last night") }, [
-    el("div", { class: "nh" }, [icon("moon"), el("span", { class: "nt", text: t("Last night") }), !phone && words ? el("span", { class: "night-sum", text: words }) : null,
+  return el("section", { class: "night-card card sparse" + (phone ? " phone" : ""), "aria-label": t(heading) }, [
+    el("div", { class: "nh" }, [icon("moon"), el("span", { class: "nt", text: t(heading) }), !phone && words ? el("span", { class: "night-sum", text: words }) : null,
       !phone ? el("div", { class: "nh-end" }, [handled ? el("span", { class: "nh-handled" }, [handled]) : null, logPop].filter(Boolean)) : null].filter(Boolean)),
     staleSources(),
     el("p", { class: "night-usage", text: usage.summary.join(" · ") }),
     timeline,
+    timeline ? zoneNote() : null,
     phone ? logPop : null,
     // System health is the night's own business (#3156): one quiet line in its card, never above the work.
     scheduleFailure()].filter(Boolean));
