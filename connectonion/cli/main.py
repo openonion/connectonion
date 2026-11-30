@@ -1700,7 +1700,7 @@ def trust_list(
 
 @trust_app.command("level", epilog=f"Example:  co trust level {EXAMPLE_ADDRESS}  |  co trust level {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust level {EXAMPLE_ADDRESS} --global")
 def trust_level(
-    address: str = typer.Argument(..., help="Address to check"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the address itself"),
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
@@ -1711,7 +1711,7 @@ def trust_level(
 
 @trust_app.command("add", epilog=f"Example:  co trust add {EXAMPLE_ADDRESS}  |  co trust add {EXAMPLE_ADDRESS} --whitelist  |  co trust add whatsapp:+61400000001  |  co trust add whatsapp:120363000000000000@g.us  |  co trust add {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust add {EXAMPLE_ADDRESS} --global")
 def trust_add(
-    address: str = typer.Argument(..., help="Full 0x address of the agent to allow, or whatsapp:+<phone> / whatsapp:<id>@g.us"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, a full 0x address, or whatsapp:+<phone> / whatsapp:<id>@g.us"),
     whitelist: bool = typer.Option(False, "-w", "--whitelist", help="Add to whitelist instead of contacts"),
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
@@ -1723,7 +1723,7 @@ def trust_add(
 
 @trust_app.command("remove", epilog=f"Example:  co trust remove {EXAMPLE_ADDRESS}  |  co trust remove {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust remove {EXAMPLE_ADDRESS} --global")
 def trust_remove(
-    address: str = typer.Argument(..., help="Full 0x address, as co trust list shows it"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the full 0x address it shows"),
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
@@ -1746,7 +1746,7 @@ def trust_block(
 
 @trust_app.command("unblock", epilog=f"Example:  co trust unblock {EXAMPLE_ADDRESS}  |  co trust unblock {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust unblock {EXAMPLE_ADDRESS} --global")
 def trust_unblock(
-    address: str = typer.Argument(..., help="Full 0x address, as co trust list shows it"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the full 0x address it shows"),
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
@@ -1774,7 +1774,7 @@ def admin_add(
 
 @admin_app.command("remove", epilog=f"Example:  co trust admin remove {EXAMPLE_ADDRESS}  |  co trust admin remove {EXAMPLE_ADDRESS} --co-dir /srv/agent/.co  |  co trust admin remove {EXAMPLE_ADDRESS} --global")
 def admin_remove(
-    address: str = typer.Argument(..., help="Full 0x address, as co trust list shows it"),
+    address: str = typer.Argument(..., help="Row number from 'co trust list', a unique prefix, or the full 0x address it shows"),
     co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
     global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
 ):
