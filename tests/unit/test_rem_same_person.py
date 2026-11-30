@@ -209,3 +209,52 @@ def test_verdict_dates_and_failed_retries_use_the_notebook_day(root, monkeypatch
     assert same_person.candidates(root) == [pair]
     [row] = same_person.judge(root, {}, run=_answer(False))
     assert row["date"] == (datetime.fromisoformat(day) + timedelta(days=1)).date().isoformat()
+
+
+def _mia_pair(root):
+    """#3537's shape: an investigated page made from her address, and a chat stub with her first name."""
+    notebook = Notebook(root)
+    _person(notebook, "people/mia-chen.md", "Mia Chen", "mia@acme.example", "- Runs sales at Acme [1].\n")
+    notebook.stub_person("people/mia.md", "Mia", ["wxid_mia01"])
+    state = read_json(state_path(root, "map.json"), {})
+    state["people"].append({"record": "people/mia-chen.md", "addresses": ["mia@acme.example"]})
+    write_json(state_path(root, "map.json"), state)
+    return notebook
+
+
+def test_a_no_given_before_the_pages_shared_an_address_is_asked_again_once(root):
+    """#3537: the pair was judged "not the same" while one page was a stub holding only a chat id.
+    Maintenance later wrote her address onto the stub, and the old "no" kept the two pages apart
+    for good. A verdict answers the evidence it was shown: a shared address is new evidence, asked
+    once more; the answer to that is final."""
+    notebook = _mia_pair(root)
+    pair = ["people/mia-chen.md", "people/mia.md"]
+    write_json(state_path(root, "same-person.json"), {"|".join(pair): {
+        "why": "one name inside the other", "same": False, "address_role": "none shared",
+        "reason": "The stub holds only a chat id.", "date": "2026-11-23"}})
+    assert pair not in [found["pages"] for found in same_person.candidates(root)]
+    stub = notebook.read("people/mia.md")
+    notebook.write("people/mia.md", stub.replace("- Email: Unknown", "- Email: mia@acme.example"))
+    found = next(found for found in same_person.candidates(root) if found["pages"] == pair)
+    assert found["why"] == "one page lists mia@acme.example, the address the other was made from"
+
+    def asked(workspace, prompt, config, stage):
+        return {"result": json.dumps({"same": False, "address_role": "unclear", "reason": "Still unsure."})}
+    rows = same_person.judge(root, {}, run=asked, limit=9)
+    assert pair in [row["pages"] for row in rows]
+    assert pair not in [found["pages"] for found in same_person.candidates(root)]
+
+
+def test_an_address_a_folded_page_was_made_from_belongs_to_the_page_it_folded_into(root):
+    """#3537: map.json still named the page her address was first mapped to; that page had been
+    folded into Mia Chen's, so a stub listing her address tied to nothing and the pair was never
+    found by its address."""
+    notebook = _mia_pair(root)
+    stub = notebook.read("people/mia.md")
+    notebook.write("people/mia.md", stub.replace("- Email: Unknown", "- Email: mia@acme.example"))
+    write_json(state_path(root, "map.json"), {"people": [
+        {"record": "people/mia-old.md", "addresses": ["mia@acme.example"]}]})
+    write_json(state_path(root, "aliases.json"), {"people/mia-old.md": {"into": "people/mia-chen.md"}})
+    found = next(found for found in same_person.candidates(root)
+                 if found["pages"] == ["people/mia-chen.md", "people/mia.md"])
+    assert found["why"] == "one page lists mia@acme.example, the address the other was made from"

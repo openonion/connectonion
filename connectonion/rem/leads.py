@@ -60,12 +60,7 @@ def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
             if depth:
                 deepest = max(depth.values())
                 leads += [(10_000, record) for record, size in depth.items() if size == deepest]
-    for person in notebook.people():
-        if person["path"] in skip:
-            continue
-        hits = sum(_named(name, text) for name in {person.get("title", ""), *person.get("aliases", [])})
-        if hits:
-            leads.append((hits, person["path"]))
+    leads += _people_named(notebook, text, skip)
     for record in notebook.list("projects"):
         page = notebook.read(record)
         if project_paths(page):
@@ -80,6 +75,29 @@ def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
             leads.append((hits, record))
     leads.sort(key=lambda lead: (-lead[0], lead[1]))
     return _with_agendas(notebook, [record for _, record in leads[:MAX_LEADS]])
+
+
+def _people_named(notebook: Notebook, text: str, skip: set) -> list[tuple[int, str]]:
+    """(hits, record) for each person page the text names by its title or an alias.
+
+    A never-investigated page is left out when every name it was found by is also a name of an
+    investigated page the text names: the material concerns the person the notebook already knows
+    by that name. #3537: mail about "Mia" went to her investigated page and to a chat stub titled
+    "Mia"; the stub's turn copied her facts onto it and People showed her twice. Whether the stub
+    is her as well is the same-person pass's question, not a maintenance turn's.
+    """
+    from .merge import mapped_only
+    found = []
+    for person in notebook.people():
+        if person["path"] in skip:
+            continue
+        names = {name for name in {person.get("title", ""), *person.get("aliases", [])} if _named(name, text)}
+        if names:
+            found.append((sum(_named(name, text) for name in names), person["path"], names,
+                          mapped_only(notebook.read(person["path"]))))
+    known = {name.casefold() for _, _, names, stub in found if not stub for name in names}
+    return [(hits, record) for hits, record, names, stub in found
+            if not stub or any(name.casefold() not in known for name in names)]
 
 
 def _with_agendas(notebook: Notebook, leads: list[str]) -> list[str]:

@@ -9,7 +9,8 @@ one page lists that the other was made from -- and a model reads both pages and
 each one's own mail (how they write, who they write to, about what) and answers
 yes or no. Yes folds the less written page into the more written one
 (`merge.merge_into`); no keeps both. Every answer is kept in
-`.state/same-person.json`, so a pair is asked once.
+`.state/same-person.json`, so a pair is asked once -- or once more when a "no"
+given on a name is outgrown by a shared address (#3537, see `_due`).
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ from .files import WRITE_WAIT_SECONDS, Notebook, maintenance_lock, read_json, st
 
 SKILL = "rem-same-person"
 VERDICTS = "same-person.json"
+# How a pair tied by an address, not a name, is explained; a verdict given without it can be outgrown.
+ADDRESS_TIE = "one page lists "
 # Pairs judged per daily run: one model call each.
 PAIRS_PER_RUN = 2
 NEW_PAIRS_PER_RUN = 10
@@ -92,11 +95,13 @@ def _close(roster: list[dict], mapped: dict) -> list[tuple[int, int]]:
 
 def candidates(root: Path, *, uninvestigated: bool | None = None) -> list[dict]:
     """Pairs of people pages that look alike and have not been judged, by code alone."""
-    from .merge import aliases
+    from .merge import aliases, resolve
     state = read_json(state_path(root, "map.json"), {})
     owner = (state.get("owner") or {}).get("record")
-    mapped = {address.casefold(): row["record"] for row in state.get("people", []) if row.get("record")
-              for address in row.get("addresses") or [row.get("address") or ""] if address}
+    # map.json keeps the page an address was first mapped to; a fold since then moved that
+    # address's person into another page, and an address tied to an archived page ties nothing (#3537).
+    mapped = {address.casefold(): resolve(root, row["record"]) for row in state.get("people", [])
+              if row.get("record") for address in row.get("addresses") or [row.get("address") or ""] if address}
     judged = read_json(state_path(root, VERDICTS), {})
     folded = aliases(root)
     roster = [person for person in Notebook(root).people() if person["path"] != owner and person["path"] not in folded]
@@ -108,10 +113,10 @@ def candidates(root: Path, *, uninvestigated: bool | None = None) -> list[dict]:
         key = "|".join(sorted([one["path"], other["path"]]))
         shared = [email for email in one["emails"] if mapped.get(email.casefold()) == other["path"]] + [
             email for email in other["emails"] if mapped.get(email.casefold()) == one["path"]]
-        why = (f"one page lists {shared[0]}, the address the other was made from" if shared else "") \
+        why = (f"{ADDRESS_TIE}{shared[0]}, the address the other was made from" if shared else "") \
             or _alike(one, other)
         has_new = one["path"] in new or other["path"] in new
-        if why and (uninvestigated is None or has_new == uninvestigated) and _due(root, judged.get(key)):
+        if why and (uninvestigated is None or has_new == uninvestigated) and _due(root, judged.get(key), why):
             pairs[key] = {"pages": key.split("|"), "why": why}
     return list(pairs.values())
 
@@ -130,9 +135,17 @@ def _skipped(pair, usage=None, say=lambda text: None, *, asked=False):
             "runner_attempts": int(asked)}
 
 
-def _due(root: Path, verdict: dict | None) -> bool:
-    """Never judged, or a judgement that failed before today: answered pairs are not asked again."""
+def _due(root: Path, verdict: dict | None, why: str) -> bool:
+    """Never judged, a judgement that failed before today, or an answer the pages have outgrown.
+
+    An answer is kept for the evidence it was shown. A "no" given while the pair shared only a name
+    is asked once more when one page now lists the address the other was made from (#3537: a chat
+    stub judged a stranger later had her address written onto it, and the old "no" kept her on two
+    pages). The new answer is stored with the address reason, so the pair is not asked a third time.
+    """
     from .catchup import key, number
+    if verdict and "same" in verdict:
+        return why.startswith(ADDRESS_TIE) and not str(verdict.get("why", "")).startswith(ADDRESS_TIE)
     if verdict and number(root) is not None:
         return "same" not in verdict and verdict.get('failed_night') != key(root, notebook_today(root))
     return not verdict or ("same" not in verdict and verdict.get("failed", "") < notebook_today(root).isoformat())

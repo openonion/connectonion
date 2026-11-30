@@ -214,3 +214,23 @@ def test_an_agenda_is_found_by_any_link_the_reader_follows(tmp_path, link):
     items = [{"role": "other", "text": "Atlas: the beta moved to 2026-11-27."}]
 
     assert page_leads(notebook, items) == ["projects/atlas.md", "agenda/launch-dates.md"]
+
+
+def test_a_never_investigated_page_matched_only_by_a_name_an_investigated_page_holds_is_not_a_lead(tmp_path):
+    """#3537: mail about "Mia" went to two pages -- the investigated Mia Chen, whose
+    aliases hold "Mia", and a chat-friend stub titled "Mia" with only a chat id. The
+    stub's turn was accepted and the model copied Mia Chen's facts onto it, so People
+    showed her twice with her messages split. The material belongs to the page that
+    already knows that name; whether the stub is her too is the same-person pass's call."""
+    prepare(tmp_path)
+    notebook = Notebook(tmp_path)
+    notebook.stub_person("people/mia-chen.md", "Mia Chen", ["Mia"], email="mia@acme.example")
+    notebook.write("people/mia-chen.md", notebook.read("people/mia-chen.md").replace(
+        "not investigated yet", "investigated 2026-11-20"))
+    notebook.stub_person("people/mia.md", "Mia", ["wxid_mia01"])
+    notebook.stub_person("people/briar.md", "Briar", ["wxid_briar01"])
+    items = [{"role": "extract", "text": "Mia asked to align on the Acme proposal; Briar is copied."}]
+    leads = page_leads(notebook, items)
+    assert "people/mia-chen.md" in leads
+    assert "people/mia.md" not in leads
+    assert "people/briar.md" in leads          # a stub nobody else claims the name of is still a lead
