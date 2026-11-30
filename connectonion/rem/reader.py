@@ -383,7 +383,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     if local and not today:
         # What each person has been told, by the owner or by REM (#3547): only on his own reader, since it names
         # what was sent to whom. A person with none gets no key, so the page draws no empty section.
-        from .flows import told
+        from .policy import told
         flowed = told(root)
         for record in records:
             if record["path"] in flowed:

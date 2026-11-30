@@ -22,7 +22,7 @@ A row:
 | `decided_by` | `rule` (code), `agent` (the judge), `owner` |
 | `rule` | the line or fact that settled it |
 | `source` | `system` (asked before it left) or `observed` (found afterwards in what a send path kept) |
-| `ref` | for an `answer`: the id of the `ask` it answers. For `observed`: the old file's key |
+| `ref` | for an `answer`: the id of the `ask` it answers. Otherwise what the row is about, in the caller's own key: `decision:drafts:<id>` for a decision, `drafts:<id>` or `approvals:<id>` for a delivery (also the old file's key for `observed`) |
 
 The same flow asked twice is two rows. The record is what happened, not a cache.
 """

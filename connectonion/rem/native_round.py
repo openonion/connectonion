@@ -783,7 +783,10 @@ def prepare_policy(root, cursor, config, directory):
     its `limits.policies_per_round`. A page waits when the night rewrote it since its policy was last written,
     so this runs after the page writing it follows; private pages never wait (`policy_stage._pages`). A batch
     offered once is not offered again in the same round."""
-    from . import policy_stage
+    from . import policy, policy_stage
+    # What the owner already sent, as the old files recorded it, is copied into the flow record first: those
+    # rows are the evidence an `open` entry may cite, and the people in them are who waits before the baseline.
+    policy.backfill(root)
     policy_stage.baseline(root)
     attempted = cursor.setdefault("policy_attempts", [])
     room = config["limits"].get("policies_per_round", 0) - len(attempted)

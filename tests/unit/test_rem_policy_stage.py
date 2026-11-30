@@ -201,3 +201,29 @@ def test_the_skill_keeps_the_owners_verbs_out_of_the_nights_hands():
     assert "When unsure between a suggestion and ask, write `ask`." in text
     assert "When unsure, write nothing" in text
     assert "co rem policy never" not in text and "co rem policy level" not in text and "co rem policy topic" not in text
+
+
+def test_a_send_the_old_files_recorded_is_evidence_by_the_time_the_step_looks(book, rem_clock):
+    """Before this step ran, the owner's reply to Mira existed only as a sent draft. The step copies it into
+    the flow record first, so `co rem policy flows --owner --to people/mira-osei` lists it and the model is
+    handed its id as evidence."""
+    from typer.testing import CliRunner
+
+    from connectonion.cli.main import app
+    from connectonion.rem.files import write_json
+    write_json(state_path(book.root, "drafts/" + "a" * 32 + ".json"), {
+        "id": "a" * 32, "version": "v1", "provider": "outlook", "to": "mira@example.com", "subject": "Re: Demo schedule",
+        "body": "Thanks Mira, the schedule is attached.", "status": "sent", "sent_at": "2026-11-20T09:00:00+00:00"})
+    listing = lambda: CliRunner().invoke(app, ["rem", "--root", str(book.root), "--json", "policy", "flows", "--owner",
+                                               "--to", "people/mira-osei"])
+    assert json.loads(listing().output)["data"] == []
+
+    task = native_round.prepare_policy(book.root, {"phase": "sync"}, read_config(book.root), book.root / "t1")
+
+    rows = json.loads(listing().output)["data"]
+    assert [(row["flow"], row["decided_by"], row["source"], row["what"][0]["title"]) for row in rows] == [
+        ("tell", "owner", "observed", "Re: Demo schedule")]
+    assert task["task"]["records"] == ["people/mira-osei.md"]   # told before the baseline: she waits
+    assert [row["id"] for row in read_json(book.root / "t1/flows/n1.json", [])] == [rows[0]["id"]]
+    native_round.prepare_policy(book.root, {"phase": "sync"}, read_config(book.root), book.root / "t2")
+    assert len(json.loads(listing().output)["data"]) == 1      # copied once
