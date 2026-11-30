@@ -676,6 +676,24 @@ function approvalTitle(items) {
 }
 // One row for one stopped flow: what would go to whom and the line that stopped it, then yes or no. When the yes
 // is someone else's to give, the row says whose, shows the sentence to send them, and records their answer.
+// Why a flow was stopped, as a sentence in the reader's language with the page's name, from the reason the
+// decision kept as data (`why.code`). A code this reader does not know falls back to the record's own sentence.
+const FLOW_WHY = {
+  blocked: "You blocked {name}.", never: "You said never to mention this to {name}: {term}",
+  "ask-first": "You set this to ask you first: {topic}", theirs: "This is {approver}'s to release; it needs their yes.",
+  "red-line": "It touches one of your red lines: {term}", sensitive: "It carries sensitive content.",
+  "unknown-recipient": "Nobody has written a policy for this recipient yet.", unverified: "Who they are has not been verified yet.",
+  "public-agent": "This agent answers anyone, so what it is given is public.",
+  "not-opened": "You have not yet said this can be discussed with {name}.",
+  "judge-declined": "REM was not sure this should go.", "judge-unavailable": "REM could not check this, so it asks.",
+};
+function flowWhy(item) {
+  const why = item.why || {}, theirs = item.waiting || why.code === "about";
+  const words = FLOW_WHY[theirs ? "theirs" : why.code];
+  if (!words) return item.rule || "";
+  const page = why.node && byPath(why.node + ".md");
+  return t(words, { name: why.name || (page ? pageName(page) : why.node || ""), term: why.term || "", topic: why.topic || "", approver: item.approver_name || "" });
+}
 function flowApprovalRow(item) {
   const join = uiLanguage === "zh" ? "、" : ", ";
   const to = (item.to_names || []).join(join), what = (item.what || []).filter(Boolean).join(uiLanguage === "zh" ? "；" : "; ");
@@ -684,15 +702,18 @@ function flowApprovalRow(item) {
   const no = el("button", {type: "button", class: "btn-quiet flow-no", text: t(item.waiting ? "They did not agree" : "Don't send")});
   const when = new Date(item.expires).toLocaleString(uiLanguage === "zh" ? "zh-CN" : "en-GB", {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
   let request = null;
-  if (item.waiting && item.request) {
+  if (item.waiting) {
+    // What to send that person, in the reader's own language, for the owner to copy and send himself.
+    const ask = t("May I share “{what}” with {to}?", {what, to});
     const copy = el("button", {type: "button", class: "btn-quiet flow-copy", text: t("Copy")});
-    copy.onclick = () => copyToClipboard(item.request, copy, t("Copied"));
-    request = el("p", {class: "approval-request"}, [el("span", {class: "flow-request", text: item.request}), " ", copy]);
+    copy.onclick = () => copyToClipboard(ask, copy, t("Copied"));
+    request = el("p", {class: "approval-request"}, [el("span", {class: "flow-request", text: ask}), " ", copy]);
   }
   const row = el("section", {class: "approval-row flow-row", "data-flow": item.flow_id}, [el("div", {class: "approval-content"}, [
     el("strong", {text: to}),
     el("span", {class: "kind-badge", text: t(item.waiting ? "Waiting for {name} to agree" : "Before it goes", {name: item.approver_name})}),
-    el("p", {class: "approval-subject", text: t("“{what}” would go to {to}; stopped by: {rule}", {what, to, rule: item.rule})}),
+    el("p", {class: "approval-subject", text: t("“{what}” would go to {to}.", {what, to})}),
+    el("p", {class: "flow-why", title: item.rule || null, text: flowWhy(item)}),
     request,
     el("p", {class: "quiet-line flow-expires", text: t("Unanswered, it is not sent after {when}.", {when})}),
     el("p", {class: "flow-acts"}, [yes, no])])]);

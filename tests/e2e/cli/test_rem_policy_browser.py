@@ -201,6 +201,8 @@ def test_an_ask_that_is_someone_elses_names_them_and_is_not_changed_here(reader)
 def test_a_shared_agent_opens_with_everyone_who_sees_what_arrives(reader, width):
     page = reader(AGENT, width)
     assert page.locator("#main h1").first.inner_text() == "Harbour Desk"
+    # A node with only a policy file says when it was last active once, not in the kicker, the head and the overview.
+    assert page.locator("#main").inner_text().count("Last activity") <= 1 and page.locator("#main .leadrow").count() == 0
     facts = page.locator("#policy .pol-facts").inner_text()
     assert "It is managed by Mara Ostrowski, Tomás Reyes (not verified)." in facts
     assert "It answers only the people above." in facts

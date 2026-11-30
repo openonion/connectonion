@@ -195,7 +195,8 @@ function renderRailEnd(active) {
     [face(owner.title, "s"), el("span", { class: "you-name", "aria-hidden": "true", text: you })]);
   // Placed from the face when it shows, as 更多 is from its button (placeBeside).
   if (link) link.onfocus = link.onmouseenter = () => { const box = link.getBoundingClientRect(); link.lastChild.style.top = box.top + box.height / 2 + "px"; };
-  end.replaceChildren(settings, link);
+  // A notebook with no owner page yet has no face: handing replaceChildren `undefined` printed the word.
+  end.replaceChildren(...[settings, link].filter(Boolean));
 }
 // Phone (D-123): the rail and the ⌘K bar give way to a floating tab bar: 今天 · 等你 · 人物 · 搜索 · 更多.
 function renderTabbar(active) {

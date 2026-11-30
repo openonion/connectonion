@@ -97,14 +97,22 @@ def test_today_says_what_was_stopped_for_whom_and_by_which_line(today, width):
     page.evaluate("""() => { REM.live = true; render(); }""", isolated_context=False)
     # Today itself is drawn, with a worded way in: a kind the page did not know must never blank it.
     assert page.locator("#approve-all").inner_text() == "2 to decide before they go"
+    # A notebook with no owner page has no face in the rail, and nothing prints the word for a missing value.
+    assert page.evaluate("""() => { const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), bad = [];
+        while (walk.nextNode()) if (walk.currentNode.nodeValue.trim() === "undefined" && walk.currentNode.parentElement.checkVisibility()) bad.push(walk.currentNode.parentElement.id || walk.currentNode.parentElement.className);
+        return bad; }""", isolated_context=False) == []
     page.locator("#approve-all").click()
     assert page.locator("#approval-title").inner_text() == "2 to decide before they go"
     fern, bram = row(page, "Fern Vale"), row(page, "Bram Okafor")
-    assert "would go to Fern Vale; stopped by:" in fern.locator(".approval-subject").inner_text()
+    # What goes to whom leads; the reason is its own line, a sentence with her name and no node id or code.
+    assert fern.locator(".approval-subject").inner_text() == "“Re: Pilot review” would go to Fern Vale."
+    assert fern.locator(".flow-why").inner_text() == "You have not yet said this can be discussed with Fern Vale."
+    assert bram.locator(".flow-why").inner_text() == "This is Quinn Alder's to release; it needs their yes."
+    assert "people/" not in page.locator("#approval-sheet").inner_text()
     assert fern.locator("button").all_inner_texts() == ["Approve", "Don't send"]
     assert fern.locator(".flow-expires").inner_text().startswith("Unanswered, it is not sent after ")
     assert bram.locator(".kind-badge").inner_text() == "Waiting for Quinn Alder to agree"
-    assert bram.locator(".flow-request").inner_text() == 'May I share "Quinn\'s contract terms" with Bram Okafor?'
+    assert bram.locator(".flow-request").inner_text() == "May I share “Quinn's contract terms” with Bram Okafor?"
     assert bram.locator(".flow-acts button").all_inner_texts() == ["They agreed", "They did not agree"]
     # A question is never swept into a batch: no tick box, and no Confirm when there is nothing else.
     assert page.locator("#approval-sheet input[type=checkbox]").count() == 0 and page.locator("#approval-confirm").count() == 0
@@ -152,7 +160,10 @@ def test_the_rows_speak_chinese(today):
     page = today(language="zh")
     assert page.locator("#approval-title").inner_text() == "2 件发出前等你决定"
     fern, bram = row(page, "Fern Vale"), row(page, "Bram Okafor")
-    assert "要发给 Fern Vale，被这一条拦下：" in fern.locator(".approval-subject").inner_text()
+    assert fern.locator(".approval-subject").inner_text() == "「Re: Pilot review」要发给 Fern Vale。"
+    assert fern.locator(".flow-why").inner_text() == "你还没说过可以和 Fern Vale 聊这个。"
+    assert bram.locator(".flow-why").inner_text() == "这是 Quinn Alder 的事，要对方同意。"
+    assert bram.locator(".flow-request").inner_text() == "我可以把「Quinn's contract terms」告诉 Bram Okafor 吗？"
     assert fern.locator("button").all_inner_texts() == ["批准", "不发"]
     assert bram.locator(".kind-badge").inner_text() == "等 Quinn Alder 同意"
     assert bram.locator(".flow-acts button").all_inner_texts() == ["对方同意了", "对方不同意"]

@@ -1650,6 +1650,7 @@
   .approval-content .kind-badge { margin-left: 8px; }
   .approval-content p { margin: 6px 0; }
   /* A stopped flow (#3542): a sentence and its two answers, no tick box, since it is never part of the batch. */
+  .flow-row .flow-why { color: var(--grey); }
   .flow-row .flow-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .flow-row .approval-request { padding: 8px 12px; border-left: 2px solid var(--rule); color: var(--ink); user-select: text; }
   .approval-row details { margin: 10px 0 0 34px; }

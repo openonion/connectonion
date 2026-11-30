@@ -826,6 +826,8 @@ function activityPanel(r, recent = false, limit = 5) {
 function recordEyebrow(r, person) {
   const k = known(r), children = [el("a", { href: categoryHref(r.category), text: categoryName(r.category) }),
     updatedMarker(r, true)];
+  // A node with only a policy file has no page whose dates could be told: its overview says when once (#3542).
+  if (r.policy_only) return el("div", { class: "eyebrow" }, [children[0]]);
   const status = !person && statusPill(r);
   if (status) children.push(el("span", { class: "sep", text: "/" }), status);
   if (!person && !["projects", "orgs"].includes(r.category)) children.push(el("span", { class: "when", text:
@@ -890,7 +892,7 @@ function record(path, heading) {
     main.appendChild(el("div", { class: "mobile-back" }, [el("a", { href: categoryHref(r.category) }, ["← " + categoryName(r.category)])]));
     main.appendChild(recordEyebrow(r, person));
     if (r.category === "projects") head.append(projectStateLine(r), recordActs(r) || "");
-    if (r.category !== "projects" && !(["agenda", "notes"].includes(r.category) && !intro && (facts(r).open?.length || threads(r).items.length))) head.appendChild(leadRow(r));
+    if (r.category !== "projects" && !r.policy_only && !(["agenda", "notes"].includes(r.category) && !intro && (facts(r).open?.length || threads(r).items.length))) head.appendChild(leadRow(r));
     head.append(pageTagRow(r) || "");
     main.appendChild(head);
     // A page's translation state is the top bar's language control, not a line in the body (#3143).
