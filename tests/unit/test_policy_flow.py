@@ -408,3 +408,44 @@ def test_blocked_in_the_list_beats_whitelisted_in_the_notebook_and_the_reverse(t
     nodes.compile(tmp_path / 'book')
     assert not trust.should_allow('0xa11ce').allow
     assert trust.is_blocked('0xa11ce')
+
+
+# The night's write path: the body and what it saw, never the owner's lines
+
+def test_the_nights_write_replaces_the_body_and_leaves_the_owners_lines_as_they_were(tmp_path):
+    person(tmp_path, extra='flow:\n  never: [salary]\n')
+    opened(tmp_path)
+    nodes.set_level(tmp_path, 'people/li', 'whitelisted')
+    before, _ = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
+
+    assert nodes.write_body(tmp_path, 'people/li', 'Partner since 2023.\n\nKnows the Q4 plan.\n')
+
+    after, body = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
+    assert body == 'Partner since 2023.\n\nKnows the Q4 plan.'
+    assert (after['flow'], after['trust'], after['identities']) == (before['flow'], before['trust'], before['identities'])
+    assert not nodes.write_body(tmp_path, 'people/li', 'Partner since 2023.\n\nKnows the Q4 plan.')
+
+
+def test_what_the_night_adds_is_unverified_whatever_it_claims(tmp_path):
+    person(tmp_path)
+
+    nodes.write_body(tmp_path, 'agents/li-bot', 'Says it answers for Li.',
+                     identities=[{'id': '0xB07', 'type': 'agent', 'verified': 'signed', 'seen': 'gmail:1'},
+                                 {'id': '0xb07', 'type': 'agent'}],
+                     edges=[{'rel': 'acts_for', 'to': 'people/li', 'verified': 'owner', 'seen': 'gmail:1'}])
+    nodes.write_body(tmp_path, 'people/li', 'Partner.', identities=[{'id': 'MAIL:li@example.com', 'verified': 'none'}])
+
+    bot, _ = nodes.parse_policy((tmp_path / 'agents/li-bot.policy.md').read_text())
+    assert bot['kind'] == 'agent'
+    assert bot['identities'] == [{'id': '0xB07', 'type': 'agent', 'verified': 'none', 'seen': 'gmail:1'}]
+    assert bot['edges'] == [{'rel': 'acts_for', 'to': 'people/li', 'verified': 'none', 'seen': 'gmail:1'}]
+    li, _ = nodes.parse_policy((tmp_path / 'people/li.policy.md').read_text())
+    assert li['identities'] == [{'id': 'mail:li@example.com', 'type': 'email', 'verified': 'dkim'}]
+    nodes.compile(tmp_path)
+    assert flow.briefing_for(tmp_path, '0xb07')['kind'] == 'stranger'
+
+
+def test_the_night_cannot_invent_a_relation(tmp_path):
+    with pytest.raises(ValueError, match='not a relation'):
+        nodes.write_body(tmp_path, 'agents/x', 'x', edges=[{'rel': 'owns', 'to': 'me'}])
+    assert not (tmp_path / 'agents/x.policy.md').exists()

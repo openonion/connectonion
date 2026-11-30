@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [fast_rules.parse_policy, record] | imported by [flow.py, trust_agent.py, rem/policy.py] | tested by [tests/unit/test_policy_nodes.py]
   Data flow: <kind>/<slug>.policy.md (frontmatter + body) → Node → compile() → .state/subjects.json {nodes, identities, edges, problems}
   State/Effects: compile() writes .state/subjects.json atomically; add_open/set_never/set_level rewrite one policy file and, for owner decisions, append a record row
-  Integration: exposes load, compile, index, resolve, add_open, set_never, set_level, KINDS, LEVELS | DD-082, DD-083, #3542
+  Integration: exposes load, compile, index, resolve, write_body, add_open, set_never, set_level, KINDS, LEVELS, EDGES | DD-082, DD-083, #3542
 
 A node is a person, an organisation, an agent, a device or a service. Each has one policy file beside its
 page, in the same two-part format `parse_policy` reads for `policies/careful.md`:
@@ -224,14 +224,53 @@ def _path(root: Path, node_id: str) -> Path:
     return Path(root) / folder / (slug + SUFFIX)
 
 
-def _edit(root: Path, node_id: str, change) -> None:
-    """Rewrite one policy file's frontmatter, keeping its body. Creates the file for a node that has none."""
+def _edit(root: Path, node_id: str, change, body: str = None) -> None:
+    """Rewrite one policy file's frontmatter, keeping its body unless a new one is given. Creates the file
+    for a node that has none."""
     path = _path(root, node_id)
-    config, body = parse_policy(path.read_text(encoding='utf-8'), source=str(path)) if path.exists() else ({}, '')
+    config, kept = parse_policy(path.read_text(encoding='utf-8'), source=str(path)) if path.exists() else ({}, '')
+    body = kept if body is None else body
     config.setdefault('kind', KINDS[node_id.split('/', 1)[0]])
     change(config)
     front = yaml.safe_dump(config, allow_unicode=True, sort_keys=False).strip()
     _write(path, f'---\n{front}\n---\n{body}\n' if body else f'---\n{front}\n---\n')
+
+
+EDGES = ('manages', 'acts_for', 'talks_to', 'runs_on', 'belongs_to', 'can_log_in', 'member_of', 'is', 'uses')
+
+
+def write_body(root: Path, node_id: str, body: str, identities: list = (), edges: list = ()) -> bool:
+    """The night's write: the body, and identities and edges it saw, each recorded as unverified.
+
+    It cannot reach `trust` or `flow`: those lines are carried over as they are. What it adds is marked
+    `verified: none` whatever it says, and an identity or edge already in the file keeps the mark it has,
+    so the night can neither verify a claim nor un-verify what code or the owner established.
+    Returns whether the file changed.
+    """
+    path = _path(root, node_id)
+    before = path.read_text(encoding='utf-8') if path.exists() else None
+
+    def change(config):
+        have = {str(row['id']).strip().casefold() for row in config.get('identities') or []}
+        for row in identities:
+            key = str(row.get('id', '')).strip()
+            if key and key.casefold() not in have:
+                have.add(key.casefold())
+                config.setdefault('identities', []).append(
+                    {'id': key, 'type': str(row.get('type', 'unknown')), 'verified': 'none',
+                     **({'seen': str(row['seen'])} if row.get('seen') else {})})
+        linked = {(row['rel'], row['to']) for row in config.get('edges') or []}
+        for row in edges:
+            rel, to = row.get('rel'), str(row.get('to', '')).strip()
+            if rel not in EDGES:
+                raise ValueError(f'{rel!r} is not a relation: {", ".join(EDGES)}')
+            if to and (rel, to) not in linked:
+                linked.add((rel, to))
+                config.setdefault('edges', []).append(
+                    {'rel': rel, 'to': to, 'verified': 'none', **({'seen': str(row['seen'])} if row.get('seen') else {})})
+
+    _edit(root, node_id, change, body=body.strip())
+    return path.read_text(encoding='utf-8') != before
 
 
 def add_open(root: Path, node_id: str, topic: str, tags: list, level: str, evidence: str) -> None:
