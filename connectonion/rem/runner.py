@@ -1389,6 +1389,20 @@ def _write_page(notebook, record, text, items, *, receipt=None, preserve_text=Fa
         store.refresh(notebook.root)
 
 
+def stated_principle(record, text):
+    """A principle page that is not drawn from decisions: the owner said the rule (#2997).
+
+    An inferred principle links the three or more decisions it was drawn from and
+    carries no quote of its own; a stated one rests on one captured line, so it is
+    reviewed as a decision is: the owner's exact captured words, bound to the
+    original source. A principle the owner never said cannot pass as one the owner did."""
+    from .reader_model import REFERENCE
+    if not (record.startswith("principles/") and record.endswith(".md")):
+        return False
+    drawn = [raw for _, raw in REFERENCE.findall(text) if "decisions/" in raw or raw.startswith("./")]
+    return len(drawn) < 3
+
+
 def _abstract_scope(working, changed, usage, *, native):
     from .captured_decisions import NIGHT_PAGE_LIMIT
     permitted = lambda record: record.startswith(("decisions/", "knowledge/", "principles/")) and record.endswith(".md")
@@ -1468,18 +1482,22 @@ def _promote_maintenance(notebook, working, before, items, directory, usage, loc
                                "overview_replaced": overview_replaced, "owner_pronouns_replaced": pronouns,
                                "restored_lines": restored_lines}
             authorship_errors = []
-            if native and stage == "abstract" and record.startswith("decisions/"):
+            stated = native and stage == "abstract" and stated_principle(record, text)
+            if native and stage == "abstract" and (record.startswith("decisions/") or stated):
                 from .decision_authorship import admitted_gaps, review as review_authorship
                 text, authorship_errors = review_authorship(notebook.root, text)
                 authorship_errors += admitted_gaps(text)
             working.write(record, text)  # Preflight path/size/secret policy for every page before promotion.
             errors = (validate(record, text, original, items, pages=set(before),
                                owner=record == owner, root=notebook.root)
-                      if headings(record) or record.startswith("decisions/") else [])
-            if native and stage == "abstract" and record.startswith("decisions/"):
+                      if headings(record) or record.startswith("decisions/") or stated else [])
+            if native and stage == "abstract" and (record.startswith("decisions/") or stated):
                 from .captured_decisions import quote_errors
                 from .page_review import unquoted_decisions
                 errors += unquoted_decisions(text, decision_page=True) + quote_errors(text, items) + authorship_errors
+                if stated:
+                    from .captured_decisions import stated_rule_errors
+                    errors += stated_rule_errors(text, items)
             errors += [shrunk] if shrunk else []
         if errors:
             refusal = {"record": record, "errors": errors}
@@ -1796,11 +1814,14 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                 prompt += (f"The canonical notebook at {notebook.root} is read-only evidence. "
                            f"Write or update at most {NIGHT_PAGE_LIMIT} pages, only decisions/, knowledge/ and principles/ in the output notebook. "
                            "This is a ceiling, not a target; zero pages is valid. "
-                           "Read session ## Decisions and project ## Key decisions in the supplied material. "
+                           "Read session ## Decisions, project ## Key decisions and person ## History in the supplied material; "
+                           "a line starting \"Stated rule —\" comes from the page's ## Stated rules, a rule the owner set for every future case. "
+                           "A person ## History line comes with page_context, the rest of that person's page: read it for the rejected alternative and the reason; "
+                           "the quote must still be the captured line, and a fact taken from page_context is cited with its own source definition from there. "
                            "Skip any line without a bound verbatim quote and a supplied original source definition; "
                            "do not paraphrase a line into a quote or invent a source ID. "
                            "Every decision must copy the owner's verbatim words into the body, immediately followed by its [n]. "
-                           "Copy the quote exactly as captured in the supplied ## Decisions or ## Key decisions; "
+                           "Copy the quote exactly as captured in the supplied ## Decisions, ## Key decisions or ## History; "
                            "preserve its original source ID when renumbering citations. "
                            "Under ## Sources, define each [n] exactly once with the original source ID; put the originating page path inline as context. "
                            "Copy the supplied source definition's source ID, renumbering only the citation label, and end the line with the page you read it on. "
@@ -1809,9 +1830,16 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                            "Example body line: “Use Markdown so I can inspect the pages.” [1]\n"
                            "Example source definition under ## Sources: - [1] codex:s1:347 — originating page: `sessions/storage.md`.\n"
                            "An assistant's proposal is not a decision unless the owner said or explicitly accepted it. "
+                           "An approval alone (\"OK\", \"好\", \"go ahead\") is not-a-decision; it is a decision only when it changes a standing default "
+                           "(from now on this kind needs no asking, or a way of working becomes the rule): the replaced default is the rejected alternative, and the page still says why. "
                            "Preserve existing questions and edit their pages for reversals; skip choices already captured. "
                            "Write decisions first, then knowledge learned across at least two notebook pages named under Drawn from, "
                            "then principles supported by at least three decisions. "
+                           "A captured line in which the owner states a rule for every future case is a stated principle: "
+                           "write it in principles/ from that line alone, with the owner's quote and its [n] in the body and its source under ## Sources. "
+                           "Every \"Stated rule —\" line is one: write its principle, or give it VERDICT <id> not-a-decision if the owner's words set no rule beyond one case. "
+                           "Any other line becomes a principle from one line only when the owner's quoted words say always, never, from now on or the like; "
+                           "a narrative or one-off choice is a decision or not-a-decision, never a principle. "
                            "Knowledge uses the same body quote and original citation rule as decisions. "
                            "Create knowledge pages or append clearly headed sections only; preserve every byte of existing knowledge, "
                            "including Investigate topic pages. A knowledge page ends with one ## Sources and nothing follows it: "

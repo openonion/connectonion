@@ -139,8 +139,10 @@ Do not create:
   a dated status line per item; drop lines whose dates have passed.
 
 A **decision** picks one option for one case; a **principle** is a rule the user
-says applies to every future case ("from now on", "always", "never") — it goes in
-`principles/` even if said once, since the user stated it; a principle you infer
+says applies to every future case ("from now on", "always", "never") — even if
+said once, keep it as a dated line under `## Stated rules` on the person or
+project page it was said about, quoting the user's exact words with `[n]`
+(`rem-investigate`); Abstract files it in `principles/`. A principle you infer
 waits for `rem-abstract`'s three decisions. A preference for today is at most a note. A
 **proposal** ("we could try Redis", the assistant's suggestions) is not a decision
 until the user adopts it: keep it as an open option worded as a suggestion, or

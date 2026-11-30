@@ -97,7 +97,7 @@ def test_abstract_prompt_gives_body_example_and_separate_source_definition(task)
     # 2026-11-16: the example ended at the source ID and 0 of 82 Sources lines kept the originating page.
     assert 'Example source definition under ## Sources: - [1] codex:s1:347 — originating page: `sessions/storage.md`.\n' in prompt
     assert 'in the form - [n] source-id' not in prompt
-    assert 'Copy the quote exactly as captured in the supplied ## Decisions or ## Key decisions; preserve its original source ID when renumbering citations.' in prompt
+    assert 'Copy the quote exactly as captured in the supplied ## Decisions, ## Key decisions or ## History; preserve its original source ID when renumbering citations.' in prompt
     assert "owner's verbatim words and original source ID under ## Sources" not in prompt
 
 
@@ -112,3 +112,14 @@ def test_shipped_skill_example_obeys_the_same_quote_contract():
     items = [{'role': 'captured-decisions', 'text': '## Decisions\n'
               '- “Use Markdown so I can inspect the pages.” [1]\n\n## Sources\n- [1] codex:s1:347\n'}]
     assert captured_decisions.quote_errors(example, items) == []
+
+
+def test_an_approval_alone_is_not_a_decision_unless_it_changes_a_default(task):
+    # 2026-11-30: the owner ruled that an approval counts only when it changes a standing default.
+    _, prepared = task
+    prompt = prepared['prompt']
+    assert 'An approval alone ("OK", "好", "go ahead") is not-a-decision; it is a decision only when it changes a standing default' in prompt
+    assert 'the replaced default is the rejected alternative' in prompt
+    skill = runner.instructions('abstract')
+    assert '**An approval alone is not a decision**' in skill
+    assert 'The\ndefault it replaced is the rejected alternative' in skill

@@ -45,7 +45,9 @@ not investigate other sources or edit notebook pages.
 - **Decisions**: what was chosen, over what, why, and any later correction. A
   suggestion ("we could try Redis") is only an open option, marked as such.
 - **Principles**: standing rules the user adopts ("always", "never", "from now
-  on"); said once is enough if adopted; a preference for today is not one.
+  on"); said once is enough if adopted; a preference for today is not one. Keep
+  the date, the user's exact words and their source ID: the page files it as a
+  `## Stated rules` line.
 - **Agenda**: what the user promised, to whom, by when; what they wait on; dates.
   A request to the user is not their commitment until they agree. Transactional
   items (bookings, applications, tickets) are one bullet each — name, dates,

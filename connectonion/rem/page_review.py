@@ -51,9 +51,17 @@ def headings(record: str, owner: bool = False) -> tuple[str, ...]:
     return ()
 
 
+def _with_stated_rules(sections: tuple[str, ...], after: str) -> tuple[str, ...]:
+    """`## Stated rules` (#2997) is optional and sits after the page's choices; Abstract reads it."""
+    at = sections.index(after) + 1
+    return (*sections[:at], 'Stated rules', *sections[at:])
+
+
 def _canonical_headings(record: str, owner: bool = False) -> tuple[str, ...]:
     if record.startswith('projects/'):
-        return ('Facts', 'Insight', *Notebook.PROJECT_SECTIONS, 'Sources')
+        return _with_stated_rules(('Facts', 'Insight', *Notebook.PROJECT_SECTIONS, 'Sources'), 'Key decisions')
+    if record.startswith('people/'):
+        return _with_stated_rules(headings(record, owner), 'History')
     if record.startswith('skills/catalog/'):
         return SKILL_SECTIONS
     return headings(record, owner)

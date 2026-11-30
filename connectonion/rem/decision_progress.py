@@ -9,8 +9,15 @@ from .page_review import _quote_bindings
 
 
 def _bindings(notebook, records):
-    return {pair for record in records if record.startswith('decisions/') and notebook.exists(record)
-            for pair in _quote_bindings(notebook.read(record)) if pair[1]}
+    """Quotes on the pages that account for a captured line: decisions, and stated principles.
+
+    2026-11-29 replay: four captured lines written as stated principles stayed "no answer"
+    and would have been offered again every night, because only decisions/ counted."""
+    from .runner import stated_principle
+    pages = ((record, notebook.read(record)) for record in records if notebook.exists(record)
+             and record.startswith(('decisions/', 'principles/')))
+    return {pair for record, text in pages if record.startswith('decisions/') or stated_principle(record, text)
+            for pair in _quote_bindings(text) if pair[1]}
 
 
 def _verdicts(report):
@@ -22,9 +29,15 @@ def _verdicts(report):
     return {key: next(iter(rows)) for key, rows in verdicts.items() if len(rows) == 1}
 
 
+def _written(passed, bindings):
+    """A page quoting the line with some of its cited sources wrote it, as quote_errors allows."""
+    return any(words == bound_words and sources and bound and sources <= bound
+               for words, sources in passed for bound_words, bound in bindings)
+
+
 def _result(notebook, text, passed, changed, refusals, verdict, reason, unassigned):
     bindings = _quote_bindings(text)
-    if passed.intersection(bindings):
+    if _written(passed, bindings):
         return {'state': 'written'}
     state, page = verdict
     words = {words for words, _ in bindings}
@@ -70,7 +83,7 @@ def line_results(notebook, items, changed, refusals=(), *, report='', reason='')
     # unanswered lines, without spreading an identifiable refusal to other lines.
     unassigned = [row for row in refusals if row['record'] not in targets and not words.intersection(row.get('quotes', []))]
     refused = {row['record'] for row in refusals}
-    passed = _bindings(notebook, (set(changed) | set(notebook.list('decisions'))) - refused)
+    passed = _bindings(notebook, (set(changed) | set(notebook.list('decisions')) | set(notebook.list('principles'))) - refused)
     changed = set(changed) - refused
     for line, text, identity in lines:
         yield line, _result(notebook, text, passed, changed, refusals,

@@ -383,7 +383,8 @@ def test_merge_requires_a_decision_page_that_passed_this_round(book, monkeypatch
         f'VERDICT {line_id} merged {target}' for line_id, _ in lines))
     result = decisions.write(book.root, rounds=1)
     assert result['lines']['merged'] == 0
-    assert result['left'] == (2 if target == 'decisions/existing.md' else 3)
+    # A page already quoting the line accounts for it; since #2997 a stated principle does as a decision does.
+    assert result['left'] == (3 if 'missing' in target else 2)
 
 
 def test_decision_ids_survive_packet_size_changes(book):

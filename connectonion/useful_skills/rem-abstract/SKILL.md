@@ -25,7 +25,15 @@ The test for whether something is a decision at all:
 launchd interval tick rather than a calendar trigger" has one, and a reason.
 Expect to discard most of what you read.
 
-Both must be on the pages you were given. **If the page would have to say that
+**An approval alone is not a decision** ("OK", "好", "go ahead"): it is
+`not-a-decision`. It is one only when it changes a standing default: from now on
+this kind of thing needs no asking, or a way of working becomes the rule. The
+default it replaced is the rejected alternative; the page must still say why.
+
+Both must be on the pages you were given. A person's `## History` line is a
+dated log entry; its packet item carries `page_context`, the rest of that
+person's page, where the replaced option and the reason usually sit. Read it
+before giving a History line `not-a-decision`. **If the page would have to say that
 the alternative or the reason is unknown or inferred, the verdict is
 `not-a-decision`**: do not write the page. Review refuses one that says so.
 
@@ -50,7 +58,10 @@ Repeat the verdict lines in your final message; a link to the report alone is no
 Copy the owner’s verbatim words into the body, immediately followed by its `[n]`.
 Keep the quote and its citation on the same line, before `## Sources`.
 Copy the quote exactly as captured in the supplied `## Decisions` or
-`## Key decisions`; preserve its original source ID when renumbering citations.
+`## Key decisions`, a person's `## History`, where choices made by mail and
+chat land (most History lines are `not-a-decision`), or a `## Stated rules`
+line; preserve its original
+source ID when renumbering citations.
 Under `## Sources`, define each `[n]` with its original source ID, and end every
 line with the page you read it on; a line without it is unfinished:
 `- [n] <source ID> — originating page: <path>`. That section holds source definitions; the
@@ -86,8 +97,18 @@ others lost, and whether it was ever reversed.
 ## Lift two: principles, out of decisions
 
 A principle is **a reason that keeps coming back**; never extract one from a
-single source. A rule the user stated themselves ("from now on…") is already a
-principle, written by `rem-maintain`; this lift finds the ones never said.
+single source. The one exception is a rule the owner stated for every future
+case ("from now on…", "always", "never", "以后都…"): when an offered captured
+line holds it, write that principle from the line alone. A line beginning
+`Stated rule —` comes from a page's `## Stated rules` and is one: write it, or
+give it `not-a-decision` if the words set no rule beyond one case. Review
+refuses a principle from one line unless that line is a stated rule or the
+owner's quoted words say always, never, from now on or the like. Put the owner's
+quote with its `[n]` in the body, define the original source under
+`## Sources` exactly as for a decision, and say its scope. Review checks it as
+a decision: the exact captured words, bound to their source, by the owner. A
+preference for one case is not a stated rule. Otherwise this lift finds the
+principles never said:
 
 Read the `## Why` of every decision page and group them by the reason, not by
 the topic (three decisions that each measured behaviour instead of trusting an

@@ -99,7 +99,7 @@ def default_config() -> dict:
     # detected from his own mail and sessions (D-103), not "translate nothing".
     # tasks.auto: owed work starts after the night's drafts, with full access and Undo
     # (owner, D-100, 2026-11-09). An owner's own `config set tasks.auto false` wins.
-    return {"version": 1, "notify": {"channel": "none", "target": ""}, "weather": {"place": ""}, "tasks": {"auto": True}, "runner": "codex", "model": LEVEL_MODELS["level3"], "models": dict(LEVEL_MODELS),
+    return {"version": 1, "notify": {"channel": "none", "target": ""}, "weather": {"place": ""}, "tasks": {"auto": True}, "memory": {"generate": True}, "runner": "codex", "model": LEVEL_MODELS["level3"], "models": dict(LEVEL_MODELS),
             # speed: the standard service tier. Unattended nights have no one waiting, and
             # `fast` selects Codex's priority tier, which costs more of the week (#3099).
             "speed": "standard", "effort": LEVEL_EFFORTS["level3"], "efforts": dict(LEVEL_EFFORTS),
@@ -255,6 +255,9 @@ def validate(config: dict) -> dict:
         raise RemError(f"runner must be one of {', '.join(RUNNERS)}")
     if not isinstance(config["tasks"], dict) or set(config["tasks"]) != {"auto"} or type(config["tasks"]["auto"]) is not bool:
         raise RemError("tasks.auto must be true or false")
+    if (not isinstance(config["memory"], dict) or set(config["memory"]) != {"generate"}
+            or type(config["memory"]["generate"]) is not bool):
+        raise RemError("memory.generate must be true or false")
     notify = config["notify"]
     if (not isinstance(notify, dict) or set(notify) != {"channel", "target"}
             or notify["channel"] not in ("none", "outlook", "telegram", "lark", "whatsapp", "email")
@@ -422,6 +425,8 @@ def read_config(root: Path, *, validated: bool = True) -> dict:
         config["limits"] = {**default_config()["limits"], **saved}
     config.setdefault("notify", {"channel": "none", "target": ""})
     config.setdefault("tasks", {"auto": True})
+    # #2828: code's model memory lines, apart from the worker's own; false stops them.
+    config.setdefault("memory", {"generate": True})
     # Added with the Agenda forecast: '' is the notebook timezone's city, 'off' asks nobody (weather.py).
     config.setdefault("weather", {"place": ""})
     config.setdefault("language", "en")
@@ -543,19 +548,23 @@ def _set_config(root: Path, pairs: list[str]) -> dict:
         if key == "effort":  # Every level at once; a later efforts.<level> in the same command wins.
             config["efforts"] = dict.fromkeys(config["efforts"], raw)
             continue
-        if len(parts) == 2 and parts[0] in ("schedule", "limits", "models", "efforts", "tasks", "notify", "weather"):
+        if len(parts) == 2 and parts[0] in ("schedule", "limits", "models", "efforts", "tasks", "memory", "notify", "weather"):
             target = config.get(parts[0])
             if not isinstance(target, dict):
                 raise RemError("Invalid nested configuration; preserve config.yaml for diagnosis")
         elif len(parts) != 1 or key not in ("runner", "speed", "effort", "language", "languages"):
-            raise RemError(f"{key}: " "not a setting; the keys are runner, speed, effort, language, languages, models.level1 to models.level4, models.investigate, efforts.<level>, schedule.runner, schedule.times, schedule.timezone, schedule.profile, weather.place, limits.<name> and route.<stage> (see `co rem config`)")
+            raise RemError(f"{key}: " "not a setting; the keys are runner, speed, effort, language, languages, models.level1 to models.level4, models.investigate, efforts.<level>, schedule.runner, schedule.times, schedule.timezone, schedule.profile, weather.place, memory.generate, limits.<name> and route.<stage> (see `co rem config`)")
         if parts[0] == "limits" and parts[-1] in RETIRED:
             raise RemError(f"{key} {RETIRED_NOTE}")
         if parts[-1] not in target:
-            raise RemError(f"{key}: " "not a setting; the keys are runner, speed, effort, language, languages, models.level1 to models.level4, models.investigate, efforts.<level>, schedule.runner, schedule.times, schedule.timezone, schedule.profile, weather.place, limits.<name> and route.<stage> (see `co rem config`)")
+            raise RemError(f"{key}: " "not a setting; the keys are runner, speed, effort, language, languages, models.level1 to models.level4, models.investigate, efforts.<level>, schedule.runner, schedule.times, schedule.timezone, schedule.profile, weather.place, memory.generate, limits.<name> and route.<stage> (see `co rem config`)")
         if key == "tasks.auto":
             if raw not in ("true", "false"):
                 raise RemError("tasks.auto must be true or false")
+            value = raw == "true"
+        elif key == "memory.generate":
+            if raw not in ("true", "false"):
+                raise RemError("memory.generate must be true or false")
             value = raw == "true"
         elif key == "schedule.times":
             value = sorted(raw.split(","))

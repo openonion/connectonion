@@ -1037,6 +1037,9 @@ Next:     co rem status
 Back:     co rem --help
 Tasks:    tasks.auto is true by default: the night starts owed work after its drafts.
           co rem config set tasks.auto false leaves it for morning approval.
+Memory:   memory.generate is true by default: code may merge or distil worker memory lines into
+          .state/memory-model.md, each marked model with the ids of the lines it came from.
+          co rem config set memory.generate false stops that; worker lines are never changed.
 ```
 
 ## co rem upgrade
@@ -1724,7 +1727,8 @@ Back:     co rem --help
 
 ```
 Turn settled notebook experience into decisions, knowledge, and principles, in that order.
-Knowledge records lessons from at least two pages; principles capture reasons shared by at least three decisions.
+Knowledge records lessons from at least two pages; principles capture reasons shared by
+at least three decisions, or a rule the owner stated, quoted from the page that captured it.
 Usage:    co rem abstract [--rounds N]
 Flags:    --rounds N  Stop after at most N rounds; N must be at least 1.
           --help      Show this help and exit.

@@ -139,6 +139,11 @@ price, scope, audience, positioning, architecture, what to drop.
 A reversal is its own line quoting the reversal. A request alone or current
 behaviour alone is not a decision; label proposals.
 
+**Stated rules** (optional, after `Key decisions`): a rule the owner set for
+every future case in this project ("from now on", "always", "never"), one per
+line, in the same shape, quoting the owner's exact words. Abstract files each
+as a principle; a one-off choice stays in `Key decisions`.
+
 **Overview** and **Try it**, when the README, docs or code at the current line
 show them: `Overview` is 3–7 narrow ASCII steps in a `text` fence (user start,
 actions, outcome); `Try it` is an entry point, a tiny example and the visible

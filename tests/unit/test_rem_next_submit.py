@@ -150,7 +150,8 @@ def test_a_native_prompt_puts_the_task_first_and_memory_last(trial):
         "name: rem-maintain", "Notebook memory and prior reports are evidence", "End of memory evidence.")]
     assert order == sorted(order) and order[1] < len(prompt) // 20
     memory = prompt[order[5]:order[6]].splitlines()[1:]
-    kept = [line for line in memory if line]
+    # The worker lane's heading (#2828) names the lane; it is not a memory line.
+    kept = [line for line in memory if line and not line.startswith("Worker memory lines, as workers wrote them")]
     assert own in kept, "the line about this record is kept although 100 newer lines are about other pages"
     assert set(kept) <= {own, *others, "Today is 1999-01-01: an old note"}, "no line is cut"
     assert others[-1] in kept and others[0] not in kept
@@ -3005,3 +3006,38 @@ def test_a_translation_batch_with_no_page_that_passes_is_refused_for_repair(tria
     result = native.submit(trial, task['id'])
     assert result['outcome'] == 'refused', result
     assert 'No page of the batch passed: p1: no translation was written' in result['reason']
+
+
+@pytest.mark.parametrize('driven, runner_name, noted', [(True, 'codex', True), (False, 'codex', False)])
+def test_a_worker_confined_to_its_folder_still_leaves_its_memory_lines(trial, driven, runner_name, noted):
+    """#2828: a maintenance pass under exec could not reach memory.md, so it left no memory at all and
+    the next task on the page began from nothing. It writes its lines in the task folder; accepting
+    the task appends them, whole lines, at most three, as the worker wrote them."""
+    from connectonion.rem.config import set_config
+    set_config(trial, ['runner', runner_name])
+    record, source = _feedback(trial)
+    task = native.next_task(trial, in_round=driven)
+    note = Path(task['material']) / native.MEMORY_NOTE
+    assert (str(note) in task['instructions']) is noted
+    assert (MEMORY_STEP in task['instructions']) is not noted
+    _candidate(trial, task, record, source)
+    note.write_text('avery-lin · read reflection · role found · next: confirm pilot date\n\n'
+                    'tools · lark-cli   works as user\nthird\nfourth is dropped\n')
+    memory = state_path(trial, 'memory.md')
+    memory.write_text('earlier line without newline')
+    assert _submit(trial, task)['outcome'] == 'accepted'
+    lines = memory.read_text().splitlines()
+    if noted:
+        assert lines == ['earlier line without newline', 'avery-lin · read reflection · role found · next: confirm pilot date',
+                         'tools · lark-cli works as user', 'third']
+        # The next task on this page reads its predecessor's `next`.
+        again = native._memory_lines(memory.read_text(), record)
+        assert 'next: confirm pilot date' in again
+    else:
+        assert lines == ['earlier line without newline']  # this worker appends to memory.md itself
+
+
+def test_notebook_memory_is_never_a_reader_page(trial):
+    """#2828: the notebook is hidden: memory.md lives in .state, which no page listing includes."""
+    state_path(trial, 'memory.md').write_text('people/avery-lin.md · approach · result · next\n')
+    assert not any('memory' in record for record in Notebook(trial).list())
