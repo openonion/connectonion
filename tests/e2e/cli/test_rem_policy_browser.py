@@ -273,3 +273,25 @@ def test_memory_changes_says_which_policies_the_night_changed_and_links_each_to_
 def test_a_night_that_changed_no_policy_draws_nothing_there(reader):
     (reader.root / ".state/policy-changes.json").unlink()
     assert reader("view=changes").locator("#policy-changes").count() == 0
+
+
+@pytest.mark.parametrize("language,caption,auto", [("en", "You already discuss this with them", "Flows by itself"), ("zh", "你和对方聊过这个", "自动")])
+def test_a_topic_he_only_discussed_has_no_choice_selected_until_he_makes_one(reader, language, caption, auto):
+    """The night reads topics from his own mail. Drawn as 自动 selected they read as "REM decided to send these";
+    they are things the other person already knows, and nothing is chosen until he chooses."""
+    from connectonion.network.trust import nodes, record
+    node = INES[:-3]
+    sent = record.append(reader.root, flow="tell", what=[{"title": "Renewal terms"}], to=[node], via="outlook",
+                         decided_by="owner", outcome="allow", rule="observed", source="observed")
+    nodes.add_open(reader.root, node, "renewal terms", ["renewal"], "personal", sent["id"])
+    nodes.compile(reader.root)
+
+    page = reader(INES, language=language)
+    row = rows(page)["renewal terms"]
+    assert chosen(row) == [] and row.locator(".pol-note").inner_text() == caption
+    assert row.get_attribute("data-mode") == "known"
+
+    row.get_by_role("radio", name=auto).click()
+    page.locator('#policy .pol-topics li[data-mode="auto"] .pol-topic', has_text="renewal terms").wait_for()
+    assert chosen(rows(page)["renewal terms"]) == [auto]
+    assert nodes.index(reader.root)["nodes"][node]["open"][0]["by"] == "owner"
