@@ -883,7 +883,9 @@ def status(root: Path, *, include_quota: bool = False, include_coverage: bool = 
             return saved["value"]
     with held(root):
         value = _status(root, include_quota=include_quota, include_coverage=include_coverage)
-    if cached:
+    # Only a started notebook keeps the card's answer: saving it creates `.state/`, and
+    # looking at a place with no notebook must not start one (the look rule; #3550 broke it).
+    if cached and (root / "config.yaml").is_file():
         try:
             write_json(state_path(root, STATUS_SNAPSHOT), {"key": key, "value": value})
         except (RemError, OSError, ValueError, TypeError):
