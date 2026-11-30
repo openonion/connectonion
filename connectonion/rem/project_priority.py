@@ -5,6 +5,13 @@ from datetime import date
 from .project_obligations import evidence, iso_day, sections
 
 
+# A finished project's Status leads with the finished verb (the page writer's own vocabulary, rem-page-project:
+# `held on 2026-08-20`, `delivered 2026-11-17 — nothing open`). A finished step later in the line
+# (`active — 1.9.3 had shipped`) and `held up` are not the project finishing (#3539).
+FINISHED = re.compile(r'^\s*-?\s*Status:\s*(?:completed|done|finished|delivered|held(?!\s+(?:up|back|off)\b)|ended|concluded'
+                      r'|已完成|已交付|已结束|已举办|已举行)(?![A-Za-z0-9_-])[^\n]*', re.I | re.M)
+
+
 def reason(text, points, source):
     text = ' '.join(text.split())
     text = text if len(text) <= 180 else text[:176].rsplit(' ', 1)[0] + '…'
@@ -141,9 +148,11 @@ def score_project(record, records, contexts, issues, today):
     last = record['last_activity']
     if last and 0 <= (today - date.fromisoformat(last)).days <= 7:
         reasons.append(reason('Activity within seven days', 1, record['date_sources']['last_activity']))
-    status = re.search(r'^\s*-?\s*Status:\s*(completed|done|已完成)\b[^\n]*', sections(record['text']).get('facts', ''), re.I | re.M)
+    status = FINISHED.search(sections(record['text']).get('facts', ''))
     if status:
-        reasons = [reason('Project explicitly marked completed', 0, evidence(record, status[0], 'facts')[0])]
+        day = re.search(r'\d{4}-\d{2}-\d{2}', status[0])
+        reasons = [{**reason('Project explicitly marked completed', 0, evidence(record, status[0], 'facts')[0]),
+                    'day': iso_day(day[0]) if day else None}]
     score = round(sum(row['points'] for row in reasons), 2)
     reasons = sorted(reasons, key=lambda row: -row['points'])[:3]
     overdue = overdue_promise(record['open'], today)

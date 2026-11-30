@@ -590,3 +590,33 @@ def test_mail_business_bio_does_not_create_payment_pressure(tmp_path):
     row = page(opened='- You owe Fern a support letter. [1]', sources='- [1] gmail:one')
     contexts = {'gmail:one': {'excerpt': 'Our systems serve paying clients. We propose AUD 250000 research funding.'}}
     assert enrich(tmp_path, [row], contexts)['score'] == .5
+
+
+# #3539: the board's Done lane read only `Status: completed|done|已完成`, a value the page writer was never
+# offered, so no page ever reached it. A status that leads with a finished verb is finished; one that only
+# mentions a finished step, or leads with an ongoing word, is not.
+@pytest.mark.parametrize('status, done_on', [
+    ('held on 2026-08-20 [1]', '2026-08-20'),
+    ('delivered 2026-11-17 — nothing open [1]', '2026-11-17'),
+    ('done — handed over to Harbour Uni on 2026-10-02 [1]', '2026-10-02'),
+    ('已完成 — 2026-09-30 交付 [1]', '2026-09-30'),
+    ('Completed [1]', None),
+])
+def test_a_status_that_leads_with_a_finished_verb_marks_the_project_done(tmp_path, status, done_on):
+    row = enrich(tmp_path, [page(facts=f'- Status: {status}\n- Last activity: 2026-11-01 [1]', sources='- [1] gmail:one')])
+    done = [reason for reason in row['reasons'] if reason['text'] == 'Project explicitly marked completed']
+    assert done and done[0].get('day') == done_on
+    assert done[0]['source'] == 'gmail:one'
+
+
+@pytest.mark.parametrize('status', [
+    'active — 1.9.3rc41 had shipped by 2026-11-04 [1]',
+    'MIG test flow deployed; v1.4 scope delivered 2026-11-17; pilot preparation [1]',
+    '2026-08-20 — local smoke run completed with output OK [1]',
+    'held up by a missing contract since 2026-10-01 [1]',
+    'not done — review pending [1]',
+    'exploring; completion is not established [1]',
+])
+def test_a_status_that_only_mentions_a_finished_step_is_not_done(tmp_path, status):
+    row = enrich(tmp_path, [page(facts=f'- Status: {status}\n- Last activity: 2026-11-01 [1]', sources='- [1] gmail:one')])
+    assert all(reason['text'] != 'Project explicitly marked completed' for reason in row['reasons'])
