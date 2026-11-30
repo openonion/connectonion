@@ -350,3 +350,17 @@ def test_rows_sit_under_the_word_for_what_he_chose_and_an_agent_says_what_it_did
     assert page.locator("#policy .pol-level").inner_text() == "联系人：对方可以和你的 Agent 对话。"
     agent = reader(AGENT, language="zh").locator("#policy .pol-handed")
     assert agent.locator("h3").inner_text() == "替你做过" and "Fix the export" in agent.locator("li").inner_text()
+
+
+def test_projects_the_night_thinks_are_public_are_one_line_in_memory_changes(reader):
+    from connectonion.network.trust import nodes
+    for project in ("projects/harbour", "projects/lantern"):
+        nodes.suggest_public(reader.root, project, {"repo": "example/" + project.split("/")[1]})
+    nodes.compile(reader.root)
+
+    line = reader("view=changes", language="zh").locator("#policy-changes li.pol-projects")
+
+    assert line.count() == 1
+    assert line.locator("p").first.inner_text() == "REM 认为这些是开源项目，各自在它的页面上等你选："
+    assert line.locator("a").all_inner_texts() == ["Harbour", "Lantern"]
+    assert line.locator("a").first.get_attribute("href") == "#r=projects%2Fharbour.md&h=policy"

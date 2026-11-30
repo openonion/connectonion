@@ -773,6 +773,7 @@ const UI = {
     "Asks first": "先问", "Never mentioned": "不提", "Already discussed": "聊过", "Work it did for you": "替你做过",
     "Public projects:": "公开项目：", "What is already public about them is sent to them without asking.": "的公开内容会自动发给对方。",
     "REM thinks this is an open-source project; waiting for your choice.": "REM 认为这是开源项目，等你选。",
+    "REM thinks these are open-source projects; each waits for your choice on its page:": "REM 认为这些是开源项目，各自在它的页面上等你选：",
     "The GitHub repository {repo} is public.": "GitHub 仓库 {repo} 是公开的。", "Its page says: {words}.": "它的页面写着：{words}。",
     "This project is public. What is already public about it (code, docs, published design and discussion):": "这个项目是公开的。关于它已经公开的内容（代码、文档、已发布的设计和讨论）：",
     "If this project is public, what is already public about it (code, docs, published design and discussion):": "如果这个项目是公开的，关于它已经公开的内容（代码、文档、已发布的设计和讨论）：",

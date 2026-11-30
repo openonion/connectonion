@@ -247,9 +247,12 @@ function policyChanges() {
     el("ul", { class: "pol-changes" }, rows.map(row => el("li", {}, [
       el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
       line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)]))
-      .concat(projects.map(row => el("li", {}, [
-        el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
-        el("p", { class: "pol-change", text: t("REM thinks this is an open-source project; waiting for your choice.") })]))))]);
+      // Every project the night thinks is public, in one line: eleven rows saying the same sentence is a list to skip.
+      .concat(projects.length ? [el("li", { class: "pol-projects" }, [
+        el("p", { class: "pol-change", text: t(projects.length === 1 ? "REM thinks this is an open-source project; waiting for your choice."
+          : "REM thinks these are open-source projects; each waits for your choice on its page:") }),
+        el("p", {}, projects.flatMap((row, index) => [index ? join : "",
+          el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) })]))])] : []))]);
 }
 function taskView(kind) {
   const main = document.getElementById("main");
