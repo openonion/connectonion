@@ -55,7 +55,17 @@ function openDisplayTitle(entry) {
   let cleanLead = cleanStitchedTitle(lead.replace(/\[W?\d{1,3}\]/g, ""));
   if (level && !/[\[［](?:personal|sensitive)[\]］]/i.test(cleanLead)) cleanLead += " [" + level + "]";
   const cleanQuote = quote ? cleanStitchedTitle(quote.replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "")) : "";
-  return { title: cleanLead || cleanQuote || plainLine(rawText), quote: cleanQuote, level };
+  if (!cleanLead) return { title: cleanQuote || plainLine(rawText), quote: cleanQuote, level };
+  return { ...openSubjectTitle(cleanLead, cleanQuote), level };
+}
+// "<person> asked you: “<question>”" splits into a lead and a quote, and the row shows the quote only on hover, so
+// the row read 「Mia 问你」 and nothing else (#3540). A lead that is only who spoke takes the quote as its subject;
+// with no words recorded it says so instead of ending on the verb.
+function openSubjectTitle(lead, quote) {
+  const speakerOnly = /^(?:.{1,40}?\s(?:asked|told|wrote(?: to)?|messaged|replied(?: to)?|said(?: to)?|reminded|pinged)(?:\s+(?:you|the user|the owner))?|.{1,20}?\s*(?:问你|(?<![疑提询访学顾])问|告诉你|对你说|跟你说|写道|回复你|提醒你))[.。]?$/u;
+  if (!speakerOnly.test(lead)) return { title: lead, quote };
+  const han = /\p{Script=Han}/u.test(lead), base = lead.replace(/[.。]$/, "");
+  return { title: base + (han ? "：" : ": ") + (quote || t("content not recorded")), quote: "" };
 }
 function dedupOpenEntries(items) {
   const byNorm = new Map(), out = [];

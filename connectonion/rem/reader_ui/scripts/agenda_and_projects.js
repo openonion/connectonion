@@ -617,7 +617,7 @@ const PD_ZH = {
   ".": "。", "Where it stands": "现状", "Activity": "活动", "What was decided": "定下来的事", "Who is involved": "谁参与", "Sessions by date": "会话，按日期", "All {n} decisions": "全部 {n} 项决定",
   "Projects": "项目", "Timeline": "时间线", "List": "列表", "Board": "看板", "View": "视图", "Zoom": "刻度",
   "Week": "周", "Month": "月", "Quarter": "季", "Year": "年",
-  "Off track": "偏离", "At risk": "风险", "On track": "正常", "Quiet": "安静", "Done": "完成",
+  "Off track": "偏离", "At risk": "风险", "On track": "正常", "Quiet": "安静", "Done": "完成", "Done {day}": "{day} 完成",
   "A dated promise has passed": "有期限的约定已过期", "Due within 7 days, waiting over 14 days, or blocked": "7 天内到期、等了 14 天以上或受阻",
   "Activity within 30 days": "30 天内有活动", "No activity for 30 days": "30 天没有活动",
   "Of the {n} projects with a coverage record, REM read {r} / {a} inputs": "有覆盖记录的 {n} 个项目里，REM 读了 {r} / {a} 份输入",
@@ -697,7 +697,9 @@ const pdStateOpen = new Set();
 
 // ---- data: ported from the sprint-10 project views (their UI was rejected, their rules were not) ----
 function projectLast(r) { return facts(r).last || r.last_activity || ""; }
-function projectDone(r) { return (r.reasons || []).some(reason => reason.text === "Project explicitly marked completed"); }
+function projectDoneReason(r) { return (r.reasons || []).find(reason => reason.text === "Project explicitly marked completed"); }
+// The night marks a project done only when nothing is still owed; a step that appears later keeps it on the board.
+function projectDone(r) { return !!projectDoneReason(r) && !(r.open || []).some(item => item.kind !== "answerable" && !item.project_match?.needs_review); }
 function projectMapped(r) { return known(r).status === "Mapped"; }
 function projectTier(r) { return projectDone(r) ? "done" : PD_TIERS.includes(r.health) ? r.health : "quiet"; }
 // Health already accounts for dated promises and the 30-day activity rule. A moving project waits
@@ -1175,7 +1177,12 @@ function projectStateCard(r) {
   return el("article", { class: "pd-card pd-state-card" + (late ? " late" : ""), "data-path": r.path }, [
     el("a", { href: href(r), class: "pa-title pd-card-name", text: r.title }), projectSayNode(r, "pa-say pd-card-say"),
     el("div", { class: "pd-card-foot" }, [paMini(r), el("span", { class: "pd-card-when" }, [
-      late ? el("span", { class: "red", text: pdT("{n} days late", { n: late.days }) }) : null, el("span", { class: "pd-when", text: projectLastWords(r) })])])]);
+      late ? el("span", { class: "red", text: pdT("{n} days late", { n: late.days }) }) : null, el("span", { class: "pd-when", text: projectCardWhen(r) })])])]);
+}
+// A finished card says when it finished, the day its page's Status names (#3539); every other card, when it last moved.
+function projectCardWhen(r) {
+  const day = projectDoneReason(r)?.day;
+  return day ? pdT("Done {day}", { day: pdDay(day, day.slice(0, 4) !== projectAsOfDay(REM.as_of).slice(0, 4)) }) : projectLastWords(r);
 }
 function projectStateColumn(state, name, rows) {
   const open = pdStateOpen.has(state) || rows.length <= PD_FOLD_AT + 1, shown = open ? rows : rows.slice(0, PD_FOLD_AT);
@@ -1187,7 +1194,10 @@ function projectStateColumn(state, name, rows) {
 }
 function projectBoardState(all) {
   const rows = paOrder(all);  // the one order of the page, in every column
-  return PD_STATES.map(([state, name]) => projectStateColumn(state, name, rows.filter(r => projectState(r) === state)));
+  // Done is the one lane a project reaches only when its page says it finished; empty, it was a dashed line under a
+  // zero that never filled (#3539), so it appears with its first finished project instead.
+  return PD_STATES.map(([state, name]) => [state, name, rows.filter(r => projectState(r) === state)])
+    .filter(([state, , held]) => state !== "done" || held.length).map(([state, name, held]) => projectStateColumn(state, name, held));
 }
 function projectBoardWaiting(all, notes) {
   const owedRows = all.filter(r => projectOwed(r).length), waitRows = all.filter(r => !owedRows.includes(r) && (r.open || []).some(i => i.kind === "waiting"));
@@ -1255,6 +1265,29 @@ function projectsView() {
   document.getElementById("main").replaceChildren(el("div", { class: "pd", "data-view": state.view }, [projectHead(all, state), body]));
   const time = document.querySelector(".pa-time");
   if (time) paToday(time);
+  document.querySelectorAll(".pd-card-say").forEach(fitClause);
+  pdWatchResize();
+}
+// Cards change width with the window, so their cuts are made again once a resize settles; wired on first draw.
+let pdFitFrame = null;
+function pdWatchResize() {
+  if (pdFitFrame !== null) return;
+  pdFitFrame = 0;
+  addEventListener("resize", () => {
+    cancelAnimationFrame(pdFitFrame);
+    pdFitFrame = requestAnimationFrame(() => document.querySelectorAll(".pd-card-say").forEach(fitClause));
+  });
+}
+// A two-line clamp cuts wherever the second line runs out, often after a verb with nothing left (「包括邮件、浏览…」,
+// #3540). An overflowing sentence is cut back to the last clause that fits; with no clause to cut at, the clamp stays
+// the net. The card's name opens the whole page.
+// The whole sentence is kept on the node, so a resize cuts again from it rather than from an earlier cut.
+function fitClause(node) {
+  const full = node.dataset.full ??= node.textContent, over = () => node.scrollHeight > node.clientHeight + 1;
+  node.textContent = full;
+  const cuts = [...full.matchAll(/[，、；：,;:]|\s[—–]\s/g)].map(match => match.index).filter(at => at >= 16);
+  for (let i = cuts.length - 1; i >= 0 && over(); i--) node.textContent = full.slice(0, cuts[i]).trimEnd() + "…";
+  if (over()) node.textContent = full;
 }
 
 // The hero line is a glance: each part is cut at its first clause.
