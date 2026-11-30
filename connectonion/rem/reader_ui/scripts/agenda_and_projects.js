@@ -698,7 +698,8 @@ const pdStateOpen = new Set();
 // ---- data: ported from the sprint-10 project views (their UI was rejected, their rules were not) ----
 function projectLast(r) { return facts(r).last || r.last_activity || ""; }
 function projectDoneReason(r) { return (r.reasons || []).find(reason => reason.text === "Project explicitly marked completed"); }
-function projectDone(r) { return !!projectDoneReason(r); }
+// The night marks a project done only when nothing is still owed; a step that appears later keeps it on the board.
+function projectDone(r) { return !!projectDoneReason(r) && !(r.open || []).some(item => item.kind !== "answerable" && !item.project_match?.needs_review); }
 function projectMapped(r) { return known(r).status === "Mapped"; }
 function projectTier(r) { return projectDone(r) ? "done" : PD_TIERS.includes(r.health) ? r.health : "quiet"; }
 // Health already accounts for dated promises and the 30-day activity rule. A moving project waits
@@ -1265,12 +1266,25 @@ function projectsView() {
   const time = document.querySelector(".pa-time");
   if (time) paToday(time);
   document.querySelectorAll(".pd-card-say").forEach(fitClause);
+  pdWatchResize();
+}
+// Cards change width with the window, so their cuts are made again once a resize settles; wired on first draw.
+let pdFitFrame = null;
+function pdWatchResize() {
+  if (pdFitFrame !== null) return;
+  pdFitFrame = 0;
+  addEventListener("resize", () => {
+    cancelAnimationFrame(pdFitFrame);
+    pdFitFrame = requestAnimationFrame(() => document.querySelectorAll(".pd-card-say").forEach(fitClause));
+  });
 }
 // A two-line clamp cuts wherever the second line runs out, often after a verb with nothing left (「包括邮件、浏览…」,
 // #3540). An overflowing sentence is cut back to the last clause that fits; with no clause to cut at, the clamp stays
 // the net. The card's name opens the whole page.
+// The whole sentence is kept on the node, so a resize cuts again from it rather than from an earlier cut.
 function fitClause(node) {
-  const full = node.textContent, over = () => node.scrollHeight > node.clientHeight + 1;
+  const full = node.dataset.full ??= node.textContent, over = () => node.scrollHeight > node.clientHeight + 1;
+  node.textContent = full;
   const cuts = [...full.matchAll(/[，、；：,;:]|\s[—–]\s/g)].map(match => match.index).filter(at => at >= 16);
   for (let i = cuts.length - 1; i >= 0 && over(); i--) node.textContent = full.slice(0, cuts[i]).trimEnd() + "…";
   if (over()) node.textContent = full;

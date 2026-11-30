@@ -54,11 +54,15 @@ def test_a_row_whose_lead_is_only_who_asked_carries_the_question_as_its_subject(
 def test_a_clamped_sentence_is_cut_back_to_the_last_clause_that_fits():
     result = _run_reader_js(_functions('fitClause') + r'''
       // A fake two-line box, 40px tall: it fits up to 44 characters.
-      const box = text => ({ textContent: text, get scrollHeight() { return this.textContent.length > 44 ? 60 : 40; }, clientHeight: 40 });
+      const box = text => ({ dataset: {}, textContent: text, get scrollHeight() { return this.textContent.length > 44 ? 60 : 40; }, clientHeight: 40 });
       const cases = ['Harbour 是一个 Python 命令行框架，让 agent 能访问账户和工具，包括邮件、浏览器、日历和文件',
         'A short sentence that fits.', 'Onewordthatisfartoolongtofitintotwolinesofanyboxatall'];
-      console.log(JSON.stringify(cases.map(text => { const node = box(text); fitClause(node); return node.textContent; })));
+      const cut = cases.map(text => { const node = box(text); fitClause(node); return node; });
+      // A wider box after a resize: the cut starts again from the whole sentence.
+      const texts = cut.map(node => node.textContent), wide = cut[0]; Object.defineProperty(wide, 'scrollHeight', { get() { return 40; } }); fitClause(wide);
+      console.log(JSON.stringify([...texts, wide.textContent]));
     ''')
     assert result[0] == 'Harbour 是一个 Python 命令行框架，让 agent 能访问账户和工具…'
     assert result[1] == 'A short sentence that fits.'
     assert result[2] == 'Onewordthatisfartoolongtofitintotwolinesofanyboxatall'  # no clause: the clamp stays the net
+    assert result[3].endswith('日历和文件')  # wide enough again: the whole sentence comes back

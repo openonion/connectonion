@@ -182,5 +182,11 @@ def test_a_card_shows_two_lines_cut_at_a_clause_and_a_finished_card_says_its_day
     assert shown.endswith("…") and LONG_SAY.startswith(shown[:-1]), shown
     assert LONG_SAY[len(shown) - 1] in ",;:", shown
     assert say.evaluate("n => n.scrollHeight <= n.clientHeight + 1")
+    # A resize cuts again from the whole sentence, so a wider card is not left holding a narrower card's cut.
+    page.set_viewport_size({"width": 1100 if width == 1440 else 600, "height": 900})
+    page.wait_for_function("""() => { const n = document.querySelector('.pd-card[data-path="projects/harbour-runtime.md"] .pd-card-say');
+      return n.scrollHeight <= n.clientHeight + 1 && n.dataset.full; }""")
+    again = say.inner_text()
+    assert LONG_SAY.startswith(again.rstrip("…").rstrip(".")) and (again.endswith("…") or again == LONG_SAY + "."), again
     done = page.locator('.pd-state-col[data-state="done"] .pd-card[data-path="projects/workshop.md"]')
     expect(done.locator('.pd-when')).to_have_text(re.compile(r"^Done Aug 20"))

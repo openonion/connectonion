@@ -616,7 +616,23 @@ def test_a_status_that_leads_with_a_finished_verb_marks_the_project_done(tmp_pat
     'held up by a missing contract since 2026-10-01 [1]',
     'not done — review pending [1]',
     'exploring; completion is not established [1]',
+    # Review of #3557: a finished-sounding first word followed by more work is not the project finishing.
+    'held pending the contract [1]',
+    'held over to Q1 [1]',
+    'held — paused until January [1]',
+    'ended up blocked on legal [1]',
+    'delivered v1; v2 underway [1]',
+    'completed phase one; phase two in progress [1]',
+    'done with design, build pending [1]',
 ])
 def test_a_status_that_only_mentions_a_finished_step_is_not_done(tmp_path, status):
     row = enrich(tmp_path, [page(facts=f'- Status: {status}\n- Last activity: 2026-11-01 [1]', sources='- [1] gmail:one')])
+    assert all(reason['text'] != 'Project explicitly marked completed' for reason in row['reasons'])
+
+
+def test_a_finished_status_with_an_open_obligation_is_not_done(tmp_path):
+    # The page says delivered, but someone still waits on the owner: the project stays on the active board.
+    row = enrich(tmp_path, [page(facts='- Status: delivered 2026-11-17 [1]\n- Last activity: 2026-11-01 [1]',
+                                 opened='- You owe [Mia Chen](../people/mia-chen.md) the final invoice, since 2026-11-03. [1]',
+                                 sources='- [1] gmail:one')])
     assert all(reason['text'] != 'Project explicitly marked completed' for reason in row['reasons'])
