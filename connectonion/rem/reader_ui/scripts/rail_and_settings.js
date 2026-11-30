@@ -544,7 +544,11 @@ const NIGHT_DONE = [["prepared", "1 thing has a reply drafted", "{n} things have
 // while the section below spoke only of reworded pages. Every kind counts items, so the lines add up to the
 // number; the people are named beside them. What REM could not draft is listed but is not "handled".
 function nightTally() {
-  const outcomes = [...new Map((REM.night_outcomes || []).map(o => [o.key, o])).values()].filter(o => byPath(o.record) && !byPath(o.record).private);
+  // One number for what can go now: an item the owner must unblock is not counted here, so this tally and
+  // "Approve the {n} REM prepared" add up (owner, 2026-11-29: 6+4 next to a button saying 9).
+  const blocked = new Set((REM.approval_outcomes || []).filter(item => item.blocked).flatMap(item => item.keys || []));
+  const outcomes = [...new Map((REM.night_outcomes || []).map(o => [o.key, o])).values()]
+    .filter(o => !blocked.has(o.key)).filter(o => byPath(o.record) && !byPath(o.record).private);
   const kinds = NIGHT_DONE.map(([kind, one, many]) => {
     const items = outcomes.filter(o => o.kind === kind), records = [...new Set(items.map(o => o.record))].filter(path => path !== REM.owner).map(byPath);
     return { kind, records, text: n => t(n === 1 ? one : many, { n }), n: kind === "could_not_prepare" ? records.length : items.length };

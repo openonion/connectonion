@@ -520,6 +520,86 @@ def test_every_background_path_saves_calendar_once_outside_writer_lock(tmp_path,
     assert 'traceback' not in json.dumps(report)
 
 
+def test_a_block_saved_on_an_earlier_day_is_read_again_and_never_served_to_today(tmp_path, monkeypatch):
+    """#3503: round.json outlives midnight, so a cached block must say which day it is for.
+
+    On 2026-11-29 the owner's round.json still served the block saved on 11-22: save_upcoming was never
+    called again, calendar.json was never rewritten, and every event after that day was missing from Agenda.
+    """
+    from connectonion.rem import schedule, service
+    from connectonion.rem.config import prepare, set_config
+    from connectonion.rem.files import read_json, state_path, write_json
+
+    prepare(tmp_path)
+    set_config(tmp_path, ['schedule.timezone', 'Australia/Sydney'])
+    set_config(tmp_path, ['weather.place', 'off'])  # the forecast is not this test's subject, and it needs no wire
+    moment = datetime(2026, 11, 29, 8, 0, tzinfo=timezone.utc)  # 19:00 on the 29th in the notebook's zone
+    monkeypatch.setattr(service, 'now', lambda: moment)
+    reads = []
+
+    def read(kind, start, end, zone):
+        reads.append(kind)
+        return ([{'id': f'{kind}-1', 'title': 'Renewal call with Fernhill', 'all_day': False,
+                  'start': '2026-11-30T09:30:00+11:00', 'end': '2026-11-30T10:00:00+11:00', 'location': '',
+                  'link': '', 'attendees': [], 'label': '', 'calendar_name': '', 'meet': None, 'organizer': '',
+                  'notes': '', 'calendar': kind}], False, {'read': 1, 'left_out': {}})
+
+    monkeypatch.setattr(calendar, '_read', read)
+    stale = {'events': 17, 'read': ['google', 'microsoft'], 'errors': {}, 'capped': [],
+             'day_plan': {'dates': ['2026-11-22', '2026-11-23']}}
+    write_json(state_path(tmp_path, 'round.json'),
+               {'started_at': '2026-11-22T08:00:00+00:00', 'run': {'id': 'fixture'}, 'done': False, 'calendar': stale})
+
+    result = schedule.calendar_round(tmp_path, native=True)
+    assert sorted(reads) == ['google', 'microsoft'], "yesterday's block must not be served as today's"
+    stamp = moment.isoformat(timespec='seconds')
+    assert _saved(tmp_path)['read_at'] == {'google': stamp, 'microsoft': stamp}, \
+        'the night rewrites calendar.json with today\u2019s read'
+    assert result['day'] == '2026-11-29' and result['events'] == 2
+    assert '2026-11-29' in result['day_plan']['dates'] and '2026-11-22' not in result['day_plan']['dates']
+    assert read_json(state_path(tmp_path, 'round.json'), {})['calendar']['day'] == '2026-11-29'
+    reads.clear()
+    assert schedule.calendar_round(tmp_path, native=True)['day'] == '2026-11-29'
+    assert reads == [], 'a second round the same day reads once, not twice'
+
+
+def test_a_read_that_fails_on_a_new_day_keeps_the_events_it_could_not_refresh(tmp_path, monkeypatch):
+    """The other half of #3503: reading again must not empty Agenda when a provider is down.
+
+    save_upcoming already keeps the events it has and records the failure; a day-stamped re-read must
+    reach that same path instead of serving the block or dropping what was saved.
+    """
+    from connectonion.rem import schedule, service
+    from connectonion.rem.config import prepare, set_config
+    from connectonion.rem.files import state_path, write_json
+
+    prepare(tmp_path)
+    set_config(tmp_path, ['schedule.timezone', 'Australia/Sydney'])
+    set_config(tmp_path, ['weather.place', 'off'])
+    monkeypatch.setattr(service, 'now', lambda: datetime(2026, 11, 29, 8, 0, tzinfo=timezone.utc))
+    last_night = '2026-11-28T21:00:00+00:00'
+    kept = [{'id': f'{kind}-old', 'title': 'Harbour offsite', 'all_day': False,
+             'start': '2026-11-29T10:00:00+11:00', 'end': '2026-11-29T11:00:00+11:00', 'location': '', 'link': '',
+             'attendees': [], 'label': '', 'calendar_name': '', 'meet': None, 'organizer': '', 'notes': '',
+             'calendar': kind} for kind in ('google', 'microsoft')]
+    write_json(state_path(tmp_path, 'calendar.json'),
+               {'saved_at': last_night, 'days': 21, 'read_at': {'google': last_night, 'microsoft': last_night},
+                'errors': {}, 'capped': [], 'calendars': {}, 'events': kept})
+
+    def offline(kind, start, end, zone):
+        raise TimeoutError('no answer from the calendar')
+    monkeypatch.setattr(calendar, '_read', offline)
+    write_json(state_path(tmp_path, 'round.json'),  # a block from before the stamp: read once more, never reuse
+               {'started_at': '2026-11-28T08:00:00+00:00', 'run': {'id': 'fixture'}, 'done': False,
+                'calendar': {'events': 2, 'read': ['google', 'microsoft'], 'errors': {}, 'capped': []}})
+
+    result = schedule.calendar_round(tmp_path, native=True)
+    assert result['day'] == '2026-11-29' and set(result['errors']) == {'google', 'microsoft'}
+    saved = _saved(tmp_path)
+    assert [event['id'] for event in saved['events']] == ['google-old', 'microsoft-old'], 'his events are kept'
+    assert saved['read_at'] == {'google': last_night, 'microsoft': last_night}, 'no read happened, so no new stamp'
+
+
 @pytest.mark.parametrize('saved, expected', [
     (None, 'Calendars: never read'),
     ({'read_at': {}, 'events': [], 'errors': {}}, 'Calendars: no calendar is connected'),

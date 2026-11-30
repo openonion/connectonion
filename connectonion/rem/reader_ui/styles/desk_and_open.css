@@ -492,13 +492,12 @@
   .tnext-ev { width: 100%; overflow: hidden; }
   .tnext .wt { min-width: 0; }
   .deck { position: relative; padding-bottom: 12px; min-width: 0; }
-  .today-brief { position: relative; z-index: 1; }
-  .today-brief .today-threads { display: block; border: 0; }
-  .today-brief .qcard { display: none; cursor: auto; }
-  .today-brief .qcard.focal { display: block; padding: 26px 30px 24px; border: var(--hair) solid var(--rule); border-top: 3px solid var(--viridian); border-radius: var(--r-card); border-bottom-left-radius: 0; border-bottom-right-radius: 0; background: var(--raised); box-shadow: var(--e2); cursor: auto;
-    animation: n3-rise var(--t-draw) var(--spring-soft) backwards; }  /* no fill once risen: a filled transform would hold the pinned Send bar */
-  .today-brief .qcard.focal:only-child { border-radius: var(--r-card); }
-  .today-brief .qcard.focal:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  /* Today's top is a flat list and its detail is a drawer (owner, 2026-11-29): no raised card, no second stacking
+     context — a z-index here would keep the fixed drawer under the night card. */
+  .today-brief { position: relative; }
+  .today-brief .qcard { display: block; cursor: auto; }
+  .today-detail .qcard { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .today-detail .qcard:focus-visible { outline: 0; }
   .qcard .mailcard { background: var(--well); border: var(--hair) solid var(--rule); border-radius: var(--r-inner); }
   .qcard .mail-text { background: var(--well); }
   .qcard .mail-actions, .qcard .mail-status { background: var(--raised); }

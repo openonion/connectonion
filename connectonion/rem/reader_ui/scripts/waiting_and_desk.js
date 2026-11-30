@@ -567,17 +567,61 @@ function connectionReview() {
 }
 function todayEntries(entries, section = "today") {
   // Python's snapshot is the ranking authority for both the reader and the night.
-  return (REM.today_queue || []).filter(row => row.section === section).map(row =>
-    entries.find(entry => (row.keys || [row.key]).includes(doneKey(entry))
-      || entry.members?.some(member => (row.keys || [row.key]).includes(doneKey(member)))))
-    .filter((entry, i, rows) => entry && !isDone(entry) && rows.indexOf(entry) === i);
+  return queueEntries(entries, (REM.today_queue || []).filter(row => row.section === section));
+}
+// One entry per queue row, in the rows' own order, whatever section the night gave it. The four lines are an index
+// over what waits, not over the due list alone: a notebook with nothing due in three days still has work on it
+// (owner, 2026-11-29: two rows under «+9 more»), so the queue's next rows fill the lines the due section left empty.
+// A copied obligation carries several keys; the earliest entry in the page's own order wins, as it always did, so
+// attributing an item never depends on the order the night wrote its keys in. Keyed once: the queue is 250 rows and
+// the page 600 items, and a scan per row cost 24 ms on every redraw.
+function queueEntries(entries, rows) {
+  const first = new Map();
+  entries.forEach((entry, i) => {
+    for (const key of (entry.members || [entry]).map(doneKey)) if (!first.has(key)) first.set(key, { i, entry });
+  });
+  return rows.map(row => (row.keys || [row.key]).reduce((best, key) => {
+    const hit = first.get(key);
+    return hit && (!best || hit.i < best.i) ? hit : best;
+  }, null)?.entry)
+    .filter((entry, i, found) => entry && !isDone(entry) && found.indexOf(entry) === i);
+}
+function rankedEntries(entries) {
+  return queueEntries(entries, REM.today_queue || []);
 }
 
-function todayCards(groups) {
+// Today's top: 3–4 summary rows and, under the one that is open, its thread and its draft (owner, 2026-11-29).
+// The rows are the page's index; the detail is what a row is about, opened one at a time.
+function todayCards(list, groups, counts = null) {
   const sent = sentNote();
-  return el("section", { class: "today-brief", "aria-label": t("Needs you") }, [groups.length || sent
-    ? el("ol", { class: "today-threads" }, [sent, ...groups.map((group, i) => personCard(group, i === 0, groups.length, i))])
-    : el("p", { class: "quiet-line", text: t("Nothing is due in the next three days.") })]);
+  // A redraw asked for by Undo or a close brings that item back in front, so it opens again.
+  if (todayLead && groups.some(group => group.r.path === todayLead)) todayOpen = todayLead;
+  todayLead = null;
+  if (!groups.length && !sent) return el("section", { class: "today-brief", "aria-label": t("Needs you") },
+    [el("p", { class: "quiet-line", text: t("Nothing is due in the next three days.") })]);
+  let rows = list;
+  // A row opened from a face, Agenda or a person's page is in the list even when it is one of the ones the list
+  // does not show (a same-topic second line, or beyond the fourth): it goes on top for as long as it is open.
+  if (todayOpen && !rows.some(row => row.group.r.path === todayOpen)) {
+    const group = groups.find(item => item.r.path === todayOpen);
+    if (group) rows = [{ group, also: [] }, ...rows].slice(0, TODAY_ROWS);
+  }
+  const openRow = rows.find(row => row.group.r.path === todayOpen), open = openRow?.group;
+  // The rows hold items, not people: what they cover (a same-topic line's second person included) is their own
+  // count, so the closing line never disagrees with them — and it is a row, not a footnote, so the rest of the
+  // eleven read as work, never as noise.
+  const covering = rows.reduce((n, row) => n + row.group.entries.length + row.also.reduce((sum, item) => sum + item.group.entries.length, 0), 0);
+  const total = Math.max(counts?.mine || 0, covering);
+  return el("section", { class: "today-brief", "aria-label": t("Needs you") }, [
+    el("ol", { class: "today-rows" }, [sent, ...rows.map((row, i) => compactRow(row, i, rows.length)),
+      total > covering ? el("li", { class: "today-row today-more" }, [
+        el("a", { class: "today-more-open", href: "#view=open", text: t("+{n} more · all {total}", { n: total - covering, total }) })]) : null]),
+    open ? el("aside", { id: "today-detail", class: "today-detail", role: "dialog", "aria-label": t("{name}: what is being asked", { name: threadWho(open.r) }) },
+      [personCard(open, true, groups.length, groups.indexOf(open)),
+       // flatMap, not map: a map of [separator, link] pairs is a list of lists, and a list handed to el() as one child
+       // is not a Node (2026-11-30: this line threw and the redraw left #main empty).
+       openRow.also.length ? el("p", { class: "today-detail-also" }, [t("Also on this:"), " ",
+         ...openRow.also.flatMap(({ group }, i) => [i ? ", " : "", el("a", { href: href(group.r), text: threadWho(group.r) })])]) : null]) : null]);
 }
 async function approvalRequest(payload) {
   const response = await fetch("/rem/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
@@ -930,38 +974,24 @@ function deckOrder(groups) {
   const agentWork = group => group.entries.every(entry => handed(rowTask(entry))) && !group.entries.some(entry => overdueDays(entry.t));
   return [...ordered.filter(group => !agentWork(group)), ...ordered.filter(agentWork)];
 }
-// Deal another card: the faces, J/K and Skip only change which card is raised; nothing is written and nothing
-// is drawn again. Every card is already in the page, so what was typed in any of them stays where it was.
+// Open a row's detail: the faces, J/K and the card's own ‹ › only change which row is open; nothing is written.
+// The row list is drawn again, so the open row says it and the faces agree with it.
 function dealCard(path) {
-  const cards = [...document.querySelectorAll("#main .today-brief .qcard")];
-  const next = cards.find(card => card.dataset.path === path);
-  if (!next) return;
-  todayLead = path;
-  for (const card of cards) raiseCard(card, card === next);
-  for (const face of document.querySelectorAll("#main .deal, #main .bau-strip-btn")) {
-    const on = face.dataset.path === path;
-    face.classList.toggle("on", on);
-    face.setAttribute(face.classList.contains("bau-strip-btn") ? "aria-selected" : "aria-pressed", String(on));
-  }
-  const chart = document.querySelector("#main .night-card .hyp-wrap"), redrawn = chart && nightChart(path);
+  todayOpen = path;
+  todayLead = null;
+  render();
+  const chart = document.querySelector("#main .night-card .hyp-wrap");
+  const redrawn = chart && nightChart(path);
   if (redrawn) chart.replaceWith(redrawn.svg);
-  next.focus({ preventScroll: true });
+  document.querySelector("#today-detail .qclose")?.focus({ preventScroll: true });
 }
-// The raised card is open and carries the page's one green action; a card behind its face carries none.
-function raiseCard(card, raised) {
-  card.classList.toggle("focal", raised);
-  card.classList.toggle("open", raised);
-  for (const button of card.querySelectorAll(":scope > .card-acts :is(.btn-act, .btn-line)")) {
-    button.classList.toggle("btn-act", raised);
-    button.classList.toggle("btn-line", !raised);
-  }
-}
-// The next card is the next one in the page: the notebook may already hold someone the page has not drawn yet.
+// The next row is the next one in the list: the notebook may already hold someone the page has not drawn yet.
 function dealNext(step) {
-  const cards = [...document.querySelectorAll("#main .today-brief .qcard")];
-  if (cards.length < 2) return;
-  const at = cards.findIndex(card => card.classList.contains("focal"));
-  dealCard(cards[(at + step + cards.length) % cards.length].dataset.path);
+  const rows = [...document.querySelectorAll("#main .today-brief .today-row[data-path]")];
+  if (!rows.length) return;
+  const at = rows.findIndex(row => row.dataset.path === todayOpen);
+  const next = at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length;
+  dealCard(rows[next].dataset.path);
 }
 // An event that came without a title says what it is: focus time, out of office, or busy on a calendar
 // shared without its details (with that calendar's name). Only an event of his own with no title is "No title".
@@ -1089,46 +1119,38 @@ function putOffNote(entry) {
   return el("p", { class: "put-off-note", text: t(mail ? "You put this off on {date}; new mail brought it back." : "You put this off on {date}; it is back as you asked.",
     { date: new Date(value.at).toLocaleDateString(uiLocale(), { day: "numeric", month: "short" }) }) });
 }
-// The deck deals the most pressing few; the header counts every item that waits on you. When they differ the deck
-// says so in words and links the whole list (#3071, #3085: four different numbers on one page, none named).
-function deckRest(groups, counts) {
-  const shown = groups.reduce((n, group) => n + group.entries.length, 0);
-  if (!shown || shown >= counts.mine) return null;
-  return el("p", { class: "deck-rest quiet-line" }, [t(shown === 1 ? "This card is the most pressing 1 of the {n} waiting on you." : "These cards are the most pressing {k} of the {n} waiting on you.", { k: shown, n: counts.mine }), " ",
-    el("a", { href: "#view=open", text: t("See all {n} →", { n: counts.mine }) })]);
-}
-
 // Today's order (#3072: the schedule opened the page, «全是信息，没有 call to action»): first what can be acted on,
 // the count and the deck with the work in hand above it; then what was asked about and what was closed; then the
 // lists that are only read, to-dos and the day's calendar; then the folds.
-function bauTodayStrip(cards) {
-  if (cards.length < 2) return null;
-  return el("div", { class: "bau-strip", role: "tablist", "aria-label": t("Today") }, cards.slice(0, 5).map((group, i) => {
-    const first = group.entries[0], { title } = openDisplayTitle(first), late = groupLate(group);
-    const btn = el("button", { type: "button", class: "bau-strip-btn" + (i === 0 ? " on" : ""), "data-path": group.r.path, "aria-selected": String(i === 0) }, [
-      el("div", { class: "bau-strip-k" }, [el("span", { text: String(i + 1).padStart(2, "0") }), el("span", { text: late ? t("{n} d", { n: late }) : threadAge(first.t) })]),
-      el("div", { class: "bau-strip-t", text: title }),
-      el("div", { class: "bau-strip-w", text: threadWho(group.r) })
-    ]);
-    btn.onclick = () => dealCard(group.r.path);
-    return btn;
-  }));
-}
 function overview() {
   document.querySelector(".bau-toast")?.remove();
   const cur = typeof route === "function" ? route() : {};
   const showCalendar = cur.view === "agenda" || cur.category === "agenda";
   const main = document.getElementById("main"), inDeck = !!document.activeElement?.closest("#main .qcard");
+  // Draw into a list, then swap it in (2026-11-30): a builder that throws half-way used to leave #main emptied, so one
+  // bad node in the drawer's "also on this" line turned a click into a blank page. Now the page a moment ago stays.
+  const previous = [...main.childNodes];
   main.textContent = "";
-  const entries = threadEntries().filter(entry => !isDone(entry)), counts = threadCounts(), groups = todayGroups(entries.filter(entry => !agentBusy(entry)));
+  const entries = threadEntries().filter(entry => !isDone(entry)), counts = threadCounts(), waiting = entries.filter(entry => !agentBusy(entry));
   approvalUndoBar();
-  const cards = deckOrder(groups);
+  // Who waits (the head's faces, the night chart) and the index's candidates are not the same set: the due list can
+  // be shorter than the page, so the queue fills the four lines.
+  // The rows are ordered by the owner's rule (work first, then days), so the face the head lights and the detail the
+  // page opens follow the first line, not the deck's own order.
+  const groups = todayGroups(waiting), cards = deckOrder(todayCandidateGroups(groups, waiting)), rows = todayRowGroups(cards), first = rows[0]?.group.r.path;
   const ticked = groups.length < shownCount;
   shownCount = groups.length;
-  main.append(...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, cards[0]?.r.path, ticked), workStrip(),
-    todayNextLine(),
-    el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, cards[0]?.r.path, ticked), todayCards(cards), bauTodayStrip(cards), deckRest(groups, counts)]), todaySide(counts)]),
-    showCalendar ? todayCalendar() : null, staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean));
+  let parts;
+  try {
+    parts = [...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, first, ticked), workStrip(),
+      todayNextLine(),
+      el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || first, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
+      showCalendar ? todayCalendar() : null, staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean)];
+  } catch (error) {
+    main.replaceChildren(...previous);   // a draw that fails puts back what was there, never a blank page
+    throw error;
+  }
+  main.append(...parts);
   if (showCalendar) tcalScroll();
   if (inDeck) focusRaisedCard();  // a redraw (a save confirmed, new mail) never takes the keyboard out of the deck
 }
@@ -1171,8 +1193,8 @@ function countLine(ticked, cards = 0) {
   if (!mine) return el("h1", { class: "count-line" }, [el("b", { class: "count", text: "0" }), el("span", { class: "count-words", text: t("Nobody is waiting on you today.") })]);
   return el("h1", { class: "count-line" }, [el("b", { class: "count" + (ticked ? " ticked" : ""), text: String(mine) }),
     el("span", { class: "count-words", text: t(mine === 1 ? "thing waiting on you" : "things waiting on you") }),
-    // The deck deals fewer cards than the count; the title says which set its ‹ 1 / k › pages through (#3379:
-    // «18 件在等你» over a card reading ‹ 1 / 2 ›, two numbers and nothing joining them).
+    // The list shows fewer rows than the count; the title says which set its rows are (owner, 2026-11-29: the
+    // number of rows must not read as the number of things waiting on you).
     cards && cards < mine ? el("span", { class: "count-scope", text: t(cards === 1 ? "· start with this one" : "· start with these {k}", { k: cards }) }) : null]);
 }
 // On a phone the chart folds under its title; the title opens it.
@@ -1212,14 +1234,14 @@ function nightWords(asOf = new Date(REM.as_of).getTime() || Date.now()) {
 // curve, the work under it on the same clock, what REM handled, and what it could not read, then who waits.
 // Who is waiting is the desk's title, over its first card (art director on #3371): the night block speaks only of
 // the night, on a phone too, where 昨夜's line says 昨夜 and nothing else.
-function waitingLine(groups, current, ticked) {
-  return el("div", { class: "nb solo" }, [el("div", { class: "faces" }, [countLine(ticked, groups.length), groups.length ? faceStrip(groups, current) : null])]);
+function waitingLine(groups, current, ticked, rows = 0) {
+  return el("div", { class: "nb solo" }, [el("div", { class: "faces" }, [countLine(ticked, rows || groups.length), groups.length ? faceStrip(groups, current) : null])]);
 }
 // A phone says it in one plain line with no faces (art director, #3371): the card's own ‹ 1/4 › already counts and
 // deals, and the four circles would cost 发送 its place on the first screen (D-10).
-function deskHead(groups, current, ticked) {
-  if (typeof window !== "undefined" && window.innerWidth <= 640) return el("div", { class: "desk-head plain" }, [countLine(ticked, groups.length)]);
-  return el("div", { class: "desk-head" }, [waitingLine(groups, current, ticked)]);
+function deskHead(groups, current, ticked, rows = 0) {
+  if (typeof window !== "undefined" && window.innerWidth <= 640) return el("div", { class: "desk-head plain" }, [countLine(ticked, rows)]);
+  return el("div", { class: "desk-head" }, [waitingLine(groups, current, ticked, rows)]);
 }
 function nightUsage(asOf) {
   const rows = recentNightSegments(asOf).flatMap(segment => segment.list.map(run => run.model_usage).filter(Boolean));
