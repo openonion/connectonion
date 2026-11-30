@@ -1,6 +1,6 @@
 ---
 name: rem-policy
-description: Keep each counterpart's policy file after the night rewrote their page: who they are to the owner, what they already know, which topics could flow by themselves and which are someone's call. Reads pages and the flow record, never sources; writes one JSON file.
+description: Keep each counterpart's policy file after the night rewrote their page. Says who they are to the owner, what they already know, which topics could flow by themselves and which are someone's call. Reads pages and the flow record, never sources; writes one JSON file.
 ---
 
 # Write counterparts' policies
