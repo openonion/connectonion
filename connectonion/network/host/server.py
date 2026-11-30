@@ -74,7 +74,7 @@ from .http_router import (
 from .provider_workroom import prepare_provider_workroom_turn
 from .remote_browser import RemoteBrowserService
 from .replay import MemoryReplayStore, SignatureReplayStore
-from .revocation import stop_turn_when_revoked
+from .revocation import current_trust_level, stop_turn_when_revoked
 from .inbox import create_inbox_lifespan
 from .schedule import create_schedule_lifespan
 from .session import ActiveSessionRegistry, SessionStorage, SessionViewers, start_cleanup_job
@@ -128,8 +128,11 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
             return {"status": "error",
                     "error": "forbidden: exec requires an authenticated caller"}
 
-        level = ('admin' if trust_agent.is_admin(requester_address)
-                 else trust_agent.get_level(requester_address))
+        # Blocked first, then admin: one function says a caller's level for the
+        # three gates in this file and for revocation. Each used to ask
+        # is_admin before the level, so an address in admins.txt that was also
+        # blocked ran as admin here while revocation called it blocked (#3563).
+        level = current_trust_level(trust_agent, requester_address)
         if level not in EXEC_REQUIRES:
             return {"status": "error",
                     "error": f"forbidden: exec requires a contact or admin, "
@@ -173,11 +176,7 @@ def _make_remote_browser(remote_browser_service, trust_agent, record_dir=None):
                 "warnings": [],
                 "next_actions": [],
             }
-        level = (
-            "admin"
-            if trust_agent.is_admin(requester_address)
-            else trust_agent.get_level(requester_address)
-        )
+        level = current_trust_level(trust_agent, requester_address)
         if level not in EXEC_REQUIRES:
             return {
                 "schema_version": "1",
@@ -448,10 +447,7 @@ def _create_route_handlers(
     def requester_for(requester_address):
         if not requester_address:
             return None
-        level = (
-            "admin" if trust_agent.is_admin(requester_address)
-            else trust_agent.get_level(requester_address)
-        )
+        level = current_trust_level(trust_agent, requester_address)
         requester = {'address': requester_address, 'level': level}
         return requester
 
