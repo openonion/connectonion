@@ -200,3 +200,17 @@ def test_the_policy_route_is_the_owners_only(host):
                 {'page': 'people/mara.md', 'action': 'topic', 'mode': 'auto'}, {'page': 'projects/x.md', 'action': 'topic', 'words': 'x', 'mode': 'auto'},
                 {'page': 'people/mara.md', 'action': 'topic', 'words': 'x', 'mode': 'auto', 'tags': 'x'}, []):
         assert call(host.routes, 'POST', '/rem/policy', cookie=cookie, body=json.dumps(bad).encode())[0] == 400
+
+
+def test_the_nights_change_names_the_other_approver_as_their_page_does(tmp_path):
+    import json
+    from connectonion.rem import policy_view
+    (tmp_path / 'people').mkdir()
+    (tmp_path / 'people' / 'mara-ostrowski.md').write_text('# Mara Ostrowski\n')
+    (tmp_path / '.state').mkdir()
+    (tmp_path / '.state' / 'policy-changes.json').write_text(json.dumps({'at': '2026-11-30', 'policies': [
+        {'node': 'people/tomas', 'waits_for_others': ["Mara's contract (people/mara-ostrowski)"]}]}))
+
+    changed = policy_view.night_changes(tmp_path)
+
+    assert changed['policies'][0]['waits_for_others'] == ["Mara's contract (Mara Ostrowski)"]

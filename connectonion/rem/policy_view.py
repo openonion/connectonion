@@ -123,7 +123,11 @@ def night_changes(root: Path) -> dict | None:
     report = read_json(state_path(root, 'policy-changes.json'), None)
     if not isinstance(report, dict) or not report.get('policies'):
         return None
+    import re
+    from .policy import _name
     keys = ('flows_by_itself', 'waits_for_you', 'waits_for_others')
+    # The night's line names the other approver by node id; the owner reads the name on that node's page.
+    named = lambda item: re.sub(r'\(((?:%s)/[^)\s]+)\)' % '|'.join(SHOWN), lambda found: f'({_name(root, found.group(1))})', str(item))
     return {'at': report.get('at', ''), 'policies': [
-        {'page': row['node'] + '.md', **{key: [str(item) for item in row.get(key, [])] for key in keys}}
+        {'page': row['node'] + '.md', **{key: [named(item) for item in row.get(key, [])] for key in keys}}
         for row in report['policies'] if isinstance(row, dict) and str(row.get('node', '')).split('/', 1)[0] in SHOWN]}
