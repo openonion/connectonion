@@ -146,3 +146,17 @@ def test_the_map_init_runs_writes_this_machines_page_once(tmp_path):
     build_map(book.root, {}, {}, skill_directories=[])
     assert [row["record"] for row in first["devices"]] == book.list("devices")
     assert len(book.list("devices")) == 1
+
+
+def test_the_page_and_the_policy_file_name_this_machine_the_same_way(tmp_path, monkeypatch):
+    """#3542 wrote `devices/<host>.policy.md`; this page was `devices/<host.local>-<address>.md`, so the Devices list
+    drew one machine twice: a page with no policy, and a policy with no page."""
+    from connectonion.rem import policy_own, policy_view
+    monkeypatch.setattr(policy_own.socket, "gethostname", lambda: "Studio-Mac.local")
+    book = _book(tmp_path)
+    record = map_this_device(book, _facts(book.root, host="Studio-Mac.local"))["record"]
+    assert record == policy_own.this_device() + ".md" == "devices/studio-mac.md"
+    policy_own.ensure(book.root, servers_file=tmp_path / "none.yaml")
+    assert policy_view.stubs(book.root, {record}) == [stub for stub in policy_view.stubs(book.root, {record})
+                                                      if stub["category"] != "devices"]  # no second, page-less device
+    assert "Its policy decides" in book.read(record) and "No flow policy yet" not in book.read(record)

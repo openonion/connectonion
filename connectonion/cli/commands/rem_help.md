@@ -664,7 +664,7 @@ Example:  co rem map people --source wechat --dry-run
 
 Writes:   new pages under people/, orgs/ or projects/, and handles on existing
           people pages. Read-only with --dry-run.
-          devices: devices/<host>-<address>.md from the hostname, the platform,
+          devices: devices/<host>.md from the hostname, the platform,
           the public address in ~/.co, the notebook root and the CLI version;
           owner-private, never a key; co rem init writes it too.
 Next:     co rem investigate people --source NAME --new

@@ -81,9 +81,11 @@ def _existing(notebook: Notebook, facts: dict) -> str:
 
 
 def _slug(facts: dict) -> str:
-    name = re.sub(r"[^\w-]+", "-", facts["host"].lower()).strip("-")[:60] or "this-machine"
-    suffix = facts["address"][2:10] if facts["address"] else ""
-    return f"devices/{name}-{suffix}.md" if suffix else f"devices/{name}.md"
+    """The page sits beside this machine's policy file (`devices/<host>.policy.md`, rem/policy_own.py, #3542), under
+    the same name: the hostname without the `.local` the network adds. Two names for one machine drew it twice in
+    the Devices list, once as a page and once as a policy with no page."""
+    name = re.sub(r"[^\w-]+", "-", facts["host"].strip().split(".")[0].lower()).strip("-")[:60] or "this-machine"
+    return f"devices/{name}.md"
 
 
 def page(facts: dict, status: str = "active") -> str:
@@ -115,7 +117,7 @@ def page(facts: dict, status: str = "active") -> str:
         "## What it reads",
         "This notebook and the sources connected to it on this machine [4].", "",
         "## What may flow to it",
-        "No flow policy yet; it is the owner's own machine [4].", "",
+        "Its policy decides (the Policy section of this page); it is the owner's own machine [4].", "",
         "## Last activity",
         f"connectonion {facts['version']} ran here on {facts['today']} [5].", "",
         "## Sources",
