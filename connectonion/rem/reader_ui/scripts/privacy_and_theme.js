@@ -9,7 +9,9 @@ Object.assign(UI.zh, { "Show all": "全部显示", "Cover sensitive": "遮住敏
   "Personal and sensitive passages are shown.": "私人和敏感内容都显示。",
   "Personal shown; each sensitive passage is covered until you tap it.": "私人内容显示；每段敏感内容先遮住，点一下才显示。",
   "Personal and sensitive passages are taken out, for sharing your screen.": "私人和敏感内容都拿掉，适合共享屏幕。",
-  "Sensitive · tap to show": "敏感 · 点一下显示", "A sensitive item (covered)": "一件敏感的事（已遮住，在「显示」里选全部显示可看）", "Sensitive": "敏感", "Personal passage": "私人", "All": "全部", "Covered": "遮敏感", "Public": "公开", "Display": "显示", "Language": "语言", "1 passage hidden": "1 处已隐藏", "{n} passages hidden": "{n} 处已隐藏" });
+  "Sensitive · tap to show": "敏感 · 点一下显示", "A sensitive item (covered)": "一件敏感的事（已遮住，在「显示」里选全部显示可看）", "Sensitive": "敏感", "Personal passage": "私人", "All": "全部", "Covered": "遮敏感", "Public": "公开", "Display": "显示", "Language": "语言", "1 passage hidden": "1 处已隐藏", "{n} passages hidden": "{n} 处已隐藏",
+  "Not shown at Public only": "只看公开时不显示", "This page is about your own people, work or machines, and nothing on it is marked public.": "这一页讲的是你自己的人、事或机器，上面没有标成公开的内容。",
+  "{n} waiting on you": "{n} 件等你处理", "{n} open items": "{n} 件待处理", "{n} people": "{n} 位人物", "{n} keys": "{n} 把钥匙", "{n} devices": "{n} 台设备", "{n} sessions": "{n} 个会话" });
 const PRIVACY_WORDS = { all: ["Show all", "Personal and sensitive passages are shown.", "All"],
   cover: ["Cover sensitive", "Personal shown; each sensitive passage is covered until you tap it.", "Covered"],
   public: ["Public only", "Personal and sensitive passages are taken out, for sharing your screen.", "Public"] };
@@ -23,11 +25,41 @@ function applyPrivacyClasses() {
   root.classList.toggle("privacy-cover", privacyLevel === "cover");
 }
 let privacyRemoved = false;  // whether Public only has taken passages out of the page since it was drawn
-function setPrivacy(level, { save = true, redraw: again = true } = {}) {
+// Public only by place (#3586). A labelled passage is the only thing the notebook ever marks, so a place whose rows
+// are the owner's own people, open items, keys, machines or sessions has nothing in it that anyone marked public:
+// at Public only such a place is closed and says how many things it holds. It closes when Public only was chosen
+// (in the menu, the palette, or saved on this device); a remote reader that merely *starts* there keeps its places
+// until someone chooses, and a shared snapshot is never closed, since its content was already chosen for its reader.
+const PUBLIC_CLOSED = { today: "{n} waiting on you", open: "{n} open items", people: "{n} people", keys: "{n} keys", devices: "{n} devices", sessions: "{n} sessions" };
+let privacyStarted = false;  // the level is the reader's own starting default, nobody chose it
+function publicClosing() { return privacyLevel === "public" && !privacyStarted && !REM?.shared; }
+// The place a route belongs to when that place is closed at Public only, else "".
+function publicClosedPlace({ record, category, query, view, reviews } = {}) {
+  if (!publicClosing() || query || reviews) return "";
+  const place = record ? record.split("/")[0] : category === "agenda" || view === "agenda" ? "today" : view === "open" ? "open" : category || (view ? "" : "today");
+  return PUBLIC_CLOSED[place] ? place : "";
+}
+function publicClosedRecord(r) { return publicClosing() && !!PUBLIC_CLOSED[r?.category]; }
+function publicClosedCount(place) {
+  return place === "today" ? threadCounts().mine : place === "open" ? threadCounts().open : inCategory(place).length;
+}
+// What a closed place draws: its name, why, how many, and the one tap back to this computer's level.
+function publicGate(place, isRecord) {
+  const back = el("button", { type: "button", class: "public-gate-back", text: t("Cover sensitive") });
+  back.onclick = () => setPrivacy("cover");
+  const name = place === "today" ? t("Today") : place === "open" ? t("Waiting on you") : label(place);
+  return el("div", { class: "empty public-gate", "data-place": place }, [
+    el("span", { class: "lead", text: t("Not shown at Public only") + (uiLanguage === "zh" ? "：" : ": ") + name }),
+    el("p", { text: t("This page is about your own people, work or machines, and nothing on it is marked public.") }),
+    isRecord ? null : el("p", { class: "public-gate-n", text: t(PUBLIC_CLOSED[place], { n: publicClosedCount(place) }) }), back].filter(Boolean));
+}
+function setPrivacy(level, { save = true, redraw: again = true, started = false } = {}) {
   // Shared and remote readers only *start* at Public only; whoever is looking may still choose.
   const prevLevel = privacyLevel;
   const wasPublic = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private");
+  const closedBefore = publicClosing();
   privacyLevel = PRIVACY_LEVELS.includes(level) ? level : privacyDefault();
+  privacyStarted = started;
   applyPrivacyClasses();
   const isPublic = privacyLevel === "public";
   if (save) readerStorage("co-rem-privacy", privacyLevel);
@@ -35,7 +67,7 @@ function setPrivacy(level, { save = true, redraw: again = true } = {}) {
   renderDisplayMenu();
   if (!again || !REM) return;
   const maskChanged = (prevLevel === "all") !== (privacyLevel === "all") && (REM.records || []).some(r => r.private);
-  if ((privacyLevel !== "public" && privacyRemoved) || maskChanged || prevLevel !== privacyLevel && isPublic) {
+  if ((privacyLevel !== "public" && privacyRemoved) || maskChanged || prevLevel !== privacyLevel && isPublic || closedBefore !== publicClosing()) {
     // Passages Public only took out, or private-title masks toggled (#3387, #3436), redraw cleanly from the notebook.
     privacyRemoved = false;
     drawKeepingView(true);
@@ -52,12 +84,13 @@ function setPrivacy(level, { save = true, redraw: again = true } = {}) {
 }
 function uncurtain(root) {
   for (const node of root.querySelectorAll(".curtain")) {
-    node.classList.remove("curtain", "lifted");
+    node.classList.remove("curtain", "lifted", "curtain-more");
     for (const name of ["role", "aria-label", "tabindex", "data-curtain", "data-curtain-short", "title"]) node.removeAttribute(name);
   }
 }
 // The old switch and every "Show labelled passages" button now go through the levels.
-function togglePrivate() { setPrivacy(document.documentElement.classList.contains("hide-private") ? "all" : "public"); }
+// It only ever took passages in and out, so it does not close a place (#3586): that is the menu's 只看公开.
+function togglePrivate() { const hidden = document.documentElement.classList.contains("hide-private"); setPrivacy(hidden ? "all" : "public", { started: !hidden }); }
 function revealLabelled() { setPrivacy("all"); }
 function renderPrivacyControl() {
   const button = document.getElementById("privacy-level");
@@ -149,6 +182,14 @@ function applyPrivacy(root) {
       node.setAttribute("aria-label", t("Sensitive · tap to show"));
       node.title = t("Sensitive · tap to show");
     }
+    // One item is one curtain (#3586): in a row, the first covered passage is the bar and the others are drawn
+    // with it, so three covered clauses of one sentence do not read as three hidden things. Lifting lifts them all.
+    // Regrouped whenever the row or a part of it arrives, since a part may be covered before it is in its row.
+    const rows = new Set([...within(".curtain:not(.lifted)").map(curtainRow), root.closest("li, tr")].filter(Boolean));
+    for (const row of rows) {
+      const bars = [...row.querySelectorAll(".curtain:not(.lifted)")].filter(other => curtainRow(other) === row);
+      bars.forEach((bar, i) => bar.classList.toggle("curtain-more", i > 0));
+    }
     return;
   }
   // Public only: the passages leave the page, and each place says how many it lost.
@@ -230,10 +271,17 @@ function mendAfterRemoving(node) {
     after.nodeValue = after.nodeValue.trimStart();
   }
 }
+// The row a curtain belongs to: one list item, one table row. Prose outside a list has none, each passage its own bar.
+function curtainRow(node) { return node.parentElement?.closest("li, tr"); }
 function liftCurtain(node) {
-  node.classList.add("lifted");
-  for (const name of ["role", "aria-label", "tabindex", "title"]) node.removeAttribute(name);
+  const row = curtainRow(node);
+  for (const one of row ? [...row.querySelectorAll(".curtain")].filter(other => curtainRow(other) === row) : [node]) {
+    one.classList.add("lifted");
+    one.classList.remove("curtain-more");
+    for (const name of ["role", "aria-label", "tabindex", "title"]) one.removeAttribute(name);
+  }
 }
+
 
 function redrawMountedGraph() {
   if (typeof graphDraw !== "function" || !document.querySelector(".gx-map")) return;
@@ -285,11 +333,17 @@ function el(tag, attrs, children) {
     else if (v === true) node.setAttribute(k, "");
     else node.setAttribute(k, v);
   }
-  for (const child of children || []) if (child != null) node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+  // A child may itself be a list (a map of cells, a group of spans): flatten it here rather than making every caller
+  // remember, and leave out the falsy slots a conditional leaves behind. Handing appendChild a non-Node throws, and a
+  // throw mid-draw used to blank #main (2026-11-30).
+  for (const child of (children || []).flat(Infinity)) {
+    if (child == null || child === false) continue;
+    node.appendChild(typeof child === "string" ? document.createTextNode(child) : child);
+  }
   return node;
 }
 const CATEGORY_LABEL = {
-  people: "People", orgs: "Organisations", devices: "Devices", projects: "Projects", skills: "Skills", knowledge: "Knowledge", keys: "Keys",
+  people: "People", orgs: "Organisations", agents: "Agents", devices: "Devices", projects: "Projects", skills: "Skills", knowledge: "Knowledge", keys: "Keys",
   opportunities: "Opportunities", decisions: "Decisions", principles: "Principles", works: "Works",
   agenda: "Agenda", sessions: "Agent sessions", notes: "AI notes", logs: "Maps"
 };
@@ -301,13 +355,18 @@ function skillReport(r) { return r.path.startsWith("logs/skill-runs-"); }
 function categoryHref(c) { return ACTIVITY.has(c) ? "#view=activity" : "#c=" + c; }
 function categoryName(c) { return ACTIVITY.has(c) ? t("Activity") : label(c); }
 function label(c) { return t(CATEGORY_LABEL[c] || c); }
-function singular(c) { return t(({ people: "Person", orgs: "Organisation", devices: "Device", skills: "Skill", projects: "Project", decisions: "Decision", principles: "Principle" })[c] || CATEGORY_LABEL[c]?.replace(/s$/, "") || c); }
+function singular(c) { return t(({ people: "Person", orgs: "Organisation", agents: "Agent", devices: "Device", skills: "Skill", projects: "Project", decisions: "Decision", principles: "Principle" })[c] || CATEGORY_LABEL[c]?.replace(/s$/, "") || c); }
 const BY_PATH = true;
 function byPath(path) { const recs = REM?.records || [], c = byPath._c; if (!c || c[0] !== recs || c[1] !== recs.length) byPath._c = [recs, recs.length, new Map(recs.map(r => [r.path, r]))]; return byPath._c[2].get(path); }
 // Services still on a people page (census.py) are left off like held pages (#2008).
 function privateTopicHidden(r) { return r.private && ["knowledge", ...STATEMENT_CATEGORIES].includes(r.category) && document.documentElement.classList.contains("hide-private"); }
 function listedRecords() { const recs = REM.records || [], hide = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private"), c = listedRecords._c; if (c && c[0] === recs && c[1] === recs.length && c[2] === hide) return c[3]; const all = recs.filter(r => !privateTopicHidden(r) && !r.catalog_parent && !r.needs_review && !r.unnamed && !r.service && !ACTIVITY.has(r.category) && r.path !== "skills/catalog/index.md"), byCat = new Map(); for (const r of all) if (r.category !== "people" || r.path !== REM.owner) (byCat.get(r.category) || byCat.set(r.category, []).get(r.category)).push(r); listedRecords._c = [recs, recs.length, hide, all, byCat]; return all; }
 function inCategory(category) { listedRecords(); return listedRecords._c[4].get(category) || []; }
+// People known and organisations with a page (#3538): every surface that shows either total reads it here, so People,
+// Organisations, Today and the graph never give one thing two numbers. It is census.people_pages / orgs_with_page
+// (REM.totals) read off the listed pages, not the payload, so marking someone 不是人 moves the total with the list at
+// once; test_rem_one_count_browser pins the two equal.
+function notebookTotal(kind) { return inCategory(kind).length; }
 // A list shows what the address's tag filter keeps (#3093): the list views read their rows through this.
 function listRows(category) {
   const { tag, category: shown, record, query, src } = route();

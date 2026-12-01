@@ -114,3 +114,31 @@ def test_project_local_graph_stays_inside_full_memory():
       console.log(JSON.stringify(placed));
     ''')
     assert result == ['full memory'], 'Project graph is unfolded on the first screen'
+
+
+def _board(states):
+    return _run_reader_js(_functions('projectBoardState', 'projectStateColumn') + DOM + r'''
+      const PD_STATES = [['active', 'Active'], ['waiting', 'Waiting'], ['quiet', 'Quiet'], ['done', 'Done']];
+      const PD_FOLD_AT = 6, pdStateOpen = new Set(), paOrder = all => all, pdT = s => s;
+      const projectState = r => r.state, projectStateCard = r => ({path: r.path}), projectsView = () => {};
+      const all = ''' + json.dumps([{'path': f'projects/p{i}.md', 'state': s} for i, s in enumerate(states)]) + r''';
+      console.log(JSON.stringify(projectBoardState(all).map(col => col['data-state'])));
+    ''')
+
+
+def test_an_empty_done_lane_is_not_drawn_and_a_finished_project_brings_it_back():
+    # #3539: on the owner's notebook Done held nothing, ever; a lane that cannot fill is not drawn.
+    assert _board(['active', 'quiet', 'waiting']) == ['active', 'waiting', 'quiet']
+    assert _board(['active', 'done']) == ['active', 'waiting', 'quiet', 'done']
+
+
+def test_a_finished_card_says_the_day_its_page_names():
+    result = _run_reader_js(_functions('projectDoneReason', 'projectCardWhen') + r'''
+      const REM = {as_of: '2026-11-30'}, pdT = (s, v = {}) => s.replace('{day}', v.day);
+      const pdDay = (day, year) => (year ? day.slice(0, 4) + ' ' : '') + day.slice(5);
+      const projectAsOfDay = s => s, projectLastWords = () => 'last moved';
+      const done = day => ({reasons: [{text: 'Project explicitly marked completed', day}]});
+      console.log(JSON.stringify([projectCardWhen(done('2026-08-20')), projectCardWhen(done('2025-12-01')),
+        projectCardWhen(done(null)), projectCardWhen({reasons: []})]));
+    ''')
+    assert result == ['Done 08-20', 'Done 2025 12-01', 'last moved', 'last moved']

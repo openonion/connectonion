@@ -14,6 +14,14 @@ which pages to leave out. `co rem status` and the reader now both ask here:
   exactly when what it kept was);
 - last activity: the page's own dates (last contact, last session, last
   investigation), never the file's mtime, which is when the last map rewrote it.
+
+The reader still said 1323, 1352 and 1359 people, and 51 and 73 organisations, on four pages (#3538): People summed
+its source chips, the graph counted every node it drew (services, held pages and the owner among them), and Orgs
+counted its top-level rows. Each total is now one named definition here, and the reader carries them (`totals`):
+
+- people_pages: the people known, every listed people page but the owner's own;
+- people_with_edges: of those, the ones the knowledge graph links to anything;
+- orgs_with_page: the organisations known, every listed organisation page, a unit inside another included.
 """
 
 from __future__ import annotations
@@ -203,7 +211,7 @@ def _pages(root: Path, *, records: list[dict] | None = None) -> dict:
         found[record] = {
             "category": category, "written": category == "sessions" or written(text),
             "last": (session_day[1] if session_day else "") if category == "sessions" else last_activity(text),
-            "held": record in held, "duplicate": duplicate,
+            "held": record in held, "duplicate": duplicate, "owner": record == owner,
             "service": category == 'people' and record != owner and is_machine(title, text, emails, rows.get(record), automated, marks, orgs, handles)}
         # An assistant or one the owner called 不是人: the reader lists it under agents and services, with 是人.
         found[record]["agent"] = found[record]["service"] and (
@@ -213,6 +221,35 @@ def _pages(root: Path, *, records: list[dict] | None = None) -> dict:
 
 def listed(entry: dict) -> bool:
     return not (entry["held"] or entry["service"] or entry["duplicate"])
+
+
+def people_pages(found: dict) -> set[str]:
+    """The people known: listed people pages, without the owner's own (he is not one of the people he knows)."""
+    return {record for record, entry in found.items()
+            if entry["category"] == "people" and listed(entry) and not entry.get("owner")}
+
+
+def orgs_with_page(found: dict) -> set[str]:
+    """The organisations known: every listed organisation page, a unit inside another organisation included."""
+    return {record for record, entry in found.items() if entry["category"] == "orgs" and listed(entry)}
+
+
+def with_edges(records: set[str], graph: dict) -> set[str]:
+    """Of these pages, the ones the knowledge graph links to anything; a tag's edge counts, since the map draws it."""
+    edges = [*graph.get("edges", []), *(graph.get("tags") or {}).get("edges", [])]
+    return records & {end for edge in edges for end in (edge["source"], edge["target"])}
+
+
+def people_with_edges(found: dict, graph: dict) -> set[str]:
+    """The people known whom the graph links to anything: the people its sentence counts."""
+    return with_edges(people_pages(found), graph)
+
+
+def totals(found: dict, graph: dict) -> dict:
+    """The numbers every reader surface shows for people and organisations, each under its one definition."""
+    people, orgs = people_pages(found), orgs_with_page(found)
+    return {"people": {"pages": len(people), "with_edges": len(people_with_edges(found, graph))},
+            "orgs": {"pages": len(orgs), "with_edges": len(with_edges(orgs, graph))}}
 
 
 def counts(root: Path, found: dict | None = None) -> dict:

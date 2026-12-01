@@ -400,7 +400,17 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7rc35
+## Current Version: 1.9.7rc37
+Release candidate 1.9.7rc37 for 1.9.7: every person, organisation, agent and device has a policy file beside its page, and what REM sends is decided from it: the owner chooses per topic whether it goes by itself, asks first or is never mentioned; what must wait becomes an approve item in Today with a 24-hour expiry; a project is suggested as public only when its repository was checked, and once the owner confirms, replies about its published content go by themselves (#3542). The bright green is #00ff85 in the reader's skins, the Control Center, the starter page and the API docs (#3582). The policy stage and the reply writer's topic choice have not been run with a real model. Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc37.md).
+
+- 1.9.7rc37 (a policy per person, organisation, agent and device, held flows in Today, public projects #3542; the bright green is #00ff85 #3582).
+
+### Previous candidate: 1.9.7rc36
+Release candidate 1.9.7rc36 for 1.9.7: co rem status reads each whole-notebook scan once and says it is counting, about twice as fast, and prints only its card (#3516, #3514); Today's sleep curve reads like a real hypnogram: idle is awake at the top, each run sinks to the depth of its work, every run is marked, and a run's stage reads in the owner's words (#3520, #3504); a round start that passes the deadline resumes after the steps it finished, and when Gmail or WeChat has brought nothing for days, the night card's first line says so in amber, grouped by day, with its cause and the owner's fix (#3525, #3524); a person page says what they know from the owner (#3547); one person on two pages is found again (#3537); People, the graph and Organisations give one number (#3538); rows keep two lines and Done means finished (#3540, #3539); Today's hand-off count and clock (#3518, #3517); the calendar, WeChat and look-rule fixes (#3503, #3523, #3558); trust-list removal (#3563). Stable is 1.9.6. See [candidate notes](docs/releases/1.9.7rc36.md).
+
+- 1.9.7rc36 (status reads once #3516/#3514; hypnogram stage depth #3520/#3504; collection-stall resume and quiet-source line #3525/#3524; Today summary rows #3513; flow record #3547; one person #3537; one count #3538; rows and Done #3540/#3539; hand-off count #3518; notebook clock #3517; calendar #3503; WeChat wedge #3523; look rule #3558; trust removal #3563).
+
+### Previous candidate: 1.9.7rc35
 Release candidate 1.9.7rc35 shows overnight model tokens and attributable Codex quota estimates in REM Today (#3488). Remote REM reads a cached compressed snapshot. Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc35.md).
 
 - 1.9.7rc35 (REM Today shows overnight model usage and Codex quota estimates where available, #3488. O Chat reads a cached compressed REM snapshot.)

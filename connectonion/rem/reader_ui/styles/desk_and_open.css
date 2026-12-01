@@ -140,6 +140,12 @@
   :root.privacy-cover span.curtain:not(.lifted)::before { position: absolute; inset: 0 auto 0 0; display: flex; align-items: center;
     max-width: 100%; overflow: hidden; content: attr(data-curtain-short); }
   .privacy-count { margin: 8px 0 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  /* One item, one curtain (#3586): the other covered passages of the same row are drawn with the first bar. */
+  :root.privacy-cover .curtain.curtain-more:not(.lifted) { display: none !important; }
+  /* A place closed at Public only (#3586): its name, why, how many, and the way back. */
+  .public-gate p { margin: 8px 0 0; }
+  .public-gate-n { color: var(--ink); }
+  .public-gate-back { margin-top: 16px; min-height: 36px; padding: 0 16px; border: var(--hair) solid var(--rule); border-radius: var(--r-pill); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
   .lang-toggle { min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--grey); font: var(--w-bold) var(--s-meta)/1 var(--font); cursor: pointer; }
   .lang-toggle:hover { background: var(--well); color: var(--ink); }
   .lang-progress { display: inline-flex; align-items: center; gap: 8px; margin-right: 4px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -411,6 +417,7 @@
     font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .night-usage { margin: 4px 0 6px 23px; color: var(--night-ink); }
   .night-usage-caption { margin: 4px 0; color: var(--night-sub); }
+  .night-zone { margin: 2px 0 0 23px; color: var(--night-sub); font-size: var(--s-ui); }
   .night-usage-detail { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px;
     margin: 4px 0 10px; color: var(--night-ink); }
   .night-usage-detail dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
@@ -492,13 +499,12 @@
   .tnext-ev { width: 100%; overflow: hidden; }
   .tnext .wt { min-width: 0; }
   .deck { position: relative; padding-bottom: 12px; min-width: 0; }
-  .today-brief { position: relative; z-index: 1; }
-  .today-brief .today-threads { display: block; border: 0; }
-  .today-brief .qcard { display: none; cursor: auto; }
-  .today-brief .qcard.focal { display: block; padding: 26px 30px 24px; border: var(--hair) solid var(--rule); border-top: 3px solid var(--viridian); border-radius: var(--r-card); border-bottom-left-radius: 0; border-bottom-right-radius: 0; background: var(--raised); box-shadow: var(--e2); cursor: auto;
-    animation: n3-rise var(--t-draw) var(--spring-soft) backwards; }  /* no fill once risen: a filled transform would hold the pinned Send bar */
-  .today-brief .qcard.focal:only-child { border-radius: var(--r-card); }
-  .today-brief .qcard.focal:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  /* Today's top is a flat list and its detail is a drawer (owner, 2026-11-29): no raised card, no second stacking
+     context — a z-index here would keep the fixed drawer under the night card. */
+  .today-brief { position: relative; }
+  .today-brief .qcard { display: block; cursor: auto; }
+  .today-detail .qcard { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+  .today-detail .qcard:focus-visible { outline: 0; }
   .qcard .mailcard { background: var(--well); border: var(--hair) solid var(--rule); border-radius: var(--r-inner); }
   .qcard .mail-text { background: var(--well); }
   .qcard .mail-actions, .qcard .mail-status { background: var(--raised); }
@@ -520,7 +526,7 @@
   .bau-strip-w { font-size: var(--s-ui); color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* ---------- Two-Screen Waiting on You (#view=open): Grounded 880px Cold Porcelain Sheets + Pure Obsidian Dock ---------- */
-  .bau-open { width: 100%; max-width: 880px; }
+  .bau-open { width: 100%; }
   .bau-dirbar { display: flex; align-items: stretch; justify-content: space-between; gap: 16px; border-bottom: var(--hair) solid var(--rule); margin: 8px 0 12px; min-height: 46px; flex-wrap: wrap; }
   .bau-dirs { display: flex; align-items: stretch; gap: 20px; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
   .bau-dir { appearance: none; border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 9px 2px 10px; font-size: var(--s-ui); font-weight: var(--w-bold); line-height: var(--lh-ui); font-family: var(--font); color: var(--grey); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; margin-bottom: -1px; white-space: nowrap; flex: none; }
@@ -569,13 +575,15 @@
   .bau-dd-item .chip-n { color: var(--grey); font-family: var(--mono); }
 
   /* Grounded #FFFFFF Cold Porcelain Task Sheet on #EDF2F7 Desk */
-  .bau-group.task-band { margin: 0 0 18px; background: var(--raised); border: var(--hair) solid var(--rule); border-radius: var(--r-card); box-shadow: var(--e1); overflow: hidden; }
-  .bau-ghead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; padding: 6px 18px; background: var(--well); border-bottom: var(--hair) solid var(--rule); }
+  .bau-group.task-band { max-width: none; margin: 0 0 18px; background: var(--raised); border: var(--hair) solid var(--rule); border-radius: var(--r-card); box-shadow: var(--e1); overflow: hidden; }
+  /* The group is named in the heaviest type of the list and its rows are sentences (#3589): at one weight the
+     header read as one more row. */
+  .bau-ghead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 8px 18px; background: var(--well); border-bottom: var(--hair) solid var(--rule); }
   .bau-ghead.sel { background: var(--viridian-wash); }
   .bau-gh-l { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .bau-gh-dot { width: 7px; height: 7px; border-radius: var(--round); background: var(--viridian); flex: none; }
   .bau-gh-dot.muted { background: var(--pencil); }
-  .bau-gh-tag { font-family: var(--font); font-size: var(--s-ui); font-weight: var(--w-bold); letter-spacing: 0; color: var(--ink); text-transform: none; }
+  .bau-gh-tag { font-family: var(--font); font-size: var(--s-body); font-weight: var(--w-bold); letter-spacing: 0; color: var(--ink); text-transform: none; }
   .bau-gh-n { font-family: var(--mono); font-size: var(--s-ui); color: var(--grey); background: var(--raised); padding: 1px 7px; border-radius: var(--r-cell); }
   .bau-gh-sel { appearance: none; border: var(--hair) solid transparent; border-radius: var(--radius); background: transparent; color: var(--grey); padding: 4px 10px; font-size: var(--s-ui); font-weight: var(--w-bold); line-height: var(--lh-ui); font-family: var(--font); cursor: pointer; white-space: nowrap; flex: none; }
   .bau-gh-sel:hover { border-color: var(--rule); background: var(--raised); color: var(--ink); }
@@ -601,25 +609,26 @@
 
   /* Row main clickable title + hover-only subtle quote preview */
   .bau-main { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; cursor: pointer; text-align: left; }
-  .bau-main .what { font-size: var(--s-body); font-weight: var(--w-bold); line-height: var(--lh-ui); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+  /* Two lines for what is asked, as on the phone: one line ended most asks before their object (#3540). */
+  .bau-main .what { font-size: var(--s-body); font-weight: var(--w-regular); line-height: var(--lh-ui); color: var(--ink); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; }
   .bau-row.done-inline .bau-main .what { color: var(--grey); text-decoration: line-through; font-weight: var(--w-regular); }
+  /* The quote is read in the detail (#3589): shown on hover it made the row taller and pushed the rows below. */
   .bau-snip { display: none; font-size: var(--s-ui); line-height: var(--lh-ui); color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .bau-row.thread:hover .bau-snip, .bau-row.thread:focus-within .bau-snip { display: block; }
-  .bau-row.done-inline:hover .bau-snip { display: none; }
   .bau-who { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: var(--r-pill); background: var(--well); font-size: var(--s-ui); color: var(--grey); font-weight: var(--w-regular); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 158px; }
   .bau-who a { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bau-who a:hover { color: var(--ink); text-decoration: none; }
 
-  /* Right cell: metadata in rest state, lightweight Snooze + Detail buttons on hover */
-  .bau-right { display: flex; align-items: center; justify-content: flex-end; gap: 7px; min-width: 68px; flex: none; }
-  .bau-rest { display: inline-flex; align-items: center; gap: 6px; }
-  .bau-hover-acts { display: none; align-items: center; gap: 5px; }
-  .bau-row.thread:hover .bau-rest, .bau-row.thread:focus-within .bau-rest { display: none; }
-  .bau-row.thread:hover .bau-hover-acts, .bau-row.thread:focus-within .bau-hover-acts { display: inline-flex; }
+  /* Right cell (#3589): the age stays where it is; Snooze and Detail have their own reserved place beside it and
+     only become visible under the pointer. Nothing is swapped and the row keeps its height. */
+  .bau-right { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 68px; flex: none; }
+  .bau-rest { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+  .bau-hover-acts { display: inline-flex; align-items: center; gap: 5px; visibility: hidden; order: -1; }
+  .bau-row.thread:hover .bau-hover-acts, .bau-row.thread:focus-within .bau-hover-acts { visibility: visible; }
   .bau-row.thread.done-inline .bau-rest, .bau-row.thread.done-inline:hover .bau-rest, .bau-row.thread.done-inline:focus-within .bau-rest { display: inline-flex; }
   .bau-row.thread.done-inline .bau-hover-acts, .bau-row.thread.done-inline:hover .bau-hover-acts, .bau-row.thread.done-inline:focus-within .bau-hover-acts { display: none; }
   .bau-open.multi .bau-rest { display: inline-flex; }
   .bau-open.multi .bau-hover-acts { display: none; }
+  @media (hover: none) { .bau-hover-acts { display: none; } }
   .bau-pill { font-family: var(--font); font-size: var(--s-ui); font-weight: var(--w-bold); color: var(--viridian); border: var(--hair) solid transparent; border-radius: var(--r-pill); padding: 2px 8px; background: var(--viridian-wash); white-space: nowrap; }
   .bau-pill.merge { color: var(--grey); border-color: var(--rule); background: var(--well); }
   .bau-hbtn { appearance: none; height: 28px; padding: 0 10px; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--raised); color: var(--ink); font-size: var(--s-ui); font-weight: var(--w-bold); line-height: var(--lh-ui); font-family: var(--font); cursor: pointer; white-space: nowrap; box-shadow: var(--e1); }
@@ -693,6 +702,7 @@
     .bau-who { grid-column: 2; justify-self: start; max-width: 200px; height: 22px; padding: 0 8px; }
     .bau-main .what { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: var(--lh-body); }
     .bau-right { grid-column: 2; justify-content: flex-start; min-width: 0; }
+    .bau-hover-acts { display: none; }
     .bau-circle, .bau-selbox, .bau-mode-btn, .bau-tagbar .bau-tag.chip, .bau-dir, .bau-gh-sel, .bau-hbtn, .bau-back, .bau-dact, .bau-bb-btn { min-height: 44px; min-width: 44px; }
     .bau-circle { width: 44px; height: 44px; background: transparent; border: 0; position: relative; }
     .bau-circle::after { content: ""; width: 20px; height: 20px; border-radius: var(--round); border: 1.6px solid var(--grey); }
@@ -768,7 +778,8 @@
   .qdraft :is(.mail-body, .mail-choices, .mail-text, .mail-gist, .mail-head) { background: none; }
 
   /* ---- Today: the side column ---- */
-  .tgrid > .side { display: grid; gap: 16px; min-width: 0; }
+  /* It follows the scroll (#3589): beside a long list the column no longer ends a screen above it. */
+  .tgrid > .side { display: grid; gap: 16px; min-width: 0; position: sticky; top: 16px; }
   .tgrid > .side > * { margin: 0; }
   .tgrid > .side .widget:nth-child(2) { animation-delay: calc(var(--t-stagger) * 2); }
   .tgrid > .side .widget:nth-child(3) { animation-delay: calc(var(--t-stagger) * 3); }
@@ -970,7 +981,7 @@
     .qcard.focal[data-step="send"]:not(.full) .qitem:first-child .words { display: block; }
     .qdraft .mail-row .v { white-space: normal; overflow: visible; text-overflow: clip; }
     .qdraft .mail-row .v > .addr { display: none; }
-    .tgrid > .side { margin-top: 18px; }
+    .tgrid > .side { margin-top: 18px; position: static; }
   }
 
   /* ---- a person: a hero card and a bento of widgets (records, never to-dos: D-30) ---- */
@@ -1142,6 +1153,8 @@
   .keys-env-mask { color: var(--grey); }
   /* The vault list (#3326): a one-line summary, a search box, and site groups with a count that fold when large. */
   .key-summary { margin: 4px 0 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  /* Two short columns read as one line at a reading width (#3589); at the full page the second sat a screen away. */
+  .keys-list { max-width: 760px; }
   .key-search { width: 100%; max-width: 360px; margin: 8px 0 12px; padding: 6px 10px; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .key-group td { padding: 10px 8px 4px; border-bottom: 0; }
   .key-group-toggle { display: inline-flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
@@ -1250,9 +1263,9 @@
   .bento > :nth-child(4) { animation-delay: calc(var(--t-stagger) * 3); }
   :is(.bento, .n3-person > .r4-topics) .wt h2 { margin: 0; color: inherit; font: inherit; }
   /* 往来 as the page's first block under the head (#3145): flat, no card, the reading width (#3131). */
-  .n3-person > .tl-lead { max-width: 760px; margin: 24px 0 8px; padding: 0 4px; background: none; box-shadow: none; border-radius: 0; animation: none; }
-  .n3-person > .tl-lead .wt { margin-bottom: 8px; }
-  .n3-person > .tl-lead .wt h2 { margin: 0; color: inherit; font: inherit; }
+  .n3-person > :is(.tl-lead, .r4-told) { max-width: 760px; margin: 24px 0 8px; padding: 0 4px; background: none; box-shadow: none; border-radius: 0; animation: none; }
+  .n3-person > :is(.tl-lead, .r4-told) .wt { margin-bottom: 8px; }
+  .n3-person > :is(.tl-lead, .r4-told) .wt h2 { margin: 0; color: inherit; font: inherit; }
   .n3-person > .tl-lead .wt .end { margin-left: auto; }
   .tl-e.tl-open { cursor: pointer; border-radius: var(--r-cell); }
   .tl-e.tl-open:hover { background: var(--well); }
@@ -1274,7 +1287,7 @@
   .n3-person .r4-stats { display: grid; grid-template-columns: none; grid-auto-flow: row; gap: 10px; min-width: 110px; margin: 0; padding: 0; border: 0; }
   .n3-person .r4-stats > div { display: flex; flex-direction: column; color: var(--grey); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
   .n3-person .r4-stats .late .big { color: var(--red); }
-  .n3-person .r4-said ol, .n3-person .tl, .n3-person .r4-topics ul { list-style: none; margin: 0; padding: 0; }
+  .n3-person .r4-said ol, .n3-person .tl, .n3-person .r4-topics ul, .n3-person .r4-told ol { list-style: none; margin: 0; padding: 0; }
   .n3-person .r4-said li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0; border: 0; }
   .n3-person .r4-said li + li { display: none; margin-top: 12px; padding-top: 12px; border-top: var(--hair) solid var(--rule); }
   .n3-person .r4-said ol.all li { display: grid; }
@@ -1284,13 +1297,61 @@
   .n3-person .tl .tl-e .d { text-align: right; color: var(--grey); font: var(--w-regular) var(--s-meta)/20px var(--font); }
   .n3-person .tl .tl-e .w i { display: block; width: 9px; height: 9px; margin-top: 6px; border-radius: var(--round); border: 1.6px solid var(--ink); background: none; }
   .n3-person .tl .tl-e .w i.me { background: var(--ink); }
-  .n3-person .tl .tl-e .x, .n3-person .r4-topics li .x { color: var(--ink); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
+  .n3-person .tl .tl-e .x, .n3-person .r4-topics li .x, .n3-person .r4-told li .x { color: var(--ink); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
   /* Three lines a row at rest; 显示全部 shows every row whole. */
   .n3-person :is(.tl, .r4-topics ul):not(.all) .x { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .n3-person :is(.tl, .r4-topics ul):not(.all) > .later { display: none; }
   .n3-person .tl-more { margin-top: 8px; }
-  .n3-person .r4-topics li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 6px 0; border: 0; }
-  .n3-person .r4-topics li .d { color: var(--grey); font: var(--w-regular) var(--s-meta)/20px var(--font); }
+  .n3-person :is(.r4-topics, .r4-told) li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 6px 0; border: 0; }
+  .n3-person :is(.r4-topics, .r4-told) li .d { color: var(--grey); font: var(--w-regular) var(--s-meta)/20px var(--font); }
+  /* Two files that tell one send differently say so in the row, in the quiet colour of a note (#3547). */
+  .n3-person .r4-told .told-doubt { color: var(--grey); }
+  /* 策略 / Policy (#3542): a page of sentences, one per topic, each ending in the one choice the owner made for it.
+     Flat like 往来: no card, the reading width. The same block on a person, an organisation, an agent and a device. */
+  .r4-policy { max-width: 760px; margin: 24px 0 8px; padding: 0 4px; background: none; box-shadow: none; border-radius: 0; animation: none; }
+  .r4-policy .wt { margin-bottom: 8px; }
+  .r4-policy .wt h2 { margin: 0; color: inherit; font: inherit; }
+  .r4-policy p { margin: 0 0 8px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .r4-policy .pol-facts { color: var(--ink); }
+  .r4-policy .pol-waiting a { color: var(--ink); }
+  /* What the night wrote: two lines at rest, the whole paragraph when asked. */
+  .r4-policy .pol-body { color: var(--ink); cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .r4-policy .pol-body[aria-expanded="true"] { display: block; }
+  .pol-group-k { margin: 10px 0 2px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .pol-group .pol-topics { margin-bottom: 0; }
+  .r4-policy .pol-public a, .r4-policy .pol-note-line { color: var(--ink); }
+  .pol-handed ol { list-style: none; margin: 0 0 8px; padding: 0; }
+  .pol-handed li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 4px 0; font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .pol-handed li .d { color: var(--grey); }
+  .r4-policy .pol-all { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .pol-all-b { min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
+  .n3-person .r4-told .told-count { color: var(--grey); }
+  .r4-policy .pol-claim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--ink); }
+  .pol-claim-b { min-height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: var(--hair) solid var(--rule); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
+  .pol-topics, .pol-services ul { list-style: none; margin: 0 0 8px; padding: 0; }
+  .pol-topics li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 6px 0; border-top: var(--hair) solid var(--rule); }
+  .pol-topics li .x { flex: 1 1 200px; min-width: 0; font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); overflow-wrap: anywhere; }
+  .pol-topic { color: var(--ink); }
+  .pol-note { margin-left: 8px; color: var(--grey); }
+  .pol-word { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .pol-choice { display: inline-flex; padding: 3px; border-radius: var(--r-pill); background: var(--well); gap: 2px; flex: none; }
+  .pol-choice button { min-height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: 0; background: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; white-space: nowrap; }
+  .pol-choice button:hover { color: var(--ink); }
+  /* The chosen answer is an Obsidian keycap, as the Today mode switch is; "by itself" alone takes the green signal,
+     because it is the one answer that lets something leave without him. */
+  .pol-choice button[aria-checked="true"] { background: var(--night); color: var(--night-ink); font-weight: var(--w-bold); cursor: default; }
+  .pol-choice button[data-mode="auto"][aria-checked="true"] { color: var(--viridian-bright); }
+  .pol-group[data-group="auto"] .pol-group-k { color: var(--viridian); }
+  .r4-policy[aria-busy="true"] .pol-choice { opacity: .5; pointer-events: none; }
+  .pol-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; padding-top: 8px; border-top: var(--hair) solid var(--rule); }
+  .pol-input { flex: 1 1 240px; min-width: 0; height: 36px; padding: 0 12px; border: var(--hair) solid var(--rule); border-radius: var(--r-cell); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .pol-services { max-width: 760px; margin: 32px 0 8px; }
+  .pol-services h2 { margin: 0 0 8px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .pol-services li { padding: 6px 0; border-top: var(--hair) solid var(--rule); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .pol-changes { list-style: none; margin: 0; padding: 0; }
+  .pol-changes li { padding: 8px 0; border-top: var(--hair) solid var(--rule); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .pol-changes p { margin: 2px 0 0; color: var(--grey); }
+  .ov-page > .r4-policy { margin-inline: auto; }
   .rel-slot:empty { display: none; }
   /* Open topics lead the page under the header (sprint 15); the widgets follow. */
   .n3-person > .r4-topics { margin: 16px 0 0; padding: 18px 20px; border: 0; }
@@ -1352,3 +1413,17 @@
   /* A snapshot's disabled words read as unavailable: the second ink, never the first (#2990 review). --grey holds
      at least 4.5:1 on --paper in both themes; the id outranks every strip's own ink rule. */
   #main :is(.btn-quiet, .ibtn):disabled { color: var(--grey); }
+  /* A source that went quiet (#3524): the night card's first line, an amber rule and clock, body-colour words. Amber
+     warns; the card's green would say all is well. */
+  .night-card .source-quiet { display: flex; flex-direction: column; gap: var(--u1); margin: 0 0 var(--u2); }
+  .night-card .source-quiet-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--u1) var(--u2); margin: 0; padding-left: var(--u2); border-left: 2px solid var(--night-amber); color: var(--night-ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .night-card .source-quiet-line .icon { color: var(--night-amber); flex: none; }
+  .night-card .source-quiet-line > span { flex: 1 1 12em; min-width: 0; }
+  .night-card .source-quiet-fix { color: var(--night-amber); font-weight: var(--w-bold); }
+  .night-card .source-quiet-command { font-family: var(--mono); }
+  /* At phone width the fix button takes its own row under the sentence, aligned with it, so the sentence keeps the
+     whole row (#3524: beside it, 「重新连接 Gmail」 squeezed the sentence to three lines and left 「次。」 alone). */
+  .night-card.phone .source-quiet-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+  .night-card.phone .source-quiet-line > .source-quiet-fix, .night-card.phone .source-quiet-line > .source-quiet-command { grid-column: 2; justify-self: start; }
+  /* On its own row the 44px hit (#3163) takes real space instead of growing over the sentence. */
+  #main .night-card.phone .source-quiet-line > .source-quiet-fix { margin-block: 0; }

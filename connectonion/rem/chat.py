@@ -148,7 +148,9 @@ def _wechat_streams():
     from ..useful_tools import wechat as engine
     db_storage = engine.db_storage_in_use()
     if db_storage is None:
-        raise RemError("WeChat for Mac is not readable: run `co wechat` to grant access and capture keys")
+        why = engine.container_problem()
+        raise RemError("WeChat for Mac is not readable: run `co wechat` to grant access and capture keys"
+                       + (f" ({why})" if why else ""))
     if not engine.KEY_MAP.is_file():
         raise RemError("No WeChat keys saved: run `co wechat key capture`")
     owner = engine.owner_username(db_storage)

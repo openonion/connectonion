@@ -55,7 +55,17 @@ function openDisplayTitle(entry) {
   let cleanLead = cleanStitchedTitle(lead.replace(/\[W?\d{1,3}\]/g, ""));
   if (level && !/[\[［](?:personal|sensitive)[\]］]/i.test(cleanLead)) cleanLead += " [" + level + "]";
   const cleanQuote = quote ? cleanStitchedTitle(quote.replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "")) : "";
-  return { title: cleanLead || cleanQuote || plainLine(rawText), quote: cleanQuote, level };
+  if (!cleanLead) return { title: cleanQuote || plainLine(rawText), quote: cleanQuote, level };
+  return { ...openSubjectTitle(cleanLead, cleanQuote), level };
+}
+// "<person> asked you: “<question>”" splits into a lead and a quote, and the row shows the quote only on hover, so
+// the row read 「Mia 问你」 and nothing else (#3540). A lead that is only who spoke takes the quote as its subject;
+// with no words recorded it says so instead of ending on the verb.
+function openSubjectTitle(lead, quote) {
+  const speakerOnly = /^(?:.{1,40}?\s(?:asked|told|wrote(?: to)?|messaged|replied(?: to)?|said(?: to)?|reminded|pinged)(?:\s+(?:you|the user|the owner))?|.{1,20}?\s*(?:问你|(?<![疑提询访学顾])问|告诉你|对你说|跟你说|写道|回复你|提醒你))[.。]?$/u;
+  if (!speakerOnly.test(lead)) return { title: lead, quote };
+  const han = /\p{Script=Han}/u.test(lead), base = lead.replace(/[.。]$/, "");
+  return { title: base + (han ? "：" : ": ") + (quote || t("content not recorded")), quote: "" };
 }
 function dedupOpenEntries(items) {
   const byNorm = new Map(), out = [];
@@ -225,6 +235,25 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   main.appendChild(wrap);
 }
 
+// What last night changed in the policies (#3542): per counterpart, what now flows by itself, what waits for you and
+// what waits for someone else, each name opening that page at its Policy section. A night that changed none draws nothing.
+function policyChanges() {
+  const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page));
+  const projects = (REM.policy_changes?.projects || []).filter(row => byPath(row.page));
+  if (!rows.length && !projects.length) return null;
+  const join = uiLanguage === "zh" ? "、" : ", ";
+  const line = (words, items) => items.length ? el("p", { class: "pol-change", text: t(words) + (uiLanguage === "zh" ? "" : " ") + items.join(join) }) : null;
+  return el("section", { class: "changed-pages policy-changes", id: "policy-changes" }, [sectionHead("Policies changed", "Who may be told what"),
+    el("ul", { class: "pol-changes" }, rows.map(row => el("li", {}, [
+      el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
+      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)]))
+      // Every project the night thinks is public, in one line: eleven rows saying the same sentence is a list to skip.
+      .concat(projects.length ? [el("li", { class: "pol-projects" }, [
+        el("p", { class: "pol-change", text: t(projects.length === 1 ? "REM thinks this is an open-source project; waiting for your choice."
+          : "REM thinks these are open-source projects; each waits for your choice on its page:") }),
+        el("p", {}, projects.flatMap((row, index) => [index ? join : "",
+          el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) })]))])] : []))]);
+}
 function taskView(kind) {
   const main = document.getElementById("main");
   main.textContent = "";
@@ -260,6 +289,8 @@ function taskView(kind) {
     return;
   }
   const visibleUnderPrivacy = row => !(privacyLevel === "public" && entryPrivacyLevel(row));
+  // The rows Public only leaves out are counted in the page's "hidden" line with its passages (#3586).
+  const leftOut = privacyLevel === "public" ? dedupOpenEntries(open.filter(row => !visibleUnderPrivacy(row) && !row.t.quiet && !staleEntry(row) && (row.t.dir !== "mine" || waitingOnYou(row)))).length : 0;
   const byDirRaw = dir => open.filter(row => visibleUnderPrivacy(row) && (dir === "mine" ? waitingOnYou(row) : row.t.dir === dir && !row.t.quiet && !staleEntry(row)));
   const dirDefs = [
     { id: "mine", title: "Waiting on you", items: dedupOpenEntries(byDirRaw("mine")) },
@@ -471,6 +502,7 @@ function taskView(kind) {
   }
 
   main.appendChild(shell);
+  if (leftOut) main.appendChild(el("p", { class: "privacy-count", "data-n": String(leftOut), text: t(leftOut === 1 ? "1 passage hidden" : "{n} passages hidden", { n: leftOut }) }));
 
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
   document.querySelector(".bau-toast")?.remove();
@@ -567,17 +599,61 @@ function connectionReview() {
 }
 function todayEntries(entries, section = "today") {
   // Python's snapshot is the ranking authority for both the reader and the night.
-  return (REM.today_queue || []).filter(row => row.section === section).map(row =>
-    entries.find(entry => (row.keys || [row.key]).includes(doneKey(entry))
-      || entry.members?.some(member => (row.keys || [row.key]).includes(doneKey(member)))))
-    .filter((entry, i, rows) => entry && !isDone(entry) && rows.indexOf(entry) === i);
+  return queueEntries(entries, (REM.today_queue || []).filter(row => row.section === section));
+}
+// One entry per queue row, in the rows' own order, whatever section the night gave it. The four lines are an index
+// over what waits, not over the due list alone: a notebook with nothing due in three days still has work on it
+// (owner, 2026-11-29: two rows under «+9 more»), so the queue's next rows fill the lines the due section left empty.
+// A copied obligation carries several keys; the earliest entry in the page's own order wins, as it always did, so
+// attributing an item never depends on the order the night wrote its keys in. Keyed once: the queue is 250 rows and
+// the page 600 items, and a scan per row cost 24 ms on every redraw.
+function queueEntries(entries, rows) {
+  const first = new Map();
+  entries.forEach((entry, i) => {
+    for (const key of (entry.members || [entry]).map(doneKey)) if (!first.has(key)) first.set(key, { i, entry });
+  });
+  return rows.map(row => (row.keys || [row.key]).reduce((best, key) => {
+    const hit = first.get(key);
+    return hit && (!best || hit.i < best.i) ? hit : best;
+  }, null)?.entry)
+    .filter((entry, i, found) => entry && !isDone(entry) && found.indexOf(entry) === i);
+}
+function rankedEntries(entries) {
+  return queueEntries(entries, REM.today_queue || []);
 }
 
-function todayCards(groups) {
+// Today's top: 3–4 summary rows and, under the one that is open, its thread and its draft (owner, 2026-11-29).
+// The rows are the page's index; the detail is what a row is about, opened one at a time.
+function todayCards(list, groups, counts = null) {
   const sent = sentNote();
-  return el("section", { class: "today-brief", "aria-label": t("Needs you") }, [groups.length || sent
-    ? el("ol", { class: "today-threads" }, [sent, ...groups.map((group, i) => personCard(group, i === 0, groups.length, i))])
-    : el("p", { class: "quiet-line", text: t("Nothing is due in the next three days.") })]);
+  // A redraw asked for by Undo or a close brings that item back in front, so it opens again.
+  if (todayLead && groups.some(group => group.r.path === todayLead)) todayOpen = todayLead;
+  todayLead = null;
+  if (!groups.length && !sent) return el("section", { class: "today-brief", "aria-label": t("Needs you") },
+    [el("p", { class: "quiet-line", text: t("Nothing is due in the next three days.") })]);
+  let rows = list;
+  // A row opened from a face, Agenda or a person's page is in the list even when it is one of the ones the list
+  // does not show (a same-topic second line, or beyond the fourth): it goes on top for as long as it is open.
+  if (todayOpen && !rows.some(row => row.group.r.path === todayOpen)) {
+    const group = groups.find(item => item.r.path === todayOpen);
+    if (group) rows = [{ group, also: [] }, ...rows].slice(0, TODAY_ROWS);
+  }
+  const openRow = rows.find(row => row.group.r.path === todayOpen), open = openRow?.group;
+  // The rows hold items, not people: what they cover (a same-topic line's second person included) is their own
+  // count, so the closing line never disagrees with them — and it is a row, not a footnote, so the rest of the
+  // eleven read as work, never as noise.
+  const covering = rows.reduce((n, row) => n + row.group.entries.length + row.also.reduce((sum, item) => sum + item.group.entries.length, 0), 0);
+  const total = Math.max(counts?.mine || 0, covering);
+  return el("section", { class: "today-brief", "aria-label": t("Needs you") }, [
+    el("ol", { class: "today-rows" }, [sent, ...rows.map((row, i) => compactRow(row, i, rows.length)),
+      total > covering ? el("li", { class: "today-row today-more" }, [
+        el("a", { class: "today-more-open", href: "#view=open", text: t("+{n} more · all {total}", { n: total - covering, total }) })]) : null]),
+    open ? el("aside", { id: "today-detail", class: "today-detail", role: "dialog", "aria-label": t("{name}: what is being asked", { name: threadWho(open.r) }) },
+      [personCard(open, true, groups.length, groups.indexOf(open)),
+       // flatMap, not map: a map of [separator, link] pairs is a list of lists, and a list handed to el() as one child
+       // is not a Node (2026-11-30: this line threw and the redraw left #main empty).
+       openRow.also.length ? el("p", { class: "today-detail-also" }, [t("Also on this:"), " ",
+         ...openRow.also.flatMap(({ group }, i) => [i ? ", " : "", el("a", { href: href(group.r), text: threadWho(group.r) })])]) : null]) : null]);
 }
 async function approvalRequest(payload) {
   const response = await fetch("/rem/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
@@ -602,7 +678,7 @@ function approvalHeader() {
   // an item waiting for the owner to fill a gap is not approved by it. With none that can go there is no button,
   // never a greyed one or a "0" (TOP10 #9); an Undo that brings items back draws the widget again, button and all.
   const ready = readyCount(items);
-  const button = ready ? el("button", {id: "approve-all", class: "btn-line approve-all", type: "button", text: t("Approve the {n} REM prepared", {n: ready})}) : null;
+  const button = ready || askCount(items) ? el("button", {id: "approve-all", class: "btn-line approve-all", type: "button", text: approvalTitle(items)}) : null;
   if (button) {
     button.disabled = !REM.live;
     button.onclick = () => openApprovalSheet(REM.approval_outcomes || []);
@@ -611,7 +687,73 @@ function approvalHeader() {
 }
 // What can go now: an item waiting for the owner to fill a gap is not approved by the batch. The button and the
 // sheet's title both say this number.
-function readyCount(items) { return items.filter(item => !item.blocked).length; }
+function readyCount(items) { return items.filter(item => !item.blocked && item.kind !== "flow").length; }
+// A flow the policy stopped (#3542) is a question, never part of the batch: it is answered on its own row.
+function askCount(items) { return items.filter(item => item.kind === "flow").length; }
+function approvalTitle(items) {
+  const ready = readyCount(items), asks = askCount(items);
+  return ready ? t("Approve the {n} REM prepared", {n: ready}) : t(asks === 1 ? "1 to decide before it goes" : "{n} to decide before they go", {n: asks});
+}
+// One row for one stopped flow: what would go to whom and the line that stopped it, then yes or no. When the yes
+// is someone else's to give, the row says whose, shows the sentence to send them, and records their answer.
+// Why a flow was stopped, as a sentence in the reader's language with the page's name, from the reason the
+// decision kept as data (`why.code`). A code this reader does not know falls back to the record's own sentence.
+const FLOW_WHY = {
+  blocked: "You blocked {name}.", never: "You said never to mention this to {name}: {term}",
+  "ask-first": "You set this to ask you first: {topic}", theirs: "This is {approver}'s to release; it needs their yes.",
+  "red-line": "It touches one of your red lines: {term}", sensitive: "It carries sensitive content.",
+  "unknown-recipient": "Nobody has written a policy for this recipient yet.", unverified: "Who they are has not been verified yet.",
+  "public-agent": "This agent answers anyone, so what it is given is public.",
+  "not-opened": "You have not yet said this can be discussed with {name}.",
+  "judge-declined": "REM was not sure this should go.", "judge-unavailable": "REM could not check this, so it asks.",
+};
+function flowWhy(item) {
+  const why = item.why || {}, theirs = item.waiting || why.code === "about";
+  const words = FLOW_WHY[theirs ? "theirs" : why.code];
+  if (!words) return item.rule || "";
+  const page = why.node && byPath(why.node + ".md");
+  return t(words, { name: why.name || (page ? pageName(page) : why.node || ""), term: why.term || "", topic: why.topic || "", approver: item.approver_name || "" });
+}
+function flowApprovalRow(item) {
+  const join = uiLanguage === "zh" ? "、" : ", ";
+  const to = (item.to_names || []).join(join), what = (item.what || []).filter(Boolean).join(uiLanguage === "zh" ? "；" : "; ");
+  const result = el("p", {class: "approval-result quiet-line", role: "status"});
+  const yes = el("button", {type: "button", class: "btn-act flow-yes", text: t(item.waiting ? "They agreed" : "Approve")});
+  const no = el("button", {type: "button", class: "btn-quiet flow-no", text: t(item.waiting ? "They did not agree" : "Don't send")});
+  const when = new Date(item.expires).toLocaleString(uiLanguage === "zh" ? "zh-CN" : "en-GB", {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  let request = null;
+  if (item.waiting) {
+    // What to send that person, in the reader's own language, for the owner to copy and send himself.
+    const ask = t("May I share “{what}” with {to}?", {what, to});
+    const copy = el("button", {type: "button", class: "btn-quiet flow-copy", text: t("Copy")});
+    copy.onclick = () => copyToClipboard(ask, copy, t("Copied"));
+    request = el("p", {class: "approval-request"}, [el("span", {class: "flow-request", text: ask}), " ", copy]);
+  }
+  const row = el("section", {class: "approval-row flow-row", "data-flow": item.flow_id}, [el("div", {class: "approval-content"}, [
+    el("strong", {text: to}),
+    el("span", {class: "kind-badge", text: t(item.waiting ? "Waiting for {name} to agree" : "Before it goes", {name: item.approver_name})}),
+    el("p", {class: "approval-subject", text: t("“{what}” would go to {to}.", {what, to})}),
+    el("p", {class: "flow-why", title: item.rule || null, text: flowWhy(item)}),
+    request,
+    el("p", {class: "quiet-line flow-expires", text: t("Unanswered, it is not sent after {when}.", {when})}),
+    el("p", {class: "flow-acts"}, [yes, no])])]);
+  // The answer's line joins the row when there is one to show.
+  const say = words => { result.textContent = words; if (!result.isConnected) row.append(result); };
+  const answer = async (payload, declined) => {
+    yes.disabled = no.disabled = true;
+    const reply = await approvalRequest(payload).catch(error => ({error: error.message}));
+    const value = reply.error ? {status: "error", error: reply.error} : (reply.results || [])[0] || {status: "error", error: t("Could not approve. Try again.")};
+    if (value.status === "error") { say(value.error); yes.disabled = no.disabled = false; return; }
+    say(declined ? t("Not sent") : approvalStatus(value));
+    REM.approval_outcomes = (REM.approval_outcomes || []).filter(other => other.id !== item.id);
+    if (!declined && value.status === "held") REM.approval_pending = [...(REM.approval_pending || []).filter(other => other.id !== value.id), value];
+    if (!declined && value.draft_id) REM.drafts = (REM.drafts || []).map(d => d.id === value.draft_id ? {...d, status: value.status} : d);
+    approvalUndoBar();
+  };
+  yes.onclick = () => answer({ids: [item.id]}, false);
+  no.onclick = () => answer({action: "decline", ids: [item.id]}, true);
+  return row;
+}
 function approvalStatus(value) {
   return value.error || t({held: "Held for 10 minutes", done: "Marked done", queued: "Task queued", dispatched: "Task dispatched", sent: "Sent", cancelled: "Cancelled"}[value.status] || value.status);
 }
@@ -623,11 +765,12 @@ function openApprovalSheet(items) {
   const notice = el("p", {class: "quiet-line", role: "status"});
   const list = el("div", {class: "approval-list"});
   const dialog = el("dialog", {id: "approval-sheet", "aria-labelledby": "approval-title"}, [
-    el("header", {}, [el("h2", {id: "approval-title", text: t("Approve the {n} REM prepared", {n: readyCount(items)})}), close]),
+    el("header", {}, [el("h2", {id: "approval-title", text: approvalTitle(items)}), close]),
     el("p", {class: "quiet-line", text: t("Replies wait 10 minutes. Undo cancels held replies. Handled items are marked done; tasks are queued now.")}),
     list, el("footer", {}, [confirm, notice])]);
   const sync = () => {confirm.disabled = busy || !rows.some(row => row.check.checked && !row.check.disabled);};
   for (const item of items) {
+    if (item.kind === "flow") { list.appendChild(flowApprovalRow(item)); continue; }
     const check = el("input", {type: "checkbox", "aria-label": item.to || item.title || item.kind});
     check.checked = !item.blocked;
     check.disabled = !!item.blocked;
@@ -697,6 +840,7 @@ function openApprovalSheet(items) {
     reveal.onclick = () => { revealLabelled(); reveal.remove(); };
     dialog.querySelector("header").appendChild(reveal);
   }
+  if (!rows.length) confirm.remove();  // only questions: each row answers itself
   document.body.appendChild(dialog); sync(); dialog.showModal();
 }
 let approvalTimer;
@@ -752,7 +896,8 @@ function turnTrouble(failure) {
   const evidence = String(failure.evidence || "");
   if (failure.failures) {
     // Local time in the reader's words (#3156: an ISO timestamp in UTC read as a system log).
-    const zone = (typeof REM !== "undefined" && REM.status?.timezone) || undefined;
+    const zone = typeof notebookZone === "function" ? (zoneGuessed() ? undefined : notebookZone())
+      : (typeof REM !== "undefined" && REM.status?.timezone) || undefined;
     const since = failure.since ? new Date(failure.since).toLocaleString(uiLanguage === "zh" ? "zh-CN" : "en-GB",
       { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }) : "";
     // `empty`: turns that exited cleanly with no task served and nothing submitted (1.9.6rc18).
@@ -930,38 +1075,24 @@ function deckOrder(groups) {
   const agentWork = group => group.entries.every(entry => handed(rowTask(entry))) && !group.entries.some(entry => overdueDays(entry.t));
   return [...ordered.filter(group => !agentWork(group)), ...ordered.filter(agentWork)];
 }
-// Deal another card: the faces, J/K and Skip only change which card is raised; nothing is written and nothing
-// is drawn again. Every card is already in the page, so what was typed in any of them stays where it was.
+// Open a row's detail: the faces, J/K and the card's own ‹ › only change which row is open; nothing is written.
+// The row list is drawn again, so the open row says it and the faces agree with it.
 function dealCard(path) {
-  const cards = [...document.querySelectorAll("#main .today-brief .qcard")];
-  const next = cards.find(card => card.dataset.path === path);
-  if (!next) return;
-  todayLead = path;
-  for (const card of cards) raiseCard(card, card === next);
-  for (const face of document.querySelectorAll("#main .deal, #main .bau-strip-btn")) {
-    const on = face.dataset.path === path;
-    face.classList.toggle("on", on);
-    face.setAttribute(face.classList.contains("bau-strip-btn") ? "aria-selected" : "aria-pressed", String(on));
-  }
-  const chart = document.querySelector("#main .night-card .hyp-wrap"), redrawn = chart && nightChart(path);
+  todayOpen = path;
+  todayLead = null;
+  render();
+  const chart = document.querySelector("#main .night-card .hyp-wrap");
+  const redrawn = chart && nightChart(path);
   if (redrawn) chart.replaceWith(redrawn.svg);
-  next.focus({ preventScroll: true });
+  document.querySelector("#today-detail .qclose")?.focus({ preventScroll: true });
 }
-// The raised card is open and carries the page's one green action; a card behind its face carries none.
-function raiseCard(card, raised) {
-  card.classList.toggle("focal", raised);
-  card.classList.toggle("open", raised);
-  for (const button of card.querySelectorAll(":scope > .card-acts :is(.btn-act, .btn-line)")) {
-    button.classList.toggle("btn-act", raised);
-    button.classList.toggle("btn-line", !raised);
-  }
-}
-// The next card is the next one in the page: the notebook may already hold someone the page has not drawn yet.
+// The next row is the next one in the list: the notebook may already hold someone the page has not drawn yet.
 function dealNext(step) {
-  const cards = [...document.querySelectorAll("#main .today-brief .qcard")];
-  if (cards.length < 2) return;
-  const at = cards.findIndex(card => card.classList.contains("focal"));
-  dealCard(cards[(at + step + cards.length) % cards.length].dataset.path);
+  const rows = [...document.querySelectorAll("#main .today-brief .today-row[data-path]")];
+  if (!rows.length) return;
+  const at = rows.findIndex(row => row.dataset.path === todayOpen);
+  const next = at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length;
+  dealCard(rows[next].dataset.path);
 }
 // An event that came without a title says what it is: focus time, out of office, or busy on a calendar
 // shared without its details (with that calendar's name). Only an event of his own with no title is "No title".
@@ -1089,47 +1220,38 @@ function putOffNote(entry) {
   return el("p", { class: "put-off-note", text: t(mail ? "You put this off on {date}; new mail brought it back." : "You put this off on {date}; it is back as you asked.",
     { date: new Date(value.at).toLocaleDateString(uiLocale(), { day: "numeric", month: "short" }) }) });
 }
-// The deck deals the most pressing few; the header counts every item that waits on you. When they differ the deck
-// says so in words and links the whole list (#3071, #3085: four different numbers on one page, none named).
-function deckRest(groups, counts) {
-  const shown = groups.reduce((n, group) => n + group.entries.length, 0);
-  const held = threadEntries().filter(entry => !isDone(entry) && waitingOnYou(entry) && agentBusy(entry)).length;
-  if (!shown || shown + held >= counts.mine) return null;
-  return el("p", { class: "deck-rest quiet-line" }, [t(shown === 1 ? "This card is the most pressing 1 of the {n} waiting on you." : "These cards are the most pressing {k} of the {n} waiting on you.", { k: shown, n: counts.mine }), " ",
-    el("a", { href: "#view=open", text: t("See all {n} →", { n: counts.mine }) })]);
-}
-
 // Today's order (#3072: the schedule opened the page, «全是信息，没有 call to action»): first what can be acted on,
 // the count and the deck with the work in hand above it; then what was asked about and what was closed; then the
 // lists that are only read, to-dos and the day's calendar; then the folds.
-function bauTodayStrip(cards) {
-  if (cards.length < 2) return null;
-  return el("div", { class: "bau-strip", role: "tablist", "aria-label": t("Today") }, cards.slice(0, 5).map((group, i) => {
-    const first = group.entries[0], { title } = openDisplayTitle(first), late = groupLate(group);
-    const btn = el("button", { type: "button", class: "bau-strip-btn" + (i === 0 ? " on" : ""), "data-path": group.r.path, "aria-selected": String(i === 0) }, [
-      el("div", { class: "bau-strip-k" }, [el("span", { text: String(i + 1).padStart(2, "0") }), el("span", { text: late ? t("{n} d", { n: late }) : threadAge(first.t) })]),
-      el("div", { class: "bau-strip-t", text: title }),
-      el("div", { class: "bau-strip-w", text: threadWho(group.r) })
-    ]);
-    btn.onclick = () => dealCard(group.r.path);
-    return btn;
-  }));
-}
 function overview() {
   document.querySelector(".bau-toast")?.remove();
   const cur = typeof route === "function" ? route() : {};
   const showCalendar = cur.view === "agenda" || cur.category === "agenda";
   const main = document.getElementById("main"), inDeck = !!document.activeElement?.closest("#main .qcard");
+  // Draw into a list, then swap it in (2026-11-30): a builder that throws half-way used to leave #main emptied, so one
+  // bad node in the drawer's "also on this" line turned a click into a blank page. Now the page a moment ago stays.
+  const previous = [...main.childNodes];
   main.textContent = "";
-  const entries = threadEntries().filter(entry => !isDone(entry)), counts = threadCounts(), groups = todayGroups(entries.filter(entry => !agentBusy(entry)));
+  const entries = threadEntries().filter(entry => !isDone(entry)), counts = threadCounts(), waiting = entries.filter(entry => !agentBusy(entry));
   approvalUndoBar();
-  const cards = deckOrder(groups);
+  // Who waits (the head's faces, the night chart) and the index's candidates are not the same set: the due list can
+  // be shorter than the page, so the queue fills the four lines.
+  // The rows are ordered by the owner's rule (work first, then days), so the face the head lights and the detail the
+  // page opens follow the first line, not the deck's own order.
+  const groups = todayGroups(waiting), cards = deckOrder(todayCandidateGroups(groups, waiting)), rows = todayRowGroups(cards), first = rows[0]?.group.r.path;
   const ticked = groups.length < shownCount;
   shownCount = groups.length;
-  main.append(...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, cards[0]?.r.path, ticked), workStrip(),
-    todayNextLine(),
-    el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, cards[0]?.r.path, ticked), todayCards(cards), bauTodayStrip(cards), deckRest(groups, counts)]), todaySide(counts)]),
-    showCalendar ? todayCalendar() : null, staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean));
+  let parts;
+  try {
+    parts = [...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, first, ticked), workStrip(),
+      todayNextLine(),
+      el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || first, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
+      showCalendar ? todayCalendar() : null, staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean)];
+  } catch (error) {
+    main.replaceChildren(...previous);   // a draw that fails puts back what was there, never a blank page
+    throw error;
+  }
+  main.append(...parts);
   if (showCalendar) tcalScroll();
   if (inDeck) focusRaisedCard();  // a redraw (a save confirmed, new mail) never takes the keyboard out of the deck
 }
@@ -1172,8 +1294,8 @@ function countLine(ticked, cards = 0) {
   if (!mine) return el("h1", { class: "count-line" }, [el("b", { class: "count", text: "0" }), el("span", { class: "count-words", text: t("Nobody is waiting on you today.") })]);
   return el("h1", { class: "count-line" }, [el("b", { class: "count" + (ticked ? " ticked" : ""), text: String(mine) }),
     el("span", { class: "count-words", text: t(mine === 1 ? "thing waiting on you" : "things waiting on you") }),
-    // The deck deals fewer cards than the count; the title says which set its ‹ 1 / k › pages through (#3379:
-    // «18 件在等你» over a card reading ‹ 1 / 2 ›, two numbers and nothing joining them).
+    // The list shows fewer rows than the count; the title says which set its rows are (owner, 2026-11-29: the
+    // number of rows must not read as the number of things waiting on you).
     cards && cards < mine ? el("span", { class: "count-scope", text: t(cards === 1 ? "· start with this one" : "· start with these {k}", { k: cards }) }) : null]);
 }
 // On a phone the chart folds under its title; the title opens it.
@@ -1213,14 +1335,14 @@ function nightWords(asOf = new Date(REM.as_of).getTime() || Date.now()) {
 // curve, the work under it on the same clock, what REM handled, and what it could not read, then who waits.
 // Who is waiting is the desk's title, over its first card (art director on #3371): the night block speaks only of
 // the night, on a phone too, where 昨夜's line says 昨夜 and nothing else.
-function waitingLine(groups, current, ticked) {
-  return el("div", { class: "nb solo" }, [el("div", { class: "faces" }, [countLine(ticked, groups.length), groups.length ? faceStrip(groups, current) : null])]);
+function waitingLine(groups, current, ticked, rows = 0) {
+  return el("div", { class: "nb solo" }, [el("div", { class: "faces" }, [countLine(ticked, rows || groups.length), groups.length ? faceStrip(groups, current) : null])]);
 }
 // A phone says it in one plain line with no faces (art director, #3371): the card's own ‹ 1/4 › already counts and
 // deals, and the four circles would cost 发送 its place on the first screen (D-10).
-function deskHead(groups, current, ticked) {
-  if (typeof window !== "undefined" && window.innerWidth <= 640) return el("div", { class: "desk-head plain" }, [countLine(ticked, groups.length)]);
-  return el("div", { class: "desk-head" }, [waitingLine(groups, current, ticked)]);
+function deskHead(groups, current, ticked, rows = 0) {
+  if (typeof window !== "undefined" && window.innerWidth <= 640) return el("div", { class: "desk-head plain" }, [countLine(ticked, rows)]);
+  return el("div", { class: "desk-head" }, [waitingLine(groups, current, ticked, rows)]);
 }
 function nightUsage(asOf) {
   const rows = recentNightSegments(asOf).flatMap(segment => segment.list.map(run => run.model_usage).filter(Boolean));
@@ -1276,19 +1398,99 @@ function nightLogPopover(asOf, gap, stall, usage) {
   }
   return pop;
 }
+// 昨夜 names the night that ended this morning (#3517: the owner read 「昨夜」 over an axis of 14:00–22:00, runs
+// started by hand that afternoon). When every run on the curve began today after 09:00 local, the card says 今天.
+function nightHeading(asOf) {
+  const runs = hypnoScale(asOf).runs, today = calendarDay(new Date(asOf).toISOString());
+  const daytime = runs.length && runs.every(run => {
+    const at = new Date(runTime(run)).toISOString();
+    return calendarDay(at) === today && localHour(at) >= 9;
+  });
+  return daytime ? "Today" : "Last night";
+}
+// A notebook with no timezone draws its clock in UTC, and says so beside the curve (#3517).
+function zoneNote() {
+  return typeof zoneGuessed === "function" && zoneGuessed()
+    ? el("p", { class: "night-zone", text: t("Times in UTC: this notebook has no timezone set.") }) : null;
+}
 function nightCard(groups, current, ticked) {
-  const words = nightWords(), asOf = new Date(REM.as_of).getTime() || Date.now();
+  const words = nightWords(), asOf = new Date(REM.as_of).getTime() || Date.now(), heading = nightHeading(asOf);
   const gap = coverageLine(), handled = nightLine(), phone = typeof window !== "undefined" && window.innerWidth <= 640;
   const usage = nightUsage(asOf), stall = nightStall(), logPop = nightLogPopover(asOf, gap, stall, usage);
   const timeline = nightTimeline(asOf);
-  return el("section", { class: "night-card card sparse" + (phone ? " phone" : ""), "aria-label": t("Last night") }, [
-    el("div", { class: "nh" }, [icon("moon"), el("span", { class: "nt", text: t("Last night") }), !phone && words ? el("span", { class: "night-sum", text: words }) : null,
+  return el("section", { class: "night-card card sparse" + (phone ? " phone" : ""), "aria-label": t(heading) }, [
+    el("div", { class: "nh" }, [icon("moon"), el("span", { class: "nt", text: t(heading) }), !phone && words ? el("span", { class: "night-sum", text: words }) : null,
       !phone ? el("div", { class: "nh-end" }, [handled ? el("span", { class: "nh-handled" }, [handled]) : null, logPop].filter(Boolean)) : null].filter(Boolean)),
+    staleSources(),
     el("p", { class: "night-usage", text: usage.summary.join(" · ") }),
     timeline,
+    timeline ? zoneNote() : null,
     phone ? logPop : null,
     // System health is the night's own business (#3156): one quiet line in its card, never above the work.
     scheduleFailure()].filter(Boolean));
+}
+// A connected mailbox or chat that brought nothing new for two days (#3524): Gmail and WeChat were silent for six
+// days and Today said nothing; the owner found it himself. The night card's first line, in amber (a warning: the
+// card's green means all is well). Sources quiet since the same day share a line, the longest silence first; the
+// cause and what happens next are on the same line, and a fix only the owner can make is a button.
+const SOURCE_NAMES = { gmail: "Gmail", outlook: "Outlook", wechat: "微信", whatsapp: "WhatsApp" };
+const SOURCE_MAIL = new Set(["gmail", "outlook"]);
+const SOURCE_FIX = { gmail_auth: ["重新连接 Gmail", "Reconnect Gmail"], outlook_auth: ["重新连接 Outlook", "Reconnect Outlook"],
+  key_capture: ["补全微信", "Complete WeChat"] };
+function staleGroups(rows) {
+  const zone = REM.status?.timezone || undefined;
+  const day = iso => iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: zone }) : "";
+  const groups = new Map();
+  for (const row of rows) {
+    const cause = row.fix ? "fix:" + row.fix : row.held ? "held" : row.error ? "error" : "";
+    const key = day(row.last) + "|" + row.days + "|" + cause;
+    if (!groups.has(key)) groups.set(key, { ...row, kinds: [] });
+    groups.get(key).kinds.push(row.kind);
+  }
+  return [...groups.values()].sort((a, b) => b.days - a.days);
+}
+function staleSentence(group, zh, scheduled) {
+  const zone = REM.status?.timezone || undefined;
+  const names = group.kinds.map(kind => SOURCE_NAMES[kind] || kind);
+  const who = zh ? names.join("和") : names.join(" and ");
+  const mail = group.kinds.every(kind => SOURCE_MAIL.has(kind)), chat = group.kinds.every(kind => !SOURCE_MAIL.has(kind));
+  const news = zh ? (mail ? "新邮件" : chat ? "新消息" : "新内容") : (mail ? "new mail" : chat ? "new messages" : "anything new");
+  const last = group.last ? new Date(group.last).toLocaleDateString(zh ? "zh-CN" : "en-GB", { month: "numeric", day: "numeric", timeZone: zone }) : "";
+  // A space where Latin meets Chinese: 「Gmail 和微信已经」, 「微信已经」.
+  const spaced = text => text.replace(/([A-Za-z0-9])([\u4e00-\u9fff])/g, "$1 $2").replace(/([\u4e00-\u9fff])([A-Za-z0-9])/g, "$1 $2");
+  const head = zh ? `${spaced(who + "已经")} ${group.days} 天没有读到${news}${last ? ` · 上次 ${last}` : ""}`
+    : `${who}: ${group.days} days without ${news}${last ? ` · last ${last}` : ""}`;
+  // Cause and next step, on the same line. "会再读" only when a round is scheduled to do it.
+  const tail = group.fix ? (zh ? "：需要你重新登录一次" : " — needs you to sign in again")
+    : group.held ? (zh ? "：后台卡住了，恢复后会接着读" : " — the background round is held; it reads again once that clears")
+    : group.error ? (zh ? `：上次读取出错${scheduled ? "，下一轮会再读" : ""}` : ` — the last read failed${scheduled ? "; the next round tries again" : ""}`)
+    : "";
+  return head + tail + (zh ? "。" : ".");
+}
+function staleSources() {
+  const rows = REM.status?.stale_sources || [];
+  if (!rows.length) return null;
+  const zh = uiLanguage === "zh", scheduled = Boolean(REM.status?.next_run);
+  return el("div", { class: "source-quiet", role: "status" }, staleGroups(rows).map(group => {
+    const words = SOURCE_FIX[group.fix];
+    const action = words ? sourceFixButton(group.fix, zh ? words[0] : words[1], group.command || "") : null;
+    return el("p", { class: "source-quiet-line", title: group.error || group.held || "" },
+      [icon("clock"), el("span", { text: staleSentence(group, zh, scheduled) }), action].filter(Boolean));
+  }));
+}
+// The owner's own fix, through the existing /rem/source-fix route (a fixed kind, never a command). Away from this
+// computer, or when the Host can't open a window, it shows the exact command to run instead.
+function sourceFixButton(kind, label, command) {
+  const button = el("button", { type: "button", class: "link-btn source-quiet-fix", text: label });
+  button.onclick = async () => {
+    const show = command => { button.replaceWith(el("code", { class: "source-quiet-command", text: command })); };
+    if (typeof liveHere !== "function" || !liveHere()) return show(command);
+    button.disabled = true;
+    const reply = await hostPost("/rem/source-fix", { fix: kind });
+    button.disabled = false;
+    if (!(reply.ok && reply.opened)) show(reply.command || command);
+  };
+  return button;
 }
 // Why the nights read nothing (sprint 14): a mailbox failed while REM prepared a page. One plain sentence, never
 // an exception name; the pages set aside fold under it with when each is tried again (fetch_stalls.last_night).

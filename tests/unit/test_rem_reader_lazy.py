@@ -119,6 +119,7 @@ def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monk
           style: {}, dataset: {}, addEventListener() {}, setProperty() {},  // Today's calendar (#3152) styles its blocks
           appendChild(node) {this.children.push(node); return node;},
           append(...nodes) {this.children.push(...nodes);},
+          get childNodes() {return this.children;},   // overview keeps what it drew until the new page is built
           cloneNode() {return this;},
           querySelector() {return null;}, querySelectorAll() {return [];}};
       }
@@ -146,18 +147,19 @@ def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monk
     rendered = list(nodes(tree))
     def words(node):
         return node if isinstance(node, str) else node.get('text', '') + ''.join(words(child) for child in node.get('children', []))
-    # N3 (D-123): the count is the night card's display element; the overdue face says its days late.
+    # N3 (D-123): the count is the night card's display element; the overdue row says its days late.
     assert any('count-line' in n.get('class', '') and words(n) == '1thing waiting on you' for n in rendered)
     assert any('dd late' == n.get('class') for n in rendered)
-    assert any('overdue' in n.get('text', '') for n in rendered)
-    card = next(n for n in rendered if 'qcard' in n.get('class', ''))
-    assert any(n.get('class') == 'words' and 'feedback' in n.get('text', '').lower() for n in nodes(card))
+    # The index is rows now (owner, 2026-11-29): the late row is one line, and its day is red.
+    row = next(n for n in rendered if 'today-row' in n.get('class', '').split() and n.get('data-path'))
+    assert any('row-when late' == n.get('class') for n in nodes(row))
+    assert any(n.get('class') == 'row-ask' and 'feedback' in n.get('text', '').lower() for n in nodes(row))
+    # Laziness is stronger than before: the detail (thread, words, draft, strip) is not built at all until a
+    # row opens, so the first screen parses nothing heavy.
+    assert not any('qcard' in n.get('class', '') for n in rendered)
     # REM cannot draft from an unarchived message yet, and a mail-app compose would start a new thread.
-    assert not any(n.get('href', '').startswith('mailto:') for n in nodes(card))
-    assert not any(n.get('text') == 'Open Alice' for n in nodes(card))  # the name opens the page; not a step (sprint 14)
-    # A snapshot closes the row with the strip's words, kept on this device (#2990), never an icon-only tick.
-    assert [n.get('text') for n in nodes(card) if 'strip-' in n.get('class', '')][:3] == ['Mark done', 'Not now', 'Ignore']
-    assert not any(n.get('class') == 'qdone' for n in nodes(card))
+    assert not any(n.get('href', '').startswith('mailto:') for n in nodes(row))
+    assert not any(n.get('text') == 'Open Alice' for n in nodes(row))  # the name opens the page; not a step (sprint 14)
 
 
 def test_reader_shell_defers_full_prose_translations_and_conversations(tmp_path, monkeypatch):
