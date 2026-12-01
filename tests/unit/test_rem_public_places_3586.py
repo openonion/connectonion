@@ -1,4 +1,4 @@
-"""只看公开 has a rule for every place, a raw transcript is covered at 遮敏感, counts agree, one item is one curtain (#3586).
+"""只看公开 has a rule for every place, a turn marked in its words is covered at 遮敏感, counts agree, one item is one curtain (#3586).
 
 The notebook only ever marks what is *not* public ([personal], [sensitive]). So before this, a place whose rows nobody
 labelled (Today, People, Keys, Devices, Sessions) was drawn in full at 只看公开, the level the menu offers "for sharing
@@ -18,6 +18,7 @@ PERSON = "people/odalys-brennick-3586aa01.md"
 ORG = "orgs/tarnwick-works-3586bb02.md"
 RAW = "sessions/codex-3586-raw.md"
 LEVELLED = "sessions/codex-3586-levelled.md"
+MARKED = "sessions/codex-3586-marked.md"
 SOURCES = "\n## Sources\n- [1] gmail:fixture:9 — 2026-09-01\n"
 # One open item whose sentence carries three labelled clauses: it used to draw three bars.
 ITEM = ("- **Tarnwick deposit** — the user has not sent the vellacourt deposit [sensitive], the marrowby invoice [sensitive] "
@@ -37,6 +38,9 @@ def _notebook(root):
     book.write(RAW, "# Raw session\n\n## Facts\n- Date: 2026-09-30\n- Agent: Codex\n- Project: scratch\n- Folder: /work/scratch\n"
                "- Session: codex-3586-raw\n- Turns: 1\n\n## What you typed\n### 09:12\n> ship 40 crates to 12 Fennimore Lane, total 9,400\n\n"
                "## Final reply\n> Done.\n\n## Sources\n- codex:fixture:1\n")
+    book.write(MARKED, "# Marked session\n\n## Facts\n- Date: 2026-09-28\n- Agent: Codex\n- Project: scratch\n- Folder: /work/scratch\n"
+               "- Session: codex-3586-marked\n- Turns: 2\n\n## What you typed\n### 07:01\n> tidy the changelog\n"
+               "### 07:05\n> ship 40 crates to 12 Fennimore Lane [sensitive]\n\n## Final reply\n> Done.\n\n## Sources\n- codex:fixture:4\n- codex:fixture:5\n")
     book.write(LEVELLED, "# Levelled session\n\n## Facts\n- Date: 2026-09-29\n- Agent: Codex\n- Project: scratch\n- Folder: /work/scratch\n"
                "- Session: codex-3586-levelled\n- Turns: 2\n\n## What you typed\n### 08:01 [sensitive]\n> the dunmorrow payout\n"
                "### 08:05\n> tidy the release notes\n\n## Final reply\n> Done.\n\n## Sources\n- codex:fixture:2\n- codex:fixture:3\n")
@@ -156,26 +160,21 @@ def test_one_item_with_three_covered_passages_is_one_curtain_and_one_tap_shows_a
     assert drawn and max(drawn) == 1, drawn
 
 
-def test_at_cover_a_raw_transcript_is_one_covered_passage_and_a_levelled_one_keeps_its_turns(page):
+def test_at_cover_a_turn_marked_in_its_own_words_is_covered_as_a_turn_marked_in_its_heading_is(page):
     def legible(words):
         return page.evaluate("""words => [...document.querySelectorAll('#main *')].some(n => [...n.childNodes].some(c =>
           c.nodeType === 3 && c.data.includes(words)) && getComputedStyle(n).color !== 'rgba(0, 0, 0, 0)' && n.getClientRects().length)""", words)
-    _go(page, "r=" + RAW.replace("/", "%2F"), "all")
+    # A mark typed inside the turn used to make it .private with no level: hidden at 只看公开, never covered at 遮敏感.
+    _go(page, "r=" + MARKED.replace("/", "%2F"), "all")
     assert legible("Fennimore")
-    _go(page, "r=" + RAW.replace("/", "%2F"), "cover")
+    _go(page, "r=" + MARKED.replace("/", "%2F"), "cover")
     assert not legible("Fennimore")
-    assert page.locator("#main .session-transcript.curtain:not(.lifted)").count() == 1
-    page.locator("#main .session-transcript.curtain").click(position={"x": 20, "y": 10})
-    page.wait_for_timeout(100)
-    assert legible("Fennimore")
-    # Uncovered for the visit: drawing the page again does not cover it again.
-    _go(page, "c=orgs")
-    _go(page, "r=" + RAW.replace("/", "%2F"))
-    assert legible("Fennimore")
-    # A transcript whose turns carry levels is covered turn by turn, as before.
+    assert legible("tidy the changelog")                       # the turn beside it carries no mark and stays readable
     _go(page, "r=" + LEVELLED.replace("/", "%2F"), "cover")
-    assert page.locator("#main .session-transcript.curtain").count() == 0
     assert not legible("dunmorrow") and legible("tidy the release notes")
+    # A transcript nobody marked is not covered: nothing labels a turn when a session is captured (said in the docs).
+    _go(page, "r=" + RAW.replace("/", "%2F"), "cover")
+    assert legible("Fennimore")
 
 
 def test_at_public_only_the_badge_the_tab_and_the_hidden_line_count_the_same_items(page):

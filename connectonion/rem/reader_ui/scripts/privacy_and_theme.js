@@ -11,8 +11,7 @@ Object.assign(UI.zh, { "Show all": "全部显示", "Cover sensitive": "遮住敏
   "Personal and sensitive passages are taken out, for sharing your screen.": "私人和敏感内容都拿掉，适合共享屏幕。",
   "Sensitive · tap to show": "敏感 · 点一下显示", "A sensitive item (covered)": "一件敏感的事（已遮住，在「显示」里选全部显示可看）", "Sensitive": "敏感", "Personal passage": "私人", "All": "全部", "Covered": "遮敏感", "Public": "公开", "Display": "显示", "Language": "语言", "1 passage hidden": "1 处已隐藏", "{n} passages hidden": "{n} 处已隐藏",
   "Not shown at Public only": "只看公开时不显示", "This page is about your own people, work or machines, and nothing on it is marked public.": "这一页讲的是你自己的人、事或机器，上面没有标成公开的内容。",
-  "{n} waiting on you": "{n} 件等你处理", "{n} open items": "{n} 件待处理", "{n} people": "{n} 位人物", "{n} keys": "{n} 把钥匙", "{n} devices": "{n} 台设备", "{n} sessions": "{n} 个会话",
-  "Unreviewed transcript · tap to show": "原始对话没有逐句标过级别 · 点一下显示", "Transcript": "原始对话" });
+  "{n} waiting on you": "{n} 件等你处理", "{n} open items": "{n} 件待处理", "{n} people": "{n} 位人物", "{n} keys": "{n} 把钥匙", "{n} devices": "{n} 台设备", "{n} sessions": "{n} 个会话" });
 const PRIVACY_WORDS = { all: ["Show all", "Personal and sensitive passages are shown.", "All"],
   cover: ["Cover sensitive", "Personal shown; each sensitive passage is covered until you tap it.", "Covered"],
   public: ["Public only", "Personal and sensitive passages are taken out, for sharing your screen.", "Public"] };
@@ -90,7 +89,8 @@ function uncurtain(root) {
   }
 }
 // The old switch and every "Show labelled passages" button now go through the levels.
-function togglePrivate() { setPrivacy(document.documentElement.classList.contains("hide-private") ? "all" : "public"); }
+// It only ever took passages in and out, so it does not close a place (#3586): that is the menu's 只看公开.
+function togglePrivate() { const hidden = document.documentElement.classList.contains("hide-private"); setPrivacy(hidden ? "all" : "public", { started: !hidden }); }
 function revealLabelled() { setPrivacy("all"); }
 function renderPrivacyControl() {
   const button = document.getElementById("privacy-level");
@@ -181,9 +181,6 @@ function applyPrivacy(root) {
       node.setAttribute("data-curtain-short", t("Sensitive"));
       node.setAttribute("aria-label", t("Sensitive · tap to show"));
       node.title = t("Sensitive · tap to show");
-      const transcript = node.matches(".session-transcript, .session-unsummarised");
-      if (transcript) for (const name of ["data-curtain", "aria-label", "title"]) node.setAttribute(name, t("Unreviewed transcript · tap to show"));
-      if (transcript) node.setAttribute("data-curtain-short", t("Transcript"));
     }
     // One item is one curtain (#3586): in a row, the first covered passage is the bar and the others are drawn
     // with it, so three covered clauses of one sentence do not read as three hidden things. Lifting lifts them all.
@@ -283,14 +280,8 @@ function liftCurtain(node) {
     one.classList.remove("curtain-more");
     for (const name of ["role", "aria-label", "tabindex", "title"]) one.removeAttribute(name);
   }
-  // A raw transcript and the lede cut from it are one thing: either tap uncovers both, for the visit.
-  const transcript = node.matches(".session-transcript, .session-unsummarised") && document.querySelector(".session-transcript[data-session]");
-  if (transcript) {
-    liftedTranscripts.add(transcript.dataset.session);
-    for (const part of document.querySelectorAll(".session-transcript.curtain, .session-unsummarised.curtain")) { part.classList.add("lifted"); for (const name of ["role", "aria-label", "tabindex", "title"]) part.removeAttribute(name); }
-  }
 }
-const liftedTranscripts = new Set();  // transcripts the owner uncovered this visit stay uncovered when the page redraws
+
 
 function redrawMountedGraph() {
   if (typeof graphDraw !== "function" || !document.querySelector(".gx-map")) return;

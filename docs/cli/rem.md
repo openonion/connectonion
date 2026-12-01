@@ -1504,11 +1504,15 @@ and the render 35 s, plus 73 s for the details.
 The top bar has three levels. The notebook only ever marks what is *not* public (`[personal]`, `[sensitive]`), so
 the levels are defined by those marks and, for 只看公开, by one rule for the places nobody labels row by row.
 
-| Level | Labelled passages | Raw session transcript | Places about you |
-|---|---|---|---|
-| 全部显示 | shown | shown | shown |
-| 遮住敏感 (this computer's default) | `[personal]` shown; each `[sensitive]` passage covered until tapped | one covered passage per session, one tap shows it for the visit; a transcript whose turns carry levels is covered turn by turn | shown |
-| 只看公开 (for sharing your screen) | taken out; the page says how many | taken out | closed, see below |
+| Level | Labelled passages | Places about you |
+|---|---|---|
+| 全部显示 | shown | shown |
+| 遮住敏感 (this computer's default) | `[personal]` shown; each `[sensitive]` passage covered until tapped | shown |
+| 只看公开 (for sharing your screen) | taken out; the page says how many | closed, see below |
+
+A session turn is a labelled passage when its heading carries a level (`### 09:12 [sensitive]`) or the mark is
+typed in its words. Nothing labels a turn when a session is captured, so a transcript nobody marked is shown in full
+at 遮住敏感; at 只看公开 Sessions is a closed place.
 
 **The rule for 只看公开.** A place whose rows are your own people, open items, keys, machines or sessions holds
 nothing anyone marked public, so it is closed: it shows its name, one sentence saying why, how many things it holds,

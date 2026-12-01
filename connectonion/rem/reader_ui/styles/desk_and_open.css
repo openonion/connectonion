@@ -142,8 +142,6 @@
   .privacy-count { margin: 8px 0 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   /* One item, one curtain (#3586): the other covered passages of the same row are drawn with the first bar. */
   :root.privacy-cover .curtain.curtain-more:not(.lifted) { display: none !important; }
-  /* A raw transcript nobody labelled turn by turn is one covered passage, a short bar, not a page of pink. */
-  :root.privacy-cover .session-transcript.curtain:not(.lifted) { max-height: 56px; overflow: hidden; padding: 16px; }
   /* A place closed at Public only (#3586): its name, why, how many, and the way back. */
   .public-gate p { margin: 8px 0 0; }
   .public-gate-n { color: var(--ink); }

@@ -100,7 +100,7 @@ def page(request, tmp_path, monkeypatch):
 
 
 def _show(tab, record, level):
-    tab.evaluate("(level) => setPrivacy(level, { save: false })", level, isolated_context=False)
+    tab.evaluate("(level) => setPrivacy(level, { save: false, started: level === 'public' })", level, isolated_context=False)
     tab.evaluate("(hash) => { location.hash = hash; }", "#r=" + quote(record, safe=""), isolated_context=False)
     tab.locator("#main h1").first.wait_for()
     tab.wait_for_timeout(300)
@@ -197,7 +197,7 @@ def test_a_session_preview_never_takes_a_labelled_turn(page, level):
 
 @pytest.mark.parametrize("level", ["all", "cover", "public"])
 def test_session_lists_and_search_never_show_a_labelled_turn(page, level):
-    page.evaluate("(level) => setPrivacy(level, { save: false })", level, isolated_context=False)
+    page.evaluate("(level) => setPrivacy(level, { save: false, started: level === 'public' })", level, isolated_context=False)
     for hash_ in ("#c=sessions", "#q=" + quote("wolfsbane"), "#q=" + quote("brackenhold"), "#q=" + quote("corrimal")):
         page.evaluate("(hash) => { location.hash = hash; }", hash_, isolated_context=False)
         page.wait_for_timeout(500)
