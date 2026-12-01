@@ -2029,6 +2029,10 @@
   .session-state.lock::before { content: ""; position: absolute; left: 2px; top: -6px; width: 6px; height: 6px; border: 1.5px solid var(--pencil); border-bottom: 0; border-radius: var(--radius); }
   .session-more { display: block; margin: 20px auto 0; background: none; color: var(--grey); }
   .session-more::after { content: " →"; }
+  /* #3587: who else worked, under the heading; how far the list has got, under the list. */
+  .session-agents { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 4px 16px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .session-count { margin: 20px 4px 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-align: center; }
+  .session-count + .session-more { margin-top: 8px; }
   @media (max-width: 719px) {
     .session-stopped { padding: 20px 18px; margin-bottom: 28px; }
     .session-stopped-actions .btn-act { flex: 1; min-height: 46px; }

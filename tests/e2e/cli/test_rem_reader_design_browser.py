@@ -2723,7 +2723,9 @@ def test_sessions_search_keeps_focus_and_bookmarks_full_reply(session_reader, wi
     expect(page.locator(".session-result-line")).to_contain_text("1 of 6 sessions")
     box.fill("仓库")
     expect(page.locator(".session-result-line")).to_contain_text("1 of 6 sessions")
-    expect(page.locator(".session-title")).to_have_text("Still being summarised · 检查仓库")
+    # Not summarised yet (#3587): named from what is known, never from the prompt's first line.
+    expect(page.locator(".session-title")).to_have_text(re.compile(r"^(Codex|Claude Code|Agent) session"))
+    expect(page.locator(".session-meta")).to_contain_text("Still being summarised")
     box.fill("整理 文件")
     expect(page.locator(".session-speaker")).to_have_text("You: ")
     assert page.locator(".session-excerpt mark").all_text_contents() == ["整理", "文件"]
@@ -2731,7 +2733,7 @@ def test_sessions_search_keeps_focus_and_bookmarks_full_reply(session_reader, wi
     expect(page.locator(".session-title")).to_have_text("Release the reader")
     expect(page.locator(".session-excerpt")).to_contain_text("Shipped a searchable reader with stable focus.")
     box.fill("late needle")
-    expect(page.locator(".session-title")).to_have_text("Still being summarised · Check the deployment")
+    expect(page.locator(".session-title")).to_have_text(re.compile(r"^(Codex|Claude Code|Agent) session"))
     expect(page.locator(".session-speaker")).to_have_text("Agent: ")
     box.fill("metadata-only-secret")
     expect(page.locator(".empty .lead")).to_have_text("No session matches")
@@ -2749,7 +2751,8 @@ def test_sessions_link_filters_person_topic_project_and_dates_stay_honoured(sess
 
     page, uri = session_reader
     assert page.locator(".session-topics, .session-filter-panel, .session-tags").count() == 0
-    expect(page.locator(".session-excerpt")).to_have_count(0)
+    # At rest only a session with no title of its own quotes anything: its first words, under its made name (#3587).
+    expect(page.locator(".session-row:not(.pending) .session-excerpt")).to_have_count(0)
     page.goto(uri + "#c=sessions&person=people%2Favery.md")
     expect(page.locator(".session-result-line")).to_contain_text("2 of 6 sessions")
     page.get_by_role("button", name="Mentioning Avery ×").click()
@@ -2767,7 +2770,7 @@ def test_sessions_link_filters_person_topic_project_and_dates_stay_honoured(sess
     expect(page.locator(".session-day")).to_have_count(2)
     page.goto(uri + "#c=sessions&project=none")
     expect(page.locator(".session-result-line")).to_contain_text("1 of 6 sessions")
-    expect(page.locator(".session-meta")).to_have_text("work/scratch · 1 turn")
+    expect(page.locator(".session-meta")).to_have_text("work/scratch · 1 turn · Still being summarised")
     page.get_by_role("button", name="Clear", exact=True).click()
     expect(page.locator(".session-row")).to_have_count(6)
 
@@ -2790,7 +2793,7 @@ def test_sessions_typing_renders_three_hundred_rows_under_fifty_ms(session_reade
         }
       }).observe(document.getElementById('session-results'), {childList: true});
     }""", isolated_context=False)
-    expect(page.locator(".session-row")).to_have_count(60)  # a page of rows; the rest one click away
+    expect(page.locator(".session-row")).to_have_count(30)  # a page of rows; the rest one click away
     page.get_by_role("searchbox", name="Search sessions").press_sequentially("cloud sql", delay=160)
     expect(page).to_have_url(re.compile(r"find=cloud(?:%20|\+)sql$"))
     expect(page.locator(".session-result-line")).to_contain_text("50 of 300 sessions")
@@ -2811,7 +2814,9 @@ def test_sessions_unstructured_notebooks_say_they_are_still_being_summarised(ses
       render();
     }""", isolated_context=False)
     expect(page.locator(".session-row.pending")).to_have_count(6)
-    expect(page.locator(".session-title").first).to_contain_text("Still being summarised · ")
+    expect(page.locator(".session-title").first).to_have_text(re.compile(r"^(Codex|Claude Code|Agent) session"))
+    expect(page.locator(".session-meta").first).to_contain_text("Still being summarised")
+    expect(page.locator(".session-row.pending .session-speaker").first).to_have_text("You ")  # his first words, as a quote
     expect(page.locator(".session-stopped")).to_have_count(0)
     expect(page.get_by_role("searchbox", name="Search sessions")).to_be_visible()
 
@@ -5479,6 +5484,49 @@ def test_project_dates_fall_back_to_the_clock_without_a_snapshot_date(reader):
     state = page.evaluate("""() => { REM.as_of = undefined;
       return projectMarks(byPath('projects/capstone-review.md')).map(m => m.state); }""", isolated_context=False)
     assert state == ['late']  # today is the clock's day, never an empty string that makes every date "next"
+
+
+def test_sessions_list_folds_a_repeated_job_names_every_agent_and_pages_by_rows(session_reader):
+    """#3587: an hourly job is one row a day, the line under the heading says who else worked and when, and
+    「更早的会话」 adds a page of rows to the day that is already there."""
+    from patchright.sync_api import expect
+
+    page, _ = session_reader
+    page.evaluate("""() => {
+      const model = REM.records.find(r => r.path === 'sessions/release.md');
+      REM.records = REM.records.filter(r => r.category !== 'sessions');
+      const add = (path, fields) => REM.records.push({ ...model, session_project: '', path, ...fields });
+      // One job, 40 runs on each of the two newest days, with other work between its runs.
+      for (const day of ['2026-09-18', '2026-09-17'])
+        for (let n = 0; n < 40; n++) {
+          add(`sessions/job-${day}-${n}.md`, { session_date: day, session_time: '10:' + String(59 - n).padStart(2, '0'), session_kind: 'codex',
+            session_title: 'Read the brief and answer in JSON', title: 'Read the brief and answer in JSON', session_summary: '', session_outcome: '' });
+          if (n % 10 === 0) add(`sessions/work-${day}-${n}.md`, { session_date: day, session_time: '10:' + String(59 - n).padStart(2, '0'), session_kind: 'claude-code',
+            session_title: 'Fix parser ' + day + ' ' + n, title: 'Fix parser ' + day + ' ' + n });
+        }
+      // 50 single sessions on one older day: more than a page.
+      for (let n = 0; n < 50; n++) add(`sessions/old-${n}.md`, { session_date: '2026-09-10', session_time: '09:' + String(59 - n).padStart(2, '0'),
+        session_kind: 'codex', session_title: 'Old work ' + n, title: 'Old work ' + n });
+      render();
+    }""", isolated_context=False)
+    expect(page.locator("h1.page-state")).to_have_text(re.compile(r"^138 sessions"))
+    expect(page.locator(".session-agents span")).to_have_text([re.compile(r"^Codex 130 sessions · newest "), re.compile(r"^Claude Code 8 sessions · newest ")])
+    # The first screen: each day's 40 runs are one row, so the other agent's work is on it.
+    first_day = page.locator(".session-rows").first
+    expect(first_day.locator(".session-row")).to_have_count(5)
+    job = first_day.locator(".session-row").filter(has_text="40 sessions with this title")
+    expect(job).to_have_count(1)
+    expect(job.locator(".session-title")).to_have_text(re.compile(r"^Codex session · 10:59$"))
+    expect(job.locator(".session-excerpt")).to_have_text("You Read the brief and answer in JSON")
+    assert first_day.locator(".session-agent").all_text_contents().count("Claude Code") == 4
+    # A page is 30 rows: 5 + 5 + 20 of the older day.
+    expect(page.locator(".session-row")).to_have_count(30)
+    expect(page.locator(".session-count")).to_have_text("108 of 138 sessions shown · a row that folds several sessions counts each of them")
+    page.locator(".session-more").click()
+    expect(page.locator(".session-row")).to_have_count(60)
+    assert page.locator(".session-day").count() == 3   # the older day is extended, not headed again
+    expect(page.locator(".session-count")).to_have_text("All 138 sessions shown · a row that folds several sessions counts each of them")
+    expect(page.locator(".session-more")).to_have_count(0)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
