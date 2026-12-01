@@ -1559,7 +1559,7 @@ function toggleDisplayMenu(open) {
   const levels = PRIVACY_LEVELS.map(level => {
     const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyLevel), "data-level": level },
       [el("span", { text: t(PRIVACY_WORDS[level][0]) }), el("small", { text: t(PRIVACY_WORDS[level][1]) })]);
-    item.onclick = () => { toggleDisplayMenu(false); button.focus(); setPrivacy(level); };
+    item.onclick = () => { toggleDisplayMenu(false); button.focus(); if (level === "cover") forgetLifts(); setPrivacy(level); };
     return item;
   });
   const { parts } = langParts();

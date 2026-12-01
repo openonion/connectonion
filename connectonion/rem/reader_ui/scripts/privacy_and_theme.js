@@ -111,7 +111,7 @@ function togglePrivacyMenu(open) {
     ...PRIVACY_LEVELS.map(level => {
       const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyLevel), "data-level": level },
         [el("span", { text: t(PRIVACY_WORDS[level][0]) }), el("small", { text: t(PRIVACY_WORDS[level][1]) })]);
-      item.onclick = () => { togglePrivacyMenu(false); setPrivacy(level); button.focus({ preventScroll: true }); };
+      item.onclick = () => { togglePrivacyMenu(false); if (level === "cover") forgetLifts(); setPrivacy(level); button.focus({ preventScroll: true }); };
       return el("li", {}, [item]);
     }),
     el("li", { class: "privacy-legend", role: "presentation" }, [
@@ -190,6 +190,7 @@ function applyPrivacy(root) {
       const bars = [...row.querySelectorAll(".curtain:not(.lifted)")].filter(other => curtainRow(other) === row);
       bars.forEach((bar, i) => bar.classList.toggle("curtain-more", i > 0));
     }
+    for (const node of within(".curtain:not(.lifted)")) if (liftedRows.has(curtainKey(node))) liftCurtain(node, { remember: false });
     return;
   }
   // Public only: the passages leave the page, and each place says how many it lost.
@@ -273,7 +274,30 @@ function mendAfterRemoving(node) {
 }
 // The row a curtain belongs to: one list item, one table row. Prose outside a list has none, each passage its own bar.
 function curtainRow(node) { return node.parentElement?.closest("li, tr"); }
-function liftCurtain(node) {
+// A row the owner uncovered stays uncovered on this device (#3536): he read it once and should not have to tap
+// it every morning. The key is a hash of the row's own words, so nothing about the row is written down, and a
+// row whose words change is covered again. Choosing 遮住敏感 from the menu covers everything and forgets them.
+const LIFTED_KEY = "co-rem-lifted", LIFTED_MAX = 300;
+let liftedRows = (() => { try { return new Set(JSON.parse(localStorage.getItem(LIFTED_KEY) || "[]")); } catch (error) { return new Set(); } })();
+function curtainKey(node) {
+  const words = (curtainRow(node) || node).textContent.replace(/\s+/g, " ").trim();
+  let hash = 5381;
+  for (let i = 0; i < words.length; i++) hash = (hash * 33 ^ words.charCodeAt(i)) >>> 0;
+  return hash.toString(36) + "." + words.length;
+}
+function rememberLift(node) {
+  liftedRows.delete(curtainKey(node));
+  liftedRows.add(curtainKey(node));
+  liftedRows = new Set([...liftedRows].slice(-LIFTED_MAX));
+  readerStorage(LIFTED_KEY, JSON.stringify([...liftedRows]));
+}
+function forgetLifts() {
+  liftedRows = new Set();
+  readerStorage(LIFTED_KEY, "[]");
+  if (typeof document !== "undefined") uncurtain(document);  // so the level, applied next, covers them again
+}
+function liftCurtain(node, { remember = true } = {}) {
+  if (remember) rememberLift(node);
   const row = curtainRow(node);
   for (const one of row ? [...row.querySelectorAll(".curtain")].filter(other => curtainRow(other) === row) : [node]) {
     one.classList.add("lifted");
