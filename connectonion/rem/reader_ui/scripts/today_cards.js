@@ -1055,22 +1055,6 @@ function openToday(path) {
     target?.focus({ preventScroll: true });
   });
 }
-// One action per line, the card's own lead, named for a list. "Open" is the line itself, so a row with nothing
-// to do still says so in words rather than leaving the click unsaid.
-function rowAction(next, group) {
-  const name = firstName(group.r);
-  if (next.step === "send" || next.step === "recheck") {
-    const button = el("button", { type: "button", class: "btn-line row-act review-reply", text: t("Review the reply to {name}", { name }) });
-    button.onclick = () => { todayOpen = group.r.path; redrawKeepingScroll(); openDraft(document.querySelector("#today-detail .qcard")); };
-    return button;
-  }
-  if (next.step === "open") {
-    const button = el("button", { type: "button", class: "btn-quiet row-act", text: t("Open this item") });
-    button.onclick = () => openToday(group.r.path);
-    return button;
-  }
-  return stepAction(next, group, next.step === "done" ? "btn-quiet row-act" : "btn-line row-act");
-}
 // What it is, said on the line (sprint review: the one task among eleven reads like a reply until it is opened).
 function rowType(entry) {
   const draft = threadDraft(entry);
@@ -1078,19 +1062,6 @@ function rowType(entry) {
   if (draft && /[\[［【]/.test(draft.body || "") && !draft.status?.startsWith("no_reply")) return "decision";
   if (threadKind(entry) || draft?.provider || draft) return "reply";
   return "fyi";
-}
-// The right end's first word: the draft's own state, when it has one.
-function rowState(entry) {
-  const draft = threadDraft(entry);
-  if (draft?.status === "prepared") return t("Draft ready");
-  if (draft?.status === "no_reply") return t("No reply needed");
-  return null;
-}
-// Days, compact and tabular: 12d, or 3d overdue in the red the cards used. Nothing to count says nothing.
-function rowDays(entry) {
-  const late = overdueDays(entry.t);
-  const days = late || (entry.t.since ? daysSince(entry.t.since) : null);
-  return days == null ? null : { text: days === 1 ? t("1d") : t("{n}d", { n: days }), late: !!late };
 }
 // Why this is on the list at all, in one grey line (owner, sprint review: he does not mind the information, he
 // has no reliable way to decide). It also names the rows he can leave alone today, and the person a second row
@@ -1159,52 +1130,35 @@ function rowReason(row, next) {
   if (queuedReply(entry)?.state === "queued") return withSame(t("A reply is queued."));
   return withSame(t("On your list today."));
 }
-// The ask, cut where a reader would cut it: the first sentence that fits, else 72 characters on a word boundary.
-function rowAsk(words) {
-  const text = String(words || "").trim();
-  if (text.length <= 72) return text;
-  const head = text.slice(0, 72), sentence = head.match(/^[\s\S]*[.。;；!?！？]/);
-  return sentence && sentence[0].trim().length >= 24 ? sentence[0].trim() : head.replace(/\s+\S*$/, "") + "…";
-}
-// The rest of the row's verbs, behind ⋯: the page, the mail thread, and the one name for closing it (Done).
-function rowMenu(group, next) {
-  const entry = next.entry, url = threadUrl(queuedReply(entry), threadKind(entry));
-  const close = (event) => closeEntries(event.currentTarget.closest(".today-row"), [entry]);
-  const done = el("button", { type: "button", class: "row-menu-item", role: "menuitem", text: t("Done"), ...snapshotWhy("This is an offline snapshot; open REM to mark it.") });
-  done.onclick = close;
-  const menu = el("div", { class: "row-menu", role: "menu", hidden: "" }, [
-    el("a", { class: "row-menu-item", role: "menuitem", href: href(group.r), text: t("Open {name}'s page", { name: firstName(group.r) }) }),
-    url ? el("a", { class: "row-menu-item", role: "menuitem", href: url.href, target: "_blank", rel: "noopener", text: t("Open the {channel} thread", { channel: url.channel }) }) : null,
-    done]);
-  return menu;
-}
-// The line itself, read in this order: the source's mark, who, the ask in verb-first words, and on the right what
-// it is and how many days. The second line is the reason it is here. No button until the row is hovered or focused.
-function compactRow(row, index, total) {
+// A Today line is the Waiting-for-you row (bauRow, #3603; owner, 2026-12-01: «跟 to-do list 里面的一样的 UI…完成啊什
+// 么之类的，这些都一样的 UI»). The same done mark, sentence, name, pills, age and reserved Snooze / Details; Today
+// adds only what the row has a place for: why the line is up here as its grey second line, and what kind of thing
+// it is as a pill when it is not a plain reply. The sentence and Details open the item's thread beside the list;
+// a reply that is ready opens on its draft, as the row's old «Review the reply» did.
+function todayLine(row, index, total) {
   const { group } = row, { r, entries } = group, next = groupStep(entries), entry = next.entry;
   // A draft whose time has gone, or that still holds a placeholder, says so on the row (#3439): the index must not
   // promise a ready send the detail will refuse.
   const draft = (next.step === "send" || next.step === "recheck") ? threadDraft(entry) : null;
   const recheck = draft && typeof draftRecheck === "function" ? draftRecheck(entry, draft) : null;
-  const state = recheck ? t("Recheck") : rowState(entry), type = rowType(entry), days = rowDays(entry), reason = rowReason(row, next);
-  const open = el("button", { type: "button", class: "today-row-open", "aria-expanded": String(todayOpen === r.path),
-    "aria-controls": "today-detail" }, [
-    el("span", { class: "src-box" }, [kindBadge(entry)]),
-    el("span", { class: "row-who", text: threadWho(r) }),
-    el("span", { class: "row-ask", text: rowAsk(morningWords(entry.t.text, r, entry.t).words) }),
-    el("span", { class: "row-end" }, [
-      state ? el("span", { class: "row-state", text: state }) : null,
-      el("span", { class: "row-type", text: t({ reply: "Reply", task: "Task", decision: "Decision", fyi: "FYI" }[type]) }),
-      days ? el("span", { class: "row-when" + (days.late ? " late" : ""), text: days.text }) : null])]);
-  open.onclick = () => openToday(r.path);
-  const more = el("button", { type: "button", class: "row-more", "aria-haspopup": "menu", "aria-label": t("More actions") });
-  const menu = rowMenu(group, next);
-  more.onclick = event => { event.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) menu.querySelector(".row-menu-item")?.focus(); };
-  return el("li", { class: "today-row" + (todayOpen === r.path ? " on" : "") + (reason.includes("let this go") ? " row-let-go" : ""),
-    "data-path": r.path, "data-step": next.step, "data-type": type, "data-index": String(index + 1), "data-total": String(total),
-    ...(recheck ? { "data-recheck": recheck.kind } : {}) },
-    [open, reason ? el("p", { class: "row-reason", text: reason }) : null,
-      el("div", { class: "row-acts" }, [rowAction(next, group), more, menu])]);
+  const type = rowType(entry), reason = rowReason(row, next);
+  const kind = recheck ? t("Recheck") : type === "reply" ? "" : t({ task: "Task", decision: "Decision", fyi: "FYI" }[type]);
+  const open = () => {
+    if ((next.step === "send" || next.step === "recheck") && todayOpen !== r.path) {
+      todayOpen = r.path;
+      redrawKeepingScroll();
+      return openDraft(document.querySelector("#today-detail .qcard"));
+    }
+    openToday(r.path);
+  };
+  // Live, a closed line leaves with the page's one Undo, as every Today close does; a snapshot can only tick it in
+  // place, as Waiting for you does.
+  const close = (done, state, until, node) => liveHere() && done ? closeEntries(node, [entry], state, null, until) : bauCloseEntry(entry, done, state, until);
+  return bauRow(entry, { select: false, open, close, sub: reason, pills: kind ? [kind] : [],
+    attrs: { class: "today-row" + (todayOpen === r.path ? " on" : "") + (reason.includes("let this go") ? " row-let-go" : ""),
+      "data-path": r.path, "data-step": next.step, "data-type": type, "data-index": String(index + 1), "data-total": String(total),
+      ...(recheck ? { "data-recheck": recheck.kind } : {}) },
+    mainAttrs: { class: "today-row-open", role: "button", tabindex: "0", "aria-expanded": String(todayOpen === r.path), "aria-controls": "today-detail" } });
 }
 // One topic, one line (sprint review: two of the three "start here" slots were one PR series). Two people whose
 // asks both name the same project page share a line; the second is named in that line's reason and keeps their own

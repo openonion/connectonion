@@ -20,7 +20,7 @@ const UI = {
   // names do not fit under a picture at 11px, so the rail has a short word for each (the names stay in aria-label).
   en: { "Never mention": "Never", "More of this card": "More", "Waiting on you, in the rail": "Waiting", "Organisations, in the rail": "Orgs", "Agent sessions, in the rail": "Sessions", "Opportunities, in the rail": "Opps", "Memory changes, in the rail": "Changes" },
   zh: {
-    "No model calls recorded": "没有记录到模型调用",
+    "No model calls recorded": "没有记录到模型调用", "{n} run · tokens not recorded": "跑了 {n} 次 · 没有记录用量", "{n} runs · tokens not recorded": "跑了 {n} 次 · 没有记录用量", "not started yet": "还没开始",
     "Token count unavailable": "暂无 token 用量",
     "{n} tokens recorded · partial": "已记录 {n} tokens（部分）",
     "{n} tokens": "{n} tokens",
@@ -542,7 +542,7 @@ const UI = {
     "No reply needed": "无需回复", "FYI": "知会", "1d": "1 天", "{n}d": "{n} 天",
     "You can let this go today.": "今天可以不管。", "Handed over — you can let this go today.": "已交给智能体 — 今天可以不管。",
     "{n} asks on the same thing.": "{n} 条是同一件事。", "Promised, and {n} days late.": "承诺过，已经拖了 {n} 天。",
-    "Waiting {n} days for an answer.": "已经等了 {n} 天没回。", "· {name} on the same thing": "· 同一件事还有 {name}",
+    "Waiting {n} days for an answer.": "已经等了 {n} 天没回。", "On your list today.": "今天要处理。", "· {name} on the same thing": "· 同一件事还有 {name}",
     "Open {name}'s page": "打开 {name} 的页面", "+{n} more · all {total}": "还有 {n} 件 · 全部 {total} 件",
     "Also on this:": "同一件事还有：", "{channel} thread": "{channel} 会话",
     "Handing 1 thing to {agent}…": "正在把 1 件事交给 {agent}…", "Handing {n} things to {agent}…": "正在把 {n} 件事交给 {agent}…",
