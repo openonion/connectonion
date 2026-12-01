@@ -64,7 +64,8 @@ A 4px grid: every gap and padding is a multiple of 4. The named steps are `--u1`
 
 | Token | Light | Meaning |
 |---|---|---|
-| `--canvas` | #f2f5f8 | featherlight Cold Porcelain rail surface (`B >= G >= R`, never warm cream) |
+| `--canvas` | #fdfdfe | the page: white on white (#3589), a breath of blue so it is never warm (`B >= G >= R`) |
+| `--rail-bg` | #fafbfd | the rail: a hair off the page, told apart by its hairline |
 | `--paper` | #ffffff | crisp Cold Porcelain page canvas |
 | `--ink` | #0d1315 | pure Obsidian ink, and the darkest step of any measure |
 | `--grey` | #4f5e66 | second cool slate ink: what explains a row (a sentence under a name, a date, a column head) |
@@ -92,6 +93,12 @@ theme follows without a second set. A strip that uses them always says in words 
 step means.
 
 Dark is the same names under the two theme selectors; a page never writes a dark value of its own.
+
+### White on white, told apart by depth (#3589)
+
+The page is white, and so is every sheet on it. A list or a card is told from the page by `--e1`: a hairline
+ring, a contact shadow and one soft layer under it. `--e2` is a raised panel, `--e3` a menu or a dialog. A page
+never tints its background to make a card visible, and a component never writes a shadow of its own.
 
 ### States and overlays (#3359 T1)
 
@@ -133,6 +140,9 @@ refuses a token nothing reads, so a token arrives with its first user.
   record, not in the row.
 - Numbers use tabular figures and align right; words align left.
 - Status is a word. A dot or a shade may repeat it; it may not replace it.
+- Hover adds to a row and takes nothing away (#3589): a tint, and actions that appear in a place the row
+  already keeps for them. No control is swapped for another under the pointer and the row keeps its height.
+- In a grouped list the group's name is the heaviest type; its rows are sentences in regular weight.
 
 ## Projects, the first place built on it
 
