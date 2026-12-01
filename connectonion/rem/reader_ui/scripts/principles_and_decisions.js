@@ -90,7 +90,7 @@ function pageSection(r, name) {
 
 // A principle page (rem-abstract): the sentence, the reason it keeps coming back, "Drawn from:" and the decisions
 // that produced it, then when to reach for it.
-const DRAWN_FROM = /^[ \t]*(?:\*\*)?(?:Drawn from|来自|源自|出自|提炼自|归纳自)(?:\*\*)?\s*[:：]?(?:\*\*)?[ \t]*$/im;
+const DRAWN_FROM = /^[ \t]*(?:\*\*)?(?:Drawn from|依据|来自|源自|出自|提炼自|归纳自)(?:\*\*)?\s*[:：]?(?:\*\*)?[ \t]*$/im;
 function principleParts(r) {
   const intro = known(r).intro, at = DRAWN_FROM.exec(intro), listed = line => /^\s*[-*]\s/.test(line);
   const after = at ? intro.slice(at.index + at[0].length).split("\n") : [];
