@@ -88,7 +88,7 @@ def page(request, tmp_path, monkeypatch):
 
 
 def _show(tab, hash_, level):
-    tab.evaluate("(level) => setPrivacy(level, { save: false })", level, isolated_context=False)
+    tab.evaluate("(level) => setPrivacy(level, { save: false, started: level === 'public' })", level, isolated_context=False)
     tab.evaluate("(hash) => { location.hash = hash; }", hash_, isolated_context=False)
     tab.locator("#main h1, #main .hits, #main .search-empty").first.wait_for()
     tab.wait_for_timeout(300)

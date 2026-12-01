@@ -100,7 +100,7 @@ function graphModel() {
 function graphDegree(n) { return GRAPH.adj.get(n.id)?.size || 0; }
 // A labelled-private record keeps its name only on this Mac and only while passages are shown.
 // A private page's name on the knowledge graph shows only at "Show all": a label cannot be curtained (#2840).
-function graphHidden(n) { return n.private && (!n.r || privacyLevel !== "all"); }
+function graphHidden(n) { return n.private && (!n.r || privacyLevel !== "all") || publicClosedRecord(n.r); }
 // The name in the reading language when the page has a current translation: its translated heading.
 function graphTitle(n) {
   // Masking wins for a private page (#3385); a course or team code reads as one after that (#3389).
@@ -311,9 +311,15 @@ function graphListed(parts) {
 // The first second (#3085): one sentence, counted from the map, that says what it shows. Each kind stands in
 // it beside its shape, so the sentence is also the key: no mark on the map is a shape alone, and the key is
 // where a newcomer starts reading, not under the fold. No instructions.
+// The map draws every page, but counts what the lists count (#3538): the owner is its hub, not one of the people he
+// knows, and a page held for review or a desk, bot or agent on a people page is drawn yet left out, as People leaves
+// them out. So the sentence's people and the unlinked ones add up to People's total.
+function graphTallied(nodes) {
+  return nodes.filter(n => !(REM.owner && n.id === REM.owner) && !n.r?.needs_review && !n.r?.service);
+}
 function graphSays(model) {
   const count = {};
-  for (const n of model.linked) count[n.k] = (count[n.k] || 0) + 1;
+  for (const n of graphTallied(model.linked)) count[n.k] = (count[n.k] || 0) + 1;
   const key = k => graphKey(k, count[k]), others = ["people", "projects", "orgs"].filter(k => count[k]).map(key);
   const hub = graphHubs(model.linked.filter(n => !graphHidden(n)), graphDegree, 1)[0];
   const open = hub && el("button", { type: "button", text: graphTitle(hub) });
@@ -325,25 +331,25 @@ function graphSays(model) {
 }
 // Under the map, quietly: what size means, and what the map does not draw.
 function graphLegend(model) {
-  const folded = REM.graph?.folded_sessions || 0, alone = {};
-  for (const n of model.isolated) alone[n.k] = (alone[n.k] || 0) + 1;
+  const folded = REM.graph?.folded_sessions || 0, alone = {}, isolated = graphTallied(model.isolated);
+  for (const n of isolated) alone[n.k] = (alone[n.k] || 0) + 1;
   const breakdown = Object.entries(alone).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => graphCount(k, n)).join(" · ");
   return el("footer", { class: "gx-legend" }, [el("span", { text: graphT("A bigger mark has more links") }),
     folded ? el("span", { text: graphT("{n} sessions folded into their projects", { n: folded }) }) : null,
-    model.isolated.length ? graphUnlinked(model, breakdown) : null]);
+    isolated.length ? graphUnlinked(isolated, breakdown) : null]);
 }
 // The records the map does not draw are one click away, as a list to open, never 372 dots (#3161). Tags give most of
 // them a link once the night tags them (#3093).
-function graphUnlinked(model, breakdown) {
-  const open = el("button", { type: "button", class: "gx-unlinked", text: graphT("Show the {n} unlinked records", { n: model.isolated.length }) });
+function graphUnlinked(isolated, breakdown) {
+  const open = el("button", { type: "button", class: "gx-unlinked", text: graphT("Show the {n} unlinked records", { n: isolated.length }) });
   open.onclick = () => {
     const kinds = new Map();
-    for (const n of model.isolated.filter(n => !graphHidden(n))) (kinds.get(n.k) || kinds.set(n.k, []).get(n.k)).push(n);
+    for (const n of isolated.filter(n => !graphHidden(n))) (kinds.get(n.k) || kinds.set(n.k, []).get(n.k)).push(n);
     openListSheet(graphT("Not linked yet"), el("div", { class: "gx-unlinked-list" }, [...kinds].map(([k, list]) =>
       el("section", {}, [el("h3", { text: graphCount(k, list.length) }), el("ul", {}, list.slice(0, 200).map(n =>
         el("li", {}, [n.r ? el("a", { href: href(n.r), text: graphTitle(n) }) : el("span", { text: graphTitle(n) })])))]))));
   };
-  return el("span", {}, [graphT("{n} records link to nothing yet", { n: model.isolated.length }) + ": " + breakdown + " · ", open]);
+  return el("span", {}, [graphT("{n} records link to nothing yet", { n: isolated.length }) + ": " + breakdown + " · ", open]);
 }
 function graphZoom() {
   return el("div", { class: "gx-zoom" }, [["+", "Zoom in", 1.4], ["−", "Zoom out", 1 / 1.4], ["⤢", "Fit", 0]].map(([text, name, by]) =>
@@ -1333,7 +1339,12 @@ const ENTRY_ZH = {
   "Linked from {list}": "{list}链接到这里", "{n} people": "{n} 个人", "1 person": "1 个人", "{n} organisations": "{n} 个组织",
   "1 organisation": "1 个组织", "{n} projects": "{n} 个项目", "1 project": "1 个项目", "named in {n} sessions": "{n} 个会话提到它",
   "named in 1 session": "1 个会话提到它", "last mentioned {date}": "最近一次提到是 {date}", "Still unknown: {names}": "还不知道：{names}",
-  "On this page": "本页内容"
+  "On this page": "本页内容",
+  "From 1 decision": "出自 1 项决定", "From {n} decisions": "出自 {n} 项决定", "seen {date}": "见于 {date}", "first seen {date}": "最早见于 {date}",
+  "last seen {date}": "最近见于 {date}", "You said this yourself": "你自己说过的", "REM read {m} decisions.": "REM 读了 {m} 项决定。",
+  "1 reason came back in three or more of them: inferred from what you decided, not a rule you declared.": "其中 1 个理由在三项以上的决定里反复出现：这是从你的决定里归纳出来的，不是你宣布过的规则。",
+  "{n} reasons came back in three or more of them: inferred from what you decided, not rules you declared.": "其中 {n} 个理由在三项以上的决定里反复出现：这些是从你的决定里归纳出来的，不是你宣布过的规则。",
+  "1 you said yourself.": "另有 1 条是你自己说过的。", "{n} you said yourself.": "另有 {n} 条是你自己说过的。"
 };
 function entryT(key, values = {}) {
   const words = uiLanguage === "zh" && ENTRY_ZH[key] || t(key);
@@ -1407,6 +1418,47 @@ function entryOf(r) {
   const model = entryModel(entryBody(r));
   ENTRY.set(r, { text: r.text, model });
   return model;
+}
+// ---------- a principle's standing (#3588) ----------
+// The owner saw four principles all dated the night the stage ran, each carrying its own "this is inferred" sentence.
+// What a principle rests on is on its page already: the decisions under Drawn from. Their evidence dates it.
+// The days a page's own evidence carries: the time REM recorded for a source, else the date on its line.
+function entryDays(r) {
+  const model = entryOf(r), trailer = model.sources.length ? [] : splitTrailers(r.text || "").sources.split(/,\s*/).filter(Boolean).map(text => ({ text }));
+  return [...model.sources, ...trailer].map(source => {
+    const context = (REM.source_context || {})[sourceId(source.text, source.plain)];
+    return context?.time ? calendarDay(context.time) : /\d{4}-\d{2}-\d{2}/.exec(source.text)?.[0] || "";
+  }).filter(Boolean);
+}
+// Inferred means it names decisions (rem-abstract's lift); one with none was said by the owner (rem-maintain) and is
+// dated by its own source. A decision that is named and no longer in the notebook still counts as named.
+function principleFacts(r) {
+  const drawn = entryOf(r).sections.flatMap(s => s.drawn);
+  const cited = drawn.map(item => /\]\(([^)\s]+\.md)/.exec(item)?.[1]).filter(Boolean).map(link => byPath(resolve(r.path, link))).filter(Boolean);
+  const days = (drawn.length ? cited : [r]).flatMap(entryDays).sort();
+  return { inferred: drawn.length > 0, count: drawn.length, first: days[0] || "", last: days.at(-1) || "" };
+}
+function principleStanding(r) {
+  const facts = principleFacts(r);
+  if (!facts.inferred) return [entryT("You said this yourself"), fmtDate(facts.last)].filter(Boolean).join(" · ");
+  const seen = !facts.first ? [] : facts.first === facts.last ? [entryT("seen {date}", { date: fmtDate(facts.first) })]
+    : [entryT("first seen {date}", { date: fmtDate(facts.first) }), entryT("last seen {date}", { date: fmtDate(facts.last) })];
+  return [entryT(facts.count === 1 ? "From 1 decision" : "From {n} decisions", { n: facts.count }), ...seen].join(" · ");
+}
+// The reason reads as a sentence: a label in front of it ("Pattern:") is the writer's scaffolding, not the owner's words.
+function principleLead(text) {
+  const said = String(text || ""), rest = said.replace(/^\s*(?:Pattern|模式|规律)\s*[:：]\s*/i, "");
+  return rest === said ? said : rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+// Said once, on the place: how much was read, how many reasons passed the three-decision bar, and that those are
+// REM's inference. An entry does not repeat it.
+function principlesNote() {
+  const all = inCategory("principles").map(principleFacts), inferred = all.filter(facts => facts.inferred).length, stated = all.length - inferred;
+  const parts = inferred ? [entryT("REM read {m} decisions.", { m: inCategory("decisions").length }),
+    entryT(inferred === 1 ? "1 reason came back in three or more of them: inferred from what you decided, not a rule you declared."
+      : "{n} reasons came back in three or more of them: inferred from what you decided, not rules you declared.", { n: inferred })] : [];
+  if (stated) parts.push(entryT(stated === 1 ? "1 you said yourself." : "{n} you said yourself.", { n: stated }));
+  return parts.join(" ");
 }
 // A source in words: what it is, who it is from, when. The identifier stays behind the row.
 function entrySourceWords(source) {
@@ -1496,7 +1548,8 @@ function entryHead(r, model, written) {
     el("div", { class: "gx-topic-name" }, [topic ? graphGlyph("knowledge", 32, r.private) : null, el("h1", { class: "gx-statement", text: title })]),
     aka.length ? el("p", { class: "entry-aka", text: entryT("Also known as {names}", { names: aka.join(" · ") }) }) : null,
     unwritten ? el("p", { class: "gx-lede", text: unwritten }) : null,
-    el("p", { class: "entry-meta" }, [entryT("Updated {date}", { date: fmtDate(r.updated) }),
+    // A principle is dated by what it rests on (#3588): the day the stage wrote the file says nothing about it.
+    el("p", { class: "entry-meta" }, [r.category === "principles" && written ? principleStanding(r) : entryT("Updated {date}", { date: fmtDate(r.updated) }),
       sources ? " · " : null, sources ? el("a", { href: href(r) + "&h=sources", text: entryT(sources === 1 ? "1 source" : "{n} sources", { n: sources }) }) : null]),
     pageTagRow(r), topic ? entryCounts(r) : null,
     // A tag page has the same Investigate control (#3140): it reads every page carrying the tag.
@@ -1509,6 +1562,16 @@ function permissionsPanel(r) {
   const lines = sec ? listItems(sec.text).filter(l => !isCalm(l)) : factItems;
   if (lines.length) {
     return panel("Permissions", [el("ul", { class: "perm-list" }, lines.map(line => el("li", { html: inline(line, r.path) })))]);
+  }
+  // On the owner's own reader the page's 策略 section says where they stand (#3542): the panel points there in
+  // one line instead of saying "none inferred yet" beside a section that has just said otherwise.
+  const policy = typeof policyOf === "function" ? policyOf(r) : null;
+  if (policy) {
+    const count = mode => policy.topics.filter(row => row.mode === mode).length;
+    const words = [t({ blocked: "Blocked", stranger: "Cannot reach your agent yet", contact: "Contact", whitelisted: "Whitelisted", admin: "Admin" }[policy.level] || "Stranger"),
+      ...[["auto", "{n} flow by themselves"], ["known", "{n} already discussed"], ["ask", "{n} ask first"], ["never", "{n} never"]]
+        .filter(([mode]) => count(mode)).map(([mode, words]) => t(words, { n: count(mode) }))];
+    return panel("Permissions", [el("p", { class: "perm-list" }, [el("a", { href: href(r) + "&h=policy", text: words.join(uiLanguage === "zh" ? "，" : ", ") })])]);
   }
   return panel("Permissions", [el("p", { class: "perm-empty", text: t("No permissions inferred yet") })]);
 }
@@ -1588,7 +1651,8 @@ function entryPage(r) {
   graphModel();
   const k = known(r), model = entryOf(r), ids = new Set(["sources"]), related = splitTrailers(r.text).related;
   const drawnTimeline = r.category === "knowledge" && !!topicTimeline(r);
-  const sections = model.sections.filter(s => !(drawnTimeline && s.title.toLowerCase() === "timeline"));
+  const sections = model.sections.filter(s => !(drawnTimeline && s.title.toLowerCase() === "timeline"))
+    .map((s, i) => r.category === "principles" && !i ? { ...s, text: principleLead(s.text) } : s);
   const text = el("div", { class: "entry-text note" }, sections.map(s => entrySection(r, s, ids)));
   if (related) text.appendChild(entryDrawn(r, [related], "Related"));
   const refs = entryMarks(r, text), written = model.sections.length > 0;

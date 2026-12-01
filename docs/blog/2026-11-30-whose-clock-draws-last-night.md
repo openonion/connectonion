@@ -1,0 +1,13 @@
+# Whose clock draws last night
+
+The owner opened Today in the afternoon and read 「昨夜」 over a curve whose axis began at 14:00. The natural conclusion was that the snapshot had drawn in UTC. Nobody's night starts at two in the afternoon. The bug report said the payload had lost its status block and the browser had fallen back to UTC.
+
+We went looking for the missing status and found it. The search had looked for `"status":{` while the JSON writes `"status": {` with a space. The notebook's timezone was there, and every run on the curve had begun in that zone's afternoon or evening. The axis was right. The word above it was wrong. REM had worked a daytime shift that day, and the heading had called it a night.
+
+The investigation still exposed something fragile. When a notebook has no timezone set, the status code reports `Unknown (UTC reporting fallback only)`, a sentence meant for people. Hand that sentence to `Intl.DateTimeFormat` as a zone and it throws `RangeError`. An older page carrying that value did not degrade to UTC. It broke. The fallback the code promised existed only in the status sentence.
+
+So the clock now has one owner. The payload carries the notebook's zone at the top level, read from its config. Every time on the page goes through one function that checks the zone is real before using it. If the zone is missing or unreadable, the page draws in UTC and says so in a line under the curve: times in UTC, this notebook has no timezone set. A guess the reader cannot see is a silent lie, and a stated fallback is honest. The heading now reads 「今天」 when every run began today after nine in the morning, and 「昨夜」 otherwise.
+
+Measuring it held two surprises. On the real notebook the before and after screenshots came out identical. By then it was past local midnight, and those afternoon runs really were last evening. The browser tests carry the claim instead. A run at 14:00 UTC in an invented notebook lands at that notebook's local hour on the axis, with no 14:00 anywhere. A payload whose zone we deliberately broke draws 14:00, shows the note and throws nothing. The heading test pins the page's own clock, so it gives the same answer at any hour.
+
+The second surprise came from CI. Our first push failed three unit tests that had passed on the developer's machine. Those tests lift one function out of the page on its own. Without the new zone helper beside it, the function had quietly fallen back to the machine's clock, and the developer's machine happened to share the notebook's zone. The CI runners live in UTC and caught it at once. The lesson was the same one twice over: a time without a named clock is only correct by coincidence.

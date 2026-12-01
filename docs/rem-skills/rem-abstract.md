@@ -62,6 +62,17 @@ one-off dressed up as a rule. Naming the decisions lets a reader check the
 abstraction rather than believe it. A notebook with one principle per decision
 has none.
 
+## Written as the user's rule, with no caveat of its own
+
+A notebook's four inferred principles each ended a paragraph with "this is an
+inference, not a separately stated standing rule", one opened with `Pattern:`,
+and a stated one read "the user explicitly asked for…" (#3588). The reader saw
+the caveat four times and each principle once. That a page is inferred is
+already on the page (the `Drawn from:` list) and is said once by the reader for
+the whole place, so the page itself opens with the reason, in the imperative
+voice of its title. A page that still carries the label or the sentence has it
+taken out, and nothing else changed.
+
 ## No `agenda/` or `opportunities/`
 
 Both are computed from Open threads and state on entity pages. Writing them in

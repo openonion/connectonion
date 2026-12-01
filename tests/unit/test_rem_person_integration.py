@@ -62,7 +62,7 @@ def test_person_contact_metric_is_a_true_readable_sentence(language, history):
       const stats = personStats({title: 'Mara Ostrowski', index: {relationship: {last_mail, weekly_messages}}});
       console.log(JSON.stringify(stats.children.map(cell => [cell.children[0].text, cell.children[1].text])));
     '''
-    result = run_js(['personStats', 'replyDuration', 'firstName', 'fmtDate', 'calendarDay', 't'], script)
+    result = run_js(['personStats', 'replyDuration', 'firstName', 'fmtDate', 'notebookZone', 'calendarDay', 't'], script)
     assert result[0] == (['54', 'mails this year' if language == 'en' else '封邮件往来 · 一年内']
                           if history == 'active' else ['9', 'mails exchanged' if language == 'en' else '封邮件往来'])
     assert 'undefined' not in json.dumps(result) and 'null' not in json.dumps(result)

@@ -60,13 +60,15 @@ model then reads both pages and each one's own mail with the `rem-same-person`
 Skill and answers yes or no. Yes folds the less written page into the more
 written one (archived, aliased, links rewritten); no keeps both, with the
 reason and what the shared address is (their own, an assistant's, a shared
-mailbox ...) in `.state/same-person.json`, so a pair is asked once; a judgement that fails is asked again the next day, after the pairs behind it. The daily
+mailbox ...) in `.state/same-person.json`, so a pair is asked once; a judgement that fails is asked again the next day, after the pairs behind it. One exception (#3537): a no given while the pair shared only a name is asked once more when one page later lists the address the other was made from, and that answer is final. An address counts for the page it was folded into, not the archived page `map.json` first gave it to. The daily
 round judges up to ten pairs involving an uninvestigated page before its
 investigation jobs. After a merge, the native round retargets the queued job
 to the kept page and removes duplicate jobs. Written-page pairs keep their
 later slot (up to two in-process, three native). In-process judgements appear
 as a `same-person` run in `co rem logs --usage`; all judgements count against
 the day's calls and the week's budget floor.
+
+A sync batch about a name hands its material to the investigated page that holds that name, not also to a never-investigated page found by that same name alone: a chat stub titled with a first name was given a colleague's mail, copied her page and showed her twice in People (#3537). A stub stays a lead when the batch carries its own address, handle or phone: that is its own chat, about someone else who shares the first name.
 
 A yes merges only when `address_role` is `their own`. A yes describing a
 delegate, shared mailbox, team inbox or unclear role is recorded as no.

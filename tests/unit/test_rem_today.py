@@ -169,7 +169,7 @@ def test_counterparty_debt_never_takes_an_owner_today_slot(tmp_path, timing):
 
 
 def test_waiting_cards_and_overdue_counts_ignore_counterparty_rows_in_old_snapshots():
-    result = _run_reader_js(reader_functions('todayGroups', 'personGroups', 'todayEntries', 'groupLate') + r'''
+    result = _run_reader_js(reader_functions('todayGroups', 'homeEntries', 'personGroups', 'queueEntries', 'todayEntries', 'groupLate') + r'''
       const mine = {r: {path: 'people/tariq.md'}, t: {key: 'mine', dir: 'mine', due: 2}};
       const theirs = {r: mine.r, t: {key: 'theirs', dir: 'theirs', due: 15}};
       const onlyTheirs = {r: {path: 'people/fern.md'}, t: {key: 'fern', dir: 'theirs', due: 20}};
@@ -394,18 +394,18 @@ def test_a_snapshot_today_row_closes_with_the_strips_words_like_the_live_one():
     assert result['closed'] == [['.qcard', ['feedback']]]
 
 
-@pytest.mark.parametrize('provider,label', [('outlook', 'Outlook reply'), ('gmail', 'Gmail reply'), ('lark', 'Lark'), ('session', 'session'), ('', 'Task')])
+@pytest.mark.parametrize('provider,label', [('outlook', 'Outlook reply'), ('gmail', 'Gmail reply'), ('whatsapp', 'WhatsApp reply'), ('lark', 'Lark reply'), ('codex', 'Session'), ('session', 'session'), ('', 'Task')])
 @pytest.mark.parametrize('prepared', [False, True])
 def test_task_state_never_overrides_channel_or_draft_badge(provider, label, prepared):
     if prepared and not provider:
         provider, label = 'gmail', 'Gmail reply'
-    result = _run_reader_js(reader_functions('threadKind', 'kindBadge', 'outlookMark') + r'''
+    result = _run_reader_js(reader_functions('threadKind', 'kindBadge', 'outlookMark', 'gmailMark', 'whatsappMark', 'larkMark', 'codexMark') + r'''
       const provider = PROVIDER, prepared = PREPARED;
       const entry = {r:{path:'people/fern.md', title:'Fern', category:'people'}, t:{text:provider ? 'You owe Fern feedback [1].' : 'You owe Fern feedback.'}};
       const draft = prepared ? {status:'prepared', provider, thread:'meeting'} : null;
       const REM = {owner:'people/avery.md', source_context:{}, today_queue:[{key:'fern', reply:{state:'task', provider, thread:provider ? 'mail:' + provider + ':meeting' : ''}}]};
       const doneKey = () => 'fern', citationId = () => provider + ':one';
-      const sourceChannel = kind => ({gmail:'Gmail', outlook:'Outlook', lark:'Lark', session:'session'}[kind] || kind);
+      const sourceChannel = kind => ({gmail:'Gmail', outlook:'Outlook', whatsapp:'WhatsApp', lark:'Lark', codex:'Session', session:'session'}[kind] || kind);
       const threadDraft = () => draft, morningWords = () => ({words:'Feedback', context:''}), contactFields = () => [];
       const company = () => '', calendarDay = day => day, threadWho = r => r.title;
       const href = () => '#fern', blockerTag = () => null, alsoOn = () => null, isDone = () => false;
@@ -413,7 +413,8 @@ def test_task_state_never_overrides_channel_or_draft_badge(provider, label, prep
       const el = (tag, attrs={}, children=[]) => ({tag, ...attrs, children});
       console.log(JSON.stringify(kindBadge(entry)));
     '''.replace('PROVIDER', json.dumps(provider)).replace('PREPARED', json.dumps(prepared)))
-    if provider == 'outlook':
+    # Every source that has a mark wears it (owner, 2026-11-29: 是什么显示什么); a source without one keeps its word.
+    if provider in ('outlook', 'gmail', 'whatsapp', 'lark', 'codex'):
         assert result['role'] == 'img' and result['aria-label'] == label
     else:
         assert result['text'] == label
@@ -423,7 +424,7 @@ def test_task_state_never_overrides_channel_or_draft_badge(provider, label, prep
 @pytest.mark.parametrize('status', ['prepared', 'no_reply'])
 def test_ready_draft_on_any_cited_thread_beats_owner_last(state, status):
     steps_order = re.search(r'const STEPS = .*?;', TEMPLATE.read_text()).group(0)
-    functions = steps_order + reader_functions('personCard', 'snapshotCloseLine', 'cardHead', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep',
+    functions = steps_order + reader_functions('personCard', 'snapshotCloseLine', 'cardHead', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'draftPanel', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep',
                                                'threadDraft', 'draftNote', 'mailboxLink', 'threadUrl')
     result = _run_reader_js(functions + 'const state = ' + json.dumps(state) + ', status = ' + json.dumps(status) + ';\n' + r'''
       const entry = {r:{path:'people/fern.md', title:'Fern'}, t:{text:'You owe Fern feedback. [1] [2]'}};
@@ -546,8 +547,13 @@ def test_today_card_speaks_chinese_where_rem_already_wrote_it():
 
 
 def test_the_owners_unnamed_rows_never_take_one_of_todays_five_places():
-    """Build 3b re-review: an owner row that names nobody is dropped before the five places are counted."""
-    result = _run_reader_js(reader_functions('personGroups', 'answered', 'waitingOnYou', 'todayGroups') + r'''
+    """Build 3b re-review: an owner row that names nobody is dropped from Today.
+
+    The five-place cap moved out of grouping on 2026-11-29 (the list shows four rows and the rest go in
+    its last row), so grouping now keeps every named person; what this test still holds is that the
+    owner's own row never becomes a Today group.
+    """
+    result = _run_reader_js(reader_functions('personGroups', 'answered', 'waitingOnYou', 'todayGroups', 'homeEntries') + r'''
       const REM = {owner: 'people/owner.md'};
       const row = (path, n) => ({r: {path, title: path}, t: {text: 'ask ' + n}});
       const ranked = [row('people/owner.md', 0), ...[1, 2, 3, 4, 5, 6].map(n => row('people/p' + n + '.md', n))];
@@ -555,7 +561,8 @@ def test_the_owners_unnamed_rows_never_take_one_of_todays_five_places():
       const doneKey = entry => entry.r.path + '\n' + entry.t.text;
       console.log(JSON.stringify(todayGroups(ranked).map(group => group.r.path)));
     ''')
-    assert result == ['people/p1.md', 'people/p2.md', 'people/p3.md', 'people/p4.md', 'people/p5.md']
+    assert result == ['people/p1.md', 'people/p2.md', 'people/p3.md', 'people/p4.md', 'people/p5.md', 'people/p6.md']
+    assert 'people/owner.md' not in result
 
 
 def test_the_queue_is_built_once_per_notebook_change(tmp_path, monkeypatch):
@@ -579,3 +586,322 @@ def test_the_queue_is_built_once_per_notebook_change(tmp_path, monkeypatch):
     assert today.queue(root)[0]["text"] != "changed by a caller"  # callers get their own copy
     book.write("projects/pilot.md", book.read("projects/pilot.md").replace("pilot review", "pilot review and invoice"))
     assert "invoice" in today.queue(root)[0]["text"] and len(built) == 2
+
+
+# Owner, 2026-11-29: the top of Today opened with the whole thread, its draft and its buttons — too much to read.
+# It is 3–4 summary lines now, each as light as a To-do or a Waiting row: where it came from, who, the one thing
+# being asked, how long, and the one action; the thread and the draft open under the line that is opened.
+TODAY_ROW = ['openToday', 'compactRow', 'rowAction', 'rowType', 'rowState', 'rowDays', 'rowReason', 'rowAsk', 'rowMenu', 'stepAction', 'cardStep', 'groupStep']
+
+# The page around a row, and the pipeline that decides which rows exist: the queue, the people's groups, the
+# deck's order, and the four lines the index draws from them.
+TODAY_LIST = ['todayGroups', 'todayCandidateGroups', 'homeEntries', 'personGroups', 'queueEntries', 'todayEntries',
+              'rankedEntries', 'morningEntries', 'threadKind', 'deckOrder', 'todayRowGroups', 'topicKeys', 'citedIds',
+              'pullSeries', 'sourceChannel', 'todayRowOrder', 'workReady', 'waitDays'] + TODAY_ROW
+
+
+def _rows_js(body, names=TODAY_ROW, prelude=None):
+    page = TEMPLATE.read_text()
+    # The page's own constants — the steps, the line count and the agents' names — read from the sheet rather than
+    # restated here, so a wrong TODAY_ROWS or a renamed step fails these tests instead of agreeing with them.
+    consts = '\n'.join(re.search(r'const ' + name + r' = .*?;', page).group(0) for name in ('STEPS', 'TODAY_ROWS', 'AGENT_NAMES'))
+    return _run_reader_js(consts + '\n' + reader_functions(*names) + (prelude or ROWS_PRELUDE + THREAD_KIND_STUB) + body)
+
+
+ROWS_PRELUDE = r'''
+      const REM = {live: true, owner: 'people/avery.md', as_of: '2026-11-08', today_queue: []};
+      let todayOpen = null, todayLead = null, redraws = 0, focused = [];
+      const redrawKeepingScroll = () => { redraws += 1; }, openDraft = card => focused.push(card), document = {querySelector: () => 'the-card'};
+      const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(Boolean)});
+      const morningWords = () => ({words: 'Review the pilot.', context: ''});
+      const threadWho = r => r.title, threadAge = () => '5 days', overdueDays = () => 0, groupLate = () => 0;
+      let daysSince = () => 12;
+      const qageNode = (late, t, r) => ({tag: 'span', class: 'qage' + (late ? ' late' : ''), text: late ? '2 days overdue' : '5 days'});
+      const firstName = r => r.title.split(' ')[0];
+      const kindBadge = entry => ({tag: 'span', class: entry.mark});
+      let reply = null, draft = null;
+      const threadDraft = entry => (entry && entry._draft) || draft, queuedReply = entry => (entry && entry._reply) || reply,
+        approvalTask = entry => (entry && entry._approval) || null, looksDone = () => false;
+      const threadContact = () => null, liveReaderAction = () => null,
+        rowTask = entry => (entry && entry._task) || null, handed = () => false, threadUrl = () => null, groupNeedsRecheck = () => false,
+        agentBusy = () => false, draftRecheck = () => null, blocksWork = () => false, isDone = () => false,
+        href = r => '#r=' + r.path, closeEntries = () => {},
+        draftNowButton = () => null, mailtoLink = () => null;
+      const group = (title, mark, extra = 0) => {
+        const r = {path: 'people/' + title.toLowerCase() + '.md', title}, rows = [{key: title, mark, r,
+          t: {dir: 'mine', text: 'You owe ' + title + ' a review.', since: '2026-11-03'}}];
+        for (let i = 0; i < extra; i += 1) rows.push({key: title + i, mark, r, t: {dir: 'mine', text: 'Another ask.', since: '2026-11-04'}});
+        return {r, entries: rows};
+      };
+'''
+
+# A row does not care which channel asked; the list does (a topic is partly the thread it came in on), so the rows'
+# harness stubs the badge's source and the list's harness uses the reader's own threadKind.
+THREAD_KIND_STUB = r'''
+      const threadKind = () => ({kind: 'gmail', channel: 'Gmail', mail: true});
+'''
+
+# The page around the list: the queue as the Host writes it, a citation that resolves the way it does in a real
+# snapshot (to the provider alone when the context was never archived), and the eleven items the owner saw.
+TODAY_LIST_PRELUDE = ROWS_PRELUDE + r'''
+      const doneKey = entry => entry.r.path + '\n' + entry.t.text;
+      const staleEntry = () => false, answered = entry => ['held', 'sent'].includes(entry._draft?.status),
+        waitingOnYou = entry => entry.t.dir === 'mine' && !entry.t.quiet && !staleEntry(entry) && !answered(entry),
+        ownerCounterpart = () => null;
+      const citationId = (r, n) => {
+        const line = String(r.text).split('\n').find(row => row.trim().startsWith('- [' + n + ']'));
+        return line ? line.trim().replace(/^- \[[^\]]+\]\s*/, '').split(' — ')[0].trim() : '';
+      };
+      const page = (name, ask, sources, replyRow = null, extra = {}) => {
+        const r = {path: 'people/' + name.toLowerCase().replace(/[^a-z]+/g, '-') + '.md', title: name, category: 'people',
+          text: '# ' + name + '\n\n## Open threads\n- ' + ask + '\n\n## Sources\n' + sources};
+        return {r, who: r, _reply: replyRow, t: {dir: 'mine', text: ask, since: '2026-11-17', quiet: false, closed: false, ...extra}};
+      };
+      const queued = (entry, section) => ({key: doneKey(entry), keys: [doneKey(entry)], record: entry.r.path,
+        section, reply: entry._reply, dir: entry.t.dir});
+'''
+
+
+def test_today_top_is_three_or_four_summary_rows_that_open_the_thread_beneath():
+    result = _rows_js(r"""
+      const groups = [group('Mara', 'gmail-mark'), group('Ines', 'outlook-mark', 2), group('Fern', 'whatsapp-mark'),
+        group('Tom', 'codex-mark'), group('Bea', 'gmail-mark')];
+      const rows = groups.slice(0, 4).map((g, i) => compactRow({group: g, also: []}, i, 4));
+      const line = rows[0].children[0], end = line.children[3];
+      line.onclick();
+      const opened = todayOpen;
+      line.onclick();
+      console.log(JSON.stringify({count: rows.length, opened, closed: todayOpen, redraws,
+        line: line.children.map(child => child.class === 'row-who' ? child.text : (child.class || child.text)),
+        ask: line.children[2].text,
+        end: end.children.map(child => child.text ?? child),
+        acts: rows[0].children.filter(child => child.class === 'row-acts').length,
+        act: rows[0].children[2].children[0].class, word: rows[0].children[2].children[0].text}));
+    """)
+    # Four lines, never the whole deck: the rest are one row of their own (todayCards).
+    assert result['count'] == 4
+    # A line is the source's mark, the name, the one ask and, on the right, what it is and how many days.
+    assert result['line'] == ['row-ask', None, 'row-ask', 'row-end'] or result['line'][0] == 'src-box'
+    assert result['ask'] == 'Review the pilot.'
+    # The type is on the line, not buried in the seventh row's words, beside how many days it has waited.
+    assert result['end'] == ['Reply', '12d']
+    # Its click opens that item's thread beside the list, and the open line says so; clicking again puts it away.
+    assert result['opened'] == 'people/mara.md' and result['closed'] is None and result['redraws'] == 2
+    # One verb and a ⋯, in a strip the row shows on hover; a row with nothing to send says so in words.
+    assert result['acts'] == 1 and result['act'] == 'btn-quiet row-act' and result['word'] == 'Open this item'
+
+
+def test_a_row_with_several_asks_says_how_many_more_and_a_reply_leads_with_its_review():
+    result = _rows_js(r"""
+      const many = compactRow({group: group('Ines', 'outlook-mark', 2), also: []}, 0, 1);
+      const sendGroup = group('Bea', 'gmail-mark');
+      reply = {state: 'queued', provider: 'gmail', thread: 'mail:gmail:pilot'};
+      draft = {status: 'prepared', provider: 'gmail', thread: 'mail:gmail:pilot', body: ''};
+      const send = compactRow({group: sendGroup, also: []}, 0, 1);
+      send.children[2].children[0].onclick();
+      console.log(JSON.stringify({reason: many.children[1].text, state: send.children[0].children[3].children[0].text,
+        act: send.children[2].children[0].class, word: send.children[2].children[0].text,
+        open: todayOpen, drafted: focused}));
+    """)
+    # The second line is the reason it is here; a prepared reply says so before it is opened.
+    assert result['reason'] == '3 asks on the same thing.'
+    assert result['state'] == 'Draft ready'
+    # A prepared reply's one action is the review that opens it; the line itself opens the thread.
+    assert result['act'] == 'btn-line row-act review-reply'
+    assert result['word'] == 'Review the reply to Bea'
+    assert result['open'] == 'people/bea.md'
+
+
+# Owner, 2026-11-29 (second pass on #3513): the real notebook opened Today on two lines — one PR series under two
+# names — with «+9 more» under them, while eleven things were waiting. Nothing was due within three days, so the
+# night wrote no row into the due section; the list's candidates were that section alone.
+def test_today_fills_four_rows_from_the_queues_own_order_when_nothing_is_due(tmp_path):
+    result = _rows_js(r"""
+      // Roger Yao and Jalaj Jain: the one PR series, cited through two different Outlook sources, and one mail
+      // thread in the queue's own reply — the pair the real snapshot holds.
+      const series = {provider: 'outlook', thread: 'mail:outlook:AQQk-PR-SERIES', state: 'task'};
+      const roger = page('Roger Yao', 'Jalaj asked the user to review and merge the team’s upstream PR series in order: “Please merge in order, starting at #2.” (2026-11-17) [15] — open as of 2026-11-24. The current list shows 90 of #2–#92 open and one closed [19].',
+        '- [15] outlook:9d71ce9ff0f9 — 2026-11-17\n- [19] https://github.com/openonion/oochat-android/pulls — 2026-11-24', series);
+      const jalaj = page('Jalaj Jain', 'Jalaj asked the user: review and merge the submitted Android series — “Please merge in order, starting at #2.” (2026-11-17) [32] — open as of 2026-11-18; #90 is closed and #91 follows #89 directly. [35]',
+        '- [32] outlook:ee48d718aa3f — 2026-11-17\n- [35] https://github.com/openonion/oochat-android/pull/90#issuecomment-6934235053 — 2026-11-17', series);
+      // The morning row the page drops: the owner's own words already answered it, so nobody is waiting.
+      const replied = page('Carolyn Reyes', 'The user owes Carolyn R&D records by 9 December 2026.',
+        '- [108] outlook:9d71ce9ff0f9 — 2026-11-13', {provider: 'outlook', thread: 'mail:outlook:records', state: 'replied'});
+      replied._draft = {status: 'sent'};
+      const others = ['Barbara Watson', 'Vern Chan', 'Dina Titkova', 'Richard Hale', 'Dodi Daryansah',
+        'Mara Ostrowski', 'Fern Vale', 'Ines Okafor', 'Tom Reilly'].map((name, i) =>
+        page(name, 'The user owes ' + name + ' an answer on item ' + i + '.', '- [' + (i + 2) + '] outlook:cite-' + i + ' — 2026-11-19',
+          {provider: 'outlook', thread: 'mail:outlook:ask-' + i, state: 'queued'}));
+      const items = [roger, jalaj, ...others];
+      REM.today_queue = [queued(roger, 'morning'), queued(jalaj, 'morning'), queued(replied, 'morning'),
+        ...others.map(entry => queued(entry, ''))];
+      const groups = todayGroups(items.filter(entry => !agentBusy(entry)));
+      const cards = deckOrder(todayCandidateGroups(groups, items));
+      const rows = todayRowGroups(cards);
+      const covering = rows.reduce((n, row) => n + row.group.entries.length
+        + row.also.reduce((sum, item) => sum + item.group.entries.length, 0), 0);
+      console.log(JSON.stringify({groups: groups.map(group => group.r.title), rows: rows.length,
+        who: rows.map(row => row.group.r.title), also: rows.map(row => row.also.map(item => item.group.r.title)),
+        covering, total: Math.max(11, covering),
+        reasons: rows.map((row, i) => compactRow(row, i, rows.length).children[1]?.class),
+        second: rows.map((row, i) => compactRow(row, i, rows.length).children[1]?.text)}));
+    """, names=TODAY_LIST, prelude=TODAY_LIST_PRELUDE)
+    # Before the fix: the due section was empty and the morning's two live rows were the whole candidate set.
+    assert result['groups'] == ['Roger Yao', 'Jalaj Jain']
+    # Four lines now, in the queue's own order, and the same items under them: +6 more · all 11.
+    assert result['rows'] == 4
+    assert result['who'] == ['Roger Yao', 'Barbara Watson', 'Vern Chan', 'Dina Titkova']
+    assert result['covering'] == 5 and result['total'] == 11
+    # The one PR series is one line; the second name is said in that line's grey reason.
+    assert result['also'][0] == ['Jalaj Jain']
+    assert all(not also for also in result['also'][1:])
+    assert 'Jalaj on the same thing' in result['second'][0]
+    # Every line, filled from the queue or not, keeps its grey sub-line.
+    assert result['reasons'] == ['row-reason'] * 4
+
+
+def test_two_asks_with_nothing_in_common_keep_their_own_rows():
+    result = _rows_js(r"""
+      const one = page('Mara Ostrowski', 'Mara asked for a pilot review.', '- [1] outlook:cite-mara — 2026-11-19',
+        {provider: 'outlook', thread: 'mail:outlook:mara', state: 'queued'});
+      const two = page('Fern Vale', 'Fern asked about the invoice.', '- [1] outlook:cite-fern — 2026-11-19',
+        {provider: 'outlook', thread: 'mail:outlook:fern', state: 'queued'});
+      const rows = todayRowGroups(personGroups([one, two]));
+      console.log(JSON.stringify({rows: rows.length, also: rows.map(row => row.also.length)}));
+    """, names=TODAY_LIST, prelude=TODAY_LIST_PRELUDE)
+    assert result['rows'] == 2 and result['also'] == [0, 0]
+
+
+
+# Owner, 2026-11-30 (option A): the four lines are ordered by work first, then by how long the ask has waited. A line
+# with something to do — a draft REM prepared, a yes/no REM prepared, an agent that has finished — is above every
+# line that only waits, however old the waiting one is; within a tier the longest wait comes first; and the grey
+# reason of a line with work says the work, never only the days.
+WORK_TODAY = ['summaryHere', 'agentDone', 'agentClause', 'agentWaits', 'glanceCut'] + TODAY_LIST
+DAYS_JS = r'''
+      // The day an ask arrived, counted back from the page's own as_of.
+      const at = days => new Date(Date.UTC(2026, 10, 8) - days * 86400000).toISOString().slice(0, 10);
+      daysSince = since => Math.round((Date.UTC(2026, 10, 8) - Date.parse(since + 'T00:00:00Z')) / 86400000);
+'''
+
+
+def test_a_line_with_work_ready_is_above_a_line_that_only_waited_longer():
+    result = _rows_js(r"""
+      const old = page('Ines Okafor', 'Ines asked for the invoice.', '- [1] outlook:cite-ines — 2026-09-14',
+        {provider: 'outlook', thread: 'mail:outlook:ines', state: 'queued'}, {since: at(55)});
+      const ready = page('Mara Ostrowski', 'Mara asked for a pilot review.', '- [1] outlook:cite-mara — 2026-10-27',
+        {provider: 'outlook', thread: 'mail:outlook:mara', state: 'queued'}, {since: at(12)});
+      ready._task = {agent: 'codex', result: 'completed', summary: 'Organised 91 pages of the pilot.'};
+      // Python ranked the 55-day one first; the work is what decides.
+      REM.today_queue = [queued(old, 'today'), queued(ready, 'today')];
+      const rows = todayRowGroups(todayGroups([old, ready]));
+      console.log(JSON.stringify({who: rows.map(row => row.group.r.title), work: rows.map(row => workReady(row.group)),
+        waiting: rows.map(row => waitDays(row.group)),
+        reasons: rows.map((row, i) => compactRow(row, i, rows.length).children[1]?.text)}));
+    """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
+    # The finished agent's line is first, whatever the other one's age, and it says what can be done with it.
+    assert result['who'] == ['Mara Ostrowski', 'Ines Okafor']
+    assert result['work'] == [True, False] and result['waiting'] == [12, 55]
+    # The report's own sentence, in the row's short shape: the verb and the amount (owner, 2026-11-30).
+    assert result['reasons'][0] == 'Codex organised 91 pages'
+    # The line with nothing to do still says its days, and only its days.
+    assert result['reasons'][1] == 'Waiting 55 days for an answer.'
+
+
+def test_a_prepared_draft_leads_and_says_it_can_be_sent_in_one_click():
+    result = _rows_js(r"""
+      const old = page('Fern Vale', 'Fern asked about the invoice.', '- [1] outlook:cite-fern — 2026-10-09',
+        {provider: 'outlook', thread: 'mail:outlook:fern', state: 'queued'}, {since: at(30)});
+      const drafted = page('Bea Lindqvist', 'Bea asked for the pilot numbers.', '- [1] outlook:cite-bea — 2026-11-03',
+        {provider: 'outlook', thread: 'mail:outlook:bea', state: 'queued'}, {since: at(5)});
+      drafted._draft = {status: 'prepared', provider: 'outlook', thread: 'mail:outlook:bea', body: ''};
+      REM.today_queue = [queued(old, 'today'), queued(drafted, 'today')];
+      const rows = todayRowGroups(todayGroups([old, drafted]));
+      console.log(JSON.stringify({who: rows.map(row => row.group.r.title), work: rows.map(row => workReady(row.group)),
+        reason: compactRow(rows[0], 0, rows.length).children[1]?.text}));
+    """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
+    assert result['who'] == ['Bea Lindqvist', 'Fern Vale'] and result['work'] == [True, False]
+    assert result['reason'] == 'Draft ready — about 30 seconds to send.'
+
+
+def test_a_prepared_yes_no_is_work_and_only_waits_are_counted_by_days():
+    result = _rows_js(r"""
+      const ask = (name, days, i) => page(name, 'The user owes ' + name + ' an answer.', '- [1] outlook:cite-' + i + ' — 2026-11-01',
+        {provider: 'outlook', thread: 'mail:outlook:' + i, state: 'queued'}, {since: at(days)});
+      const short = ask('Mara Ostrowski', 3, 'mara'), long = ask('Vern Chan', 40, 'vern'), mid = ask('Tom Reilly', 12, 'tom');
+      const approve = ask('Dina Titkova', 2, 'dina');
+      // A yes/no REM prepared: the item is a task, not a queued reply, so its step is approve (as in the queue).
+      approve._reply = {provider: 'outlook', thread: 'mail:outlook:dina', state: 'task'};
+      approve._approval = {kind: 'task', keys: [doneKey(approve)]};
+      // Python's order is the day it ranked them; the owner's order is work, then the longest wait.
+      REM.today_queue = [short, long, mid, approve].map(entry => queued(entry, 'today'));
+      const rows = todayRowGroups(todayGroups([short, long, mid, approve]));
+      console.log(JSON.stringify({who: rows.map(row => row.group.r.title), work: rows.map(row => workReady(row.group)),
+        reason: compactRow(rows[0], 0, rows.length).children[1]?.text,
+        rest: rows.slice(1).map((row, i) => compactRow(row, i + 1, rows.length).children[1]?.text)}));
+    """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
+    # The REM-prepared yes/no is first although it is the newest; the rest wait longest first.
+    assert result['who'] == ['Dina Titkova', 'Vern Chan', 'Tom Reilly', 'Mara Ostrowski']
+    assert result['work'] == [True, False, False, False]
+    assert result['reason'] == 'REM prepared this — it only needs your yes/no.'
+    # The row's own words for a wait: "for an answer" from a week on, the plain days before it.
+    assert result['rest'] == ['Waiting 40 days for an answer.', 'Waiting 12 days for an answer.', 'Waiting 3 days.']
+
+
+# Owner, 2026-11-30: the grey line pasted the agent's whole report — "已整理 91 条 PR 的审查索引并确认截图证据缺口；
+# 尚未完成整组代码审查、测试或合并，留待早晨确认。" — which is long, cut by the row, and still the report's own voice.
+# The row takes the first clause, keeps the verb and the amount, says the one thing he must do, and never the narration.
+AGENT_REPORT = ('已整理 91 条 PR 的审查索引并确认截图证据缺口；尚未完成整组代码审查、测试或合并，留待早晨确认。')
+
+
+def _zh_js(body):
+    page = TEMPLATE.read_text()
+    ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
+    return ";\nUI.zh = " + ui + "; uiLanguage = 'zh';\n" + body
+
+
+def _report_row(entry_summary, name='Roger Yao'):
+    return _rows_js(r"""
+      const entry = page('""" + name + r"""', 'Jalaj asked the user to review and merge the team’s upstream PR series in order.',
+        '- [1] outlook:cite-roger — 2026-11-17', {provider: 'outlook', thread: 'mail:outlook:pr', state: 'task'},
+        {since: at(12)});
+      entry._task = {agent: 'codex', result: 'completed', summary: """ + json.dumps(entry_summary) + r"""};
+      REM.today_queue = [queued(entry, 'today')];
+      const row = todayRowGroups(todayGroups([entry]))[0];
+      const reason = compactRow(row, 0, 1).children[1].text;
+      console.log(JSON.stringify({reason, chars: [...reason].length, han: (reason.match(/[\u4e00-\u9fff]/g) || []).length}));
+    """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS + _zh_js(''))
+
+
+def test_the_agents_report_is_one_short_clause_the_owner_can_act_on():
+    result = _report_row(AGENT_REPORT)
+    # What it did, and what he must do — not its plan for the morning, and not the rest of the audit.
+    assert result['reason'] == 'Codex 已整理 91 条，等你确认'
+    # A row's reason is a glance: no more than 30 汉字 and 60 characters.
+    assert result['han'] <= 30 and result['chars'] <= 60
+
+
+def test_a_report_with_nothing_but_its_own_narration_says_only_that_it_is_done():
+    for summary in ['', '留待早晨确认。', '   ']:
+        result = _report_row(summary)
+        assert result['reason'] == 'Codex 已做完', summary
+
+
+def test_a_long_first_clause_is_cut_at_the_glance_and_ends_with_an_ellipsis():
+    result = _report_row('已核对完毕并整理了全部往来邮件证据与时间线以及每一封回信的措辞与附件共四十七件材料并逐项标注了缺口。')
+    assert result['reason'].endswith('…')
+    assert result['han'] <= 30 and result['chars'] <= 60
+
+
+def test_the_english_row_says_the_same_short_sentence():
+    result = _rows_js(r"""
+      const entry = page('Roger Yao', 'Jalaj asked the user to review and merge the team’s upstream PR series in order.',
+        '- [1] outlook:cite-roger — 2026-11-17', {provider: 'outlook', thread: 'mail:outlook:pr', state: 'task'},
+        {since: at(12)});
+      entry._task = {agent: 'codex', result: 'completed',
+        summary: 'Organised 91 pages of the pilot; still the raw specs, prices and cases are missing, awaiting your confirmation.'};
+      REM.today_queue = [queued(entry, 'today')];
+      const row = todayRowGroups(todayGroups([entry]))[0];
+      console.log(JSON.stringify({reason: compactRow(row, 0, 1).children[1].text}));
+    """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
+    assert result['reason'] == 'Codex organised 91 pages, waiting for your yes'

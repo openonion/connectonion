@@ -350,7 +350,7 @@
     main.reading > .page-nav > .toc-panel { display: none; }
   }
   @media (min-width: 1280px) {
-    main.reading { position: relative; display: grid; grid-template-columns: minmax(0, 740px) 260px; grid-auto-rows: min-content; gap: 0 48px; max-width: 1128px; margin: 16px 0 56px; padding: 28px 40px 64px; background: transparent; border: 0; border-radius: 0; box-shadow: none; align-items: start; }
+    main.reading { position: relative; display: grid; grid-template-columns: minmax(0, 740px) 260px; grid-auto-rows: min-content; gap: 0 48px; max-width: 1128px; margin: 16px auto 56px; padding: 28px 40px 64px; background: transparent; border: 0; border-radius: 0; box-shadow: none; align-items: start; }
     main.reading::before { content: ""; position: absolute; top: 8px; bottom: 32px; left: 16px; width: 788px; background: var(--paper); border: var(--hair) solid var(--rule); border-radius: var(--r-card); box-shadow: var(--e1); pointer-events: none; z-index: 0; }
     main.reading > :not(.page-nav) { grid-column: 1; min-width: 0; position: relative; z-index: 1; }
     main.reading > .page-nav { grid-column: 2; grid-row: 1 / 40; position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; padding: 4px 4px 16px 0; z-index: 1; }
