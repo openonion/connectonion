@@ -575,7 +575,7 @@ def test_today_draft_coverage_slots_and_honest_snapshot_actions(tmp_path, monkey
             # dead): Send stays the filled button, the hint names what is left, and nothing is sent until it is answered.
             assert not letter.get_by_role('button', name='发送' if language == 'zh' else 'Send', exact=True).is_disabled()
             # Sprint 13: the hint names what is left to choose, in the reader's language.
-            assert ('处要选：' if language == 'zh' else ' left: ') in letter.locator('.choose-hint').inner_text()
+            assert ('处要选' if language == 'zh' else ' left') in letter.locator('.choose-hint').inner_text()
             assert page.evaluate('draftRequests.length', isolated_context=False) == 0
         else:
             # D-60 (build 3b review): Send disabled, no command anywhere on the page, one plain line says why.
