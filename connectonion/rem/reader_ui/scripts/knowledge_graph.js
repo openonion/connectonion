@@ -1703,9 +1703,12 @@ function graphRailBlock(r) {
   return el("div", { class: "gx gx-attach" }, [graphLocal(r), topics.length ? el("p", { class: "gx-topic-line" }, [el("span", { text: graphT("Knowledge here") + " " }),
     ...topics.flatMap((n, i) => [i ? "、" : "", el("a", { href: href(n.r), text: graphTitle(n) })])]) : null]);
 }
-function attachPageNav(main, r, extraPanels = []) {
-  const toc = collectColumnToc(main);
+// An entry of fewer headings than this is read in one go: the side column does not print its headings again (#3097).
+const ENTRY_OUTLINE_FROM = 5;
+function attachPageNav(main, r, extraPanels = [], outlineFrom = 0) {
+  let toc = collectColumnToc(main);
   if (main.querySelector("#sources") && !toc.some(item => item.id === "sources")) toc.push({ title: t("Sources"), id: "sources" });
+  if (toc.length < outlineFrom) toc = [];
   const tocNode = toc.length ? tocPanel([el("ul", { class: "toc" }, toc.map(item =>
     el("li", {}, [el("a", { href: href(r) + "&h=" + encodeURIComponent(item.id), "data-target": item.id, text: item.title })])))]) : null;
   const permNode = permissionsPanel(r);

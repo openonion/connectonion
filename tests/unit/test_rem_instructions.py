@@ -13,11 +13,14 @@ def test_reply_draft_allows_undated_requests_within_its_instruction_budget():
     text = (useful_skills_dir() / 'rem-reply-draft/SKILL.md').read_text()
     # 6,000 until #3542 added the `topic` field (one line, 170 characters), then the public-project rule on
     # that line (330 more: when a reply may name a project the owner said is public, and what it must not
-    # touch). The budget was raised each time instead of tightening trialled rules to make room: every
-    # earlier rule is still there, word for word.
-    assert len(text) < 6_550
+    # touch): 6,550. #3301/#3312 then declared each owner slot's kind (time with a window, a proposed time and a
+    # count; yes/no; choose; text) and put the time zone in the body, so the owner clicks instead of typing: ~910
+    # more. The budget was raised each time instead of tightening trialled rules to make room: every earlier
+    # rule is still there, word for word.
+    assert len(text) < 7_600
     assert 'never when it touches unreleased plans, prices, customers' in text
     assert 'If it covers more than one or none, leave it empty' in text
+    assert 'One answer per slot' in text
     assert 'date not agreed' in text and 'no earlier agreement' in text
     assert 'days from Today if dated, else unknown' in text
     assert 'Dates must be in `material`' in text

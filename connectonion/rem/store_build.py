@@ -284,6 +284,9 @@ def _privacy_kind(record: str, text: str) -> str:
     first = text.partition("\n")[0]
     if PRIVATE.search(first):
         return "private_page"
+    # A device page names the owner's machines and where they are: owner-only, never shared (#3506).
+    if record.startswith("devices/"):
+        return "private_page"
     if record.startswith("orgs/") and PERSONAL_ORG_KIND.search(text):
         return "private_page"
     if record.startswith("projects/"):

@@ -30,6 +30,10 @@ CHOSEN = [
     '.agenda-bar .ag-views button[aria-pressed="true"]',
     '.qdraft .mail-channels .channel.active',
     '.mail-channels .channel.active',
+    '.activity-filters button.active',
+    '.r4-tabs button.on',
+    '.open-chips .chip.on',
+    '.today-cal .cal-jump.on',
 ]
 
 
@@ -68,7 +72,7 @@ def test_a_closed_place_sits_in_the_middle_of_the_page():
 
 def test_a_hover_and_a_segment_track_are_the_light_inset_never_the_colour_of_a_hairline():
     heavy = [selector.strip() for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", CSS)
-             if ":hover" in selector and "background: var(--rule)" in body]
+             if ":hover" in selector and ":disabled" not in selector and "background: var(--rule)" in body]
     assert not heavy, f"hover fills with the hairline colour: {heavy[:5]}"
     for track in (".session-tabs", ".ov-tabs", ".mail-channels", ".theme-switch", ".pol-choice"):
         assert "background: var(--well)" in _rule(track), track

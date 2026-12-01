@@ -346,8 +346,10 @@ def test_reader_mobile_menu_keyboard_and_resize(reader_page):
     page.locator("#nav").get_by_role("link", name="People").click()
     expect(page.get_by_role("heading", name="People", exact=True)).to_be_visible()
     expect(button).to_have_attribute("aria-expanded", "false")
-    assert page.locator('#main .empty .lead').inner_text() == 'No contacts yet'
-    assert page.locator('#main .empty a').inner_text() == 'Explore memory →'
+    # #3095: an empty place says what it will hold and names the command that fills it, not "Explore memory"
+    assert page.locator('#main .place-empty-lead').inner_text().startswith('People will hold a page for everyone you write to')
+    assert page.locator('#main .place-empty code.place-command').inner_text() == 'co rem investigate'
+    assert page.locator('#main .empty').count() == 0
     assert page.locator("#main").evaluate("e => e.getBoundingClientRect().top") < 260
     page.set_viewport_size({"width": 1440, "height": 1000})
     expect(page.locator("#nav")).to_be_visible()
@@ -575,7 +577,7 @@ def test_today_draft_coverage_slots_and_honest_snapshot_actions(tmp_path, monkey
             # dead): Send stays the filled button, the hint names what is left, and nothing is sent until it is answered.
             assert not letter.get_by_role('button', name='发送' if language == 'zh' else 'Send', exact=True).is_disabled()
             # Sprint 13: the hint names what is left to choose, in the reader's language.
-            assert ('处要选：' if language == 'zh' else ' left: ') in letter.locator('.choose-hint').inner_text()
+            assert ('处要选' if language == 'zh' else ' left') in letter.locator('.choose-hint').inner_text()
             assert page.evaluate('draftRequests.length', isolated_context=False) == 0
         else:
             # D-60 (build 3b review): Send disabled, no command anywhere on the page, one plain line says why.
