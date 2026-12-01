@@ -46,7 +46,7 @@ def _notebook(tmp_path, full=True):
     return root
 
 
-def _open(tmp_path, monkeypatch, full=True):
+def _open(tmp_path, monkeypatch, full=True, extra=()):
     from connectonion.rem import reader as rem_reader
     monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
     snapshot = rem_reader.snapshot
@@ -56,7 +56,14 @@ def _open(tmp_path, monkeypatch, full=True):
 
     monkeypatch.setattr(rem_reader, "snapshot", fixed_snapshot)
     path = tmp_path / "reader.html"
-    path.write_text(rem_reader.render(_notebook(tmp_path, full), local=True), encoding="utf-8")
+    root = _notebook(tmp_path, full)
+    if extra:
+        from rem_reader_notebook import _skill
+        from connectonion.rem.files import Notebook
+        day = lambda n: (FROZEN - timedelta(days=n)).date().isoformat()
+        for name, count, last, what in extra:
+            Notebook(root).write(f"skills/catalog/{name}.md", _skill(name, count, day(last), what, day(20)))
+    path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
     return path.as_uri()
 
 
@@ -174,4 +181,25 @@ def test_on_a_phone_the_tabs_are_one_row_and_a_skill_is_two_lines(browser, tmp_p
     assert row == {"nameFirst": True, "sameLine": True, "metaRight": True, "lineBelow": True, "family": False, "height": row["height"]}
     assert 44 <= row["height"] <= 80
     assert page.locator(".skill-table thead").evaluate("head => head.getClientRects().length") == 0
+    assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
+
+
+# How many characters of a cell a reader can see: those whose box sits inside the clamped cell.
+VISIBLE = """node => { const box = node.getBoundingClientRect(), text = node.firstChild, range = document.createRange();
+  let seen = 0;
+  for (let i = 0; i < text.length; i++) { range.setStart(text, i); range.setEnd(text, i + 1);
+    const r = range.getBoundingClientRect(); if (r.bottom <= box.bottom + 1 && r.right <= box.right + 1) seen++; }
+  return seen; }"""
+
+
+@pytest.mark.parametrize("width, phone", [(1440, False), (390, True)])
+def test_a_skill_says_what_it_does_in_at_least_eighty_readable_characters(browser, tmp_path, monkeypatch, width, phone):
+    # #3540: every description stopped at about sixty characters on one line, so a skill was picked by name alone.
+    long = ("Gathers the week's mail, calendar and shared-drive changes for Harbour Uni into one "
+            "plain-language brief that names each open request and who is waiting on it")
+    uri = _open(tmp_path, monkeypatch, extra=[("harbour-brief", 2, 4, long)])
+    page = _page(browser, uri, width, 900 if width == 1440 else 844, "#c=skills", phone=phone)
+    cell = page.locator('.skill-table tbody tr:has-text("harbour-brief") td.c-what .clamp')
+    assert cell.evaluate(VISIBLE) >= 80
+    assert cell.evaluate("n => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight))") <= 2
     assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")

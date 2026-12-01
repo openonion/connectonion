@@ -34,6 +34,8 @@ def outcomes(root, *, rows=None, prepared=None):
         result.append({**{key: draft.get(key, '') for key in ('to', 'subject', 'body', 'provider')},
                        'id': _id(kind, draft['id'] + draft['version']), 'kind': kind,
                        'draft_id': draft['id'], 'version': draft['version'], 'keys': keys, 'private': draft.get('private', False),
+                       **({'policy': draft['policy']} if draft.get('policy') else {}),
+                       **({'topic': draft['topic']} if draft.get('topic') else {}),
                        'title': members[0]['title'] if members else draft.get('to', ''),
                        'text': draft.get('gist') or draft.get('why') or '',
                        'blocked': kind == 'reply' and drafts.has_slots(draft.get('body', ''))})
@@ -48,6 +50,11 @@ def outcomes(root, *, rows=None, prepared=None):
         task = prepared_task(root, {**row, 'record': row.get('record') or row['key'].split('\n')[0]}) if kind == 'task' else {}
         result.append({**task, 'id': _id(kind, row['key']), 'kind': kind, 'keys': row['keys'],
                        'title': row['title'], 'text': row.get('reply', {}).get('promise') or row['text'], 'blocked': False})
+    # An ask the policy raised is the card for what it holds back: one card, not the reply and a question about it.
+    from . import policy
+    asked = [{**card, 'id': _id('flow', card['flow_id']), 'kind': 'flow', 'keys': [], 'blocked': False}
+             for card in policy.asks(root)]
+    result = [item for item in result if not any(policy.holds(card, item) for card in asked)] + asked
     queued = read_json(state_path(root, 'approvals.json'), {})
     return [item for item in result if queued.get(item['id'], {}).get('status') not in
             ('held', 'queued', 'dispatching', 'dispatched', 'done', 'sent', 'sending', 'scheduling', 'error')]
@@ -122,8 +129,54 @@ def withdraw(root, receipt):
         return _save(root, queue, {**record, 'status': 'cancelled', 'cancelled_at': service.now().isoformat()})
 
 
+def _answerer(item):
+    """Whose answer the owner is recording: his own, or the person whose call it was."""
+    from ..network.trust import nodes
+    return 'owner' if item['approver'] == nodes.OWNER else item['approver']
+
+
+def _flow(root, item, body, release_at):
+    """Yes to an ask. The answer is recorded, then whatever the ask held back goes through its own handler:
+    a reply into the 10-minute hold, a task into the queue. From there it is an ordinary outbox item."""
+    from ..network.trust import flow
+    from . import policy
+    flow.answer(root, item['flow_id'], True, decided_by=_answerer(item))
+    held = next((other for other in outcomes(root) if other['kind'] != 'flow' and policy.holds(item, other)), None)
+    if held is None:
+        return {**item, 'status': 'done', 'answer': 'allow'}
+    return {**ACTIONS[held['kind']](root, held, body, release_at), 'flow_id': item['flow_id']}
+
+
 # A new prepared outcome kind adds one handler here; the reader renders the common fields.
-ACTIONS = {'reply': _reply, 'handled': _handled, 'task': _task}
+ACTIONS = {'reply': _reply, 'handled': _handled, 'task': _task, 'flow': _flow}
+
+
+def decline(root, ids):
+    """No to an ask: recorded as a deny by whoever's call it was; what it held back stays unsent."""
+    from ..network.trust import flow
+    with maintenance_lock(root):
+        available = {item['id']: item for item in outcomes(root) if item['kind'] == 'flow'}
+        queue, results = read_json(state_path(root, 'approvals.json'), {}), []
+        for key in dict.fromkeys(ids):
+            item = available.get(key)
+            if item is None:
+                results.append({'id': key, 'status': 'error', 'error': 'Only a waiting question can be declined; reload Today'})
+                continue
+            flow.answer(root, item['flow_id'], False, decided_by=_answerer(item))
+            results.append(_save(root, queue, {**item, 'status': 'cancelled', 'stopped': 'declined',
+                                               'cancelled_at': service.now().isoformat()}))
+        return {'results': results}
+
+
+def expire_asks(root, at=None):
+    """Host tick: an ask nobody answered in 24 hours is a deny, and its card goes with the reason."""
+    from ..network.trust import flow
+    with maintenance_lock(root):
+        waiting = {item['flow_id']: item for item in outcomes(root) if item['kind'] == 'flow'}
+        queue = read_json(state_path(root, 'approvals.json'), {})
+        return [_save(root, queue, {**waiting[row['ref']], 'status': 'cancelled', 'stopped': 'ask-expired',
+                                    'cancelled_at': service.now().isoformat()})
+                for row in flow.expire(root, at) if row['ref'] in waiting]
 
 
 def approve(root, ids, *, bodies=None):
@@ -140,6 +193,11 @@ def send_direct(root, draft_id):
     item = next((item for item in outcomes(root) if item.get('draft_id') == draft_id and item['kind'] == 'reply'), None)
     # A reply that carries a fact labelled private is the owner's to send, whoever it goes to (#3121, #2838).
     if not item or item.get('private'):
+        return None
+    from . import policy
+    decided = policy.gate_reply(root, item)
+    if decided is not None and not decided.allowed:
+        policy.hold_back(root, draft_id, decided.rule)  # an ask is now its Today card; a deny leaves it his to send
         return None
     return _approve(root, [item['id']], by='rem', release_at=_waking_hours(root, service.now() + timedelta(minutes=10)))
 
@@ -202,6 +260,7 @@ def release(root, *, at=None, dispatch=None):
     """Host tick; claim before external IO. Ambiguous failures never auto-resend."""
     at = at or service.now()
     with maintenance_lock(root):
+        _stop_what_changed(root)
         queue = read_json(state_path(root, 'approvals.json'), {})
         ready = [item for item in queue.values() if
                  (item['status'] == 'held' and at >= datetime.fromisoformat(item['release_at']))
@@ -209,6 +268,27 @@ def release(root, *, at=None, dispatch=None):
     # Release due replies before starting potentially long task turns.
     ready.sort(key=lambda item: item['kind'] == 'task')
     return [value for item in ready if (value := _release_one(root, item['id'], at, dispatch))]
+
+
+def _stop_what_changed(root):
+    """REM decided ten minutes ago; the owner may have said never since, on the page or in the policy.
+    Read both again on every tick while a reply REM queued is held, and cancel it as Undo would."""
+    from ..network.trust import record
+    from . import policy
+    queue = read_json(state_path(root, 'approvals.json'), {})
+    for item in [item for item in queue.values() if item['status'] == 'held' and item.get('by') == 'rem' and item['kind'] == 'reply']:
+        reason = policy.stopped(root, item)
+        if not reason:
+            continue
+        if item.get('receipt'):
+            drafts.mail_client('outlook').cancel_scheduled(item['receipt']['id'])
+        saved = read_json(drafts.path(root, item['draft_id']), {})
+        if saved.get('version') == item['version'] and saved.get('status') == 'held':
+            write_json(drafts.path(root, item['draft_id']), {**saved, 'status': 'prepared', 'send': 'owner', 'policy': reason})
+        _save(root, queue, {**item, 'status': 'cancelled', 'stopped': reason, 'cancelled_at': service.now().isoformat()})
+        record.append(root, flow='tell', ref='decision:drafts:' + item['draft_id'], via=item.get('provider', ''),
+                      what=[{'title': item.get('subject') or item['title']}], to=policy.recipients(root, item.get('to', '')),
+                      **{'class': 'denied'}, outcome='deny', decided_by='rule', rule=reason)
 
 
 def _waits(root, key):
@@ -244,6 +324,9 @@ def _release_one(root, key, at, dispatch):
     except (RemError, ValueError, RequestException, HTTPError, HttpError) as error:
         value = {**item, 'status': 'error', 'error': str(error)}
     with maintenance_lock(root):
+        if value['status'] in ('sent', 'dispatched'):
+            from . import policy
+            policy.released(root, value)
         return _save(root, read_json(state_path(root, 'approvals.json'), {}), value)
 
 

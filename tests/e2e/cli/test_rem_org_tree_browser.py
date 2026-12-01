@@ -131,7 +131,10 @@ def test_org_list_names_units_inside_their_organisation_and_search_finds_it_by_a
     tops = page.evaluate("orgRows().length", isolated_context=False)
     assert tops <= page.evaluate("inCategory('orgs').filter(r => !r.parent).length", isolated_context=False)
     assert page.locator(".org-list h1").inner_text() == "Organisations"
-    assert page.locator(".org-list .category-head .mono").inner_text() == f"{tops} organisations"
+    # The head counts every organisation with a page, units included, as the graph does (#3538); the top-level
+    # rows the list shows are said beside it in words.
+    known, units = page.evaluate("[REM.totals.orgs.pages, inCategory('orgs').filter(r => byPath(r.parent)).length]", isolated_context=False)
+    assert page.locator(".org-list .category-head .mono").inner_text() == f"{known} organisations · {tops} at the top level · {units} units inside them"
     names = page.locator(".org-row .org-name a").all_inner_texts()
     assert "Kestrel squad" not in names and "Fieldwork studio" not in names
     assert len(names) + page.locator(".org-thin a").count() == tops

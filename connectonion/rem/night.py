@@ -69,7 +69,9 @@ def listing(root, *, rows=None):
 
 
 def summary(root):
-    outcomes = listing(root)
+    from .tags import once
+    # Status's card and its JSON each asked for the night's outcomes (#3514).
+    outcomes = once(root, "night_listing", lambda: listing(root))
     return {'items': len(outcomes),
             **{field: sum(row['kind'] == kind for row in outcomes) for field, kind in (
                 ('drafts', 'prepared'), ('already_handled', 'already_handled'), ('tasks', 'task'),

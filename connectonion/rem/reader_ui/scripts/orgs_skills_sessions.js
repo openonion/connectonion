@@ -254,8 +254,12 @@ Object.assign(ORG_UI_ZH, {
   "No messages in the last 90 days": "最近 90 天没有消息",
   "People": "人物", "{people}, by last contact": "{people}，按最近往来排列", "{people} in {units}, by last contact": "{people}，分属 {units}，按最近往来排列", "1 unit": "1 个单位",
   "1 more person": "还有 1 人", "{n} more people": "还有 {n} 人", "no contact on record yet": "还没有往来记录",
-  "Last contact {date}": "最近往来 {date}"
+  "Last contact {date}": "最近往来 {date}",
+  "{n} at the top level": "顶层 {n} 个", "{n} units inside them": "下属单位 {n} 个", "1 unit inside them": "下属单位 1 个"
 });
+// #3538's head line is said with the organisation pages' own words.
+const orgTableT = orgT;
+
 function orgFact(r, key, raw = false) {
   const fields = parseFacts(r).get(key) || r.facts?.[key] || [];
   const summary = ["What they do", "To you"].includes(key);
@@ -379,6 +383,16 @@ function orgListPlan(rows, query) {
   return { shown: shown.length, bands: ORG_BANDS.map(band => [band, full.filter(d => orgBand(d) === band[0])]),
     thin: shown.filter(orgThin).sort((a, b) => orgName(a.r).localeCompare(orgName(b.r))) };
 }
+// The title counts every organisation with a page, a unit inside another included, as the graph does (#3538: the
+// title said 51 where the graph said 73). A tag filter narrows it to the pages the list then holds; with none it is
+// the notebook's total. The list shows units under their organisation, so its rows are fewer, and the head says how
+// many in words rather than leaving a second bare total.
+function orgPagesShown() { return route().tag ? listRows("orgs").length : notebookTotal("orgs"); }
+function orgsTopLevel(rows) {
+  const units = listRows("orgs").filter(page => byPath(page.parent)).length;
+  if (rows === orgPagesShown()) return null;
+  return orgTableT("{n} at the top level", {n: rows}) + (units ? " · " + orgTableT(units === 1 ? "1 unit inside them" : "{n} units inside them", {n: units}) : "");
+}
 function orgsView() {
   const main = document.getElementById("main");
   main.textContent = "";
@@ -400,7 +414,10 @@ function orgsView() {
   find.onkeydown = event => { const first = body.querySelector(".org-name a, .org-thin a"); if (event.key === "Enter" && first) location.hash = first.getAttribute("href"); };
   draw();
   main.appendChild(el("div", { class: "ov org-list" }, [
-    el("div", { class: "category-head" }, [el("h1", { text: label("orgs") }), rows.length ? el("span", { class: "mono", text: orgT(rows.length === 1 ? "1 organisation" : "{n} organisations", { n: rows.length }) }) : null]),
+    // One number for one thing (#3538): the head counts every organisation with a page, a unit inside another
+    // included, as the graph does; the rows below are the top-level ones, said beside it in words.
+    el("div", { class: "category-head" }, [el("h1", { text: label("orgs") }), rows.length ? el("span", { class: "mono", text:
+      [orgT(orgPagesShown() === 1 ? "1 organisation" : "{n} organisations", { n: orgPagesShown() }), orgsTopLevel(rows.length)].filter(Boolean).join(" · ") }) : null]),
     rows.length ? find : null, body]));
 }
 function orgUnitNames(r, seen = new Set()) {
@@ -420,7 +437,7 @@ function orgPage(r) {
     return box;
   }
   const v = orgView(r);
-  box.append(...[orgStage(v), orgFacts(v), orgRhythm(v), orgPeople(v), orgMilestones(v), orgConnections(v)].filter(Boolean));
+  box.append(...[orgStage(v), orgFacts(v), orgRhythm(v), orgPeople(v), orgMilestones(v), orgConnections(v), typeof policySection === "function" ? policySection(r) : null].filter(Boolean));
   return box;
 }
 function svgEl(tag, attrs = {}, children = []) {
@@ -1076,23 +1093,65 @@ function sessionPlace(r) {
 }
 const SESSION_FOLLOW_UPS = new Map();
 function sessionFollowUps(r) {
-  if (!SESSION_FOLLOW_UPS.has(r.path)) SESSION_FOLLOW_UPS.set(r.path, listItems(sessionSection(r, "Follow-ups")).map(item => plainLine(item)).filter(Boolean));
-  return SESSION_FOLLOW_UPS.get(r.path);
+  const key = r.path + "\0" + uiLanguage;  // in the reader's language when the page was translated (#3587)
+  if (!SESSION_FOLLOW_UPS.has(key)) SESSION_FOLLOW_UPS.set(key, listItems(sessionPart(r, "Follow-ups") || sessionSection(r, "Follow-ups")).map(item => plainLine(item)).filter(Boolean));
+  return SESSION_FOLLOW_UPS.get(key);
 }
 const SESSION_STATE_MARK = { done: "✓", partial: "◐", abandoned: "–" };
 function sessionStateMark(r) {
   const outcome = r.session_summary ? r.session_outcome : "";
   return el("span", { class: "session-state " + (SESSION_STATE_MARK[outcome] ? outcome : "pending"), "aria-hidden": "true", text: SESSION_STATE_MARK[outcome] || "" });
 }
+// Each number on the row names what it counts (#3540). A run of same-titled sessions is one row: it read
+// 「1 轮 · 59 个会话」, the first session's turns beside the size of the run, so it looked like one session of 59
+// somethings. A run now says it is sessions with this title, and its turns are the whole run's.
+function sessionMeta(group, todo) {
+  const turns = group.reduce((n, r) => n + (r.session_turns || 0), 0);
+  const counts = group.length > 1 ? [t("{n} sessions with this title", { n: group.length }), t("{n} turns in all", { n: turns })]
+    : [t(turns === 1 ? "{n} turn" : "{n} turns", { n: turns })];
+  return [sessionPlace(group[0]), ...counts, todo ? t(todo === 1 ? "{n} to-do" : "{n} to-dos", { n: todo }) : ""].filter(Boolean).join(" · ");
+}
+// The page as it was already translated into the interface language, or nothing (#3587). Never a model call here.
+function sessionTranslation(r) {
+  if (uiLanguage === "en") return "";
+  const tags = Object.keys(r.translations || {});
+  const tag = tags.find(tag => tag === uiLanguage) || tags.find(tag => tag.toLowerCase().startsWith(uiLanguage + "-"));
+  return tag ? r.translations[tag] : "";
+}
+// A section in the reader's language. The translation keeps the page's sections in order and may translate their
+// headings, so a section is found by its place; a translation with another number of sections is not trusted.
+function sessionPart(r, name) {
+  const parts = text => (text || "").split(/^## /m).slice(1);
+  const original = parts(r.original ?? r.text), translated = parts(sessionTranslation(r));
+  const at = original.findIndex(part => part.startsWith(name + "\n"));
+  if (at < 0) return "";
+  const part = translated.length === original.length ? translated[at] : original[at];
+  return part.slice(part.indexOf("\n") + 1).trim();
+}
+// A title the import took from markup ("<task-notification>") or that has no words in it is not a title.
+function sessionRawTitle(title) {
+  return /^\s*</.test(title) || !/[\p{L}\p{N}]/u.test(title.replace(/<[^>]*>/g, ""));
+}
+// What a row is called (#3587). Until the night has summarised a session its heading is only the first line of the
+// prompt: raw material, which read as 「还在整理 · <prompt>」 and once as a bare tag. Such a row is named from what
+// is known (which agent, when), and the owner's first words sit under it as a quote of what he said.
+function sessionShown(r) {
+  if (r.session_title_hidden) return { title: t("This session's content is hidden"), made: false, said: "" };
+  const raw = sessionText(r).title, markup = sessionRawTitle(raw);
+  const translated = (/^# +(.+)$/m.exec(sessionTranslation(r)) || [])[1] || "";
+  const finished = r.session_summary && !markup ? sessionPreview(translated || raw) : "";
+  if (finished) return { title: finished, made: false, said: "" };
+  const name = t("{agent} session", { agent: sessionTool(r).name });
+  return { title: name + (r.session_time ? " · " + r.session_time : ""), made: true,
+    said: markup || r.session_all_hidden ? "" : sessionPreview(raw) };
+}
 function sessionRow(group, terms) {
-  const r = group[0], state = route(), text = sessionText(r), todo = sessionFollowUps(r).length;
-  const pending = !r.session_summary;
-  const title = (pending ? t("Still being summarised") + " · " : "") + sessionPreview(text.title);
-  const meta = [sessionPlace(r), t(r.session_turns === 1 ? "{n} turn" : "{n} turns", { n: r.session_turns || 0 }),
-    group.length > 1 ? t("{n} sessions", { n: group.length }) : "", todo ? t(todo === 1 ? "{n} to-do" : "{n} to-dos", { n: todo }) : ""].filter(Boolean).join(" · ");
-  const excerpt = terms.length ? sessionExcerpt(r, terms) : null;
+  const r = group[0], state = route(), todo = sessionFollowUps(r).length;
+  const pending = !r.session_summary, shown = sessionShown(r);
+  const meta = sessionMeta(group, todo) + (pending ? " · " + t("Still being summarised") : "");
+  const excerpt = terms.length ? sessionExcerpt(r, terms) : shown.said ? { speaker: t("You"), text: shown.said } : null;
   return el("li", { class: "session-row" + (pending ? " pending" : "") }, [sessionStateMark(r), el("div", { class: "session-card-content" }, [
-    el("a", { class: "session-title", href: href(r) + (state.find ? "&find=" + encodeURIComponent(state.find) : ""), html: sessionHighlight(title, terms) }),
+    el("a", { class: "session-title", href: href(r) + (state.find ? "&find=" + encodeURIComponent(state.find) : ""), html: sessionHighlight(shown.title, terms) }),
     excerpt ? el("div", { class: "session-excerpt" }, [excerpt.speaker ? el("span", { class: "session-speaker", text: excerpt.speaker + " " }) : null,
       el("span", { html: sessionHighlight(excerpt.text, terms) })]) : null,
     el("div", { class: "session-meta", text: meta })]), el("span", { class: "session-agent", text: sessionTool(r).name })]);
@@ -1113,17 +1172,23 @@ function sessionCurtain(groups, terms) {
   return row;
 }
 function sessionPrivate(r) { return !!byPath(r.session_project)?.private_project; }
-// Same-titled sessions in a row are one piece of work: one row that says how many.
-function sessionDayRows(records, terms) {
-  const groups = [];
+// One job run many times in a day is one piece of work: one row that says how many (#3587). The runs need not
+// be next to each other: an hourly job with other work between its runs pushed every other agent off the first
+// screen as dozens of rows. Two agents given the same words are two rows.
+function sessionFold(records) {
+  const groups = new Map();
   for (const r of records) {
-    const last = groups.at(-1);
-    if (last && sessionText(last[0]).title === sessionText(r).title) last.push(r); else groups.push([r]);
+    const key = sessionTool(r).kind + "\0" + sessionText(r).title;
+    if (groups.has(key)) groups.get(key).push(r); else groups.set(key, [r]);
   }
-  const hidden = groups.filter(group => sessionPrivate(group[0]));
-  const rows = groups.filter(group => !hidden.includes(group)).map(group => sessionRow(group, terms));
-  if (hidden.length) rows.splice(groups.indexOf(hidden[0]), 0, sessionCurtain(hidden, terms));
-  return rows;
+  return [...groups.values()];
+}
+// A day's rows, each knowing how many sessions it stands for. Its private-project sessions are one curtain.
+function sessionDayItems(day, records, terms) {
+  const groups = sessionFold(records), hidden = groups.filter(group => sessionPrivate(group[0]));
+  const items = groups.filter(group => !hidden.includes(group)).map(group => ({ day, count: group.length, folded: group.length > 1, make: () => sessionRow(group, terms) }));
+  if (hidden.length) items.splice(groups.indexOf(hidden[0]), 0, { day, count: hidden.reduce((n, group) => n + group.length, 0), folded: true, make: () => sessionCurtain(hidden, terms) });
+  return items;
 }
 function sessionDayTitle(day) {
   if (!day) return t("Undated");
@@ -1132,16 +1197,58 @@ function sessionDayTitle(day) {
   const weekday = format({ weekday: "short" });
   return [el("span", { text: name }), el("span", { class: "session-weekday", text: weekday })];
 }
-const SESSION_PAGE = 60;
+// A page is a page of rows (#3587). It was sixty sessions, so a page that fell inside a folded run added one row,
+// and each page began its own day heading: one date stood on the list four times. A page now adds SESSION_PAGE
+// rows to the day group that is already there, and the line under the list says how far it has got.
+const SESSION_PAGE = 30;
 function sessionGroups(records, terms, limit = SESSION_PAGE) {
-  const days = new Map(), content = document.createDocumentFragment();
-  for (const r of records.slice(0, limit)) days.set(r.session_date || "", [...(days.get(r.session_date || "") || []), r]);
-  for (const [day, rows] of days) content.append(el("h2", { class: "session-day" }, sessionDayTitle(day)), el("ul", { class: "session-rows" }, sessionDayRows(rows, terms)));
-  if (records.length > limit) {
-    const more = sessionButton("Earlier sessions", () => more.replaceWith(sessionGroups(records.slice(limit), terms)), { class: "session-more" });
-    content.appendChild(more);
-  }
+  const days = new Map();
+  for (const r of records) days.set(r.session_date || "", [...(days.get(r.session_date || "") || []), r]);
+  const items = [...days].flatMap(([day, rows]) => sessionDayItems(day, rows, terms));
+  const list = el("div", { class: "session-list" }), foot = el("div", { class: "session-foot" }), content = document.createDocumentFragment();
+  let at = 0, shown = 0;
+  const page = () => {
+    for (const item of items.slice(at, at + limit)) {
+      let rows = list.lastElementChild;
+      if (!rows || rows.dataset.day !== item.day) {
+        rows = el("ul", { class: "session-rows" });
+        rows.dataset.day = item.day;
+        list.append(el("h2", { class: "session-day" }, sessionDayTitle(item.day)), rows);
+      }
+      rows.append(item.make());
+      shown += item.count;
+    }
+    at += limit;
+    const count = at < items.length ? t("{n} of {m} sessions shown", { n: shown, m: records.length }) : t("All {m} sessions shown", { m: records.length });
+    foot.replaceChildren(el("p", { class: "session-count", role: "status", text: count + (items.some(item => item.folded) ? " · " + t("a row that folds several sessions counts each of them") : "") }));
+    if (at < items.length) foot.append(sessionButton("Earlier sessions", page, { class: "session-more" }));
+  };
+  page();
+  content.append(list, foot);
   return content;
+}
+// How long ago an agent last ran, in days: the list's first screen says it for every agent, shown or not.
+function sessionAge(day) {
+  const days = daysSince(day);
+  return days === 0 ? t("Today") : days === 1 ? t("Yesterday") : t("{n} days ago", { n: days });
+}
+// Each agent that has sessions: how many, and the day of its newest. Most sessions first.
+function sessionAgents(records) {
+  const agents = new Map();
+  for (const r of records) {
+    const tool = sessionTool(r), seen = agents.get(tool.name) || { name: tool.name, kind: tool.kind, count: 0, newest: "" };
+    seen.count += 1;
+    if ((r.session_date || "") > seen.newest) seen.newest = r.session_date || "";
+    agents.set(tool.name, seen);
+  }
+  return [...agents.values()].sort((a, b) => b.count - a.count);
+}
+// One line under the heading (#3587): the first screen can be one agent's rows and still say who else worked.
+function sessionAgentsLine(records) {
+  const agents = sessionAgents(records);
+  if (agents.length < 2) return null;
+  return el("p", { class: "session-agents" }, agents.map(agent => el("span", { "data-agent": agent.kind,
+    text: agent.name + " " + t(agent.count === 1 ? "{n} session" : "{n} sessions", { n: agent.count }) + (agent.newest ? " · " + t("newest {when}", { when: sessionAge(agent.newest) }) : "") })));
 }
 function sessionButton(text, action, attrs = {}) {
   const button = el("button", { type: "button", ...attrs, text: attrs["data-topic"] ? text : t(text) });
@@ -1156,8 +1263,8 @@ function sessionStopped(records) {
   return el("section", { class: "session-stopped", "aria-label": t("You stopped here") }, [
     el("p", { class: "session-stopped-kicker" }, [el("span", { class: "chip lamp", text: t("Unfinished") }),
       [t("You stopped here"), fmtDate(r.session_date), sessionPlace(r), tool.name].join(" · ")]),
-    el("h2", {}, [el("a", { href: href(r), text: sessionPreview(sessionText(r).title) })]),
-    el("p", { class: "session-stopped-summary", text: ownerAsYou(plainLine(r.session_summary)) }),
+    el("h2", {}, [el("a", { href: href(r), text: sessionShown(r).title })]),
+    el("p", { class: "session-stopped-summary", text: ownerAsYou(plainLine(sessionPart(r, "Summary") || r.session_summary)) }),
     todos.length ? el("ul", { class: "session-stopped-todos" }, todos.map(item => el("li", { text: item }))) : null,
     el("div", { class: "session-stopped-actions" }, [
       el("a", { class: "btn-act play", href: href(r) + "&h=session-continue", text: t("Continue in {tool}", { tool: tool.name }) }),
@@ -1206,6 +1313,7 @@ function sessionsView() {
   search.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { if (view.isConnected) change("find", search.value); }, 120); };
   view.append(el("p", { class: "page-kicker", text: label("sessions") }),
     el("h1", { class: "page-state", text: t("{n} sessions", { n: records.length }) }),
+    sessionAgentsLine(records) || document.createDocumentFragment(),
     sessionStopped(records) || document.createDocumentFragment(), el("div", { class: "session-controls" }, [search, tabs]), results);
   main.replaceChildren(view);
   function change(key, value) {
@@ -1358,7 +1466,10 @@ function sessionMessageLink(r, message, text) {
 // The owner's words, literal. A level from the turn's heading makes the quote a labelled passage, which applyPrivacy
 // curtains at 遮敏感 and removes at 只看公开; the words inside stay exactly as typed.
 function sessionQuote(text, level = "") {
-  return el("blockquote", { class: "session-quote" + (level || hasPrivacy(text) ? " private" : ""), ...(level ? { "data-level": level } : {}), text });
+  // A mark typed in the words labels the turn as its heading would (#3586): it used to be .private with no level,
+  // which 遮敏感 never covered.
+  level = level || (/[\[［]sensitive[\]］]/i.test(text) ? "sensitive" : hasPrivacy(text) ? "personal" : "");
+  return el("blockquote", { class: "session-quote" + (level ? " private" : ""), ...(level ? { "data-level": level } : {}), text });
 }
 function sessionFinalReply(r) {
   const text = sessionUnquote(sessionSection(r, "Final reply"));
@@ -1591,6 +1702,8 @@ if (typeof taskView === "function") {
         sectionHead("Recent metadata updates", "Date stamp updates"),
         el("ul", { class: "hits" }, stampChanged.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
     }
+    // Which policies the night changed (#3542), after the pages it rewrote.
+    if (typeof policyChanges === "function") main.append(policyChanges() || "");
     main.appendChild(el("a", { class: "rem-activity", href: "#view=activity", text: t("REM activity →") }));
     main.appendChild(el("a", { class: "rem-activity", href: "#reviews=1", text: t("Questions & connections →") }));
   };

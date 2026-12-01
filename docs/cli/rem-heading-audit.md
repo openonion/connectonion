@@ -9,9 +9,9 @@ retain their meaning and remain available.
 | --- | --- | --- |
 | Every generic category (`category`) | Contents / Category breadcrumb | Drop: repeats navigation rather than identifying content. |
 | Every generic category | Category name; written/mapped count | Keep: names the collection and reports its size, on one line. |
-| People (`peopleView`) | People | Keep: names the table; no explanatory subtitle is rendered. |
+| People (`peopleView`) | People | Keep: names the table; no explanatory subtitle is rendered. The grey line under the table opens on "N people known", the census total the graph and Today use (#3538). |
 | People | Who is this, and where did we leave off? | Drop obsolete generic subtitle; the table already exposes contact and open items. |
-| Organisations (`orgsView`) | Organisations eyebrow; N organisations | Keep: compact collection label and factual count. |
+| Organisations (`orgsView`) | Organisations eyebrow; N organisations; K at the top level · U units inside them | Keep: N is every organisation with a page, as the graph counts; the row count is said in words (#3538). |
 | Organisations | Companies, teams, and groups we correspond with | Drop obsolete generic subtitle. |
 | Organisations groups | Waiting on you / Recently in touch / Quiet; count | Keep: names each group. Small age thresholds remain because they define group membership. |
 | Projects (`projectsView`) | Projects; count; Timeline / Board / List | Keep: names collection and actual view choices. |
