@@ -59,7 +59,8 @@ def test_org_list_is_one_column_of_words_with_units_inside_and_a_run_of_bare_nam
     page = _open(browser, tmp_path, monkeypatch, width)
     # the place's standard head, one filter field, and nothing else to operate
     assert page.locator('.org-list .category-head h1').inner_text() == 'Organisations'
-    assert page.locator('.org-list .category-head .mono').inner_text() == '3 organisations'
+    # Every organisation with a page, the unit included (#3538), then the rows the list shows, in words.
+    assert page.locator('.org-list .category-head .mono').inner_text() == '4 organisations · 3 at the top level · 1 unit inside them'
     assert page.locator('.org-list input').count() == 1 and page.locator('.org-list :is(button, select, table)').count() == 0
     assert page.locator('.org-band h2').all_inner_texts() == ['In touch in the last 30 days']
     # newest contact first; the unit is not a row of its own
