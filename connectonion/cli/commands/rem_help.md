@@ -656,6 +656,7 @@ source gets the new handle added to that page.
 
 Usage:    co rem map [people|orgs|projects|knowledge] --source NAME [--dry-run]
           co rem map people          people from every enabled source
+          co rem map devices         a page for this machine, from local facts (#3506)
 Example:  co rem map people --source wechat --dry-run
           --source    a source from co rem sources (enabled and approved)
           --dry-run   print what it would create and merge; writes nothing
@@ -663,6 +664,9 @@ Example:  co rem map people --source wechat --dry-run
 
 Writes:   new pages under people/, orgs/ or projects/, and handles on existing
           people pages. Read-only with --dry-run.
+          devices: devices/<host>.md from the hostname, the platform,
+          the public address in ~/.co, the notebook root and the CLI version;
+          owner-private, never a key; co rem init writes it too.
 Next:     co rem investigate people --source NAME --new
           If the nightly schedule is on, new pages are investigated automatically,
           first in the queue; check progress with co rem status

@@ -230,7 +230,7 @@ def test_agents_and_devices_are_places_in_the_rail_and_services_close_the_device
     assert page.locator("#services li span").all_inner_texts() == ["Model Provider", "writes the pages; keeps it 30 days"]
     places = page.evaluate("""() => [...document.querySelectorAll('[href="#c=people"], [href="#c=orgs"], [href="#c=agents"], [href="#c=devices"], [href="#c=projects"]')]
         .map(a => a.getAttribute("href").slice(3)).filter((c, i, all) => all.indexOf(c) === i)""", isolated_context=False)
-    assert places == ["people", "orgs", "agents", "devices", "projects"]
+    assert places == ["people", "orgs", "projects", "agents", "devices"]  # the machinery sits after what he works on (#3604)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth", isolated_context=False)
 
 

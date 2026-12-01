@@ -2,7 +2,7 @@
 // One layout over every real link, kept still so the owner learns where things sit; a search
 // or a click turns it into the neighbourhood of one record (art direction, knowledge round 1).
 const GRAPH_UI_ZH = {
-  "Show the map in 2D": "用平面图显示", "Show the map in 3D": "用立体图显示", "Drawing the map in 3D…": "正在画立体图……",
+  "Drawing the map in 3D…": "正在画立体图……",
   "Knowledge graph": "知识图谱", "Knowledge": "知识", "People": "人物", "Organisations": "组织", "Projects": "项目",
   "Skills · decisions": "技能 · 决定", "Sessions": "会话", "All": "全部", "People and orgs": "人和组织",
   "Tags": "标签", "Tag": "标签", "1 tag": "1 个标签", "{n} tags": "{n} 个标签",
@@ -285,7 +285,6 @@ function graphView() {
   // WebGL that will not start (no GPU, blocked, a lost context) leaves the 2D map, never a blank stage.
   if (graphState.dim === "3d" && !graph3dStart(box)) { graphState.dim = "2d"; graphState.no3d = true; }
   box.dataset.space = graphState.dim;
-  graphDimsShow();
   graphBind(box);
   graphPanel();
   graphResize();
@@ -300,7 +299,7 @@ function graphHead(model) {
     el("button", { type: "button", role: "tab", "data-tab": key, "aria-selected": String(key === "all"), text: graphT(name) })));
   return el("header", { class: "gx-head" }, [el("div", { class: "gx-top" }, [knowledgeHead("graph"),
     el("div", { class: "gx-bar" }, [el("div", { class: "gx-find" }, [search, el("button", { type: "button", class: "gx-clear", "aria-label": graphT("Clear focus"), text: "✕", hidden: "" }),
-      el("ul", { class: "gx-results", role: "listbox", hidden: "" })]), tabs, graph3dOffered() ? graphDims() : null])]), graphSays(model), graph3dKey(model)]);
+      el("ul", { class: "gx-results", role: "listbox", hidden: "" })]), tabs])]), graphSays(model), graph3dKey(model)]);
 }
 // On the map a kind is drawn as its shape in 2D and its colour in 3D; the words beside the map say it the same way.
 function graphMarkFor(k, size, privateNode = false) { return graphState.dim === "3d" ? graph3dDot(k, privateNode) : graphGlyph(k, size, privateNode); }
@@ -582,7 +581,6 @@ function graphBind(box) {
     if (graphState.dim === "3d") graph3dData();
     graphDraw();
   };
-  for (const button of box.querySelectorAll("[data-dim]")) button.onclick = () => graphChooseDim(button.dataset.dim);
   graphSearchBind(box);
 }
 function graphTip(event, n) {
@@ -842,8 +840,7 @@ function graphDragBind(canvas) {
   canvas.addEventListener("touchcancel", () => { letGo(); drop(); });
 }
 
-// ---------- 2D or 3D ----------
-const GRAPH_DIM_KEY = "co-rem-graph-dim";
+// ---------- 3D, and the flat map where 3D cannot run ----------
 let GRAPH_WEBGL = null;
 function graphWebGL() {
   if (GRAPH_WEBGL === null) {
@@ -852,32 +849,13 @@ function graphWebGL() {
   }
   return GRAPH_WEBGL;
 }
-function graphChosenDim() {
-  try { return localStorage.getItem(GRAPH_DIM_KEY) || ""; } catch { return ""; }
-}
-// 3D is offered on a computer reading the live reader with WebGL: the Host serves the engine, so an offline
-// snapshot draws the 2D map, and a phone does too (it never carries the engine or shows the switch).
-function graph3dOffered() { return liveHere() && !!REM.graph_3d && !graphState.no3d && !graphPhone() && graphWebGL(); }
-// Where it is offered a computer opens in 3D, reduced motion opens the 2D map, and the owner's choice wins.
-function graphDimFor() {
-  const chosen = graphChosenDim();
-  if (!graph3dOffered() || chosen === "2d") return "2d";
-  if (chosen === "3d") return "3d";
-  return graphReduced() ? "2d" : "3d";
-}
-function graphDims() {
-  return el("div", { class: "gx-dims", role: "group", "aria-label": graphT("Knowledge graph") },
-    [["2d", "2D", "Show the map in 2D"], ["3d", "3D", "Show the map in 3D"]].map(([dim, text, name]) =>
-      el("button", { type: "button", "data-dim": dim, "aria-pressed": "false", "aria-label": graphT(name), title: graphT(name), text })));
-}
-function graphDimsShow() {
-  for (const button of document.querySelectorAll(".gx-map [data-dim]")) button.setAttribute("aria-pressed", String(button.dataset.dim === graphState.dim));
-}
-function graphChooseDim(dim) {
-  try { localStorage.setItem(GRAPH_DIM_KEY, dim); } catch { /* a private window keeps no choice; this view still switches */ }
-  graphState.left = null;
-  graphView();
-}
+// The map is 3D wherever 3D can run (owner, #3603: no second map and no switch). It can run on a computer
+// reading the live reader with WebGL, because the Host serves the engine. A snapshot has no Host, a phone and
+// the reader over the relay never carry the 1.4 MB engine, and a browser without WebGL or an engine that failed
+// to load cannot draw it: those get the flat map, and the page says nothing about dimensions.
+function graph3dCan() { return liveHere() && !!REM.graph_3d && !graphState.no3d && !graphPhone() && graphWebGL(); }
+// Reduced motion keeps the flat map: the 3D camera cannot stand still.
+function graphDimFor() { return graph3dCan() && !graphReduced() ? "3d" : "2d"; }
 
 // ---------- the 3D map (#3309) ----------
 // three.js and d3-force-3d, one pinned build (vendor/3d-force-graph-1.80.2.min.js, licences beside it), served by
@@ -1729,9 +1707,12 @@ function graphRailBlock(r) {
   return el("div", { class: "gx gx-attach" }, [graphLocal(r), topics.length ? el("p", { class: "gx-topic-line" }, [el("span", { text: graphT("Knowledge here") + " " }),
     ...topics.flatMap((n, i) => [i ? "、" : "", el("a", { href: href(n.r), text: graphTitle(n) })])]) : null]);
 }
-function attachPageNav(main, r, extraPanels = []) {
-  const toc = collectColumnToc(main);
+// An entry of fewer headings than this is read in one go: the side column does not print its headings again (#3097).
+const ENTRY_OUTLINE_FROM = 5;
+function attachPageNav(main, r, extraPanels = [], outlineFrom = 0) {
+  let toc = collectColumnToc(main);
   if (main.querySelector("#sources") && !toc.some(item => item.id === "sources")) toc.push({ title: t("Sources"), id: "sources" });
+  if (toc.length < outlineFrom) toc = [];
   const tocNode = toc.length ? tocPanel([el("ul", { class: "toc" }, toc.map(item =>
     el("li", {}, [el("a", { href: href(r) + "&h=" + encodeURIComponent(item.id), "data-target": item.id, text: item.title })])))]) : null;
   const permNode = permissionsPanel(r);

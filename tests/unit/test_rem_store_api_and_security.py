@@ -102,10 +102,10 @@ def test_devices_is_a_first_class_category_across_store_cli_and_reader(tmp_path,
     assert row["facts"]["Kind"] == "Cloud VM"
     assert row["tags"] == ["melbourne", "cloud"]
 
-    # Public query redacts sensitive device facts while keeping public facts
+    # A device page is owner-private (#3506): a public query does not return it at all.
     pub_devices = store.query_records(root, category="devices", privacy="public", include_unlisted=True)
-    assert "SSH key slot" not in pub_devices["items"][0]["facts"]
-    assert pub_devices["items"][0]["facts"]["Kind"] == "Cloud VM"
+    assert pub_devices["total"] == 0
+    assert store.get_record(root, "devices/aaron-dev-vm.md", privacy="public") is None
 
     # CLI `co rem list devices` works natively
     from typer.testing import CliRunner
@@ -149,11 +149,17 @@ def test_store_pagination_tag_filter_and_cjk_search(tmp_path):
     book.write("skills/candidates/local-helper.md", "# Local Helper\n\n## What it is\n墨尔本机房 staging script.\n")
     store.refresh(root)
 
-    # CJK search works via FTS5 + substring fallback and respects listed=1
+    # CJK search works via substring fallback and respects listed=1. Device pages are owner-private
+    # (#3506): like every private page they index no searchable body, so only the skill matches.
+    for idx in range(3):
+        book.write(f"projects/site-{idx}.md", f"# Site {idx}\n\n## What it is\nRuns in 墨尔本机房 rack {idx}.\n")
+    store.refresh(root)
     cjk_hits = store.search_records(root, "墨尔本机房")
-    assert len(cjk_hits) == 5
+    assert {h["record"] for h in cjk_hits} == {f"projects/site-{idx}.md" for idx in range(3)}
     assert "skills/candidates/local-helper.md" not in {h["record"] for h in cjk_hits}
-    assert len(store.search_records(root, "墨尔本机房", include_unlisted=True)) == 6
+    assert len(store.search_records(root, "墨尔本机房", include_unlisted=True)) == 4
+    assert not any(h["record"].startswith("devices/")
+                   for h in store.search_records(root, "墨尔本机房", privacy="all", include_unlisted=True))
     # Private text is never indexed into FTS5 or matched via public query_records (no search oracle)
     assert store.search_records(root, "hospital visit", privacy="public") == []
     assert store.query_records(root, query="hospital visit", privacy="public", include_unlisted=True)["items"] == []

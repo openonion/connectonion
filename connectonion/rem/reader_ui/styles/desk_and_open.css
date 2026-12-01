@@ -17,6 +17,11 @@
   .brand .name, .brand .sub { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .rail-menu { display: flex; flex-direction: column; align-items: center; flex: 1; min-height: 0; gap: 4px; }
   #nav { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  /* Every place is in the rail (#3604); a window too low for them scrolls the places, never Settings and you. */
+  @media (min-width: 641px) {
+    #nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 2px 6px 2px 7px; }
+    .rail-end { flex: none; padding-top: 6px; }
+  }
   .rail-end { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .nav { position: relative; flex: none; width: 56px; height: 52px; border-radius: var(--radius); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--grey); background: none; border: 0; border-left: 2px solid transparent; padding: 0; cursor: pointer;
     text-decoration: none !important; transition: background var(--t-press) var(--ease-out), color var(--t-press) var(--ease-out), border-color var(--t-press) var(--ease-out); }
@@ -31,6 +36,7 @@
   .nav.active .w { font-weight: var(--w-bold); }
   /* Knowledge is wider than its 56px cell at 11px (also when active). Keep the full word under its picture. */
   .nav[href="#c=knowledge"] .w { letter-spacing: -.06em; }
+  .nav[href="#c=knowledge"].active .w { letter-spacing: -.09em; }
   .nav .n { position: absolute; top: 1px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--ink); color: var(--paper);
     font: var(--w-bold) var(--s-meta)/16px var(--font); text-align: center; pointer-events: none; }
   .nav .n.open { background: var(--viridian); color: var(--on-green); }
@@ -51,8 +57,6 @@
     background: var(--ink); color: var(--paper); font: var(--w-regular) var(--s-meta)/1.6 var(--font); padding: 3px 8px; border-radius: var(--radius);
     transition: opacity var(--t-press) var(--ease-out), transform var(--t-press) var(--ease-out); }
   .nav.you:hover .you-name, .nav.you:focus-visible .you-name { opacity: 1; transform: translate(0, -50%); }
-  /* A window too low for even 更多, Settings and you: only then does the rail scroll. */
-  @media (max-height: 279px) and (min-width: 641px) { .rail { overflow-y: auto; scrollbar-width: none; } }
 
   /* the top bar: where you are, the ⌘K bar (search; ⌘K opens the palette), REM's state */
   .top { display: flex; align-items: center; gap: var(--u3); height: 76px; padding: 0 40px; }
@@ -1155,6 +1159,9 @@
   .key-summary { margin: 4px 0 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   /* Two short columns read as one line at a reading width (#3589); at the full page the second sat a screen away. */
   .keys-list { max-width: 760px; }
+  /* One scroll bar (#3451): hundreds of sign-ins scroll with the page, not in a box whose last row is cut in half. */
+  .keys-sheet { max-height: none; overflow: visible; }
+  .key-none { margin: 12px 0; }
   .key-search { width: 100%; max-width: 360px; margin: 8px 0 12px; padding: 6px 10px; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .key-group td { padding: 10px 8px 4px; border-bottom: 0; }
   .key-group-toggle { display: inline-flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
