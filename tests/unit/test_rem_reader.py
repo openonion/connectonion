@@ -3614,20 +3614,20 @@ def test_the_graph_and_the_old_all_records_address_land_on_knowledge():
 
 # The drawings the owner could not read (#2953): a rounded square, a triangle, three linked dots, two sliders.
 RETIRED_RAIL_DRAWINGS = ['M8.5 4h7A4.5 4.5 0 0 1 20 8.5v7', 'M12 4.5 20.5 19h-17z', 'M8.2 7.2l7.5 0.6', '<circle cx="9" cy="8" r="2.2"/>']
-# One ordered list (#3091): act | who and what | what the notebook concluded | raw material, then Settings.
-# #3152: the calendar is part of Today, so it has no place of its own in the rail. #3137 adds Keys after Projects.
-RAIL_LINKS = ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=keys', '#c=knowledge', '#c=decisions', '#c=principles',
-              '#c=skills', '#c=opportunities', '#c=works', '#view=changes', '#c=sessions']
-RAIL_PICTURES = ['sun', 'message-square-reply', 'users', 'building-2', 'folder', 'key', 'book', 'scale', 'quote', 'zap',
-                 'activity', 'doc', 'activity', 'terminal', 'settings']
+# One ordered list by use (#3091, #3604): act | who and what | what the notebook concluded | the machinery (keys,
+# skills) | raw material, then Settings. #3152: the calendar is part of Today, so it has no place of its own.
+RAIL_LINKS = ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=knowledge', '#c=decisions', '#c=principles',
+              '#c=opportunities', '#c=works', '#c=keys', '#c=skills', '#view=changes', '#c=sessions']
+RAIL_PICTURES = ['sun', 'message-square-reply', 'users', 'building-2', 'folder', 'book', 'scale', 'quote',
+                 'activity', 'doc', 'key', 'zap', 'activity', 'terminal', 'settings']
 RAIL = {
-    'en': {'names': ['Today', 'Waiting on you', 'People', 'Organisations', 'Projects', 'Keys', 'Knowledge', 'Decisions', 'Principles',
-                     'Skills', 'Opportunities', 'Works', 'Memory changes', 'Agent sessions', 'Settings'],
-           'words': ['Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Keys', 'Knowledge', 'Decisions', 'Principles',
-                     'Skills', 'Opps', 'Works', 'Changes', 'Sessions', 'Settings'],
+    'en': {'names': ['Today', 'Waiting on you', 'People', 'Organisations', 'Projects', 'Knowledge', 'Decisions', 'Principles',
+                     'Opportunities', 'Works', 'Keys', 'Skills', 'Memory changes', 'Agent sessions', 'Settings'],
+           'words': ['Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Knowledge', 'Decisions', 'Principles',
+                     'Opps', 'Works', 'Keys', 'Skills', 'Changes', 'Sessions', 'Settings'],
            'you': 'You · Ada Example', 'tabs': ['Today', 'Waiting', 'People', 'Search', 'More']},
-    'zh': {'names': ['今天', '等你处理', '人物', '组织', '项目', '钥匙', '知识', '决定', '原则', '技能', '机会', '作品', '记忆变化', '智能体会话', '设置'],
-           'words': ['今天', '等你处理', '人物', '组织', '项目', '钥匙', '知识', '决定', '原则', '技能', '机会', '作品', '记忆变化', '会话', '设置'],
+    'zh': {'names': ['今天', '等你处理', '人物', '组织', '项目', '知识', '决定', '原则', '机会', '作品', '钥匙', '技能', '记忆变化', '智能体会话', '设置'],
+           'words': ['今天', '等你处理', '人物', '组织', '项目', '知识', '决定', '原则', '机会', '作品', '钥匙', '技能', '记忆变化', '会话', '设置'],
            'you': '你 · Ada Example', 'tabs': ['今天', '等你', '人物', '搜索', '更多']},
 }
 
@@ -3703,38 +3703,36 @@ def test_every_rail_entry_is_a_picture_with_its_word_under_it(language):
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
-def test_a_rail_with_room_shows_every_place_in_one_order_and_has_no_more(language):
-    """#3091: "Why isn't the left rail filled? You put a lot of things into More." Raw data (sessions) comes after
-    what the notebook knows; three hairlines part the four groups."""
+def test_the_rail_shows_every_place_in_the_order_he_uses_them_and_has_no_more(language):
+    """#3091, #3604: "Why isn't the left rail filled? You put a lot of things into More." What he acts on first, then
+    who and what, what the notebook knows, the machinery, and the raw material last; four hairlines part the groups."""
     rail = _rail(language)
     places = rail['cells'][:-2]  # then Settings and you
     assert [cell['href'] for cell in places] == RAIL_LINKS
     assert rail['menu'] == []  # nothing folded, so More is not drawn
-    assert [cell['href'] for cell in places if cell['group']] == ['#c=people', '#c=knowledge', '#view=changes']
+    assert [cell['href'] for cell in places if cell['group']] == ['#c=people', '#c=knowledge', '#c=keys', '#view=changes']
     # The active place is marked and named.
     assert [(cell['href'], cell['current']) for cell in places if cell['active'] or cell['current']] == [('#c=skills', 'page')]
 
 
-@pytest.mark.parametrize('room, shown', [(56 * 12, 11), (56 * 9, 8), (56 * 2, 1), (40, 0)])
-def test_a_rail_without_room_folds_its_last_places_under_more(room, shown):
-    """The height rule: as many places as fit, in order, leaving room for More; only the overflow is under it."""
+@pytest.mark.parametrize('room', [56 * 12, 56 * 9, 56 * 2, 40])
+def test_no_place_is_hidden_on_a_desktop_however_low_the_window(room):
+    """#3604 (owner, 2026-12-01): on a computer every category is in the rail; a low window scrolls it. Nothing is
+    folded under More at any height, and More itself is not drawn."""
     rail = _rail('en', room=room)
     column = rail['cells'][:-2]
-    assert [cell['href'] for cell in column[:-1]] == RAIL_LINKS[:shown] and column[-1]['word'] == 'More'
-    assert rail['menu'] == RAIL_LINKS[shown:]
-    # Skills is the current place wherever it sits: its own cell, or More with its row named current.
-    folded = '#c=skills' in rail['menu']
-    assert column[-1]['active'] is folded and rail['menuCurrent'] == (['#c=skills'] if folded else [])
-    assert [cell['href'] for cell in column if cell['current']] == ([] if folded else ['#c=skills'])
+    assert [cell['href'] for cell in column] == RAIL_LINKS and rail['menu'] == []
+    assert not [cell for cell in column if cell['word'] == 'More']
+    assert [cell['href'] for cell in column if cell['current']] == ['#c=skills']
 
 
 def test_a_later_category_is_a_place_only_once_it_holds_a_page():
     """One rule (docs/cli/rem.md): the first eight and Memory changes always show, each with its own empty state;
     Decisions, Principles, Agent sessions, Opportunities and Works show once they hold a page, or while you are on one."""
     empty = [cell['href'] for cell in _rail('en', filled=False)['cells'][:-2]]
-    assert empty == ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=keys', '#c=knowledge', '#c=skills', '#view=changes']
+    assert empty == ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=knowledge', '#c=keys', '#c=skills', '#view=changes']
     on_it = [cell['href'] for cell in _rail('en', filled=False, active='decisions')['cells'][:-2]]
-    assert on_it == empty[:7] + ['#c=decisions'] + empty[7:]
+    assert on_it == empty[:6] + ['#c=decisions'] + empty[6:]
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])

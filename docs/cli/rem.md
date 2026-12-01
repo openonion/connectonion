@@ -2014,33 +2014,29 @@ pinned to that edge: it comes into view with the draft.
 - **The reader's pictures are two published sets, never drawn by hand**: interface icons are Lucide
   0.468.0 (ISC) and service marks are Simple Icons 16.34.0 (CC0), copied from the published files;
   `connectonion/_licenses/rem-reader-icons.txt` names every key, its source and both notices.
-- **The rail** (D-132, #3091) is a 72px column of places, each a picture with
-  its word under it, in ONE order that reads from what you act on, to who and
-  what it is about, to what the notebook concluded, to the raw material it was
-  built from. A short hairline parts the four groups:
+- **The rail** (D-132, #3091, #3604) is a 72px column of places, each a picture
+  with its word under it, in ONE order that follows use: what you act on, who
+  and what it is about, what the notebook concluded, the machinery, and last
+  the raw material it was all built from. A short hairline parts the five groups:
   **Today**, **Waiting on you** (*Waiting*) | **People**,
   **Organisations** (*Orgs*), **Projects** | **Knowledge**, **Decisions**,
-  **Principles**, **Skills**, **Opportunities** (*Opps*), **Works** |
-  **Memory changes** (*Changes*), **Agent sessions** (*Sessions*). Agent
-  sessions are the rawest material, so they are the last place of all and the
-  first to fold. At the foot are **Settings** and your face.
-  **The rail shows as many places as its height holds, in that order, and only
-  what does not fit goes under More**: at 1440×900 twelve cells fit (eleven
-  places and More, or all twelve places of a notebook with no Opportunities or
-  Works yet), at 720 the first eight and More, and from about 1000 px every
-  place is in the rail and **More is not there at all**. The rail never scrolls
-  and never clips a cell; it refits when the window changes height. **More**
-  opens beside its button and lists the folded places in the same order.
+  **Principles**, **Opportunities** (*Opps*), **Works** | **Agents**,
+  **Devices**, **Keys**, **Skills** | **Memory changes** (*Changes*),
+  **Agent sessions** (*Sessions*). Agent sessions are the rawest material, so
+  they are the last place of all. At the foot are **Settings** and your face.
+  **On a computer every place is in the rail; nothing is behind More.** When
+  the window is too low for all of them the places scroll, the place you are on
+  is brought into view, and Settings and your face stay pinned at the foot.
   **Which places show**: the first eight every notebook has (Today to
   Projects, Knowledge, Skills) and Memory changes always show, and their pages
   have an empty state; Decisions, Principles, Agent sessions, Opportunities and
-  Works show once they hold a page (or while you are on one), as they did
-  under More.
+  Works, Agents and Devices show once they hold a page (or while you are on
+  one).
   A short word is the start of the place's accessible name (*Orgs* is named
   "Orgs · Organisations"), so saying the word you see finds it. Tab moves
-  through the places in the order you see them, then More, Settings and you;
+  through the places in the order you see them, then Settings and you;
   the current place is in ink, in bold, on a raised cell and is announced as
-  the current page (`aria-current`), also when it sits under More. Your face
+  the current page (`aria-current`). Your face
   opens your own page and shows **You · name** beside it on hover and on
   keyboard focus. Only **Waiting on you** carries a number; a category's size
   is not something to do. On a phone the rail gives way to the tab bar (Today,
