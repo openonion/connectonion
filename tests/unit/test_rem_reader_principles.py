@@ -35,7 +35,7 @@ CONTEXT = {"codex:s1:12": {"time": "2026-01-05T09:00:00Z"}, "codex:s2:3": {"time
 
 def run(expression, language="en"):
     page = TEMPLATE.read_text()
-    functions = re.search(r"const ENTRY_DRAWN = [^\n]*", page).group(0) + "\n" + "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0) for name in [
+    functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0) for name in [
         "entryParse", "entryNumbers", "entryModel", "sourceId", "resolve", "entryDays", "principleFacts", "principleLead",
         "principleStanding", "principlesNote", "linkWords", "entryT"])
     setup = f"""
