@@ -228,7 +228,8 @@ def test_a_sensitive_waiting_item_is_covered_in_today_and_the_open_list(tmp_path
 
 # rc35 hunt: a curtain in the middle of a sentence broke the line. Its label rode in front of the hidden words, so
 # the bar was wider than the passage and could not wrap, and the word before it ("如果") hung at the end of the line.
-# A curtain is a word-sized redaction on the same line as its sentence, on every page kind.
+# A cover starts on the same line as its sentence, on every page kind. Since #3604 it is frosted glass as long as
+# the passage, wrapping like the words it stands for, where it used to be one capped bar.
 INLINE_SECRET = "the landlord sells the building"
 INLINE_PAGES = {
     "people/ivy-marsh.md": ("# Ivy Marsh\n\n## Who they are\nIvy rents a studio. If " + INLINE_SECRET + " [sensitive] [1] she will"
@@ -272,10 +273,12 @@ def test_a_curtain_in_mid_sentence_stays_on_the_sentence_line(tmp_path, monkeypa
         page.locator("#main h1").first.wait_for()
         page.wait_for_selector("#main .curtain:not(.lifted)")
         g = _curtain_geometry(page)
-        assert not _legible(page, "landlord sells")                  # still a solid redaction
-        assert len(g["rects"]) == 1                                  # one bar, never split across lines
+        assert not _legible(page, "landlord sells")                  # its words are out of the page
+        # Frosted (#3604): the cover is as long as the passage and wraps where its words would, so on a phone
+        # it may take two lines; every piece fits its column and the page never scrolls sideways.
+        assert 1 <= len(g["rects"]) <= 3, g["rects"]
         bar = g["rects"][0]
-        assert bar["width"] <= g["box"]["width"] + 1                 # it fits its column
+        assert all(r["width"] <= g["box"]["width"] + 1 for r in g["rects"])
         assert g["scroll"] <= 0
         if width == 1440:
             # The word before the curtain and the curtain sit on the same line.

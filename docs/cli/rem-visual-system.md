@@ -117,6 +117,7 @@ any `color-mix()` outside the sheet). Dark follows because `--ink` and `--paper`
 | `--fill-press` | ink 7 % | a control being pressed |
 | `--fill-chip` | well 50 % on paper | a tag chip, quieter than an inset |
 | `--tint-red` | red 8 % | behind a slot REM needs the owner to answer |
+| `--frost` / `--frost-grain` / `--frost-blur` | ink 5 %, an ink grain every 4 px, 0.24 em | the frosted cover over a sensitive passage (#3604): neutral glass, never a colour |
 | `--underline` | the text colour at 55 % | a link's underline |
 | `--overlay` | ink 40 % | behind the full-screen writer |
 | `--veil` | paper 70 % | behind a palette or a side dialog |
