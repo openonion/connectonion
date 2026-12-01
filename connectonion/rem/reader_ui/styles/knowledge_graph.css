@@ -61,7 +61,7 @@
   .gx-clear { position: absolute; right: 2px; top: 8px; width: 20px; height: 20px; color: var(--grey) !important; font-size: var(--s-meta) !important; }
   .gx-results { position: absolute; left: 0; right: 0; top: 42px; margin: 0; padding: 6px; list-style: none; background: var(--paper); border-radius: var(--radius); outline: var(--hair) solid var(--rule); z-index: 5; }
   .gx-results li { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--radius); cursor: pointer; }
-  .gx-results li:hover { background: var(--rule); }
+  .gx-results li:hover { background: var(--well); }
   .gx-results small { margin-left: auto; color: var(--grey); font-size: var(--s-meta); }
   .gx-tabs { display: flex; gap: 20px; }
   .gx-tabs button { height: 36px; color: var(--grey) !important; border-bottom: 1.5px solid transparent !important; }
@@ -70,7 +70,7 @@
   .gx-legend { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 18px; font-size: var(--s-meta); line-height: 18px; color: var(--grey); }
   .gx-zoom { display: flex; gap: 2px; }
   .gx-zoom button { width: 32px; height: 32px; color: var(--grey) !important; font-size: var(--s-body) !important; border-radius: var(--radius) !important; }
-  .gx-zoom button:hover { background: var(--rule) !important; color: var(--ink) !important; }
+  .gx-zoom button:hover { background: var(--well) !important; color: var(--ink) !important; }
   .gx-tip { position: absolute; pointer-events: none; padding: 4px 9px; border-radius: var(--radius); background: var(--ink); color: var(--paper); font-size: var(--s-meta); white-space: nowrap; }
   .gx-tip[hidden] { display: none; }
   .gx-empty { padding: 200px 40px; color: var(--grey); }
@@ -118,7 +118,7 @@
   .gx-unlinked-list ul { margin: 0; padding: 0; list-style: none; }
   .gx-unlinked-list li { padding: 0; }
   .gx-unlinked-list li a { display: flex; align-items: center; min-height: 44px; color: var(--ink); }
-  .gx-item:hover { background: var(--rule) !important; }
+  .gx-item:hover { background: var(--well) !important; }
   .gx-item-body { min-width: 0; display: flex; flex-direction: column; }
   .gx-item > .gx-glyph { margin-top: 4px; }
   .gx-item b { font-weight: var(--w-regular); overflow-wrap: anywhere; }

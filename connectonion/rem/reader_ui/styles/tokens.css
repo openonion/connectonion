@@ -19,7 +19,8 @@
     --grey: #4f5e66; /* second cool slate ink (6.7:1 on paper, 5.4:1 on rule) */
     --pencil: #8b99a1; /* REM's inference: dashed borders, never solid text */
     --rule: #dae3ec; /* crisp Cold Porcelain grounded sheet hairlines and ring tracks */
-    --well: #eef3f8; /* cool porcelain insets: avatar discs, inputs, hover rows, segment tracks */
+    --well: #f3f6f9; /* porcelain insets on the white page (#3589): avatar discs, inputs, hover rows, segment tracks. Light enough
+       that an inset never reads as a grey-blue chip, cool enough to stay porcelain (B >= G >= R) */
     /* The one primary action per screen (#3144): pure Obsidian keycap on paper, inverting cleanly at night. */
     --green: #0d1315;
     --on-green: #ffffff;
@@ -114,7 +115,8 @@
     --e2: 0 0 0 1px rgba(13, 19, 21, .09), 0 2px 4px rgba(13, 19, 21, .05), 0 12px 28px -10px rgba(13, 19, 21, .16);
     --e3: 0 0 0 1px rgba(13, 19, 21, .10), 0 4px 8px rgba(13, 19, 21, .06), 0 20px 44px -12px rgba(13, 19, 21, .22);
     --e-ring: inset 0 0 0 1px var(--rule); /* an outlined chip or an inset panel */
-    --e-ink: inset 0 0 0 1.5px var(--ink); /* a chosen chip, a hovered control */
+    --e-ink: inset 0 0 0 1.5px var(--ink); /* a hovered or focused control */
+    --e-signal: inset 0 0 0 2px var(--viridian-bright); /* the green rim of the one chosen answer that lets something leave by itself */
     --e-fuse: inset 0 0 0 1.5px rgba(212, 30, 99, .28); /* an overdue rose-pink ring */
     --e-green: 0 2px 0 rgba(13, 19, 21, .24); /* tactile typewriter keycap lift */
 
