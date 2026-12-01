@@ -129,7 +129,9 @@
   :root.privacy-cover .curtain:not(.lifted) > .frost { filter: blur(var(--frost-blur)); color: var(--ink); opacity: .72; pointer-events: none; user-select: none; -webkit-user-select: none; }
   /* Under the glass nothing keeps a colour of its own: a level chip or a link is the same grey smear as the words. */
   .frost * { color: inherit !important; background: none !important; border-color: transparent !important; box-shadow: none !important; text-decoration: none !important; }
-  .frost.frost-block { display: block; }
+  /* A covered block (a row's second line, a quoted turn) is glass as wide as its words, not as wide as its column. */
+  .frost.frost-block { display: block; width: fit-content; max-width: 100%; border-radius: var(--r-cell); background: var(--frost); }
+  :root.privacy-cover .curtain:not(.lifted):has(> .frost-block) { background: none; }
   :root.privacy-cover .curtain:not(.lifted):hover { background-color: var(--fill-press); }
   :root.privacy-cover .curtain:not(.lifted):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .hits .open > :not(.k) { min-width: 0; overflow-wrap: anywhere; }
