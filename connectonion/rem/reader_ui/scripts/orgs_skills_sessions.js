@@ -1529,7 +1529,10 @@ function sessionMessageLink(r, message, text) {
 // The owner's words, literal. A level from the turn's heading makes the quote a labelled passage, which applyPrivacy
 // curtains at 遮敏感 and removes at 只看公开; the words inside stay exactly as typed.
 function sessionQuote(text, level = "") {
-  return el("blockquote", { class: "session-quote" + (level || hasPrivacy(text) ? " private" : ""), ...(level ? { "data-level": level } : {}), text });
+  // A mark typed in the words labels the turn as its heading would (#3586): it used to be .private with no level,
+  // which 遮敏感 never covered.
+  level = level || (/[\[［]sensitive[\]］]/i.test(text) ? "sensitive" : hasPrivacy(text) ? "personal" : "");
+  return el("blockquote", { class: "session-quote" + (level ? " private" : ""), ...(level ? { "data-level": level } : {}), text });
 }
 function sessionFinalReply(r) {
   const text = sessionUnquote(sessionSection(r, "Final reply"));

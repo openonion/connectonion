@@ -100,7 +100,7 @@ function graphModel() {
 function graphDegree(n) { return GRAPH.adj.get(n.id)?.size || 0; }
 // A labelled-private record keeps its name only on this Mac and only while passages are shown.
 // A private page's name on the knowledge graph shows only at "Show all": a label cannot be curtained (#2840).
-function graphHidden(n) { return n.private && (!n.r || privacyLevel !== "all"); }
+function graphHidden(n) { return n.private && (!n.r || privacyLevel !== "all") || publicClosedRecord(n.r); }
 // The name in the reading language when the page has a current translation: its translated heading.
 function graphTitle(n) {
   // Masking wins for a private page (#3385); a course or team code reads as one after that (#3389).

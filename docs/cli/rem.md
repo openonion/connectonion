@@ -1510,6 +1510,46 @@ after is named with its log, `rem-live-host.log`, on the next open. Before this 
 rebuilt the whole notebook: on a 31,136-file notebook the key alone took 17 s
 and the render 35 s, plus 73 s for the details.
 
+### Privacy levels, place by place
+
+The top bar has three levels. The notebook only ever marks what is *not* public (`[personal]`, `[sensitive]`), so
+the levels are defined by those marks and, for 只看公开, by one rule for the places nobody labels row by row.
+
+| Level | Labelled passages | Places about you |
+|---|---|---|
+| 全部显示 | shown | shown |
+| 遮住敏感 (this computer's default) | `[personal]` shown; each `[sensitive]` passage covered until tapped | shown |
+| 只看公开 (for sharing your screen) | taken out; the page says how many | closed, see below |
+
+A session turn is a labelled passage when its heading carries a level (`### 09:12 [sensitive]`) or the mark is
+typed in its words. Nothing labels a turn when a session is captured, so a transcript nobody marked is shown in full
+at 遮住敏感; at 只看公开 Sessions is a closed place.
+
+**The rule for 只看公开.** A place whose rows are your own people, open items, keys, machines or sessions holds
+nothing anyone marked public, so it is closed: it shows its name, one sentence saying why, how many things it holds,
+and a button back to 遮住敏感.
+
+| Place | At 只看公开 |
+|---|---|
+| Today (and its calendar) | closed; says how many items wait on you |
+| 等你处理 | closed; says how many items are open |
+| People, and every person page | closed; says how many people |
+| Keys, and every key page | closed; says how many keys |
+| Devices, and every device page | closed; says how many devices |
+| Sessions, and every session page | closed; says how many sessions |
+| Organisations, Projects, Agents, Skills, Knowledge, Decisions, Principles, Memory changes | drawn, with labelled passages taken out |
+| Search and the knowledge graph | leave out pages of the closed places |
+
+A place is closed when 只看公开 was chosen, in the menu, in the command palette or as this device's saved level.
+A reader that only *starts* at 只看公开 because it is not on this computer keeps its places until someone chooses
+the level, and a shared snapshot is never closed: its content was already chosen for its reader. A sentence on an
+open page can still name a person; the rule closes places, it does not rewrite sentences.
+
+One item is one curtain: when a row has several covered passages (its sentence, its hand-off line, its snippet),
+the first is drawn as the bar and one tap shows all of them. The words between covered passages stay readable.
+The rail badge, the tab and the "hidden" line count the same items: at 只看公开 a labelled item leaves the list and
+the badge together, and the page's hidden line counts the rows left out as well as the passages.
+
 ### Which server serves the reader
 
 `co rem open` reads through a `co ai` on this computer. It asks the port it

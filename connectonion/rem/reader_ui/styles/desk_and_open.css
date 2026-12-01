@@ -140,6 +140,12 @@
   :root.privacy-cover span.curtain:not(.lifted)::before { position: absolute; inset: 0 auto 0 0; display: flex; align-items: center;
     max-width: 100%; overflow: hidden; content: attr(data-curtain-short); }
   .privacy-count { margin: 8px 0 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  /* One item, one curtain (#3586): the other covered passages of the same row are drawn with the first bar. */
+  :root.privacy-cover .curtain.curtain-more:not(.lifted) { display: none !important; }
+  /* A place closed at Public only (#3586): its name, why, how many, and the way back. */
+  .public-gate p { margin: 8px 0 0; }
+  .public-gate-n { color: var(--ink); }
+  .public-gate-back { margin-top: 16px; min-height: 36px; padding: 0 16px; border: var(--hair) solid var(--rule); border-radius: var(--r-pill); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
   .lang-toggle { min-width: 36px; height: 36px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--grey); font: var(--w-bold) var(--s-meta)/1 var(--font); cursor: pointer; }
   .lang-toggle:hover { background: var(--well); color: var(--ink); }
   .lang-progress { display: inline-flex; align-items: center; gap: 8px; margin-right: 4px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); font-variant-numeric: tabular-nums; white-space: nowrap; }
