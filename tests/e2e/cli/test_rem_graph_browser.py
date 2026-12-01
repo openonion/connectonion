@@ -110,8 +110,8 @@ def test_person_and_project_pages_carry_a_local_graph_and_their_topics(page):
     assert block.locator(".gx-local-svg a:not(.centre)").count() == 2
     assert block.locator(".gx-topic-line a").inner_text() == "Heat storage"
     page.goto(uri + "#r=projects%2Fcove.md")
-    assert page.locator(".gx-attach").evaluate_all(IN_FULL_MEMORY)
-    page.locator('details.deep-note').evaluate('d => d.open = true')
+    # The three-column record (#3470) keeps a page's place in the graph in its side column, never in the reading column.
+    assert page.locator(".gx-attach").evaluate_all("nodes => nodes.length === 1 && !!nodes[0].closest('aside.page-nav')")
     assert page.locator(".gx-attach").is_visible()
     assert page.locator(".gx-attach .gx-topic-line a").inner_text() == "Heat storage"
 

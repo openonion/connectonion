@@ -156,21 +156,20 @@ def test_on_a_phone_send_never_covers_the_card_at_any_scroll(today):
     assert b["y"] >= choices["y"] + choices["height"] - 0.5 and b["y"] + b["height"] <= letter["y"] + letter["height"] + 0.5
 
 
-def test_the_hint_names_the_choice_left_and_a_tap_goes_to_it(today):
+def test_the_hint_counts_the_choices_left_and_a_tap_goes_to_the_first(today):
+    # Owner, 2026-11-22: one pending choice showed three times (in the letter, on its row, in this hint). The slot's
+    # words now show once, on its row; the hint is only a count (it named the choice since sprint 13).
     page, _, _ = today
     page.evaluate(OVERDUE, isolated_context=False)
     page.evaluate(DRAFT, True, isolated_context=False)
+    page.locator(".today-row-open").first.click()  # Today is a desk of rows since #3371: the row opens the card
     card = page.locator(".qcard.open")
     hint, send = card.locator(".choose-hint"), card.locator(".mail-actions").get_by_role("button", name="Send", exact=True)
-    # Send never looks disabled (#3312 E); the hint still names what is left.
-    assert hint.inner_text() == "1 choice left: 邮件附件 / 共享文件夹" and not send.is_disabled()
-    # The letter's own label names the slot when it has one.
-    page.evaluate("""() => { REM.drafts[0].body = 'Hi Ines,\\n\\nFormat: 【需要你：PDF / CSV】\\n\\nAvery'; REM.approval_outcomes[0].body = REM.drafts[0].body; render(); }""",
-                  isolated_context=False)
-    assert hint.inner_text() == "1 choice left: Format"
-    hint.get_by_role("link", name="Format", exact=True).click()
+    # Send never looks disabled (#3312 E).
+    assert hint.inner_text() == "1 choice left" and not send.is_disabled()
+    hint.get_by_role("link", name="1 choice left", exact=True).click()
     assert page.evaluate("!!document.activeElement.closest('.owner-slot')", isolated_context=False)
-    card.locator(".owner-slot").get_by_role("button", name="CSV").click()
+    card.locator(".owner-slot").get_by_role("button", name="共享文件夹").click()
     assert hint.is_hidden() and send.is_enabled()
 
 

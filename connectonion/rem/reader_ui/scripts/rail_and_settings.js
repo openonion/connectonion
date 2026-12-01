@@ -91,10 +91,11 @@ function icon(name, cls = "") {
 // The pictures of the places that are also record categories.
 const CATEGORY_ICON = { agents: "agent", devices: "layers", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
   opportunities: "activity", works: "doc" };
-// The rail (D-132, #2953, #3091): ONE ordered list of places, each a picture with its word under it, settings and
-// you at the foot. The order reads top to bottom as act, who and what, what the notebook concluded, then the raw
-// material it was built from; a hairline parts the groups. The rail shows as many places as its height holds and
-// only what does not fit goes under 更多 (fitRail), so 更多 is gone when everything fits. Each row is
+// The rail (D-132, #2953, #3091, #3604): ONE ordered list of places, each a picture with its word under it, settings
+// and you pinned at the foot. On a computer every place is in the rail: nothing sits behind 更多, and a window too
+// low for all of them scrolls the list (the owner, 2026-12-01). The order follows use, top to bottom: what he acts
+// on, who and what he works with, what the notebook concluded, the machinery (agents, machines, keys, skills), then
+// the raw material it was all built from; a hairline parts the groups. Each row is
 // [key, picture, name, link, word, group]. The word is the name unless the English name is wider than the cell;
 // then the name is one hover away and in the accessible name, which starts with the word you see (WCAG 2.5.3:
 // saying "Orgs" finds Orgs · Organisations). The phone sheet reads data-name.
@@ -102,16 +103,17 @@ function railPlaces(active) {
   const category = (c, picture, group, word) => [c, picture, label(c), "#c=" + c, word, group];
   return [["today", "sun", t("Today"), "#", undefined, 0],
     ["open", "message-square-reply", t("Waiting on you"), "#view=open", t("Waiting on you, in the rail"), 0],
-    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("agents", CATEGORY_ICON.agents, 1), category("devices", CATEGORY_ICON.devices, 1), category("projects", "folder", 1),
-    category("keys", "key", 1),
+    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("projects", "folder", 1),
     // One Knowledge place, not Knowledge plus All records (#2996): the owner could not tell them apart. It holds
     // the wiki's entries and the graph All records drew; every record that list held is in its own category.
     category("knowledge", "book", 2), category("decisions", CATEGORY_ICON.decisions, 2), category("principles", CATEGORY_ICON.principles, 2),
-    category("skills", "zap", 2),
-    // Raw material last (the owner, #3091), then the places that are the first to fold in a lower window.
-    category("sessions", CATEGORY_ICON.sessions, 3, t("Agent sessions, in the rail")),
-    category("opportunities", CATEGORY_ICON.opportunities, 3, t("Opportunities, in the rail")), category("works", CATEGORY_ICON.works, 3),
-    ["changes", "activity", t("Memory changes"), "#view=changes", t("Memory changes, in the rail"), 3]].filter(([key]) => railHas(key, active));
+    category("opportunities", CATEGORY_ICON.opportunities, 2, t("Opportunities, in the rail")), category("works", CATEGORY_ICON.works, 2),
+    // The machinery: who works for him, where, with which keys and which skills. Looked up, not lived in.
+    category("agents", CATEGORY_ICON.agents, 3), category("devices", CATEGORY_ICON.devices, 3), category("keys", "key", 3), category("skills", "zap", 3),
+    // Raw material last (the owner, #3091): what the notebook was built from sits under everything it concluded,
+    // and Agent sessions, the rawest of it, is the last place of all.
+    ["changes", "activity", t("Memory changes"), "#view=changes", t("Memory changes, in the rail"), 4],
+    category("sessions", CATEGORY_ICON.sessions, 4, t("Agent sessions, in the rail"))].filter(([key]) => railHas(key, active));
 }
 // One rule, the one 更多 always had: the eight places every notebook has, and Memory changes, always show; a
 // record category that came later (Decisions, Principles, Agent sessions, Opportunities, Works) shows once it
@@ -148,23 +150,17 @@ function placeBeside(menu, button) {
   const foot = innerHeight - button.getBoundingClientRect().bottom;
   menu.style.bottom = Math.max(8, Math.min(foot, innerHeight - 8 - menu.offsetHeight)) + "px";
 }
-// The phone's sheet lists every place, so nothing folds there; on a desktop the places are too tall when they
-// and 更多 need more than the rail has between the mark and Settings.
-function railOverflows(nav) {
-  if (matchMedia("(max-width: 640px)").matches) return false;
-  return nav.offsetHeight > nav.parentNode.clientHeight - document.getElementById("rail-end").offsetHeight - 4;
-}
-// The height rule (#3091): show every place; while they do not fit, fold the last one shown under 更多.
+// Nothing folds (#3604): every place is a cell of the rail, on a computer as in the phone's sheet. 更多 stays in
+// the markup, hidden and empty, because the phone's tab bar and older links still look for it.
 let railDrawn = { places: [], active: "" };
 function fitRail() {
   const nav = document.getElementById("nav"), { places, active } = railDrawn;
   const cells = [...nav.children].slice(0, places.length);
-  const fold = shown => {
-    cells.forEach((cell, i) => { cell.hidden = i >= shown; });
-    nav.replaceChildren(...cells, ...railMore(places.slice(shown), active));
-  };
-  let shown = places.length;
-  for (fold(shown); shown && railOverflows(nav);) fold(--shown);
+  cells.forEach(cell => { cell.hidden = false; });
+  nav.replaceChildren(...cells, ...railMore([], active));
+  // A low window scrolls the places; the one he is on is brought into view.
+  const current = cells.find(cell => String(cell.className ?? cell.class ?? "").split(" ").includes("active"));
+  if (current && current.scrollIntoView) current.scrollIntoView({ block: "nearest" });
 }
 function renderRail(active) {
   const nav = document.getElementById("nav"), places = railPlaces(active);

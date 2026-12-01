@@ -184,7 +184,7 @@ function togglePrivacyMenu(open) {
     ...PRIVACY_LEVELS.map(level => {
       const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyLevel), "data-level": level },
         [el("span", { text: t(PRIVACY_WORDS[level][0]) }), el("small", { text: t(PRIVACY_WORDS[level][1]) })]);
-      item.onclick = () => { togglePrivacyMenu(false); setPrivacy(level); button.focus({ preventScroll: true }); };
+      item.onclick = () => { togglePrivacyMenu(false); if (level === "cover") forgetLifts(); setPrivacy(level); button.focus({ preventScroll: true }); };
       return el("li", {}, [item]);
     }),
     el("li", { class: "privacy-legend", role: "presentation" }, [
@@ -258,6 +258,7 @@ function applyPrivacy(root) {
       const bars = [...row.querySelectorAll(".curtain:not(.lifted)")].filter(other => curtainRow(other) === row);
       bars.forEach((bar, i) => { if (bar.classList.contains("curtain-more") !== i > 0 || !frostDrawn(bar)) coverCurtain(bar, i === 0); });
     }
+    for (const node of within(".curtain:not(.lifted)")) if (liftedRows.has(curtainKey(node))) liftCurtain(node, { remember: false });
     return;
   }
   // Public only: the passages leave the page, and each place says how many it lost.
@@ -341,25 +342,64 @@ function mendAfterRemoving(node) {
 }
 // The row a curtain belongs to: one list item, one table row. Prose outside a list has none, each passage its own bar.
 function curtainRow(node) { return node.parentElement?.closest("li, tr"); }
+// A row the owner uncovered stays uncovered on this device (#3536): he read it once and should not have to tap
+// it every morning. The key is a hash of the row's own words, so nothing about the row is written down, and a
+// row whose words change is covered again. Choosing 遮住敏感 from the menu covers everything and forgets them.
+const LIFTED_KEY = "co-rem-lifted", LIFTED_MAX = 300;
+let liftedRows = (() => { try { return new Set(JSON.parse(localStorage.getItem(LIFTED_KEY) || "[]")); } catch (error) { return new Set(); } })();
+function curtainKey(node) {
+  // The row's own words, covered or not (#3604): a covered passage draws a stand-in, so its words are read from
+  // where they are kept.
+  const row = curtainRow(node) || node;
+  let said = row.textContent;
+  for (const one of [row, ...row.querySelectorAll(".curtain")]) {
+    const kept = FROST_KEPT.get(one);
+    if (kept) said = said.replace(one.textContent, () => kept.textContent);
+  }
+  const words = said.replace(/\s+/g, " ").trim();
+  let hash = 5381;
+  for (let i = 0; i < words.length; i++) hash = (hash * 33 ^ words.charCodeAt(i)) >>> 0;
+  return hash.toString(36) + "." + words.length;
+}
+function rememberLift(node) {
+  liftedRows.delete(curtainKey(node));
+  liftedRows.add(curtainKey(node));
+  liftedRows = new Set([...liftedRows].slice(-LIFTED_MAX));
+  readerStorage(LIFTED_KEY, JSON.stringify([...liftedRows]));
+}
+function forgetLifts() {
+  liftedRows = new Set();
+  readerStorage(LIFTED_KEY, "[]");
+  if (typeof document !== "undefined") uncurtain(document);  // so the level, applied next, covers them again
+}
 function curtainGroup(node) {
   const row = curtainRow(node);
-  return row ? [...row.querySelectorAll(".curtain")].filter(other => curtainRow(other) === row) : [node];
+  return row ? [...row.querySelectorAll(".curtain")].filter(other => curtainRow(other) === row) : [node, ...node.querySelectorAll(".curtain")];
 }
-function liftCurtain(node) {
-  const group = curtainGroup(node);
-  for (const one of group) {
-    frostClear(one);
-    one.classList.add("lifted");
-    one.classList.remove("curtain-more");
-    for (const name of ["role", "aria-label", "aria-hidden", "tabindex", "title"]) one.removeAttribute(name);
+function liftCurtain(node, { remember = true } = {}) {
+  if (remember) rememberLift(node);
+  // A passage covered inside another (a part covered before it was put in its row) is out of the page until the
+  // outer one is cleared, so the group is read again after each pass until nothing in it is covered.
+  const group = [], covered = () => curtainGroup(node).filter(one => !one.classList.contains("lifted"));
+  for (let pass = covered(); pass.length; pass = covered()) {
+    for (const one of pass) {
+      frostClear(one);
+      one.classList.add("lifted");
+      one.classList.remove("curtain-more");
+      for (const name of ["role", "aria-label", "aria-hidden", "tabindex", "title"]) one.removeAttribute(name);
+      group.push(one);
+    }
   }
   // Cleared is not for good: one small control after the row's last passage covers it again.
   const again = el("button", { type: "button", class: "frost-again", "aria-label": t("Cover again"), title: t("Cover again") });
   again.onclick = event => {
     event.preventDefault(); event.stopPropagation();
     again.remove();
-    group.filter(one => one.isConnected).forEach((one, i) => coverCurtain(one, i === 0));
-    group.find(one => one.isConnected)?.focus();
+    liftedRows.delete(curtainKey(node));   // covered again on purpose: no longer remembered as read (#3536)
+    readerStorage(LIFTED_KEY, JSON.stringify([...liftedRows]));
+    let first = null;
+    for (const one of group) if (one.isConnected) { coverCurtain(one, !first); first = first || one; }   // an inner one leaves with its outer
+    first?.focus();
   };
   again.append(orgIcon("lock"));
   group[group.length - 1].append(again);

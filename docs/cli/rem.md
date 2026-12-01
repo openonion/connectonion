@@ -694,7 +694,7 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem scan people --days 150 --min-mails 1` | Enumerate correspondent signals from Gmail/Outlook; no model. Repeat `--mine <address>` for own addresses. |
 | `co rem scan orgs --days 180 --min-people 2` | List work domains that two or more people write from — where an organisation page earns its place. No model. |
 | `co rem scan projects --days 150` | Enumerate session working directories and local Git repository identities; no model. |
-| `co rem import sessions --days 30` | Agent sessions: one page per Codex or Claude Code conversation you typed in, under `sessions/`, linked to the project whose folder it ran in (a worktree counts as its repository). Your typed messages and the final reply, with what the session produced (pull requests, commits, branches, changed files). No model. Automation, harness prompts, subagents, `/tmp` probes and REM's own runs stay out; init and sync run it. |
+| `co rem import sessions --days 30` | Agent sessions: one page per Codex or Claude Code conversation you typed in, under `sessions/`, linked to the project whose folder it ran in (a worktree counts as its repository). Your typed messages, the agent's reply to each (its last words before your next turn, text only: 1,500 characters a reply, 60,000 a page, and the page says so when it cut something) and the final reply, with what the session produced (pull requests, commits, branches, changed files). No model. A turn you sent from the desktop or phone app counts as typed. Automation, harness prompts, compaction summaries, subagents, `/tmp` probes and REM's own runs stay out; five or more one-turn sessions in one folder that open with the same line (a program's job) are one page that says how often it ran, and pages written for the other runs move to `.state/archived/`. init and sync run it. |
 | `co rem import sessions --summarise` | Also ask the configured model, eight sessions per turn, for each session's title, summary, topic tags, outcome, your decisions (kept only when quoted word for word) and open follow-ups. `--limit` caps it (default 40). The reader's **Agent sessions** list searches and filters them. |
 | `co rem stub person "Alice" --email alice@example.org --handle 艾丽丝` | Create the canonical person skeleton if absent. |
 | `co rem stub org "UNSW" --domain unsw.edu.au --person people/rowan-ashdown.md` | Create an organisation skeleton; `People here` holds links, not copies. |
@@ -719,6 +719,7 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem sync` | The whole update: one batch of new material; then the day's first run investigates unfinished pages, most recent first, and every later run updates only the people and projects with something new. What the schedule runs (`sync --scheduled`). |
 | `co rem collect [--source NAME] [--with ADDRESS] [--dry-run]` | Read one batch of approved new material only, using the existing extraction/page updates. No investigation, deepen, abstract or translation. Dry run reads metadata only. |
 | `co rem map [people\|orgs\|projects\|knowledge] --source NAME [--dry-run]` | Make pages for what one source holds, without a model (#3331). Each source yields its own kinds of page: gmail/outlook people and orgs, wechat people, codex/claude-code projects; `co rem sources` lists them. A person already on a page from another source gets the new handle on that page; nothing is removed or rewritten. A kind the source doesn't yield is refused (exit 2, nothing written). `co rem map people` maps people from every enabled source. Next: `co rem investigate people --source NAME --new`. |
+| `co rem map devices [--dry-run]` | Write this machine's own page, `devices/<host>.md` (the name its policy file has), from local facts only: the hostname, the platform, the public address of the identity in `~/.co`, the notebook root and the CLI version (#3506). No model, no network. Each fact cites what proved it; one nothing proved says Unknown. Running it again refreshes the same page; a page the owner marked `revoked` or `lost` keeps that status. Device pages are owner-private: never in a public snapshot or query, and never hold a key. `co rem init` writes it too, so the Devices place appears with one row. |
 | `co rem investigate people --source NAME [--new\|--existing\|--all] [--limit N] [--list]` | Investigate the people pages one source reaches by handle, never-investigated pages first; an investigated page is appended to (#3105). |
 | Adding a source onboards it (#3331) | `co rem sources add NAME` maps an approved source at once. Each night maps the local sources that grow on their own (WeChat contacts). A widened source (`--since`, `--chat`, `--project`) is mapped again. The people pages it made, or gave a new handle, go first in the investigation queue until investigated; a page investigated before is appended to. `co rem sources` and `co rem status` show per source when it was mapped, what it made and what still waits. Mail and coding sources are also mapped by `co rem init` and `co rem map`, not at night: a mail map is a 180-day metadata scan over the network. |
 | `co rem sources add codex --project /path/to/repo --since 30d` | Save a scoped source choice. |
@@ -1414,6 +1415,31 @@ translation-only exec rounds skip the slot.
 
 ### What the reader shows
 
+**Principles, Decisions, Opportunities, Works (#3095).** Each of these places has
+its own page; none is the generic list.
+
+- **Principles** are cards you read whole: the sentence, the reason it keeps coming
+  back, "From 3 decisions" (出自 3 项决定) with a link to each decision it was drawn
+  from, and when to reach for it. The card opens the principle's page.
+- **Decisions** are grouped under the project each was made in, the project with
+  most decisions first and "No project" (未归入项目) last. A row opens in place
+  (click, Enter or Space) and shows Chosen, Why, What it cost, the principle drawn
+  from it and the source in words ("Your words · Sep 7 · the session's page"),
+  with "Open the full page →" for the rest. "Decided Sep 2" appears only when the
+  page itself states the day ("Chosen 2026-09-02"); a page that states none shows
+  none, never the day the file was written.
+- **Opportunities** and **Works** are one row each: the name, one sentence, and
+  the day the page states, newest first.
+- **An empty place** says what it will hold and names the command that fills it:
+  `co rem abstract` for Decisions and Principles, `co rem investigate` for
+  People and Projects, `co rem sync` for Opportunities, Works and Devices,
+  `co rem map-skills` for Skills. Knowledge keeps its own sentence (it is filed
+  on the night run) and Organisations its own until its list calls the same
+  component. You run the command in a terminal; the reader has no run button
+  yet (#3086).
+
+The design rules are in [rem-visual-system.md](rem-visual-system.md).
+
 **The Investigate button (#3105).** A person's, organisation's and project's head
 has one button whose verb never changes: **Investigate** (调查), or **Up to date**
 (已是最新), greyed, when there is nothing to do. The reason is the line under it,
@@ -2024,32 +2050,29 @@ pinned to that edge: it comes into view with the draft.
 - **The reader's pictures are two published sets, never drawn by hand**: interface icons are Lucide
   0.468.0 (ISC) and service marks are Simple Icons 16.34.0 (CC0), copied from the published files;
   `connectonion/_licenses/rem-reader-icons.txt` names every key, its source and both notices.
-- **The rail** (D-132, #3091) is a 72px column of places, each a picture with
-  its word under it, in ONE order that reads from what you act on, to who and
-  what it is about, to what the notebook concluded, to the raw material it was
-  built from. A short hairline parts the four groups:
+- **The rail** (D-132, #3091, #3604) is a 72px column of places, each a picture
+  with its word under it, in ONE order that follows use: what you act on, who
+  and what it is about, what the notebook concluded, the machinery, and last
+  the raw material it was all built from. A short hairline parts the five groups:
   **Today**, **Waiting on you** (*Waiting*) | **People**,
   **Organisations** (*Orgs*), **Projects** | **Knowledge**, **Decisions**,
-  **Principles**, **Skills** | **Agent sessions** (*Sessions*),
-  **Opportunities** (*Opps*), **Works**, **Memory changes** (*Changes*). At
-  the foot are **Settings** and your face.
-  **The rail shows as many places as its height holds, in that order, and only
-  what does not fit goes under More**: at 1440×900 twelve cells fit (eleven
-  places and More, or all twelve places of a notebook with no Opportunities or
-  Works yet), at 720 the first eight and More, and from about 1000 px every
-  place is in the rail and **More is not there at all**. The rail never scrolls
-  and never clips a cell; it refits when the window changes height. **More**
-  opens beside its button and lists the folded places in the same order.
+  **Principles**, **Opportunities** (*Opps*), **Works** | **Agents**,
+  **Devices**, **Keys**, **Skills** | **Memory changes** (*Changes*),
+  **Agent sessions** (*Sessions*). Agent sessions are the rawest material, so
+  they are the last place of all. At the foot are **Settings** and your face.
+  **On a computer every place is in the rail; nothing is behind More.** When
+  the window is too low for all of them the places scroll, the place you are on
+  is brought into view, and Settings and your face stay pinned at the foot.
   **Which places show**: the first eight every notebook has (Today to
   Projects, Knowledge, Skills) and Memory changes always show, and their pages
   have an empty state; Decisions, Principles, Agent sessions, Opportunities and
-  Works show once they hold a page (or while you are on one), as they did
-  under More.
+  Works, Agents and Devices show once they hold a page (or while you are on
+  one).
   A short word is the start of the place's accessible name (*Orgs* is named
   "Orgs · Organisations"), so saying the word you see finds it. Tab moves
-  through the places in the order you see them, then More, Settings and you;
+  through the places in the order you see them, then Settings and you;
   the current place is in ink, in bold, on a raised cell and is announced as
-  the current page (`aria-current`), also when it sits under More. Your face
+  the current page (`aria-current`). Your face
   opens your own page and shows **You · name** beside it on hover and on
   keyboard focus. Only **Waiting on you** carries a number; a category's size
   is not something to do. On a phone the rail gives way to the tab bar (Today,

@@ -23,10 +23,11 @@ pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
 
 FROZEN = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
 # #3152: the calendar is part of Today and has no place of its own.
-ORDER = ["#", "#view=open", "#c=people", "#c=orgs", "#c=projects", "#c=keys",  # Keys after Projects (#3137)
-         "#c=knowledge", "#c=decisions", "#c=principles", "#c=skills",
-         "#c=sessions", "#c=opportunities", "#c=works", "#view=changes"]
-GROUP_STARTS = ["#c=people", "#c=knowledge", "#c=sessions"]
+ORDER = ["#", "#view=open", "#c=people", "#c=orgs", "#c=projects",  # what he acts on, then who and what
+         "#c=knowledge", "#c=decisions", "#c=principles", "#c=opportunities", "#c=works",  # what the notebook knows
+         "#c=keys", "#c=skills",  # the machinery: looked up, not lived in
+         "#view=changes", "#c=sessions"]  # raw material last, Agent sessions the last place of all (#3091, #3604)
+GROUP_STARTS = ["#c=people", "#c=knowledge", "#c=keys", "#view=changes"]
 # name, matches, days since the last one, what it does
 SKILLS = [("lark-im", 23, 2, "Send and read Lark messages."), ("lark-doc", 3, 30, "Read and edit Lark documents."),
           ("lark-base", 0, 0, "Work with Lark Base tables."), ("co-browser", 40, 5, "Drive one persistent browser."),
@@ -97,12 +98,12 @@ def test_a_tall_rail_shows_every_place_in_order_and_has_no_more(browser, tmp_pat
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 1200)
     rail = page.evaluate(RAIL)
     assert rail["places"] == ORDER and not rail["more"] and rail["menu"] == []
-    assert rail["groups"] == GROUP_STARTS  # act | who and what | what the notebook concluded | raw material
+    assert rail["groups"] == GROUP_STARTS  # act | who and what | what the notebook concluded | machinery | raw material
     assert rail["inside"] and rail["apart"] and not rail["scrolls"] and not rail["sideways"]
     assert rail["current"] == ["#"]  # the active place is marked and named
     words = page.locator("#nav > a.nav .w").all_inner_texts()
-    assert words == ["Today", "Waiting", "People", "Orgs", "Projects", "Keys", "Knowledge", "Decisions", "Principles", "Skills",
-                     "Sessions", "Opps", "Works", "Changes"]
+    assert words == ["Today", "Waiting", "People", "Orgs", "Projects", "Knowledge", "Decisions", "Principles",
+                     "Opps", "Works", "Keys", "Skills", "Changes", "Sessions"]
     fits = page.locator("#nav > a.nav").evaluate_all("""cells => cells.every(cell => {
       const w = cell.querySelector('.w').getBoundingClientRect(), c = cell.getBoundingClientRect(); return w.left >= c.left && w.right <= c.right; })""")
     assert fits  # no word is wider than its cell
@@ -119,44 +120,49 @@ def test_the_keyboard_walks_the_rail_in_the_order_you_see(browser, tmp_path, mon
         if stop and stop not in walked:
             walked.append(stop)
     rail = page.evaluate(RAIL)
-    assert [stop for stop in walked if stop in ORDER] == rail["places"]  # hidden places are not tab stops
-    assert walked[-3:] == ["more", "settings", "you"] and walked.index("more") > walked.index(rail["places"][-1])
+    assert [stop for stop in walked if stop in ORDER] == ORDER == rail["places"]  # every place is a tab stop, in order
+    assert walked[-2:] == ["settings", "you"] and "more" not in walked  # More is not there to stop at
 
 
-def test_at_900_the_rail_is_filled_and_only_the_overflow_is_under_more(browser, tmp_path, monkeypatch):
-    page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
+SCROLL = """() => {
+  const nav = document.getElementById('nav'), box = n => n.getBoundingClientRect(), settings = box(document.querySelector('.settings-open'));
+  const last = nav.querySelector('a[href="#c=sessions"]'), you = document.querySelector('.nav.you');
+  return {scrolls: nav.scrollHeight > nav.clientHeight + 1, top: nav.scrollTop, navBottom: box(nav).bottom, settingsTop: settings.top,
+    settingsInside: settings.top >= 0 && settings.bottom <= innerHeight, youInside: !you || box(you).bottom <= innerHeight,
+    lastSeen: box(last).top >= box(nav).top - 1 && box(last).bottom <= box(nav).bottom + 1, page: document.documentElement.scrollHeight > innerHeight + 900};
+}"""
+
+
+@pytest.mark.parametrize("height", [900, 600])
+def test_a_window_too_low_for_every_place_scrolls_the_rail_and_hides_none(browser, tmp_path, monkeypatch, height):
+    """#3604 (owner, 2026-12-01): on a computer every category is in the rail; nothing sits behind More, and the rail
+    scrolls when the window is short. Settings and you stay pinned under it."""
+    page = _page(browser, _open(tmp_path, monkeypatch), 1440, height)
     rail = page.evaluate(RAIL)
-    # The calendar left the rail (#3152) and Keys joined it (#3137): Sessions is again the last place above the fold.
-    assert rail["places"] == ORDER[:11] and rail["more"]  # nothing he uses is folded
-    assert rail["menu"] == ORDER[11:]
-    assert rail["inside"] and rail["apart"] and not rail["scrolls"]
-    page.locator(".nav.more").click()
-    menu = page.locator("#rail-more").bounding_box()
-    assert menu["x"] >= 64 and menu["y"] >= 0 and menu["y"] + menu["height"] <= 900
-    assert [text.strip() for text in page.locator("#rail-more a").all_inner_texts()] == ["Opportunities", "Works", "Memory changes"]
-    page.locator('#rail-more a[href="#view=changes"]').click()
-    page.wait_for_function("location.hash === '#view=changes'")
-    rail = page.evaluate(RAIL)
-    assert rail["current"] == ["#view=changes"]  # named as the current page inside More
-    assert "active" in page.locator(".nav.more").get_attribute("class")  # and More is the raised cell
+    assert rail["places"] == ORDER and not rail["more"] and rail["menu"] == []  # all fourteen are cells of the rail
+    assert rail["apart"] and not rail["sideways"]
+    at = page.evaluate(SCROLL)
+    assert at["scrolls"] and at["navBottom"] <= at["settingsTop"] and at["settingsInside"] and at["youInside"]
+    assert not at["lastSeen"]  # the last place is below the fold of the list, and one wheel away
+    page.locator("#nav").hover()
+    page.mouse.wheel(0, 2000)
+    page.wait_for_function("document.getElementById('nav').scrollTop > 0")
+    at = page.evaluate(SCROLL)
+    assert at["lastSeen"] and at["settingsInside"]  # Settings did not move
+    page.locator('#nav a[href="#c=sessions"]').click()
+    page.wait_for_function("document.querySelector('.rail [aria-current=\"page\"]')?.getAttribute('href') === '#c=sessions'")
+    assert page.evaluate(SCROLL)["lastSeen"]  # the redrawn rail keeps the place he is on in view
 
 
-def test_a_short_rail_folds_from_the_end_and_refits_when_the_window_grows(browser, tmp_path, monkeypatch):
-    page = _page(browser, _open(tmp_path, monkeypatch), 1280, 720, "#c=skills")
+def test_the_place_he_is_on_is_in_view_when_the_page_opens_on_it(browser, tmp_path, monkeypatch):
+    page = _page(browser, _open(tmp_path, monkeypatch), 1280, 600, "#c=sessions")
     rail = page.evaluate(RAIL)
-    assert rail["places"] == ORDER[:8] and rail["more"] and rail["menu"] == ORDER[8:]
-    assert rail["inside"] and rail["apart"] and not rail["scrolls"] and not rail["sideways"]
-    assert rail["current"] == ["#c=skills"] and "active" in page.locator(".nav.more").get_attribute("class")
+    assert rail["places"] == ORDER and rail["current"] == ["#c=sessions"] and not rail["more"]
+    assert page.evaluate(SCROLL)["lastSeen"]
     page.set_viewport_size({"width": 1280, "height": 1200})
-    page.wait_for_function("document.querySelector('.nav.more').getClientRects().length === 0")
+    page.wait_for_function("document.getElementById('nav').scrollHeight <= document.getElementById('nav').clientHeight + 1")
     rail = page.evaluate(RAIL)
-    assert rail["places"] == ORDER and rail["menu"] == [] and rail["current"] == ["#c=skills"]
-    assert "active" in page.locator('#nav a[href="#c=skills"]').get_attribute("class")
-    page.set_viewport_size({"width": 1280, "height": 420})
-    page.wait_for_function("document.querySelector('.nav.more').getClientRects().length > 0")
-    rail = page.evaluate(RAIL)
-    assert rail["places"] == ORDER[:len(rail["places"])] and 0 < len(rail["places"]) < 8
-    assert rail["inside"] and not rail["scrolls"]
+    assert rail["places"] == ORDER and rail["inside"] and not rail["scrolls"]  # with room, nothing scrolls
 
 
 def test_the_phone_more_sheet_lists_every_place_in_the_rails_order(browser, tmp_path, monkeypatch):
@@ -166,11 +172,11 @@ def test_the_phone_more_sheet_lists_every_place_in_the_rails_order(browser, tmp_
     rail = page.evaluate(RAIL)
     assert rail["places"] == ORDER and not rail["more"] and rail["groups"] == GROUP_STARTS
     names = page.locator("#nav > a.nav").evaluate_all("cells => cells.map(a => getComputedStyle(a, '::after').content.replace(/\"/g, ''))")
-    assert names == ["Today", "Waiting on you", "People", "Organisations", "Projects", "Keys", "Knowledge", "Decisions", "Principles",
-                     "Skills", "Agent sessions", "Opportunities", "Works", "Memory changes"]
+    assert names == ["Today", "Waiting on you", "People", "Organisations", "Projects", "Knowledge", "Decisions", "Principles",
+                     "Opportunities", "Works", "Keys", "Skills", "Memory changes", "Agent sessions"]
     lines = page.locator("#nav > a.nav.group").evaluate_all("""cells => cells.map(a => { const s = getComputedStyle(a, '::before');
       return parseFloat(s.borderTopWidth) > 0 && parseFloat(s.width) > 200; })""")
-    assert lines == [True] * 3  # the same three hairlines, the sheet's width
+    assert lines == [True] * 4  # the same four hairlines, the sheet's width
     assert page.locator(".settings-open").is_visible()
     assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
 
