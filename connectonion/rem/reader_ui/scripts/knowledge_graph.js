@@ -1352,6 +1352,10 @@ function entryT(key, values = {}) {
 }
 // The page as written, cut into what a reader sees apart: the text by section, the pages each section is drawn
 // from, and every Sources block (at either heading level) with the stretch of text it defines numbers for.
+// The label over the decisions a principle rests on, as rem-abstract writes it and as a translation renders it. With
+// English only, a Chinese reader saw every inferred principle called "you said this yourself" (the translated page
+// says 依据：), and the place counted none as inferred.
+const ENTRY_DRAWN = /^(?:drawn from|依据|出自|来自|源自|提炼自|归纳自)$/;
 function entryParse(body) {
   const sections = [{ title: "", lines: [], drawn: [] }], scopes = [[]], aka = [];
   let mode = "text";
@@ -1359,7 +1363,7 @@ function entryParse(body) {
     const head = /^(#{2,3})\s+(.*?)\s*$/.exec(line), name = (head ? head[2] : line).trim().toLowerCase();
     const item = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
     const alias = !head && sections.length === 1 && /^\s*-?\s*(?:also known as|aka|别名)[:：]\s*(.*)$/i.exec(line);
-    const next = head && /^(?:sources?|来源)$/.test(name) ? "sources" : (head ? name === "drawn from" : /^drawn from[:：]$/.test(name)) ? "drawn"
+    const next = head && /^(?:sources?|来源)$/.test(name) ? "sources" : (head ? ENTRY_DRAWN.test(name) : ENTRY_DRAWN.test(name.replace(/\*/g, "").replace(/[:：]$/, "")) && /[:：]\**$/.test(name)) ? "drawn"
       : head?.[1].length === 2 ? "section" : alias ? "alias" : !line.trim() && mode !== "text" ? mode
       : mode === "sources" && !head ? "source" : mode === "drawn" && item ? "link" : "text";
     // Text after a Sources block starts a new stretch: its marks belong to the next block.
