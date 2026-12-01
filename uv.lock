@@ -341,7 +341,7 @@ wheels = [
 
 [[package]]
 name = "connectonion"
-version = "1.9.7rc38"
+version = "1.9.7rc39"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },

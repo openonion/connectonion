@@ -400,7 +400,12 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7rc38
+## Current Version: 1.9.7rc39
+Release candidate 1.9.7rc39 for 1.9.7: Today uses the Waiting-for-you row, the calendar and the week's weather are on Today again and the night's curve sleeps only where work ran (#3603); one chosen state and lifted tables in every place (#3608); a sensitive passage is frosted glass over a stand-in and its words leave the page until cleared (#3604); every place is in the rail on a computer, with pages for Principles, Decisions, Opportunities and Works (#3091, #3095); the knowledge graph is 3D wherever 3D can run (#3603); session pages keep the agent's replies, count desktop and phone turns, and fold one program's job into one page (#3604); replies that need a yes/no or a time offer buttons (#3301). Known gaps and the unchanged night schedule are in the [candidate notes](docs/releases/1.9.7rc39.md).
+
+- 1.9.7rc39 (Today row, calendar and weather, curve #3603; one look #3608; frosted cover #3604; rail and places #3091 #3095 #3096 #3097 #3506; 3D graph; sessions import; reply choices #3301; Keys #3451).
+
+### Previous candidate: 1.9.7rc38
 Release candidate 1.9.7rc38 for 1.9.7: the reader's page is near pure white with soft depth, a waiting row keeps its controls and its height under the pointer, and each page decides what its right half is for (#3589); Principles says its caveat once on the place and dates each principle by the decisions it rests on (#3588); the Sessions list folds a job that ran many times into one row, gives an unsummarised session an honest title and pages evenly (#3587); at 只看公开 the places about the owner's own people, items, keys, machines and sessions are closed, one hidden item is one curtain, and the badge, the tab and the hidden line agree (#3586); `co auth notion` signs in through Notion or takes a pasted token (#3455). See the [candidate notes](docs/releases/1.9.7rc38.md).
 
 - 1.9.7rc38 (white page with depth, steady waiting rows, planned right half #3589; Principles caveat and dates #3588; Sessions list #3587; 只看公开 per place #3586; co auth notion #3455).
