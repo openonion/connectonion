@@ -183,7 +183,8 @@ def test_3417_and_3436_public_only_hides_private_only_headings_and_sensitive_tas
             page.goto(html_path.as_uri() + "#r=people%2Falice-chen.md")
             page.wait_for_selector("#main h1")
             # Switch to Public only (#3417).
-            page.evaluate("setPrivacy('public')")
+            # The level as a remote reader starts with it: passages leave, the person page is not closed (#3586).
+            page.evaluate("setPrivacy('public', { started: true })")
             page.wait_for_timeout(150)
             body_text = page.locator("#main").inner_text()
             headings = [h.strip() for h in page.locator("#main h2, #main h3").all_inner_texts()]

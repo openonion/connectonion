@@ -162,6 +162,7 @@ def inputs(root: Path) -> dict:
         if (root / category).is_dir()
         for path in sorted((root / category).rglob("*.md"))
         if not any(part.startswith(".") for part in path.relative_to(root).parts)
+        and not path.name.endswith(".policy.md")
     ]
     return {
         "pages": pages + [state / "map.json"],

@@ -1677,7 +1677,7 @@ def make_rem_app(factory):
                 show("co rem")
                 typer.echo()
                 def operation(root):
-                    result = status(root)
+                    result = status(root, cached=True)
                     return result, ["investigate"] if result["configured"] else ["init"]
                 _handle(ctx, operation, ["config"], draw=_card(ctx))
 
@@ -2468,7 +2468,7 @@ def make_rem_app(factory):
         from .rem_status import status_next
 
         def operation(root):
-            value = status(root, include_quota=True)
+            value = status(root, include_quota=True, cached=True)
             if value.get("configured"):
                 value["schedule_window"] = codex_schedule.describe_schedule_window(read_config(root))
             last_upgrade = auto_upgrade.read_upgrade_state()
@@ -2482,8 +2482,12 @@ def make_rem_app(factory):
                 value.pop("schedule_window", None)
                 value.pop("auto_upgrade", None)
             return value, status_next(value)
-        _handle(ctx, operation, ["config"],
-                draw=_card(ctx, verbose, show_private))
+        from ...rem.tags import held
+        # The card asks for the run logs, the queues and the census again after
+        # `status` returns; one hold across both reads the notebook once (#3514).
+        with held(ctx.obj["root"]):
+            _handle(ctx, operation, ["config"],
+                    draw=_card(ctx, verbose, show_private))
 
     def _mark_record_kept(root, value):
         """The result with record_kept: False when the run its summary names was never written.
@@ -2791,6 +2795,104 @@ def make_rem_app(factory):
     def task_stop(ctx: typer.Context, task_id: str = typer.Argument(...)):
         from ...rem.tasks import stop
         _handle(ctx, lambda root: (stop(root, task_id), ["task", "status", task_id]), ["task", "status"])
+
+    # ----------------------------------------------------------------- Policy
+
+    policy_app = factory(help="co rem policy", no_args_is_help=False)
+    policy_app.info.cls = verbatim("co rem policy", policy_app.info.cls)
+    rem.add_typer(policy_app, name="policy")
+
+    def _policy(ctx, verb, call, following):
+        """One policy verb: the value for --json, its lines for a terminal, and the next command."""
+        from . import rem_policy
+
+        def operation(root):
+            import yaml
+            from ...rem.files import RemError
+            try:
+                value = call(rem_policy, root)
+            except yaml.YAMLError as error:
+                # A typo in a hand-edited policy file: PyYAML's own message names the file, the line and the text.
+                raise RemError(f"A policy file cannot be read: {error}") from None
+            return (value if ctx.obj["json"] else rem_policy.text(verb, value)), following
+        _handle(ctx, operation, ["policy"])
+
+    def _named(node):
+        """The node as the Next line spells it: a pasted page path loses its suffix."""
+        return node.strip().removesuffix(".policy.md").removesuffix(".md")
+
+    @policy_app.callback(invoke_without_command=True)
+    def policy_overview(ctx: typer.Context):
+        if ctx.invoked_subcommand is None:
+            _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "flows", "--owner"])
+
+    @policy_app.command("list", cls=V("co rem policy list"))
+    def policy_list(ctx: typer.Context):
+        _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "flows", "--owner"])
+
+    @policy_app.command("show", cls=V("co rem policy show"))
+    def policy_show(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE")):
+        _policy(ctx, "show", lambda policy, root: policy.show(root, node), ["policy", "flows", "--to", _named(node)])
+
+    @policy_app.command("flows", cls=V("co rem policy flows"))
+    def policy_flows(ctx: typer.Context, to: str = typer.Option("", "--to"),
+                     owner: bool = typer.Option(False, "--owner"),
+                     last: int = typer.Option(50, "--last", min=1),
+                     pending: bool = typer.Option(False, "--pending")):
+        _policy(ctx, "flows", lambda policy, root: policy.flows(root, to, owner, last, pending), ["policy"])
+
+    @policy_app.command("write", cls=V("co rem policy write"))
+    def policy_write(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                     body_file: Optional[Path] = typer.Option(None, "--body-file"),
+                     identity: List[str] = typer.Option([], "--identity"),
+                     edge: List[str] = typer.Option([], "--edge"),
+                     seen: str = typer.Option("", "--seen")):
+        def call(policy, root):
+            body = body_file.read_text(encoding="utf-8") if body_file else ("" if sys.stdin.isatty() else sys.stdin.read())
+            return policy.write(root, node, body, identity, edge, seen)
+        _policy(ctx, "write", call, ["policy", "compile"])
+
+    @policy_app.command("open", cls=V("co rem policy open"))
+    def policy_open(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                    topic: str = typer.Option(..., "--topic"),
+                    evidence: str = typer.Option("", "--evidence"),
+                    tag: List[str] = typer.Option([], "--tag"),
+                    level: str = typer.Option("personal", "--level"),
+                    why: str = typer.Option("", "--why")):
+        _policy(ctx, "open", lambda policy, root: policy.open_topic(root, node, topic, tag, level, evidence, why),
+                ["policy", "compile"])
+
+    @policy_app.command("ask", cls=V("co rem policy ask"))
+    def policy_ask(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                   topic: str = typer.Option(..., "--topic"),
+                   tag: List[str] = typer.Option([], "--tag"),
+                   by: str = typer.Option("me", "--by"),
+                   seen: str = typer.Option("", "--seen")):
+        _policy(ctx, "ask", lambda policy, root: policy.ask(root, node, topic, tag, by, seen), ["policy", "compile"])
+
+    @policy_app.command("topic", cls=V("co rem policy topic"))
+    def policy_topic(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                     topic: str = typer.Argument(..., metavar="TOPIC"),
+                     mode: str = typer.Option(..., "--mode"),
+                     tag: List[str] = typer.Option([], "--tag"),
+                     by: str = typer.Option("me", "--by")):
+        _policy(ctx, "topic", lambda policy, root: policy.topic(root, node, topic, tag, mode, by),
+                ["policy", "show", _named(node)])
+
+    @policy_app.command("compile", cls=V("co rem policy compile"))
+    def policy_compile(ctx: typer.Context):
+        _policy(ctx, "compile", lambda policy, root: policy.compile(root), ["policy", "list"])
+
+    @policy_app.command("never", cls=V("co rem policy never"))
+    def policy_never(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                     words: str = typer.Argument(..., metavar="WORDS"),
+                     lift: bool = typer.Option(False, "--lift")):
+        _policy(ctx, "never", lambda policy, root: policy.never(root, node, words, lift), ["policy", "show", _named(node)])
+
+    @policy_app.command("level", cls=V("co rem policy level"))
+    def policy_level(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                     level: str = typer.Argument(..., metavar="LEVEL")):
+        _policy(ctx, "level", lambda policy, root: policy.level(root, node, level), ["policy", "show", _named(node)])
 
     # --------------------------------------------------------------- Settings
 

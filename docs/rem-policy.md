@@ -1,0 +1,158 @@
+# Policy files: who each counterpart is, and what may flow to them
+
+Status: implemented behind `co rem policy` and the night's `policy` stage (#3542). Design:
+[DD-082](design-decisions/082-a-flow-is-approved-not-a-permission.md) (mechanics) and
+DD-083 (design decision 083, in the repository under `docs/design-decisions/`) (why).
+
+Nobody reads the notebook. Each counterpart is given what was chosen for them, and every time something
+goes out, one row says what, to whom, who decided and why. Three things hold that:
+
+| Thing | Where | Who writes it |
+| --- | --- | --- |
+| A **policy file** per counterpart | `<category>/<name>.policy.md`, beside the page | the night and the owner, each their own fields |
+| The **flow record** | `.state/flows.jsonl`, append-only | code, one row per flow and per owner decision |
+| The **index** | `.state/subjects.json`, compiled | code only (`co rem policy compile`) |
+
+A counterpart ("node") is a person, an organisation, an agent, a device or a service:
+`people/…`, `orgs/…`, `agents/…`, `devices/…`, `services/…`.
+
+## A complete policy file
+
+`people/mira-osei.policy.md` (invented data):
+
+```markdown
+---
+kind: person
+identities:
+  - {id: "mail:mira@example.com", type: email, verified: dkim}
+  - {id: "whatsapp:+61400000000", type: whatsapp, verified: none, seen: "whatsapp:fixture:4"}
+trust: {level: contact, set_by: owner, since: "2026-11-18T09:12:00Z"}
+flow:
+  never: [grades]
+  open:
+    - {topic: demo schedule, tags: [schedule], level: personal, evidence: f-20261118-3, at: "2026-11-19T02:10:00Z"}
+  ask:
+    - {topic: the Harbour contract, tags: [contract], by: orgs/harbour-university, set_by: rem, seen: "gmail:fixture:7"}
+  suggest:
+    - {topic: course announcements, tags: [announcement], why: Posted to the whole course., at: "2026-11-30T02:10:00Z"}
+  autonomy: draft
+edges:
+  - {rel: member_of, to: orgs/harbour-university, verified: none, seen: "gmail:fixture:2"}
+---
+Mira Osei is a student in the owner's capstone course since March 2026. She already has the
+demo schedule and the marking rubric. The owner asked that her grades are discussed with her only.
+```
+
+It has the same two parts as `network/trust/policies/careful.md`: fields code reads, and a body an agent
+reads when it judges one message.
+
+| Field | Meaning |
+| --- | --- |
+| `identities` | Addresses seen for this node. Only a `verified` one (`signed`, `dkim`, `owner`) proves a caller is this node; `none` grants nothing. |
+| `trust.level` | `blocked`, `stranger`, `contact`, `whitelisted`, `admin`. In a notebook `admin` counts as `whitelisted`; an agent's admins stay in its own `admins.txt`. |
+| `flow.never` | The owner's own words for what is not mentioned to this node. Matched by code, as words: a term matches a fact by tag or by a word in its title. |
+| `flow.open` | Topics that flow by themselves. Each cites a row of the flow record that the owner decided. |
+| `flow.ask` | Topics that ask first, and `by`: whose call it is (`me`, or a node). |
+| `flow.suggest` | Topics REM thinks could flow by themselves. No flow reads them; they wait for the owner's choice. |
+| `edges` | Relations to other nodes: `manages`, `acts_for`, `talks_to`, `runs_on`, `belongs_to`, `can_log_in`, `member_of`, `is`, `uses`. `me` is the owner. |
+| body | The relationship, what they already know, what the owner corrected. |
+
+The notebook's own `policy.md` (at its root) holds the owner's global red lines under `never:`. They ask
+first, for everyone.
+
+## Who may write which field
+
+| Field | The owner | The night | Code |
+| --- | --- | --- | --- |
+| `flow.never`, a global red line | `co rem policy never`, `co rem policy topic … --mode never` | never | keeps a line that left the file until the owner lifts it |
+| `trust.level` above `contact`, `blocked` | `co rem policy level` | never | counts an unbacked level above `contact` as `contact` |
+| `flow.open` | `co rem policy topic … --mode auto` | `co rem policy open … --evidence ID`, citing the owner's row | ignores an entry whose evidence is not a flow to this node that the owner decided |
+| `flow.ask` | `co rem policy topic … --mode ask [--by NODE]` | `co rem policy ask` (it only narrows) | leaves a topic the owner already chose as it is |
+| `flow.suggest` | cleared by his choice | `co rem policy open` without `--evidence` | no flow reads it |
+| body, unverified `identities` and `edges` | may edit | `co rem policy write` | records what the night adds as `verified: none` |
+| a `verified` mark | `owner` | never | `signed`, `dkim` |
+
+The file is plain text and can be edited by hand, but it is not trusted for the three things that widen
+what a counterpart gets. `compile` applies the table above and lists what it refused under **Problems**,
+so a wrong file narrows what flows and says so, and never widens it.
+
+## The flow record
+
+`.state/flows.jsonl`, one JSON object a line, never rewritten:
+
+| Field | Value |
+| --- | --- |
+| `id` | `f-<UTC date>-<n>`: what an `open` entry cites |
+| `at` | ISO time, UTC |
+| `flow` | `tell`, `hand`, `store`, `process`; or a decision about a policy: `never`, `unnever`, `trust`, `open`, `answer` |
+| `what` | `[{title, page?, tags?, level?, about?}]` |
+| `to`, `reached` | the nodes asked for, and everyone who can see it once it is there |
+| `via` | the channel or tool it leaves by |
+| `class`, `outcome` | see the next table; `allow`, `ask` or `deny` |
+| `decided_by`, `rule` | `rule` (code), `agent` (the judge) or `owner`; and the line or fact that settled it |
+| `approver` | on an `ask`: who answers it, `me` or a node |
+| `source` | `system` (asked before it left) or `observed` (found afterwards in what a send path kept) |
+
+The same flow asked twice is two rows.
+
+## How a flow is classed
+
+Code computes the class from facts; a model is asked only inside `low`, is shown only what this side wrote
+down, and any failure of it is `ask`.
+
+| Class | When | Outcome |
+| --- | --- | --- |
+| `denied` | the audience includes a blocked node, or a `never` line of anyone in it matches | deny |
+| `high` | the topic is ask-first for someone in the audience; the fact is about a third party; a global red line matches; credentials, authority or money; a `sensitive` fact; someone in the audience is unknown, reached over an unverified relation, or a foreign or public agent; a personal fact nobody opened | ask |
+| `recoverable` | everything stays on the owner's own machines and services, at a level they may hold | allow |
+| `low` | public facts, or personal facts every audience node has an `open` entry for | the judge; ask if it cannot say |
+
+The audience is a set. A person or an organisation is themselves; an agent is the people it acts for and
+everyone who manages it; a device is whoever it belongs to and whoever can log in. One `never` line among
+them denies.
+
+An `ask` is an item, not a dialog: it waits in the owner's approve list (or for the node named as
+`approver`), nothing is sent until it is answered, and after 24 hours it is a deny.
+`co rem policy flows --pending` lists what waits.
+
+## The night
+
+After the night has rewritten the pages of whoever had activity that day, its `policy` stage runs
+(`connectonion/rem/policy_stage.py`, prompt `useful_skills/rem-policy/SKILL.md`):
+
+1. A person, organisation, agent or device page waits when its text changed since its policy was last
+   written. The first time, every page as it stands is the baseline, so only people the owner already sent
+   something get a policy before they are next touched. Private pages never wait.
+2. For each waiting counterpart the model reads the page, what already stands, and the rows the owner
+   decided for them, and returns JSON: a body, identities and relations it saw, topics to open (citing an
+   owner row), topics to suggest, topics that are someone's call.
+3. Code writes. It cannot reach a `never` line, a level or a topic the owner chose; evidence that is not
+   the owner's row opens nothing and the topic is kept as a suggestion.
+4. Code compiles, and writes the night's report to `.state/policy-changes.json`: per counterpart, what
+   now **flows by itself**, what **waits for you**, and what **waits for someone else**, plus what was
+   refused and the compile's problems.
+
+`limits.policies_per_round` (default 24) bounds a round; a turn takes 8 counterparts on the level-2 model.
+
+## Commands
+
+See `co rem policy --help`. In short:
+
+```bash
+co rem policy                                   # every node: level, open, ask, suggested, never; problems
+co rem policy show people/mira-osei             # one node as code reads it, and who a flow to it reaches
+co rem policy flows --owner --to people/mira-osei   # rows the owner decided: the evidence an open entry cites
+co rem policy flows --pending                   # asks waiting, with approver and expiry
+
+# the owner's verbs
+co rem policy topic people/mira-osei "project finances" --tag finance --mode auto
+co rem policy topic people/mira-osei "the Harbour contract" --tag contract --mode ask --by orgs/harbour-university
+co rem policy never people/mira-osei grades
+co rem policy level people/mira-osei contact
+
+# the night's verbs
+co rem policy write people/mira-osei --body-file /tmp/mira.md --identity mail:mira@example.com --seen gmail:1
+co rem policy open people/mira-osei --topic "demo schedule" --tag schedule --evidence f-20261118-3
+co rem policy ask people/mira-osei --topic "her visa" --tag visa
+co rem policy compile
+```

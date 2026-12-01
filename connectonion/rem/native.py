@@ -108,7 +108,7 @@ RUN_LIMITS = {"tag_nodes_per_round", "topic_min_pages", "runner_calls_per_day", 
               "investigation_quota_points", "quota_floor_percent", "cheap_ceiling_percent", "depth_quota_points",
               "depth_workers", "depth_pages_per_slot", "depth_slot_minutes",
               "investigations_per_night", "skill_pages_per_night", "abstract_rounds_per_night",
-              "summaries_per_round", "translations_per_round", "tags_per_round"}
+              "summaries_per_round", "translations_per_round", "tags_per_round", "policies_per_round"}
 # Evidence-sizing limits decide what a prepared task holds, so they are hashed.
 # A new default limit belongs in one of the two sets: unclassified it is hashed, and
 # every task the release before it prepared is parked "Task input changed" (2026-11-17,
@@ -1045,7 +1045,7 @@ def _submission_output(task):
             raise RemError("Output must be a regular file within the one-megabyte limit")
         output["result"] = json.dumps({key: path.read_text(encoding="utf-8") if path.is_file() else ""
                                        for key, path in files.items()}, ensure_ascii=False)
-    elif task["handler"] in ("sessions", "translate", "same-person", "draft", "tag"):
+    elif task["handler"] in ("sessions", "translate", "same-person", "draft", "tag", "policy"):
         if not candidate.is_file():
             raise RemError(f"Write the output file: {candidate}")
         output["result"] = (json.dumps(read_json(candidate, None), ensure_ascii=False) if candidate.suffix == ".json"
@@ -1462,7 +1462,7 @@ def _offer_review(root, task):
 
 
 def _source_view(root, task, *, handler):
-    if handler in ("extract", "translate", "sessions", "draft", "tag"):
+    if handler in ("extract", "translate", "sessions", "draft", "tag", "policy"):
         return None
     from .reader_model import _source_ids, cited_context, later_in_threads
     items = [*task.get("items", []), *task.get("prior_items", [])]

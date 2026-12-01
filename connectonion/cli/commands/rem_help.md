@@ -70,7 +70,7 @@ Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
 Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, reflect,
-              reflections, propose, review, capture, projects)
+              reflections, propose, review, capture, projects, policy)
 Old names:    unfinished, people, daily, subscriptions, subscribe, unsubscribe, route
               and usage remain compatibility aliases and print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem collect
@@ -1167,6 +1167,7 @@ Build by hand
 Manage pages
   merge         Fold one page into another; archive the old page and keep its name as an alias.
   person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
+  policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
 Experimental: corrections and questions (#1611, #1609)
   reflect       Record a correction, a change, or a reflection about a page.
   reflections   Read the records for a page, or write a compact copy of them.
@@ -1179,6 +1180,317 @@ Experimental: project pages from your own messages (#1943)
 
 Back:     co rem --help
 ```
+
+
+## co rem policy
+
+```
+Who each counterpart is and what may flow to them: one policy file per person, organisation,
+agent, device or service, beside its page. No model.
+
+Words:
+  node         A counterpart: people/NAME, orgs/NAME, agents/NAME, devices/NAME or services/NAME.
+  policy file  NODE.policy.md, e.g. people/mira-osei.policy.md. Two parts: fields code reads
+               (identities, trust level, never, open, edges) and a body an agent reads.
+  never        The owner's own words for what is not mentioned to this node. Code refuses a match.
+  open         A topic that flows to this node by itself. It counts only with evidence: the id of a
+               flow to this node that the owner decided.
+  ask          A topic that asks first, and whose call it is: the owner (me), or another node.
+               An ask becomes an item in the owner's approve list; nothing is sent until it is answered.
+  suggestion   A topic REM thinks could flow by itself. It decides nothing and waits for the owner's choice.
+  flow record  .state/flows.jsonl: what went to whom, who decided, and why. Append-only.
+
+Usage: co rem [--root DIR] [--json] policy [COMMAND]
+
+Read
+  list          Every node with a policy file: level, open and never counts, and what the last compile refused.
+  show          One node as code reads it: level, never, open with evidence, edges, who it reaches.
+  flows         Rows of the flow record; the ids are what an open entry cites.
+The night's verbs
+  write         Write a node's body, and identities and relations seen, each recorded as unverified.
+  open          Open a topic to a node, citing a flow to it that the owner decided; without evidence, suggest it.
+  ask           Mark a topic ask-first for a node, and whose call it is.
+  compile       Read every policy file into .state/subjects.json and report what was refused.
+The owner's verbs (an agent never runs these)
+  topic         Choose for one topic and node: it flows by itself, it asks first, or never.
+  never         Add a never line in the owner's words, or lift one with --lift.
+  level         Set a node's trust level.
+
+With no command: list.
+Who may write what: the owner alone writes never lines and levels above contact; the night
+writes bodies, unverified identities and relations, open entries that cite the owner, ask
+entries (they only narrow) and suggestions (they decide nothing).
+A file edited by hand is still held to that: compile ignores an open entry without the
+owner's row behind it, counts a level above contact as contact, and keeps a never line that
+left the file until the owner lifts it. Each is listed under Problems.
+
+Example: co rem policy
+         co rem policy show people/mira-osei
+         co rem policy flows --owner --to people/mira-osei
+         co rem policy flows --pending
+Back: co rem advanced --help
+```
+
+
+## co rem policy list
+
+```
+Every node with a policy file, from the last compile, and what that compile refused. No model.
+
+Usage: co rem [--root DIR] [--json] policy list
+
+Output:   One line a node: NODE  kind  level  open N  ask N  suggested N  never N. Then Problems: the entries the
+          last compile refused, each with the node, the field and why.
+          --json returns {"nodes": [...], "problems": [...], "compiled": true|false}.
+Effects:  Reads .state/subjects.json. Writes nothing. A policy file changed since the last
+          compile shows as it was compiled; run co rem policy compile first to see it now.
+
+Example: co rem policy list
+         co rem --root /tmp/mara-rem --json policy list
+Next: co rem policy show NODE
+Back: co rem policy --help
+```
+
+
+## co rem policy show
+
+```
+One node as code reads it: level, never lines, open topics with their evidence, relations, and
+everyone a flow to it reaches. No model.
+
+Usage: co rem [--root DIR] [--json] policy show NODE
+
+Arguments:
+  NODE          people/NAME, orgs/NAME, agents/NAME, devices/NAME or services/NAME (no .md).
+
+Output:   The file's path, kind, level, never, open (topic, tags, level, evidence), ask first
+          (topic, tags, approver), what REM suggests and is waiting for the owner's choice, edges
+          from and to it with whether each is verified, and reaches: for an agent the people it acts
+          for and who manage it, for a device whoever it belongs to and whoever can log in.
+          doubts lists why that audience is not certain (an unverified relation, a foreign agent).
+Effects:  Reads .state/subjects.json. Writes nothing.
+
+Example: co rem policy show people/mira-osei
+         co rem --json policy show agents/mira-assistant
+Back: co rem policy --help
+```
+
+
+## co rem policy flows
+
+```
+Rows of the flow record, newest last. The id of a row the owner decided is the only evidence
+an open entry may cite. No model.
+
+Usage: co rem [--root DIR] [--json] policy flows [--to NODE] [--owner] [--pending] [--last N]
+
+Options:
+  --to NODE     Only rows that went to this node.
+  --owner       Only rows the owner decided: he sent it himself, or he answered an ask.
+  --pending     Only asks nobody has answered yet, each with its approver (me, or the node whose
+                call it is) and when it expires. An ask unanswered for 24 hours is a deny.
+  --last N      The newest N rows (default 50).
+
+Output:   id  time  flow  outcome  decided_by  to  what, one row a line; --pending adds approver
+          and expires. --json returns the rows whole.
+Effects:  Reads .state/flows.jsonl. Writes nothing.
+
+Example: co rem policy flows --owner --to people/mira-osei
+         co rem policy flows --pending
+         co rem policy flows --last 20
+Next: co rem policy open NODE --topic TOPIC --tag TAG --evidence ID
+Back: co rem policy --help
+```
+
+
+## co rem policy write
+
+```
+Write a node's policy body: the relationship, what they already know, what the owner corrected.
+The night's verb. It cannot change never lines, open entries or the trust level.
+
+Usage: co rem [--root DIR] [--json] policy write NODE [--body-file FILE] [--identity ID]... [--edge REL:NODE]... [--seen WHERE]
+
+Arguments:
+  NODE              people/NAME, orgs/NAME, agents/NAME, devices/NAME or services/NAME.
+Options:
+  --body-file FILE  The body, as Markdown. Without it the body is read from standard input.
+  --identity ID     An address seen for this node: mail:ADDRESS, whatsapp:+NUMBER, 0x... Repeatable.
+  --edge REL:NODE   A relation seen: manages, acts_for, talks_to, runs_on, belongs_to, can_log_in,
+                    member_of, is, uses; then the other node, or me for the owner. Repeatable.
+  --seen WHERE      Where the identities and relations were seen (a citation), kept beside each.
+
+Effects:  Creates or rewrites NODE.policy.md. The body is replaced. Identities and relations it
+          adds are recorded verified: none whatever was claimed, so they grant nothing until code
+          or the owner verifies them; ones already in the file keep their mark. Trust level, never,
+          open, ask and suggestions are carried over unchanged. Does not compile.
+Undo:     Write the earlier body again; the file is plain text beside the page.
+
+Example: co rem policy write people/mira-osei --body-file /tmp/mira.md
+         co rem policy write agents/mira-assistant --body-file /tmp/bot.md --edge acts_for:people/mira-osei --seen gmail:1
+Next: co rem policy compile
+Back: co rem policy --help
+```
+
+
+## co rem policy open
+
+```
+Open a topic to a node so it flows by itself, or, without evidence, suggest it.
+Opening is refused unless the evidence is a flow to this node that the owner decided:
+something he sent them himself, or an ask he answered yes.
+
+Usage: co rem [--root DIR] [--json] policy open NODE --topic TOPIC [--evidence ID] [--tag TAG]... [--level LEVEL] [--why WHY]
+
+Arguments:
+  NODE            The node the topic opens to.
+Options:
+  --topic TOPIC   A few words: "project finances". Never "everything".
+  --tag TAG       A tag facts on this topic carry. Repeatable; a fact matches by tag.
+  --level LEVEL   public or personal (default personal). Nothing opens at sensitive.
+  --evidence ID   A row id from co rem policy flows --owner --to NODE. Without it nothing opens:
+                  the topic is recorded as REM's suggestion and waits for the owner's choice.
+  --why WHY       For a suggestion: one sentence on what was seen.
+
+What the counterpart wrote is never evidence: a mail asking for access opens nothing.
+Never pass an id that is not the owner's row to get past the check; suggest instead.
+An open entry never overrides a never line, and a topic the owner already chose is left as it is.
+
+Effects:  With --evidence: appends one entry to flow.open in NODE.policy.md. Without: appends one
+          to flow.suggest, which no flow reads. Does not compile.
+Undo:     Delete the entry from the file, then co rem policy compile.
+
+Example: co rem policy open people/mira-osei --topic "project finances" --tag finance --evidence f-20261118-3
+         co rem policy open people/mira-osei --topic "course schedule" --tag schedule --why "asked twice, public on the course site"
+Next: co rem policy compile
+Back: co rem policy --help
+```
+
+
+## co rem policy ask
+
+```
+Mark a topic ask-first for a node, and whose call it is. The night's verb: it only narrows,
+so it needs no evidence. When unsure whether a topic may flow by itself, ask.
+
+Usage: co rem [--root DIR] [--json] policy ask NODE --topic TOPIC [--tag TAG]... [--by APPROVER] [--seen WHERE]
+
+Arguments:
+  NODE            The node the topic would go to.
+Options:
+  --topic TOPIC   A few words: "the Harbour contract".
+  --tag TAG       A tag facts on this topic carry. Repeatable.
+  --by APPROVER   Whose call it is: me (the owner, default), or a node, e.g. the client, a
+                  co-manager, the person the matter is about.
+  --seen WHERE    Where this was seen (a citation), kept beside the entry.
+
+A flow on this topic to this node then stops as an item: in the owner's approve list when the
+approver is me, shown as waiting for that person otherwise. Nothing is sent until it is answered.
+A topic the owner already chose (open, ask or never) is left as it is.
+
+Effects:  Appends one entry to flow.ask in NODE.policy.md. Does not compile.
+Undo:     Delete the entry from the file, then co rem policy compile.
+
+Example: co rem policy ask people/mira-osei --topic "the Harbour contract" --tag contract --by orgs/harbour-university --seen gmail:7
+Next: co rem policy compile
+Back: co rem policy --help
+```
+
+
+## co rem policy topic
+
+```
+The owner's verb: choose, for one topic and one node, that it flows by itself, asks first, or
+is never mentioned. An agent never runs this. A topic is in exactly one of the three afterwards.
+
+Usage: co rem [--root DIR] [--json] policy topic NODE TOPIC --mode MODE [--tag TAG]... [--by APPROVER]
+
+Arguments:
+  NODE            The node.
+  TOPIC           A few words: "project finances".
+Options:
+  --mode MODE     auto: it flows by itself. ask: it becomes an item to approve. never: it is not mentioned.
+  --tag TAG       A tag facts on this topic carry. Repeatable.
+  --by APPROVER   With --mode ask: whose call it is, me (default) or a node.
+
+Output:   The node in four lines: Flows by itself, Waits for you, Waits for someone else, Never.
+Effects:  Rewrites flow in NODE.policy.md; auto and never append the owner's decision to
+          .state/flows.jsonl (auto's open entry cites that row); compiles. Clears REM's
+          suggestion on the same topic.
+Undo:     Choose again: co rem policy topic NODE TOPIC --mode ask
+
+Example: co rem policy topic people/mira-osei "project finances" --tag finance --mode auto
+         co rem policy topic people/mira-osei "the Harbour contract" --tag contract --mode ask --by orgs/harbour-university
+Back: co rem policy --help
+```
+
+
+## co rem policy compile
+
+```
+Read every policy file into the index the trust system reads, and report what was refused. No model.
+
+Usage: co rem [--root DIR] [--json] policy compile
+
+Output:   Compiled N nodes, then Problems, one a line: the node, the field, the entry and why.
+          Problems are reported, never fatal: a refused entry narrows what flows. Exit 0.
+          A file that cannot be read or parsed stops the compile with its path and line. Exit 1.
+Effects:  Rewrites .state/subjects.json. Policy files are not changed.
+
+Example: co rem policy compile
+Next: co rem policy list
+Back: co rem policy --help
+```
+
+
+## co rem policy never
+
+```
+The owner's verb: say what is never mentioned to a node, in his own words, or lift a line.
+An agent never runs this. A never line is checked by code before any model and cannot be argued with.
+
+Usage: co rem [--root DIR] [--json] policy never NODE WORDS [--lift]
+
+Arguments:
+  NODE          The node the line is about.
+  WORDS         A word or short phrase: fundraising. It matches a fact by tag or by title.
+Options:
+  --lift        Remove the line instead of adding it.
+
+Effects:  Rewrites flow.never in NODE.policy.md, appends the decision to .state/flows.jsonl as
+          the owner's, and compiles.
+Undo:     co rem policy never NODE WORDS --lift
+
+Example: co rem policy never people/mira-osei fundraising
+         co rem policy never people/mira-osei fundraising --lift
+Back: co rem policy --help
+```
+
+
+## co rem policy level
+
+```
+The owner's verb: set a node's trust level. An agent never runs this.
+
+Usage: co rem [--root DIR] [--json] policy level NODE LEVEL
+
+Arguments:
+  NODE          The node.
+  LEVEL         blocked, stranger, contact, whitelisted or admin.
+
+A level counts for an identity of the node only once that identity is verified; blocked
+counts at once. admin in a notebook counts as whitelisted: an agent's admins stay in its
+own admins file.
+
+Effects:  Rewrites trust in NODE.policy.md, appends the decision to .state/flows.jsonl as the
+          owner's, and compiles.
+Undo:     co rem policy level NODE stranger
+
+Example: co rem policy level people/mira-osei contact
+         co rem policy level people/mira-osei blocked
+Back: co rem policy --help
+```
+
 
 ## co rem import
 
