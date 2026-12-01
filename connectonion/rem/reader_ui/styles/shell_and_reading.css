@@ -690,6 +690,11 @@
   .held-note button { min-height: 44px; padding: 7px 11px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--grey); font: var(--w-bold) var(--s-meta) var(--font); cursor: pointer; }
   /* A table is a sheet on the white page: one elevation, as the waiting list has (#3589). */
   .sheet-scroll { overflow: auto; max-height: calc(100vh - 150px); background: var(--raised); border: 0; border-radius: var(--r-card); box-shadow: var(--e1); }
+  /* On a phone a row is a stacked card inside the sheet, so the sheet gives it its side room and the first row no rule. */
+  @media (max-width: 600px) {
+    .sheet-scroll { padding: 0 12px; }
+    .sheet-scroll tbody tr:first-child { border-top: 0 !important; }
+  }
   table.sheet { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--s-ui); }
   .sheet th { position: sticky; top: 0; z-index: 2; text-align: left; padding: 0; border-bottom: 1px solid var(--rule); white-space: nowrap; background: var(--paper); }
   /* A column that cannot be sorted has no button, so the cell carries the padding and the weight itself. */
