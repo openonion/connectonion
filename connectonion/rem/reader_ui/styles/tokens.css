@@ -5,8 +5,8 @@
    quiet lever (--red / --rose-bright). Built-in pluggable skins sit under [data-skin="..."]. */
   :root {
     color-scheme: light;
-    --canvas: #edf2f7; /* Cold Porcelain desk ground (B >= G >= R, never warm cream) */
-    --rail-bg: #f6f9fc; /* featherlight Cold Porcelain outer rail (B >= G >= R) */
+    --canvas: #fdfdfe; /* the page: white on white (#3589), a breath of blue so it is never warm (B >= G >= R) */
+    --rail-bg: #fafbfd; /* the rail: a hair off the page, told apart by its hairline (B >= G >= R) */
     --paper: #ffffff; /* crisp Cold Porcelain page sheet */
     /* The 3D knowledge graph's kinds (#3309): every mark there is a sphere, so colour carries what shape does in 2D.
        Four, desaturated, one lightness (OKLCH L .60); tag pages take the accent. Never a call to action. */
@@ -37,7 +37,7 @@
     --viridian-bright: #00ff85;
     --viridian-wash: #e8faf0;
     --rose-bright: #ff5492;
-    --scrim: rgba(237, 242, 247, .76); /* behind sheets */
+    --scrim: rgba(243, 246, 250, .8); /* behind sheets: a cool veil, so a white sheet still reads on the white page */
     /* Viridian activity heat (#3231): five steps mixed from viridian and paper, adapting automatically in dark mode. */
     --heat-0: var(--well);
     --heat-1: color-mix(in srgb, var(--viridian) 18%, var(--paper));
@@ -103,10 +103,11 @@
     --r-org: 24%; /* an organisation is a crisp rounded square */
     --r-cell: 3px; /* a day in the contact rhythm */
 
-    /* elevation: crisp zero-muddy-blur hairline borders + subtle tactile keycap step */
-    --e1: 0 0 0 1px rgba(13, 19, 21, .08), 0 1px 2px rgba(13, 19, 21, .04);
-    --e2: 0 0 0 1px rgba(13, 19, 21, .11), 0 8px 20px -8px rgba(13, 19, 21, .14);
-    --e3: 0 0 0 1px rgba(13, 19, 21, .12), 0 14px 32px -10px rgba(13, 19, 21, .20);
+    /* elevation: the page is white, so a white sheet is told from it by depth (#3589): a hairline ring, a
+       contact shadow, and one soft cool layer under it. Three steps: a list or card, a raised panel, a menu. */
+    --e1: 0 0 0 1px rgba(13, 19, 21, .07), 0 1px 2px rgba(13, 19, 21, .05), 0 6px 16px -6px rgba(13, 19, 21, .10);
+    --e2: 0 0 0 1px rgba(13, 19, 21, .09), 0 2px 4px rgba(13, 19, 21, .05), 0 12px 28px -10px rgba(13, 19, 21, .16);
+    --e3: 0 0 0 1px rgba(13, 19, 21, .10), 0 4px 8px rgba(13, 19, 21, .06), 0 20px 44px -12px rgba(13, 19, 21, .22);
     --e-ring: inset 0 0 0 1px var(--rule); /* an outlined chip or an inset panel */
     --e-ink: inset 0 0 0 1.5px var(--ink); /* a chosen chip, a hovered control */
     --e-fuse: inset 0 0 0 1.5px rgba(212, 30, 99, .28); /* an overdue rose-pink ring */
