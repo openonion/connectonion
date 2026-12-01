@@ -1076,6 +1076,17 @@ numbers; existing pages are not rewritten, and the reader gathers both shapes
 into one list.
 Knowledge passes the same promotion/review path and joins translation discovery
 alongside decisions and principles.
+
+**Principles in the reader** (#3588). The place says once how many decisions were
+read, how many reasons came back in three or more of them, that those are
+inferred and not rules you declared, and how many you said yourself. A principle
+that names decisions under `Drawn from:` is inferred: its row and its page say
+"From N decisions" with the first and last day the reason was seen, taken from
+the evidence of the decisions it names, never from the day the file was written.
+One with no such list is one you said, dated by its own source. A label before
+the reason (`Pattern:`) is not printed, and in Chinese a link whose words are a
+decision's own title reads as that decision's Chinese title.
+
 Translation includes appended experience while preserving every source definition
 and the original investigation stamp. The Knowledge reader shows settled learning
 and its Drawn from links alongside any existing topic content.

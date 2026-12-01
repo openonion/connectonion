@@ -727,6 +727,8 @@
   .contact-directory .directory-body { padding: 0 18px 18px; }
   .contact-directory .directory-note { margin: 0 0 12px; color: var(--grey); font-size: var(--s-ui); line-height: 1.5; }
   .contact-directory .directory-note.warn { color: var(--ink); }
+  /* Principles says its one caveat here, as wide as the list under it and quieter than a row (#3588). */
+  .principles-note { max-width: 80ch; margin: 0 0 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
   .contact-directory .directory-find { width: 100%; max-width: 420px; margin: 3px 0 12px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: inherit; }
   .contact-directory .directory-scroll { overflow-x: auto; }
   .contact-directory table { width: 100%; border-collapse: collapse; font-size: var(--s-ui); }

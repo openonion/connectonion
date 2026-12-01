@@ -1705,6 +1705,8 @@ function category(c) {
     c !== "skills" && (items.length || other || hasCoverage) ? el("span", { class: "mono", text: categoryCount(c, counts, items.length)
       + (other ? " · " + t("{n} other contacts", { n: other }) : "") }) : null]);
   main.appendChild(head);
+  // Principles says once what an entry would otherwise repeat: how much was read and that the result is inferred (#3588).
+  if (c === "principles" && items.length) main.appendChild(el("p", { class: "principles-note", text: principlesNote() }));
   if (c === "people" && REM.people_coverage?.missing) main.appendChild(el("p", { class: "directory-note",
     text: t("{n} people you write to have no page yet", { n: REM.people_coverage.missing }) }));
   const { held, service } = c === "people" ? peopleExclusions() : { held: 0, service: 0 };
