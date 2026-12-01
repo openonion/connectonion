@@ -1711,6 +1711,28 @@ pinned to that edge: it comes into view with the draft.
   7. **Your day** (calendar events and the proposed half hours);
   8. the folds (overnight changes, pages rewritten, how the last pass ran).
 
+  **Today's lines are Waiting on you's rows** (#3603). The four lines at the top of Today are drawn by the same row
+  as the **Waiting on you** list, in the same raised list: the round mark that closes the item, the sentence, who it
+  is from, how long it has waited, and **Snooze** and **Details** in a place the row keeps for them. Today adds one
+  grey line under the sentence that says why the line is up here, and a small word when the item is a task or a
+  decision rather than a reply. A click on the sentence, or **Details**, opens the item's thread beside the list; a
+  reply that is ready opens on its draft.
+
+  **The calendar is part of Today** (#3603, restoring #3152). Under the cards is **Schedule**: the coming seven days
+  as a strip, each with how much is on and the day's high from the forecast the night saved, over the chosen day's
+  timeline. The side card **Next** says today's weather in one line (the picture, the words, high and low, the
+  place), the next events, and the same seven days with each day's high; choosing a day there shows that day in
+  **Schedule**. A phone has the one **Next** line above the cards and **Schedule** below them. A shared snapshot
+  carries no calendar and no weather. `#view=agenda` still opens **Schedule** expanded to the week.
+
+  **The night's curve sleeps only while it works** (#3603). The top line is awake, and the line is on it whenever
+  nothing ran. Each run sinks to the depth of its own work (translation and tagging to light sleep, upkeep to sound
+  sleep, investigation to deep sleep) and the line comes back up across any idle gap wide enough to draw. Runs a
+  few minutes apart join into one step only when they are the same depth: a single investigation among lighter runs
+  is one short deep step, not a night of deep sleep. A run that failed, got stuck, or was queued and never started
+  stays awake. The line above the curve counts the runs the curve draws; when their runner kept no token count it
+  says "N runs · tokens not recorded", never "No model calls recorded".
+
   **Every action on a card moves on.** Mark done, Not now, Ignore, Send and
   Hand to Codex / Claude all take the item off the deck at the click, and the
   card that followed it comes forward. When the card still has other rows for

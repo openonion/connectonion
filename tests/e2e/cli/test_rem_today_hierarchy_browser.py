@@ -70,7 +70,7 @@ def _raise(page, path):
     if page.locator("#today-detail .qclose").count():
         page.locator("#today-detail .qclose").click()
         page.wait_for_function("() => !document.getElementById('today-detail')")
-    page.locator(f'.today-row[data-path="{path}"] .row-who').click()
+    page.locator(f'.today-row[data-path="{path}"] .today-row-open').click()
     card = page.locator("#today-detail .qcard")
     card.wait_for()
     assert card.get_attribute("data-path") == path
@@ -78,7 +78,7 @@ def _raise(page, path):
 
 
 def _paths(page):
-    return [row.get_attribute("data-path") for row in page.locator(".today-brief .today-row").all()]
+    return [row.get_attribute("data-path") for row in page.locator(".today-brief .today-row[data-path]").all()]
 
 
 @pytest.mark.parametrize("size", SIZES)

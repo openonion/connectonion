@@ -80,15 +80,16 @@ def _go(tab, fragment, level=None):
 
 def test_a_narrow_today_row_reads_its_ask_on_two_lines_with_no_room_held_for_hover(browser, reader_file):
     tab = _open(browser, reader_file, width=390, height=844)
-    tab.wait_for_selector(".today-brief .row-ask")
-    ask = tab.evaluate("""() => { const node = document.querySelector('.today-brief .row-ask'), style = getComputedStyle(node);
+    # Today's line is the Waiting-for-you row since #3603, so the ask is its .what: the same promise, on the shared row.
+    tab.wait_for_selector(".today-brief .today-row .what")
+    ask = tab.evaluate("""() => { const node = document.querySelector('.today-brief .today-row .what'), style = getComputedStyle(node);
       return { pad: style.paddingRight, clamp: style.webkitLineClamp, space: style.whiteSpace,
                room: node.clientWidth - parseFloat(style.paddingRight), over: document.documentElement.scrollWidth - innerWidth }; }""")
     assert ask["pad"] == "0px" and ask["room"] >= 280, ask      # it was 252px of padding in a 324px line
     assert ask["clamp"] == "2" and ask["space"] == "normal", ask
     assert ask["over"] <= 0, ask
-    # The verbs do not sit over the words on a narrow screen that has a pointer.
-    assert tab.evaluate("getComputedStyle(document.querySelector('.today-brief .row-acts')).position") == "static"
+    # No verbs sit over the words on a narrow screen that has a pointer: the row's reserved place is given back.
+    assert tab.evaluate("getComputedStyle(document.querySelector('.today-brief .today-row .bau-hover-acts')).display") == "none"
 
 
 def test_a_row_the_owner_uncovered_stays_uncovered_until_he_covers_everything_again(browser, reader_file):

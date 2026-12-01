@@ -1709,6 +1709,7 @@ const FAILED = /^(failed|abandoned|error|refused|timeout)/i;
 // on the curve it is the time the night was stuck awake, never part of a dream (#3379: a 108-minute loop drew as REM).
 const STUCK = /^(parked|discarded)/i;
 const STUCK_MINUTES = 15;
+const NOT_RUN = /^(pending|queued|waiting)/i;   // handed out, not yet worked on
 function stuckMinutes(run) {
   if (!STUCK.test(String(run.outcome || ""))) return 0;
   const minutes = Math.round((runEnd(run) - runTime(run)) / 60e3);
@@ -1905,7 +1906,9 @@ function runStageName(run) {
 }
 // The band a run sinks to; "unknown" sits on the middle band and says so in words.
 function runBand(run) {
-  if (FAILED.test(String(run.outcome || "")) || STUCK.test(String(run.outcome || ""))) return "awake";
+  // No work, no sleep: a run that failed, got stuck, or was only queued and never ran stays on 清醒 (#3603: a task
+  // still waiting to start drew a dip to 深睡 an hour before the night began).
+  if (FAILED.test(String(run.outcome || "")) || STUCK.test(String(run.outcome || "")) || NOT_RUN.test(String(run.outcome || ""))) return "awake";
   return LEVEL_BANDS[(REM.stage_levels || {})[runStageName(run)]] || "unknown";
 }
 // A stage in the owner's words, never its identifier (no UI word names the data structure, #3140).
@@ -1917,10 +1920,30 @@ function runWords(run) {
   const changed = (run.changed || []).length, items = Number(run.items) || 0;
   const depth = band === "awake" || band === "unknown" ? "" : t(BAND_LABELS[band]);
   const outcome = stuckMinutes(run) ? t("stuck {n} min · skipped automatically", { n: stuckMinutes(run) })
+    : NOT_RUN.test(String(run.outcome || "")) ? t("not started yet")
     : band === "awake" ? t("stopped early")
     : changed ? t(changed === 1 ? "changed {n} page" : "changed {n} pages", { n: changed })
     : items ? t(items === 1 ? "read {n} item" : "read {n} items", { n: num(items) }) : t("nothing came out");
   return [hypnoTime(runTime(run)), stage ? t(STAGE_LABELS[stage] || "Unlabelled") : t("Unlabelled"), depth, t("{n} min", { n: minutes }), outcome].filter(Boolean).join(" · ");
+}
+// The curve's steps for one stretch of runs (#3603; owner, 2026-12-01: «夜间睡眠（深睡、浅睡）的时候才干活，清醒的时候
+// 是不干活的…第一页的 UI 是反过来的»). Two rules, both his: asleep means a run is working, and how deep is that run's
+// own work. Before, runs a few minutes apart were chained into one step drawn at the deepest work anywhere in the
+// chain, so one investigation among ninety lighter runs put the whole night on 深睡, and the idle minutes between two
+// runs of a stretch were drawn at the next run's depth. Now only runs at the same depth join into a step, a change of
+// work is a change of depth, and hypnogram() takes the line back to 清醒 across any gap of SLEEP_GAP units or more.
+// A stuck loop never merges with a run beside it (#3379): the loop must still read as awake.
+const SLEEP_GAP = 8;   // of the chart's 1000 units: the narrowest idle gap the line can rise through and be seen
+function sleepSteps(list, asOf, x) {
+  const steps = [];
+  for (const run of [...list].sort((a, b) => runTime(a) - runTime(b))) {
+    const x0 = x(runTime(run)), x1 = Math.max(x0 + 6, x(Math.min(asOf, runEnd(run)))), band = runBand(run), last = steps[steps.length - 1];
+    const stuck = stuckMinutes(run) > 0, wrote = (run.changed || []).length > 0;
+    if (last && x0 - last.x1 < SLEEP_GAP && !stuck && !last.stuck && band === last.band && band !== "awake") {
+      last.x1 = Math.max(last.x1, x1); last.wrote = last.wrote || wrote;
+    } else steps.push({ x0, x1, band, stuck, wrote });
+  }
+  return steps;
 }
 function hypnogram(asOf, size = "") {
   const short = size === "short", mid = size === "mid";
@@ -1957,21 +1980,15 @@ function hypnogram(asOf, size = "") {
   };
   for (const segment of segments) {
     go(x(segment.start), AWAKE);  // idle time is awake; a stretch sinks from the top
-    // Runs closer than a few units apart are one step at the deepest work among them, so a dense stretch reads as
-    // one block, not a comb; each run still keeps its own mark.
-    const steps = [];
-    for (const run of [...segment.list].sort((a, b) => runTime(a) - runTime(b))) {
-      const x0 = x(runTime(run)), x1 = Math.max(x0 + 6, x(Math.min(asOf, runEnd(run)))), band = runBand(run), last = steps[steps.length - 1];
-      const stuck = stuckMinutes(run) > 0, wrote = (run.changed || []).length > 0;
+    const steps = sleepSteps(segment.list, asOf, x);
+    for (const run of segment.list) {
+      const x0 = x(runTime(run)), x1 = Math.max(x0 + 6, x(Math.min(asOf, runEnd(run)))), band = runBand(run);
       runDots.push({ left: 100 * ((x0 + x1) / 2) / W, top: Y[band], band, words: runWords(run) });
-      // A stuck loop never merges with a run beside it (#3379): the loop must still read as awake.
-      if (last && x0 - last.x1 < 8 && !stuck && !last.stuck && band !== "awake" && last.band !== "awake") {
-        last.x1 = Math.max(last.x1, x1); last.wrote = last.wrote || wrote;
-        if (BAND_DEPTH[band] > BAND_DEPTH[last.band]) last.band = band;
-      } else steps.push({ x0, x1, band, stuck, wrote });
     }
-    steps.forEach(({ x0, x1, band, wrote }) => {
+    steps.forEach(({ x0, x1, band, wrote }, i) => {
       used.add(band === "unknown" ? "sound" : band);
+      // Between two runs the night is awake again, wherever the gap is wide enough to draw (#3603).
+      if (i && x0 - steps[i - 1].x1 >= SLEEP_GAP) go(x0, AWAKE);
       go(x0, Y[band]); go(x1, Y[band]);
       // A run that rewrote pages is drawn heavier at its own depth: the night dreamt there.
       if (wrote) rem.push("M" + Math.max(4, x0).toFixed(1) + "," + Y[band] + " L" + Math.min(W - 4, x1).toFixed(1) + "," + Y[band]);

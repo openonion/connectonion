@@ -495,6 +495,13 @@
   .tnext-dots { min-height: 1em; color: var(--grey); letter-spacing: 1px; }
   .tnext .wt .end { margin-left: auto; }
   .tnext-day.today .tnext-num { font-weight: var(--w-bold); }
+  /* Today's weather in the card's first line, and each day's high under its dots (#3603, #3449): the night's saved
+     forecast, said once here and day by day in the strip. */
+  .tnext-wx { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 12px; color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .tnext-wx .cal-wx { order: 0; margin: 0; color: var(--ink); font-weight: var(--w-bold); }
+  .tnext-wx-words { color: var(--grey); }
+  .tnext-wx-place { margin-left: auto; color: var(--grey); }
+  .tnext-day .cal-wx { order: 0; margin: 0; }
   .tnext-all { flex: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-decoration: none; white-space: nowrap; }
   /* rc35 hunt: a long event title made the Next widget 494px inside the 300px side column and the whole page scrolled
      sideways. A side widget is never wider than its column; a title ends in an ellipsis. */
@@ -595,6 +602,8 @@
   .bau-list.threads { list-style: none; margin: 0; padding: 0; }
   .bau-row.thread { display: grid; grid-template-columns: 20px 24px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 54px; padding: 8px 18px 8px 10px; border-bottom: var(--hair) solid var(--rule); background: var(--raised); transition: background var(--t-press) var(--ease-out); position: relative; }
   .bau-row.thread:last-child { border-bottom: 0; }
+  /* A list with nothing to batch (Today's four lines) has no box column; the row is otherwise the same row. */
+  .bau-row.thread.bau-solo { grid-template-columns: 24px minmax(0, 1fr) auto auto; padding-left: 18px; }
   .bau-row.thread:hover { background: var(--viridian-wash); }
   .bau-row.thread.sel { background: var(--viridian-wash); }
   .bau-row.thread.done-inline { background: var(--well); }
@@ -617,6 +626,9 @@
   .bau-main .what { font-size: var(--s-body); font-weight: var(--w-regular); line-height: var(--lh-ui); color: var(--ink); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; }
   .bau-row.done-inline .bau-main .what { color: var(--grey); text-decoration: line-through; font-weight: var(--w-regular); }
   /* The quote is read in the detail (#3589): shown on hover it made the row taller and pushed the rows below. */
+  /* A grey second line under the sentence, where a place has one to say (Today: why the line is up here). */
+  .bau-sub { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .bau-pill.kind { color: var(--grey); border-color: var(--rule); background: var(--well); }
   .bau-snip { display: none; font-size: var(--s-ui); line-height: var(--lh-ui); color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bau-who { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: var(--r-pill); background: var(--well); font-size: var(--s-ui); color: var(--grey); font-weight: var(--w-regular); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 158px; }
   .bau-who a { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -697,7 +709,7 @@
     .bau-dirbar { flex-wrap: wrap; gap: 8px 12px; }
     .bau-dirs { flex: 1 1 auto; min-width: 0; overflow-x: auto; gap: 14px; }
     .bau-dir, .bau-dir-n, .bau-gh-sel { white-space: nowrap; }
-    .bau-row.thread, .bau-open.multi .bau-row.thread { grid-template-columns: 44px minmax(0, 1fr); gap: 6px 8px; padding: 12px 12px 12px 6px; }
+    .bau-row.thread, .bau-row.thread.bau-solo, .bau-open.multi .bau-row.thread { grid-template-columns: 44px minmax(0, 1fr); gap: 6px 8px; padding: 12px 12px 12px 6px; }
     .bau-edge-col, .bau-snip { display: none; }
     .bau-open.multi .bau-selbox { display: grid; place-items: center; opacity: 1; width: 44px; height: 44px; background: transparent; border: 0; color: transparent; }
     .bau-open.multi .bau-selbox::before { content: ""; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--grey); border-radius: var(--r-cell); background: var(--raised); color: var(--on-green); grid-area: 1 / 1; }

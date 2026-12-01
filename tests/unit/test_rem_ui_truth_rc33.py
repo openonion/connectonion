@@ -369,8 +369,8 @@ def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path):
               return {
                 leadPath: rows[0]?.dataset.path,
                 phPath: phRow?.dataset.path,
-                phState: phRow?.querySelector('.row-state')?.textContent?.trim() || '',
-                phChip: phRow?.querySelector('.row-state')?.getAttribute('data-recheck') || phRow?.getAttribute('data-recheck') || ''
+                phState: phRow?.querySelector('.bau-pill.kind')?.textContent?.trim() || '',   // the shared row's pill (#3603)
+                phChip: phRow?.getAttribute('data-recheck') || ''
               };
             }""",
             isolated_context=False,
