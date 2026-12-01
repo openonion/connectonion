@@ -32,6 +32,8 @@ from .chat import CHAT_KINDS, chat_home, collect_chat
 from .source import KINDS, collect, pending_metadata, timestamp
 
 MAIL_KINDS = ("gmail", "outlook")
+# The card's answer for one notebook version (#3523). Derived, so writing it is not a change.
+STATUS_SNAPSHOT = "status-card.json"
 
 
 def mail_client(kind: str, *, attachments: bool = False):
@@ -862,11 +864,53 @@ def _unmatched_marks(root: Path) -> int:
     return unmatched_marks(root)
 
 
-def status(root: Path, *, include_quota: bool = False, include_coverage: bool = True) -> dict:
-    """The notebook's status; its whole-notebook scans (census, tags) run once in it (tags.held)."""
+def status(root: Path, *, include_quota: bool = False, include_coverage: bool = True,
+           cached: bool = False) -> dict:
+    """The notebook's status; its whole-notebook scans (census, tags) run once in it (tags.held).
+
+    `cached`: the card's call. A whole-notebook status is five scans over ~2,000 pages plus
+    14,790 retained mail observations, and the owner reads it repeatedly between two writes.
+    The payload saved for the notebook version on disk is served instead, and every write
+    moves that version (files.atomic_write touches `.state/reader-changed`), so what the card
+    shows is the notebook as it is. The night and the reader keep the exact call: they decide
+    work from it (#3523).
+    """
     from .tags import held
+    key = _status_key(root, include_quota=include_quota, include_coverage=include_coverage) if cached else None
+    if cached:
+        saved = read_json(state_path(root, STATUS_SNAPSHOT), None)
+        if isinstance(saved, dict) and saved.get("key") == key and isinstance(saved.get("value"), dict):
+            return saved["value"]
     with held(root):
-        return _status(root, include_quota=include_quota, include_coverage=include_coverage)
+        value = _status(root, include_quota=include_quota, include_coverage=include_coverage)
+    # Only a started notebook keeps the card's answer: saving it creates `.state/`, and
+    # looking at a place with no notebook must not start one (the look rule; #3550 broke it).
+    if cached and (root / "config.yaml").is_file():
+        try:
+            write_json(state_path(root, STATUS_SNAPSHOT), {"key": key, "value": value})
+        except (RemError, OSError, ValueError, TypeError):
+            pass  # a card that cannot save its answer still answered
+    return value
+
+
+def _status_key(root: Path, *, include_quota: bool, include_coverage: bool) -> list:
+    """What the saved payload was computed from: a handful of stats, never a listing.
+
+    `.state/reader-changed` moves on every write in the notebook (files.atomic_write);
+    config.yaml, the store database and its WAL cover the rest. The code version is in
+    the key so a new release never serves a card an older one wrote.
+    """
+    from .live_host import version_on_disk
+    state = root / ".state"
+    key = [str(root.resolve()), str(include_quota), str(include_coverage), version_on_disk()]
+    for path in (state / "reader-changed", root / "config.yaml", state / "rem.db", state / "rem.db-wal"):
+        try:
+            info = path.stat()
+        except OSError:
+            key.append(None)
+            continue
+        key.append([None if path.name == "rem.db-wal" and not info.st_size else [info.st_mtime_ns, info.st_size]])
+    return key
 
 
 def _status(root: Path, *, include_quota: bool = False, include_coverage: bool = True) -> dict:
@@ -928,6 +972,7 @@ def _status(root: Path, *, include_quota: bool = False, include_coverage: bool =
             "usage_today": usage, "usage_coverage": coverage,
             "last_run": _status_run(logs[0]) if logs else None,
             "mailboxes": _mailbox_lines(root),
+            **({"stale_sources": stale} if (stale := stale_sources(root, logs)) else {}),
             **({"people_coverage": people_coverage(root),
                 "translation_coverage": translation_coverage(root, next_run=slot)} if include_coverage else {}),
             # An unfinished init archive (#2035): investigations ask the servers until it is done.
@@ -1001,6 +1046,59 @@ def _mailbox_lines(root: Path) -> dict:
     return lines
 
 
+
+# How long a connected mailbox or chat may bring nothing new before Today says so. The round reads them every
+# night, so two quiet days is not cadence but a stall: 2026-11-29 (#3524) Gmail and WeChat brought nothing for
+# six days while Today said nothing, and the owner found it himself.
+STALE_SOURCE_DAYS = 2
+
+
+def stale_sources(root: Path, logs: list[dict] | None = None) -> list[dict]:
+    """Each read source (mail, chat) that brought no new item for STALE_SOURCE_DAYS: since when, and why if known.
+
+    The evidence is the run log itself, the same record `co rem logs` prints: the newest run whose batch
+    carried items from that source. A source that never brought anything is measured from its consent."""
+    from .chat import CHAT_KINDS
+    logs = run_logs(root) if logs is None else logs
+    held = read_json(state_path(root, "round-held.json"), {}).get("reason", "")
+    rows = []
+    for name, source in subscriptions(root).items():
+        if source.get("kind") not in (*MAIL_KINDS, *CHAT_KINDS) or not source.get("enabled") or not source.get("consented"):
+            continue
+        last, failure = None, None
+        for run in logs:  # newest first
+            counts = {**(run.get("items_by_source") or {}), **((run.get("batch") or {}).get("items_by_source") or {})}
+            if counts.get(name):
+                last = run["started_at"]
+                break
+            if failure is None:
+                failure = next((row for row in run.get("source_failures") or [] if row.get("source") == name), None)
+        since = last or source.get("consented_at") or source.get("since")
+        if not since:
+            continue
+        quiet = now() - timestamp(since)
+        if quiet < timedelta(days=STALE_SOURCE_DAYS):
+            continue
+        error = str(failure.get("error", ""))[:200] if failure else ""
+        rows.append({"source": name, "kind": source["kind"], "last": last, "days": quiet.days,
+                     **({"error": error} if error else {}), **({"held": held} if held else {}),
+                     **_owner_fix(source["kind"], error)})
+    return rows
+
+
+# A read failure only the owner can clear, by what the error says, and the fixed fix Today's button starts
+# (rem.coverage.FIX_COMMANDS, through the existing /rem/source-fix route): never a command from the page.
+_SIGN_IN = ("401", "403", "invalid_grant", "unauthorized", "unauthenticated", "expired", "credential", "co auth",
+            "reconnect", "not connected", "consent")
+
+
+def _owner_fix(kind: str, error: str) -> dict:
+    from .coverage import FIX_COMMANDS
+    words = error.casefold()
+    fix = (f"{kind}_auth" if kind in MAIL_KINDS and any(sign in words for sign in _SIGN_IN)
+           else "key_capture" if kind == "wechat" and "key" in words else "")
+    return {"fix": fix, "command": FIX_COMMANDS[fix]} if fix else {}
+
 CAP_LIMIT = "Daily runner-attempt limit reached"
 
 
@@ -1010,9 +1108,9 @@ def daily_cap(root: Path) -> dict:
     The day is the notebook's own (schedule.timezone), the same day `status`
     counts in, so the reset named here is the one the cap will actually honour.
     """
-    config, state = read_config(root), status(root)
+    config, today = read_config(root), notebook_today(root)
     zone = notebook_zone(config)
-    midnight = datetime.fromisoformat(state["date"]).replace(tzinfo=zone) + timedelta(days=1)
+    midnight = datetime.fromisoformat(today.isoformat()).replace(tzinfo=zone) + timedelta(days=1)
     from .catchup import limit_runs
     runs = limit_runs(root, run_logs(root), zone)
     translation_attempts = sum(row.get("runner_attempts", 0) for row in runs if row.get("phase") in ("daily-translation", "translate"))

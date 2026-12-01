@@ -89,12 +89,13 @@ function icon(name, cls = "") {
     + '" viewBox="' + (brand ? "-2 -2 28 28" : "0 0 24 24") + '">' + (ICONS[name] || "") + "</svg>" });
 }
 // The pictures of the places that are also record categories.
-const CATEGORY_ICON = { devices: "layers", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
+const CATEGORY_ICON = { agents: "agent", devices: "layers", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
   opportunities: "activity", works: "doc" };
-// The rail (D-132, #2953, #3091): ONE ordered list of places, each a picture with its word under it, settings and
-// you at the foot. The order reads top to bottom as act, who and what, what the notebook concluded, then the raw
-// material it was built from; a hairline parts the groups. The rail shows as many places as its height holds and
-// only what does not fit goes under 更多 (fitRail), so 更多 is gone when everything fits. Each row is
+// The rail (D-132, #2953, #3091, #3604): ONE ordered list of places, each a picture with its word under it, settings
+// and you pinned at the foot. On a computer every place is in the rail: nothing sits behind 更多, and a window too
+// low for all of them scrolls the list (the owner, 2026-12-01). The order follows use, top to bottom: what he acts
+// on, who and what he works with, what the notebook concluded, the machinery (agents, machines, keys, skills), then
+// the raw material it was all built from; a hairline parts the groups. Each row is
 // [key, picture, name, link, word, group]. The word is the name unless the English name is wider than the cell;
 // then the name is one hover away and in the accessible name, which starts with the word you see (WCAG 2.5.3:
 // saying "Orgs" finds Orgs · Organisations). The phone sheet reads data-name.
@@ -102,22 +103,22 @@ function railPlaces(active) {
   const category = (c, picture, group, word) => [c, picture, label(c), "#c=" + c, word, group];
   return [["today", "sun", t("Today"), "#", undefined, 0],
     ["open", "message-square-reply", t("Waiting on you"), "#view=open", t("Waiting on you, in the rail"), 0],
-    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("devices", CATEGORY_ICON.devices, 1), category("projects", "folder", 1),
-    category("keys", "key", 1),
+    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("projects", "folder", 1),
     // One Knowledge place, not Knowledge plus All records (#2996): the owner could not tell them apart. It holds
     // the wiki's entries and the graph All records drew; every record that list held is in its own category.
     category("knowledge", "book", 2), category("decisions", CATEGORY_ICON.decisions, 2), category("principles", CATEGORY_ICON.principles, 2),
-    category("skills", "zap", 2),
     category("opportunities", CATEGORY_ICON.opportunities, 2, t("Opportunities, in the rail")), category("works", CATEGORY_ICON.works, 2),
+    // The machinery: who works for him, where, with which keys and which skills. Looked up, not lived in.
+    category("agents", CATEGORY_ICON.agents, 3), category("devices", CATEGORY_ICON.devices, 3), category("keys", "key", 3), category("skills", "zap", 3),
     // Raw material last (the owner, #3091): what the notebook was built from sits under everything it concluded,
-    // and Agent sessions, the rawest of it, is the last place of all and so the first to fold in a lower window.
-    ["changes", "activity", t("Memory changes"), "#view=changes", t("Memory changes, in the rail"), 3],
-    category("sessions", CATEGORY_ICON.sessions, 3, t("Agent sessions, in the rail"))].filter(([key]) => railHas(key, active));
+    // and Agent sessions, the rawest of it, is the last place of all.
+    ["changes", "activity", t("Memory changes"), "#view=changes", t("Memory changes, in the rail"), 4],
+    category("sessions", CATEGORY_ICON.sessions, 4, t("Agent sessions, in the rail"))].filter(([key]) => railHas(key, active));
 }
 // One rule, the one 更多 always had: the eight places every notebook has, and Memory changes, always show; a
 // record category that came later (Decisions, Principles, Agent sessions, Opportunities, Works) shows once it
 // holds a page, or while you are on it. Sessions' pages arrive with the details, so it shows until they are in.
-const RAIL_FILLED = ["devices", "decisions", "principles", "sessions", "opportunities", "works"];
+const RAIL_FILLED = ["agents", "devices", "decisions", "principles", "sessions", "opportunities", "works"];
 function railHas(key, active) {
   if (!RAIL_FILLED.includes(key)) return true;
   return memoryCategories().includes(key) && ((!detailReady && key === "sessions") || inCategory(key).length > 0 || active === key);
@@ -149,23 +150,17 @@ function placeBeside(menu, button) {
   const foot = innerHeight - button.getBoundingClientRect().bottom;
   menu.style.bottom = Math.max(8, Math.min(foot, innerHeight - 8 - menu.offsetHeight)) + "px";
 }
-// The phone's sheet lists every place, so nothing folds there; on a desktop the places are too tall when they
-// and 更多 need more than the rail has between the mark and Settings.
-function railOverflows(nav) {
-  if (matchMedia("(max-width: 640px)").matches) return false;
-  return nav.offsetHeight > nav.parentNode.clientHeight - document.getElementById("rail-end").offsetHeight - 4;
-}
-// The height rule (#3091): show every place; while they do not fit, fold the last one shown under 更多.
+// Nothing folds (#3604): every place is a cell of the rail, on a computer as in the phone's sheet. 更多 stays in
+// the markup, hidden and empty, because the phone's tab bar and older links still look for it.
 let railDrawn = { places: [], active: "" };
 function fitRail() {
   const nav = document.getElementById("nav"), { places, active } = railDrawn;
   const cells = [...nav.children].slice(0, places.length);
-  const fold = shown => {
-    cells.forEach((cell, i) => { cell.hidden = i >= shown; });
-    nav.replaceChildren(...cells, ...railMore(places.slice(shown), active));
-  };
-  let shown = places.length;
-  for (fold(shown); shown && railOverflows(nav);) fold(--shown);
+  cells.forEach(cell => { cell.hidden = false; });
+  nav.replaceChildren(...cells, ...railMore([], active));
+  // A low window scrolls the places; the one he is on is brought into view.
+  const current = cells.find(cell => String(cell.className ?? cell.class ?? "").split(" ").includes("active"));
+  if (current && current.scrollIntoView) current.scrollIntoView({ block: "nearest" });
 }
 function renderRail(active) {
   const nav = document.getElementById("nav"), places = railPlaces(active);
@@ -196,7 +191,8 @@ function renderRailEnd(active) {
     [face(owner.title, "s"), el("span", { class: "you-name", "aria-hidden": "true", text: you })]);
   // Placed from the face when it shows, as 更多 is from its button (placeBeside).
   if (link) link.onfocus = link.onmouseenter = () => { const box = link.getBoundingClientRect(); link.lastChild.style.top = box.top + box.height / 2 + "px"; };
-  end.replaceChildren(settings, link);
+  // A notebook with no owner page yet has no face: handing replaceChildren `undefined` printed the word.
+  end.replaceChildren(...[settings, link].filter(Boolean));
 }
 // Phone (D-123): the rail and the ⌘K bar give way to a floating tab bar: 今天 · 等你 · 人物 · 搜索 · 更多.
 function renderTabbar(active) {
@@ -306,16 +302,19 @@ function toggleCalm() {
 // One page as one row: its name, what it is to you, what is open, when.
 function row(r, opts) {
   const k = known(r);
-  const meta = (opts && opts.kind) ? singular(r.category) : r.category === "people" ? company(r) : "";
+  // A principle's row says what it rests on and when that was last seen, not the night its file was written (#3588).
+  const standing = r.category === "principles" && r.written && !(opts && opts.kind) ? principleFacts(r) : null;
+  const meta = standing ? principleStanding(r).split(" · ")[0] : (opts && opts.kind) ? singular(r.category) : r.category === "people" ? company(r)
+    : ["agents", "devices"].includes(r.category) && typeof policyRowWords === "function" ? policyRowWords(r) : "";
   const li = el("li", {}, [
     el("div", { class: "t" }, [
       el("span", {}, [el("a", { href: href(r), text: pageName(r) }), updatedMarker(r), meta ? el("span", { class: "meta", text: meta }) : null,
         r.category === "people" && restingFriends().has(r.path) ? el("span", { class: "meta", text: t("No chats yet") }) : null, statusPill(r)]),
-      el("span", { class: "when", text: shortDate(k.last) })])]);
+      el("span", { class: "when", text: shortDate(standing ? standing.last : k.last) })])]);
   // A page's Tags line is shown by its tag row, never as its summary (#3140: tag-page members read "Tags: pilot").
   const rawBase = /^\s*(?:\*\*)?(?:Tags|标签)(?:\*\*)?\s*[:：]/i.test(k.summary || "") ? "" : k.summary;
   const raw = r.category === "orgs" && typeof stripStaleOrgPeopleCount === "function" ? stripStaleOrgPeopleCount(rawBase) : rawBase;
-  const summary = STATEMENT_CATEGORIES.includes(r.category) ? statementLead(summaryLine(raw)) : summaryLine(raw);
+  const summary = STATEMENT_CATEGORIES.includes(r.category) ? statementLead(summaryLine(r.category === "principles" ? principleLead(raw) : raw)) : summaryLine(raw);
   const lead = summary.length > 220 ? summary.slice(0, 217) + "…" : summary;
   if (lead) li.appendChild(rowLine("hit", raw, lead, r.path));
   const open = threads(r).items[0];
@@ -511,7 +510,7 @@ function firstMapBrief() {
   const mapped = counts.reduce((n, row) => n + (row.mapped || 0), 0);
   const written = counts.reduce((n, row) => n + (row.written || 0), 0);
   if (lastPass() || !mapped || written) return null;
-  const people = inCategory("people").length;
+  const people = notebookTotal("people");
   const { held, service } = peopleExclusions();
   const preview = el("span", { text: t(REM.status?.worker?.enabled ? "Unwritten pages queued for tonight" : "Unwritten pages pending — background updates off") });
   const brief = el("section", { class: "morning first-map", "aria-label": t("Source map and next step") }, [
@@ -545,7 +544,11 @@ const NIGHT_DONE = [["prepared", "1 thing has a reply drafted", "{n} things have
 // while the section below spoke only of reworded pages. Every kind counts items, so the lines add up to the
 // number; the people are named beside them. What REM could not draft is listed but is not "handled".
 function nightTally() {
-  const outcomes = [...new Map((REM.night_outcomes || []).map(o => [o.key, o])).values()].filter(o => byPath(o.record) && !byPath(o.record).private);
+  // One number for what can go now: an item the owner must unblock is not counted here, so this tally and
+  // "Approve the {n} REM prepared" add up (owner, 2026-11-29: 6+4 next to a button saying 9).
+  const blocked = new Set((REM.approval_outcomes || []).filter(item => item.blocked).flatMap(item => item.keys || []));
+  const outcomes = [...new Map((REM.night_outcomes || []).map(o => [o.key, o])).values()]
+    .filter(o => !blocked.has(o.key)).filter(o => byPath(o.record) && !byPath(o.record).private);
   const kinds = NIGHT_DONE.map(([kind, one, many]) => {
     const items = outcomes.filter(o => o.kind === kind), records = [...new Set(items.map(o => o.record))].filter(path => path !== REM.owner).map(byPath);
     return { kind, records, text: n => t(n === 1 ? one : many, { n }), n: kind === "could_not_prepare" ? records.length : items.length };

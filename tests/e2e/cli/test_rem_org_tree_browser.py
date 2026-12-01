@@ -134,7 +134,11 @@ def test_org_list_expands_units_into_their_organisation_and_remembers_collapsed_
     page.evaluate("() => { location.hash = 'c=orgs'; }", isolated_context=False)
     page.locator(".ov-list .org-table-row").first.wait_for()
     tops = page.evaluate("inCategory('orgs').filter(r => !r.parent).length", isolated_context=False)
-    assert page.locator(".ov-list h1").inner_text() == f"{tops} organisations"
+    # The title counts every organisation with a page, units included, as the graph does (#3538); the top-level
+    # rows the list shows are said beside it in words.
+    known, units = page.evaluate("[REM.totals.orgs.pages, inCategory('orgs').filter(r => byPath(r.parent)).length]", isolated_context=False)
+    assert page.locator(".ov-list h1").inner_text() == f"{known} organisations"
+    assert page.locator(".ov-list .head-total").inner_text() == f"{tops} at the top level · {units} units inside them"
     rows = page.locator(".ov-list .org-table-row")
     page.locator(".ov-more").evaluate_all("buttons => buttons.forEach(b => b.click())")
     assert rows.filter(has_text="Kestrel squad").count() == 1 and rows.filter(has_text="Fieldwork studio").count() == 1

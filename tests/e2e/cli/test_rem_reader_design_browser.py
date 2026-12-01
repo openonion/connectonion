@@ -144,9 +144,8 @@ def test_mobile_record_keeps_freshness_and_primary_navigation_in_reach(reader):
 
 @pytest.mark.parametrize('place', ['', '#c=knowledge'], ids=['today', 'knowledge-active'])
 def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, place):
-    """D-132, #3091: a 72px rail of pictures with their words under them. It shows as many places as its height holds
-    and folds the rest under 更多, so in a low window nothing is clipped, nothing scrolls, and every place, settings
-    and you stay in reach."""
+    """D-132, #3091, #3604: a 72px rail of pictures with their words under them. Every place is in it; in a low
+    window the places scroll, nothing is squeezed, and settings and you stay in the window."""
     page, uri = reader
     page.set_viewport_size({'width': 960, 'height': 1000})
     page.goto(uri + place)
@@ -154,17 +153,16 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
       return [b.top, b.bottom, b.width, n.getAttribute('href')]; })"""
     every = [box[3] for box in page.locator('#nav > a.nav').evaluate_all(boxes)]
     assert len(every) == 10 and not page.locator('.nav.more').is_visible()  # room for all of them: no 更多 (no Agenda, #3152)
-    for height, places in ((700, 7), (540, 4)):
+    for height in (700, 540):
         page.set_viewport_size({'width': 960, 'height': height})
-        page.wait_for_function(f"[...document.querySelectorAll('#nav > a.nav')].filter(n => n.getClientRects().length).length === {places}")
-        cells = page.locator('.rail .nav').evaluate_all(boxes)
-        assert len(cells) == places + 3  # the places, 更多, settings, you
-        assert all(top >= 0 and bottom <= height and width == 56 for top, bottom, width, _ in cells), cells
+        page.wait_for_function("document.getElementById('nav').scrollHeight > document.getElementById('nav').clientHeight")
+        cells = page.locator('#nav > a.nav').evaluate_all(boxes)
+        assert [href for *_, href in cells] == every and not page.locator('.nav.more').is_visible()  # #3604: none folded, none lost
+        assert all(width == 56 and round(bottom - top) == 52 for top, bottom, width, _ in cells), cells  # none squeezed
         assert all(a[1] <= b[0] for a, b in zip(cells, cells[1:])), cells
-        assert [round(bottom - top) for top, bottom, _, _ in cells[:-1]] == [52] * (places + 2)  # none squeezed
+        foot = page.locator('.rail-end .nav').evaluate_all(boxes)
+        assert len(foot) == 2 and all(top >= 0 and bottom <= height for top, bottom, _, _ in foot), foot  # settings and you stay in the window
         assert page.locator('.rail').evaluate('rail => [rail.scrollHeight, rail.clientHeight, rail.getBoundingClientRect().width]') == [height, height, 72]
-        folded = page.locator('#rail-more a').evaluate_all("links => links.map(a => a.getAttribute('href'))")
-        assert [href for *_, href in cells[:places]] + folded == every  # the same places in the same order, none lost
     assert page.evaluate('scrollY') == 0
     # Each place is named under its picture without a hover; the full name is the link's accessible name.
     people = page.locator('#nav a[href="#c=people"]')
@@ -174,18 +172,15 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
       cell = w.parentElement.getBoundingClientRect(), picture = w.parentElement.querySelector('.ic').getBoundingClientRect();
       return {word: w.textContent, shown: s.opacity === '1' && s.visibility === 'visible', size: s.fontSize, height: b.height,
         inside: b.left >= cell.left && b.right <= cell.right && b.bottom <= cell.bottom, under: b.top >= picture.bottom}; })""")
-    words = [w for w in words if w['height']]  # the folded places are not drawn
-    assert [w['word'] for w in words][:3] == ['Today', 'Waiting', 'People'] and [w['word'] for w in words][-2:] == ['More', 'Settings']  # no Agenda (#3152)
+    words = [w for w in words if w['height']]
+    assert [w['word'] for w in words][:3] == ['Today', 'Waiting', 'People'] and [w['word'] for w in words][-1] == 'Settings'  # no Agenda (#3152), no More (#3604)
     expected = {'shown': True, 'size': '11px', 'height': 14, 'inside': True, 'under': True}
     failures = [{'word': w['word'], **{key: w[key] for key, value in expected.items() if w[key] != value}}
                 for w in words if any(w[key] != value for key, value in expected.items())]
     assert not failures, failures
-    page.locator('.nav.more').click()
-    assert page.locator('#rail-more a[href="#view=changes"]').is_visible()
-    menu = page.locator('#rail-more').bounding_box()
-    assert menu['x'] >= 64 and menu['y'] >= 0 and menu['y'] + menu['height'] <= 540  # beside the rail, none of it cut off
-    page.mouse.click(600, 300)
-    assert not page.locator('#rail-more').is_visible()
+    changes = page.locator('#nav a[href="#view=changes"]')
+    changes.scroll_into_view_if_needed()
+    assert changes.is_visible()  # raw material is in the rail itself, one scroll away
     page.locator('.settings-open').click()
     assert page.locator('#settings').evaluate('d => d.open') and 'Updated ' in page.locator('#foot').inner_text()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -2214,10 +2209,10 @@ def test_the_rail_counts_only_what_waits_on_you_and_shows_every_place_it_has_roo
     rows = page.locator('#nav > a')
     names = rows.evaluate_all("rows => rows.map(row => row.getAttribute('aria-label'))")
     # #2961: each name starts with the word you see (Orgs · Organisations)
-    assert names == ['Today', 'Waiting on you', 'People', 'Orgs · Organisations', 'Projects', 'Keys', 'Knowledge', 'Decisions', 'Skills',
+    assert names == ['Today', 'Waiting on you', 'People', 'Orgs · Organisations', 'Projects', 'Knowledge', 'Decisions', 'Keys', 'Skills',
                      'Changes · Memory changes']
     assert [text.split('\n')[0].strip() for text in rows.all_inner_texts()] == [
-        'Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Keys', 'Knowledge', 'Decisions', 'Skills', 'Changes']
+        'Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Knowledge', 'Decisions', 'Keys', 'Skills', 'Changes']
     more = [text.strip() for text in page.locator('#rail-more a').all_inner_texts()]
     assert more == [] and not page.locator('.nav.more').is_visible()  # the rail is filled before anything folds
     assert not {'Graph', 'Activity', 'Questions & connections'} & set(names + more)  # D-02, D-03
@@ -2723,7 +2718,9 @@ def test_sessions_search_keeps_focus_and_bookmarks_full_reply(session_reader, wi
     expect(page.locator(".session-result-line")).to_contain_text("1 of 6 sessions")
     box.fill("仓库")
     expect(page.locator(".session-result-line")).to_contain_text("1 of 6 sessions")
-    expect(page.locator(".session-title")).to_have_text("Still being summarised · 检查仓库")
+    # Not summarised yet (#3587): named from what is known, never from the prompt's first line.
+    expect(page.locator(".session-title")).to_have_text(re.compile(r"^(Codex|Claude Code|Agent) session"))
+    expect(page.locator(".session-meta")).to_contain_text("Still being summarised")
     box.fill("整理 文件")
     expect(page.locator(".session-speaker")).to_have_text("You: ")
     assert page.locator(".session-excerpt mark").all_text_contents() == ["整理", "文件"]
@@ -2731,7 +2728,7 @@ def test_sessions_search_keeps_focus_and_bookmarks_full_reply(session_reader, wi
     expect(page.locator(".session-title")).to_have_text("Release the reader")
     expect(page.locator(".session-excerpt")).to_contain_text("Shipped a searchable reader with stable focus.")
     box.fill("late needle")
-    expect(page.locator(".session-title")).to_have_text("Still being summarised · Check the deployment")
+    expect(page.locator(".session-title")).to_have_text(re.compile(r"^(Codex|Claude Code|Agent) session"))
     expect(page.locator(".session-speaker")).to_have_text("Agent: ")
     box.fill("metadata-only-secret")
     expect(page.locator(".empty .lead")).to_have_text("No session matches")
@@ -2749,7 +2746,8 @@ def test_sessions_link_filters_person_topic_project_and_dates_stay_honoured(sess
 
     page, uri = session_reader
     assert page.locator(".session-topics, .session-filter-panel, .session-tags").count() == 0
-    expect(page.locator(".session-excerpt")).to_have_count(0)
+    # At rest only a session with no title of its own quotes anything: its first words, under its made name (#3587).
+    expect(page.locator(".session-row:not(.pending) .session-excerpt")).to_have_count(0)
     page.goto(uri + "#c=sessions&person=people%2Favery.md")
     expect(page.locator(".session-result-line")).to_contain_text("2 of 6 sessions")
     page.get_by_role("button", name="Mentioning Avery ×").click()
@@ -2767,7 +2765,7 @@ def test_sessions_link_filters_person_topic_project_and_dates_stay_honoured(sess
     expect(page.locator(".session-day")).to_have_count(2)
     page.goto(uri + "#c=sessions&project=none")
     expect(page.locator(".session-result-line")).to_contain_text("1 of 6 sessions")
-    expect(page.locator(".session-meta")).to_have_text("work/scratch · 1 turn")
+    expect(page.locator(".session-meta")).to_have_text("work/scratch · 1 turn · Still being summarised")
     page.get_by_role("button", name="Clear", exact=True).click()
     expect(page.locator(".session-row")).to_have_count(6)
 
@@ -2790,7 +2788,7 @@ def test_sessions_typing_renders_three_hundred_rows_under_fifty_ms(session_reade
         }
       }).observe(document.getElementById('session-results'), {childList: true});
     }""", isolated_context=False)
-    expect(page.locator(".session-row")).to_have_count(60)  # a page of rows; the rest one click away
+    expect(page.locator(".session-row")).to_have_count(30)  # a page of rows; the rest one click away
     page.get_by_role("searchbox", name="Search sessions").press_sequentially("cloud sql", delay=160)
     expect(page).to_have_url(re.compile(r"find=cloud(?:%20|\+)sql$"))
     expect(page.locator(".session-result-line")).to_contain_text("50 of 300 sessions")
@@ -2811,7 +2809,9 @@ def test_sessions_unstructured_notebooks_say_they_are_still_being_summarised(ses
       render();
     }""", isolated_context=False)
     expect(page.locator(".session-row.pending")).to_have_count(6)
-    expect(page.locator(".session-title").first).to_contain_text("Still being summarised · ")
+    expect(page.locator(".session-title").first).to_have_text(re.compile(r"^(Codex|Claude Code|Agent) session"))
+    expect(page.locator(".session-meta").first).to_contain_text("Still being summarised")
+    expect(page.locator(".session-row.pending .session-speaker").first).to_have_text("You ")  # his first words, as a quote
     expect(page.locator(".session-stopped")).to_have_count(0)
     expect(page.get_by_role("searchbox", name="Search sessions")).to_be_visible()
 
@@ -5481,6 +5481,49 @@ def test_project_dates_fall_back_to_the_clock_without_a_snapshot_date(reader):
     assert state == ['late']  # today is the clock's day, never an empty string that makes every date "next"
 
 
+def test_sessions_list_folds_a_repeated_job_names_every_agent_and_pages_by_rows(session_reader):
+    """#3587: an hourly job is one row a day, the line under the heading says who else worked and when, and
+    「更早的会话」 adds a page of rows to the day that is already there."""
+    from patchright.sync_api import expect
+
+    page, _ = session_reader
+    page.evaluate("""() => {
+      const model = REM.records.find(r => r.path === 'sessions/release.md');
+      REM.records = REM.records.filter(r => r.category !== 'sessions');
+      const add = (path, fields) => REM.records.push({ ...model, session_project: '', path, ...fields });
+      // One job, 40 runs on each of the two newest days, with other work between its runs.
+      for (const day of ['2026-09-18', '2026-09-17'])
+        for (let n = 0; n < 40; n++) {
+          add(`sessions/job-${day}-${n}.md`, { session_date: day, session_time: '10:' + String(59 - n).padStart(2, '0'), session_kind: 'codex',
+            session_title: 'Read the brief and answer in JSON', title: 'Read the brief and answer in JSON', session_summary: '', session_outcome: '' });
+          if (n % 10 === 0) add(`sessions/work-${day}-${n}.md`, { session_date: day, session_time: '10:' + String(59 - n).padStart(2, '0'), session_kind: 'claude-code',
+            session_title: 'Fix parser ' + day + ' ' + n, title: 'Fix parser ' + day + ' ' + n });
+        }
+      // 50 single sessions on one older day: more than a page.
+      for (let n = 0; n < 50; n++) add(`sessions/old-${n}.md`, { session_date: '2026-09-10', session_time: '09:' + String(59 - n).padStart(2, '0'),
+        session_kind: 'codex', session_title: 'Old work ' + n, title: 'Old work ' + n });
+      render();
+    }""", isolated_context=False)
+    expect(page.locator("h1.page-state")).to_have_text(re.compile(r"^138 sessions"))
+    expect(page.locator(".session-agents span")).to_have_text([re.compile(r"^Codex 130 sessions · newest "), re.compile(r"^Claude Code 8 sessions · newest ")])
+    # The first screen: each day's 40 runs are one row, so the other agent's work is on it.
+    first_day = page.locator(".session-rows").first
+    expect(first_day.locator(".session-row")).to_have_count(5)
+    job = first_day.locator(".session-row").filter(has_text="40 sessions with this title")
+    expect(job).to_have_count(1)
+    expect(job.locator(".session-title")).to_have_text(re.compile(r"^Codex session · 10:59$"))
+    expect(job.locator(".session-excerpt")).to_have_text("You Read the brief and answer in JSON")
+    assert first_day.locator(".session-agent").all_text_contents().count("Claude Code") == 4
+    # A page is 30 rows: 5 + 5 + 20 of the older day.
+    expect(page.locator(".session-row")).to_have_count(30)
+    expect(page.locator(".session-count")).to_have_text("108 of 138 sessions shown · a row that folds several sessions counts each of them")
+    page.locator(".session-more").click()
+    expect(page.locator(".session-row")).to_have_count(60)
+    assert page.locator(".session-day").count() == 3   # the older day is extended, not headed again
+    expect(page.locator(".session-count")).to_have_text("All 138 sessions shown · a row that folds several sessions counts each of them")
+    expect(page.locator(".session-more")).to_have_count(0)
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("width", [1400, 390])
 def test_sessions_group_by_day_merge_repeats_curtain_private_work_and_lead_with_resume(session_reader, width, theme):
@@ -5507,7 +5550,8 @@ def test_sessions_group_by_day_merge_repeats_curtain_private_work_and_lead_with_
     expect(page.locator(".session-day").first).to_have_text("TodayFri")
     merged = page.locator(".session-row").filter(has_text="Release the reader")
     expect(merged).to_have_count(1)
-    expect(merged.locator(".session-meta")).to_have_text("Alpha · 12 turns · 2 sessions · 1 to-do")
+    # Each number says what it counts (#3540): two same-titled sessions, and the turns of both, not the first one's.
+    expect(merged.locator(".session-meta")).to_have_text("Alpha · 2 sessions with this title · 24 turns in all · 1 to-do")
     curtains = page.locator(".session-curtain")
     expect(curtains).to_have_count(2)
     assert "Plan source citations" not in page.locator("#main").inner_text()

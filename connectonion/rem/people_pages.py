@@ -78,8 +78,8 @@ def last_activity(root: Path, record: str, *, state: dict | None = None, activit
     """The newest mail with this person the notebook knows of: the map's, or a later listing's."""
     state = _map(root) if state is None else state
     activity = _activity(root) if activity is None else activity
-    from .merge import aliases, resolve
-    records = {record, *(old for old in aliases(root) if resolve(root, old) == record)}
+    from .merge import records_for
+    records = records_for(root, record)
     values = [row.get("last") for row in state.get("people", []) if row.get("record") in records]
     values += [activity.get(key) for key in records]
     stamps = [stamp for value in values if (stamp := _stamp(value))]
@@ -357,7 +357,10 @@ def correspondents_since(root: Path, clients: dict, *, since: datetime, now: dat
         folder.chmod(0o700)
         cursor = read_json(folder / "refresh.json", {})
         seen = cursor.setdefault("seen", {})
-        listings, fresh = {}, {}
+        listings, found = {}, set()
+        # One mailbox at a time, each saved before the next is listed (#3524): the listing used to save
+        # every mailbox's cursor only at the end, so a round start the deadline interrupted listed the
+        # same, ever longer, window again; from 11-24 to 11-29 no round could start and nothing was read.
         for kind, client in clients.items():
             start = timestamp(cursor[kind]) - OVERLAP if cursor.get(kind) else since
             rows = _list_all(client, start, now) if start < now else []
@@ -365,16 +368,14 @@ def correspondents_since(root: Path, clients: dict, *, since: datetime, now: dat
             # Init already counted mail before its start; subsequent checks retain
             # ids in the overlap so an unanswered sender reaches three exactly once.
             baseline = _stamp(state.get("started")) if not cursor.get(kind) else None
-            fresh[kind] = [row for row in rows if row["id"] not in seen.get(kind, [])
-                           and (baseline is None or timestamp(row["date"]) >= baseline)]
+            fresh = [row for row in rows if row["id"] not in seen.get(kind, [])
+                     and (baseline is None or timestamp(row["date"]) >= baseline)]
             seen[kind] = [row["id"] for row in rows if timestamp(row["date"]) >= now - OVERLAP]
             cursor[kind] = now.isoformat()
-        if listings:
-            _new_pages(root, state, fresh, own)
-        by_address = {address.casefold(): resolve(root, row["record"]) for row in state.get("people", [])
-                      for address in row.get("addresses", []) if row.get("record") and address.casefold() not in own}
-        activity, found = _activity(root), set()
-        for rows in listings.values():
+            _new_pages(root, state, {kind: fresh}, own)
+            by_address = {address.casefold(): resolve(root, row["record"]) for row in state.get("people", [])
+                          for address in row.get("addresses", []) if row.get("record") and address.casefold() not in own}
+            activity = _activity(root)
             for row in rows:
                 when = _stamp(row.get("date"))
                 involved = {_address(row.get("from", ""))} | set(_addresses(row.get("to"))) | set(_addresses(row.get("cc")))
@@ -384,8 +385,8 @@ def correspondents_since(root: Path, clients: dict, *, since: datetime, now: dat
                         found.add(record)
                         old = _stamp(activity.get(record))
                         activity[record] = max(when, old).isoformat() if old else when.isoformat()
-        write_json(folder / "activity.json", activity)
-        write_json(folder / "refresh.json", cursor)
+            write_json(folder / "activity.json", activity)
+            write_json(folder / "refresh.json", cursor)
     return {"records": sorted(found), "listed": {kind: len(rows) for kind, rows in listings.items()}}
 
 

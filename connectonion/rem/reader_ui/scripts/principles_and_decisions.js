@@ -66,7 +66,11 @@ function placeHead(c, count) {
 function placeView(c) {
   const main = document.getElementById("main"), items = listRows(c);
   const body = !items.length ? placeEmpty(c) : c === "principles" ? principleCards(items) : c === "decisions" ? decisionList(items) : placeList(items);
-  main.replaceChildren(el("section", { class: "place place-" + c }, [placeHead(c, items.length), body]));
+  // Principles says once what a card would otherwise repeat: how much was read and that the result is inferred (#3588).
+  const note = c === "principles" && items.length ? el("p", { class: "principles-note", text: principlesNote() }) : null;
+  main.replaceChildren(el("section", { class: "place place-" + c }, [placeHead(c, items.length), note, body]));
+  // The services content passes through close the Devices list, as they did before it had a designed page (#3542).
+  if (c === "devices") main.append(serviceList() || "");
 }
 
 // Every page a text links to, as notebook paths: [name](../decisions/x.md) from where it is written, or [[decisions/x.md]].
@@ -109,10 +113,12 @@ function principleCard(r, i) {
   const { reason, from, reach } = principleParts(r);
   return el("li", { class: "place-card", style: "--i:" + Math.min(i, 8) }, [
     el("h2", { class: "place-sentence" }, [el("a", { href: href(r), text: pageName(r) })]),
-    reason ? rowLine("place-reason", reason, summaryLine(reason), r.path, "p") : null,
-    from.length ? el("div", { class: "place-from" }, [
-      el("span", { class: "place-from-n", text: from.length === 1 ? t("From 1 decision") : t("From {n} decisions", { n: from.length }) }),
-      el("ul", {}, from.map(d => el("li", {}, [d.r ? el("a", { href: href(d.r), text: d.name }) : el("span", { text: d.name })])))]) : null,
+    reason ? rowLine("place-reason", principleLead(reason), summaryLine(principleLead(reason)), r.path, "p") : null,
+    // One standing line, the same the record page prints (#3588): how many decisions, first and last seen; a
+    // principle he said himself says so. Never the day the page was extracted.
+    el("div", { class: "place-from" }, [
+      el("span", { class: "place-from-n", text: principleStanding(r) }),
+      from.length ? el("ul", {}, from.map(d => el("li", {}, [d.r ? el("a", { href: href(d.r), text: d.name }) : el("span", { text: d.name })]))) : null]),
     reach ? rowLine("place-reach", reach, summaryLine(reach), r.path, "p") : null]);
 }
 

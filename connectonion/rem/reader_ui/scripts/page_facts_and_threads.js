@@ -467,15 +467,45 @@ function threadKind(entry) {
   const reply = (REM.today_queue || []).find(row => (row.keys || [row.key]).includes(doneKey(entry)))?.reply;
   return reply?.provider ? {kind: reply.provider, channel: sourceChannel(reply.provider), thread: reply.thread || "", mail: ["gmail", "outlook"].includes(reply.provider)} : null;
 }
+// Where a row came from wears that source's own mark, never a word (owner, 2026-11-29: «Outlook 显示 Outlook 标，
+// Gmail 显示 Gmail 标，WhatsApp/Codex 同理，是什么显示什么»). Each is a small inline SVG in the reader's own
+// stylesheet, so a snapshot and an offline page draw it with no request.
 function outlookMark() {
   const label = t("{channel} reply", {channel: "Outlook"});
-  return el("span", {class: "outlook-mark", role: "img", "aria-label": label, title: label});
+  return el("span", {class: "outlook-mark source-mark", role: "img", "aria-label": label, title: label});
+}
+function gmailMark() {
+  const label = t("{channel} reply", {channel: "Gmail"});
+  return el("span", {class: "gmail-mark source-mark", role: "img", "aria-label": label, title: label});
+}
+function whatsappMark() {
+  const label = t("{channel} reply", {channel: "WhatsApp"});
+  return el("span", {class: "whatsapp-mark source-mark", role: "img", "aria-label": label, title: label});
+}
+function larkMark() {
+  const label = t("{channel} reply", {channel: "Lark"});
+  return el("span", {class: "lark-mark source-mark", role: "img", "aria-label": label, title: label});
+}
+// A session with an agent is not a mailbox: its mark says so, and its word is the session's.
+function codexMark() {
+  const label = t("Session");
+  return el("span", {class: "codex-mark source-mark", role: "img", "aria-label": label, title: label});
+}
+function githubMark() {
+  const label = t("{channel} thread", {channel: "GitHub"});
+  return el("span", {class: "github-mark source-mark", role: "img", "aria-label": label, title: label});
 }
 function kindBadge(entry) {
   const kind = threadKind(entry), chat = threadDraft(entry)?.channel;
   // A reply rewritten for a chat says that chat, the same word as its draft and its footer (#3312 C).
-  if (chat && chat !== "mail") return el("span", { class: "kind-badge", text: t("{channel} reply", { channel: { lark: "Lark", whatsapp: "WhatsApp" }[chat] || chat }) });
+  if (chat && chat !== "mail") return { lark: larkMark, whatsapp: whatsappMark }[chat]?.()
+    || el("span", { class: "kind-badge", text: t("{channel} reply", { channel: { lark: "Lark", whatsapp: "WhatsApp" }[chat] || chat }) });
   if (kind?.kind === "outlook") return outlookMark();
+  if (kind?.kind === "gmail") return gmailMark();
+  if (kind?.kind === "whatsapp") return whatsappMark();
+  if (kind?.kind === "lark") return larkMark();
+  if (kind?.kind === "github") return githubMark();
+  if (/^(codex|claude)/.test(String(kind?.kind || ""))) return codexMark();
   if (!kind) return el("span", {class: "kind-badge", text: t("Task")});
   return el("span", { class: "kind-badge" + (kind.mail ? " mail" : ""), text: kind.mail ? t("{channel} reply", { channel: kind.channel }) : kind.channel });
 }
@@ -984,7 +1014,7 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
   const card = el("section", { class: "mailcard" + (channel === "mail" ? "" : " chat"), "aria-label": t("Reply draft") }, [
     el("div", { class: "mail-head" }, [channels, ...(channel === "mail" ? [
       el("div", { class: "mail-row" }, [el("span", { class: "k", text: t("To") }), el("span", { class: "v" }, [
-        draft.provider === "outlook" ? outlookMark() : null, who ? el("a", { href: href(who), text: who.title }) : el("span", { text: to.name }), el("span", { class: "addr", text: " <" + to.address + ">" })])]),
+        { outlook: outlookMark, gmail: gmailMark }[draft.provider]?.() || null, who ? el("a", { href: href(who), text: who.title }) : el("span", { text: to.name }), el("span", { class: "addr", text: " <" + to.address + ">" })])]),
       el("div", { class: "mail-row" }, [el("span", { class: "k", text: t("CC") }), el("span", { class: "v" + (draft.cc ? "" : " addr"), text: draft.cc || t("No one") })]),
       el("div", { class: "mail-row" }, [el("span", { class: "k", text: t("Subject") }), el("span", { class: "v subject", text: draft.subject })])]
       : [el("div", { class: "mail-row" }, [el("span", { class: "k", text: t("To") }), el("span", { class: "v" }, [who ? el("a", { href: href(who), text: who.title }) : el("span", { text: to.name }),
@@ -1134,20 +1164,32 @@ function threadCounterpart({ r, t }, person) {
 }
 // A reply sent, or held for its 10 minutes, answers the item until Undo.
 function answered(entry) { return ["held", "sent"].includes(threadDraft(entry)?.status); }
-// The one "waiting on you": an item you owe, not quiet, not a stale promise (asked about apart), not answered.
-// Today's header, the rail badge and the rows of Waiting on you all read it, so they never disagree (sprint 14).
+// The one "waiting on you": an item you owe, not quiet, not a stale promise (asked about apart), not answered, and
+// not held by an agent right now. Today's header, the rail badge and the rows of Waiting on you all read it, so they
+// never disagree (sprint 14). A row an agent is working on waits on the agent: it sits in the work strip with who
+// holds it and since when (#3518: 「11 件在等你」 over cards that said the owner could leave them). Once the run ends,
+// finished or stopped, the row needs him again and is counted again.
 function waitingOnYou(entry) {
-  return entry.t.dir === "mine" && !entry.t.quiet && !staleEntry(entry) && !answered(entry);
+  return entry.t.dir === "mine" && !entry.t.quiet && !staleEntry(entry) && !answered(entry)
+    && !(typeof agentBusy === "function" && agentBusy(entry));
 }
 function threadCounts() {
   const counts = { mine: 0, theirs: 0, other: 0, quiet: 0, open: 0 };
-  for (const entry of threadEntries().filter(entry => !isDone(entry))) {
+  const rows = { mine: [], theirs: [], other: [] };
+  // At Public only a labelled item is not on the list, so it is not in the badge either (#3586).
+  const shown = entry => !(privacyLevel === "public" && typeof entryPrivacyLevel === "function" && entryPrivacyLevel(entry));
+  for (const entry of threadEntries().filter(entry => !isDone(entry) && shown(entry))) {
     const t = entry.t;
     // A stale promise is counted with the quiet ones, never as waiting (staleEntry).
     if (t.quiet || staleEntry(entry)) counts.quiet++;
-    else if (t.dir === "mine") { if (waitingOnYou(entry)) { counts.mine++; counts.open++; } }
-    else { counts[t.dir === "plain" ? "other" : t.dir]++; counts.open++; }
+    else if (t.dir === "mine") { if (waitingOnYou(entry)) rows.mine.push(entry); }
+    else rows[t.dir === "plain" ? "other" : t.dir].push(entry);
   }
+  // One count for the badge, the rail and every list: duplicates are merged the way each list merges them, or the
+  // side said 61 while the Waiting tab that opens it said 60 (owner, 2026-11-29: 跨页计数必须同源).
+  const merge = typeof dedupOpenEntries === "function" ? dedupOpenEntries : list => list;
+  for (const key of ["mine", "theirs", "other"]) counts[key] = merge(rows[key]).length;
+  counts.open = counts.mine + counts.theirs + counts.other;
   return counts;
 }
 function historyItems(text) {
@@ -1794,7 +1836,7 @@ function runMarkers(markers) {
 // gaps of three hours; a later stretch that begins between 09:00 and 18:00 local is dropped when a night precedes it.
 const NIGHT_GAP = 3 * HOUR;
 function localHour(t) {
-  return Number(new Date(t).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: REM.status?.timezone || "UTC" })) % 24;
+  return Number(new Date(t).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: notebookZone() })) % 24;
 }
 function nightOnly(runs) {
   const parts = [];
@@ -1818,7 +1860,7 @@ function hypnoScale(asOf) {
   return { runs, W, finished, start, end, segments: runSegments(runs, end - start), x: t => 4 + (W - 8) * (t - start) / (end - start) };
 }
 function hypnoTime(t) {
-  return new Date(t).toLocaleTimeString(uiLanguage === "zh" ? "zh-CN" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: REM.status?.timezone || "UTC" });
+  return new Date(t).toLocaleTimeString(uiLanguage === "zh" ? "zh-CN" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: notebookZone() });
 }
 // A sleep chart, not a timeline (art director on #3371: «快速眼动期 and 深睡期 must be visible»), read like a real
 // hypnogram (art director on #3520): the top line is 清醒 and idle time stays on it; each run sinks from it to the

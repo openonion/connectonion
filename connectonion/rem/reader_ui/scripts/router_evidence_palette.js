@@ -58,8 +58,10 @@ function render() {
   if (curHash !== "#today-calendar") window.scrollTo(0, 0);
   document.getElementById("main").classList.toggle("wide", !!(c && !r && !query && !reviews && ((COLUMNS[c] || c === "people" || c === "skills") && inCategory(c).length)));
   const reading = r && byPath(r);
-  document.getElementById("main").classList.toggle("reading", !query && !reviews && !!reading && ["people", "orgs", "projects", "skills", "devices", "keys", "notes", "agenda", ...ENTRY_KINDS].includes(reading.category) && reading.path !== "skills/catalog/index.md");
-  if (reviews) reviewPage();
+  document.getElementById("main").classList.toggle("reading", !query && !reviews && !!reading && ["people", "orgs", "projects", "skills", "agents", "devices", "keys", "notes", "agenda", ...ENTRY_KINDS].includes(reading.category) && reading.path !== "skills/catalog/index.md");
+  const closed = publicClosedPlace(route());
+  if (closed) document.getElementById("main").replaceChildren(publicGate(closed, !!r));
+  else if (reviews) reviewPage();
   else if (query) search(query, related);
   else if (r) record(r, heading);
   else if (view === "open" || view === "changes") taskView(view);
@@ -70,7 +72,7 @@ function render() {
   else { overview(); if (curHash === "#today-calendar") document.getElementById("today-calendar")?.scrollIntoView({ block: "start" }); }
   quietLaterPrimaries(document.getElementById("main"));
   tidyText(document.getElementById("main"));
-  document.title = (reviews ? t("Questions & connections") : r ? (privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
+  document.title = (reviews ? t("Questions & connections") : closed && r ? label(closed) : r ? (privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
     view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
   for (const link of document.querySelectorAll("#nav a.active")) link.setAttribute("aria-current", "page");
   const viewKey = r || c || view || (reviews ? "reviews" : query ? "search" : "today");
@@ -625,7 +627,7 @@ function paletteItems() {
   const skins = REM_SKINS.map(([key, name]) => ({ id: "skin:" + key, label: t("Skin: {skin}", { skin: t(name) }), hint: t("Skin"), run: () => setSkin(key) }));
   const themes = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]].map(([m, n]) => ({ id: "theme:" + m, label: t("Theme") + ": " + t(n), hint: t("Theme"), run: () => setTheme(m) }));
   const privs = PRIVACY_LEVELS.map(lv => ({ id: "privacy:" + lv, label: t("Privacy") + ": " + t(PRIVACY_WORDS[lv][0]), hint: t("Privacy"), run: () => setPrivacy(lv) }));
-  const records = listedRecords().filter(r => ["people", "orgs", "devices", "projects", "knowledge", "keys", "skills", "decisions", "principles", "sessions"].includes(r.category))
+  const records = listedRecords().filter(r => ["people", "orgs", "agents", "devices", "projects", "knowledge", "keys", "skills", "decisions", "principles", "sessions"].includes(r.category))
     .map(r => ({ id: "r:" + r.path, label: r.title, hint: singular(r.category), run: go(href(r)) }));
   return [...todayActions(), ...pages, ...skins, ...themes, ...privs, ...records];
 }
@@ -723,11 +725,12 @@ function typingIn(target) {
 // in it or in the notice the last E left, so E, E, E works through the deck; from anywhere else it does nothing,
 // and nothing again while the card it closed is still leaving. Only on Today, never while typing.
 function todayKey(key) {
+  // J/K/S move through the list even with no drawer open: the list is the page's index now (owner, 2026-11-29).
+  if (key === "j" || key === "s") { dealNext(1); return true; }
+  if (key === "k") { dealNext(-1); return true; }
   const card = document.querySelector("#main .qcard.focal");
   if (!card) return false;
-  if (key === "j" || key === "s") dealNext(1);
-  else if (key === "k") dealNext(-1);
-  else if (key === "r") card.reply();
+  if (key === "r") card.reply();
   else if (!card.classList.contains("leaving") && document.activeElement?.closest("#main .qcard.focal, #done-notice")) card.markDone();
   else return false;
   return true;
@@ -736,6 +739,7 @@ document.addEventListener("keydown", event => {
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") { event.preventDefault(); openPalette(); return; }
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || typingIn(event.target) || document.querySelector("dialog[open]")) return;
   if (event.key === "?") { event.preventDefault(); openShortcuts(); return; }
+  if (event.key === "Escape" && typeof todayOpen !== "undefined" && todayOpen) { todayOpen = null; redrawKeepingScroll(); return; }
   const key = event.key.toLowerCase();
   if (key === "e" && event.repeat) return;  // a held E is one press: Undo brings back one card, not a deck
   if (railActive() === "today" && ["j", "k", "e", "r", "s"].includes(key) && todayKey(key)) event.preventDefault();
@@ -1077,7 +1081,7 @@ Promise.all([readerStorage("co-rem-ui-language"), readerStorage("co-rem-theme"),
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
   // The level this device chose, else this computer's default (cover) or a shared or remote reader's (public).
   // A shared snapshot always starts at Public only, whatever this device chose before.
-  setPrivacy(!REM?.shared && PRIVACY_LEVELS.includes(privacy) ? privacy : privacyDefault(), { save: false, redraw: false });
+  setPrivacy(!REM?.shared && PRIVACY_LEVELS.includes(privacy) ? privacy : privacyDefault(), { save: false, redraw: false, started: REM?.shared || !PRIVACY_LEVELS.includes(privacy) });
   render();
   // Offline snapshots finish loading after the shell without navigation.
   if (!detailReady && !REM.detail_url) await loadDetails().then(render, () => {});
