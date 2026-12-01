@@ -346,3 +346,23 @@ def test_the_decision_example_is_counted_as_the_parts_it_shows():
     assert 'Four sections' not in text
     example = instructions('abstract').split('```markdown')[1].split('```')[0]
     assert [line for line in example.splitlines() if line.startswith('## ')] == ['## Why', '## What it cost', '## Sources']
+
+
+def test_an_inferred_principle_is_written_as_the_owners_rule_without_its_own_caveat():
+    """#3588: four principles each said "this is an inference, not a standing rule", one opened with "Pattern:"
+    and one was a note about the user. The place says the caveat once; the Drawn from list marks the page."""
+    text = ' '.join(instructions('abstract').split())
+    assert 'Write it as the user\'s own rule.' in text
+    assert 'no label in front of it (`Pattern:`)' in text
+    assert 'never a sentence about the user in the third person' in text
+    assert 'no sentence saying the principle is inferred and not a declared rule' in text
+    assert 'take it out and change nothing else on that page' in text
+    example = instructions('abstract').split('```markdown')[2].split('```')[0]
+    assert 'Pattern:' not in example and 'inferred' not in example
+
+
+def test_a_stated_principle_is_written_as_the_rule_not_as_a_report_about_the_user():
+    """#3588: a principle page read "the user explicitly asked for…", a note about the owner on his own page."""
+    text = ' '.join(instructions('maintain').split())
+    assert ('Write the page as the rule itself, in the imperative, with their words quoted; never as a report about them '
+            '("the user explicitly asked for…").') in text

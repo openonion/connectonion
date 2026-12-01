@@ -462,6 +462,12 @@ function mendCuts(text) {
 function hasPrivacy(text) {
   return /[\[［](?:personal|sensitive)[\]］]/i.test(text);
 }
+// A link whose words are the linked page's own title follows the reader's language as that title does (#3588):
+// a Chinese principle listed its decisions by their English titles. Words the writer chose stay the writer's, and
+// a name (a person, an organisation, a project) is never swapped.
+function linkWords(target, words) {
+  return target && STATEMENT_CATEGORIES.includes(target.category) && target.title_original && words.trim() === target.title_original ? target.title : words;
+}
 function inline(text, from) {
   let s = esc(String(text ?? "").replace(/<\/?artifact-content-authored-by-others\s*\/?>/gi, ""));
   const codes = [];
@@ -474,7 +480,7 @@ function inline(text, from) {
     if (!link) return /\.md(#.*)?$/i.test(url) ? '<span class="dead-link" title=t("This page is no longer in the notebook")>' + lbl + "</span>" : lbl;
     const target = !link.external && typeof resolve === "function" ? byPath(resolve(from || "", rawUrl.split("#")[0])) : null;
     if (target && privateTopicHidden(target)) return esc(privateMaskLabel(target));
-    const shown = target?.private && privacyLevel !== "all" ? esc(pageName(target)) : lbl;
+    const shown = target?.private && privacyLevel !== "all" ? esc(pageName(target)) : lbl === esc(target?.title_original || "") ? esc(linkWords(target, target.title_original)) : lbl;
     const attrs = link.external ? ' target="_blank" rel="noopener noreferrer"' : "";
     links.push('<a href="' + esc(link.href) + '"' + attrs + ">" + shown + "</a>");
     return "\u0002" + (links.length - 1) + "\u0002";

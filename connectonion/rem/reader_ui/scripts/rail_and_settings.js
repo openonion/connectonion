@@ -306,17 +306,19 @@ function toggleCalm() {
 // One page as one row: its name, what it is to you, what is open, when.
 function row(r, opts) {
   const k = known(r);
-  const meta = (opts && opts.kind) ? singular(r.category) : r.category === "people" ? company(r)
+  // A principle's row says what it rests on and when that was last seen, not the night its file was written (#3588).
+  const standing = r.category === "principles" && r.written && !(opts && opts.kind) ? principleFacts(r) : null;
+  const meta = standing ? principleStanding(r).split(" · ")[0] : (opts && opts.kind) ? singular(r.category) : r.category === "people" ? company(r)
     : ["agents", "devices"].includes(r.category) && typeof policyRowWords === "function" ? policyRowWords(r) : "";
   const li = el("li", {}, [
     el("div", { class: "t" }, [
       el("span", {}, [el("a", { href: href(r), text: pageName(r) }), updatedMarker(r), meta ? el("span", { class: "meta", text: meta }) : null,
         r.category === "people" && restingFriends().has(r.path) ? el("span", { class: "meta", text: t("No chats yet") }) : null, statusPill(r)]),
-      el("span", { class: "when", text: shortDate(k.last) })])]);
+      el("span", { class: "when", text: shortDate(standing ? standing.last : k.last) })])]);
   // A page's Tags line is shown by its tag row, never as its summary (#3140: tag-page members read "Tags: pilot").
   const rawBase = /^\s*(?:\*\*)?(?:Tags|标签)(?:\*\*)?\s*[:：]/i.test(k.summary || "") ? "" : k.summary;
   const raw = r.category === "orgs" && typeof stripStaleOrgPeopleCount === "function" ? stripStaleOrgPeopleCount(rawBase) : rawBase;
-  const summary = STATEMENT_CATEGORIES.includes(r.category) ? statementLead(summaryLine(raw)) : summaryLine(raw);
+  const summary = STATEMENT_CATEGORIES.includes(r.category) ? statementLead(summaryLine(r.category === "principles" ? principleLead(raw) : raw)) : summaryLine(raw);
   const lead = summary.length > 220 ? summary.slice(0, 217) + "…" : summary;
   if (lead) li.appendChild(rowLine("hit", raw, lead, r.path));
   const open = threads(r).items[0];
