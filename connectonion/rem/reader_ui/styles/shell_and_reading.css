@@ -1480,56 +1480,6 @@
     .sheet.people-table .contact-more { display: inline; margin-left: 6px; }
   }
 
-  /* Organisation facts share the People table and its phone cards. */
-  .org-directory { max-width: none; }
-  .org-directory .org-kind-filters { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
-  .org-kind-filters button { font: var(--s-meta) var(--font); padding: 6px 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--grey); cursor: pointer; }
-  .org-kind-filters button[aria-pressed="true"] { background: var(--well); color: var(--ink); }
-  .org-table :is(.c-summary, .c-location) .clamp { max-width: none; white-space: normal; overflow-wrap: anywhere; }
-
-  .org-table { width: 100%; table-layout: fixed; }
-  .org-table :is(th, td) { overflow: hidden; text-overflow: ellipsis; padding-left: 8px; padding-right: 8px; }
-  .org-table th button { max-width: 100%; white-space: normal; text-align: left; }
-  .sheet.org-table .c-name { width: 21%; min-width: 0; max-width: none; }
-  .org-table .c-kind { width: 10%; }
-  .org-table .c-summary { width: 17%; }
-  .org-table .c-website { width: 13%; }
-  .org-table .c-location { width: 10%; }
-  .org-table .c-people { width: 7%; }
-  .org-table .c-activity { width: 13%; }
-  .org-table .c-last { width: 9%; }
-  .org-table .clamp, .org-site a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (min-width: 601px) {
-    .org-table :is(.c-summary, .c-location) .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-  }
-  .org-table-name { display: flex; align-items: center; gap: 8px; min-width: 0; position: relative; }
-  .org-table-name a { overflow: hidden; text-overflow: ellipsis; }
-  .org-name-text { min-width: 0; display: flex; flex-direction: column; }
-  .org-unit-summary, .org-unit-path { color: var(--grey); font: var(--s-ui)/var(--lh-ui) var(--font); white-space: normal; }
-  .org-tree-guide { position: absolute; top: -12px; bottom: -12px; border-left: 1px solid var(--rule); pointer-events: none; }
-  .org-list-controls { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; }
-  .org-layout-switch { display: flex; gap: 12px; }
-  .org-layout-switch button { border: 0; background: transparent; color: var(--grey); font: inherit; cursor: pointer; padding: 8px 0; }
-  .org-layout-switch button[aria-pressed=true] { color: var(--ink); text-decoration: underline; text-underline-offset: 6px; }
-  .org-table .org-logo { flex: none; width: 28px; height: 28px; object-fit: contain; border-radius: var(--radius); font-size: var(--s-meta); }
-  .org-disclosure { flex: none; width: 24px; min-height: 32px; padding: 0; border: 0; color: var(--grey); background: transparent; cursor: pointer; }
-  .org-disclosure-space { flex: none; width: 24px; }
-  .org-site small { color: var(--grey); font-size: var(--s-ui); }
-  /* Inferred is a quiet dot with its word on hover (#3160), not a second line under every domain. */
-  .org-derived { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: var(--round); background: var(--rule); vertical-align: middle; }
-  /* A long organisation name takes two lines before it is cut (#3160). */
-  .org-name-text > a { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .org-activity { display: flex; flex-direction: column; gap: 4px; font-size: var(--s-meta); }
-  @media (max-width: 600px) {
-    .org-directory .org-kind-filters button { min-height: 44px; }
-    .org-layout-switch button { min-height: 44px; }
-    .org-table .org-disclosure { min-width: 44px; min-height: 44px; }
-    .org-table .org-disclosure-space { width: 44px; }
-    .sheet.org-table :is(th, td) { overflow: visible; }
-    .sheet.org-table td.c-name { width: auto; }
-    .org-table-name a { white-space: normal; }
-    .org-table .org-activity { display: inline-flex; }
-  }
   .contact-spark { display: inline-block; width: 104px; vertical-align: middle; }
   .contact-spark svg { display: block; width: 104px; height: 24px; fill: var(--grey); }
   .relationship-stats { display: flex; flex-wrap: wrap; gap: 16px 28px; margin-top: 20px; font: var(--s-meta)/1.6 var(--font); }
@@ -2053,9 +2003,6 @@
     .page-state-sub { display: block; font-size: var(--s-body); line-height: 24px; letter-spacing: 0; }
     .page-state-sub .sep { display: none; }
   }
-  .ov-child-units { display: grid; gap: 10px; margin-top: 12px; }
-  .ov-child-units .ov-team { min-width: 0; padding: 12px; overflow-wrap: anywhere; }
-  .ov-teams:has(.ov-child-units) { grid-template-columns: minmax(0, 1fr); }
   .evidence-pdf-frame { width: 100%; height: 480px; border: 1px solid var(--rule); border-radius: var(--r-cell); background: var(--paper); margin-bottom: 12px; box-sizing: border-box; }
   .evidence-image-preview { max-width: 100%; max-height: 480px; object-fit: contain; border: 1px solid var(--rule); border-radius: var(--r-cell); display: block; margin-bottom: 12px; box-sizing: border-box; }
   .evidence-structured { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; overflow-x: auto; font: var(--s-ui)/var(--lh-body) var(--mono); }

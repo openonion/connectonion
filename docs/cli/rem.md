@@ -407,7 +407,7 @@ The reader calls these **skill-name matches**: invocation attempts in coding
 sessions matched by name. `Run evidence` counts retained evaluation attempts
 separately; it may show zero even when coding sessions contain name matches.
 Neither count proves that this installed version ran or that the task succeeded.
-The Skills page is one table, the same one People and Organisations use
+The Skills page is one table, the same one People uses
 (#3094): a row per skill, one line high, with **Skill**, **What it does**,
 **Family**, **Last used** and **Times used · 180 days**. Headers sort,
 **Columns** hides a column, and a row opens the skill's page.
@@ -2397,61 +2397,58 @@ pinned to that edge: it comes into view with the draft.
   in it (people you write to with no page yet, possible contacts held for
   review, service senders), and other contacts found in mail stay folded below.
   On a phone each row is a card and a **Sort by** menu replaces the headers.
-- **Organisations** opens as a full-width tree table, expanded by default,
-  with the most recently contacted organisations first.
-  The default columns show a local logo or monogram, name, kind, what they do
-  or mean to you, website, location, people known there, activity (messages in
-  90 days), and last contact. Search and kind filters follow the reader’s
-  language; activity stays a readable message count at row height. An organisation
-  with no messages in the window shows a quiet dash and sorts last, like unknown facts. Kind chips
-  include **Unclassified** for pages with no recorded kind; the reader does not
-  infer one. Summaries and locations occupy at most two lines on desktop, with
-  the full text in the cell's title and on the organisation page. Location
-  qualifiers stay with the address. Uninvestigated summary placeholders show a
-  quiet dash, including cached translations. **Columns** remembers your choices
-  separately from People and can add first contact, subordinate unit count,
-  legal entity and parent.
-  Blanks sort last in either direction. On a phone rows become cards.
-  Websites open in a new tab; when Website is Unknown, a contact's business
-  email domain can supply a link marked **Derived** (free mail is excluded).
+- **Organisations** is one column of words, the same on a desktop and a phone (#3090).
+  Under the title and the count there is one filter field; it finds an
+  organisation by its name, what it does, its website, a person there or one of
+  its units. There is no table, column picker, sort control, kind filter or
+  structure switch.
+  Rows sit in up to three bands named by last contact (**In touch in the last
+  30 days**, **Earlier this year** for the rest of the last twelve months, and
+  **Longer ago, or no contact on record**); within a band the newest contact comes first, then the
+  organisation with more people, then the name. A band with nothing in it is
+  not drawn.
+  A row is the name in bold, one grey sentence (what the page says the
+  organisation is; nothing when the page does not say), its units as links in
+  the same row (the first six, then "and N more"), and on the right how many
+  people are known and the last contact, in words. Units are never rows of
+  their own; a unit whose parent is missing stays in the list as itself.
+  Twelve squares show contact by month, oldest first, when the notebook holds
+  dated messages for that organisation. Every row uses one scale (the quartiles
+  of all organisations' active months), so a shade means the same count
+  everywhere; each square says its month and count in words. With no dated
+  messages there are no squares.
+  An organisation that has only a name is not given an empty row: those close
+  the page as one run of linked names.
   A `Logo:` fact can name a notebook-relative PNG, JPEG, GIF or WebP; the reader
   embeds it in both live data and the self-contained snapshot, without fetching
-  images from the network. Missing logos use monograms.
-  Units appear directly beneath their parent, indented with guide lines at every
-  depth, with the same columns. Parent names include their direct unit count and
-  distinct people across the whole organisation. Disclosures collapse branches;
-  each organisation’s collapsed state is remembered in this browser. **By structure /
-  Flat** switches the layout. Sorting a column or filtering by kind switches to
-  flat rows, with a quiet ancestry path beneath each unit name. **By structure**
-  clears the kind filter and restores the tree and saved collapses. Search temporarily
-  opens matching branches. A unit whose parent is missing stays findable in the list.
-  The book page names all contacts when there are at most four; otherwise it
-  names the four most recent and says so. Its opening uses the earliest recorded
-  first-contact date from the organisation or its contacts, including mapped mail
-  and index dates when there is no written history. Business, location and website have
-  separate labels, and the website is a link.
-  An organisation page shows an indented, collapsible tree: organisation →
-  units, courses or teams → people, with most recently active branches first.
-  People keep their role in each unit;
-  those without a known unit are folded under **Department not known yet**.
-  Click beside a name to expand or collapse; the name opens its record. Tab
-  enters the tree once, arrows move between rows, Right expands or enters a
-  branch, Left collapses or returns to its parent, Home/End move to the first/last
-  visible row, Space toggles and Enter opens the selected record.
-  The breadcrumb comes first on a phone. The tree is the people directory;
-  repeated contact lists and the local graph are omitted from this record.
-  A person with several unit memberships appears once, with those roles together.
-  The page reads as an article in one centred reading column: opening sentences
-  give its summary, relationship, people known and first/latest contact dates.
-  Mapped placeholders are omitted: the opening starts with what is known, a
-  connection without a summary is just its linked name, and absent facts have no label.
-  A known location or website is shown even when no description is recorded.
-  The tree is followed by the organisation's own dated History as prose milestones,
-  connections as text links, and facts and sources at the foot. Correspondents'
-  activity is not the article's body; **Full memory and sources** keeps the page's
-  complete record reachable. **View sources →** at the top opens citations;
-  **Read full memory →** at the foot opens the complete record. There are no update badges, contact charts,
-  freshness dots, branch bars or questions asking for action on this page.
+  images from the network. With no logo there is no picture and no monogram.
+  A private organisation keeps its lock and shows nothing behind it.
+  An organisation page reads top to bottom in one column: the breadcrumb, the
+  name, one sentence of what it is, then the known facts as a short list (kind,
+  website, location, parent, legal entity, first and last contact; a fact that
+  is not known has no row). A known location or website is shown even when no
+  description is recorded; the website is a link, and when Website is Unknown a
+  contact's business email domain can supply it (free mail is excluded). Mapped
+  placeholders are omitted, including in cached translations. What the
+  organisation is to you is a **To you** row of its own when the opening
+  sentence does not already say it.
+  The same twelve months of contact follow, then **People**: everyone known
+  there, once, as rows under the unit they sit in, most recently active branch
+  first. A row is the person's name, their role in that unit and their last
+  contact, and the whole row opens the person. A unit heading says where the
+  unit sits ("Fieldwork studio › Osprey squad") and opens the unit's page. A
+  unit shows its eight most recent people and folds the rest under "N more people".
+  People with no known unit come last under **Department not known yet**. A
+  person in several units appears once, with those roles together. Rows are
+  ordinary links: Tab reaches each one and Enter opens it. A unit that has a
+  page but nobody filed under it yet is named after the people, on one line
+  of links ("Other units: ..."), so every unit can be reached from here.
+  **History** follows as the organisation's own dated milestones, the date
+  hanging beside the words; then **Connections** as text links, leaving out a
+  unit already named as a heading unless the page gives a reason for it; then
+  **Full memory and sources** with the page's complete record. The head's only
+  control is **Investigate**. There are no update badges, freshness dots,
+  local graph or questions asking for action on this page.
   Organisation lists and pages carry no
   waiting groups, task chips or Today counts; to-dos live in Today.
 - **Agent sessions** keeps topic tags and the outcome separate on each list

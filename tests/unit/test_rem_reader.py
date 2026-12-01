@@ -4822,13 +4822,14 @@ def test_an_org_record_never_counts_today_even_with_mixed_obligations():
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
       const orgOver = () => 'breadcrumb', orgName = () => 'Fernhill', nameLang = () => 'en';
       const updatedMarker = () => null, orgSub = () => [], translationLine = () => null;
-      const orgOpening = () => 'facts', orgTree = () => 'tree', investigateControl = () => null, recordActs = () => null, pageTagRow = () => null;
+      const orgOpening = () => 'one sentence', investigateControl = () => null, recordActs = () => 'acts', pageTagRow = () => null;
       const orgTodayLink = () => { throw Error('Organisation requested Today counts'); };
       const owed = ['addendum', 'export', 'quiet', 'stale', 'done', 'held', 'merged copy'];
       console.log(JSON.stringify(orgStage({r: {}, people: [], owed})));
     ''')
-    assert 'tree' in str(result) and 'facts' in str(result)
-    assert 'Today' not in str(result)
+    # The head is the name, one sentence and the page's own actions (#3090); the people sit below, not in it.
+    assert 'Fernhill' in str(result) and 'one sentence' in str(result) and 'acts' in str(result)
+    assert 'Today' not in str(result) and 'addendum' not in str(result)
 
 
 def test_a_record_page_names_a_pending_translation_in_words_and_otherwise_says_nothing():

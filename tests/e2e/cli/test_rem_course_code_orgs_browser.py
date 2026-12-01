@@ -94,12 +94,13 @@ def _bare(texts):
 @pytest.mark.parametrize("width", [1440, 390])
 def test_the_org_tree_and_heading_name_a_course_by_what_it_is(reader, width):
     page = reader(UNI, width)
-    tree = page.locator("#main .ov-org-tree")
+    tree = page.locator("#main .ov-people")
     tree.wait_for()
-    labels = tree.locator("[role=treeitem]").all_inner_texts()
+    labels = tree.locator(".ov-unit, .ov-prow").all_inner_texts()
     words = [line for text in labels for line in text.splitlines()]
     assert not _bare(words), words
-    assert any("课程 1234" == line.strip() for line in words), words
+    # A unit heading says where it sits ("课程 1234 › 团队 ..."), so the course is one step of that path.
+    assert any("课程 1234" == step.strip() for line in words for step in line.split("›")), words
     # The page's other links (关联, relation cards) name the course too.
     links = page.locator("#main .ov-connections a, #main .relation-card strong").all_inner_texts()
     assert not _bare(links), links

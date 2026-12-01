@@ -5,6 +5,7 @@
 from datetime import datetime, timezone
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -248,13 +249,21 @@ def test_browser_3306_3417_3387_3437_3438_end_to_end(tmp_path):
         assert "Public partnership milestone confirmed for Q4" in note_text
         assert "allergy test" not in note_text and "home phone note" not in note_text
 
-        # 4. #3437: Organisation opening strips stale '0 people' prose and prints live people count
+        # 4. #3437: the organisation record never repeats the page's stale '0 people' prose, and the live count is
+        # printed. Since #3090 the opening is one sentence and recites no count; the count is said once, over the
+        # people it counts.
         page.evaluate("() => setPrivacy('cover')", isolated_context=False)
         page.goto(html_path.as_uri() + "#r=orgs%2Ffernhill-labs.md")
         page.locator("#main .ov-opening").wait_for()
         opening = page.locator("#main .ov-opening").inner_text()
-        assert "0 people" not in opening and "0 个人" not in opening, opening
-        assert "You know 1 person here." in opening or "You know " in opening, opening
+        # The designed record is everything above the file itself; 'Full memory and sources' quotes the page verbatim.
+        record = page.locator("#main").inner_text().split("Full memory and sources")[0]
+        assert "Your contacts" in record, record
+        assert "0 people" not in record and "0 个人" not in record, record
+        assert "You know" not in opening and not re.search(r"\d+ (person|people)", opening), opening
+        counted = page.locator("#main .ov-people .ov-note").inner_text()
+        live = re.match(r"(\d+) (person|people)\b", counted)
+        assert live and int(live.group(1)) >= 1, counted
 
         # 5. #3438: #view=changes suppresses 'No page content changed last night' when pass.changed is non-empty
         page.evaluate(

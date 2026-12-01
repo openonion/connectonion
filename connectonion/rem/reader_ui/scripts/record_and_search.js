@@ -372,6 +372,8 @@ function sidePanels(r, k) {
   // again in Full memory (#3131, hunt on rc31: '资料 · 已知 15/17 项' repeated the card). Organisations and projects
   // open on their fact card here, and so does a person whose page knows no fact yet (no profile card to say them).
   if (r.category === "people" && (r.path === REM.owner || profileCard(r))) return panels;
+  // An organisation's facts are in its reading column, once (#3090): the rail does not say them again.
+  if (r.category === "orgs") return panels;
   const factsPanel = factList(r);
   if (factsPanel) panels.unshift(factsPanel); else if (glance.children.length || r.category !== "skills") panels.unshift(panel("At a glance", [glance]));
   return panels;
