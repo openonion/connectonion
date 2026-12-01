@@ -1156,8 +1156,9 @@ function sessionPlace(r) {
 }
 const SESSION_FOLLOW_UPS = new Map();
 function sessionFollowUps(r) {
-  if (!SESSION_FOLLOW_UPS.has(r.path)) SESSION_FOLLOW_UPS.set(r.path, listItems(sessionSection(r, "Follow-ups")).map(item => plainLine(item)).filter(Boolean));
-  return SESSION_FOLLOW_UPS.get(r.path);
+  const key = r.path + "\0" + uiLanguage;  // in the reader's language when the page was translated (#3587)
+  if (!SESSION_FOLLOW_UPS.has(key)) SESSION_FOLLOW_UPS.set(key, listItems(sessionPart(r, "Follow-ups") || sessionSection(r, "Follow-ups")).map(item => plainLine(item)).filter(Boolean));
+  return SESSION_FOLLOW_UPS.get(key);
 }
 const SESSION_STATE_MARK = { done: "✓", partial: "◐", abandoned: "–" };
 function sessionStateMark(r) {
@@ -1173,14 +1174,47 @@ function sessionMeta(group, todo) {
     : [t(turns === 1 ? "{n} turn" : "{n} turns", { n: turns })];
   return [sessionPlace(group[0]), ...counts, todo ? t(todo === 1 ? "{n} to-do" : "{n} to-dos", { n: todo }) : ""].filter(Boolean).join(" · ");
 }
+// The page as it was already translated into the interface language, or nothing (#3587). Never a model call here.
+function sessionTranslation(r) {
+  if (uiLanguage === "en") return "";
+  const tags = Object.keys(r.translations || {});
+  const tag = tags.find(tag => tag === uiLanguage) || tags.find(tag => tag.toLowerCase().startsWith(uiLanguage + "-"));
+  return tag ? r.translations[tag] : "";
+}
+// A section in the reader's language. The translation keeps the page's sections in order and may translate their
+// headings, so a section is found by its place; a translation with another number of sections is not trusted.
+function sessionPart(r, name) {
+  const parts = text => (text || "").split(/^## /m).slice(1);
+  const original = parts(r.original ?? r.text), translated = parts(sessionTranslation(r));
+  const at = original.findIndex(part => part.startsWith(name + "\n"));
+  if (at < 0) return "";
+  const part = translated.length === original.length ? translated[at] : original[at];
+  return part.slice(part.indexOf("\n") + 1).trim();
+}
+// A title the import took from markup ("<task-notification>") or that has no words in it is not a title.
+function sessionRawTitle(title) {
+  return /^\s*</.test(title) || !/[\p{L}\p{N}]/u.test(title.replace(/<[^>]*>/g, ""));
+}
+// What a row is called (#3587). Until the night has summarised a session its heading is only the first line of the
+// prompt: raw material, which read as 「还在整理 · <prompt>」 and once as a bare tag. Such a row is named from what
+// is known (which agent, when), and the owner's first words sit under it as a quote of what he said.
+function sessionShown(r) {
+  if (r.session_title_hidden) return { title: t("This session's content is hidden"), made: false, said: "" };
+  const raw = sessionText(r).title, markup = sessionRawTitle(raw);
+  const translated = (/^# +(.+)$/m.exec(sessionTranslation(r)) || [])[1] || "";
+  const finished = r.session_summary && !markup ? sessionPreview(translated || raw) : "";
+  if (finished) return { title: finished, made: false, said: "" };
+  const name = t("{agent} session", { agent: sessionTool(r).name });
+  return { title: name + (r.session_time ? " · " + r.session_time : ""), made: true,
+    said: markup || r.session_all_hidden ? "" : sessionPreview(raw) };
+}
 function sessionRow(group, terms) {
-  const r = group[0], state = route(), text = sessionText(r), todo = sessionFollowUps(r).length;
-  const pending = !r.session_summary;
-  const title = (pending ? t("Still being summarised") + " · " : "") + sessionPreview(text.title);
-  const meta = sessionMeta(group, todo);
-  const excerpt = terms.length ? sessionExcerpt(r, terms) : null;
+  const r = group[0], state = route(), todo = sessionFollowUps(r).length;
+  const pending = !r.session_summary, shown = sessionShown(r);
+  const meta = sessionMeta(group, todo) + (pending ? " · " + t("Still being summarised") : "");
+  const excerpt = terms.length ? sessionExcerpt(r, terms) : shown.said ? { speaker: t("You"), text: shown.said } : null;
   return el("li", { class: "session-row" + (pending ? " pending" : "") }, [sessionStateMark(r), el("div", { class: "session-card-content" }, [
-    el("a", { class: "session-title", href: href(r) + (state.find ? "&find=" + encodeURIComponent(state.find) : ""), html: sessionHighlight(title, terms) }),
+    el("a", { class: "session-title", href: href(r) + (state.find ? "&find=" + encodeURIComponent(state.find) : ""), html: sessionHighlight(shown.title, terms) }),
     excerpt ? el("div", { class: "session-excerpt" }, [excerpt.speaker ? el("span", { class: "session-speaker", text: excerpt.speaker + " " }) : null,
       el("span", { html: sessionHighlight(excerpt.text, terms) })]) : null,
     el("div", { class: "session-meta", text: meta })]), el("span", { class: "session-agent", text: sessionTool(r).name })]);
@@ -1201,17 +1235,23 @@ function sessionCurtain(groups, terms) {
   return row;
 }
 function sessionPrivate(r) { return !!byPath(r.session_project)?.private_project; }
-// Same-titled sessions in a row are one piece of work: one row that says how many.
-function sessionDayRows(records, terms) {
-  const groups = [];
+// One job run many times in a day is one piece of work: one row that says how many (#3587). The runs need not
+// be next to each other: an hourly job with other work between its runs pushed every other agent off the first
+// screen as dozens of rows. Two agents given the same words are two rows.
+function sessionFold(records) {
+  const groups = new Map();
   for (const r of records) {
-    const last = groups.at(-1);
-    if (last && sessionText(last[0]).title === sessionText(r).title) last.push(r); else groups.push([r]);
+    const key = sessionTool(r).kind + "\0" + sessionText(r).title;
+    if (groups.has(key)) groups.get(key).push(r); else groups.set(key, [r]);
   }
-  const hidden = groups.filter(group => sessionPrivate(group[0]));
-  const rows = groups.filter(group => !hidden.includes(group)).map(group => sessionRow(group, terms));
-  if (hidden.length) rows.splice(groups.indexOf(hidden[0]), 0, sessionCurtain(hidden, terms));
-  return rows;
+  return [...groups.values()];
+}
+// A day's rows, each knowing how many sessions it stands for. Its private-project sessions are one curtain.
+function sessionDayItems(day, records, terms) {
+  const groups = sessionFold(records), hidden = groups.filter(group => sessionPrivate(group[0]));
+  const items = groups.filter(group => !hidden.includes(group)).map(group => ({ day, count: group.length, folded: group.length > 1, make: () => sessionRow(group, terms) }));
+  if (hidden.length) items.splice(groups.indexOf(hidden[0]), 0, { day, count: hidden.reduce((n, group) => n + group.length, 0), folded: true, make: () => sessionCurtain(hidden, terms) });
+  return items;
 }
 function sessionDayTitle(day) {
   if (!day) return t("Undated");
@@ -1220,16 +1260,58 @@ function sessionDayTitle(day) {
   const weekday = format({ weekday: "short" });
   return [el("span", { text: name }), el("span", { class: "session-weekday", text: weekday })];
 }
-const SESSION_PAGE = 60;
+// A page is a page of rows (#3587). It was sixty sessions, so a page that fell inside a folded run added one row,
+// and each page began its own day heading: one date stood on the list four times. A page now adds SESSION_PAGE
+// rows to the day group that is already there, and the line under the list says how far it has got.
+const SESSION_PAGE = 30;
 function sessionGroups(records, terms, limit = SESSION_PAGE) {
-  const days = new Map(), content = document.createDocumentFragment();
-  for (const r of records.slice(0, limit)) days.set(r.session_date || "", [...(days.get(r.session_date || "") || []), r]);
-  for (const [day, rows] of days) content.append(el("h2", { class: "session-day" }, sessionDayTitle(day)), el("ul", { class: "session-rows" }, sessionDayRows(rows, terms)));
-  if (records.length > limit) {
-    const more = sessionButton("Earlier sessions", () => more.replaceWith(sessionGroups(records.slice(limit), terms)), { class: "session-more" });
-    content.appendChild(more);
-  }
+  const days = new Map();
+  for (const r of records) days.set(r.session_date || "", [...(days.get(r.session_date || "") || []), r]);
+  const items = [...days].flatMap(([day, rows]) => sessionDayItems(day, rows, terms));
+  const list = el("div", { class: "session-list" }), foot = el("div", { class: "session-foot" }), content = document.createDocumentFragment();
+  let at = 0, shown = 0;
+  const page = () => {
+    for (const item of items.slice(at, at + limit)) {
+      let rows = list.lastElementChild;
+      if (!rows || rows.dataset.day !== item.day) {
+        rows = el("ul", { class: "session-rows" });
+        rows.dataset.day = item.day;
+        list.append(el("h2", { class: "session-day" }, sessionDayTitle(item.day)), rows);
+      }
+      rows.append(item.make());
+      shown += item.count;
+    }
+    at += limit;
+    const count = at < items.length ? t("{n} of {m} sessions shown", { n: shown, m: records.length }) : t("All {m} sessions shown", { m: records.length });
+    foot.replaceChildren(el("p", { class: "session-count", role: "status", text: count + (items.some(item => item.folded) ? " · " + t("a row that folds several sessions counts each of them") : "") }));
+    if (at < items.length) foot.append(sessionButton("Earlier sessions", page, { class: "session-more" }));
+  };
+  page();
+  content.append(list, foot);
   return content;
+}
+// How long ago an agent last ran, in days: the list's first screen says it for every agent, shown or not.
+function sessionAge(day) {
+  const days = daysSince(day);
+  return days === 0 ? t("Today") : days === 1 ? t("Yesterday") : t("{n} days ago", { n: days });
+}
+// Each agent that has sessions: how many, and the day of its newest. Most sessions first.
+function sessionAgents(records) {
+  const agents = new Map();
+  for (const r of records) {
+    const tool = sessionTool(r), seen = agents.get(tool.name) || { name: tool.name, kind: tool.kind, count: 0, newest: "" };
+    seen.count += 1;
+    if ((r.session_date || "") > seen.newest) seen.newest = r.session_date || "";
+    agents.set(tool.name, seen);
+  }
+  return [...agents.values()].sort((a, b) => b.count - a.count);
+}
+// One line under the heading (#3587): the first screen can be one agent's rows and still say who else worked.
+function sessionAgentsLine(records) {
+  const agents = sessionAgents(records);
+  if (agents.length < 2) return null;
+  return el("p", { class: "session-agents" }, agents.map(agent => el("span", { "data-agent": agent.kind,
+    text: agent.name + " " + t(agent.count === 1 ? "{n} session" : "{n} sessions", { n: agent.count }) + (agent.newest ? " · " + t("newest {when}", { when: sessionAge(agent.newest) }) : "") })));
 }
 function sessionButton(text, action, attrs = {}) {
   const button = el("button", { type: "button", ...attrs, text: attrs["data-topic"] ? text : t(text) });
@@ -1244,8 +1326,8 @@ function sessionStopped(records) {
   return el("section", { class: "session-stopped", "aria-label": t("You stopped here") }, [
     el("p", { class: "session-stopped-kicker" }, [el("span", { class: "chip lamp", text: t("Unfinished") }),
       [t("You stopped here"), fmtDate(r.session_date), sessionPlace(r), tool.name].join(" · ")]),
-    el("h2", {}, [el("a", { href: href(r), text: sessionPreview(sessionText(r).title) })]),
-    el("p", { class: "session-stopped-summary", text: ownerAsYou(plainLine(r.session_summary)) }),
+    el("h2", {}, [el("a", { href: href(r), text: sessionShown(r).title })]),
+    el("p", { class: "session-stopped-summary", text: ownerAsYou(plainLine(sessionPart(r, "Summary") || r.session_summary)) }),
     todos.length ? el("ul", { class: "session-stopped-todos" }, todos.map(item => el("li", { text: item }))) : null,
     el("div", { class: "session-stopped-actions" }, [
       el("a", { class: "btn-act play", href: href(r) + "&h=session-continue", text: t("Continue in {tool}", { tool: tool.name }) }),
@@ -1294,6 +1376,7 @@ function sessionsView() {
   search.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { if (view.isConnected) change("find", search.value); }, 120); };
   view.append(el("p", { class: "page-kicker", text: label("sessions") }),
     el("h1", { class: "page-state", text: t("{n} sessions", { n: records.length }) }),
+    sessionAgentsLine(records) || document.createDocumentFragment(),
     sessionStopped(records) || document.createDocumentFragment(), el("div", { class: "session-controls" }, [search, tabs]), results);
   main.replaceChildren(view);
   function change(key, value) {
