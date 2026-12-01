@@ -197,19 +197,20 @@ def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobil
               setInterfaceLanguage('en');
               location.hash = '#';
               render();
+              openToday(entry.r.path);
             }""",
             isolated_context=False,
         )
-        page.locator("#main .qcard.focal .mail-write").wait_for()
+        page.locator("#today-detail .qcard .mail-write").wait_for()
 
         # Verify EN visible label directly next to Send / More, inline preview stays initial state
         en_info = page.evaluate(
             """() => {
-              const btn = document.querySelector('#main .qcard.focal .mail-write');
+              const btn = document.querySelector('#today-detail .qcard .mail-write');
               const rect = btn.getBoundingClientRect();
               const actions = btn.closest('.mail-actions');
               const inMore = !!btn.closest('.more-menu');
-              const inlineBody = document.querySelector('#main .qcard.focal .mail-text');
+              const inlineBody = document.querySelector('#today-detail .qcard .mail-text');
               const writerOpen = !!document.querySelector('dialog.writer[open]');
               return {
                 text: btn.innerText.trim(),
@@ -235,8 +236,8 @@ def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobil
         assert en_info["tabIndex"] >= 0, en_info
 
         # Fill inline slot choice, then click "Write full screen" and verify answer is preserved
-        page.locator("#main .qcard.focal .owner-slot.choose button").first.click()
-        page.locator("#main .qcard.focal .mail-write").click()
+        page.locator("#today-detail .qcard .owner-slot.choose button").first.click()
+        page.locator("#today-detail .qcard .mail-write").click()
         page.locator("dialog.writer[open]").wait_for()
         writer_text = page.locator("dialog.writer[open]").inner_text()
         assert "周三" in writer_text, writer_text
@@ -249,7 +250,7 @@ def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobil
                     """([skin, theme]) => {
                       setSkin(skin);
                       setTheme(theme);
-                      const btn = document.querySelector('#main .qcard.focal .mail-write');
+                      const btn = document.querySelector('#today-detail .qcard .mail-write');
                       const r = btn.getBoundingClientRect();
                       const cs = getComputedStyle(btn);
                       return { text: btn.innerText.trim(), w: r.width, h: r.height, color: cs.color, bg: cs.backgroundColor };
@@ -262,10 +263,10 @@ def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobil
         # Verify ZH localization ('全屏写') and mobile >= 44px touch target
         page.set_viewport_size({"width": 390, "height": 844})
         page.evaluate("() => { setInterfaceLanguage('zh'); render(); }", isolated_context=False)
-        page.locator("#main .qcard.focal .mail-write").wait_for()
+        page.locator("#today-detail .qcard .mail-write").wait_for()
         zh_mobile = page.evaluate(
             """() => {
-              const btn = document.querySelector('#main .qcard.focal .mail-write');
+              const btn = document.querySelector('#today-detail .qcard .mail-write');
               const r = btn.getBoundingClientRect();
               return { text: btn.innerText.trim(), aria: btn.getAttribute('aria-label'), w: r.width, h: r.height };
             }""",
@@ -328,8 +329,9 @@ def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path):
               setInterfaceLanguage('en');
               location.hash = '#';
               render();
-              const cards = [...document.querySelectorAll('#main .today-brief .qcard')];
-              const elapsedCard = cards.find(c => c.dataset.path === groups[0].r.path);
+              const cards = [...document.querySelectorAll('#main .today-brief .today-row[data-path]')];
+              openToday(groups[0].r.path);
+              const elapsedCard = document.querySelector('#today-detail .qcard');
               const sendBtn = elapsedCard?.querySelector('.mail-actions button:last-child');
               return {
                 firstPath: groups[0].r.path,
@@ -350,7 +352,8 @@ def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path):
         assert "10:00" in result_3439["bannerText"] and "recheck" in result_3439["bannerText"].lower(), result_3439
         assert "btn-act" not in result_3439["sendBtnClass"], result_3439
 
-        # Non-bracket placeholder draft (TODO / {{...}}) is also demoted and marked
+        # Non-bracket placeholder draft (TODO / {{...}}) is also demoted and marked. The row carries the mark
+        # (`data-recheck` and a visible Recheck chip): the index must not promise a ready send.
         placeholder_3439 = page.evaluate(
             """() => {
               REM.drafts[0].body = 'Hi, please meet at {{LOCATION}} — TODO: confirm room.';
@@ -361,18 +364,20 @@ def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path):
               }
               todayLead = null;
               render();
-              const cards = [...document.querySelectorAll('#main .today-brief .qcard')];
-              const phCard = cards.find(c => c.getAttribute('data-recheck') === 'placeholder');
+              const rows = [...document.querySelectorAll('#main .today-brief .today-row[data-path]')];
+              const phRow = rows.find(r => r.getAttribute('data-recheck') === 'placeholder');
               return {
-                leadPath: cards[0]?.dataset.path,
-                phPath: phCard?.dataset.path,
-                phBanner: phCard?.querySelector('.draft-recheck')?.textContent?.trim() || ''
+                leadPath: rows[0]?.dataset.path,
+                phPath: phRow?.dataset.path,
+                phState: phRow?.querySelector('.row-state')?.textContent?.trim() || '',
+                phChip: phRow?.querySelector('.row-state')?.getAttribute('data-recheck') || phRow?.getAttribute('data-recheck') || ''
               };
             }""",
             isolated_context=False,
         )
         assert placeholder_3439["phPath"] and placeholder_3439["leadPath"] != placeholder_3439["phPath"], placeholder_3439
-        assert placeholder_3439["phBanner"], placeholder_3439
+        assert placeholder_3439["phState"] == "Recheck", placeholder_3439
+        assert placeholder_3439["phChip"] == "placeholder", placeholder_3439
 
         # ---- 2. #3438: Memory changes local-time window + never conflicts with rewritten list or Today ----
         changes_scenarios = page.evaluate(

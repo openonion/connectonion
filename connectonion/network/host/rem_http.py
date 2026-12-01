@@ -16,6 +16,7 @@ agent about a row or an archived session (begin, say, read); POST /rem/review
 records the owner's verdict on a review in 问题与关联 (reviews.decide); POST /rem/sender
 ignores one mail sender from Today and the night's drafts, or undoes it (threads.ignore_sender);
 POST /rem/direct-send sets one person's send policy, the owner's own Direct send line (direct_send.set_tier);
+POST /rem/policy sets one topic for one counterpart to flow by itself, ask first or never (policy_view.edit);
 POST /rem/translate-all starts, follows or stops translating every page (translate.every_page).
 POST /rem/investigate runs `co rem investigate PAGE --enrich` (or its quick and rewrite levels) for the
 Investigate button, follows it step by step, and undoes it or accepts or discards a rewrite (page_runs).
@@ -209,7 +210,7 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy"):
         await _action(scope, receive, send, root, headers)
     else:
         await _reply(send, 404, "not found")
@@ -370,7 +371,7 @@ async def _action(scope, receive, send, root, headers):
             return
     elif scope["path"] == "/rem/approve":
         from ...rem import approvals
-        if (body.get("action", "approve") not in ("approve", "undo")
+        if (body.get("action", "approve") not in ("approve", "undo", "decline")
                 or not isinstance(body.get("ids"), list) or len(body["ids"]) > 500
                 or any(not isinstance(key, str) for key in body["ids"])
                 or not isinstance(body.get("bodies", {}), dict)
@@ -378,6 +379,7 @@ async def _action(scope, receive, send, root, headers):
             await _reply(send, 400, json.dumps({"error": "Expected selected ids and reply bodies"}), "application/json")
             return
         operation = lambda: (approvals.undo(root, body["ids"]) if body.get("action") == "undo"
+                             else approvals.decline(root, body["ids"]) if body.get("action") == "decline"
                              else approvals.approve(root, body["ids"], bodies=body.get("bodies")))
     elif scope["path"] == "/rem/thread":
         if (not isinstance(body.get("key"), str) or "\n" not in body["key"]
@@ -417,6 +419,15 @@ async def _action(scope, receive, send, root, headers):
             await _reply(send, 400, json.dumps({"error": "Expected a person's page and tier partner, close, none or never"}), "application/json")
             return
         operation = lambda: direct_send.set_tier(root, body["page"], body["tier"], body.get("reason", ""))
+    elif scope["path"] == "/rem/policy":
+        # 自动 / 先问我 / 不提 (#3542): the owner's choice for one topic and one counterpart. Trust levels are
+        # not set from the page.
+        from ...rem import policy_view
+        if (not isinstance(body, dict) or not isinstance(body.get("tags", []), list)
+                or not policy_view.editable(body.get("page"), body.get("action"), body.get("words", ""), body.get("mode"))):
+            await _reply(send, 400, json.dumps({"error": "Expected a person, organisation, agent or device page, a short sentence, and a choice: auto, ask or never"}), "application/json")
+            return
+        operation = lambda: policy_view.edit(root, body["page"], body["action"], body.get("words") or "", body.get("mode"), body.get("tags"))
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
         operation = lambda: request_language(root, body.get("language"))
@@ -586,13 +597,15 @@ def _progress(root, page: str, language: str) -> dict:
 def approval_tick(root, create_agent, storage, result_ttl, extra_tick=None):
     """Attach durable REM outbox delivery to the Host's existing minute clock."""
     async def tick(at):
-        from ...rem.approvals import release
+        from ...rem.approvals import expire_asks, release
         from ...rem.tasks import host_dispatch
 
         def dispatch(item):
             return host_dispatch(root, item)
 
         if root is not None and root.is_dir():
+            # An ask nobody answered in a day is a deny (DD-082); checked on the same clock as the outbox.
+            await asyncio.to_thread(expire_asks, root, at)
             await asyncio.to_thread(release, root, at=at, dispatch=dispatch)
         if extra_tick is not None:
             await extra_tick(at)

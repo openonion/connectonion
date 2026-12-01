@@ -18,11 +18,13 @@ def source_coverage(name: str, sub: dict) -> dict | None:
         from ..useful_tools import wechat as engine
         db_storage = engine.db_storage_in_use()
         if db_storage is None:
+            # Why, when the look gave up: a folder read that timed out is a readable reason, not a hang (#3489).
+            reason = engine.container_problem() or "not readable (no access, or WeChat not set up)"
             coverage = {"source": name, "found": 0, "read": 0, "missing_keys": 0,
-                        "skipped": [{"item": "WeChat data folder", "reason": "not readable (no access, or WeChat not set up)",
+                        "skipped": [{"item": "WeChat data folder", "reason": reason,
                                      "fix": "co wechat doctor"}]}
-            return {**coverage, "line": "微信：读不到数据文件夹 → co wechat doctor",
-                    "line_en": "WeChat: its data folder can't be read → co wechat doctor"}
+            return {**coverage, "line": f"微信：{reason} → co wechat doctor",
+                    "line_en": f"WeChat: {reason} → co wechat doctor"}
         coverage = engine.message_coverage(db_storage)
         text = coverage.get("text")
         # Implausibly little: fewer than half the friends have any readable chat. The history is on the phone.
@@ -65,7 +67,9 @@ def stored(root) -> list[dict]:
 
 
 # The one-click fixes Today's line offers, by kind. Fixed commands only: the request names a kind, never a command.
-FIX_COMMANDS = {"key_capture": "co wechat key capture"}
+FIX_COMMANDS = {"key_capture": "co wechat key capture",
+                # A mailbox whose sign-in expired (#3524): Today's 「重新连接 Gmail」 opens the same login co auth does.
+                "gmail_auth": "co auth google", "outlook_auth": "co auth microsoft"}
 
 
 def fix_kind(coverage: dict) -> str:

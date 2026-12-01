@@ -1076,6 +1076,17 @@ numbers; existing pages are not rewritten, and the reader gathers both shapes
 into one list.
 Knowledge passes the same promotion/review path and joins translation discovery
 alongside decisions and principles.
+
+**Principles in the reader** (#3588). The place says once how many decisions were
+read, how many reasons came back in three or more of them, that those are
+inferred and not rules you declared, and how many you said yourself. A principle
+that names decisions under `Drawn from:` is inferred: its row and its page say
+"From N decisions" with the first and last day the reason was seen, taken from
+the evidence of the decisions it names, never from the day the file was written.
+One with no such list is one you said, dated by its own source. A label before
+the reason (`Pattern:`) is not printed, and in Chinese a link whose words are a
+decision's own title reads as that decision's Chinese title.
+
 Translation includes appended experience while preserving every source definition
 and the original investigation stamp. The Knowledge reader shows settled learning
 and its Drawn from links alongside any existing topic content.
@@ -1498,6 +1509,46 @@ pages, and says so; a Host that `co rem open` started and that exited soon
 after is named with its log, `rem-live-host.log`, on the next open. Before this (1.9.3rc62) every open
 rebuilt the whole notebook: on a 31,136-file notebook the key alone took 17 s
 and the render 35 s, plus 73 s for the details.
+
+### Privacy levels, place by place
+
+The top bar has three levels. The notebook only ever marks what is *not* public (`[personal]`, `[sensitive]`), so
+the levels are defined by those marks and, for 只看公开, by one rule for the places nobody labels row by row.
+
+| Level | Labelled passages | Places about you |
+|---|---|---|
+| 全部显示 | shown | shown |
+| 遮住敏感 (this computer's default) | `[personal]` shown; each `[sensitive]` passage covered until tapped | shown |
+| 只看公开 (for sharing your screen) | taken out; the page says how many | closed, see below |
+
+A session turn is a labelled passage when its heading carries a level (`### 09:12 [sensitive]`) or the mark is
+typed in its words. Nothing labels a turn when a session is captured, so a transcript nobody marked is shown in full
+at 遮住敏感; at 只看公开 Sessions is a closed place.
+
+**The rule for 只看公开.** A place whose rows are your own people, open items, keys, machines or sessions holds
+nothing anyone marked public, so it is closed: it shows its name, one sentence saying why, how many things it holds,
+and a button back to 遮住敏感.
+
+| Place | At 只看公开 |
+|---|---|
+| Today (and its calendar) | closed; says how many items wait on you |
+| 等你处理 | closed; says how many items are open |
+| People, and every person page | closed; says how many people |
+| Keys, and every key page | closed; says how many keys |
+| Devices, and every device page | closed; says how many devices |
+| Sessions, and every session page | closed; says how many sessions |
+| Organisations, Projects, Agents, Skills, Knowledge, Decisions, Principles, Memory changes | drawn, with labelled passages taken out |
+| Search and the knowledge graph | leave out pages of the closed places |
+
+A place is closed when 只看公开 was chosen, in the menu, in the command palette or as this device's saved level.
+A reader that only *starts* at 只看公开 because it is not on this computer keeps its places until someone chooses
+the level, and a shared snapshot is never closed: its content was already chosen for its reader. A sentence on an
+open page can still name a person; the rule closes places, it does not rewrite sentences.
+
+One item is one curtain: when a row has several covered passages (its sentence, its hand-off line, its snippet),
+the first is drawn as the bar and one tap shows all of them. The words between covered passages stay readable.
+The rail badge, the tab and the "hidden" line count the same items: at 只看公开 a labelled item leaves the list and
+the badge together, and the page's hidden line counts the rows left out as well as the passages.
 
 ### Which server serves the reader
 
@@ -2501,6 +2552,42 @@ pinned to that edge: it comes into view with the draft.
   queued for the next pass or background updates are off. A page simply in
   English with nothing requested says nothing. Opening the page only queues
   it, so the reader never says "translating"; cached translations preserve the original Sources lines.
+- **What they know from me** (**对方从我这里知道的**, #3547): on your own reader,
+  under the exchanges, every reply that reached this person, newest first, one
+  sentence each: the date, who sent it and how ("You wrote to them by Outlook:"
+  or "REM wrote to them by Outlook, on its own:") and its subject, linked to the
+  page its thread belongs to when that is another page. No count, no button. A
+  person nobody told anything has no such section, and a shared page never
+  carries one. The rows are derived when the page is built, read-only, from
+  `.state/approvals.json` and `.state/drafts/` by `connectonion/rem/flows.py`,
+  whose docstring holds the one flow schema; a recipient (the reply's `to`, and
+  an Outlook reply's cc) is matched to a person by the addresses on that
+  person's own Email line, and a chat recipient with no address is kept as
+  `<channel>:<to>`. When the outbox and the
+  draft tell one send differently, both are kept and the row says they do not
+  agree. A send-tier change, a consent and a mark tell nobody anything and are
+  not flows. Since #3542 the rows come first from the flow record,
+  `.state/flows.jsonl` (`connectonion/rem/policy.py`): every send writes a
+  delivery row when it leaves, and the night copies older sends in from the two
+  files once each. What the old files say and nobody copied yet is still shown,
+  so the page is the same before and after.
+- **A reply or hand-off REM would make by itself asks the policy first**
+  (#3542). When the person or agent it goes to has a policy file
+  (`people/<name>.policy.md`), `should_flow` decides: what is open to them goes
+  out through the usual 10-minute hold; anything else becomes **one card in
+  Today's approve list** that says what would go to whom and which line stopped
+  it. Approve answers it and the reply enters the same hold, with the same
+  Undo; Decline records a no and nothing is sent; unanswered for 24 hours it is
+  cancelled with that reason, and the reply stays yours to send. When the yes
+  is someone else's to give (a topic you marked "ask them first", or material
+  about a third person), the card reads as waiting on that person and your
+  click records their answer. With no policy file the direct-send tier decides
+  exactly as before. While a reply REM queued is held, the tier line on the
+  page and the policy are read again each minute: "never" said during the hold
+  stops it. Your own Send is never asked about; it is recorded as yours.
+- **The morning digest by email** goes only to an address the notebook knows
+  as your own; any other `notify.target` fails the send and `co rem doctor`
+  says why.
 - **Candidate correction for Related pages (#2624):** repeated snippets may be
   compacted only when their text, origin page, citation IDs, privacy state and
   original/translated state match. A destination page's introduction is never
@@ -4154,6 +4241,32 @@ This is a deterministic continuity check, not semantic equivalence or proof the
 old content is true. Additions may still affect discourse meaning; actual model
 and current native desktop/phone/accessibility acceptance remain unverified.
 Existing notebook pages are not automatically corrected.
+
+## Policy files: `co rem policy` (#3542)
+
+Every person, organisation, agent, device and service can have a policy file beside its page
+(`people/mira-osei.policy.md`): who they are to the owner, what flows to them by itself, what asks first
+and whose call that is, and what is never mentioned. The night writes them for whoever had activity that
+day; the owner corrects them in a sentence. [Policy files](../rem-policy.md) has the file format, the flow
+record, the classes and who may write which field.
+
+| Command | What it does |
+| --- | --- |
+| `co rem policy` (`list`) | Every node with a policy file: level, open / ask / suggested / never counts, and what the last compile refused. |
+| `co rem policy show NODE` | One node as code reads it, with its relations and everyone a flow to it reaches. |
+| `co rem policy flows [--to NODE] [--owner] [--pending] [--last N]` | Rows of the flow record. `--owner` rows are the evidence an `open` entry cites; `--pending` lists asks waiting, with approver and expiry. |
+| `co rem policy topic NODE TOPIC --mode auto\|ask\|never [--tag T] [--by NODE]` | **The owner's verb.** One choice per topic and node: it flows by itself, it asks first (and whose call), or never. |
+| `co rem policy never NODE WORDS [--lift]` | **The owner's verb.** A never line in his words, or lift one. |
+| `co rem policy level NODE LEVEL` | **The owner's verb.** The node's trust level. |
+| `co rem policy write NODE [--body-file F] [--identity ID] [--edge REL:NODE] [--seen WHERE]` | The night's verb: the body, and identities and relations seen, each recorded as unverified. Cannot change never, open, ask or the level. |
+| `co rem policy open NODE --topic T [--tag T] [--evidence ID] [--why W]` | The night's verb: open a topic on the evidence of a row the owner decided. Without evidence it is a suggestion that opens nothing. |
+| `co rem policy ask NODE --topic T [--tag T] [--by NODE]` | The night's verb: mark a topic ask-first and whose call it is. Never over a topic the owner already chose. |
+| `co rem policy compile` | Read every policy file into `.state/subjects.json`; report refused entries as Problems (exit 0). |
+
+The night's `policy` stage runs between portions of investigation, after tag pages, and at the round's
+close. It takes up to `limits.policies_per_round` (default 24) counterparts whose page changed since
+their policy was last written, 8 a level-2 turn, and writes its report to `.state/policy-changes.json`:
+per counterpart, what flows by itself, what waits for the owner, what waits for someone else.
 
 ## Native round: next and submit
 

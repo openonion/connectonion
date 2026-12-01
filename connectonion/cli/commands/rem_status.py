@@ -40,7 +40,7 @@ def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool 
              *([highlight(seen(value['calendar']['text'])), ""] if value.get('calendar') else []),
              *([highlight(seen(value['day_plan']['text'])), ""] if value.get('day_plan') else []),
              *_notebook(root, value, counts, spell), "",
-             *_mailboxes(root, spell), *_archive(value, spell), ""]
+             *_mailboxes(root, spell), *_stale_sources(value, spell), *_archive(value, spell), ""]
     if value.get('models'):
         lines += [rem_look.section('Models'), *(row for line in value['models'] for row in _level_rows(line))]
     if value.get('schedule_runner'):
@@ -489,6 +489,20 @@ def _mailboxes(root, spell=lambda arguments: "co rem " + " ".join(arguments)) ->
             lines.append(rem_look.follow(style.command(command)))
     return lines
 
+
+
+def _stale_sources(value: dict, spell=lambda arguments: "co rem " + " ".join(arguments)) -> list[str]:
+    """A read source that brought nothing new for days (#3524): ✗, since when, and what holds it."""
+    rows = []
+    for row in value.get("stale_sources") or []:
+        last = f"; last {row['last'][:10]}" if row.get("last") else ""
+        why = (f"; held: {row['held']}" if row.get("held")
+               else "; the last read failed" if row.get("error") else "")
+        rows.append(rem_look.row(f"No news {row['source']}",
+                                 highlight(f"nothing new for {row['days']} days{last}{why}"),
+                                 style.warn(rem_look.BROKEN)))
+        rows.append(rem_look.follow(style.command(spell(["logs"]))))
+    return rows
 
 def _archive(value: dict, spell=lambda arguments: "co rem " + " ".join(arguments)) -> list[str]:
     """An unfinished init mail archive (#2035): ↻ and how far it got; nothing once it is complete."""
