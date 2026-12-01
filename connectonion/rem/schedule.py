@@ -498,15 +498,21 @@ def calendar_round(root, *, native=False):
     from .config import read_config
     from .daily import _log_calendar_faults
     from .files import WRITE_WAIT_SECONDS, maintenance_lock, read_json, state_path, write_json
-    from .service import notebook_zone, now
+    from .service import notebook_today, notebook_zone, now
     path = state_path(root, 'round.json')
+    day = None
     if native:
         with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
             cursor = read_json(path, {})
             if not cursor:
                 return None
-            if 'calendar' in cursor:
-                return cursor['calendar']
+            # The round cursor outlives midnight (#3503): it served the first block it saved as if it
+            # were today's, so no event after that day reached Agenda. A block is today's only while
+            # the day it was read for is today; an unstamped one from an older co is read once more.
+            day = notebook_today(root).isoformat()
+            cached = cursor.get('calendar')
+            if isinstance(cached, dict) and cached.get('day') == day:
+                return cached
             cursor['calendar'] = {'stopped': 'calendar read interrupted'}
             write_json(path, cursor)
     moment = now()
@@ -522,6 +528,7 @@ def calendar_round(root, *, native=False):
     from .weather import night as weather_night
     result['weather'] = weather_night(root, moment)  # the week's forecast for Agenda; never stops the round
     if native:
+        result['day'] = day  # which day this block is for; the next round on another day reads again (#3503)
         with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
             current = read_json(path, {})
             if _round_identity(current) == _round_identity(cursor):

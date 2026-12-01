@@ -135,7 +135,7 @@ def test_full_size_board_renders_in_one_second_and_opens_project_and_citation(re
 
 
 @pytest.mark.parametrize("width", [1440, 390])
-def test_board_switch_clears_column_headers_and_empty_states_keep_only_a_narrow_header(reader, width):
+def test_board_switch_clears_column_headers_and_an_empty_done_lane_is_not_drawn(reader, width):
     from patchright.sync_api import expect
 
     page = _open(reader, "#c=projects", width)
@@ -151,12 +151,42 @@ def test_board_switch_clears_column_headers_and_empty_states_keep_only_a_narrow_
                 box['y'] + box['height'] <= switch['y'] or
                 switch['x'] + switch['width'] <= box['x'] or
                 box['x'] + box['width'] <= switch['x']), (switch, box)
-    done = page.locator('.pd-state-col[data-state="done"]')
-    expect(done.locator('h2')).to_contain_text('完成')
-    expect(done.locator('h2 small')).to_have_text('0')
-    expect(done.locator('.pd-card')).to_have_count(0)
-    if width == 1440:
-        active = page.locator('.pd-state-col[data-state="active"]')
-        assert done.bounding_box()['width'] <= 100
-        assert active.bounding_box()['width'] > done.bounding_box()['width'] * 2
+    # #3539: the owner's Done lane was a zero over a dashed line that never filled; with nothing finished it is not drawn.
+    expect(page.locator('.pd-colm h2 > span')).to_have_text(['进行中', '等待', '安静'])
+    expect(page.locator('.pd-state-col[data-state="done"]')).to_have_count(0)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+LONG_SAY = ("Harbour is a command-line runtime, built for agents, that reaches the owner's accounts, mail, calendar, "
+            "shared drives, browser sessions, and the local files kept on this computer")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_a_card_shows_two_lines_cut_at_a_clause_and_a_finished_card_says_its_day(reader, width):
+    from patchright.sync_api import expect
+
+    page = _open(reader, "#c=projects", width)
+    page.evaluate(r"""say => {
+      const base = byPath('projects/fernhill-pilot.md');
+      REM.records.push({...base, path: 'projects/harbour-runtime.md', title: 'Harbour runtime', open: [],
+        text: base.text.replace(/## What it is\n- [^\n]*/, '## What it is\n- ' + say + '.')});
+      const workshop = byPath('projects/workshop.md');
+      workshop.reasons = [{...workshop.reasons[0], day: '2026-08-20'}];
+      KNOWN.clear(); FACTS.clear(); render();
+    }""", LONG_SAY, isolated_context=False)
+    say = page.locator('.pd-card[data-path="projects/harbour-runtime.md"] .pd-card-say')
+    shown = say.inner_text()
+    lines = say.evaluate("n => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight))")
+    assert lines == 2, (lines, shown)  # two lines, not one (#3540)
+    # Cut back to a clause the box holds, never after a word with its object gone ("…including mail, a bro…").
+    assert shown.endswith("…") and LONG_SAY.startswith(shown[:-1]), shown
+    assert LONG_SAY[len(shown) - 1] in ",;:", shown
+    assert say.evaluate("n => n.scrollHeight <= n.clientHeight + 1")
+    # A resize cuts again from the whole sentence, so a wider card is not left holding a narrower card's cut.
+    page.set_viewport_size({"width": 1100 if width == 1440 else 600, "height": 900})
+    page.wait_for_function("""() => { const n = document.querySelector('.pd-card[data-path="projects/harbour-runtime.md"] .pd-card-say');
+      return n.scrollHeight <= n.clientHeight + 1 && n.dataset.full; }""")
+    again = say.inner_text()
+    assert LONG_SAY.startswith(again.rstrip("…").rstrip(".")) and (again.endswith("…") or again == LONG_SAY + "."), again
+    done = page.locator('.pd-state-col[data-state="done"] .pd-card[data-path="projects/workshop.md"]')
+    expect(done.locator('.pd-when')).to_have_text(re.compile(r"^Done Aug 20"))

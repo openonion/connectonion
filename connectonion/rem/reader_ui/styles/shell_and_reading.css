@@ -190,6 +190,14 @@
   /* Microsoft's Outlook product mark, embedded for offline notebooks. */
   .outlook-mark { display: inline-block; width: 21px; height: 21px; vertical-align: middle; flex: none; background: center / contain no-repeat url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJhIiB4MT0iMjguNSIgeTE9IjI1IiB4Mj0iMjguNSIgeTI9IjQ0IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMzViOGYxIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMjhhOGVhIi8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgxPSI1LjgyMiIgeTE9IjExLjU2OCIgeDI9IjIwLjE3OCIgeTI9IjM2LjQzMiIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzE3ODRkOSIvPjxzdG9wIG9mZnNldD0iLjUiIHN0b3AtY29sb3I9IiMxMDdhZDUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwYTYzYzkiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48cGF0aCBkPSJNNDUgMjVhLjk2Ljk2IDAgMCAwLS40NTgtLjgyNWgtLjAwNWwtLjAxOC0uMDEtMTQuOS04LjgyYTIuMDI2IDIuMDI2IDAgMCAwLS4yLS4xMTkgMiAyIDAgMCAwLTEuODM0IDAgMi4wMjYgMi4wMjYgMCAwIDAtLjIuMTE5bC0xNC45IDguODItLjAxOC4wMWEuOTcxLjk3MSAwIDAgMCAuMDIzIDEuNjYzbDE0LjkgOC44MmEyLjI0MSAyLjI0MSAwIDAgMCAuMi4xMTkgMiAyIDAgMCAwIDEuODM0IDAgMi4yNDEgMi4yNDEgMCAwIDAgLjItLjExOWwxNC45LTguODJBLjk1OS45NTkgMCAwIDAgNDUgMjV6IiBmaWxsPSIjMGEyNzY3Ii8+PHBhdGggZmlsbD0iIzAzNjRiOCIgZD0iTTE0LjIyMiAxOS4xMTFIMjR2OC45NjNoLTkuNzc4ek00MyAxMFY1LjlBMS44NTggMS44NTggMCAwIDAgNDEuMTg3IDRIMTUuODEzQTEuODU4IDEuODU4IDAgMCAwIDE0IDUuOVYxMGwxNSA0eiIvPjxwYXRoIGZpbGw9IiMwMDc4ZDQiIGQ9Ik0xNCAxMGgxMHY5SDE0eiIvPjxwYXRoIGZpbGw9IiMyOGE4ZWEiIGQ9Ik0zNCAxMEgyNHY5bDEwIDloOXYtOWwtOS05eiIvPjxwYXRoIGZpbGw9IiMwMDc4ZDQiIGQ9Ik0yNCAxOWgxMHY5SDI0eiIvPjxwYXRoIGZpbGw9IiMwMzY0YjgiIGQ9Ik0yNCAyOGgxMHY5SDI0eiIvPjxwYXRoIGZpbGw9IiMxNDQ0N2QiIGQ9Ik0xNC4yMjIgMjguMDc0SDI0djguMTQ4aC05Ljc3OHoiLz48cGF0aCBmaWxsPSIjMDA3OGQ0IiBkPSJNMzQgMjhoOXY5aC05eiIvPjxwYXRoIGQ9Ik00NC41NDIgMjUuNzgzbC0uMDE5LjAxLTE0LjkgOC4zOGMtLjA2NS4wNC0uMTMxLjA3OC0uMi4xMTJhMi4wNzcgMi4wNzcgMCAwIDEtLjgwOC4ybC0uODE0LS40NzZhMi4wMzMgMi4wMzMgMCAwIDEtLjItLjExNWwtMTUuMS04LjYxOGgtLjAwN0wxMiAyNXYxNi45NjRBMi4wNSAyLjA1IDAgMCAwIDE0LjA2MyA0NGgyOC45MDZjLjAxNyAwIC4wMzItLjAwOC4wNS0uMDA4YTIuNTMxIDIuNTMxIDAgMCAwIC43LS4xNDZBMi4wMTkgMi4wMTkgMCAwIDAgNDQgNDMuN2MuMDY3LS4wMzguMTgyLS4xMjEuMTgyLS4xMjFBMi4wMTkgMi4wMTkgMCAwIDAgNDUgNDEuOTY0VjI1YS45LjkgMCAwIDEtLjQ1OC43ODN6IiBmaWxsPSJ1cmwoI2EpIi8+PHBhdGggZD0iTTQ0LjIgMjQuOTMzdjEuMDRMMjguNjIgMzYuNyAxMi40OSAyNS4yODNhLjAxLjAxIDAgMCAwLS4wMS0uMDFsLTEuNDgtLjg5di0uNzVsLjYxLS4wMSAxLjI5Ljc0LjAzLjAxLjExLjA3czE1LjE2IDguNjUgMTUuMiA4LjY3bC41OC4zNGMuMDUtLjAyLjEtLjA0LjE2LS4wNi4wMy0uMDIgMTUuMDUtOC40NyAxNS4wNS04LjQ3eiIgZmlsbD0iIzBhMjc2NyIgb3BhY2l0eT0iLjUiLz48cGF0aCBmaWxsPSJub25lIiBkPSJNMCAwaDQ4djQ4SDB6Ii8+PHBhdGggZD0iTTQ0LjU0MiAyNS43ODNsLS4wMTkuMDExLTE0LjkgOC4zOGMtLjA2NS4wNC0uMTMxLjA3OC0uMi4xMTJhMi4wODkgMi4wODkgMCAwIDEtMS44MzQgMCAyLjI2NCAyLjI2NCAwIDAgMS0uMi0uMTEybC0xNC45LTguMzgtLjAxOC0uMDExQS45LjkgMCAwIDEgMTIgMjV2MTYuOTY0QTIuMDQ5IDIuMDQ5IDAgMCAwIDE0LjA2MiA0NGgyOC44NzZBMi4wNDkgMi4wNDkgMCAwIDAgNDUgNDEuOTY0VjI1YS45LjkgMCAwIDEtLjQ1OC43ODN6IiBmaWxsPSIjMTQ5MGRmIi8+PHBhdGggZD0iTTI5Ljg0IDM0LjA1bC0uMjIzLjEyNWEyLjE4MyAyLjE4MyAwIDAgMS0uMi4xMTMgMi4wNzEgMi4wNzEgMCAwIDEtLjc4Ni4yMDhMMzQuMyA0MS4ybDkuODg5IDIuMzgzYTIuMDM4IDIuMDM4IDAgMCAwIC42MjctLjc4M3oiIG9wYWNpdHk9Ii4xIi8+PHBhdGggZD0iTTMwLjg1IDMzLjQ4MmwtMS4yMzMuNjkzYTIuMTgzIDIuMTgzIDAgMCAxLS4yLjExMyAyLjA3MSAyLjA3MSAwIDAgMS0uNzg2LjIwOGwyLjY1NiA3LjMyMyAxMi45MDUgMS43NjFBMi4wMjIgMi4wMjIgMCAwIDAgNDUgNDEuOTY0di0uMjE5eiIgb3BhY2l0eT0iLjA1Ii8+PHBhdGggZD0iTTE0LjA5IDQ0aDI4Ljg0NWEyLjA3NCAyLjA3NCAwIDAgMCAxLjIzNS0uNEwyNy44IDM0LjAxMWEyLjAzMyAyLjAzMyAwIDAgMS0uMi0uMTE1bC0xNS4xLTguNjE4aC0uMDA3TDEyIDI1djE2LjkwNkEyLjA5MiAyLjA5MiAwIDAgMCAxNC4wOSA0NHoiIGZpbGw9IiMyOGE4ZWEiLz48cGF0aCBkPSJNMjYgMTMuODMzdjIxLjMzYTEuODM4IDEuODM4IDAgMCAxLTEuMTUgMS43IDEuNzIzIDEuNzIzIDAgMCAxLS42OC4xNEgxMlYxM2gydi0xaDEwLjE3QTEuODM3IDEuODM3IDAgMCAxIDI2IDEzLjgzM3oiIG9wYWNpdHk9Ii4xIi8+PHBhdGggZD0iTTI1IDE0LjgzM3YyMS4zM2ExLjYyOSAxLjYyOSAwIDAgMS0uMTUuN0ExLjgyMiAxLjgyMiAwIDAgMSAyMy4xNyAzOEgxMlYxM2gxMS4xN2ExLjY3OSAxLjY3OSAwIDAgMSAuODMuMjEgMS44MTggMS44MTggMCAwIDEgMSAxLjYyM3oiIG9wYWNpdHk9Ii4yIi8+PHBhdGggZD0iTTI1IDE0LjgzM3YxOS4zM0ExLjg0NiAxLjg0NiAwIDAgMSAyMy4xNyAzNkgxMlYxM2gxMS4xN2ExLjY3OSAxLjY3OSAwIDAgMSAuODMuMjEgMS44MTggMS44MTggMCAwIDEgMSAxLjYyM3oiIG9wYWNpdHk9Ii4yIi8+PHBhdGggZD0iTTI0IDE0LjgzM3YxOS4zM0ExLjgzOSAxLjgzOSAwIDAgMSAyMi4xNyAzNkgxMlYxM2gxMC4xN0ExLjgzMSAxLjgzMSAwIDAgMSAyNCAxNC44MzN6IiBvcGFjaXR5PSIuMiIvPjxyZWN0IHg9IjIiIHk9IjEzIiB3aWR0aD0iMjIiIGhlaWdodD0iMjIiIHJ4PSIxLjgzMyIgZmlsbD0idXJsKCNiKSIvPjxwYXRoIGQ9Ik03LjcyOSAyMC42ODhhNS4zMzIgNS4zMzIgMCAwIDEgMi4wOTQtMi4zMTMgNi4zMyA2LjMzIDAgMCAxIDMuMzI3LS44MzQgNS44OTIgNS44OTIgMCAwIDEgMy4wNzkuNzkxIDUuMjg0IDUuMjg0IDAgMCAxIDIuMDM3IDIuMjEgNy4xMzMgNy4xMzMgMCAwIDEgLjcxNCAzLjI1IDcuNTI4IDcuNTI4IDAgMCAxLS43MzUgMy40IDUuNDEgNS40MSAwIDAgMS0yLjEgMi4yODcgNi4xMjYgNi4xMjYgMCAwIDEtMy4xOTQuODEyIDYuMDIgNi4wMiAwIDAgMS0zLjE0Ny0uOCA1LjM2NiA1LjM2NiAwIDAgMS0yLjA2NC0yLjIxNCA2Ljk2MyA2Ljk2MyAwIDAgMS0uNzIyLTMuMjExIDcuNzMzIDcuNzMzIDAgMCAxIC43MTEtMy4zNzh6bTIuMjMyIDUuNDNhMy40NjEgMy40NjEgMCAwIDAgMS4xNzggMS41MjIgMy4wNzcgMy4wNzcgMCAwIDAgMS44NC41NTQgMy4yMjMgMy4yMjMgMCAwIDAgMS45NjQtLjU3MiAzLjMxNSAzLjMxNSAwIDAgMCAxLjE0NC0xLjUyMiA1LjkwOCA1LjkwOCAwIDAgMCAuMzY1LTIuMTIzIDYuNDYzIDYuNDYzIDAgMCAwLS4zNDQtMi4xNUEzLjQgMy40IDAgMCAwIDE1IDIwLjI0MWEzLjA0MyAzLjA0MyAwIDAgMC0xLjk0Ny0uNiAzLjE3NSAzLjE3NSAwIDAgMC0xLjg4My41NTkgMy40OSAzLjQ5IDAgMCAwLTEuMiAxLjUzNSA2LjEgNi4xIDAgMCAwLS4wMDggNC4zODV6IiBmaWxsPSIjZmZmIi8+PHBhdGggZmlsbD0iIzUwZDlmZiIgZD0iTTM0IDEwaDl2OWgtOXoiLz48L3N2Zz4="); }
   .mail-row .outlook-mark { margin-right: 6px; }
+  /* The other sources' own marks, beside the letter and on a Today row (owner, 2026-11-29: 「是什么显示什么」).
+     Each is an inline SVG in this stylesheet, so a snapshot draws it too, with no request. */
+  :is(.gmail-mark, .whatsapp-mark, .lark-mark, .codex-mark, .github-mark) { display: inline-block; width: 21px; height: 21px; vertical-align: middle; flex: none; background: center / contain no-repeat; }
+  .gmail-mark { background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iIzQyODVGNCIgZD0iTTIgNi42djExLjFjMCAuOS43IDEuNiAxLjYgMS42SDZWOS40TDIgNi42eiIvPjxwYXRoIGZpbGw9IiMzNEE4NTMiIGQ9Ik0xOCAxOS4zaDIuNGMuOSAwIDEuNi0uNyAxLjYtMS42VjYuNmwtNCAyLjh2OS45eiIvPjxwYXRoIGZpbGw9IiNGQkJDMDQiIGQ9Ik0xOCA2LjZ2Mi44bDQtMi44VjUuNGMwLTEuNC0xLjYtMi4yLTIuNy0xLjRMMTggNi42eiIvPjxwYXRoIGZpbGw9IiNFQTQzMzUiIGQ9Ik02IDYuNnYyLjhsNiA0LjMgNi00LjNWNi42TDEyIDEwLjkgNiA2LjZ6Ii8+PHBhdGggZmlsbD0iI0M1MjIxRiIgZD0iTTIgNS40djEuMmw0IDIuOFY2LjZMNC43IDRDMy42IDMuMiAyIDQgMiA1LjR6Ii8+PC9zdmc+Cg=="); }
+  .whatsapp-mark { background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0iIzI1RDM2NiIgZD0iTTEyIDJhMTAgMTAgMCAwIDAtOC41MyAxNS4yNEwyIDIybDQuODYtMS40MkExMCAxMCAwIDEgMCAxMiAyeiIvPjxwYXRoIGZpbGw9IiNmZmYiIGQ9Ik0xNi42IDE0LjNjLS4yMi0uMTEtMS4zNi0uNjctMS41Ny0uNzUtLjIxLS4wOC0uMzYtLjExLS41MS4xMS0uMTUuMjItLjU5Ljc1LS43Mi45LS4xMy4xNi0uMjYuMTgtLjQ4LjA2YTYuNCA2LjQgMCAwIDEtMS45LTEuMTcgNy4yIDcuMiAwIDAgMS0xLjMxLTEuNjRjLS4xNC0uMjQgMC0uMzcuMS0uNDlsLjM2LS40MmMuMTEtLjEzLjE1LS4yMi4yMy0uMzcuMDgtLjE1LjA0LS4yOC0uMDItLjQtLjA2LS4xMS0uNTEtMS4yNC0uNy0xLjctLjE5LS40Ni0uMzgtLjQtLjUyLS40aC0uNDRjLS4xNSAwLS40LjA2LS42LjI4LS4yMS4yMi0uOC43OC0uOCAxLjlzLjgyIDIuMi45MyAyLjM2Yy4xMS4xNSAxLjYgMi40NCAzLjg3IDMuNDIuNTQuMjMuOTYuMzcgMS4yOS40Ny41NC4xNyAxLjAzLjE1IDEuNDIuMDkuNDMtLjA2IDEuMzQtLjU1IDEuNTMtMS4wOC4xOS0uNTMuMTktLjk4LjEzLTEuMDgtLjA2LS4xLS4yMS0uMTYtLjQzLS4yN3oiLz48L3N2Zz4K"); }
+  .lark-mark { background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3QgeD0iMS41IiB5PSIxLjUiIHdpZHRoPSIyMSIgaGVpZ2h0PSIyMSIgcng9IjUuNSIgZmlsbD0iIzMzNzBmZiIvPjxwYXRoIGQ9Ik01LjYgOS4yYzMuNi0uNCA2LjMtMS42IDguMi00IDEuNiAyLjMgMy40IDMuNCA1LjEgMy45LTEuMiA0LjQtNC40IDcuMy04LjYgNy4zLTEuOSAwLTMuNC0uNy0zLjQtMi4xIDAtMSAuNS0xLjkgMS4zLTIuNi0uOC0uNC0xLjYtMS4xLTIuNi0yLjV6IiBmaWxsPSIjZmZmIi8+PC9zdmc+Cg=="); }
+  .codex-mark { background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3QgeD0iMS41IiB5PSIxLjUiIHdpZHRoPSIyMSIgaGVpZ2h0PSIyMSIgcng9IjUuNSIgZmlsbD0iIzBkMTMxNSIvPjxwYXRoIGQ9Ik02LjYgOC40IDEwLjIgMTJsLTMuNiAzLjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIxLjkiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xMi40IDE1LjZIMTcuNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjEuOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+Cg=="); }  .codex-mark { background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3QgeD0iMS41IiB5PSIxLjUiIHdpZHRoPSIyMSIgaGVpZ2h0PSIyMSIgcng9IjUuNSIgZmlsbD0iIzBkMTMxNSIvPjxwYXRoIGQ9Ik02LjYgOC40IDEwLjIgMTJsLTMuNiAzLjYiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIxLjkiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xMi40IDE1LjZIMTcuNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjEuOSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+Cg=="); }
+  .github-mark { background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHBhdGggZmlsbD0iIzBkMTMxNSIgZD0iTTggMEMzLjU4IDAgMCAzLjU4IDAgOGMwIDMuNTQgMi4yOSA2LjUzIDUuNDcgNy41OS40LjA3LjU1LS4xNy41NS0uMzggMC0uMTktLjAxLS44Mi0uMDEtMS40OS0yLjAxLjM3LTIuNTMtLjQ5LTIuNjktLjk0LS4wOS0uMjMtLjQ4LS45NC0uODItMS4xMy0uMjgtLjE1LS42OC0uNTItLjAxLS41My42My0uMDEgMS4wOC41OCAxLjIzLjgyLjcyIDEuMjEgMS44Ny44NyAyLjMzLjY2LjA3LS41Mi4yOC0uODcuNTEtMS4wNy0xLjc4LS4yLTMuNjQtLjg5LTMuNjQtMy45NSAwLS44Ny4zMS0xLjU5LjgyLTIuMTUtLjA4LS4yLS4zNi0xLjAyLjA4LTIuMTIgMCAwIC42Ny0uMjEgMi4yLjgyYTcuNCA3LjQgMCAwIDEgMi0uMjdjLjY4IDAgMS4zNi4wOSAyIC4yNyAxLjUzLTEuMDQgMi4yLS44MiAyLjItLjgyLjQ0IDEuMS4xNiAxLjkyLjA4IDIuMTIuNTEuNTYuODIgMS4yNy44MiAyLjE1IDAgMy4wNy0xLjg3IDMuNzUtMy42NSAzLjk1LjI5LjI1LjU0LjczLjU0IDEuNDggMCAxLjA3LS4wMSAxLjkzLS4wMSAyLjIgMCAuMjEuMTUuNDYuNTUuMzhBOCA4IDAgMCAwIDE2IDhjMC00LjQyLTMuNTgtOC04LTh6Ii8+PC9zdmc+"); }
   .draft-triage { border-top: 1px solid var(--rule); padding: 8px 16px; }
   #main .draft-triage .handoff { margin: 0; }
   #main .draft-triage .handoff-line { margin: 0; align-items: center; gap: 6px; }
@@ -326,7 +334,8 @@
   .skill-tabs .n { color: var(--grey); font: var(--w-regular) var(--s-ui) var(--font); }
   .skill-table { width: 100%; table-layout: fixed; }
   .sheet.skill-table td { min-width: 0; max-width: none; overflow: hidden; text-overflow: ellipsis; }
-  .skill-table .c-what .clamp { display: block; max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); }
+  /* What a skill does is why the owner picks it: two lines, not one cut at sixty characters (#3540). */
+  .skill-table .c-what .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; max-width: none; overflow: hidden; white-space: normal; color: var(--grey); }
   .skill-table .c-family { color: var(--grey); }
   /* By family: a sub-head row per family, as quiet as the column heads. */
   .sheet tbody tr.sheet-group th { position: static; padding: 18px 12px 7px; color: var(--ink); font: var(--w-bold) var(--s-ui) var(--font); cursor: default; }
@@ -352,7 +361,7 @@
     .skills-view .sheet.skill-table td.c-uses { grid-column: 3; grid-row: 1; min-width: 2.5em; text-align: right; white-space: nowrap; }
     .skills-view .sheet.skill-table td.c-uses::after { content: "×"; color: var(--grey); }
     .skills-view .sheet.skill-table td.c-what { grid-column: 1 / -1; grid-row: 2; }
-    .skills-view .sheet.skill-table td.c-what .clamp { display: block; white-space: nowrap; }
+    .skills-view .sheet.skill-table td.c-what .clamp { display: -webkit-box; }  /* People's phone cards make a .clamp inline; this one keeps its two lines */
     .people-find.skills-find { width: auto; }
     .skills-view .sheet.skill-table td.c-family, .skills-view .sheet.skill-table td.c-what[data-empty="true"] { display: none; }
     .skills-view .sheet.skill-table td[data-empty="true"]:is(.c-last, .c-uses) { display: block; }
@@ -718,6 +727,8 @@
   .contact-directory .directory-body { padding: 0 18px 18px; }
   .contact-directory .directory-note { margin: 0 0 12px; color: var(--grey); font-size: var(--s-ui); line-height: 1.5; }
   .contact-directory .directory-note.warn { color: var(--ink); }
+  /* Principles says its one caveat here, as wide as the list under it and quieter than a row (#3588). */
+  .principles-note { max-width: 80ch; margin: 0 0 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
   .contact-directory .directory-find { width: 100%; max-width: 420px; margin: 3px 0 12px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: inherit; }
   .contact-directory .directory-scroll { overflow-x: auto; }
   .contact-directory table { width: 100%; border-collapse: collapse; font-size: var(--s-ui); }
@@ -1422,6 +1433,7 @@
   /* People (#2991): the page's name on one line with Columns, then the table; a phone gets the rows as cards. */
   .people-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
   .people-head h1 { margin: 0; }
+  .people-head .head-total { color: var(--grey); font-size: var(--s-ui); white-space: nowrap; }
   .people-find { margin-left: auto; width: 220px; min-width: 0; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius); background: var(--paper); outline: var(--hair) solid var(--rule); color: var(--ink); font: var(--s-meta) var(--font); }
   .people-find::placeholder { color: var(--grey); }
   .people-chooser { position: relative; }
@@ -1641,6 +1653,10 @@
   .approval-content { min-width: 0; overflow-wrap: anywhere; }
   .approval-content .kind-badge { margin-left: 8px; }
   .approval-content p { margin: 6px 0; }
+  /* A stopped flow (#3542): a sentence and its two answers, no tick box, since it is never part of the batch. */
+  .flow-row .flow-why { color: var(--grey); }
+  .flow-row .flow-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .flow-row .approval-request { padding: 8px 12px; border-left: 2px solid var(--rule); color: var(--ink); user-select: text; }
   .approval-row details { margin: 10px 0 0 34px; }
   .approval-row summary { cursor: pointer; min-height: 32px; }
   .approval-row textarea { box-sizing: border-box; width: 100%; min-height: 140px; padding: 12px; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--radius); font: inherit; resize: vertical; }
@@ -1776,7 +1792,10 @@
     .r4 .r4-name { margin-top: 0; }
     .r4-sub { font-size: var(--s-body); margin-top: var(--u3); }
     .r4-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .r4-said li, .r4-topics li { grid-template-columns: minmax(0, 1fr); gap: var(--u1); }
+    .r4-said li, .r4-topics li, .r4-told li { grid-template-columns: minmax(0, 1fr); gap: var(--u1); }
+    /* The choice wraps under its sentence, as wide as the thumb needs (#3542). */
+    .pol-topics li .x { flex-basis: 100%; }
+    .pol-choice button { min-height: 36px; }
     .said-src { flex-direction: row; gap: var(--u2); }
     .tl-m { padding-left: 0; }
     .tl-e { grid-template-columns: 58px 16px minmax(0, 1fr); }
@@ -2012,6 +2031,10 @@
   .session-state.lock::before { content: ""; position: absolute; left: 2px; top: -6px; width: 6px; height: 6px; border: 1.5px solid var(--pencil); border-bottom: 0; border-radius: var(--radius); }
   .session-more { display: block; margin: 20px auto 0; background: none; color: var(--grey); }
   .session-more::after { content: " →"; }
+  /* #3587: who else worked, under the heading; how far the list has got, under the list. */
+  .session-agents { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 4px 16px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .session-count { margin: 20px 4px 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-align: center; }
+  .session-count + .session-more { margin-top: 8px; }
   @media (max-width: 719px) {
     .session-stopped { padding: 20px 18px; margin-bottom: 28px; }
     .session-stopped-actions .btn-act { flex: 1; min-height: 46px; }

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from connectonion.rem import native, native_round, owner_today, service, threads
+from connectonion.rem import direct_send, native, native_round, owner_today, service, threads
 from connectonion.rem.files import Notebook, read_json, state_path, write_json
 from tests.unit.test_rem_next_submit import _feedback, trial  # noqa: F401
 from tests.unit.test_rem_proactive import notebook, mail_thread  # noqa: F401
@@ -30,8 +30,7 @@ def _a_day(root):
     runs = state_path(root, 'page-runs') / 'people'
     runs.mkdir(parents=True)
     write_json(runs / 'fern.json', {'record': 'people/fern.md', 'started_at': at, 'mode': 'full', 'result': 'completed'})
-    with state_path(root, 'direct_send.jsonl').open('a') as log:
-        log.write(json.dumps({'at': at, 'page': 'people/fern.md', 'value': 'partner', 'who': 'owner', 'why': 'my co-founder'}) + '\n')
+    direct_send._record(root, 'people/fern.md', 'partner', 'owner', 'my co-founder')
 
 
 def test_a_day_of_owner_actions_becomes_the_nights_digest(notebook):
@@ -44,6 +43,17 @@ def test_a_day_of_owner_actions_becomes_the_nights_digest(notebook):
         assert words in text, words
     assert text.index('marked done') < text.index('undid the mark on') < text.index('ignored:'), 'in the order they happened'
     assert owner_today.investigated_today(notebook) == {'people/fern.md'}
+
+
+def test_a_tier_rem_set_itself_is_not_the_owners_action(notebook):
+    """The writer records who changed a tier as `by` and why as `reason`; the digest read `who` and `why`, so
+    every tier REM set in its nightly refresh reached the night as the owner's own choice, with no reason."""
+    mail_thread(notebook)
+    direct_send._record(notebook, 'people/fern.md', 'close', 'rem', 'writes to her informally and often')
+    direct_send._record(notebook, 'people/quinn.md', 'never', 'owner', 'always show me first')
+    policy = [row for row in owner_today.actions(notebook) if row['kind'] == 'send-policy']
+    assert [row['record'] for row in policy] == ['people/quinn.md']
+    assert policy[0]['text'] == 'set send policy to never: always show me first'
 
 
 def test_nothing_done_means_no_digest(notebook):
