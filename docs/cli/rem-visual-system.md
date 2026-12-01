@@ -71,7 +71,7 @@ A 4px grid: every gap and padding is a multiple of 4. The named steps are `--u1`
 | `--grey` | #4f5e66 | second cool slate ink: what explains a row (a sentence under a name, a date, a column head) |
 | `--pencil` | #8b99a1 | REM's inference: dashed lines and outlines. Never a text colour |
 | `--rule` | #e2e8ee | crisp Cold Porcelain hairlines between rows |
-| `--well` | #f2f5f8 | cool porcelain inset: an empty cell, an input, a hovered row |
+| `--well` | #f3f6f9 | porcelain inset: an empty cell, an input, a hovered row, a segment track. Light enough that it never reads as a grey-blue chip on the white page (#3608) |
 | `--green` | #0d1315 | **the one primary action** of a screen (Obsidian keycap on light, porcelain on dark) |
 | `--red` | #d41e63 | crisp Onion Rose-Pink for overdue items (replaces alarm red) |
 | `--night` / `--night-2` | #0d1315 / #151e22 | pure unmuddied Obsidian instrument surfaces (`.night-card`, execution dock, batch bar — zero purple mud) |
@@ -99,6 +99,19 @@ Dark is the same names under the two theme selectors; a page never writes a dark
 The page is white, and so is every sheet on it. A list or a card is told from the page by `--e1`: a hairline
 ring, a contact shadow and one soft layer under it. `--e2` is a raised panel, `--e3` a menu or a dialog. A page
 never tints its background to make a card visible, and a component never writes a shadow of its own.
+
+A table is a sheet too (`.sheet-scroll` carries `--e1`), and a hovered row in it is the inset (`--well`), never
+the colour of a hairline.
+
+### One chosen state (#3608)
+
+The option that is on in a set of options (a filter, a segment, a row of chips) is **the keycap**: `--green`
+under `--on-green`, bold, with no shadow. It is Obsidian by day and porcelain at night, because it is the same
+ink as the primary action. Nothing else marks a choice: no grey fill, no ink ring, no raised white chip.
+Three things are not a set of options and keep their own mark: a view switch that changes the whole page (an
+ink underline), a row in a menu (a tick and bold), and a switch (viridian when on). The policy's "by itself"
+adds a green rim (`--e-signal`) to its keycap, since it is the one answer that lets something leave without the
+owner. `tests/unit/test_rem_one_look.py` lists every set and fails when one paints its own.
 
 ### States and overlays (#3359 T1)
 
