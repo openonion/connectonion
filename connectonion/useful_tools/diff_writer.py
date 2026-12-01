@@ -274,7 +274,23 @@ class DiffWriter:
         if not file_path.exists():
             return ""  # New file, no diff to show
 
-        original_lines = file_path.read_text(encoding="utf-8").splitlines(keepends=True)
+        raw = file_path.read_bytes()
+        note = ""
+        try:
+            original_text = raw.decode("utf-8")
+        except UnicodeDecodeError as e:
+            # The preview is the only thing the user approves before the write,
+            # and write() replaces the file with UTF-8 anyway. A file that is
+            # not UTF-8 can still be overwritten, but the diff has to say that
+            # the old lines it shows are not the file's real bytes — and it
+            # used to raise UnicodeDecodeError out of the tool instead.
+            original_text = raw.decode("utf-8", errors="replace")
+            note = (
+                f"# {path} is not valid UTF-8 (byte 0x{raw[e.start]:02x} at offset {e.start}); "
+                "the '-' lines below are shown with replacements\n"
+            )
+
+        original_lines = original_text.splitlines(keepends=True)
         new_lines = new_content.splitlines(keepends=True)
 
         diff = difflib.unified_diff(
@@ -284,7 +300,7 @@ class DiffWriter:
             tofile=f"b/{path}",
         )
 
-        return "".join(diff)
+        return note + "".join(diff)
 
     def _build_preview(self, diff_text: str, content: str, file_exists: bool) -> str:
         """Build human-readable preview for approval dialog."""
