@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import daily, extract, fetch_stalls, investigate, project_pages, runner, service, sessions, translate
@@ -51,8 +52,31 @@ def scheduled_slot(root, config):
     return slot
 
 
+# Starting a round runs a dozen notebook-wide upkeep steps before it reads any source. 2026-11-29 (#3524):
+# on a 1,352-person notebook they passed co rem next's ten-minute deadline five times in a row, the start
+# was held for six hours, and again: no round started from 11-24 to 11-29, so no mail or WeChat was read.
+# Each upkeep step that finishes is recorded with what it returned, so a start the deadline interrupts
+# resumes after it instead of redoing it; a start that completes clears the record.
+UPKEEP = "round-upkeep.json"
+UPKEEP_HOURS = 12
+
+
+def _upkeep(root, name, step):
+    """Run one upkeep step of a round start, or replay what it returned when an interrupted start already ran it."""
+    from .native import preparation_stage
+    preparation_stage(name)
+    done = read_json(state_path(root, UPKEEP), {}).get(name)
+    if done and service.now() - datetime.fromisoformat(done["at"]) < timedelta(hours=UPKEEP_HOURS):
+        return done["value"]
+    value = step()
+    record = read_json(state_path(root, UPKEEP), {})
+    write_json(state_path(root, UPKEEP), {**record, name: {"at": service.now().isoformat(), "value": value}})
+    return value
+
+
 def prepare(root, config, *, scheduled, carry=None):
     from .catchup import identity, limit_runs
+    from .native import preparation_stage
     moment = service.now()
     slot = scheduled_slot(root, config) if scheduled else None
     if scheduled and slot is None:
@@ -62,37 +86,43 @@ def prepare(root, config, *, scheduled, carry=None):
     from .tidy import tidy
     from .languages import refresh
     from .project_material import extract as collect_projects
+    preparation_stage("mailboxes")
     service.refresh_init_mailboxes(root, lock_held=True)
     service._resume_archive(root)
+    preparation_stage("sessions")
     imported = sessions.import_sessions(root, consented_only=True, lock_held=True)
-    tidy(root, lock_held=True)
+    _upkeep(root, "tidy", lambda: tidy(root, lock_held=True) and None)
     sources = service.subscriptions(root)
-    collect_projects(root, sources, lock_held=True)
-    project_pages.sync_project_repositories(root, now=moment)
-    refresh(root)
+    _upkeep(root, "projects", lambda: collect_projects(root, sources, lock_held=True) and None)
+    _upkeep(root, "repositories", lambda: project_pages.sync_project_repositories(root, now=moment) and None)
+    _upkeep(root, "languages", lambda: refresh(root) and None)
     from .topic_map import backfill_topics
     # co rem next never calls a model: the native round reuses this week's proposal only.
-    topics = backfill_topics(Notebook(root), lock_held=True)
+    topics = _upkeep(root, "topics", lambda: backfill_topics(Notebook(root), lock_held=True))
     progress = read_json(state_path(root, "progress.json"), {})
     set_aside = []
+    preparation_stage("reading sources")
     batch = _read_sources(root, service._selected_sources(root, ""), progress, config, set_aside)
     from .people_basics import refresh as refresh_basics
-    basics_changed = refresh_basics(root) + project_pages.refresh_last_activity(root)
+    basics_changed = _upkeep(root, "people basics",
+                             lambda: list(refresh_basics(root)) + list(project_pages.refresh_last_activity(root)))
     # Adding a source onboards it (#3331): the night maps each local source that is new, widened or grows on its
     # own (WeChat contacts), and puts the people pages it made or reached first in the investigation queue.
     from .onboard import run_due
-    basics_changed += run_due(root, sources, night=True)
+    basics_changed = basics_changed + _upkeep(root, "onboarding", lambda: list(run_due(root, sources, night=True)))
     # How much of each source REM can read (#3353): a gap (e.g. WeChat databases with no key after a history
     # migration) is stored for Today's one line, instead of being found later by the owner.
     from .coverage import record as record_coverage
-    record_coverage(root, sources)
+    _upkeep(root, "coverage", lambda: record_coverage(root, sources) and None)
     # Skill call counts are a script over the session files, like the basics above:
     # only init and `co rem skills map` ran it, so counts froze on the day of init (#2950).
     from .skill_map import map_skills
     if Notebook(root).exists("skills/catalog/index.md"):  # refresh a mapped catalog; init makes one
-        map_skills(Notebook(root), lock_held=True, subscriptions=sources)
+        _upkeep(root, "skills", lambda: map_skills(Notebook(root), lock_held=True, subscriptions=sources) and None)
     from .direct_send import refresh as set_direct_send
-    basics_changed += set_direct_send(root, service.notebook_today(root).isoformat())
+    basics_changed = basics_changed + _upkeep(
+        root, "direct send", lambda: list(set_direct_send(root, service.notebook_today(root).isoformat())))
+    preparation_stage("queue")
     batch["progress_before"] = read_json(state_path(root, "progress.json"), {})
     logs = service.run_logs(root)
     recent = limit_runs(root, logs, service.notebook_zone(config))
@@ -126,6 +156,7 @@ def prepare(root, config, *, scheduled, carry=None):
     write_json(path, record)
     cursor["run"] = record
     write_json(state_path(root, "round.json"), cursor)
+    state_path(root, UPKEEP).unlink(missing_ok=True)  # the start completed: the next one runs every step
     return cursor
 
 
@@ -204,7 +235,10 @@ def _jobs(root, first, logs, sources, set_aside=None):
     from .catchup import number
     previous = max((row["started_at"] for row in logs if row.get("phase") in daily.PHASES),
                    default=(service.now() - timedelta(days=1)).isoformat())
+    from .native import preparation_stage
+    preparation_stage("listing new correspondents")
     _admit_correspondents(root, sources, datetime.fromisoformat(previous), [] if set_aside is None else set_aside)
+    preparation_stage("queue")
     if first:
         resting = daily._found_nothing_lately(root)
         rows = [{**row, "record": row["path"], "kind": daily._route(root, row["path"])}
@@ -371,7 +405,7 @@ def shares_in_words(shares, whose="tonight's"):
 
 def _task(handler, task, cursor, *, stage, record="", number=0, operation=""):
     phases = {"sessions": "sessions-summary", "same-person": "same-person", "translate": "daily-translation",
-              "draft": "reply-draft", "tag": "tag", "tag-node": "tag"}
+              "draft": "reply-draft", "tag": "tag", "tag-node": "tag", "policy": "policy"}
     return {"handler": handler, "task": task, "stage": stage, "record": record, "round": number,
             "operation": operation or handler,
             "phase": "sync" if operation == "batch" else phases.get(handler, cursor["phase"])}
@@ -485,7 +519,7 @@ def prepare_task(root, cursor, config, directory):
             return task
         return {"stop": "overnight light-only window (01:00-02:40): no bounded light tasks waiting; long work resumes next night"}
     task = (_closing_translation(root, cursor, config, directory) or _closing_tags(root, cursor, config, directory)
-            or prepare_tag_node(root, cursor, config, directory))
+            or prepare_tag_node(root, cursor, config, directory) or prepare_policy(root, cursor, config, directory))
     if task:
         return task
     from .night import listing
@@ -588,12 +622,12 @@ def _between_portions(root, cursor, config, directory):
     `portions` counts the breaks begun; whoever runs whole rounds starts the round's
     one deepen slot once the first has been served (`schedule.early_depth`)."""
     if "between" not in cursor:
-        cursor["between"] = ["sessions", "abstract", "tag", "tag-node"]
+        cursor["between"] = ["sessions", "abstract", "tag", "tag-node", "policy"]
         cursor["portions"] = cursor.get("portions", 0) + 1
     while cursor["between"]:
         name = cursor["between"][0]
         step = {"sessions": _summary_turn, "abstract": prepare_abstract,
-                "tag": _tag_turn, "tag-node": prepare_tag_node}[name]
+                "tag": _tag_turn, "tag-node": prepare_tag_node, "policy": prepare_policy}[name]
         task = step(root, cursor, config, directory)
         # Tag takes its share in this break and stays first until the share is spent (`_tag_turn`).
         if not (task and name == "tag"):
@@ -742,6 +776,33 @@ def prepare_tagging(root, cursor, config, directory):
     attempted += records
     task = tag_stage.prepare(root, records, directory=directory, native=True)
     return _task("tag", task, cursor, stage="tag")
+
+
+def prepare_policy(root, cursor, config, directory):
+    """The next counterparts whose policy file waits (#3542), or None: nobody was touched, or the round offered
+    its `limits.policies_per_round`. A page waits when the night rewrote it since its policy was last written,
+    so this runs after the page writing it follows; private pages never wait (`policy_stage._pages`). A batch
+    offered once is not offered again in the same round."""
+    from . import policy, policy_stage
+    # What the owner already sent, as the old files recorded it, is copied into the flow record first: those
+    # rows are the evidence an `open` entry may cite, and the people in them are who waits before the baseline.
+    policy.backfill(root)
+    # The agents REM hands to, this machine and the registered servers get a policy file from what code
+    # already knows, so the Agent and Device lists are not empty on a notebook that uses them every day.
+    from . import policy_own
+    # A project whose repository is public is suggested as a public project; the owner confirms on its page.
+    if policy_own.ensure(root) + policy_own.suggest_public_projects(root)["suggested"]:
+        from ..network.trust import nodes
+        nodes.compile(root)
+    policy_stage.baseline(root)
+    attempted = cursor.setdefault("policy_attempts", [])
+    room = config["limits"].get("policies_per_round", 0) - len(attempted)
+    records = [record for record in policy_stage.candidates(root) if record not in set(attempted)][:max(0, min(room, policy_stage.BATCH))]
+    if not records:
+        return None
+    attempted += records
+    task = policy_stage.prepare(root, records, directory=directory, native=True)
+    return _task("policy", task, cursor, stage="policy")
 
 
 def prepare_tag_node(root, cursor, config, directory):
@@ -1076,6 +1137,9 @@ def check_task(root, task, output):
         from . import tag_stage
         plan = tag_stage.check(root, prepared, output)
         return {"changed": tag_stage.promote(root, plan), "tagged": len(plan["pages"]), "refused_tags": plan["refused"]}
+    if handler == "policy":
+        from . import policy_stage
+        return policy_stage.promote(root, policy_stage.check(root, prepared, output))
     if handler == "tag-node":
         from . import tag_nodes
         return {"changed": tag_nodes.commit(root, prepared, tag_nodes.check(root, prepared, output))}
@@ -1350,6 +1414,8 @@ def advance(root, cursor, task, result):
         cursor["tagged"] = cursor.get("tagged", 0) + result.get("tagged", 0)
     elif operation == "tag-node":
         cursor["tag_nodes"] = cursor.get("tag_nodes", 0) + len(result.get("changed", []))
+    elif operation == "policy":
+        cursor["policies"] = cursor.get("policies", 0) + len(result.get("policies", []))
     elif operation == "translate":
         # A page the batch's review refused is set aside for this round like a parked one-page task;
         # the backlog offers it again in the next round.

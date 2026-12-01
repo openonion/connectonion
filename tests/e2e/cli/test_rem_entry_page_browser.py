@@ -260,7 +260,7 @@ def test_a_decision_and_a_principle_follow_the_same_rules(page):
     assert "Coding session" in entry.locator(".entry-sources ol > li").inner_text()
     entry = open_entry(page, uri, PRINCIPLE)
     text = page.locator("#main").inner_text()
-    assert text.count("twice the reported answer disagreed") == 1 and text.count("Reach for it when") == 1
+    assert text.count("Twice the reported answer disagreed") == 1 and "Pattern:" not in text and text.count("Reach for it when") == 1
     assert entry.locator(".entry-drawn a").all_inner_texts() == ["Trigger choice", "Receipts are written by the job"]
     assert "the calendar said it was scheduled" in entry.locator(".entry-drawn").inner_text()
     assert entry.locator(".entry-sources").count() == 0 and page.locator("#main .deep-note").count() == 0
