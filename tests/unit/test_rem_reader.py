@@ -2529,11 +2529,12 @@ def test_reader_languages_setting_is_visible_inside_disclosure_and_read_only(ori
         const remCommand = args => 'co rem ' + args, copyToClipboard = () => {};
         console.log(JSON.stringify(notebookLanguages()));
     ''')
-    assert result['children'][0]['text'] == 'Notebook languages: 中文 · English — ' + origin
+    # The sheet's row grammar (#3496): the label on the left, the languages and where they came from on the right.
+    assert [child['text'] for child in result['children']] == ['Notebook languages', '中文 · English · ' + origin]
     # D-60/D-103 (build 3b review): REM detects the languages; there is no command to copy beside them.
-    assert len(result['children']) == 1 and 'co rem' not in json.dumps(result)
+    assert 'co rem' not in json.dumps(result)
     settings = re.search(r'function renderSettings\(.*?\n\}', page, re.S).group(0)
-    assert 'notebookLanguages(),' in settings  # one row of the settings sheet
+    assert 'notebookLanguages()' in settings  # one row of the settings sheet
 
 
 def test_translation_notice_is_one_quiet_line_for_missing_written_pages():
