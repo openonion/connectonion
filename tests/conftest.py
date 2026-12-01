@@ -295,6 +295,13 @@ def _no_network(request, monkeypatch):
         yield
         return
 
+    # The night asks GitHub, through the `gh` binary, whether a project's repository is public (#3542). A child
+    # process is outside the socket guard below, so the question itself is refused here; a test about it
+    # passes its own checker.
+    def _no_gh(repo):
+        raise ConnectionRefusedError("tests do not ask GitHub; pass check= to suggest_public_projects")
+    monkeypatch.setattr("connectonion.rem.policy_own.repo_visibility", _no_gh)
+
     # Point every backend client at a port nothing listens on. 57 tests were
     # reaching production through the default URL on every run — `co init`,
     # `co doctor`, host startup — and passing only because the fallback for a

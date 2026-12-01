@@ -62,21 +62,23 @@ def test_the_rails_numbers_are_worded_controls(today, size):
 
 
 def _raise(page, path):
-    """Deal a card onto the desk: by its face on a wide screen, by the card's own Next card on a phone, which
-    has no faces since sprint T3 (art director, #3371: the card's ‹ 1/4 › already counts)."""
-    face = page.locator(f'.deal[data-path="{path}"]')
-    if face.count() and face.first.is_visible():
-        face.first.click()
-        return
-    for _ in range(page.locator(".today-brief .qcard").count()):
-        if page.locator(".today-brief .qcard.focal").get_attribute("data-path") == path:
-            return
-        page.locator(".today-brief .qcard.focal").get_by_role("button", name="Next card").first.click()
-    assert page.locator(".today-brief .qcard.focal").get_attribute("data-path") == path
+    """Open one summary row: Today's top is a list now (owner, 2026-11-29), and a row's thread and draft open beside
+    it in a drawer, one at a time. A face or a row both open the same drawer, so the one already open is closed first."""
+    detail = page.locator("#today-detail .qcard")
+    if detail.count() and detail.get_attribute("data-path") == path:
+        return detail
+    if page.locator("#today-detail .qclose").count():
+        page.locator("#today-detail .qclose").click()
+        page.wait_for_function("() => !document.getElementById('today-detail')")
+    page.locator(f'.today-row[data-path="{path}"] .row-who').click()
+    card = page.locator("#today-detail .qcard")
+    card.wait_for()
+    assert card.get_attribute("data-path") == path
+    return card
 
 
 def _paths(page):
-    return [card.get_attribute("data-path") for card in page.locator(".today-brief .qcard").all()]
+    return [row.get_attribute("data-path") for row in page.locator(".today-brief .today-row").all()]
 
 
 @pytest.mark.parametrize("size", SIZES)
@@ -107,34 +109,38 @@ def test_every_card_has_one_primary_and_the_three_closes_are_words_without_a_hov
     _phone(page, size)
     page.evaluate(LIVE, isolated_context=False)
     page.mouse.move(1, size[1] - 1)
-    cards = page.locator(".today-brief .qcard")
-    assert cards.count() >= 3
+    rows = page.locator(".today-brief .today-row")
+    assert rows.count() >= 3
     for path in _paths(page):
-        _raise(page, path)
+        card = _raise(page, path)
         page.mouse.move(1, size[1] - 1)
-        card = page.locator(".today-brief .qcard.focal")
-        assert len(_primaries(card)) == 1, (i, _primaries(card))
+        assert len(_primaries(card)) == 1, (path, _primaries(card))
         line = card.locator(".qitem").first.locator(".handoff-line")
         for word in ("Mark done", "Not now", "Ignore"):
-            assert line.get_by_role("button", name=word, exact=True).is_visible(), (i, word)
+            assert line.get_by_role("button", name=word, exact=True).is_visible(), (path, word)
         # The hand-offs stay visible words (D-100); only the talk folds under a worded More, never a bare glyph.
         for word in ("Hand to Codex", "Hand to Claude"):
-            assert line.get_by_role("button", name=word, exact=True).is_visible(), (i, word)
+            assert line.get_by_role("button", name=word, exact=True).is_visible(), (path, word)
         assert line.locator(":scope > .strip-more").inner_text() == "Show more"
 
 
 def test_the_reply_card_leads_with_send(today):
     page, _, _ = today
     page.evaluate(DRAFT, True, isolated_context=False)
-    card = page.locator(".today-brief .qcard.focal")
+    _phone(page, (1440, 900))
+    card = _raise(page, "people/ines-halvorsen.md")
     assert _primaries(card) == ["Send"]
 
 
-def test_a_card_with_nothing_else_to_do_leads_with_mark_done_in_bold(today):
+def test_a_row_with_nothing_else_to_do_leads_with_mark_done_in_bold(today):
+    """One opens at a time now, so each row's own strip is read under the list, not all cards at once."""
     page, _, _ = today
     page.evaluate(LIVE, isolated_context=False)
-    leads = page.evaluate("""() => [...document.querySelectorAll('.qcard .strip-lead')].map(node =>
-      [node.textContent.trim(), Number(getComputedStyle(node).fontWeight)])""", isolated_context=False)
+    leads = []
+    for path in _paths(page):
+        _raise(page, path)
+        leads += page.evaluate("""() => [...document.querySelectorAll('#today-detail .qcard .strip-lead')].map(node =>
+          [node.textContent.trim(), Number(getComputedStyle(node).fontWeight)])""", isolated_context=False)
     assert leads and all(weight >= 600 for _, weight in leads), leads
     assert {text for text, _ in leads} <= {"Mark done", "Hand to Codex"}
 
@@ -143,7 +149,7 @@ def test_on_a_phone_the_closes_are_one_line_and_no_glyph_stands_alone(today):
     page, _, _ = today
     _phone(page, (390, 844))
     page.evaluate(LIVE, isolated_context=False)
-    card = page.locator(".today-brief .qcard.focal")
+    card = _raise(page, _paths(page)[0])
     line = card.locator(".qitem").first.locator(".handoff-line")
     tops = [round(button.bounding_box()["y"]) for button in line.locator(":scope > :is(.strip-done, .strip-later, .strip-ignore)").all()]
     assert len(tops) == 3 and max(tops) - min(tops) <= 4, tops            # the three closes are the first line
@@ -228,7 +234,9 @@ def test_show_more_closes_on_escape_and_when_a_talk_is_chosen(today):
     page, _, answers = today
     answers["/rem/talk"] = [(200, {"id": "a" * 32, "agent": "codex", "state": "idle", "about": {"key": "x"}, "turns": []})] * 3
     page.evaluate(LIVE, isolated_context=False)
-    row = page.locator(".today-brief .qcard.focal .qitem").first
+    _phone(page, (1440, 900))
+    _raise(page, _paths(page)[0])
+    row = page.locator("#today-detail .qcard .qitem").first
     row.locator(".strip-more").click()
     assert page.locator("#item-context").evaluate("node => node.open")
     page.keyboard.press("Escape")
@@ -254,8 +262,9 @@ def test_with_nothing_waiting_on_you_the_header_never_names_people(today):
 def test_single_reply_has_visible_item_actions_and_outlook_mark(today, width):
     page, requests, _ = today
     page.set_viewport_size({"width": width, "height": 900})
+    _phone(page, (width, 900))
     page.evaluate(DRAFT, True, isolated_context=False)
-    card = page.locator(".today-brief .qcard.focal")
+    card = _raise(page, "people/ines-halvorsen.md")
     footer = card.locator(".draft-triage")
     for name in ("Mark done", "Not now", "Ignore", "Hand to Codex", "Hand to Claude Code"):
         assert footer.get_by_role("button", name=name, exact=True).is_visible()
@@ -277,4 +286,5 @@ def test_single_reply_has_visible_item_actions_and_outlook_mark(today, width):
     footer.get_by_role("button", name="Cancel").click()
     assert footer.get_by_role("button", name="Not now").evaluate("el => el === document.activeElement")
     assert not any(path in ("/rem/draft", "/rem/task") and body for path, body in requests)
-    assert card.locator(".qnav").is_visible()
+    # The list above is the index now: no ‹ 1 / 2 › pager inside the detail (owner, 2026-11-29).
+    assert card.locator(".qnav").count() == 0

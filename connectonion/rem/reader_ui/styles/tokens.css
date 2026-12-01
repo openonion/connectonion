@@ -5,8 +5,8 @@
    quiet lever (--red / --rose-bright). Built-in pluggable skins sit under [data-skin="..."]. */
   :root {
     color-scheme: light;
-    --canvas: #edf2f7; /* Cold Porcelain desk ground (B >= G >= R, never warm cream) */
-    --rail-bg: #f6f9fc; /* featherlight Cold Porcelain outer rail (B >= G >= R) */
+    --canvas: #fdfdfe; /* the page: white on white (#3589), a breath of blue so it is never warm (B >= G >= R) */
+    --rail-bg: #fafbfd; /* the rail: a hair off the page, told apart by its hairline (B >= G >= R) */
     --paper: #ffffff; /* crisp Cold Porcelain page sheet */
     /* The 3D knowledge graph's kinds (#3309): every mark there is a sphere, so colour carries what shape does in 2D.
        Four, desaturated, one lightness (OKLCH L .60); tag pages take the accent. Never a call to action. */
@@ -31,12 +31,13 @@
     --night-ink: #eef4f6;
     --night-sub: #94a6ae;
     --night-rule: #222e33;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     /* Lucid Viridian structural signal & <=1% Rose-Pink dawn awakening pulse */
-    --viridian: #007a5a;
-    --viridian-bright: #00dc96;
-    --viridian-wash: #eaf8f3;
+    --viridian: #007a45;
+    --viridian-bright: #00ff85;
+    --viridian-wash: #e8faf0;
     --rose-bright: #ff5492;
-    --scrim: rgba(237, 242, 247, .76); /* behind sheets */
+    --scrim: rgba(243, 246, 250, .8); /* behind sheets: a cool veil, so a white sheet still reads on the white page */
     /* Viridian activity heat (#3231): five steps mixed from viridian and paper, adapting automatically in dark mode. */
     --heat-0: var(--well);
     --heat-1: color-mix(in srgb, var(--viridian) 18%, var(--paper));
@@ -102,10 +103,11 @@
     --r-org: 24%; /* an organisation is a crisp rounded square */
     --r-cell: 3px; /* a day in the contact rhythm */
 
-    /* elevation: crisp zero-muddy-blur hairline borders + subtle tactile keycap step */
-    --e1: 0 0 0 1px rgba(13, 19, 21, .08), 0 1px 2px rgba(13, 19, 21, .04);
-    --e2: 0 0 0 1px rgba(13, 19, 21, .11), 0 8px 20px -8px rgba(13, 19, 21, .14);
-    --e3: 0 0 0 1px rgba(13, 19, 21, .12), 0 14px 32px -10px rgba(13, 19, 21, .20);
+    /* elevation: the page is white, so a white sheet is told from it by depth (#3589): a hairline ring, a
+       contact shadow, and one soft cool layer under it. Three steps: a list or card, a raised panel, a menu. */
+    --e1: 0 0 0 1px rgba(13, 19, 21, .07), 0 1px 2px rgba(13, 19, 21, .05), 0 6px 16px -6px rgba(13, 19, 21, .10);
+    --e2: 0 0 0 1px rgba(13, 19, 21, .09), 0 2px 4px rgba(13, 19, 21, .05), 0 12px 28px -10px rgba(13, 19, 21, .16);
+    --e3: 0 0 0 1px rgba(13, 19, 21, .10), 0 4px 8px rgba(13, 19, 21, .06), 0 20px 44px -12px rgba(13, 19, 21, .22);
     --e-ring: inset 0 0 0 1px var(--rule); /* an outlined chip or an inset panel */
     --e-ink: inset 0 0 0 1.5px var(--ink); /* a chosen chip, a hovered control */
     --e-fuse: inset 0 0 0 1.5px rgba(212, 30, 99, .28); /* an overdue rose-pink ring */
@@ -149,9 +151,10 @@
       --night-ink: #eef4f6;
       --night-sub: #95a5ad;
       --night-rule: #1f2b30;
-      --viridian: #00dc96;
-      --viridian-bright: #00dc96;
-      --viridian-wash: #102822;
+      --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
+      --viridian: #00ff85;
+      --viridian-bright: #00ff85;
+      --viridian-wash: #0c2a1c;
       --rose-bright: #ff5c97;
       --e-fuse: inset 0 0 0 1.5px rgba(255, 92, 151, .34);
       --scrim: rgba(11, 15, 17, .68);
@@ -186,9 +189,10 @@
     --night-ink: #eef4f6;
     --night-sub: #95a5ad;
     --night-rule: #1f2b30;
-    --viridian: #00dc96;
-    --viridian-bright: #00dc96;
-    --viridian-wash: #102822;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
+    --viridian: #00ff85;
+    --viridian-bright: #00ff85;
+    --viridian-wash: #0c2a1c;
     --rose-bright: #ff5c97;
     --e-fuse: inset 0 0 0 1.5px rgba(255, 92, 151, .34);
     --scrim: rgba(11, 15, 17, .68);
@@ -211,6 +215,7 @@
     --night-ink: #f4f7ff;
     --night-sub: #b8c9ff;
     --night-rule: #1e42b5;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     --viridian: #0b35d9;
     --viridian-bright: #85abff;
     --viridian-wash: #edf2ff;
@@ -235,6 +240,7 @@
       --night: #08184f;
       --night-2: #0f2573;
       --night-rule: #1b3898;
+      --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     }
   }
   :root[data-skin="klein"][data-theme="dark"] {
@@ -255,6 +261,7 @@
     --night: #08184f;
     --night-2: #0f2573;
     --night-rule: #1b3898;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
   }
 
   /* Pluggable Skin 3 (#3470): Onion Bookcraft — Cold Bone Porcelain + Pure Obsidian + Crisp Onion Ruby */
@@ -267,10 +274,11 @@
     --night-ink: #f2f4f8;
     --night-sub: #9ba3b0;
     --night-rule: #272c36;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     --viridian: #9e1952;
     --viridian-bright: #ff5c97;
     --viridian-wash: #fdf0f5;
-    --rose-bright: #00dc96;
+    --rose-bright: #00ff85;
     --radius: 3px;
     --r-card: 4px;
     --r-inner: 3px;
@@ -292,7 +300,7 @@
       --viridian: #ff5c97;
       --viridian-bright: #ff5c97;
       --viridian-wash: #29121d;
-      --rose-bright: #00dc96;
+      --rose-bright: #00ff85;
     }
   }
   :root[data-skin="onion"][data-theme="dark"] {
@@ -310,7 +318,7 @@
     --viridian: #ff5c97;
     --viridian-bright: #ff5c97;
     --viridian-wash: #29121d;
-    --rose-bright: #00dc96;
+    --rose-bright: #00ff85;
   }
 
   /* Pluggable Skin 4 (#3470): Classic Desk — Original N3 monochrome ink-on-paper */
@@ -333,6 +341,7 @@
     --night-ink: #eef0ed;
     --night-sub: #9aa09a;
     --night-rule: #2a2e2a;
+    --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     --viridian: #121512;
     --viridian-bright: #eef0ed;
     --viridian-wash: #f5f6f4;

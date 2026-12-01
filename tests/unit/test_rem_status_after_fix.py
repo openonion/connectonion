@@ -122,7 +122,7 @@ def _night_only(runs, zone="Australia/Sydney"):
     one_line = lambda name: re.search(r"function " + name + r"\(.*?\}\n", text)[0]  # noqa: E731
     script = (f'const HOUR = 3600e3; const REM = {{status: {{timezone: {json.dumps(zone)}}}}};\n'
               + one_line("runTime") + pick("runEnd") + "\nconst NIGHT_GAP = 3 * HOUR;\n"
-              + pick("localHour") + "\n" + pick("nightOnly")
+              + pick("notebookZone") + "\n" + pick("localHour") + "\n" + pick("nightOnly")
               + f"\nconsole.log(JSON.stringify(nightOnly({json.dumps(runs)}).map(r => r.started_at)));")
     return _run_reader_js(script)
 

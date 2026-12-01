@@ -59,6 +59,10 @@ def test_default_porcelain_viridian_palette_enforces_cold_porcelain_and_anti_mud
     assert _contrast(colors["--night"], colors["--night-sub"]) >= 4.5
     assert _contrast(colors["--night"], colors["--viridian-bright"]) >= 7.0
     assert _contrast(colors["--night"], colors["--rose-bright"]) >= 4.5
+    # The one bright green is the owner's #00ff85 (2026-12-01); the darker --viridian is its text weight on paper.
+    assert colors["--viridian-bright"] == "#00ff85"
+    assert _contrast(colors["--paper"], colors["--viridian"]) >= 4.5
+    assert "#00dc96" not in sheet, "the old viridian is still written somewhere in the sheet"
 
 
 def test_pluggable_skins_and_settings_skin_switcher_are_wired():
