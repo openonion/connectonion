@@ -400,7 +400,12 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7rc37
+## Current Version: 1.9.7rc38
+Release candidate 1.9.7rc38 for 1.9.7: the reader's page is near pure white with soft depth, a waiting row keeps its controls and its height under the pointer, and each page decides what its right half is for (#3589); Principles says its caveat once on the place and dates each principle by the decisions it rests on (#3588); the Sessions list folds a job that ran many times into one row, gives an unsummarised session an honest title and pages evenly (#3587); at 只看公开 the places about the owner's own people, items, keys, machines and sessions are closed, one hidden item is one curtain, and the badge, the tab and the hidden line agree (#3586); `co auth notion` signs in through Notion or takes a pasted token (#3455). See the [candidate notes](docs/releases/1.9.7rc38.md).
+
+- 1.9.7rc38 (white page with depth, steady waiting rows, planned right half #3589; Principles caveat and dates #3588; Sessions list #3587; 只看公开 per place #3586; co auth notion #3455).
+
+### Previous candidate: 1.9.7rc37
 Release candidate 1.9.7rc37 for 1.9.7: every person, organisation, agent and device has a policy file beside its page, and what REM sends is decided from it: the owner chooses per topic whether it goes by itself, asks first or is never mentioned; what must wait becomes an approve item in Today with a 24-hour expiry; a project is suggested as public only when its repository was checked, and once the owner confirms, replies about its published content go by themselves (#3542). The bright green is #00ff85 in the reader's skins, the Control Center, the starter page and the API docs (#3582). The policy stage and the reply writer's topic choice have not been run with a real model. Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc37.md).
 
 - 1.9.7rc37 (a policy per person, organisation, agent and device, held flows in Today, public projects #3542; the bright green is #00ff85 #3582).
