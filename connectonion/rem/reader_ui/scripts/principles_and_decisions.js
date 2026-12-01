@@ -24,7 +24,8 @@ Object.assign(UI.zh, {
   "It fills from your installed skills when you run": "运行下面的命令后，它会从你已安装的技能里整理出来"
 });
 
-const LISTED_PLACES = ["opportunities", "works", "devices"];
+// Devices keeps the list #3542 gave it: its rows carry each machine's policy and the services close it.
+const LISTED_PLACES = ["opportunities", "works"];
 const DESIGNED_PLACES = ["principles", "decisions", ...LISTED_PLACES];
 // What each place will hold, and the one command that fills it. The sentences are whole so they translate whole.
 const PLACE_HOLDS = {
@@ -69,8 +70,6 @@ function placeView(c) {
   // Principles says once what a card would otherwise repeat: how much was read and that the result is inferred (#3588).
   const note = c === "principles" && items.length ? el("p", { class: "principles-note", text: principlesNote() }) : null;
   main.replaceChildren(el("section", { class: "place place-" + c }, [placeHead(c, items.length), note, body]));
-  // The services content passes through close the Devices list, as they did before it had a designed page (#3542).
-  if (c === "devices") main.append(serviceList() || "");
 }
 
 // Every page a text links to, as notebook paths: [name](../decisions/x.md) from where it is written, or [[decisions/x.md]].

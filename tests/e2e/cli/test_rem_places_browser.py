@@ -75,7 +75,10 @@ def test_a_principle_is_a_card_that_says_which_decisions_it_came_from(tmp_path, 
     assert _texts(page, ".place-sentence") == ["Make the next step something one person can approve alone",
                                                "Do not trust an API's report of itself; measure the behaviour",
                                                "What I keep has to be readable without the tool that wrote it"]
-    assert _texts(page, ".place-from-n") == ["From 4 decisions", "From 3 decisions", "From 3 decisions"]
+    # The count, then when the reason was first and last seen in those decisions (#3588); never the extraction date.
+    standing = _texts(page, ".place-from-n")
+    assert [line.split(" · ")[0] for line in standing] == ["From 4 decisions", "From 3 decisions", "From 3 decisions"]
+    assert len(_texts(page, ".principles-note")) == 1  # the caveat is said once, on the place
     first = cards.nth(0)
     assert first.locator(".place-reason").inner_text().startswith("Work stalled whenever a step needed a meeting")
     assert first.locator(".place-reach").inner_text() == "Reach for it when a proposal has more than one approver."
@@ -253,7 +256,7 @@ def test_a_phone_holds_every_place_without_scrolling_sideways(tmp_path, monkeypa
 def test_the_pages_speak_chinese(tmp_path, monkeypatch, browser):
     uri = _open(tmp_path, monkeypatch, zh=True)
     page = _page(browser, uri, "#c=principles", zh=True)
-    assert _texts(page, ".place-from-n") == ["出自 4 项决定", "出自 3 项决定", "出自 3 项决定"]
+    assert [line.split(" · ")[0] for line in _texts(page, ".place-from-n")] == ["出自 4 项决定", "出自 3 项决定", "出自 3 项决定"]
     page.close()
     page = _page(browser, uri, "#c=decisions", zh=True)
     assert "未归入项目" in _texts(page, ".place-group-head")[-1]
