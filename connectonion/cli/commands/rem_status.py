@@ -384,7 +384,8 @@ def _notebook(root, value: dict, counts: dict, spell) -> list[str]:
     lines.append(rem_look.row("People coverage", "pages for correspondents meeting the page rule in the archive"))
     if coverage.get("missing"):
         lines.append(rem_look.follow(style.muted(
-            f"{coverage['missing']} people you write to have no page yet"), glyph=""))
+            "1 person you write to has no page yet" if coverage["missing"] == 1
+            else f"{coverage['missing']} people you write to have no page yet"), glyph=""))
     for line in _sources_mapped(root):
         lines.append(line)
     if private := _private_unwritten(root):
