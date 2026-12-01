@@ -185,6 +185,46 @@ project's record instead of opening it.
 **A phone** shows the name and its sentence above the squares, which scroll under them: 14px squares, about
 twenty weeks, the same scale.
 
+## Principles, Decisions, Opportunities, Works (#3095)
+
+Every place the rail shows has a page of its own. None falls through to the generic list row. The rules are in
+`styles/principles_and_decisions.css` under the `.place-` prefix and hold no caption and no written-out leading.
+
+**Principles are cards.** A principle is short enough to read whole, so the card is the page: the sentence at
+`--s-head` bold, the reason at `--s-body`, then "From N decisions" (`--s-ui` bold grey) over the decisions it
+was drawn from, each a link to that decision, and "Reach for it when…" under a hairline. Two columns, one below
+1100px. The card is `--raised` with `--e1`, lifts to `--e2` on hover with `--spring`, and the whole card opens
+the principle while the decision links stay their own targets. The principle most decisions stand behind is first.
+
+**Decisions sit under their project and open in place.** A group head (`--s-lead` bold, the project's name as
+a link, "N decisions" beside it) and under it rows; decisions that name no project come last under "No project",
+and a notebook with no project links at all shows one plain list. A row is a native `<details>`: Enter, Space
+or a click opens it where it is. Closed it shows the title, one grey sentence and "Decided Sep 2". Open it shows
+Chosen, Why, What it cost, Principle (the principles drawn from it) and Source, then "Open the full page →".
+The source reads "Your words · Sep 7 · the session's page"; a source ID never reaches the screen.
+
+**A decided date is only what the page states.** It is read from the decision's own lead ("Chosen 2026-09-02",
+"Decided…", "Settled…", "Agreed…"). A page that states none shows none. The day the file was written or
+extracted is never shown as the day you decided.
+
+**Opportunities and Works share one row.** Name in `--s-body` bold, one grey sentence, and on the right the
+page's own stated day in words ("3 days ago", "Sep 19"), newest first; a page that states no day shows none.
+Row hover is `--fill-hover`, press `--fill-press`. On a phone the sentence wraps to two lines and the date drops
+under it; rows are at least 56px tall.
+
+**An empty place says what it will hold.** One component, `placeEmpty(place)`, for every place: the place's
+picture, one sentence ("Principles will hold the reasons that keep coming back, each drawn from at least three
+decisions."), and the command that fills it as text you can select: `co rem abstract` for Knowledge, Decisions
+and Principles; `co rem investigate` for People, Organisations and Projects; `co rem sync` for Opportunities,
+Works and Devices; `co rem map-skills` for Skills. "No pages yet" and "Explore memory →" are gone from places.
+It is what Principles, Decisions, Opportunities, Works, Devices and the People table show when empty;
+Organisations, Projects and Knowledge draw their own pages; `placeEmpty()` already holds their sentence and
+command for those pages to call.
+`.place-empty-run[data-command]` is the slot for a run button (#3086); it is empty and hidden until that lands.
+
+**Agent sessions** keep their list (#3091 only moved it last); its kicker, tabs, result line, day heads, excerpt
+and meta were lifted from 11px to `--s-ui` with `--lh-ui`.
+
 ## What is left, by place
 
 Counted by `inventory()` in the test: `caption` is a declaration at 11px, `leading` a line-height written out
@@ -198,7 +238,8 @@ Before #3096 Projects stood at 49 and 25; the whole reader at 468 and 372, now 4
 | Organisations | 58 | 37 |
 | Knowledge | 28 | 25 |
 | Agenda | 10 | 8 |
-| Sessions | 37 | 39 |
+| Sessions | 31 | 35 |
+| Principles, Decisions, Opportunities, Works | 0 | 0 |
 | Today | 25 | 43 |
 | Record pages | 42 | 34 |
 | Shell and shared | 203 | 151 |
