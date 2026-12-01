@@ -239,7 +239,8 @@ def test_browser_3306_3417_3387_3437_3438_end_to_end(tmp_path):
         assert page.locator("#main .curtain").count() == 0
 
         # 3. #3417: At Public only, 100%-private section vanishes (heading included), mixed section keeps heading + public line
-        page.evaluate("() => setPrivacy('public')", isolated_context=False)
+        # As a remote reader starts with it: passages leave, the page itself is not closed (#3586).
+        page.evaluate("() => setPrivacy('public', { started: true })", isolated_context=False)
         headings = page.locator("#main .deep-note .note h2").all_inner_texts()
         assert not any("Private medical notes" in h for h in headings), headings
         assert any("Mixed notes" in h for h in headings), headings
