@@ -1189,7 +1189,9 @@ function waitingOnYou(entry) {
 function threadCounts() {
   const counts = { mine: 0, theirs: 0, other: 0, quiet: 0, open: 0 };
   const rows = { mine: [], theirs: [], other: [] };
-  for (const entry of threadEntries().filter(entry => !isDone(entry))) {
+  // At Public only a labelled item is not on the list, so it is not in the badge either (#3586).
+  const shown = entry => !(privacyLevel === "public" && typeof entryPrivacyLevel === "function" && entryPrivacyLevel(entry));
+  for (const entry of threadEntries().filter(entry => !isDone(entry) && shown(entry))) {
     const t = entry.t;
     // A stale promise is counted with the quiet ones, never as waiting (staleEntry).
     if (t.quiet || staleEntry(entry)) counts.quiet++;

@@ -56,7 +56,7 @@ CONTACT_LABELS = ALIAS_LABELS + EMAIL_LABELS + (
     "location:", "time zone:", "links:", "how we know them:", "first contact:", "last contact:",
     "电话:", "电话：", "公司:", "公司：")
 
-CATEGORIES = ("people", "orgs", "devices", "projects", "skills", "knowledge", "keys", "opportunities",
+CATEGORIES = ("people", "orgs", "devices", "agents", "projects", "skills", "knowledge", "keys", "opportunities",
               "decisions", "principles", "works", "agenda", "sessions", "notes", "logs")
 MAX_NOTE_BYTES = 1_000_000
 # The map's default window. 90 days left out people the owner works with every
@@ -464,6 +464,9 @@ class Notebook:
                 # links, an editor's hidden settings folder. Each one used to make
                 # every command refuse the whole notebook as a "hidden path".
                 if any(part.startswith(".") for part in PurePosixPath(record).parts):
+                    continue
+                # A counterpart's policy file sits beside its page and is not a page (#3542).
+                if record.endswith(".policy.md"):
                     continue
                 # A page no command can use is left out by name rather than failing
                 # every command; asking for that one page still refuses it (read()).

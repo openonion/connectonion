@@ -235,6 +235,25 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   main.appendChild(wrap);
 }
 
+// What last night changed in the policies (#3542): per counterpart, what now flows by itself, what waits for you and
+// what waits for someone else, each name opening that page at its Policy section. A night that changed none draws nothing.
+function policyChanges() {
+  const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page));
+  const projects = (REM.policy_changes?.projects || []).filter(row => byPath(row.page));
+  if (!rows.length && !projects.length) return null;
+  const join = uiLanguage === "zh" ? "、" : ", ";
+  const line = (words, items) => items.length ? el("p", { class: "pol-change", text: t(words) + (uiLanguage === "zh" ? "" : " ") + items.join(join) }) : null;
+  return el("section", { class: "changed-pages policy-changes", id: "policy-changes" }, [sectionHead("Policies changed", "Who may be told what"),
+    el("ul", { class: "pol-changes" }, rows.map(row => el("li", {}, [
+      el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) }),
+      line("Flows by itself:", row.flows_by_itself), line("Already discussed:", row.discussed || []), line("Waits for you:", row.waits_for_you), line("Waits for someone else:", row.waits_for_others)]))
+      // Every project the night thinks is public, in one line: eleven rows saying the same sentence is a list to skip.
+      .concat(projects.length ? [el("li", { class: "pol-projects" }, [
+        el("p", { class: "pol-change", text: t(projects.length === 1 ? "REM thinks this is an open-source project; waiting for your choice."
+          : "REM thinks these are open-source projects; each waits for your choice on its page:") }),
+        el("p", {}, projects.flatMap((row, index) => [index ? join : "",
+          el("a", { class: "pol-topic", href: "#r=" + encodeURIComponent(row.page) + "&h=policy", text: pageName(byPath(row.page)) })]))])] : []))]);
+}
 function taskView(kind) {
   const main = document.getElementById("main");
   main.textContent = "";
@@ -270,6 +289,8 @@ function taskView(kind) {
     return;
   }
   const visibleUnderPrivacy = row => !(privacyLevel === "public" && entryPrivacyLevel(row));
+  // The rows Public only leaves out are counted in the page's "hidden" line with its passages (#3586).
+  const leftOut = privacyLevel === "public" ? dedupOpenEntries(open.filter(row => !visibleUnderPrivacy(row) && !row.t.quiet && !staleEntry(row) && (row.t.dir !== "mine" || waitingOnYou(row)))).length : 0;
   const byDirRaw = dir => open.filter(row => visibleUnderPrivacy(row) && (dir === "mine" ? waitingOnYou(row) : row.t.dir === dir && !row.t.quiet && !staleEntry(row)));
   const dirDefs = [
     { id: "mine", title: "Waiting on you", items: dedupOpenEntries(byDirRaw("mine")) },
@@ -481,6 +502,7 @@ function taskView(kind) {
   }
 
   main.appendChild(shell);
+  if (leftOut) main.appendChild(el("p", { class: "privacy-count", "data-n": String(leftOut), text: t(leftOut === 1 ? "1 passage hidden" : "{n} passages hidden", { n: leftOut }) }));
 
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
   document.querySelector(".bau-toast")?.remove();
@@ -656,7 +678,7 @@ function approvalHeader() {
   // an item waiting for the owner to fill a gap is not approved by it. With none that can go there is no button,
   // never a greyed one or a "0" (TOP10 #9); an Undo that brings items back draws the widget again, button and all.
   const ready = readyCount(items);
-  const button = ready ? el("button", {id: "approve-all", class: "btn-line approve-all", type: "button", text: t("Approve the {n} REM prepared", {n: ready})}) : null;
+  const button = ready || askCount(items) ? el("button", {id: "approve-all", class: "btn-line approve-all", type: "button", text: approvalTitle(items)}) : null;
   if (button) {
     button.disabled = !REM.live;
     button.onclick = () => openApprovalSheet(REM.approval_outcomes || []);
@@ -665,7 +687,73 @@ function approvalHeader() {
 }
 // What can go now: an item waiting for the owner to fill a gap is not approved by the batch. The button and the
 // sheet's title both say this number.
-function readyCount(items) { return items.filter(item => !item.blocked).length; }
+function readyCount(items) { return items.filter(item => !item.blocked && item.kind !== "flow").length; }
+// A flow the policy stopped (#3542) is a question, never part of the batch: it is answered on its own row.
+function askCount(items) { return items.filter(item => item.kind === "flow").length; }
+function approvalTitle(items) {
+  const ready = readyCount(items), asks = askCount(items);
+  return ready ? t("Approve the {n} REM prepared", {n: ready}) : t(asks === 1 ? "1 to decide before it goes" : "{n} to decide before they go", {n: asks});
+}
+// One row for one stopped flow: what would go to whom and the line that stopped it, then yes or no. When the yes
+// is someone else's to give, the row says whose, shows the sentence to send them, and records their answer.
+// Why a flow was stopped, as a sentence in the reader's language with the page's name, from the reason the
+// decision kept as data (`why.code`). A code this reader does not know falls back to the record's own sentence.
+const FLOW_WHY = {
+  blocked: "You blocked {name}.", never: "You said never to mention this to {name}: {term}",
+  "ask-first": "You set this to ask you first: {topic}", theirs: "This is {approver}'s to release; it needs their yes.",
+  "red-line": "It touches one of your red lines: {term}", sensitive: "It carries sensitive content.",
+  "unknown-recipient": "Nobody has written a policy for this recipient yet.", unverified: "Who they are has not been verified yet.",
+  "public-agent": "This agent answers anyone, so what it is given is public.",
+  "not-opened": "You have not yet said this can be discussed with {name}.",
+  "judge-declined": "REM was not sure this should go.", "judge-unavailable": "REM could not check this, so it asks.",
+};
+function flowWhy(item) {
+  const why = item.why || {}, theirs = item.waiting || why.code === "about";
+  const words = FLOW_WHY[theirs ? "theirs" : why.code];
+  if (!words) return item.rule || "";
+  const page = why.node && byPath(why.node + ".md");
+  return t(words, { name: why.name || (page ? pageName(page) : why.node || ""), term: why.term || "", topic: why.topic || "", approver: item.approver_name || "" });
+}
+function flowApprovalRow(item) {
+  const join = uiLanguage === "zh" ? "、" : ", ";
+  const to = (item.to_names || []).join(join), what = (item.what || []).filter(Boolean).join(uiLanguage === "zh" ? "；" : "; ");
+  const result = el("p", {class: "approval-result quiet-line", role: "status"});
+  const yes = el("button", {type: "button", class: "btn-act flow-yes", text: t(item.waiting ? "They agreed" : "Approve")});
+  const no = el("button", {type: "button", class: "btn-quiet flow-no", text: t(item.waiting ? "They did not agree" : "Don't send")});
+  const when = new Date(item.expires).toLocaleString(uiLanguage === "zh" ? "zh-CN" : "en-GB", {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  let request = null;
+  if (item.waiting) {
+    // What to send that person, in the reader's own language, for the owner to copy and send himself.
+    const ask = t("May I share “{what}” with {to}?", {what, to});
+    const copy = el("button", {type: "button", class: "btn-quiet flow-copy", text: t("Copy")});
+    copy.onclick = () => copyToClipboard(ask, copy, t("Copied"));
+    request = el("p", {class: "approval-request"}, [el("span", {class: "flow-request", text: ask}), " ", copy]);
+  }
+  const row = el("section", {class: "approval-row flow-row", "data-flow": item.flow_id}, [el("div", {class: "approval-content"}, [
+    el("strong", {text: to}),
+    el("span", {class: "kind-badge", text: t(item.waiting ? "Waiting for {name} to agree" : "Before it goes", {name: item.approver_name})}),
+    el("p", {class: "approval-subject", text: t("“{what}” would go to {to}.", {what, to})}),
+    el("p", {class: "flow-why", title: item.rule || null, text: flowWhy(item)}),
+    request,
+    el("p", {class: "quiet-line flow-expires", text: t("Unanswered, it is not sent after {when}.", {when})}),
+    el("p", {class: "flow-acts"}, [yes, no])])]);
+  // The answer's line joins the row when there is one to show.
+  const say = words => { result.textContent = words; if (!result.isConnected) row.append(result); };
+  const answer = async (payload, declined) => {
+    yes.disabled = no.disabled = true;
+    const reply = await approvalRequest(payload).catch(error => ({error: error.message}));
+    const value = reply.error ? {status: "error", error: reply.error} : (reply.results || [])[0] || {status: "error", error: t("Could not approve. Try again.")};
+    if (value.status === "error") { say(value.error); yes.disabled = no.disabled = false; return; }
+    say(declined ? t("Not sent") : approvalStatus(value));
+    REM.approval_outcomes = (REM.approval_outcomes || []).filter(other => other.id !== item.id);
+    if (!declined && value.status === "held") REM.approval_pending = [...(REM.approval_pending || []).filter(other => other.id !== value.id), value];
+    if (!declined && value.draft_id) REM.drafts = (REM.drafts || []).map(d => d.id === value.draft_id ? {...d, status: value.status} : d);
+    approvalUndoBar();
+  };
+  yes.onclick = () => answer({ids: [item.id]}, false);
+  no.onclick = () => answer({action: "decline", ids: [item.id]}, true);
+  return row;
+}
 function approvalStatus(value) {
   return value.error || t({held: "Held for 10 minutes", done: "Marked done", queued: "Task queued", dispatched: "Task dispatched", sent: "Sent", cancelled: "Cancelled"}[value.status] || value.status);
 }
@@ -677,11 +765,12 @@ function openApprovalSheet(items) {
   const notice = el("p", {class: "quiet-line", role: "status"});
   const list = el("div", {class: "approval-list"});
   const dialog = el("dialog", {id: "approval-sheet", "aria-labelledby": "approval-title"}, [
-    el("header", {}, [el("h2", {id: "approval-title", text: t("Approve the {n} REM prepared", {n: readyCount(items)})}), close]),
+    el("header", {}, [el("h2", {id: "approval-title", text: approvalTitle(items)}), close]),
     el("p", {class: "quiet-line", text: t("Replies wait 10 minutes. Undo cancels held replies. Handled items are marked done; tasks are queued now.")}),
     list, el("footer", {}, [confirm, notice])]);
   const sync = () => {confirm.disabled = busy || !rows.some(row => row.check.checked && !row.check.disabled);};
   for (const item of items) {
+    if (item.kind === "flow") { list.appendChild(flowApprovalRow(item)); continue; }
     const check = el("input", {type: "checkbox", "aria-label": item.to || item.title || item.kind});
     check.checked = !item.blocked;
     check.disabled = !!item.blocked;
@@ -751,6 +840,7 @@ function openApprovalSheet(items) {
     reveal.onclick = () => { revealLabelled(); reveal.remove(); };
     dialog.querySelector("header").appendChild(reveal);
   }
+  if (!rows.length) confirm.remove();  // only questions: each row answers itself
   document.body.appendChild(dialog); sync(); dialog.showModal();
 }
 let approvalTimer;

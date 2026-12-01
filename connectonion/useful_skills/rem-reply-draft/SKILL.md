@@ -63,6 +63,7 @@ Write `candidate.json`:
   - yes/no, or pick one of named options: `{"slot": "<verbatim>", "kind": "yes_no" (two) or "choose" (2–5), "choices": [{"label": "<owner's language>", "text": "<body words>"}, …]}`; each `text` replaces the slot.
   - else: `{"slot": "<verbatim>", "kind": "text"}`.
   One answer per slot: "confirm X and give the place" is a yes/no slot plus a text slot.
+- `topic`: if the material has `policy`, the one topic in its `open`, `ask`, `never` or `public` list this reply is about, copied exactly. If it covers more than one or none, leave it empty. A `public` entry is a project the owner said is public: name it only when the whole reply is about what is already public about that project (its code, docs, published design and discussion), never when it touches unreleased plans, prices, customers, another person's private matters or an undisclosed vulnerability.
 - `sources`: the `source` values, copied exactly, of the entries in `material` the reply relies on (at least one). Nothing else is accepted.
 
 The recipients, mailbox, subject and reply target are fixed. Never send, never contact anyone. Reply DONE.

@@ -89,7 +89,7 @@ function icon(name, cls = "") {
     + '" viewBox="' + (brand ? "-2 -2 28 28" : "0 0 24 24") + '">' + (ICONS[name] || "") + "</svg>" });
 }
 // The pictures of the places that are also record categories.
-const CATEGORY_ICON = { devices: "layers", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
+const CATEGORY_ICON = { agents: "agent", devices: "layers", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
   opportunities: "activity", works: "doc" };
 // The rail (D-132, #2953, #3091): ONE ordered list of places, each a picture with its word under it, settings and
 // you at the foot. The order reads top to bottom as act, who and what, what the notebook concluded, then the raw
@@ -102,7 +102,7 @@ function railPlaces(active) {
   const category = (c, picture, group, word) => [c, picture, label(c), "#c=" + c, word, group];
   return [["today", "sun", t("Today"), "#", undefined, 0],
     ["open", "message-square-reply", t("Waiting on you"), "#view=open", t("Waiting on you, in the rail"), 0],
-    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("devices", CATEGORY_ICON.devices, 1), category("projects", "folder", 1),
+    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("agents", CATEGORY_ICON.agents, 1), category("devices", CATEGORY_ICON.devices, 1), category("projects", "folder", 1),
     category("keys", "key", 1),
     // One Knowledge place, not Knowledge plus All records (#2996): the owner could not tell them apart. It holds
     // the wiki's entries and the graph All records drew; every record that list held is in its own category.
@@ -116,7 +116,7 @@ function railPlaces(active) {
 // One rule, the one 更多 always had: the eight places every notebook has, and Memory changes, always show; a
 // record category that came later (Decisions, Principles, Agent sessions, Opportunities, Works) shows once it
 // holds a page, or while you are on it. Sessions' pages arrive with the details, so it shows until they are in.
-const RAIL_FILLED = ["devices", "decisions", "principles", "sessions", "opportunities", "works"];
+const RAIL_FILLED = ["agents", "devices", "decisions", "principles", "sessions", "opportunities", "works"];
 function railHas(key, active) {
   if (!RAIL_FILLED.includes(key)) return true;
   return memoryCategories().includes(key) && ((!detailReady && key === "sessions") || inCategory(key).length > 0 || active === key);
@@ -195,7 +195,8 @@ function renderRailEnd(active) {
     [face(owner.title, "s"), el("span", { class: "you-name", "aria-hidden": "true", text: you })]);
   // Placed from the face when it shows, as 更多 is from its button (placeBeside).
   if (link) link.onfocus = link.onmouseenter = () => { const box = link.getBoundingClientRect(); link.lastChild.style.top = box.top + box.height / 2 + "px"; };
-  end.replaceChildren(settings, link);
+  // A notebook with no owner page yet has no face: handing replaceChildren `undefined` printed the word.
+  end.replaceChildren(...[settings, link].filter(Boolean));
 }
 // Phone (D-123): the rail and the ⌘K bar give way to a floating tab bar: 今天 · 等你 · 人物 · 搜索 · 更多.
 function renderTabbar(active) {
@@ -305,16 +306,19 @@ function toggleCalm() {
 // One page as one row: its name, what it is to you, what is open, when.
 function row(r, opts) {
   const k = known(r);
-  const meta = (opts && opts.kind) ? singular(r.category) : r.category === "people" ? company(r) : "";
+  // A principle's row says what it rests on and when that was last seen, not the night its file was written (#3588).
+  const standing = r.category === "principles" && r.written && !(opts && opts.kind) ? principleFacts(r) : null;
+  const meta = standing ? principleStanding(r).split(" · ")[0] : (opts && opts.kind) ? singular(r.category) : r.category === "people" ? company(r)
+    : ["agents", "devices"].includes(r.category) && typeof policyRowWords === "function" ? policyRowWords(r) : "";
   const li = el("li", {}, [
     el("div", { class: "t" }, [
       el("span", {}, [el("a", { href: href(r), text: pageName(r) }), updatedMarker(r), meta ? el("span", { class: "meta", text: meta }) : null,
         r.category === "people" && restingFriends().has(r.path) ? el("span", { class: "meta", text: t("No chats yet") }) : null, statusPill(r)]),
-      el("span", { class: "when", text: shortDate(k.last) })])]);
+      el("span", { class: "when", text: shortDate(standing ? standing.last : k.last) })])]);
   // A page's Tags line is shown by its tag row, never as its summary (#3140: tag-page members read "Tags: pilot").
   const rawBase = /^\s*(?:\*\*)?(?:Tags|标签)(?:\*\*)?\s*[:：]/i.test(k.summary || "") ? "" : k.summary;
   const raw = r.category === "orgs" && typeof stripStaleOrgPeopleCount === "function" ? stripStaleOrgPeopleCount(rawBase) : rawBase;
-  const summary = STATEMENT_CATEGORIES.includes(r.category) ? statementLead(summaryLine(raw)) : summaryLine(raw);
+  const summary = STATEMENT_CATEGORIES.includes(r.category) ? statementLead(summaryLine(r.category === "principles" ? principleLead(raw) : raw)) : summaryLine(raw);
   const lead = summary.length > 220 ? summary.slice(0, 217) + "…" : summary;
   if (lead) li.appendChild(rowLine("hit", raw, lead, r.path));
   const open = threads(r).items[0];

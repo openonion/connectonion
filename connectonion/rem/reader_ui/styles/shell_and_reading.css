@@ -727,6 +727,8 @@
   .contact-directory .directory-body { padding: 0 18px 18px; }
   .contact-directory .directory-note { margin: 0 0 12px; color: var(--grey); font-size: var(--s-ui); line-height: 1.5; }
   .contact-directory .directory-note.warn { color: var(--ink); }
+  /* Principles says its one caveat here, as wide as the list under it and quieter than a row (#3588). */
+  .principles-note { max-width: 80ch; margin: 0 0 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
   .contact-directory .directory-find { width: 100%; max-width: 420px; margin: 3px 0 12px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: inherit; }
   .contact-directory .directory-scroll { overflow-x: auto; }
   .contact-directory table { width: 100%; border-collapse: collapse; font-size: var(--s-ui); }
@@ -1651,6 +1653,10 @@
   .approval-content { min-width: 0; overflow-wrap: anywhere; }
   .approval-content .kind-badge { margin-left: 8px; }
   .approval-content p { margin: 6px 0; }
+  /* A stopped flow (#3542): a sentence and its two answers, no tick box, since it is never part of the batch. */
+  .flow-row .flow-why { color: var(--grey); }
+  .flow-row .flow-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .flow-row .approval-request { padding: 8px 12px; border-left: 2px solid var(--rule); color: var(--ink); user-select: text; }
   .approval-row details { margin: 10px 0 0 34px; }
   .approval-row summary { cursor: pointer; min-height: 32px; }
   .approval-row textarea { box-sizing: border-box; width: 100%; min-height: 140px; padding: 12px; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: var(--radius); font: inherit; resize: vertical; }
@@ -1787,6 +1793,9 @@
     .r4-sub { font-size: var(--s-body); margin-top: var(--u3); }
     .r4-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .r4-said li, .r4-topics li, .r4-told li { grid-template-columns: minmax(0, 1fr); gap: var(--u1); }
+    /* The choice wraps under its sentence, as wide as the thumb needs (#3542). */
+    .pol-topics li .x { flex-basis: 100%; }
+    .pol-choice button { min-height: 36px; }
     .said-src { flex-direction: row; gap: var(--u2); }
     .tl-m { padding-left: 0; }
     .tl-e { grid-template-columns: 58px 16px minmax(0, 1fr); }
@@ -2020,6 +2029,10 @@
   .session-state.lock::before { content: ""; position: absolute; left: 2px; top: -6px; width: 6px; height: 6px; border: 1.5px solid var(--pencil); border-bottom: 0; border-radius: var(--radius); }
   .session-more { display: block; margin: 20px auto 0; background: none; color: var(--grey); }
   .session-more::after { content: " →"; }
+  /* #3587: who else worked, under the heading; how far the list has got, under the list. */
+  .session-agents { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 4px 16px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .session-count { margin: 20px 4px 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-align: center; }
+  .session-count + .session-more { margin-top: 8px; }
   @media (max-width: 719px) {
     .session-stopped { padding: 20px 18px; margin-bottom: 28px; }
     .session-stopped-actions .btn-act { flex: 1; min-height: 46px; }

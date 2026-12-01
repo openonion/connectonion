@@ -70,7 +70,7 @@ function tagPage(slug) {
     el("a", { class: "tag-written-open", href: href(written), text: t("Open the tag page →") })]));
   main.appendChild(el("p", { class: "lede", text: pages.length ? t(pages.length === 1 ? "1 page carries this tag" : "{n} pages carry this tag", { n: pages.length })
     : t("No page carries this tag yet") }));
-  const order = ["people", "orgs", "devices", "projects", "sessions", "skills", "decisions", "knowledge", "principles"];
+  const order = ["people", "orgs", "agents", "devices", "projects", "sessions", "skills", "decisions", "knowledge", "principles"];
   for (const kind of order) {
     const group = pages.filter(r => r.category === kind);
     if (!group.length) continue;
@@ -170,7 +170,7 @@ function tagBar(c, records) {
     el("a", { class: "chip" + (active ? "" : " on"), href: base, "aria-current": active ? null : "true", text: t("All") }),
     ...readable.map(link), more]);
 }
-const TAG_LISTS = ["people", "orgs", "devices", "projects", "skills", "decisions", "principles"];
+const TAG_LISTS = ["people", "orgs", "agents", "devices", "projects", "skills", "decisions", "principles"];
 // The notebook's clock (#3517): config.yaml's schedule.timezone, carried as REM.timezone. A notebook without a valid
 // one draws in UTC and says so (zoneGuessed); an older payload's status sentence «Unknown (UTC reporting fallback
 // only)» is not a zone, and handing it to Intl threw a RangeError instead of degrading.
@@ -462,6 +462,12 @@ function mendCuts(text) {
 function hasPrivacy(text) {
   return /[\[［](?:personal|sensitive)[\]］]/i.test(text);
 }
+// A link whose words are the linked page's own title follows the reader's language as that title does (#3588):
+// a Chinese principle listed its decisions by their English titles. Words the writer chose stay the writer's, and
+// a name (a person, an organisation, a project) is never swapped.
+function linkWords(target, words) {
+  return target && STATEMENT_CATEGORIES.includes(target.category) && target.title_original && words.trim() === target.title_original ? target.title : words;
+}
 function inline(text, from) {
   let s = esc(String(text ?? "").replace(/<\/?artifact-content-authored-by-others\s*\/?>/gi, ""));
   const codes = [];
@@ -474,7 +480,7 @@ function inline(text, from) {
     if (!link) return /\.md(#.*)?$/i.test(url) ? '<span class="dead-link" title=t("This page is no longer in the notebook")>' + lbl + "</span>" : lbl;
     const target = !link.external && typeof resolve === "function" ? byPath(resolve(from || "", rawUrl.split("#")[0])) : null;
     if (target && privateTopicHidden(target)) return esc(privateMaskLabel(target));
-    const shown = target?.private && privacyLevel !== "all" ? esc(pageName(target)) : lbl;
+    const shown = target?.private && privacyLevel !== "all" ? esc(pageName(target)) : lbl === esc(target?.title_original || "") ? esc(linkWords(target, target.title_original)) : lbl;
     const attrs = link.external ? ' target="_blank" rel="noopener noreferrer"' : "";
     links.push('<a href="' + esc(link.href) + '"' + attrs + ">" + shown + "</a>");
     return "\u0002" + (links.length - 1) + "\u0002";
@@ -878,7 +884,7 @@ function pageWords(text, link) {
   const out = (path, label) => link ? link(record(path), name(path, label)) : name(path, label);
   return String(text ?? "")
     .replace(/\[\[\s*([^\]|#]+?)\s*(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]/g, (m, path, label) => out(path, label))
-    .replace(/(?<![\w/.(\[-])((?:\.\.?\/)*(?:people|orgs|devices|projects|knowledge|skills|decisions|topics|tags)\/[\w.\/-]+?\.md)(?![\w/])/g,
+    .replace(/(?<![\w/.(\[-])((?:\.\.?\/)*(?:people|orgs|agents|devices|projects|knowledge|skills|decisions|topics|tags)\/[\w.\/-]+?\.md)(?![\w/])/g,
       (m, path) => out(path));
 }
 function plainLine(text, keepPrivate = false) {

@@ -58,6 +58,21 @@ def source_labels(root: Path, records: list[dict], contexts: dict) -> dict[str, 
                 labels[source] = {"origin": origin}
     return labels
 
+def _policy_changes(root: Path):
+    from .policy_view import night_changes
+    return night_changes(root)
+
+
+def _public_projects(root: Path) -> list[dict]:
+    from .policy_view import public_projects
+    return public_projects(root)
+
+
+def _services(root: Path) -> list[dict]:
+    from .policy_view import services
+    return services(root)
+
+
 def _title(record: str, text: str) -> str:
     """The page's heading, else an alias that names one thing, else the file's readable stem.
 
@@ -384,11 +399,26 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         # What each person has been told, by the owner or by REM (#3547): only on his own private reader, since it
         # names what was sent to whom; never a shared or public one. A person with none gets no key, so the page
         # draws no empty section. The page texts are already read: the address lookup uses them.
-        from .flows import told
+        from .policy import told
         flowed = told(root, texts={r["path"]: r["text"] for r in records if r["category"] == "people"})
         for record in records:
             if record["path"] in flowed:
                 record["told"] = flowed[record["path"]]
+        # Each counterpart's policy (#3542): what is open to them, what is never mentioned, their level. The
+        # owner's own private reader only, as it is his judgement of each person. An agent or a device that
+        # has a policy file and no page yet still lists.
+        from . import policy_view
+        records += policy_view.stubs(root, {record["path"] for record in records})
+        held_policies = policy_view.policies(root)
+        from ..network.trust import nodes as policy_nodes
+        compiled_policies = policy_nodes.index(root)
+        for record in records:
+            if record["path"] in held_policies:
+                record["policy"] = held_policies[record["path"]]
+            elif record.get("category") in ("people", "orgs") and record["path"] != owner:
+                record["policy"] = policy_view.unwritten()
+            elif record.get("category") == "projects":
+                record["policy"] = policy_view.project(compiled_policies, record["path"])
     from .reader_model import graph_snapshot, topic_mentions
     from .topic_map import scan_topics, topic_aliases
     # A topic stub has no links of its own yet; the cited sentences that name it are the links.
@@ -518,6 +548,11 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "written_count": written_count,
             "untranslated_count": untranslated_count,
             "owner": owner,
+            # The services content is processed by (#3542): listed under Devices, on the owner's reader only.
+            "services": _services(root) if local and not today and not public_only else [],
+            # What the last night changed in the policies, for 记忆变化 (#3542); None when it changed none.
+            "policy_changes": _policy_changes(root) if local and not public_only else None,
+            "public_projects": _public_projects(root) if local and not public_only else [],
             # The owner's own addresses, so the reader can tell mail said to him from a list or Bcc copy.
             "owner_addresses": sorted(owner_addresses(root)) if local else []}
     from .project_data import enrich_records

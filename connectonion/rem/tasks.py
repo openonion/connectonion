@@ -517,6 +517,7 @@ def auto_dispatch(root, config):
     if not config['tasks']['auto']:
         _forget_unstarted(root)
         return []
+    from . import policy
     from .approvals import started, withdrawn
     from .night import listing
     launched = []
@@ -525,8 +526,13 @@ def auto_dispatch(root, config):
                 or (directory(root, identity(row['key'])) / 'receipt.json').is_file()
                 or gate(root, config, row['key'])):
             continue
+        # A hand-off is a flow to the agent and whoever it acts for. With a policy file for that agent the
+        # policy decides; an ask becomes a Today card and the task waits for it (#3542).
+        decided = policy.gate_task(root, row, 'codex')
+        if decided is not None and not decided.allowed:
+            continue
         receipt = reserve(root, row, by='rem')
-        started(root, row, receipt)
+        policy.released(root, started(root, row, receipt))
         launched.append(start(root, receipt['id']))
     return launched
 
