@@ -113,6 +113,15 @@ Reach for it when a check would otherwise be "the API says it is fine".
 
 When a fourth decision joins, add it to that list — do not open a second page.
 
+Write it as the user's own rule. The title is an imperative and the first
+paragraph opens with the recurring reason itself: no label in front of it
+(`Pattern:`), never a sentence about the user in the third person ("the user
+explicitly asked for…"), and no sentence saying the principle is inferred and
+not a declared rule. The reader says that once for the whole place, and the
+`Drawn from:` list is what marks the page as inferred. A page written before
+this rule may carry such a label or sentence: take it out and change nothing
+else on that page.
+
 ## What this stage must not do
 
 - **Do not invent an abstraction to fill a category.** An empty `principles/`

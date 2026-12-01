@@ -57,7 +57,7 @@ STAGE_LEVELS = {
     "tag": "level1", "tag-node": "level1", "translate": "level1",
     "extract": "level1", "sessions-summary": "level1",
     # 2: narrow judgements and organisation.
-    "topic": "level2", "same-person": "level2", "plan": "level2",
+    "topic": "level2", "same-person": "level2", "plan": "level2", "policy": "level2",
     # 3: routine upkeep, pages, drafts and orchestration.
     "maintain": "level3", "init": "level3",
     "projects": "level3", "reply-draft": "level3", "native": "level3",
@@ -174,6 +174,8 @@ def default_config() -> dict:
                        # Tagging is the cheapest stage: 20 pages a level-1 turn, checked
                        # by code (#3093). A round's stated end, like translation's.
                        "tags_per_round": 400, "tag_nodes_per_round": 6, "topic_min_pages": 2,
+                       # Policy files for the counterparts the night touched (#3542): 8 a level-2 turn.
+                       "policies_per_round": 24,
                        # Pages at once for init's first run and investigate CATEGORY;
                        # --workers overrides one run. Measured 2026-10-20 (Codex, fast):
                        # 4/8/12/16 workers wrote ~30/38/61/63 pages an hour with no

@@ -94,6 +94,13 @@ def test_public_only_takes_labelled_text_out_of_the_page_and_says_how_much(tmp_p
         page.locator("#privacy-level").click()
         page.get_by_role("menuitemradio", name="只看公开").click()
         page.wait_for_function("privacyLevel === 'public'")
+        # Chosen in the menu, 只看公开 closes a person page whole (#3586): nothing of it is in the page.
+        html = page.evaluate("document.getElementById('main').innerHTML", isolated_context=False)
+        assert page.locator("#main .public-gate").count() == 1
+        assert SECRET_SAYS not in html and PERSONAL_SAYS not in html and "Wren runs the venue" not in html
+        # As a remote reader starts with it, the page is drawn and only its labelled passages leave.
+        page.evaluate("setPrivacy('public', { save: false, started: true })", isolated_context=False)
+        page.locator("#main h1").first.wait_for()
         html = page.evaluate("document.getElementById('main').innerHTML", isolated_context=False)
         assert SECRET_SAYS not in html and PERSONAL_SAYS not in html                       # absent, not hidden
         assert "Wren runs the venue" in html                                                # unlabelled text stays

@@ -1,0 +1,9 @@
+# One number for one thing
+
+On one notebook, in one sitting, the reader gave us three different totals for people and two for organisations. People's source chips added up to one number, the knowledge graph to another, and the folder on disk held a third. Organisations said 51 in its title while the graph said 73. Each number could be defended on its own page. Side by side they taught us to distrust every count in the reader, including the ones that were right.
+
+The cause was that each page counted its own source. The graph counted every point it drew, and those included service desks, pages held for review and the owner's own page. The Organisations title counted the rows left after units folded under their parent. The census behind `co rem status` counted listed pages. We had three answers to one question, and nothing said which question each one answered.
+
+Now each count has one definition, with a name, in the module the status command already used: the people known, the people the graph links to something, and the organisations that have a page. People states its total in the grey line under the table, since the heading stays the page's name alone. The graph still draws every page, desks and held pages included, but its sentence and its "nothing linked yet" line leave out what People leaves out, so the two add up to the People total. The Organisations title counts every organisation page. Beside it, in words, it says how many rows sit at the top level and how many units sit inside them.
+
+Where two numbers really differ, the page now says so in words rather than showing two bare totals. A test builds one invented notebook and reads the People line, the graph's sentence and the Organisations title off the page. On a copy of a real notebook, People and the graph now both arrive at the same figure.
