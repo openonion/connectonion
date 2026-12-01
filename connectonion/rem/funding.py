@@ -89,7 +89,8 @@ def _balance(provider: Provider, *, timeout: float) -> float | None:
     key = next((os.environ.get(name) for name in provider.credential if os.environ.get(name)), "")
     if not key:
         return None
-    root = (provider.base_url or "https://oo.openonion.ai").rstrip("/")
+    from ..backend import backend_url   # the one place the origin is decided, so a staging or local backend is honoured
+    root = (provider.base_url or backend_url()).rstrip("/")
     request = urllib.request.Request(f"{root}/api/v1/auth/me", headers={"Authorization": f"Bearer {key}"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
