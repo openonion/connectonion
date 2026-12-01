@@ -51,6 +51,11 @@
     --fill-chip: color-mix(in srgb, var(--well) 50%, var(--paper)); /* a tag chip: quieter than an inset */
     --tint-red: color-mix(in srgb, var(--red) 10%, transparent); /* behind a slot REM needs answered or sensitive curtain */
     --tint-amber: color-mix(in srgb, var(--amber) 11%, transparent); /* behind personal privacy marker */
+    /* The frosted cover over a sensitive passage (#3604): glass and a fine grain mixed from ink, so dark follows. */
+    --frost: color-mix(in srgb, var(--ink) 5%, transparent);
+    --frost-grain: radial-gradient(color-mix(in srgb, var(--ink) 11%, transparent) 0.5px, transparent 0.7px);
+    --frost-grain-size: 4px 4px;
+    --frost-blur: 0.24em;
     --underline: color-mix(in srgb, currentColor 55%, transparent); /* a link's underline, softer than its text */
     /* Behind the full-screen writer: black, never ink, because ink turns near-white in dark mode and the backdrop
        became a pale fog instead of dimming the page. Darker in dark mode, where the page is already dark. */

@@ -1545,8 +1545,18 @@ A reader that only *starts* at 只看公开 because it is not on this computer k
 the level, and a shared snapshot is never closed: its content was already chosen for its reader. A sentence on an
 open page can still name a person; the rule closes places, it does not rewrite sentences.
 
-One item is one curtain: when a row has several covered passages (its sentence, its hand-off line, its snippet),
-the first is drawn as the bar and one tap shows all of them. The words between covered passages stay readable.
+**How a covered passage is drawn.** At 遮住敏感 a sensitive passage is frosted glass, the way a chat app hides a
+spoiler: it keeps its length, its line breaks and its place, so clearing it moves nothing. What is blurred is a
+stand-in, the same shape with every letter and digit swapped for another, and the passage's own words are taken out
+of the page until you clear it. So selecting across it copies nothing, the browser's find does not land on it, a
+screen reader hears "sensitive, tap to show" and not the words, a print stays covered, and a screenshot has nothing
+to sharpen. One tap, or Enter on it, clears it; the small lock after a cleared passage covers it again. The owner's
+own reader still holds his notebook as its data (that is what it draws from), so this protects the screen, not the
+file: for a reader someone else opens, the passages are taken out on the server.
+
+One item is one cover: when a row has several covered passages (its sentence, its hand-off line, its snippet), each
+is frosted where it stands, the first is the one control, and one tap clears all of them. The words between covered
+passages stay readable.
 The rail badge, the tab and the "hidden" line count the same items: at 只看公开 a labelled item leaves the list and
 the badge together, and the page's hidden line counts the rows left out as well as the passages.
 

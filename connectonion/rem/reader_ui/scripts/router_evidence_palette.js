@@ -1047,8 +1047,14 @@ window.addEventListener("keydown", event => {
   if (document.querySelector(".display-pop")) toggleDisplayMenu(false);
 });
 window.addEventListener("keydown", event => { if (event.key === "Escape" && document.querySelector(".privacy-menu")) togglePrivacyMenu(false); });
-new MutationObserver(records => { for (const record of records) for (const node of record.addedNodes) applyPrivacy(node); })
-  .observe(document.documentElement, { childList: true, subtree: true });
+new MutationObserver(records => {
+  for (const record of records) {
+    // Words written into a passage that is covered (a translation arriving, a row refreshed in place) are covered too.
+    const covered = privacyLevel === "cover" && record.addedNodes.length ? record.target.closest?.(".curtain:not(.lifted)") : null;
+    if (covered && !record.target.closest(".frost") && !frostDrawn(covered)) coverCurtain(covered, !covered.classList.contains("curtain-more"));
+    for (const node of record.addedNodes) applyPrivacy(node);
+  }
+}).observe(document.documentElement, { childList: true, subtree: true });
 document.addEventListener("click", event => {
   const curtain = event.target.closest?.(".curtain:not(.lifted)");
   if (!curtain || privacyLevel !== "cover") return;

@@ -118,30 +118,29 @@
   .privacy-legend i { display: inline-block; width: 8px; height: 8px; border-radius: var(--r-cell); }
   .privacy-legend i.personal { background: var(--tint-amber); border: var(--hair) solid var(--amber); }
   .privacy-legend i.sensitive { background: var(--tint-red); border: var(--hair) solid var(--red); }
-  /* Cover sensitive: the passage is a curtain until it is lifted, one at a time. Its words are transparent on a
-     solid bar (a redaction, not a blur a screenshot could sharpen), unselectable, and its name to a screen reader is
-     the curtain's own words, not the passage. */
-  :root.privacy-cover .curtain:not(.lifted) { color: transparent !important; background: var(--tint-red); outline: var(--hair) solid var(--red); outline-offset: calc(-1 * var(--hair)); cursor: pointer; user-select: none; -webkit-user-select: none;
-    border-radius: var(--r-cell); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-  :root.privacy-cover .curtain:not(.lifted) * { color: transparent !important; background: none; border-color: transparent !important; pointer-events: none; }
-  :root.privacy-cover .curtain:not(.lifted)::before { content: attr(data-curtain); padding: 0 6px; color: var(--red); font-size: var(--s-ui); font-weight: var(--w-bold); white-space: nowrap; }
+  /* Cover sensitive (#3604): a covered passage is frosted glass, the way a chat app hides a spoiler, not a red bar.
+     What is blurred is a stand-in of the same length (privacy_and_theme.js frostCover); the passage's own words are
+     out of the document until it is cleared, so a selection, the browser's find, a screen reader, a print and a
+     sharpened screenshot all get nothing. It keeps its place and its line breaks, so clearing it moves nothing.
+     Neutral on purpose: porcelain in light, Obsidian in dark; the level is said by its name, not by a colour. */
+  :root.privacy-cover .curtain:not(.lifted) { cursor: pointer; user-select: none; -webkit-user-select: none; border-radius: var(--r-cell);
+    background: var(--frost-grain), var(--frost); background-size: var(--frost-grain-size), auto;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  :root.privacy-cover .curtain:not(.lifted) > .frost { filter: blur(var(--frost-blur)); color: var(--ink); opacity: .72; pointer-events: none; user-select: none; -webkit-user-select: none; }
+  /* Under the glass nothing keeps a colour of its own: a level chip or a link is the same grey smear as the words. */
+  .frost * { color: inherit !important; background: none !important; border-color: transparent !important; box-shadow: none !important; text-decoration: none !important; }
+  .frost.frost-block { display: block; }
+  :root.privacy-cover .curtain:not(.lifted):hover { background-color: var(--fill-press); }
   :root.privacy-cover .curtain:not(.lifted):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-  /* A curtain inside a sentence is one word-sized bar on the sentence's own line (rc35 hunt: the label rode in front of
-     the hidden words, the bar outgrew the passage and could not wrap, and the word before it hung at a line end). The
-     bar is as long as the passage up to a cap, so a long secret does not announce its length; it wraps like a word;
-     its label sits inside it instead of adding width.
-     The cap is a length, not min(12em, 100%) (#3404): a percentage cannot resolve while a flex row measures its items,
-     so Chrome sized the bar by its whole unwrapped passage (2,000 px for a quoted sentence) and the 等你处理 line of a
-     tag or search result could not shrink below it; the page scrolled sideways. 12em fits every column the reader
-     draws, down to a 390 px phone, and the min-width: 0 below lets any row holding a bar shrink to its column. */
-  :root.privacy-cover span.curtain:not(.lifted) { display: inline-block; position: relative; max-width: 12em; overflow: hidden;
-    white-space: nowrap; vertical-align: bottom; line-height: inherit; }
   .hits .open > :not(.k) { min-width: 0; overflow-wrap: anywhere; }
-  :root.privacy-cover span.curtain:not(.lifted)::before { position: absolute; inset: 0 auto 0 0; display: flex; align-items: center;
-    max-width: 100%; overflow: hidden; content: attr(data-curtain-short); }
+  /* Cleared is not for good: a small lock after the passage covers it again. */
+  .frost-again { display: inline-flex; align-items: center; justify-content: center; width: 1.2em; height: 1.2em; margin-left: 4px; padding: 0; border: 0; border-radius: var(--r-cell);
+    background: none; color: var(--grey); line-height: 1; vertical-align: middle; cursor: pointer; }
+  .frost-again .ov-i { width: 1em; height: 1em; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .frost-again:hover { background: var(--fill-press); color: var(--ink); }
+  .frost-again:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  @media print { .frost-again { display: none; } }
   .privacy-count { margin: 8px 0 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
-  /* One item, one curtain (#3586): the other covered passages of the same row are drawn with the first bar. */
-  :root.privacy-cover .curtain.curtain-more:not(.lifted) { display: none !important; }
   /* A place closed at Public only (#3586): its name, why, how many, and the way back. */
   .public-gate p { margin: 8px 0 0; }
   .public-gate-n { color: var(--ink); }

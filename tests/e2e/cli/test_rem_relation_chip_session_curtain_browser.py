@@ -139,10 +139,15 @@ def test_a_session_turn_whose_heading_carries_a_level_is_curtained_with_its_word
     SHOTS.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(SHOTS / f"session-cover-{page.width}.png"), full_page=True)
     quotes = page.evaluate(QUOTES, isolated_context=False)
-    marked = [q for q in quotes if "brackenhold" in q["text"]]
-    assert marked, quotes
-    assert all(q["curtained"] and q["level"] == "sensitive" for q in marked), marked
-    assert all(q["text"] == "plan the brackenhold move before anyone hears" for q in marked), "words stay literal"
+    # Covered means frosted (#3604): the turn's own words are out of the page until its cover is cleared.
+    marked = [q for q in quotes if q["curtained"]]
+    assert marked and all(q["level"] == "sensitive" for q in marked), quotes
+    assert not any("brackenhold" in q["text"] for q in quotes), quotes
+    page.locator("#main .curtain:not(.lifted)").first.click()
+    page.wait_for_timeout(150)
+    cleared = [q for q in page.evaluate(QUOTES, isolated_context=False) if "brackenhold" in q["text"]]
+    assert cleared and all(q["text"] == "plan the brackenhold move before anyone hears" for q in cleared), "words stay literal"
+    quotes = page.evaluate(QUOTES, isolated_context=False)
     typed = [q for q in quotes if "keep this literal" in q["text"]]
     assert typed and all("[personal]" in q["text"] for q in typed), "a typed token stays as typed"
     times = page.evaluate("() => [...document.querySelectorAll('#main time, #main h3')].map(t => t.textContent)",
