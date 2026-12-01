@@ -145,7 +145,11 @@ def test_the_live_reader_opens_3d_settles_and_fits_the_stage(api, built):
     try:
         assert js(page, "() => graphState.dim") == "3d"
         assert js(page, "() => !!document.querySelector('.gx-3d canvas') && document.querySelector('.gx-canvas').hidden")
-        assert js(page, "() => document.querySelector('[data-dim=\"3d\"]').getAttribute('aria-pressed')") == "true"
+        # 3D is the map (#3603): no 2D/3D switch, and a choice of 2D saved by an older build is not read.
+        assert page.locator(".gx-dims, [data-dim]").count() == 0
+        js(page, "() => { localStorage.setItem('co-rem-graph-dim', '2d'); graphView(); }")
+        page.locator(".gx-3d canvas").wait_for(timeout=30000)
+        assert js(page, "() => graphState.dim") == "3d" and page.locator(".gx-dims, [data-dim]").count() == 0
         before = positions_3d(page)
         page.wait_for_timeout(500)
         after = positions_3d(page)
@@ -364,7 +368,7 @@ def test_the_offline_snapshot_draws_the_2d_map_with_no_switch(api, built):
     page = open_graph(api, built, live=False)
     try:
         assert js(page, "() => graphState.dim") == "2d"
-        assert page.locator(".gx-dims").count() == 0, "3D is not offered without the Host, so no switch"
+        assert page.locator(".gx-dims, [data-dim]").count() == 0, "3D is not offered without the Host, so no switch"
         assert js(page, "() => typeof ForceGraph3D") == "undefined" and page.requests == []
     finally:
         close(page)
@@ -376,7 +380,7 @@ def test_without_webgl_the_map_is_drawn_in_2d_and_nothing_breaks(api, built):
         assert js(page, "() => graphState.dim") == "2d"
         assert js(page, "() => !document.querySelector('.gx-3d') && !document.querySelector('.gx-canvas').hidden")
         assert js(page, "() => GRAPH.linked.length") > 0 and js(page, "() => graphState.T !== null")
-        assert page.locator(".gx-dims").count() == 0
+        assert page.locator(".gx-dims, [data-dim]").count() == 0
     finally:
         close(page)
 
@@ -388,13 +392,9 @@ def test_reduced_motion_opens_the_2d_map_and_nothing_moves_by_itself(api, built)
         before = js(page, "() => GRAPH.linked.map(n => [n.x, n.y])")
         page.wait_for_timeout(600)
         assert js(page, "() => GRAPH.linked.map(n => [n.x, n.y])") == before
-        # Chosen 3D under reduced motion: settled before it is shown, and it never turns.
-        page.locator('[data-dim="3d"]').click()
-        page.locator(".gx-3d canvas").wait_for(timeout=30000)
-        assert js(page, "() => graphState.fg.controls().autoRotate") is False
-        first = positions_3d(page)
-        page.wait_for_timeout(600)
-        assert max(moved(first[k], v) for k, v in positions_3d(page).items()) < .01
+        # No switch offers the turning map, and the engine is never fetched (#3603).
+        assert page.locator(".gx-dims, [data-dim]").count() == 0
+        assert not any("3d-force-graph" in url for url in page.requests)
     finally:
         close(page)
 
@@ -478,7 +478,7 @@ def test_a_phone_draws_the_2d_map_with_no_switch_and_a_long_press_picks_a_mark_u
     page = open_graph(api, built, width=390, mobile=True)
     try:
         assert js(page, "() => graphState.dim") == "2d"
-        assert page.locator(".gx-dims").count() == 0, "a phone is not offered 3D, so it shows no switch"
+        assert page.locator(".gx-dims, [data-dim]").count() == 0, "a phone is not offered 3D, so it shows no switch"
         assert not any("3d-force-graph" in url for url in page.requests), "and never fetches the engine"
         mark = js(page, "() => GRAPH.linked.filter(graphVisible).find(n => n.k === 'knowledge').id")
         x, y = js(page, """id => { const n = GRAPH.byId.get(id), box = graphCanvas().getBoundingClientRect();

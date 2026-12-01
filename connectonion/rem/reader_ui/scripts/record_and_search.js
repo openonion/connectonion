@@ -324,7 +324,9 @@ function leadRow(r) {
     const first = thread.items[0];
     row.appendChild(el("a", { class: "lead-open " + first.dir, href: "#r=" + encodeURIComponent(r.path) + "&h=open-threads" }, [
       el("span", { class: "dir", text: t(DIRECTION_LABEL[first.dir]) }), el("span", { class: "txt", text: threadPreview(first.text) }),
-      threadAge(first) ? el("span", { class: "age mono" + ((!first.due && daysSince(first.since) === 0) ? " today" : ""), text: threadAge(first) }) : null,
+      // Under the title a bare 「5 天」 read as time left (#2249): the card says it is how long the ask has waited.
+      threadAge(first) ? el("span", { class: "age mono" + ((!first.due && daysSince(first.since) === 0) ? " today" : ""),
+        text: !upcomingWhen(first, r) && first.since && daysSince(first.since) > 0 ? [t("waiting {age}", { age: age(first.since) }), first.due ? dueLabel(first) : ""].filter(Boolean).join(" · ") : threadAge(first) }) : null,
       thread.items.length > 1 ? el("span", { class: "more mono", text: t("+{n} more", { n: thread.items.length - 1 }) }) : null]));
   }
   const hasProjectFinding = r.category === "projects" && !/^\s*-?\s*Unknown\b/i.test(section(r, "insight")?.text.trim() || "Unknown");

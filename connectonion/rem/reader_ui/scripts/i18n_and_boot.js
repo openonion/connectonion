@@ -195,7 +195,7 @@ const UI = {
     "At least {duration}": "至少 {duration}",
     "Outcome not recorded": "结果未记录",
     "Assistant activity · not archived": "助手活动 · 未归档",
-    "This archive keeps your turns and the final reply. Intermediate replies and tool results were not retained.": "本档案保留了你的发言和最终回复，中间回复及工具结果未被保留。",
+    "This archive keeps your turns and the agent's reply to each. This turn has no reply here, and tool results are not kept.": "本档案保留了你的每句话和智能体对它的回复。这一句在这里没有回复，工具结果不保留。",
     "Archived commands · execution order not retained": "已归档命令 · 执行顺序未保留",
     "Terminal": "终端",
     "Tool output not archived": "工具输出未归档",
@@ -990,6 +990,7 @@ const UI = {
     "Best match": "最相关的结果",
     "Session id": "会话 ID",
     "{n} turn": "{n} 轮",
+    "ran {n} times": "跑了 {n} 次",
     "{n} turns": "{n} 轮",
     "{n} sessions with this title": "同标题会话 {n} 个",
     "{n} turns in all": "共 {n} 轮",
@@ -1559,7 +1560,7 @@ function toggleDisplayMenu(open) {
   const levels = PRIVACY_LEVELS.map(level => {
     const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyLevel), "data-level": level },
       [el("span", { text: t(PRIVACY_WORDS[level][0]) }), el("small", { text: t(PRIVACY_WORDS[level][1]) })]);
-    item.onclick = () => { toggleDisplayMenu(false); button.focus(); setPrivacy(level); };
+    item.onclick = () => { toggleDisplayMenu(false); button.focus(); if (level === "cover") forgetLifts(); setPrivacy(level); };
     return item;
   });
   const { parts } = langParts();
