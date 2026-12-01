@@ -44,9 +44,6 @@
   .gx-item .gx-dot { margin-top: 5px; }
   .gx-key .gx-dot { margin: 0 6px 0 2px; }
   .gx-loading { margin: 48px 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
-  .gx-dims { display: flex; gap: 2px; align-self: center; }
-  .gx-dims button { min-width: 36px; height: 30px; padding: 0 8px; color: var(--grey) !important; font: var(--w-regular) var(--s-ui) var(--font) !important; border-radius: var(--radius) !important; }
-  .gx-dims button[aria-pressed="true"] { background: var(--green) !important; color: var(--on-green) !important; box-shadow: none; font-weight: var(--w-bold) !important; }
   .gx-top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 48px; }
   .gx-says { max-width: 880px; margin: 0 0 12px !important; font: var(--w-regular) var(--s-body)/var(--lh-read) var(--font); color: var(--ink); }
   .gx-key { white-space: nowrap; font-weight: var(--w-bold); }

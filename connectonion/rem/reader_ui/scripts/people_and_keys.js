@@ -1766,6 +1766,14 @@ function keySite(r) {
   const country = parts.length > 2 && parts.at(-1).length === 2 && /^(co|com|org|net|gov|edu|ac)$/.test(parts.at(-2));
   return parts.slice(country ? -3 : -2).join(".");
 }
+// A group named by a bare address (an IP, localhost, an app scheme) says nothing about whose it is, so it sorts
+// after every named service (#3451): on a notebook of imported sign-ins the first screen was all router addresses.
+function keySiteBare(site) {
+  return /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(site) || /^localhost(:\d+)?$/.test(site) || /^[a-z][a-z0-9+.-]*:$/.test(site) || !site.includes(".");
+}
+function keySiteOrder(a, b) {
+  return keySiteBare(a) - keySiteBare(b) || a.localeCompare(b, undefined, { numeric: true });
+}
 // Groups larger than KEY_GROUP_OPEN start folded; above KEY_MANY keys in all, every group starts folded (#3326).
 const KEY_GROUP_OPEN = 5, KEY_MANY = 30;
 function keysView() {
@@ -1799,7 +1807,7 @@ function keysView() {
 function keysTable(items) {
   const groups = new Map();
   for (const r of items) groups.set(keySite(r), [...(groups.get(keySite(r)) || []), r]);
-  const sites = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+  const sites = [...groups.keys()].sort(keySiteOrder);
   const many = items.length > KEY_MANY, phone = matchMedia("(max-width: 719px)").matches;
   const entry = r => ({ r, site: keySite(r), account: keyFact(r, "Account") || r.title, host: keyHost(r),
     purpose: keyFact(r, "Purpose"), used: keyFact(r, "Used in"), rotated: keyFact(r, "Rotated") });
@@ -1834,6 +1842,9 @@ function keysTable(items) {
     : el("table", { class: "sheet" }, [el("thead", {}, [el("tr", {}, cols.map(([name]) => el("th", { text: t(name) })))]), el("tbody", {}, body)]);
   const find = el("input", { type: "search", class: "key-search", placeholder: t("Find a site or account"), "aria-label": t("Find a site or account") });
   const remembered = new Map(blocks.map(b => [b.site, b.toggle.getAttribute("aria-expanded") === "true"]));
+  // A filter with no match says so in words (#3451): the header row over an empty page read as a broken list.
+  // It is added when there is something to say: an empty paragraph left in the page is swept away with the others.
+  const none = el("p", { class: "quiet-line key-none", role: "status" });
   find.oninput = () => {
     const q = find.value.trim().toLowerCase();
     for (const b of blocks) {
@@ -1843,6 +1854,10 @@ function keysTable(items) {
       b.toggle.setAttribute("aria-expanded", String(hits.some(Boolean)));
       b.rows.forEach((row, i) => { row.hidden = !hits[i]; });
     }
+    const missed = Boolean(q) && blocks.every(b => b.head.hidden);
+    none.textContent = missed ? t("No site or account matches “{q}”.", { q: find.value.trim() }) : "";
+    list.hidden = missed;
+    if (missed) find.parentNode.appendChild(none); else none.remove();
   };
   for (const b of blocks) b.toggle.addEventListener("click", () => { if (!find.value.trim()) remembered.set(b.site, b.toggle.getAttribute("aria-expanded") === "true"); });
   return el("div", { class: "keys-list" }, [find, el("div", { class: "sheet-scroll keys-sheet" + (phone ? " keys-phone" : ""), tabindex: "0", role: "region",
@@ -1943,7 +1958,7 @@ Object.assign(UI.zh, {
   "Add one by hand": "手动添加一条", "Values go to the Keychain; the notebook keeps only what each key is.": "密码存进钥匙串，笔记本只记每条是什么。", "co's own keys": "co 自己用的密钥", "They live in {where}. Values stay hidden.": "存在 {where} 里，数值不显示。", "hidden": "已隐藏",
   "{n} in the Keychain": "钥匙串里 {n} 条", "{n} in the Keychain · co's own {m}": "钥匙串里 {n} 条 · co 自己用的 {m} 项",
   "Nothing imported into the Keychain yet · co's own {m}, below": "钥匙串里还没有导入的密码 · co 自己用的 {m} 项在下面",
-  "{n} keys": "{n} 条", "1 key": "1 条", "Find a site or account": "找网站或账号", "Connected": "已连接", "Settings ({n})": "设置项（{n}）",
+  "{n} keys": "{n} 条", "1 key": "1 条", "Find a site or account": "找网站或账号", "No site or account matches “{q}”.": "没有网站或账号匹配“{q}”。", "Connected": "已连接", "Settings ({n})": "设置项（{n}）",
   "Loading co's own keys…": "正在读取 co 自己用的密钥…" });
 
 // #3364 Part A: Unify Settings translate-all and translationNotice onto the same authoritative count as the top bar.

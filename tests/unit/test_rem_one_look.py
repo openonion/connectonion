@@ -27,7 +27,6 @@ CHOSEN = [
     '.pd-seg a.on',
     '.session-tabs button[aria-pressed="true"]',
     '.ov-tabs button[aria-pressed="true"]',
-    '.gx-dims button[aria-pressed="true"]',
     '.agenda-bar .ag-views button[aria-pressed="true"]',
     '.qdraft .mail-channels .channel.active',
     '.mail-channels .channel.active',

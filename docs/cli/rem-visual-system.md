@@ -87,6 +87,12 @@ four desaturated colours at one lightness (OKLCH L .60 in light, .74 in dark): `
 legend in the map's header and a dot before each row of its side list name them, and they are read only by the
 3D graph (`GRAPH_3D_TONE` and the `.gx-dot` rules); nothing else on any page may use them.
 
+The graph is 3D wherever 3D can run, and there is no switch between two maps (#3603). It can run on a computer
+reading the live reader with WebGL, because the Host serves the engine. The flat map is only what is drawn where
+3D cannot run: a phone, a snapshot (no Host to serve the engine), the reader over the relay (it never carries the
+1.4 MB engine), a browser without WebGL, an engine that failed to load, and reduced motion. The page says nothing
+about dimensions there.
+
 How much of something there was is said in **steps of ink, never in hue**: `--heat-0` (nothing, the well),
 `--heat-1`, `--heat-2`, `--heat-3`, `--heat-4` (all of the ink). They are mixed from ink and paper, so the dark
 theme follows without a second set. A strip that uses them always says in words what is counted and what a

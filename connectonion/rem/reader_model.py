@@ -699,15 +699,25 @@ def session_detail(text: str, *, private: bool = False) -> dict:
     kind = next((key for key, name in AGENTS.items() if name == facts.get("Agent")), "")
     sources = re.findall(rf"^- ({SESSION_SOURCE_PATTERN})$", _section(text, "Sources"), re.M)
     turns = []
+    # The agent's reply to each turn (#3604), by the turn's number: "### Turn 3 · 14:05".
+    said = re.split(r"^### Turn (\d+)(?: · ([^\n]*))?\n", _section(text, "Replies"), flags=re.M)
+    replies = {int(number): (stamp or "", re.sub(r"^> ?", "", body, flags=re.M).strip())
+               for number, stamp, body in zip(said[1::3], said[2::3], said[3::3])}
     parts = re.split(r"^### ([^\n]+)\n", _section(text, "What you typed"), flags=re.M)
     for index, (stamp, body) in enumerate(zip(parts[1::2], parts[2::2])):
         raw = re.sub(r"^> ?", "", body, flags=re.M).strip()
         # A turn's heading ("### 09:12 [sensitive]") labels the whole turn; it reached a shared reader before.
         level = _level(stamp)
-        if not raw or ((PRIVATE.search(raw) or level) and not private):
-            continue
-        turns.append({"id": f"session-message-{index + 1}", "role": "user", "time": PRIVATE.sub("", stamp).strip(),
-                      "level": level, "text": raw, "source": sources[index] if index < len(sources) else ""})
+        labelled = bool(PRIVATE.search(raw) or level)
+        if raw and (private or not labelled):
+            turns.append({"id": f"session-message-{index + 1}", "role": "user", "time": PRIVATE.sub("", stamp).strip(),
+                          "level": level, "text": raw, "source": sources[index] if index < len(sources) else ""})
+        when, answer = replies.get(index + 1, ("", ""))
+        # A reply says back what it was asked: it takes its turn's level, and leaves a shared reader with it.
+        if answer and (private or not (labelled or PRIVATE.search(answer))):
+            turns.append({"id": f"session-reply-{index + 1}", "role": "assistant", "time": when.strip(), "text": answer,
+                          "level": level or ("sensitive" if re.search(r"[\[［]sensitive[\]］]", raw, re.I)
+                                             else "personal" if PRIVATE.search(raw) else "")})
     reply = re.sub(r"^> ?", "", _section(text, "Final reply"), flags=re.M).strip()
     if reply and (private or not PRIVATE.search(reply)):
         turns.append({"id": "session-final", "role": "assistant", "time": facts.get("Ended", ""), "text": reply})

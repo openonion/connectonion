@@ -1160,6 +1160,9 @@
   .key-summary { margin: 4px 0 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   /* Two short columns read as one line at a reading width (#3589); at the full page the second sat a screen away. */
   .keys-list { max-width: 760px; }
+  /* One scroll bar (#3451): hundreds of sign-ins scroll with the page, not in a box whose last row is cut in half. */
+  .keys-sheet { max-height: none; overflow: visible; }
+  .key-none { margin: 12px 0; }
   .key-search { width: 100%; max-width: 360px; margin: 8px 0 12px; padding: 6px 10px; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .key-group td { padding: 10px 8px 4px; border-bottom: 0; }
   .key-group-toggle { display: inline-flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }

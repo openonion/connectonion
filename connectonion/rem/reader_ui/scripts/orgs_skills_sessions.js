@@ -1122,17 +1122,20 @@ function sessionTranscriptTurn(r, message) {
 }
 function sessionMissingReply() {
   return el("details", { class: "session-missing" }, [el("summary", { text: t("Assistant activity · not archived") }),
-    el("p", { text: t("This archive keeps your turns and the final reply. Intermediate replies and tool results were not retained.") })]);
+    el("p", { text: t("This archive keeps your turns and the agent's reply to each. This turn has no reply here, and tool results are not kept.") })]);
 }
 function sessionFrame(r) {
   const tool = sessionTool(r), messages = Array.isArray(r.session_messages) ? r.session_messages
     : [...sessionMessages(r).map(m => ({ ...m, role: "user" })), ...(sessionSection(r, "Final reply") ? [{ id: "session-final", role: "assistant", time: "", text: sessionUnquote(sessionSection(r, "Final reply")) }] : [])];
   const body = el("div", { class: "session-transcript", id: "original-conversation" });
-  for (const message of messages) {
-    if (message.role === "assistant") body.appendChild(sessionArchivedTools(r) || document.createDocumentFragment());
+  // A page now carries the agent's reply to each turn (#3604): it is drawn under the turn it answers. "Not
+  // archived" is said only under a turn that has none, and the commands sit once, before the last reply.
+  messages.forEach((message, index) => {
+    const last = message.role === "assistant" && !messages.slice(index + 1).some(m => m.role === "assistant");
+    if (last) body.appendChild(sessionArchivedTools(r) || document.createDocumentFragment());
     body.appendChild(sessionTranscriptTurn(r, message));
-    if (message.role === "user") body.appendChild(sessionMissingReply());
-  }
+    if (message.role === "user" && messages[index + 1]?.role !== "assistant") body.appendChild(sessionMissingReply());
+  });
   if (!messages.some(m => m.role === "assistant")) body.appendChild(sessionArchivedTools(r) || document.createDocumentFragment());
   if (!messages.length) body.appendChild(el("p", { class: "session-archive-note", text: t("No visible turns in this archive.") }));
   const node = el("section", { class: "session-device " + tool.kind, "aria-label": tool.name + " " + t("session transcript") });
@@ -1171,6 +1174,8 @@ function sessionStateMark(r) {
 function sessionMeta(group, todo) {
   const turns = group.reduce((n, r) => n + (r.session_turns || 0), 0);
   const counts = group.length > 1 ? [t("{n} sessions with this title", { n: group.length }), t("{n} turns in all", { n: turns })]
+    // One page stands for every run of a job (#3604): the row says how often it ran instead of "1 turn".
+    : group[0].session_runs > 1 ? [t("ran {n} times", { n: group[0].session_runs })]
     : [t(turns === 1 ? "{n} turn" : "{n} turns", { n: turns })];
   return [sessionPlace(group[0]), ...counts, todo ? t(todo === 1 ? "{n} to-do" : "{n} to-dos", { n: todo }) : ""].filter(Boolean).join(" · ");
 }
@@ -1661,7 +1666,7 @@ function sessionFactsLine(r) {
   const line = el("div", { class: "session-facts-line" }, [
     [fmtDate(r.session_date), r.session_time, r.session_agent].filter(Boolean).join(" · ") + " · ",
     project ? el("a", { href: href(project), text: project.title }) : el("span", { text: folder.split(/[\\/]/).filter(Boolean).pop() || t("No project"), title: folder }),
-    " · " + t("{n} turns", { n: r.session_turns || 0 }) + (r.session_outcome ? " · " + t(SESSION_OUTCOMES[r.session_outcome] || r.session_outcome) : "")]);
+    " · " + (r.session_runs > 1 ? t("ran {n} times", { n: r.session_runs }) : t("{n} turns", { n: r.session_turns || 0 })) + (r.session_outcome ? " · " + t(SESSION_OUTCOMES[r.session_outcome] || r.session_outcome) : "")]);
   return line;
 }
 function sessionDetails(r) {

@@ -74,7 +74,10 @@
   @media (max-width: 720px) {
     .today-detail { width: 100vw; border-left: 0; padding: 16px 16px 40px; }
     .today-brief .today-row-open { grid-template-columns: 24px minmax(0, 1fr) auto; grid-template-areas: "src who end" ". ask ask"; }
-    .today-brief .row-ask { padding-bottom: 4px; }
+    /* A narrow row reads its ask in two lines (#3519): the room kept clear for the hover verbs belongs to a wide
+       row, and here it left two characters of the request. The verbs sit under the ask, as on a touch screen. */
+    .today-brief .row-ask { padding: 0 0 4px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    .today-brief .row-acts { position: static; transform: none; opacity: 1; pointer-events: auto; padding: 0 0 8px 34px; background: none; }
   }
   .today-brief .qcard { display: block; position: relative; padding: 16px 8px 16px 0; border: 0; border-bottom: 1px solid var(--rule); border-radius: var(--radius); background: none; cursor: pointer;
     animation: today-rise var(--t-state) var(--ease-out) backwards; transition: transform var(--t-state) var(--ease-out), opacity var(--t-state) var(--ease-out); }
