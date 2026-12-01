@@ -64,16 +64,17 @@ def test_the_template_names_no_remote_host_and_loads_no_font():
     assert page.count("<link") == 1 and re.findall(r'<link\b[^>]*?\bhref="([^",]*)', page) == ["data:image/svg+xml"]
 
 
-def test_rail_folds_before_its_places_push_settings_out_of_a_short_desktop():
-    """The rail once scrolled under 712px. Since #3091 it folds its last places under More instead, so Settings and the
-    owner's face stay in view at any height that holds them; the fold is browser-tested (test_rem_rail_browser.py)."""
+def test_a_short_desktop_rail_scrolls_its_places_and_keeps_settings_in_the_window():
+    """#3604 (owner, 2026-12-01): every place is in the rail on a computer. A window too low for them scrolls the
+    places' column, never the whole rail, so Settings and the owner's face stay pinned; nothing folds under More.
+    Browser-tested in test_rem_rail_browser.py."""
     page = TEMPLATE.read_text(encoding='utf-8')
-    # The places' column may be shorter than its content, or there is nothing to measure the overflow against.
+    # The places' column may be shorter than its content, and it is the part that scrolls.
     assert re.search(r'\.rail-menu \{[^}]*min-height: 0;', page)
-    assert 'window.addEventListener("resize", fitRail);' in page  # and it refits when the window changes
-    scrolling = re.search(r'@media \(max-height: (\d+)px\) and \(min-width: 641px\) \{ \.rail \{ overflow-y: auto;', page)
-    # Scrolling is only the last resort, for a window too low for More, Settings and the face (about 270px).
-    assert scrolling and 260 <= int(scrolling[1]) < 400
+    assert re.search(r'@media \(min-width: 641px\) \{\s*#nav \{[^}]*min-height: 0;[^}]*overflow-y: auto;', page)
+    assert re.search(r'\.rail-end \{ flex: none;', page)
+    assert not re.search(r'\.rail \{ overflow-y: auto;', page)  # the rail itself never scrolls Settings away
+    assert 'railOverflows' not in page  # no height rule folds a place any more
 
 
 def test_mail_facts_sum_a_person_seen_under_two_addresses(tmp_path):
