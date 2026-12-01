@@ -289,6 +289,8 @@ function taskView(kind) {
     return;
   }
   const visibleUnderPrivacy = row => !(privacyLevel === "public" && entryPrivacyLevel(row));
+  // The rows Public only leaves out are counted in the page's "hidden" line with its passages (#3586).
+  const leftOut = privacyLevel === "public" ? dedupOpenEntries(open.filter(row => !visibleUnderPrivacy(row) && !row.t.quiet && !staleEntry(row) && (row.t.dir !== "mine" || waitingOnYou(row)))).length : 0;
   const byDirRaw = dir => open.filter(row => visibleUnderPrivacy(row) && (dir === "mine" ? waitingOnYou(row) : row.t.dir === dir && !row.t.quiet && !staleEntry(row)));
   const dirDefs = [
     { id: "mine", title: "Waiting on you", items: dedupOpenEntries(byDirRaw("mine")) },
@@ -500,6 +502,7 @@ function taskView(kind) {
   }
 
   main.appendChild(shell);
+  if (leftOut) main.appendChild(el("p", { class: "privacy-count", "data-n": String(leftOut), text: t(leftOut === 1 ? "1 passage hidden" : "{n} passages hidden", { n: leftOut }) }));
 
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
   document.querySelector(".bau-toast")?.remove();

@@ -1341,7 +1341,7 @@ function search(q, relatedPath = "") {
   const plain = l => (document.documentElement.classList.contains("hide-private") ? unlabelled(l) : privacyLevel === "cover" ? l.replace(/[^.!?。！？\n]*\[sensitive\]/gi, "") : l).replace(/\[W?\d{1,3}\]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`>]/g, "");
   const hidePriv = document.documentElement.classList.contains("hide-private");
   for (const r of REM.records) {
-    if (privateTopicHidden(r) || r.path === "skills/catalog/index.md" || skillReport(r)) continue;
+    if (privateTopicHidden(r) || (typeof publicClosedRecord === "function" && publicClosedRecord(r)) || r.path === "skills/catalog/index.md" || skillReport(r)) continue;
     if (r.category === "sessions") {
       if (sessionText(r).lower.includes(needle)) hits.push({ r, lines: null, sessionLazy: true });
       continue;

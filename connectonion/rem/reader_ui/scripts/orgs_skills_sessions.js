@@ -1120,6 +1120,8 @@ function sessionTranscriptTurn(r, message) {
     el("div", { class: "session-turn-label" }, [owner ? null : sessionToolMark(r), el("span", { text: owner ? t("You") : sessionTool(r).name }),
       el("time", { text: message.time || t("Time not archived"), datetime: (message.time.length === 5 ? r.session_date + "T" + message.time : message.time.replace(" ", "T")) })]), quote]);
 }
+// A transcript nobody labelled turn by turn, and that the owner has not uncovered this visit.
+function sessionRaw(r, messages) { return !liftedTranscripts.has(r.path) && !messages.some(m => m.level); }
 function sessionMissingReply() {
   return el("details", { class: "session-missing" }, [el("summary", { text: t("Assistant activity · not archived") }),
     el("p", { text: t("This archive keeps your turns and the final reply. Intermediate replies and tool results were not retained.") })]);
@@ -1127,7 +1129,11 @@ function sessionMissingReply() {
 function sessionFrame(r) {
   const tool = sessionTool(r), messages = Array.isArray(r.session_messages) ? r.session_messages
     : [...sessionMessages(r).map(m => ({ ...m, role: "user" })), ...(sessionSection(r, "Final reply") ? [{ id: "session-final", role: "assistant", time: "", text: sessionUnquote(sessionSection(r, "Final reply")) }] : [])];
-  const body = el("div", { class: "session-transcript", id: "original-conversation" });
+  // Nothing labels a transcript turn by turn when it is captured, so at 遮敏感 the raw conversation is one covered
+  // passage, lifted with one tap and left open for the visit (#3586). A transcript whose turns do carry levels keeps
+  // those instead.
+  const raw = typeof sessionRaw === "function" && sessionRaw(r, messages);
+  const body = el("div", { class: "session-transcript" + (raw ? " private" : ""), id: "original-conversation", "data-session": r.path, ...(raw ? { "data-level": "sensitive", "data-raw": "" } : {}) });
   for (const message of messages) {
     if (message.role === "assistant") body.appendChild(sessionArchivedTools(r) || document.createDocumentFragment());
     body.appendChild(sessionTranscriptTurn(r, message));
@@ -1446,7 +1452,10 @@ function sessionMessageLink(r, message, text) {
 // The owner's words, literal. A level from the turn's heading makes the quote a labelled passage, which applyPrivacy
 // curtains at 遮敏感 and removes at 只看公开; the words inside stay exactly as typed.
 function sessionQuote(text, level = "") {
-  return el("blockquote", { class: "session-quote" + (level || hasPrivacy(text) ? " private" : ""), ...(level ? { "data-level": level } : {}), text });
+  // A mark typed in the words labels the turn as its heading would (#3586): it used to be .private with no level,
+  // which 遮敏感 never covered.
+  level = level || (/[\[［]sensitive[\]］]/i.test(text) ? "sensitive" : hasPrivacy(text) ? "personal" : "");
+  return el("blockquote", { class: "session-quote" + (level ? " private" : ""), ...(level ? { "data-level": level } : {}), text });
 }
 function sessionFinalReply(r) {
   const text = sessionUnquote(sessionSection(r, "Final reply"));
@@ -1597,7 +1606,8 @@ function sessionRecord(r, heading) {
       // The shared tag row when the session's tags are in the vocabulary; its own session filter links otherwise.
       pageTagRow(r) || el("div", { class: "session-tags" }, (r.session_tags || []).map(tag => el("a", { class: "tag-link", href: sessionHash({ tag }), text: tag })))]),
     el("section", { class: "session-summary" }, [summary ? el("h2", { text: t("Summary") }) : null,
-      el("p", { class: "lede" + (summary ? "" : " session-unsummarised"), text: summary || (sessionOpenText(r) ? t("Not summarised yet") + " — " + unlabelled(sessionOpenText(r)).replace(/\s+/g, " ").slice(0, 160) : t("This session's content is hidden")) })]),
+      // With no summary the lede is the transcript's own first words: raw, so covered with the transcript (#3586).
+      el("p", { class: "lede" + (summary ? "" : " session-unsummarised" + (sessionRaw(r, messages) ? " private" : "")), ...(!summary && sessionRaw(r, messages) ? { "data-level": "sensitive" } : {}), text: summary || (sessionOpenText(r) ? t("Not summarised yet") + " — " + unlabelled(sessionOpenText(r)).replace(/\s+/g, " ").slice(0, 160) : t("This session's content is hidden")) })]),
     attachment.node,
     sessionDecisions(r, messages),
     followups ? el("section", { class: "session-structure session-followups" }, [el("h2", { text: t("Follow-ups") }),
