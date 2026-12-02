@@ -415,6 +415,10 @@ NEXT = {
     "co notion page": HANDLER,
     "co notion db": HANDLER,
     "co notion columns": HANDLER,
+    "co notion create": HANDLER,
+    "co notion append": HANDLER,
+    "co notion add": HANDLER,
+    "co notion update": HANDLER,
     # co granola: each handler names its next command from the inspected folder or note.
     "co granola check": HANDLER,
     "co granola folders": HANDLER,
