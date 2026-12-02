@@ -1,9 +1,9 @@
 """
-Purpose: Notion's REST API for `co notion` — one read-only client, one set of limits
+Purpose: Notion's REST API for `co notion` — one client for reads and writes, one set of limits
 LLM-Note:
   Dependencies: imports from [json, re, time, urllib.parse, httpx, environment.py (setting: process, env file, then the --secret store)] | imported by [cli/commands/notion_commands.py] | tested by [tests/unit/test_notion_commands.py]
   Data flow: credential() = a NOTION_API_KEY exported in the shell, else the `co auth notion` sign-in record (renewed through the OpenOnion broker when expired), else NOTION_API_KEY from the selected env file or the --secret store → call(method, path, body) sends https://api.notion.com/v1/<path> with `Authorization: Bearer <key>` and `Notion-Version: 2025-09-03` → JSON dict | parse_target() turns a link or id into {id, block, view} | data_source() resolves a database link to the one data source it means | read_page() returns properties (typed, paginated), the block tree (nested, bounded) and an explicit coverage record
-  State/Effects: reads NOTION_API_KEY (and optional NOTION_VERSION); network: Notion only. Every request is a read: GET, or the read-only POSTs search and data_sources/<id>/query
+  State/Effects: reads NOTION_API_KEY (and optional NOTION_VERSION); network: Notion only. Reads are GET and the read-only POSTs search and data_sources/<id>/query; writes (create, append, add, update) are POST and PATCH, sent only with --yes
   Integration: row() is the one shape search/db lists print and --json returns | the 2025-09-03 model: a database is a container of data sources; schema, query and rows belong to a data source
   Errors: NotionError(message, next_step, kind, detail). A read's 429, 5xx or transport failure is retried a bounded number of times (attempts and seconds), then reported; a write is retried only on 429, and after a timeout or 5xx it is reported as unknown_outcome, never re-sent
 """
