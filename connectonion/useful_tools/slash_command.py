@@ -113,6 +113,13 @@ class SlashCommand:
         frontmatter = yaml.safe_load(parts[1])
         prompt = parts[2].strip()
 
+        # An empty `---\n---` block loads as None, and anything that is not a
+        # mapping makes the membership tests below raise TypeError instead of
+        # the ValueError this method documents. `_why_the_command_cannot_be_read`
+        # already asks this question for the menu, so both paths now agree.
+        if not isinstance(frontmatter, dict):
+            raise ValueError(f"Command file {filepath} frontmatter is not a mapping")
+
         # Validate required fields
         if "name" not in frontmatter:
             raise ValueError(f"Command file {filepath} missing 'name' field")
