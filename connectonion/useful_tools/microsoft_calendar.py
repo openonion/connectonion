@@ -331,6 +331,7 @@ class MicrosoftCalendar:
             f"Event: {subject}",
             f"Start: {self._format_datetime(start)}",
             f"End: {self._format_datetime(end)}",
+            f"Description: {body}",
             f"Location: {location}",
             f"Meeting: {meeting_url}",
         ]
