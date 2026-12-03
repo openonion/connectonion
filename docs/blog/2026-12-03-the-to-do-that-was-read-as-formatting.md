@@ -1,0 +1,13 @@
+# The to-do that was read as formatting
+
+The to-do tool is the simplest thing an agent can hold: a list of lines, an icon per line, a count at the top. It draws that list after every change, so a long job shows the operator what is done and what is next. The whole file is three hundred lines and the header promises, in the same breath as its other guarantees, that it raises nothing: a missing item comes back as text, not as an exception.
+
+It raised. Ask it to track `Update [/etc/hosts] handler` and the call ends in `rich.errors.MarkupError: closing tag '[/etc/hosts]' at position 12 doesn't match any open tag`. The to-do was never added, the agent's next move is unrecoverable from the reply it got, and the words that broke it are the words of the task itself. `map [/api/v1] to [/api/v2]` fails the same way, and so does anything naming a path in brackets — which is to say, a class of task that is not unusual at all.
+
+The cause is one f-string. Each row was built as `f"[{style}]{text}[/]"`, so the column received a string that the table then parsed as markup. The style half of that string is ours and is meant to be markup; the text half is the agent's and is data. Concatenating them made the second half subject to the rules of the first, and Rich is right to complain about a closing tag that closes nothing. A bracket that opens a tag, like `grep [bold] in the fixture`, does not even get the courtesy of an error — it renders as bold text with the brackets quietly removed, so the operator reads a task that is missing characters it actually had.
+
+The fix is to keep the two halves separate at the boundary: `escape(text)` around the agent's words, plain markup around the icon. One import, one call, and the row renders the task exactly as written, brackets and all, still coloured by status because the colour is applied outside the escaped span.
+
+The part worth keeping is not the one-line change but the sentence in the header that made it a bug instead of a preference. "No exceptions raised" is a promise a caller builds retry logic on, and it had never been tested against input that was not a hand-written fixture. Every existing test used tasks like `Fix authentication bug`, which is markup-neutral by luck. The new tests use five strings with brackets in them, and ten of the twelve fail on the old code — including three that fail by not raising, because the table had silently eaten the brackets.
+
+What is still unproven: this was checked with a console writing to a buffer, not to a terminal, so the colour half of the row is asserted only by the presence of its icon. The `list()` method returns plain text and was never affected, so anything reading the to-do programmatically has been correct throughout; only the picture was wrong.
