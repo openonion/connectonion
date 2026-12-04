@@ -455,7 +455,7 @@ def test_status_lists_profile_directories_and_live_owner(monkeypatch, tmp_path):
     _hold(tmp_path, os.getpid())
     profile = tmp_path / "Profile 2"
     profile.mkdir()
-    (profile / "Preferences").touch()
+    (tmp_path / "ShaderCache").mkdir()
     core = async_mod.AsyncBrowserCore()
     core.browser = FakeContext()
     core._engine_resolution = SimpleNamespace(resolved=engine.SYSTEM)

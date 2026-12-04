@@ -1009,9 +1009,14 @@ class AsyncBrowserCore:
             owner_pid = _profile_lock_holder(directory)
         pid = f" · PID {owner_pid}" if owner_pid and _pid_alive(owner_pid) else ""
         lines = [f"Browser user-data directory: {directory or 'unknown'}{pid}"]
-        if directory:
-            for prefs in sorted(directory.glob("*/Preferences")):
-                lines.append(f"Profile on disk: {prefs.parent}")
+        if directory and directory.is_dir():
+            for folder in sorted(directory.iterdir()):
+                # New profiles exist before Chromium flushes Preferences.
+                standard = folder.name == "Default" or (
+                    folder.name.startswith("Profile ") and folder.name[8:].isdigit()
+                )
+                if folder.is_dir() and (standard or (folder / "Preferences").is_file()):
+                    lines.append(f"Profile on disk: {folder}")
         return "\n".join(lines)
 
     async def engine_status(self) -> dict:
