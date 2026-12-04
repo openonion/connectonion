@@ -17,7 +17,8 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
                   session: dict | None = None, connection=None, images: list[str] | None = None,
                   files: list[dict] | None = None, requester: dict | None = None,
                   mode_policy: HostPermissionPolicy | None = None,
-                  is_admin: bool = False, watch_event: dict | None = None) -> dict:
+                  is_admin: bool = False, watch_event: dict | None = None,
+                  owner: str | None = None) -> dict:
     """POST /input (and WebSocket /ws) with session merge and UI conversion."""
     session = session or {}
     session_id = session.get('session_id')
@@ -39,6 +40,7 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
         policy=mode_policy,
         is_admin=is_admin,
         force_read_only=watch_event is not None,
+        owner=owner,
     )
     # claim_host_prompt() atomically rechecks the verified owner and replaces
     # every SERVER_OWNED_SESSION_KEYS value with the durable server snapshot.

@@ -40,6 +40,7 @@ SERVER_OWNED_SESSION_KEYS = (
     "permissions",
     "approval",
     "requester",
+    "owner",
     "_host_auto_notice_sent",
 )
 
@@ -288,16 +289,22 @@ def claim_host_prompt(
     policy: HostPermissionPolicy | None,
     is_admin: bool,
     force_read_only: bool = False,
+    owner: str | None = None,
 ) -> tuple[Session, bool]:
-    """Atomically claim an idle session and return its prepared prompt state."""
+    """Atomically claim an idle session and return its prepared prompt state.
+
+    `owner` is for the Host's own callers, never a client: a chat channel
+    claims as the chat and a schedule as the schedule, so the session is owned
+    by something other than the one requester of this turn (#3562).
+    """
 
     server_newer = False
 
     def claim(current: Session | None) -> Session:
         nonlocal server_newer
-        owner = session_owner(current)
-        address = requester.get("address") if requester else None
-        if owner and owner != address:
+        held_by = session_owner(current)
+        address = owner or (requester.get("address") if requester else None)
+        if held_by and held_by != address:
             raise _not_found()
         if current is not None and current.status in SessionStorage.UNFINISHED:
             raise _busy()
@@ -320,6 +327,8 @@ def claim_host_prompt(
             session["requester"] = copy.deepcopy(requester)
         else:
             session.pop("requester", None)
+        if owner is not None:
+            session["owner"] = owner
         if policy is not None:
             session = policy.normalized(session, is_admin=is_admin)
         if force_read_only:
