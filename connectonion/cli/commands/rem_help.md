@@ -1748,9 +1748,12 @@ Queue the user's own messages from one Codex or Claude Code session file, so
 they survive when the tool compacts or deletes the transcript. Normally run by a
 hook, not by hand. Fast; no model, no sync.
 
-Usage:    co rem capture FILE --source codex|claude-code
+Usage:    co rem capture [FILE] --source codex|claude-code
 Example:  co rem capture ~/.claude/projects/-work-tide/3994b2ee.jsonl --source claude-code
+Hook:     co rem capture --source claude-code   (PreCompact, PostCompact or SessionEnd; reads transcript_path from stdin)
 Effects:  Appends to the notebook's capture queue. The next sync reads it.
+          Claude Code's compaction summary is queued separately as model-summary (session, tool, trigger, time):
+          the model's paraphrase, never your words. One record per compaction; none without a session id.
 Next:     co rem sync --dry-run
 Back:     co rem advanced --help
 ```
