@@ -1233,15 +1233,21 @@ def background_summary(config: dict) -> str:
     return "manual sync or cron; no supported background scheduler. Stop: co rem stop"
 
 
-def grant_init_sources(root: Path, *, lock_held: bool = False) -> None:
-    """Init grants local sessions and current/future authenticated mail; removal wins."""
+def grant_init_sources(root: Path, *, lock_held: bool = False, mail_only: bool = False) -> None:
+    """Init grants local sessions and current/future authenticated mail; removal wins.
+
+    `mail_only` is the later-mailbox refresh: a mailbox that authenticated after
+    init is covered by that grant, but a coding source the owner subscribed
+    afterwards is not, so it must not be consented here (#2858).
+    """
     from contextlib import nullcontext
     with nullcontext() if lock_held else maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         sources = subscriptions(root)
         for kind in offered_mailboxes(root):
             sources[kind]["enabled"] = True
+        granted = MAIL_KINDS if mail_only else (*KINDS, *MAIL_KINDS)
         for source in sources.values():
-            if source.get("kind") in (*KINDS, *MAIL_KINDS) and source.get("enabled"):
+            if source.get("kind") in granted and source.get("enabled"):
                 source["consented"] = True
                 if source.get("kind") in MAIL_KINDS and mail_available(source["kind"]):
                     source["adapter"] = "available"
@@ -1252,16 +1258,44 @@ def grant_init_sources(root: Path, *, lock_held: bool = False) -> None:
             "granted_by": "init", "summary_value": consent_summary(root), "summary": summary_fingerprint(root)})
 
 
-def refresh_init_mailboxes(root: Path, *, lock_held: bool = False) -> None:
-    """Admit newly connected mail before a scheduled read, without asking again."""
+def refresh_init_mailboxes(root: Path, *, lock_held: bool = False) -> set[str]:
+    """Admit newly connected mail before a scheduled read, without asking again.
+
+    Returns the source names it admitted, so the caller can tell this mailbox's
+    own arrival from a change the owner never approved.
+    """
     agreed = read_json(state_path(root, "consent.json"), {})
     if agreed.get("granted_by") != "init":
-        return
+        return set()
     sources = subscriptions(root)
-    if any(mail_available(kind) and not sources[kind].get("unsubscribed")
-           and (not sources[kind].get("enabled") or not sources[kind].get("consented")
-                or sources[kind].get("adapter") != "available") for kind in MAIL_KINDS):
-        grant_init_sources(root, lock_held=lock_held)
+    admitted = {name for name, source in sources.items()
+                if source.get("kind") in MAIL_KINDS and mail_available(source["kind"])
+                and not source.get("unsubscribed")
+                and (not source.get("enabled") or not source.get("consented")
+                     or source.get("adapter") != "available")}
+    if not admitted:
+        return set()
+    grant_init_sources(root, lock_held=lock_held, mail_only=True)
+    return admitted
+
+
+def _consent_without_new_mail(summary: dict, previous: dict, admitted: set[str]) -> dict:
+    """`summary` with the mailboxes init already covers put back to what was approved.
+
+    A mailbox that authenticated after init is covered by init's grant of future
+    mail (#1946), so its own arrival is not a change. Everything else in the
+    summary still is: `grant_init_sources` used to replace the whole fingerprint
+    before this check ran, which approved an unrelated source, runner, model or
+    schedule change along with the mailbox (#2858).
+    """
+    sources = dict(summary.get("sources") or {})
+    approved = previous.get("sources") or {}
+    for name in admitted:
+        if name in approved:
+            sources[name] = approved[name]
+        else:
+            sources.pop(name, None)
+    return {**summary, "sources": sources}
 
 
 def _consent_changes(previous: dict, current: dict, prefix='') -> list[str]:
@@ -1278,8 +1312,12 @@ def _consent_changes(previous: dict, current: dict, prefix='') -> list[str]:
 
 def ensure_consent(root: Path, *, confirm, mail=(), report_unchanged=False) -> bool:
     """Approve init/start sources; --mail limits new approvals, never revokes prior consent."""
-    refresh_init_mailboxes(root)
     first = not state_path(root, "consent.json").is_file()
+    agreed = read_json(state_path(root, "consent.json"), {}) if not first else {}
+    # Admitting a mailbox that authenticated after init must not also approve a
+    # source, runner, model or schedule the owner never saw (#2858), so read the
+    # approved summary before the refresh rewrites it.
+    admitted = refresh_init_mailboxes(root)
     # A source subscribed after the first start -- a mailbox, a WhatsApp chat --
     # has not been agreed to. Asking only the first time meant it could never be
     # read; asking again whenever one is waiting means it is read only once shown.
@@ -1292,19 +1330,20 @@ def ensure_consent(root: Path, *, confirm, mail=(), report_unchanged=False) -> b
     waiting += offered
     # The same holds for everything else the summary shows. A consent recorded
     # before the summary was, has no fingerprint and is asked for once more.
-    agreed = read_json(state_path(root, "consent.json"), {}) if not first else {}
-    changed = not first and (not isinstance(agreed, dict)
-                             or agreed.get("summary") != summary_fingerprint(root, mail=mail))
+    agreed_summary = agreed.get("summary_value") if isinstance(agreed, dict) else None
+    summary = consent_summary(root, mail=mail)
+    changed = not first and (
+        agreed_summary is None
+        or agreed_summary != _consent_without_new_mail(summary, agreed_summary, admitted))
     if first or waiting or changed:
-        summary = consent_summary(root, mail=mail)
-        if agreed.get('summary_value'):
-            summary = {**summary, 'changes': _consent_changes(agreed['summary_value'], summary)}
+        if agreed_summary is not None:
+            summary = {**summary, 'changes': _consent_changes(agreed_summary, summary)}
         if not confirm(summary):
             return False
         subscribe_read_mail(root, offered)
         approve_sources(root, mail=mail)
     elif report_unchanged:
-        return confirm(consent_summary(root, mail=mail))
+        return confirm(summary)
     return True
 
 
