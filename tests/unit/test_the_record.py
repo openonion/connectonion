@@ -15,12 +15,13 @@ from connectonion import Agent, approvals
 from connectonion.core.tool_executor import execute_single_tool
 from connectonion.network.host.server import _make_ws_exec
 from connectonion.network.trust import TrustAgent
-from connectonion.network.trust.tools import block, promote_to_contact
+from connectonion.network.trust.tools import block, promote_to_contact, promote_to_whitelist
 from connectonion.useful_plugins.tool_approval import tool_approval
 from connectonion.useful_plugins.tool_approval.approval import is_tool_permitted
 from tests.utils.mock_helpers import MockLLM
 
 CONTACT = "0x" + "3" * 64
+WHITELISTED = "0x" + "2" * 64
 STRANGER = "0x" + "4" * 64
 
 
@@ -80,18 +81,21 @@ def test_a_declined_call_is_recorded_as_declined(project):
 def _exec(project, tool, caller):
     trust = TrustAgent("careful", co_dir=project)
     promote_to_contact(CONTACT, project)
+    promote_to_whitelist(WHITELISTED, project)
     permissions = {"greet": {"allowed": True, "source": "config", "reason": "test"}}
     handle = _make_ws_exec(lambda: Agent("t", tools=[greet], llm=MockLLM()), permissions, trust, project)
     return handle(tool, {"name": "bob"}, caller)
 
 
 def test_every_exec_lands_in_the_record(project):
-    assert _exec(project, "greet", CONTACT)["status"] == "success"
+    assert _exec(project, "greet", WHITELISTED)["status"] == "success"
+    assert _exec(project, "greet", CONTACT)["status"] == "error"
     assert _exec(project, "greet", STRANGER)["status"] == "error"
 
     execs = [line for line in _lines(project) if line["path"] == "exec"]
     assert [(e["who"], e["decision"]) for e in execs] == [
-        (f"key:{CONTACT}", "done"),
+        (f"key:{WHITELISTED}", "done"),
+        (f"key:{CONTACT}", "declined"),
         (f"key:{STRANGER}", "declined"),
     ]
     assert "forbidden" in execs[1]["reason"]

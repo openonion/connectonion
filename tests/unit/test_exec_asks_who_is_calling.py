@@ -31,14 +31,17 @@ Nothing asked it.
 
 ## Product boundary
 
-EXEC accepts contact, legacy whitelist, or admin. It is the terminal-style fast
+EXEC accepts the legacy whitelist or an admin. It is the terminal-style fast
 path: no LLM, no session, and no approval dialog. The server-side permission
 whitelist remains authoritative, including its protected-control-file guard.
 Admin remains distinct on control-plane routes rather than ordinary execution.
 
-The remaining half of #653 is the *scope* of what is whitelisted --
-`Bash(co *)` is auto-approved, and `co` is not a read-only tool -- which is
-#652 and a decision about defaults rather than a missing check.
+A contact used to pass this gate as well, on the reading that an invite is the
+normal B2B user grant. That reading stopped holding once the whitelist was
+`Bash(co *)` and `co browser` became a general-purpose driver of the operator's
+logged-in browser: an invited stranger ran arbitrary `co` subcommands as the
+owner with no dialog anywhere (#2506). A contact now converses and asks; running
+a pre-authorised tool is what an admin or a whitelisted address may do.
 """
 
 import asyncio
@@ -153,13 +156,18 @@ class TestWhoMayDriveToolsDirectly:
 
         assert result["status"] == "success"
 
-    def test_a_contact_may_run_a_pre_authorised_tool(self, ws_exec):
-        """An operator-issued invite is the normal B2B user grant."""
+    def test_a_contact_may_not_run_a_whitelisted_tool(self, ws_exec):
+        """An invite is a grant to talk, not to run (#2506).
+
+        It used to pass this gate: the shipped whitelist carries `Bash(co *)`,
+        and `co browser` drives the operator's logged-in browser, so a contact
+        ran arbitrary `co` subcommands as the owner with no dialog anywhere.
+        """
         handler, calls = ws_exec
         result = handler("bash", {"command": "whoami"}, requester_address=CONTACT)
 
-        assert result["status"] == "success"
-        assert calls == ["bash"]
+        assert result["status"] == "error"
+        assert calls == []
 
     def test_a_stranger_may_not(self, ws_exec):
         handler, calls = ws_exec
@@ -172,7 +180,7 @@ class TestWhoMayDriveToolsDirectly:
         handler, _ = ws_exec
         result = handler("bash", {"command": "whoami"}, requester_address=STRANGER)
 
-        assert "contact or admin" in result["error"].lower(), result["error"]
+        assert "admin or a whitelisted" in result["error"].lower(), result["error"]
 
     def test_no_address_is_refused(self, ws_exec):
         handler, calls = ws_exec

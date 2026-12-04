@@ -28,9 +28,9 @@ def test_every_co_command_the_skill_names_exists():
 
 
 def test_an_invite_code_is_never_mailed_and_approval_comes_first():
-    # A contact may EXEC on the host, and mail is forwarded.
+    # An invite admits a stranger to converse with the host, and mail is forwarded.
     from connectonion.network.host.server import EXEC_REQUIRES
-    assert "contact" in EXEC_REQUIRES
+    assert "contact" not in EXEC_REQUIRES
     body = SKILL.read_text(encoding="utf-8")
     assert "Never put an invite code in a handoff email" in body
     # The code the mail carries is handoff-scoped, and the skill says it is not an invite.

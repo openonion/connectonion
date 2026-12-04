@@ -81,7 +81,7 @@ from .session import ActiveSessionRegistry, SessionStorage, SessionViewers, star
 from .session.mode import HostPermissionPolicy
 from .ws_router import run_ws_session
 
-EXEC_REQUIRES = ("admin", "whitelist", "contact")
+EXEC_REQUIRES = ("admin", "whitelist")
 
 
 def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
@@ -101,9 +101,13 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
 
     EXEC is the terminal-style fast path: no LLM, no session, and no approval
     hook. It remains limited to the operator's server-side permission whitelist.
-    An invite grants contact status, so a contact may use those pre-authorised
-    tools just like an admin; it does not grant permission to anything absent
-    from that whitelist.
+
+    A contact used to pass this gate too, on the reading that an invite is the
+    normal B2B user grant. It is a grant to *talk*, not to run: the shipped
+    whitelist carries `Bash(co *)`, and `co browser` drives the operator's
+    logged-in browser, so a contact ran arbitrary `co` subcommands as the owner
+    with no dialog anywhere (#2506). A contact now converses and asks; only an
+    admin or a whitelisted address reaches the whitelist directly.
     """
     def handle_ws_exec(tool_name, args, requester_address=None):
         result = gated_exec(tool_name, args, requester_address)
@@ -135,8 +139,8 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
         level = current_trust_level(trust_agent, requester_address)
         if level not in EXEC_REQUIRES:
             return {"status": "error",
-                    "error": f"forbidden: exec requires a contact or admin, "
-                             f"you are {level}"}
+                    "error": f"forbidden: exec requires an admin or a whitelisted "
+                             f"caller, you are {level}"}
 
         return exec_handler(create_agent, exec_permissions, tool_name, args,
                             owner=(level == "admin"))
@@ -145,7 +149,11 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
 
 
 def _make_remote_browser(remote_browser_service, trust_agent, record_dir=None):
-    """Bind Remote Browser to authenticated contact-or-admin authority."""
+    """Bind Remote Browser to authenticated admin-or-whitelist authority.
+
+    A contact drives a conversation, not the operator's signed-in browser
+    (#2506). The gate is the same one EXEC uses.
+    """
     def handle_remote_browser(request, requester_address=None, transport="unknown"):
         reply = gated_browser(request, requester_address, transport)
         if record_dir:
@@ -185,7 +193,7 @@ def _make_remote_browser(remote_browser_service, trust_agent, record_dir=None):
                 "request_id": request.get("request_id", ""),
                 "code": "FORBIDDEN",
                 "message": (
-                    "Remote Browser requires a contact or admin; "
+                    "Remote Browser requires an admin or a whitelisted caller; "
                     f"the authenticated caller is {level}."
                 ),
                 "retryable": False,

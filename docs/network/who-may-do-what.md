@@ -57,6 +57,33 @@ group:
 On WhatsApp, `careful`'s "ask" has nobody to ask, and no invite code or payment
 travels over chat, so a stranger is not answered.
 
+## Who may run a tool
+
+Being admitted is not the same as being allowed to run. The difference is the
+caller's level:
+
+- **Direct execution (EXEC).** `remote.call` and `co call` require `admin` or
+  `whitelist` (`network/host/server.py`), plus the tool being in the
+  `.co/host.yaml` `permissions` whitelist. A `contact` converses and asks; it
+  does not run a whitelisted tool directly.
+- **Remote Browser** uses the same gate. It drives the operator's signed-in
+  browser, so a contact cannot open it.
+- **The shipped whitelist** includes `Bash(co *)`. `co browser …` and reads of
+  the owner's mail (`co gmail …`, `co outlook …`) are `as_owner` calls: they act
+  in the owner's accounts, so they stop for the owner whatever the whitelist
+  says. `co email send` leaves from the agent's own mailbox, and is
+  `external_effect` rather than `as_owner`.
+- **Who approves.** A special class (`credentials`, `authority`, `money`,
+  `irreversible`, `as_owner`) and an `external_effect` call stop for the owner
+  whenever the requester is not an admin. A connected client does not answer for
+  the owner: the requester's level decides, not whether a socket is open. The
+  refusal says the call needs the owner, at the agent's own terminal.
+
+`admin` is therefore the level that may both run and approve. If you chat with
+your own agent through a connected client and it is not an admin, add that
+address with `co trust admin add <address>`; until then a special-class call is
+refused rather than answered by the session.
+
 - **`co whatsapp consume`** checks a sender before running your command. It
   gives the command the result as `CO_CALLER_ADDRESS` and `CO_CALLER_TRUST`
   (and `CO_CHAT` for the group). These are the same two variables a restricted
