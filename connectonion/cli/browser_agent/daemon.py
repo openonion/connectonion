@@ -1144,6 +1144,8 @@ class BrowserDaemon:
             + session
             + (f" · ended={engine['terminal_reason']}" if engine.get("terminal_reason") else "")
         )
+        if not getattr(self, "_remote_egress", False) and isinstance(self.browser, AsyncBrowserCore):
+            lines.append(self.browser._profile_status())
         # Surface stealth-driver health here so a misconfigured driver (webdriver leak) is
         # visible where users look for browser state, not only in `co doctor`.
         stealth, version, detail = driver_stealth_status()

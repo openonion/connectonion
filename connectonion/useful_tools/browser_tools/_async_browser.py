@@ -618,7 +618,10 @@ class AsyncBrowserCore:
             if page is None or page.is_closed():
                 claimed = {id(candidate) for candidate in self._pages.values()}
                 page = None
-                for candidate in list(getattr(self.browser, "pages", [])):
+                # Attached desktop tabs belong to the user. Allocate co's tabs
+                # in their persistent context without navigating an existing tab.
+                attached = self._paid_run and self._paid_run.closable is not self.browser
+                for candidate in ([] if attached else list(getattr(self.browser, "pages", []))):
                     try:
                         usable = not candidate.is_closed()
                     except Exception:
@@ -839,7 +842,9 @@ class AsyncBrowserCore:
                         **launch_options,
                     )
                     self.playwright = playwright
-                    self.browser = paid_run.closable
+                    self.browser = paid_run.page.context
+                    if policy is not None and paid_run.closable is not self.browser:
+                        raise native_egress_failure()
                     self._paid_run = paid_run
                     if policy is not None and policy.native_preflight is not None:
                         # The paid path gets the same positive control as the
@@ -981,6 +986,38 @@ class AsyncBrowserCore:
             if had_previous_state:
                 return f"Previous stale browser state closed. Browser opened with persistent profile: {profile_dir}"
             return f"Browser opened with persistent profile: {profile_dir}"
+
+    def _profile_status(self) -> str:
+        """Describe the local Chromium user-data directory without opening a page."""
+        if self.browser is None or self._engine_resolution is None:
+            return "Browser profile: no active browser"
+        directory = _lock_dir_for(self._launch_policy, self._engine_resolution.resolved)
+        session = self._paid_run.session if self._paid_run else None
+        owner_pid = getattr(session, "owner_pid", None)
+        if getattr(session, "browser_owned", False):
+            # Onionwright can attach to an existing app before applying launch
+            # options. Only attribute a directory to it when the lock agrees.
+            candidates = [directory] if directory else []
+            if sys.platform == "darwin":
+                from onionwright.browser_owned import product_profile
+                candidates.append(product_profile())
+            directory = next((path for path in candidates
+                              if owner_pid and _profile_lock_holder(path) == owner_pid), None)
+        elif directory is None and session is not None:
+            directory = session.client.home / "profiles" / session.licence.license_address
+        if directory is not None and owner_pid is None:
+            owner_pid = _profile_lock_holder(directory)
+        pid = f" · PID {owner_pid}" if owner_pid and _pid_alive(owner_pid) else ""
+        lines = [f"Browser user-data directory: {directory or 'unknown'}{pid}"]
+        if directory and directory.is_dir():
+            for folder in sorted(directory.iterdir()):
+                # New profiles exist before Chromium flushes Preferences.
+                standard = folder.name == "Default" or (
+                    folder.name.startswith("Profile ") and folder.name[8:].isdigit()
+                )
+                if folder.is_dir() and (standard or (folder / "Preferences").is_file()):
+                    lines.append(f"Profile on disk: {folder}")
+        return "\n".join(lines)
 
     async def engine_status(self) -> dict:
         """Return the immutable engine decision without secrets or local paths."""

@@ -66,7 +66,7 @@ class FakeManager:
 class FakePaidRun:
     def __init__(self):
         self.page = FakePage()
-        self.closable = FakeContext(self.page)
+        self.closable = self.page.context = FakeContext(self.page)
         self.session = SimpleNamespace(
             session_id="paid-session",
             paid_until=1234,
@@ -427,3 +427,39 @@ def test_the_paid_browser_keeps_its_native_screen(monkeypatch):
     browser.close()
 
     assert viewports == []
+
+
+@pytest.mark.asyncio
+async def test_attach_creates_a_tab_in_the_existing_context(monkeypatch):
+    paid = FakePaidRun()
+    desktop = paid.page
+    paid.closable = FakePlaywright()  # browser-level handle, no context cookie API
+    monkeypatch.setattr(async_mod, "ASYNC_BROWSER_AVAILABLE", True)
+    monkeypatch.setattr(async_mod, "async_playwright", lambda: FakeManager(FakePlaywright()))
+
+    async def attach(*args, **kwargs):
+        return paid
+
+    monkeypatch.setattr(engine, "launch_async", attach)
+    core = async_mod.AsyncBrowserCore(engine_resolver=lambda mode: onion_resolution())
+    await core.open_browser()
+
+    assert await core.is_alive()
+    assert core.browser is desktop.context
+    assert desktop.context.pages == [desktop, core.page]
+    assert core.page is not desktop
+
+def test_status_lists_profile_directories_and_live_owner(monkeypatch, tmp_path):
+    import os
+    monkeypatch.setenv("CO_BROWSER_PROFILE_DIR", str(tmp_path))
+    _hold(tmp_path, os.getpid())
+    profile = tmp_path / "Profile 2"
+    profile.mkdir()
+    (tmp_path / "ShaderCache").mkdir()
+    core = async_mod.AsyncBrowserCore()
+    core.browser = FakeContext()
+    core._engine_resolution = SimpleNamespace(resolved=engine.SYSTEM)
+    assert core._profile_status().splitlines() == [
+        f"Browser user-data directory: {tmp_path.resolve()} · PID {os.getpid()}",
+        f"Profile on disk: {profile.resolve()}",
+    ]

@@ -81,7 +81,9 @@ next command. While a paid browser is running, the pin still holds.
 System Chrome and Onion Browser use separate persistent profiles. Cookies and
 fingerprint state are not silently copied between them. `co browser status`
 shows requested/resolved engine, typed reason, and exact artifact when paid;
-it never prints tokens, licence bytes, or paid-cache paths.
+local status also shows the Chromium user-data directory, profile folders on disk, and the browser PID when available.
+To check the exact profile inside that directory (for example, `Default`), open
+`chrome://version` in that browser and read **Profile Path**.
 
 ### The WTF Browser in /Applications (macOS)
 
