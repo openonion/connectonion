@@ -400,7 +400,7 @@ def test_ssh_discovery_links_the_devices_list_to_the_unclaimed_policy(reader, mo
     page.locator("#main h1", has_text="mbp16").wait_for()
     assert policy.get_by_text("Personal context asks first by default. Whose device is this?", exact=True).is_visible()
     assert policy.get_by_text("Marking this as yours lets personal context stay on this device by default.", exact=True).is_visible()
-    assert "SSH config" in page.locator("#main").inner_text()
+    assert page.locator("#main .eyebrow").get_by_text("SSH config", exact=True).is_visible()
     assert policy.get_by_role("button", name="Mine", exact=True).is_visible()
     assert policy.get_by_role("button", name="Someone else's", exact=True).is_visible()
     assert policy.locator(".pol-topics li").count() == 0
@@ -413,7 +413,7 @@ def test_ssh_discovery_links_the_devices_list_to_the_unclaimed_policy(reader, mo
         translated = reader("devices/parrot-local.md", width, language="zh")
         assert "个人信息默认先问你。这台设备是谁的？" in translated.locator("#policy").inner_text()
         assert "标记为你的设备后，个人信息默认可以保存在这台设备上。" in translated.locator("#policy").inner_text()
-        assert "SSH 已知主机" in translated.locator("#main").inner_text()
+        assert translated.locator("#main .eyebrow").get_by_text("SSH 已知主机", exact=True).is_visible()
 
     page = reader("devices/mbp16.md", width)
     page.locator("#policy").get_by_role("button", name="Mine", exact=True).click()

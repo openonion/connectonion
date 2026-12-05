@@ -829,6 +829,9 @@ function activityPanel(r, recent = false, limit = 5) {
 function recordEyebrow(r, person) {
   const k = known(r), children = [el("a", { href: categoryHref(r.category), text: categoryName(r.category) }),
     updatedMarker(r, true)];
+  const sshSource = r.category === "devices" && sshDeviceSource(r);
+  if (sshSource) return el("div", { class: "eyebrow" }, [children[0],
+    el("span", { class: "sep", text: "/" }), el("span", { text: t(sshSource) })]);
   // A node with only a policy file has no page whose dates could be told: its overview says when once (#3542).
   if (r.policy_only) return el("div", { class: "eyebrow" }, [children[0]]);
   const status = !person && statusPill(r);
