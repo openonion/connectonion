@@ -269,7 +269,7 @@ def _ssh_page(name, group):
         *([f"- SSH endpoint: {label(target)}{refs}"] if target else []), "",
         "## What it is", f"Local SSH files name this device.{refs}", "",
         "## What it reads", "Unknown.", "",
-        "## What may flow to it", "Review ownership and topic choices in Policy. Personal context asks first by default.",
+        "## What may flow to it", "This device’s ownership and what can be shared are set in Policy.",
         "", "## Sources", *sources, ""])
 
 

@@ -418,5 +418,14 @@ def test_ssh_discovery_links_the_devices_list_to_the_unclaimed_policy(reader, mo
     page = reader("devices/mbp16.md", width)
     page.locator("#policy").get_by_role("button", name="Mine", exact=True).click()
     page.locator("#policy .pol-facts", has_text="It belongs to you.").wait_for()
+    page = reader("devices/mbp16.md", width)
+    assert page.locator("#policy .pol-facts", has_text="It belongs to you.").is_visible()
+    assert page.get_by_text("Personal context asks first by default.", exact=False).count() == 0
+    saved_copy = page.get_by_text("This device’s ownership and what can be shared are set in Policy.", exact=True)
+    assert saved_copy.is_visible()
+    if artifacts:
+        saved_copy.scroll_into_view_if_needed()
+        page.screenshot(path=str(Path(artifacts) / f"policy-owned-{size}.png"))
+
     devices_list = reader("c=devices", width).locator("#main .hits")
     assert devices_list.get_by_text("SSH config · yours", exact=True).is_visible()
