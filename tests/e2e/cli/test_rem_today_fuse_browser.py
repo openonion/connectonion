@@ -894,3 +894,21 @@ def test_in_chinese_the_card_unfolds_and_the_tab_bar_says_more(today):
     assert page.evaluate(words, isolated_context=False) == ["More", "More", "Tabs"]
     page.evaluate("setInterfaceLanguage('zh')", isolated_context=False)
     assert page.evaluate(words, isolated_context=False) == ["展开", "更多", "标签栏"]
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_today_waiting_on_others_opens_its_list(today, width):
+    page, _, _ = today
+    page.set_viewport_size({"width": width, "height": 900 if width > 400 else 844})
+    page.locator(".others .waiting-more").click()
+    tabs = page.locator(".bau-dirs")
+    theirs = tabs.get_by_role("tab", name="Waiting on others")
+    theirs.wait_for()
+    assert theirs.get_attribute("aria-selected") == "true"
+    assert page.locator("#crumb").inner_text() == "Open threads"
+    if width == 390:
+        assert page.locator("#tabbar .tab.active").get_attribute("aria-current") == "page"
+        assert tabs.evaluate("n => n.scrollWidth <= n.clientWidth")
+    shots = os.environ.get("CO_REM_SHOTS")
+    if shots:
+        page.screenshot(path=str(Path(shots) / f"waiting-on-others-{width}.png"))

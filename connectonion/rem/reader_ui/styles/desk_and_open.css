@@ -713,7 +713,7 @@
   @media (max-width: 880px) {
     .bau-dgrid { grid-template-columns: 1fr; }
     .bau-dirbar { flex-wrap: wrap; gap: 8px 12px; }
-    .bau-dirs { flex: 1 1 auto; min-width: 0; overflow-x: auto; gap: 14px; }
+    .bau-dirs { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; column-gap: 14px; row-gap: 0; }
     .bau-dir, .bau-dir-n, .bau-gh-sel { white-space: nowrap; }
     .bau-row.thread, .bau-row.thread.bau-solo, .bau-open.multi .bau-row.thread { grid-template-columns: 44px minmax(0, 1fr); gap: 6px 8px; padding: 12px 12px 12px 6px; }
     .bau-edge-col, .bau-snip { display: none; }

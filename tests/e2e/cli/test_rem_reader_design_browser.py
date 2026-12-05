@@ -4162,7 +4162,8 @@ def test_round7_home_brief_today_limits_search_and_progressive_disclosure(reader
         assert page.locator('.deal .dd').inner_text() == '2 d'  # the face says its days overdue
     # The access decision cites [4], whose message predates its prose date; its age follows the evidence and it leaves Today.
     assert page.evaluate('todayEntries(threadEntries()).length', isolated_context=False) == 6
-    assert page.locator('.others .waiting-more').get_attribute('href') == '#view=open'
+    href = '#view=open&dir=theirs' if page.evaluate('threadCounts().theirs', isolated_context=False) else '#view=open'
+    assert page.locator('.others .waiting-more').get_attribute('href') == href
     # A static, undrafted mail card opens its recorded provider thread; it
     # cannot promise a live Draft now action. Local completion stays available.
     assert page.locator('.qcard .card-acts a[target="_blank"]').count() == 1
