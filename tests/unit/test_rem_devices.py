@@ -160,3 +160,148 @@ def test_the_page_and_the_policy_file_name_this_machine_the_same_way(tmp_path, m
     assert policy_view.stubs(book.root, {record}) == [stub for stub in policy_view.stubs(book.root, {record})
                                                       if stub["category"] != "devices"]  # no second, page-less device
     assert "Its policy decides" in book.read(record) and "No flow policy yet" not in book.read(record)
+
+
+def _ssh(home, config="", known=""):
+    ssh = home / ".ssh"
+    ssh.mkdir(exist_ok=True)
+    (ssh / "config").write_text(config)
+    (ssh / "known_hosts").write_text(known)
+    return ssh
+
+
+def test_ordinary_ssh_map_preview_write_and_policy(tmp_path, monkeypatch):
+    from pathlib import Path
+    from connectonion.cli.main import app
+    from connectonion.network.trust import flow, nodes
+    from connectonion.rem import devices, policy_view
+
+    book = _book(tmp_path)
+    monkeypatch.setattr(devices, "local_facts", _facts)
+    ssh = _ssh(Path.home(), "Include config.d/*.conf\nHost * !mbp16\n    User private-user\n",
+               "parrot.local ssh-ed25519 FAKEKEY_PAYLOAD\n"
+               "desk.example,Desk.Example ssh-ed25519 FAKEKEY_PAYLOAD\n"
+               "studio-mac ssh-ed25519 FAKEKEY_PAYLOAD\n"
+               "|1|hash|hash ssh-ed25519 FAKEKEY_PAYLOAD\n"
+               "*.pattern,!negated ssh-ed25519 FAKEKEY_PAYLOAD\n"
+               "@revoked revoked.local ssh-ed25519 FAKEKEY_PAYLOAD\n"
+               "@cert-authority ca.local ssh-ed25519 FAKEKEY_PAYLOAD\n")
+    (ssh / "config.d").mkdir()
+    (ssh / "config.d" / "laptop.conf").write_text(
+        "Host mbp16 desktop-two\n HostName desk.example\n IdentityFile ignored-credential-path\n")
+    invoke = lambda *args: CliRunner().invoke(app, ["rem", "--root", str(book.root), *args])
+
+    preview = invoke("--json", "map", "devices", "--dry-run")
+    assert preview.exit_code == 0, preview.output
+    planned = json.loads(preview.output)["data"]
+    assert planned["dry_run"] and not planned["written"]
+    expected = {"devices/studio-mac.md", "devices/mbp16.md", "devices/parrot-local.md"}
+    assert {row["record"] for row in planned["devices"] if row["written"] and row["policy_written"]} == expected
+    assert book.list("devices") == [] and nodes.load(book.root) == []
+
+    before = flow.should_flow(book.root, [{"title": "budget", "level": "personal"}],
+                              ["devices/mbp16"], "ssh", judge=lambda brief: True)
+    written = invoke("map", "devices")
+    assert written.exit_code == 0, written.output
+    assert "devices/mbp16.md: written (ssh)" in written.output
+    assert "devices/parrot-local.md: written (ssh)" in written.output
+    assert set(book.list("devices")) == expected
+    page = book.read("devices/mbp16.md")
+    assert "mbp16, desktop-two" in page and "named entry for desk.example" in page
+    assert "named entry for parrot.local" in book.read("devices/parrot-local.md")
+    assert all(item not in page + preview.output + written.output for item in
+               ["private-user", "FAKEKEY_PAYLOAD", "ignored-credential-path", "revoked.local", "ca.local"])
+
+    policies = policy_view.policies(book.root)
+    policy = policies["devices/mbp16.md"]
+    assert policy["unclaimed"] and not policy["edges"] and not policy["open"] and "reach" not in policy
+    assert policy_view.stubs(book.root, expected) == []
+    assert not (expected & {row["path"] for row in snapshot(book.root, public_only=True)["records"]})
+    after = flow.should_flow(book.root, [{"title": "budget", "level": "personal"}],
+                             ["devices/mbp16"], "ssh", judge=lambda brief: True)
+    assert (after.outcome, after.cls) == (before.outcome, before.cls) == ("ask", "high")
+
+    counts = invoke("--json", "map", "devices")
+    again = invoke("--json", "map", "devices")
+    assert counts.exit_code == again.exit_code == 0
+    assert counts.output == again.output
+    assert all(not row["written"] and not row["policy_written"] for row in json.loads(again.output)["data"]["devices"])
+
+
+def test_ssh_match_and_include_cannot_execute_or_escape(tmp_path):
+    from connectonion.rem.ssh_devices import Config, known_hosts
+
+    outside = tmp_path / "outside.conf"
+    marker = tmp_path / "ran"
+    outside.write_text("Host escaped\n HostName escape.local\n")
+    ssh = _ssh(tmp_path, f"Include {outside}\nInclude link.conf\nInclude id_ed25519\n"
+               f"Match exec 'touch {marker}'\n Include ../outside.conf\n"
+               "Host mbp16\n HostName machine.local\nHost *.local !negative\n"
+               "Host test !test\nHost selected *.pattern\n",
+               "[2001:0db8::1]:2022,[2001:db8::1]:2022 ssh-ed25519 KEY\n"
+               "[machine.local]:2222 ssh-ed25519 KEY\n")
+    (ssh / "link.conf").symlink_to(outside)
+    (ssh / "id_ed25519").write_text("Host secret-key-name\n")
+    config = Config(ssh)
+    assert list(config.aliases) == ["mbp16", "selected"]
+    assert config.target("mbp16") is None and not marker.exists()
+    assert known_hosts(ssh) == [("2001:db8::1", 2022), ("machine.local", 2222)]
+
+
+def test_ssh_retarget_preserves_old_policy_and_does_not_reuse_legacy_alias(tmp_path, monkeypatch):
+    from pathlib import Path
+    from connectonion.network.trust import nodes
+    from connectonion.rem import devices, policy_view
+    from connectonion.rem.files import maintenance_lock
+
+    book = _book(tmp_path)
+    monkeypatch.setattr(devices, "local_facts", _facts)
+    home = Path.home()
+    registry = home / ".co" / "servers.yaml"
+    registry.parent.mkdir(exist_ok=True)
+    registry.write_text("servers:\n  legacy: {ssh: private@mbp16}\n  pinned: {ssh: private@192.0.2.7}\n")
+    nodes.ensure(book.root, "devices/legacy", {"kind": "device", "reach": ["ssh mbp16"]})
+    nodes.set_owner(book.root, "devices/legacy", mine=True)
+    ssh = _ssh(home, "Host mbp16\n HostName old.example\n",
+               "192.0.2.7 ssh-ed25519 KEY\n")
+
+    def scan():
+        with maintenance_lock(book.root):
+            return devices.map_devices(book)
+
+    first = scan()
+    assert {row["record"] for row in first} == {"devices/studio-mac.md", "devices/mbp16.md", "devices/pinned.md"}
+    old = "devices/mbp16.md"
+    old_path = book.root / "devices/mbp16.policy.md"
+    nodes.set_owner(book.root, old[:-3], mine=True)
+    nodes.set_topic(book.root, old[:-3], "budget", ["budget"], "auto")
+    # Legacy reach may coexist with a pinned discovery endpoint after an owner's edit.
+    old_path.write_text(old_path.read_text().replace("kind: device\n", "kind: device\nreach: [ssh mbp16]\n"))
+    book.write(old, book.read(old).replace("- Status: Unknown", "- Status: lost"))
+    policy_before, page_before = old_path.read_bytes(), book.read(old)
+
+    (ssh / "config").write_text("Host mbp16\n HostName new.example\n")
+    (ssh / "known_hosts").write_text("old.example ssh-ed25519 KEY\n192.0.2.7 ssh-ed25519 KEY\n")
+    second = scan()
+    new = next(row["record"] for row in second if row["name"] == "mbp16" and row["written"])
+    assert new not in (old, "devices/legacy.md")
+    assert "new.example" in book.read(new)
+    assert book.read(old) == page_before and old_path.read_bytes() == policy_before
+    policy = policy_view.policies(book.root)[new]
+    assert policy["unclaimed"] and not policy["edges"] and not policy["open"]
+    repeated = scan()
+    assert [r["record"] for r in repeated] == [r["record"] for r in second]
+    assert all(not row["written"] and not row["policy_written"] for row in repeated)
+
+
+def test_standard_map_discovers_ssh_devices(tmp_path, monkeypatch):
+    from pathlib import Path
+    from connectonion.rem import devices
+    from connectonion.rem.map import build_map
+
+    book = _book(tmp_path)
+    monkeypatch.setattr(devices, "local_facts", _facts)
+    _ssh(Path.home(), "Host mbp16\n", "parrot.local ssh-ed25519 KEY\n")
+    result = build_map(book.root, {}, {}, skill_directories=[])
+    assert {row["record"] for row in result["devices"]} == {
+        "devices/studio-mac.md", "devices/mbp16.md", "devices/parrot-local.md"}

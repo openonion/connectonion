@@ -21,7 +21,9 @@ no `AsyncClient`, and every remote agent call crashed.
 
 ## Current preview
 
-Release candidate **1.9.7rc40** fixes `co rem open` after snapshot cache cleanup. Today's Waiting on others link opens the matching list, and task titles have more room next to an open draft drawer on desktop. Phone navigation keeps the waiting filters visible and identifies the current tab for assistive technology. [Candidate notes](releases/1.9.7rc40.md).
+Release candidate **1.9.7rc41** adds support for authorized ordinary SSH devices and device-level context-flow policy. [Candidate notes](releases/1.9.7rc41.md).
+
+Before it, release candidate **1.9.7rc40** fixes `co rem open` after snapshot cache cleanup. Today's Waiting on others link opens the matching list, and task titles have more room next to an open draft drawer on desktop. Phone navigation keeps the waiting filters visible and identifies the current tab for assistive technology. [Candidate notes](releases/1.9.7rc40.md).
 
 Before it, release candidate **1.9.7rc39**: Today uses the Waiting-for-you row, the calendar and the week's weather are on Today again and the night's curve sleeps only where work ran (#3603); one chosen state and lifted tables in every place (#3608); a sensitive passage is frosted glass over a stand-in and its words leave the page until cleared (#3604); every place is in the rail on a computer, with pages for Principles, Decisions, Opportunities and Works (#3091, #3095); the knowledge graph is 3D wherever 3D can run; session pages keep the agent's replies and fold one program's job into one page; replies that need a yes/no or a time offer buttons (#3301). [Candidate notes](releases/1.9.7rc39.md).
 

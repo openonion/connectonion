@@ -1181,13 +1181,18 @@ function policySection(r) {
     event.preventDefault();
     body.setAttribute("aria-expanded", String(body.getAttribute("aria-expanded") !== "true"));
   };
-  // A machine nobody claimed: until he says whose it is, everything stored there asks first.
-  const claim = policy.unclaimed ? el("p", { class: "pol-claim" }, [el("span", { text: t("Nobody has said whose machine this is, so anything stored here asks you first. Whose is it?") }),
-    ...(REM.live ? [["mine", "Mine"], ["other", "Someone else's"]].map(([mode, words]) => {
-      const button = el("button", { type: "button", class: "pol-claim-b", "data-focus": "claim:" + mode, text: t(words) });
+  // The default for personal context still leaves room for explicit topic choices.
+  const claim = policy.unclaimed ? el("p", { class: "pol-claim" }, [el("span", { text: t("Personal context asks first by default. Whose device is this?") })]) : null;
+  if (claim && REM.live) {
+    claim.append(el("span", { id: "pol-mine-note", class: "pol-claim-note",
+      text: t("Marking this as yours lets personal context stay on this device by default.") }));
+    for (const [mode, words] of [["mine", "Mine"], ["other", "Someone else's"]]) {
+      const button = el("button", { type: "button", class: "pol-claim-b", "data-focus": "claim:" + mode,
+        ...(mode === "mine" ? { "aria-describedby": "pol-mine-note" } : {}), text: t(words) });
       button.onclick = () => policySave(r, { action: "owner", mode }, section);
-      return button;
-    }) : [])]) : null;
+      claim.append(button);
+    }
+  }
   const problems = policy.problems.map(problem => el("p", { class: "pol-problem",
     text: t("This line was not counted: {what}", { what: problem.entry }) + (uiLanguage === "zh" ? "（" : " (") + problem.why + (uiLanguage === "zh" ? "）" : ")") }));
   const waiting = policy.waiting ? el("p", { class: "pol-waiting" }, [el("a", { href: "#view=open",

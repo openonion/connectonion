@@ -11,7 +11,7 @@ Experimental: its commands may still change between 1.9.x releases.
 
 Build
   init          Build the notebook from mail, chats and coding sessions, then offer daily updates.
-  map           Make pages for what one source holds, any time: people, orgs, projects. No model.
+  map           Make pages for what one source holds, any time: people, orgs, projects, or local devices. No model.
 Collect — read new mail and sessions
   collect       Read one batch of new material into the notebook.
 Investigate — fill pages from originals
@@ -656,7 +656,7 @@ source gets the new handle added to that page.
 
 Usage:    co rem map [people|orgs|projects|knowledge] --source NAME [--dry-run]
           co rem map people          people from every enabled source
-          co rem map devices         a page for this machine, from local facts (#3506)
+          co rem map devices [--dry-run]  this machine and devices named in local SSH files (#3506, #3542)
 Example:  co rem map people --source wechat --dry-run
           --source    a source from co rem sources (enabled and approved)
           --dry-run   print what it would create and merge; writes nothing
@@ -664,9 +664,10 @@ Example:  co rem map people --source wechat --dry-run
 
 Writes:   new pages under people/, orgs/ or projects/, and handles on existing
           people pages. Read-only with --dry-run.
-          devices: devices/<host>.md from the hostname, the platform,
-          the public address in ~/.co, the notebook root and the CLI version;
-          owner-private, never a key; co rem init writes it too.
+          devices: private pages and their matching policies from local facts,
+          literal Host aliases and named entries in ~/.ssh/known_hosts.
+          No SSH connection or keys recorded. Review the device's Policy section;
+          personal context to an unclaimed device asks first. co rem init maps these too.
 Next:     co rem investigate people --source NAME --new
           If the nightly schedule is on, new pages are investigated automatically,
           first in the queue; check progress with co rem status

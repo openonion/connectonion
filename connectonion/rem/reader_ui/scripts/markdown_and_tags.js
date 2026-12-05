@@ -819,6 +819,10 @@ const STAMP = /^Investigation:[^\n]*$/m;
 const COMMENT = /<!--[\s\S]*?-->/g;
 // A person page's lead as mapping writes it (files.py PERSON_LEAD, #1974): a slot, not a finding.
 const UNFILLED_LEAD = /^(?:Unknown\s*—\s*not investigated yet\.?(?:\s*Last contact[:：]\s*Unknown\.?)?|未知\s*[—–-]+\s*尚未调查[。.]?)$/i;
+function sshDeviceSource(r) {
+  if (r.category !== "devices") return "";
+  return /^- Discovery source: (SSH config · Known host|SSH config|Known host) \[/m.exec(r.original ?? r.text)?.[1] || "";
+}
 const KNOWN = new Map();
 function known(r) {
   const uiLang = typeof uiLanguage !== "undefined" ? uiLanguage : "en";
@@ -858,8 +862,9 @@ function known(r) {
   // The page's own last activity (census.py), never the file's mtime: a map
   // rewrites every project page, and "Recently active" dated them all today.
   const mapLast = r.category === "people" ? (r.mail?.last || "") : "";
-  const last = r.category === "skills" ? (skillUsage(r)?.last || "") : r.last_activity !== undefined ? (r.last_activity || mapLast)
-    : (/\blast(?: contact)?[:：]\s*(\d{4}-\d{2}-\d{2})/i.exec(r.text) || [])[1] || mapLast || String(r.updated || "").slice(0, 10);
+  const sshLast = r.category === "devices" && sshDeviceSource(r) ? /^- Last activity: (\d{4}-\d{2}-\d{2})\b/m.exec(r.original ?? r.text)?.[1] || "" : null;
+  const last = sshLast ?? (r.category === "skills" ? (skillUsage(r)?.last || "") : r.last_activity !== undefined ? (r.last_activity || mapLast)
+    : (/\blast(?: contact)?[:：]\s*(\d{4}-\d{2}-\d{2})/i.exec(r.text) || [])[1] || mapLast || String(r.updated || "").slice(0, 10));
   const summary = r.category === "sessions" ? [parseFacts(r).get("Agent")?.[0]?.value, r.session_time,
     plainLine(parseFacts(r).get("Project")?.[0]?.value || "")].filter(Boolean).join(" · ")
     : plainLine((intro ? { text: intro } : kept.find(k => !MECHANICAL.has(k.title.toLowerCase())) || { text: "" }).text);
@@ -910,7 +915,7 @@ function byActivity(a, b) {
   return auto(a) - auto(b) || rank(a) - rank(b) || known(b).last.localeCompare(known(a).last) || a.title.localeCompare(b.title);
 }
 function statusPill(r) {
-  if (r.category === "sessions") return null;
+  if (r.category === "sessions" || (r.category === "devices" && sshDeviceSource(r))) return null;
   const st = known(r).status;
   // A skill's research state ("Source reviewed", "Getting to know them") is nothing the owner can act on (sprint 13).
   if (st === "Investigated" || r.category === "skills") return null;

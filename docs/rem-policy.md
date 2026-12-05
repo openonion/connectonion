@@ -16,6 +16,30 @@ goes out, one row says what, to whom, who decided and why. Three things hold tha
 A counterpart ("node") is a person, an organisation, an agent, a device or a service:
 `people/…`, `orgs/…`, `agents/…`, `devices/…`, `services/…`.
 
+## Review a discovered device
+
+Run `co rem map devices --dry-run` to see which device pages and policies would be written,
+then run `co rem map devices` to write them. The map stage of `co rem init` does the same
+discovery. For example, a literal `Host mbp16` in `~/.ssh/config` or a named
+`parrot.local` entry in `~/.ssh/known_hosts` can each add a row in **Devices**. Open the row
+in the live reader and go to **Policy** to review the device. Choose **Mine** or **Someone else's**
+there if you know whose machine it is. Use the topic controls in that same section to review what
+may flow. Personal context asks first by default. Marking a device as **Mine** allows personal
+context to stay on it by default. The private page and its sibling
+`devices/<name>.policy.md` are linked by the same name (#3506, #3542).
+
+Discovery reads literal Host names and ordinary named known-hosts entries. Static, unconditional
+`Include` files must stay inside `~/.ssh` and use regular files without links. Hashed names,
+patterns, certificate authority records, and revoked key records do not provide device evidence.
+REM records names, ports, and source labels. It makes no network requests, runs no SSH directives,
+and records no SSH keys, usernames, or authentication settings.
+
+Matching requires a literal endpoint with the same port. Settings such as `Match` and proxies can
+leave an alias unresolved. A registered literal IP can match a direct endpoint. A legacy registered
+alias can point elsewhere, so it stays separate until there is a pinned match. If an alias is
+retargeted, the new endpoint gets a separate unclaimed device. Existing policies and statuses,
+including lost and revoked, stay as the owner left them.
+
 ## A complete policy file
 
 `people/mira-osei.policy.md` (invented data):
