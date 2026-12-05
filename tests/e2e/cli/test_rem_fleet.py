@@ -1,15 +1,19 @@
 """The first fleet slice with two local projects and no account or model."""
 
+import base64
 import hashlib
 import json
 import shutil
+from pathlib import Path
 
 import pytest
+from nacl.exceptions import CryptoError
 from nacl.signing import SigningKey
 from typer.testing import CliRunner
 
 from connectonion.cli.main import app
-from connectonion.rem import fleet_wire
+from connectonion.handoff.sealing import unbox
+from connectonion.rem import fleet, fleet_wire
 
 
 @pytest.fixture
@@ -27,6 +31,7 @@ def devices(tmp_path, monkeypatch):
         policies = project / "notes/devices"
         policies.mkdir(parents=True)
         for label, addr in zip(("laptop", "desktop"), addresses):
+            (policies / f"{label}.md").write_text(f"# {label}\n\n## Facts\n- Status: active [5]\n")
             (policies / f"{label}.policy.md").write_text(
                 f'---\nkind: device\nstore_level: personal\nidentities:\n'
                 f'  - {{id: "{addr}", type: key, verified: owner}}\n'
@@ -160,7 +165,7 @@ def test_reorder_and_crash_before_ack(devices, tmp_path, monkeypatch):
 
 
 def test_policy_checks_entire_revision_and_inputs(devices, tmp_path):
-    invoke, projects, _ = devices
+    invoke, projects, addresses = devices
     source = tmp_path / "staged.md"
     source.write_text("Approved safe summary.", encoding="utf-8")
     add(invoke, 0, source, source="safe", ref="task:123")
@@ -171,8 +176,8 @@ def test_policy_checks_entire_revision_and_inputs(devices, tmp_path):
     bundle = tmp_path / "safe.json"
     report = invoke(0, "export", bundle)
     assert report["exported"] == 1 and report["withheld"] == 2
-    assert b"restricted-token" not in bundle.read_bytes()
-    assert b"mail:other" not in bundle.read_bytes()
+    packet = unbox(SigningKey(bytes([2]) * 32), addresses[0], bundle.read_text())["packet"]
+    assert [row["refs"] for row in packet["items"]] == [["task:123"]]
 
     source.write_text("A derived synthesis.", encoding="utf-8")
     status = invoke(0, "status")
@@ -207,6 +212,7 @@ def test_explicit_inbox_receipt_authenticates_path_sender_and_bytes(devices, tmp
                "sha256": hashlib.sha256(incoming.read_bytes()).hexdigest()}
     log.write_text(json.dumps(receipt) + "\n")
     invoke(1, "apply", incoming, "--ack", ack, error="No authenticated co receive receipt")
+    invoke(1, "apply", incoming, "--ack", ack, "--local-file", error="Inbox files require")
     receipt["from"] = addresses[0]
     receipt["sha256"] = "0" * 64
     log.write_text(json.dumps(receipt) + "\n")
@@ -216,7 +222,130 @@ def test_explicit_inbox_receipt_authenticates_path_sender_and_bytes(devices, tmp
     log.write_text(json.dumps(receipt) + "\n")
     assert invoke(1, "apply", incoming, "--ack", ack)["applied"] == 1
 
-    outer = json.loads(bundle.read_bytes())
-    outer["packet"]["items"][0]["markdown"] = "tampered"
-    bundle.write_text(json.dumps(outer))
-    invoke(1, "apply", bundle, "--ack", tmp_path / "tampered.json", "--local-file", error="signature")
+    assert b"# Synthetic" not in bundle.read_bytes()
+    assert b"projects/fixture" not in bundle.read_bytes()
+    with pytest.raises(CryptoError):
+        unbox(SigningKey.generate(), addresses[0], bundle.read_text())
+
+    raw = bytearray(base64.b64decode(bundle.read_bytes()))
+    raw[-1] ^= 1
+    bundle.write_bytes(base64.b64encode(raw))
+    invoke(1, "apply", bundle, "--ack", tmp_path / "tampered.json", "--local-file", error="Could not decrypt")
+
+
+def test_lost_or_revoked_devices_block_fresh_export_and_stale_import(devices, tmp_path):
+    invoke, projects, _ = devices
+    source = tmp_path / "source.md"
+    source.write_text("Reviewed synthetic summary.", encoding="utf-8")
+    add(invoke, 0, source)
+    stale = tmp_path / "before-revocation.bundle"
+    invoke(0, "export", stale)
+
+    sender_view = projects[0] / "notes/devices/desktop.md"
+    sender_view.write_text(sender_view.read_text().replace("active", "revoked"))
+    fresh = tmp_path / "after-revocation.bundle"
+    invoke(0, "export", fresh, error="devices/desktop is revoked")
+    assert not fresh.exists()
+
+    receiver_view = projects[1] / "notes/devices/laptop.md"
+    receiver_view.write_text(receiver_view.read_text().replace("active", "lost"))
+    ack = tmp_path / "lost-ack.bundle"
+    invoke(1, "apply", stale, "--ack", ack, "--local-file", error="devices/laptop is lost")
+    assert not ack.exists() and not invoke(1, "status")["history"]
+
+
+def test_fleet_send_uses_current_policy_and_the_paired_recipient(devices, tmp_path, monkeypatch):
+    invoke, projects, addresses = devices
+    source = tmp_path / "source.md"
+    source.write_text("New evidence.", encoding="utf-8")
+    add(invoke, 0, source)
+    sent = []
+
+    def deliver(peer, paths, relay):
+        path, = paths
+        assert peer == addresses[1] and relay is None
+        sent.append(fleet_wire.read_file(Path(path)))
+        return 0
+
+    monkeypatch.setattr("connectonion.cli.commands.send_commands.handle_send", deliver)
+    assert invoke(0, "send")["sent"] == 1
+    bundle = tmp_path / "delivered.bundle"
+    bundle.write_bytes(sent[0])
+    ack = tmp_path / "delivered-ack.bundle"
+    invoke(1, "apply", bundle, "--ack", ack, "--local-file")
+    invoke(0, "ack", ack, "--local-file")
+    assert invoke(0, "send")["sent"] == 0
+    assert len(sent) == 1
+    page = projects[0] / "notes/devices/desktop.md"
+    page.write_text(page.read_text().replace("active", "revoked"))
+    invoke(0, "send", error="devices/desktop is revoked")
+    assert len(sent) == 1
+
+
+def test_explicit_no_change_records_success_only_without_a_revision(devices, tmp_path, monkeypatch):
+    invoke, _, _ = devices
+    source = tmp_path / "source.md"
+    source.write_text("Initial evidence.", encoding="utf-8")
+    synth = tmp_path / "synthesis.md"
+    synth.write_text("Current synthesis.", encoding="utf-8")
+    add(invoke, 0, source)
+    initial = invoke(0, "status")
+    old = invoke(0, "publish", synth, "--reviewed", initial["reviewed"], "--version", "manual",
+                 "--level", "personal")
+    assert exchange(invoke, 0, tmp_path, "initial")["exported"] == 2
+
+    source.write_text("New evidence confirms the plan.", encoding="utf-8")
+    add(invoke, 0, source, source_rev="v2")
+    pending = invoke(0, "status")
+    assert pending["publish_due"] and pending["assessment"]["outcome"] == "published"
+    no_change = ["--version", "manual", "--no-change", "Evidence confirms the current plan"]
+    invoke(0, "publish", synth, "--reviewed", initial["reviewed"], *no_change, error="current --reviewed token")
+    invoke(0, "publish", source, "--reviewed", pending["reviewed"], *no_change, error="identical")
+    with monkeypatch.context() as fault:
+        def fail_save(root, state):
+            raise OSError("simulated checkpoint failure")
+        fault.setattr(fleet, "_save", fail_save)
+        invoke(0, "publish", synth, "--reviewed", pending["reviewed"], *no_change, error="checkpoint failure")
+    assert invoke(0, "status")["assessment"] == pending["assessment"]
+
+    recorded = invoke(0, "publish", synth, "--reviewed", pending["reviewed"], *no_change)
+    final = invoke(0, "status")
+    assert recorded["outcome"] == "no-change" and recorded["revision"] == old["revision"]
+    assert not final["publish_due"]
+    assert final["assessment"] == {
+        "outcome": "no-change", "fingerprint": pending["input_fingerprint"], "inputs": pending["inputs"],
+        "reason": "Evidence confirms the current plan", "revision": old["revision"], "version": "manual",
+    }
+    assert final["history"] == pending["history"]
+    assert exchange(invoke, 0, tmp_path, "after-assessment")["exported"] == 1
+    assert invoke(1, "show", json_output=False) == synth.read_bytes()
+
+
+def test_synthesis_with_missing_or_restricted_inputs_never_gets_an_ack(devices, tmp_path):
+    invoke, projects, addresses = devices
+    source = tmp_path / "source.md"
+    source.write_text("Evidence text.", encoding="utf-8")
+    contribution = add(invoke, 0, source, ref="mail:internal-code:1")
+    source.write_text("The synthesis has no forbidden words.", encoding="utf-8")
+    current = invoke(0, "status")
+    synthesis = invoke(0, "publish", source, "--reviewed", current["reviewed"],
+                       "--version", "manual", "--level", "personal")
+    bundle = tmp_path / "synth.bundle"
+    invoke(0, "export", bundle, "--revision", synthesis["revision"])
+    ack = tmp_path / "deferred-ack.bundle"
+    assert invoke(1, "apply", bundle, "--ack", ack, "--local-file")["deferred"] == 1
+    assert not ack.exists() and invoke(1, "status")["assessment"] is None
+
+    policy = projects[0] / "notes/devices/desktop.policy.md"
+    policy.write_text(policy.read_text().replace("---\n", "---\nflow: {never: [internal-code]}\n", 1))
+    denied = tmp_path / "restricted.bundle"
+    report = invoke(0, "export", denied)
+    assert report["withheld"] == 2 and not denied.exists()
+
+    # No ACK may name an exact revision that the peer was never offered.
+    forged = tmp_path / "unoffered-ack.bundle"
+    pair = {"local": addresses[1], "peer": addresses[0], "page": "projects/fixture", "publisher": addresses[0]}
+    fleet_wire.write_packet(forged, pair, {"signing_key": SigningKey(bytes([2]) * 32)}, "ack",
+                            [contribution["revision"]])
+    invoke(0, "ack", forged, "--local-file", error="not exported")
+    assert not any(row["acknowledged"] for row in invoke(0, "status")["history"])

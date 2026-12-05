@@ -7,14 +7,18 @@ import re
 import tempfile
 from pathlib import Path
 
+from nacl.exceptions import CryptoError
+
 from .. import address
+from ..handoff.sealing import box, unbox
+from ..network.file_stash import STASH_BYTES
 from ..network.host.file_inbox import files_dir, received
 from ..project import project_co_dir
 from .files import RemError, safe_path
 
 ADDRESS = re.compile(r"0x[0-9a-f]{64}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
-MAX_BYTES = 10 * 1024 * 1024
+MAX_BYTES = STASH_BYTES
 FORMAT = "co-rem-fleet/1"
 
 
@@ -36,11 +40,16 @@ def read_file(path: Path) -> bytes:
 
 def write_packet(path: Path, pair: dict, keys: dict, kind: str, items: list) -> None:
     packet = {"format": FORMAT, "from": pair["local"], "to": pair["peer"],
-              "page": pair["page"], "kind": kind, "items": items}
+              "page": pair["page"], "publisher": pair["publisher"], "kind": kind, "items": items}
     signature = address.sign(keys, canonical(packet)).hex()
-    data = canonical({"packet": packet, "signature": signature}) + b"\n"
+    try:
+        data = box(keys["signing_key"], pair["peer"], {"packet": packet, "signature": signature}).encode("ascii")
+    except (CryptoError, ValueError) as error:
+        raise RemError("Unable to encrypt to the paired device's address") from error
     if len(data) > MAX_BYTES:
-        raise RemError("Fleet bundle exceeds 10 MiB. Export fewer revisions using --revision")
+        if len(items) == 1:
+            raise RemError("This encrypted revision exceeds the 10 MiB fleet file limit")
+        raise RemError("Fleet file exceeds 10 MiB. Select fewer revisions and retry")
     target = path.expanduser()
     with tempfile.TemporaryDirectory(prefix=".rem-fleet-", dir=target.parent) as directory:
         temporary = Path(directory) / "packet"
@@ -60,7 +69,12 @@ def _received_file(path: Path, peer: str) -> bytes:
     except ValueError as error:
         raise RemError("Supply the explicit path of a file in this project's co receive inbox") from error
     checked = safe_path(inbox, relative)
-    matches = [row for row in received(co_dir) if row.get("path") == relative and row.get("from") == peer]
+    try:
+        receipts = received(co_dir)
+    except ValueError as error:
+        raise RemError("The local co receive receipt log could not be read") from error
+    matches = [row for row in receipts if isinstance(row, dict)
+               and row.get("path") == relative and row.get("from") == peer]
     if not matches:
         raise RemError("No authenticated co receive receipt for that path from the paired peer")
     data = read_file(checked)
@@ -70,15 +84,18 @@ def _received_file(path: Path, peer: str) -> bytes:
     return data
 
 
-def read_packet(path: Path, pair: dict, kind: str, *, local_file: bool) -> list:
+def read_packet(path: Path, pair: dict, keys: dict, kind: str, *, local_file: bool) -> list:
     if local_file and path.expanduser().resolve().is_relative_to(files_dir(project_co_dir()).resolve()):
         raise RemError("Inbox files require their authenticated co receive receipt")
     data = read_file(path) if local_file else _received_file(path, pair["peer"])
     try:
-        outer = json.loads(data)
+        outer = unbox(keys["signing_key"], pair["peer"], data.decode("ascii"))
+    except (CryptoError, ValueError, RecursionError):
+        raise RemError("Could not decrypt a fleet file for this recipient from the paired device") from None
+    try:
         packet, signature = outer["packet"], bytes.fromhex(outer["signature"])
         expected = {"format": FORMAT, "from": pair["peer"], "to": pair["local"],
-                    "page": pair["page"], "kind": kind}
+                    "page": pair["page"], "publisher": pair["publisher"], "kind": kind}
         if (set(outer) == {"packet", "signature"} and set(packet) == {*expected, "items"}
                 and all(packet[key] == value for key, value in expected.items())
                 and isinstance(packet["items"], list)

@@ -4,8 +4,8 @@ import re
 from pathlib import Path
 
 from ..network.trust import flow, nodes
-from . import fleet_wire as wire
-from .files import RemError, maintenance_lock, read_json, state_path, write_json
+from . import devices, fleet_wire as wire
+from .files import Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 
 STATE = "fleet-preview.json"
 PAGE = re.compile(r"projects/[a-z0-9][a-z0-9._-]{0,95}")
@@ -25,21 +25,38 @@ def _save(root, state):
     write_json(state_path(root, STATE), state)
 
 
-def _policy(root, pair):
-    # Always compile from current policy. No stale index can allow a new export.
-    compiled = nodes.compile(root)
-    for identity in (pair["local"], pair["peer"]):
-        device, verified = nodes.resolve(compiled, identity)
+def _active_devices(root, compiled, pair):
+    book = Notebook(root)
+    bound = {}
+    for role in ("local", "peer"):
+        device, verified = nodes.resolve(compiled, pair[role])
         node = compiled["nodes"].get(device, {})
         owned = any(edge["from"] == device and edge["to"] == nodes.OWNER
                     and edge["rel"] == "belongs_to" and edge["verified"] in nodes.VERIFIED
                     for edge in compiled["edges"])
-        if (not verified or not owned or node.get("kind") != "device"
+        if (not verified or not owned or not device.startswith("devices/") or node.get("kind") != "device"
                 or node.get("level") == "blocked" or node.get("store_level") not in nodes.LEVELS):
             raise RemError("Each address needs a verified, owner-held device policy with an explicit storage level")
-    if nodes.resolve(compiled, pair["local"])[0] == nodes.resolve(compiled, pair["peer"])[0]:
+        record = device + ".md"
+        statuses = devices.STATUS.findall(book.read(record)) if book.exists(record) else []
+        ended = next((status for status in statuses if status.casefold() in devices.ENDED), None)
+        if ended:
+            raise RemError(f"Fleet device {device} is {ended.casefold()}")
+        if len(statuses) != 1 or statuses[0].casefold() != "active":
+            raise RemError(f"Fleet device {device} needs a current device page with Status: active")
+        bound[role] = device
+    if bound["local"] == bound["peer"]:
         raise RemError("Pairing needs two distinct device policies")
-    return compiled, nodes.red_lines(root)
+    return bound
+
+
+def _policy(root, pair):
+    # Always compile from current policy. No stale index can allow a new export.
+    compiled = nodes.compile(root)
+    bound = _active_devices(root, compiled, pair)
+    if pair.get("devices", bound) != bound:
+        raise RemError("A paired address moved to a different device policy")
+    return compiled, nodes.red_lines(root), bound
 
 
 def pair(root, keys, peer, page, publisher):
@@ -51,9 +68,9 @@ def pair(root, keys, peer, page, publisher):
     pairing = {"local": local, "peer": peer, "page": page, "publisher": publisher}
     with maintenance_lock(root):
         existing = read_json(state_path(root, STATE), None)
+        _, _, pairing["devices"] = _policy(root, pairing)
         if existing is not None and existing["pair"] != pairing:
             raise RemError("This preview notebook already has a different pairing")
-        _policy(root, pairing)
         if existing is None:
             _save(root, {"pair": pairing, "revisions": {}, "offered": [], "acked": []})
     return pairing
@@ -120,7 +137,13 @@ def add(root, keys, source, markdown, level, refs, source_revision, version, *, 
         return {"revision": row["revision"], "artifact": row["artifact"], "number": row["number"]}
 
 
-def publish(root, keys, markdown, level, version, reviewed, *, rebuild=False):
+def _assessment(current, rows, fingerprint, version, reason=None):
+    return {"outcome": "no-change" if reason is not None else "published",
+            "fingerprint": fingerprint, "inputs": [row["revision"] for row in rows],
+            "revision": current["revision"], "version": version, **({"reason": reason} if reason is not None else {})}
+
+
+def publish(root, keys, markdown, level, version, reviewed, *, rebuild=False, no_change=None):
     with maintenance_lock(root):
         state = _state(root, keys)
         if state["pair"]["publisher"] != keys["address"]:
@@ -129,14 +152,33 @@ def publish(root, keys, markdown, level, version, reviewed, *, rebuild=False):
         if not rows or reviewed != review_token:
             raise RemError("Review the current inputs in fleet status and provide its current --reviewed token")
         current = _synthesis(state)
-        if current and current["fingerprint"] == fingerprint and not rebuild:
+        assessed = state.get("assessment") or current
+        if no_change is not None:
+            return _record_no_change(root, state, current, rows, fingerprint, markdown, version, no_change, rebuild)
+        if assessed and assessed["fingerprint"] == fingerprint and not rebuild:
             return {"outcome": "unchanged", "revision": current["revision"]}
-        if level not in nodes.LEVELS or any(nodes.LEVELS.index(level) < nodes.LEVELS.index(row["level"]) for row in rows):
-            raise RemError("Synthesis must carry at least the most restrictive input level")
+        _check_level(level, rows)
         row = _insert(state, "synthesis", "abstract", markdown, level, version=version,
                       inputs=[row["revision"] for row in rows], fingerprint=fingerprint)
+        state["assessment"] = _assessment(row, rows, fingerprint, version)
         _save(root, state)
         return {"outcome": "published", "revision": row["revision"]}
+
+
+def _check_level(level, rows):
+    if level not in nodes.LEVELS or any(nodes.LEVELS.index(level) < nodes.LEVELS.index(row["level"]) for row in rows):
+        raise RemError("Synthesis must carry at least the most restrictive input level")
+
+
+def _record_no_change(root, state, current, rows, fingerprint, markdown, version, reason, rebuild):
+    if rebuild or not _label(reason.strip()) or not _label(version):
+        raise RemError("--no-change needs a reason and version and cannot be used with --rebuild")
+    if not current or current["markdown"] != markdown:
+        raise RemError("--no-change requires Markdown identical to the current published synthesis")
+    _check_level(current["level"], rows)
+    state["assessment"] = _assessment(current, rows, fingerprint, version, reason.strip())
+    _save(root, state)
+    return {"outcome": "no-change", "revision": current["revision"], "reason": reason.strip()}
 
 
 def _synthesis(state):
@@ -185,13 +227,14 @@ def _dependencies(row, revisions):
 
 
 def _allowed(row, dependencies, policy, pairing, target):
-    compiled, red = policy
+    compiled, red, _ = policy
     facts = []
     for item in [row, *dependencies]:
         # Classify every field eligible for disclosure, including source refs,
         # versions and prose. Uncertain material must be staged as sensitive.
-        text = "\n".join([item["source"], item["version"], item["markdown"], item.get("source_revision", ""),
-                          *item.get("refs", [])])
+        text = "\n".join([pairing["page"], item["author"], item["kind"], item["source"], item["version"],
+                          item["artifact"], item["revision"], item["markdown"], item.get("source_revision", ""),
+                          *item.get("refs", []), *item.get("inputs", [])])
         facts.append({"title": text, "tags": [pairing["page"], item["source"]], "level": item["level"]})
     return flow.classify(compiled, red, facts, [target])[0] == "recoverable"
 
@@ -248,8 +291,8 @@ def apply(root, keys, path, ack_path, *, local_file=False):
     with maintenance_lock(root):
         state = _state(root, keys)
         pairing = state["pair"]
-        rows = wire.read_packet(path, pairing, "bundle", local_file=local_file)
         policy = _policy(root, pairing)
+        rows = wire.read_packet(path, pairing, keys, "bundle", local_file=local_file)
         for row in rows:
             _validate(row, pairing, pairing["peer"])
         accepted, deferred, withheld, added = set(), 0, 0, 0
@@ -279,7 +322,8 @@ def apply(root, keys, path, ack_path, *, local_file=False):
 def acknowledge(root, keys, path, *, local_file=False):
     with maintenance_lock(root):
         state = _state(root, keys)
-        items = wire.read_packet(path, state["pair"], "ack", local_file=local_file)
+        _policy(root, state["pair"])
+        items = wire.read_packet(path, state["pair"], keys, "ack", local_file=local_file)
         if not _ids(items) or not set(items) <= set(state["offered"]):
             raise RemError("ACK contains IDs that were not exported to this paired peer")
         new = set(items) - set(state["acked"])
@@ -297,11 +341,13 @@ def status(root, keys):
     history = [{**{key: value for key, value in row.items() if key != "markdown"},
                 "current": rid in current_ids, "acknowledged": rid in state["acked"]}
                for rid, row in state["revisions"].items()]
-    return {**state["pair"], "reviewed": reviewed, "input_fingerprint": fingerprint,
+    assessment = state.get("assessment")
+    assessed = assessment or current
+    return {**state["pair"], "reviewed": reviewed, "input_fingerprint": fingerprint, "assessment": assessment,
             "inputs": [row["revision"] for row in rows], "history": history,
             "synthesis": current["revision"] if current else None,
             "publish_due": (state["pair"]["publisher"] == keys["address"] and bool(rows)
-                            and (not current or current["fingerprint"] != fingerprint))}
+                            and (not assessed or assessed["fingerprint"] != fingerprint))}
 
 
 def markdown(root, keys, revision):

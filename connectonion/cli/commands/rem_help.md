@@ -51,6 +51,8 @@ Settings
   morning       Preview or send one quiet morning note.
   doctor        Check that everything the notebook needs is installed.
   history       Check or archive old background investigation chats for this notebook.
+Exchange Markdown
+  fleet         Exchange reviewed Markdown revisions with one paired device.
 
 Options (before the command):
   --root DIR    The notebook folder (default ~/.co/rem).
@@ -70,7 +72,7 @@ Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
 Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, reflect,
-              reflections, propose, review, capture, projects, policy, fleet)
+              reflections, propose, review, capture, projects, policy)
 Old names:    unfinished, people, daily, subscriptions, subscribe, unsubscribe, route
               and usage remain compatibility aliases and print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem collect
@@ -1178,8 +1180,6 @@ Experimental: session capture (#1520)
   capture       Queue the user's messages from one coding-session file. Run by a hook.
 Experimental: project pages from your own messages (#1943)
   projects      Write project pages from what you typed to Codex and Claude Code.
-Experimental: paired project Markdown (#3628)
-  fleet         Exchange reviewed Markdown revisions with one paired device.
 
 Back:     co rem --help
 ```
@@ -1972,23 +1972,27 @@ Back: co rem --help
 
 ```
 Exchange reviewed Markdown revisions with one paired device. Experimental.
-Both devices need verified device policies and the same project ID and publisher.
+Both devices need active device pages, verified policies and the same project ID and publisher.
 Run from the project with the paired ConnectOnion identity.
+Usage:    co rem fleet [COMMAND]
 
+Commands
   pair       Pair the notebook for one project.
   add        Keep a reviewed contribution or owner correction.
   status     See history, provenance, and whether the publisher has new evidence.
   publish    Save a reviewed synthesis against the current input set.
   export     Write eligible revisions awaiting acknowledgment.
+  send       Export with current policy and send to the paired device.
   apply      Apply one signed bundle and write its ACK.
   ack        Record acknowledgment for exact revisions.
   show       Print exact Markdown bytes for the current synthesis or a revision.
 
-Use co send to deliver the exported file and co receive to find its path. Apply
-that explicit path and send back its ACK the same way. This preview works with
-synthetic Markdown and standalone project history. It does no model work and
-runs only on explicit commands. See docs/cli/rem-fleet-preview.md for a fixture.
-Back:     co rem advanced
+Use fleet send to deliver a fresh bundle to the paired device and co receive
+to find its path. Apply that explicit path and return its ACK with co send.
+This preview uses synthetic Markdown and standalone project history. It runs
+on explicit commands and does no model work. See docs/cli/rem-fleet-preview.md.
+Example:  co rem fleet status
+Back:     co rem --help
 ```
 
 ## co rem fleet pair
@@ -1997,8 +2001,10 @@ Back:     co rem advanced
 Pair this notebook with one device for one project.
 Usage:    co rem fleet pair PEER --page projects/ID --publisher ADDRESS
 Use the full peer and publisher addresses. Publisher is one of the two paired
-addresses. Both notebooks need verified policies for both devices. Choose the
-shared project ID from established project identity or supporting citations.
+addresses. Both notebooks need active pages and verified policies for both
+devices. Choose the shared project ID from established project identity or
+supporting citations.
+Example:  co rem fleet pair "$DESKTOP" --page projects/aurora --publisher "$LAPTOP"
 Back:     co rem fleet
 ```
 
@@ -2015,6 +2021,7 @@ Options:  --ref may repeat. Use stable, scoped evidence refs and a source revisi
 Use a stable source name per device. To retain divergent legacy Markdown, each
 device adds its own original under the same paired project only where identity
 or citations support the match. Originals remain in their original locations.
+Example:  co rem fleet add mail.md --source mail --ref mail:demo:42 --source-revision v1 --version manual-v1 --level personal
 Back:     co rem fleet
 ```
 
@@ -2025,6 +2032,7 @@ List the project's revisions and provenance, the current synthesis, and whether
 the designated publisher has changed evidence. Reviewed is the token for the
 exact inputs in this view. This command does no model work.
 Usage:    co rem fleet status
+Example:  co rem fleet status
 Back:     co rem fleet
 ```
 
@@ -2036,44 +2044,62 @@ Usage:    co rem fleet publish FILE --reviewed TOKEN --version VERSION
 Options:  --level public|personal|sensitive applies to the entire revision and
           must be at least as restrictive as every input. Default sensitive.
           --rebuild explicitly revises a synthesis against unchanged evidence.
+          --no-change REASON records a successful local assessment for reviewed
+          evidence if FILE is byte-identical to current Markdown. No revision.
 Read the current contributions with fleet show and use the Reviewed token from
 fleet status. Publish skips unchanged evidence and corrections by default.
+Example:  co rem fleet publish synthesis.md --reviewed "$REVIEWED" --version manual-v1 --level personal
 Back:     co rem fleet
 ```
 
 ## co rem fleet export
 
 ```
-Write a signed bundle of reviewed revisions that policy allows to the paired
-device. Only locally authored, unacknowledged revisions are eligible.
+Write a signed, recipient-encrypted bundle of reviewed revisions that policy
+allows to the paired device. Only locally authored, unacknowledged revisions are eligible.
 Usage:    co rem fleet export NEW_FILE [--revision REVISION ...]
 If no revisions are eligible, no file is written. Transfer only the bundle
-produced by this run. After policy changes, retry with a fresh export.
+produced by a fresh export immediately before transfer. After a policy change,
+discard older exports and check policy again.
+Example:  co rem fleet export aurora.bundle
+Back:     co rem fleet
+```
+
+## co rem fleet send
+
+```
+Recheck policy, export a fresh encrypted bundle and deliver it to the paired
+device using co send. For delivery retries run this command again. Revisions
+already acknowledged are omitted. If none are eligible, sends nothing.
+Usage:    co rem fleet send [--revision REVISION ...]
+Example:  co rem fleet send
 Back:     co rem fleet
 ```
 
 ## co rem fleet apply
 
 ```
-Apply one explicitly named signed bundle without calling a model. Write a signed
-ACK for revisions accepted, including already present revisions. Replay a bundle
-with a new ACK path if delivery of its ACK failed. Revisions missing synthesis
-inputs can be replayed after the inputs arrive.
+Apply one explicitly named encrypted, signed bundle without calling a model.
+Write an encrypted, signed ACK for accepted revisions, including revisions
+already present. Replay the bundle with a new ACK path after a lost ACK. If
+synthesis inputs are missing, replay the bundle once those inputs arrive.
 Usage:    co rem fleet apply FILE --ack NEW_FILE [--local-file]
 By default FILE needs an authenticated receipt for the paired sender at that
 path with that checksum. --local-file accepts an explicitly copied file outside
 the co receive inbox and still verifies its signature, pairing and policy.
+Example:  co rem fleet apply .co/inbox/files/2026-12-06/rem-fleet.bundle --ack aurora-ack.bundle
 Back:     co rem fleet
 ```
 
 ## co rem fleet ack
 
 ```
-Record a signed acknowledgment from the paired device for exact exported
+Record an encrypted, signed acknowledgment from the paired device for exact exported
 revisions. Further exports omit those revisions.
 Usage:    co rem fleet ack FILE [--local-file]
 By default FILE needs a matching co receive receipt. Use --local-file for a
 manually copied ACK, which must still be signed by the paired device.
+Example:  co rem fleet ack .co/inbox/files/2026-12-06/aurora-ack.bundle
 Back:     co rem fleet
 ```
 
@@ -2083,5 +2109,6 @@ Back:     co rem fleet
 Print exact Markdown bytes for the current synthesis or for a revision from
 fleet status. With REM's --json, return the Markdown string in the JSON result.
 Usage:    co rem fleet show [REVISION]
+Example:  co rem fleet show
 Back:     co rem fleet
 ```

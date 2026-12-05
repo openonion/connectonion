@@ -13,6 +13,12 @@ also available through `co rem --help` and each subcommand's `--help` page.
 Old command names (`unfinished`, `people`, `daily`, `subscribe`, `subscriptions`,
 `unsubscribe`, `route`, `usage`) remain compatibility aliases and print their new name.
 
+## Paired project Markdown preview
+
+Use `co rem fleet` to exchange reviewed Markdown for one agreed project
+between two paired devices. A receiving device applies revisions without
+calling a model. See the [preview walkthrough](rem-fleet-preview.md).
+
 ## What it is
 
 **co rem enables decentralized context flow.** It connects context from your

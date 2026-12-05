@@ -1,8 +1,10 @@
 """Explicit owner commands for the two-device REM Markdown preview."""
 
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
-from typing import List
+from tempfile import TemporaryDirectory
+from typing import List, Optional
 
 import typer
 
@@ -26,12 +28,20 @@ def _draw(data):
 def _status_draw(data):
     lines = [_draw({key: data[key] for key in ("page", "local", "peer", "publisher", "publish_due", "reviewed",
                                               "input_fingerprint", "synthesis")})]
+    if assessment := data["assessment"]:
+        lines.append(f"Last assessment: {assessment['outcome']} ({assessment['fingerprint']})")
+        if reason := assessment.get("reason"):
+            lines.append(f"  Reason: {reason}")
     for row in data["history"]:
         flags = ", ".join(label for label, present in (("current", row["current"]),
                                                         ("acknowledged", row["acknowledged"])) if present)
         lines.append(f"{row['kind']} {row['source']} r{row['number']} · {row['level']}" + (f" · {flags}" if flags else ""))
         lines.append(f"  {row['revision']}")
         lines.append(f"  Author {row['author']}")
+        provenance = f"  Version {row['version']}"
+        if source_revision := row.get("source_revision"):
+            provenance += f" · Source revision {source_revision}"
+        lines.append(provenance)
         citations = row.get("refs") or row["inputs"]
         for citation in citations:
             lines.append(f"  Cites {citation}")
@@ -72,13 +82,31 @@ def add_fleet_app(rem, factory, handle):
     @app.command("publish", cls=verbatim(name + " publish"))
     def publish(ctx: typer.Context, file: Path, reviewed: str = typer.Option(..., "--reviewed"),
                 version: str = typer.Option(..., "--version"), level: str = typer.Option("sensitive", "--level"),
-                rebuild: bool = typer.Option(False, "--rebuild")):
+                rebuild: bool = typer.Option(False, "--rebuild"),
+                no_change: Optional[str] = typer.Option(None, "--no-change")):
         result(ctx, lambda root, keys: fleet.publish(root, keys, fleet_wire.read_file(file).decode("utf-8"),
-                                                     level, version, reviewed, rebuild=rebuild))
+                                                     level, version, reviewed, rebuild=rebuild,
+                                                     no_change=no_change))
 
     @app.command("export", cls=verbatim(name + " export"))
     def export(ctx: typer.Context, output: Path, revision: List[str] = typer.Option([], "--revision")):
         result(ctx, lambda root, keys: fleet.export(root, keys, output, revision))
+
+    @app.command("send", cls=verbatim(name + " send"))
+    def send(ctx: typer.Context, revision: List[str] = typer.Option([], "--revision")):
+        from .send_commands import handle_send
+
+        def deliver(root, keys):
+            with TemporaryDirectory(prefix="co-rem-fleet-") as directory:
+                path = Path(directory) / "rem-fleet.bundle"
+                report = fleet.export(root, keys, path, revision)
+                if report["exported"]:
+                    with redirect_stdout(sys.stderr):
+                        code = handle_send(report["peer"], [str(path)], None)
+                    if code:
+                        raise RemError("Fleet transport failed. Retry with fleet send")
+                return {"sent": report["exported"], "withheld": report["withheld"], "peer": report["peer"]}
+        result(ctx, deliver)
 
     @app.command("apply", cls=verbatim(name + " apply"))
     def apply(ctx: typer.Context, file: Path, ack: Path = typer.Option(..., "--ack"),
