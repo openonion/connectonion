@@ -400,7 +400,12 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7rc40
+## Current Version: 1.9.7rc41
+Release candidate 1.9.7rc41 for 1.9.7 adds support for authorized ordinary SSH devices and device-level context-flow policy. Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc41.md).
+
+- 1.9.7rc41 (authorized ordinary SSH devices and device context-flow policy).
+
+### Previous candidate: 1.9.7rc40
 Release candidate 1.9.7rc40 for 1.9.7 fixes `co rem open` after snapshot cache cleanup and restores readable Today rows and Waiting on others navigation (#3624). Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc40.md).
 
 - 1.9.7rc40 (REM snapshot recovery, Today task row width, and Waiting on others navigation #3624).
