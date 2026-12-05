@@ -23,7 +23,7 @@ ROOT_COMMANDS = ["init", "map", "collect", "investigate", "deepen", "enrich", "m
                  "open", "list", "show", "search", "start", "stop", "status", "task", "exec", "next", "submit",
                  "sources", "config", "upgrade", "logs", "morning", "doctor", "history"]
 ADVANCED = ["scan", "backfill", "map-skills", "import", "stub", "merge", "person", "policy", "reflect", "reflections", "propose", "review", "capture",
-            "projects"]
+            "projects", "fleet"]
 OLD_NAMES = {"unfinished": "investigate", "people": "list people --aliases", "daily": "sync",
              "subscriptions": "sources", "subscribe": "sources add", "unsubscribe": "sources remove",
              "route": "config set", "usage": "logs --usage"}
@@ -66,7 +66,7 @@ def test_every_command_and_subcommand_has_a_page():
     names = set(pages())
     for command in [*ROOT_COMMANDS, *ADVANCED, "advanced"]:
         assert f"co rem {command}" in names, command
-    for group in ("sources", "config", "projects", "decisions", "import", "policy"):
+    for group in ("sources", "config", "projects", "decisions", "import", "policy", "fleet"):
         for sub in REM.commands[group].commands:
             assert f"co rem {group} {sub}" in names, (group, sub)
 
