@@ -21,7 +21,9 @@ no `AsyncClient`, and every remote agent call crashed.
 
 ## Current preview
 
-Release candidate **1.9.7rc41** adds support for authorized ordinary SSH devices and device-level context-flow policy. [Candidate notes](releases/1.9.7rc41.md).
+Release candidate **1.9.7rc42** previews moving published REM Markdown between devices. [Candidate notes](releases/1.9.7rc42.md).
+
+Before it, release candidate **1.9.7rc41** adds support for authorized ordinary SSH devices and device-level context-flow policy. [Candidate notes](releases/1.9.7rc41.md).
 
 Before it, release candidate **1.9.7rc40** fixes `co rem open` after snapshot cache cleanup. Today's Waiting on others link opens the matching list, and task titles have more room next to an open draft drawer on desktop. Phone navigation keeps the waiting filters visible and identifies the current tab for assistive technology. [Candidate notes](releases/1.9.7rc40.md).
 
