@@ -1863,7 +1863,7 @@ function othersWidget(counts) {
   if (!counts.theirs && !counts.mine && !outcomes && !problems)
     return el("p", { id: "today-others", class: "quiet-line nothing-open", text: t("Nothing is open between you and anyone right now.") });
   // What others owe is a list to read, so it is a worded link to that list, not a big number to stare at.
-  const cell = counts.theirs ? el("a", { class: "pair-cell waiting-more", href: "#view=open", text: t("See the {n} you are waiting on others for →", { n: counts.theirs }) })
+  const cell = counts.theirs ? el("a", { class: "pair-cell waiting-more", href: openHref({ dir: "theirs", tag: "" }), text: t("See the {n} you are waiting on others for →", { n: counts.theirs }) })
     : counts.mine ? el("a", { class: "pair-cell waiting-more", href: "#view=open" }, [el("span", { text: t("Everything open") + " →" })]) : null;
   // A batch that can go names itself; a heading of "Waiting on others" over it read as if the batch were theirs.
   const ready = outcomes && (REM.approval_outcomes || []).some(item => !item.blocked);

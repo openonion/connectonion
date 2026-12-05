@@ -197,7 +197,8 @@ function renderRailEnd(active) {
 // Phone (D-123): the rail and the ⌘K bar give way to a floating tab bar: 今天 · 等你 · 人物 · 搜索 · 更多.
 function renderTabbar(active) {
   const bar = document.getElementById("tabbar"), toggle = bar.querySelector(".nav-toggle");
-  const tab = (key, iconName, title, link, badge) => el("a", { href: link, class: "tab" + (active === key ? " active" : "") }, [icon(iconName), badge, el("span", { text: title })]);
+  const tab = (key, iconName, title, link, badge) => el("a", { href: link, class: "tab" + (active === key ? " active" : ""),
+    ...(active === key ? { "aria-current": "page" } : {}) }, [icon(iconName), badge, el("span", { text: title })]);
   const search = el("button", { type: "button", class: "tab tab-search" }, [icon("search"), el("span", { text: t("Search") })]);
   search.onclick = () => { document.body.classList.add("searching"); document.getElementById("q").focus(); };
   bar.setAttribute("aria-label", t("Tabs"));

@@ -12,6 +12,12 @@
   .today-brief .today-row.on { background: var(--viridian-wash); }
   .today-brief .today-row-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-cell); }
   .today-brief .row-let-go .what { color: var(--grey); }
+  /* Keep both the timing and the hover actions while leaving the task text room beside an open drawer. */
+  @media (min-width: 881px) and (hover: hover) {
+    .today-brief .bau-right { flex-direction: column; align-items: flex-end; gap: 4px; }
+    .today-brief .bau-hover-acts { order: 0; }
+  }
+
   /* The rest of the queue is a row of its own, never a footnote: 7 more items are 7 more things to do. */
   .today-brief .today-more { display: block; border-top: var(--hair) solid var(--rule); }
   .today-brief .today-more-open { display: flex; align-items: center; min-height: 46px; padding: 0 18px 0 52px; color: var(--grey);

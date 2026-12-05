@@ -4359,6 +4359,55 @@ def test_a_build_rendered_after_its_partner_still_names_the_same_time(tmp_path, 
     assert reader.page_path(root, "file.html") is None
 
 
+@pytest.mark.parametrize("gone", ["before-open", "during-copy", "both-pages"])
+def test_open_recovers_when_the_manifest_names_a_missing_snapshot(tmp_path, monkeypatch, gone):
+    from pathlib import Path
+
+    reader = _cached_reader(tmp_path, monkeypatch)
+    monkeypatch.setenv("CONNECTONION_REM_CACHE", str(tmp_path / "cache"))
+    root = tmp_path / "rem"
+    prepare(root)
+    notebook = Notebook(root)
+    notebook.write("people/alice.md", "# Alice Example\n")
+    first = reader.open_snapshot(root, launch=False)
+    stable = Path(first["page"])
+    generation = reader._cache_dir() / reader._manifest(root)["files"]["file.html"]
+    queued = []
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: queued.extend(builds) or True)
+
+    if gone == "during-copy":
+        os.utime(stable, ns=(0, 0))  # force a copy from the generation
+        read_text = Path.read_text
+
+        def prune_before_read(path, *args, **kwargs):
+            if path == generation:
+                generation.unlink()
+            return read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", prune_before_read)
+    else:
+        generation.unlink()
+        if gone == "both-pages":
+            stable.unlink()
+            notebook.write("people/bruno.md", "# Bruno Example\n")
+
+    opened = reader.open_snapshot(root, launch=False)
+    assert opened["link"] == first["link"]
+    text = stable.read_text(encoding="utf-8")
+    assert "Alice Example" in text
+    if gone == "both-pages":
+        assert "Bruno Example" in text
+        assert queued == []
+    else:
+        assert queued == ["file"]
+        assert "being built" in opened["note"]
+        assert not generation.exists()
+        reader.refresh(root, ["file"])
+        rebuilt = reader._cache_dir() / reader._manifest(root)["files"]["file.html"]
+        assert rebuilt.is_file() and rebuilt != generation
+        assert stable.read_text(encoding="utf-8") == rebuilt.read_text(encoding="utf-8")
+
+
 def test_a_stop_between_the_manifest_and_the_stable_link_is_repaired_on_read(tmp_path, monkeypatch):
     import json as _json
     reader = _cached_reader(tmp_path, monkeypatch)

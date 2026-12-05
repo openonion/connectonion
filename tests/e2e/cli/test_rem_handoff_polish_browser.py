@@ -211,6 +211,12 @@ def test_completed_codex_task_draft_drawer_opens_full_screen(today, size):
     panel = page.locator('#evidence-panel')
     panel.get_by_text('Reply draft prepared', exact=True).wait_for()
     assert panel.get_by_role('region', name='Reply draft').is_visible()
+    if width == 1440:
+        row = page.locator('.today-row').first
+        title = row.locator('.bau-main')
+        assert title.bounding_box()['width'] >= row.bounding_box()['width'] / 3
+        report = title.locator('.handed')
+        assert report.evaluate("node => node.offsetHeight / parseFloat(getComputedStyle(node).lineHeight)") <= 2
     actions = panel.locator('.mail-actions')
     write = actions.get_by_role('button', name='Write full screen', exact=True)
     assert write.is_visible()
