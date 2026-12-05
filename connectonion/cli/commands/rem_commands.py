@@ -238,21 +238,33 @@ def _decoding(trace):
 
 
 def _map_devices(ctx, root, source: str, dry_run: bool):
-    """`co rem map devices`: this machine's own page from local facts, no model, no network (#3506)."""
-    from ...rem.devices import local_facts, map_this_device, page
+    """Preview or map local and SSH device evidence."""
+    from ...rem.devices import map_devices
     from ...rem.files import Notebook, RemError, maintenance_lock
     if source:
-        raise RemError("Devices come from this machine's own facts, not a source: co rem map devices")
+        raise RemError("Device discovery uses local files. Run co rem map devices without --source")
     if dry_run:
-        return page(local_facts(root)), ["map", "devices"]
-    with maintenance_lock(root):
-        result = map_this_device(Notebook(root))
-    if not result["record"]:
-        return "No device page: nothing on this machine names it (no hostname, no identity in ~/.co)", ["init"]
+        rows = map_devices(Notebook(root), dry_run=True)
+    else:
+        with maintenance_lock(root):
+            rows = map_devices(Notebook(root))
+    local = next((row for row in rows if row["source"] == "local"), None)
+    record = next((row["record"] for row in rows if row["record"]), "")
+    follow = ["map", "devices"] if dry_run else (["show", record] if record else ["init"])
     if ctx.obj["json"]:
-        return result, ["show", result["record"]]
-    said = "written" if result["written"] else "already up to date"
-    return f"{result['record']}: {said}", ["show", result["record"]]
+        return {"record": local["record"] if local else "", "written": bool(local and local["written"] and not dry_run),
+                "dry_run": dry_run, "devices": rows}, follow
+    if not rows:
+        return "No local or SSH device evidence found.", follow
+    lines = []
+    for row in rows:
+        if row.get("ambiguous"):
+            lines.append(f"{row['name']}: several existing devices match ({', '.join(row['ambiguous'])})")
+            continue
+        changed = row["written"] or row["policy_written"]
+        said = ("would write" if dry_run else "written") if changed else "already up to date"
+        lines.append(f"{row['record']}: {said} ({row['source']})")
+    return "\n".join(lines), follow
 
 
 def _map_summary(report: dict, dry_run: bool) -> str:

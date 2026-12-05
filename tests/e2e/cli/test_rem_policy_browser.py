@@ -364,3 +364,59 @@ def test_projects_the_night_thinks_are_public_are_one_line_in_memory_changes(rea
     assert line.locator("p").first.inner_text() == "REM 认为这些是开源项目，各自在它的页面上等你选："
     assert line.locator("a").all_inner_texts() == ["Harbour", "Lantern"]
     assert line.locator("a").first.get_attribute("href") == "#r=projects%2Fharbour.md&h=policy"
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_ssh_discovery_links_the_devices_list_to_the_unclaimed_policy(reader, monkeypatch, width):
+    from connectonion.rem import devices
+    from connectonion.rem.files import Notebook, maintenance_lock
+
+    # The normal pytest HOME is isolated. Give it only these two SSH records.
+    ssh = Path.home() / ".ssh"
+    ssh.mkdir()
+    (ssh / "config").write_text("Host mbp16\n HostName mbp16.example\n")
+    (ssh / "known_hosts").write_text("parrot.local ssh-ed25519 TEST_KEY\n")
+    monkeypatch.setattr(devices, "local_facts", lambda root: {"host": "", "address": ""})
+    with maintenance_lock(reader.root):
+        devices.map_devices(Notebook(reader.root))
+
+    page = reader("c=devices", width)
+    listing = page.locator("#main .hits")
+    assert sorted(listing.locator("li .t a").all_inner_texts()) == [
+        "Avery Laptop", "Fernhill server", "mbp16", "parrot.local"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth", isolated_context=False)
+    artifacts = os.environ.get("CO_REM_SSH_SCREENSHOTS")
+    size = "desktop" if width == 1440 else "mobile"
+    if artifacts:
+        page.screenshot(path=str(Path(artifacts) / f"devices-{size}.png"))
+
+    for name, source in [("mbp16", "SSH config"), ("parrot.local", "Known host")]:
+        row = listing.locator("li", has=page.get_by_role("link", name=name, exact=True))
+        assert row.locator(".meta").inner_text() == f"{source} · nobody has said whose it is"
+        assert row.locator(".when, .pill.status").count() == 0
+
+    listing.get_by_role("link", name="mbp16", exact=True).click()
+    policy = page.locator("#policy")
+    page.locator("#main h1", has_text="mbp16").wait_for()
+    assert policy.get_by_text("Personal context asks first by default. Whose device is this?", exact=True).is_visible()
+    assert policy.get_by_text("Marking this as yours lets personal context stay on this device by default.", exact=True).is_visible()
+    assert "SSH config" in page.locator("#main").inner_text()
+    assert policy.get_by_role("button", name="Mine", exact=True).is_visible()
+    assert policy.get_by_role("button", name="Someone else's", exact=True).is_visible()
+    assert policy.locator(".pol-topics li").count() == 0
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth", isolated_context=False)
+    if artifacts:
+        policy.scroll_into_view_if_needed()
+        page.screenshot(path=str(Path(artifacts) / f"policy-{size}.png"))
+
+    if width == 390:
+        translated = reader("devices/parrot-local.md", width, language="zh")
+        assert "个人信息默认先问你。这台设备是谁的？" in translated.locator("#policy").inner_text()
+        assert "标记为你的设备后，个人信息默认可以保存在这台设备上。" in translated.locator("#policy").inner_text()
+        assert "SSH 已知主机" in translated.locator("#main").inner_text()
+
+    page = reader("devices/mbp16.md", width)
+    page.locator("#policy").get_by_role("button", name="Mine", exact=True).click()
+    page.locator("#policy .pol-facts", has_text="It belongs to you.").wait_for()
+    devices_list = reader("c=devices", width).locator("#main .hits")
+    assert devices_list.get_by_text("SSH config · yours", exact=True).is_visible()

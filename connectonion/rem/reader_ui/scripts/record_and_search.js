@@ -78,7 +78,7 @@ function sectionBody(r, s) {
 const FACT_LABELS = {
   people: ["Email", "Phone", "Company", "Role", "Location", "Time zone", "Links", "How we know them", "First contact", "Last contact",
     "Signing entity", "Handles", "Language", "Also known as"],
-  devices: ["Kind", "Host", "Location", "Role", "Status", "Last activity"],
+  devices: ["Kind", "Host", "SSH endpoint", "Discovery source", "Location", "Role", "Status", "Last activity"],
   projects: ["Repository", "Stack", "Status", "People", "Organisation", "Started", "Last activity"],
   orgs: ["What they do", "Website", "Location", "Legal entity", "Your contacts", "First contact", "Last contact"]
 };
@@ -121,6 +121,7 @@ function originalQuote(node) {
 function factValue(item, from, label = "") {
   // A kind word is the reader's own vocabulary ("course" → 课程); any other English value is the page's words.
   if (["Kind", "Role", "Role in unit", "You are"].includes(label)) item = { ...item, value: labelWord(item.value) };
+  if (label === "Discovery source") item = { ...item, value: t(item.value) };
   item = oneDate(item);
   const day = /^\d{4}-\d{2}-\d{2}$/.test(item.value);
   const email = /^[\w.+-]+@[\w-]+\.[\w.-]+$/.test(item.value);
