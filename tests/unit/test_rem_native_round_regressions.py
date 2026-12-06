@@ -416,3 +416,74 @@ def test_session_summary_skips_archived_head(tmp_path, monkeypatch):
     prepared = native_round._summary_turn(tmp_path, cursor, {}, tmp_path)
     assert cursor["summaries"] == [valid]
     assert prepared["record"] == valid["record"]
+
+
+@pytest.mark.parametrize("step", ["starting a new round: onboarding", "preparing the next task: onboarding"])
+def test_an_onboarding_deadline_is_checkpointed_without_a_notebook_hold(tmp_path, step):
+    now = service.now().isoformat()
+    write_json(state_path(tmp_path, "round.json"), {"done": True, "batch": {"done": True}})
+    write_json(state_path(tmp_path, native.STALLED), {
+        "label": "starting a new round", "step": step, "at": now,
+        "timings": {step: 582},
+    })
+    native._skip_stalled(tmp_path)
+
+    def retried():
+        pytest.fail("onboarding was retried in the same round")
+
+    assert native_round._upkeep(tmp_path, "onboarding", retried) == []
+    assert native._stall_hold(tmp_path) == ""
+    assert state_path(tmp_path, "round.json").is_file()
+    saved = read_json(state_path(tmp_path, native_round.UPKEEP), {})
+    assert saved["onboarding"]["deferred"]["seconds"] == 582
+
+
+def test_old_onboarding_hold_resumes_without_erasing_the_saved_round(tmp_path):
+    from connectonion.rem import service
+
+    original = {"done": True, "job_index": 28, "batch": {"done": True}}
+    write_json(state_path(tmp_path, "round.json"), {
+        **original, "unnamed_stalls": 5, "unnamed_stall_step": "starting a new round: onboarding",
+        "unnamed_stall_at": service.now().isoformat(),
+    })
+    assert native._stall_hold(tmp_path) == ""
+    assert read_json(state_path(tmp_path, "round.json"), {}) == original
+    assert read_json(state_path(tmp_path, native_round.UPKEEP), {})["onboarding"]["value"] == []
+
+
+def test_round_with_deferred_onboarding_finishes_as_partial(tmp_path, monkeypatch):
+    from connectonion.rem import night_stats
+
+    monkeypatch.setattr(night_stats, 'recent', lambda *a, **k: [{}])
+    reason = "WeChat onboarding passed its deadline and will retry in the next round"
+    cursor = {"slot": None, "changed": ["one.md"], "run": {"id": "fixture", "upkeep_deferred": reason}}
+    native_round.finish(tmp_path, cursor)
+    assert cursor["done"] is True
+    assert cursor["run"]["outcome"] == "partial"
+    assert cursor["run"]["reason"] == reason
+
+
+def test_resuming_onboarding_stall_serves_later_work_and_preserves_collection(notebook, monkeypatch):
+    from connectonion.rem import onboard
+
+    step = native_round.ONBOARDING_STEP
+    original_progress = {"gmail": {"cursor": "saved-mail-cursor"}}
+    write_json(state_path(notebook, "progress.json"), original_progress)
+    write_json(state_path(notebook, native.STALLED), {
+        "label": native_round.ROUND_START, "step": step, "at": service.now().isoformat(),
+        "timings": {step: 580},
+    })
+    record = "sessions/fixture.md"
+    Notebook(notebook).write(record, "# Fixture\n")
+    session = {"key": "fixture", "record": record, "turns": 1, "date": "2026-12-07", "time": "09:00",
+               "project": "Fixture", "agent": "Codex", "messages": [], "reply": "", "artifacts": []}
+    monkeypatch.setattr(native_round.sessions, "_summary_candidates", lambda root, limit: [session])
+    monkeypatch.setattr(onboard, "run_due", lambda *a, **k: pytest.fail("onboarding was not deferred"))
+
+    task = native.next_task(notebook)
+    assert task["outcome"] == "task" and task["stage"] == "sessions-summary", task
+    assert any("580 seconds" in notice and "next round" in notice for notice in task["notices"])
+    cursor = read_json(state_path(notebook, "round.json"), {})
+    assert cursor["batch"]["progress_before"]["gmail"] == original_progress["gmail"]
+    assert cursor["run"]["upkeep_deferred"] in task["notices"]
+    assert not state_path(notebook, native_round.UPKEEP).exists()

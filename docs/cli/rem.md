@@ -4438,6 +4438,14 @@ tokens (0.91M input tokens recorded of 9.2M used on 2026-11-17). A turn closed
 at its deadline adds what the adapter reported before the task is parked. A
 `--usage-json` given by hand still replaces the task's usage.
 
+### When WeChat onboarding passes the preparation deadline
+
+The next call skips WeChat onboarding for this round and resumes from the saved
+upkeep steps. Mail and later stages can continue. REM retries onboarding in the
+next round and records the reason and the elapsed time when available. A round
+that finishes with onboarding deferred is recorded as `partial`. A background
+turn that did no work because it was held is recorded as `held`.
+
 ### When a mailbox fails on one page
 
 A missing mail or attachment while `next` prepares one page sets that page aside;
