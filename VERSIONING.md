@@ -400,7 +400,12 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7rc42
+## Current Version: 1.9.7rc43
+Release candidate 1.9.7rc43 for 1.9.7 targets REM queue recovery, mail index consistency,
+Host relay reconnects, and session persistence. Stable remains 1.9.6.
+See the [candidate notes](docs/releases/1.9.7rc43.md).
+
+### Previous candidate: 1.9.7rc42
 Release candidate 1.9.7rc42 for 1.9.7 previews moving published REM Markdown
 between devices. Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc42.md).
 

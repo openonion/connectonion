@@ -442,9 +442,9 @@ def _edges(rows: dict, orgs: dict, people: dict, links: dict) -> list:
     ]
 
 
-def reconcile(db, table: str, rows: list[dict], keys=("record",)) -> None:
+def reconcile(db, table: str, rows: list[dict], keys=("record",), *, scope="1") -> None:
     """Write only changed rows, preserving rowids and foreign-key dependents."""
-    cursor = db.execute(f"select * from {table}")
+    cursor = db.execute(f"select * from {table} where {scope}")
     names = [column[0] for column in cursor.description]
     existing = {tuple(row[names.index(key)] for key in keys): dict(zip(names, row)) for row in cursor}
     wanted = {tuple(row[key] for key in keys): row for row in rows}

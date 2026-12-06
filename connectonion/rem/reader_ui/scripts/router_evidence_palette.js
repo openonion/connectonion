@@ -291,7 +291,10 @@ function closeEvidence() {
   document.querySelectorAll(".tl-e.on").forEach(row => row.classList.remove("on"));
   document.body.classList.remove("evidence-open");
   evidenceLayout();
-  evidenceTrigger?.focus({ preventScroll: true });
+  const href = evidenceTrigger?.getAttribute("href");
+  const trigger = evidenceTrigger?.isConnected ? evidenceTrigger
+    : (href ? document.querySelector(`a.cite[href="${CSS.escape(href)}"]`) : null);
+  trigger?.focus({ preventScroll: true });
 }
 function evidencePanel() {
   let panel = document.getElementById("evidence-panel");

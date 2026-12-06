@@ -1089,7 +1089,6 @@ def _create_relay_lifespan(relay_url: str, addr_data: dict, summary: str, port: 
 
     async def on_startup():
         nonlocal relay_task
-        endpoints = announce.get_endpoints(port)
 
         async def relay_loop():
             # Long-lived supervisor: keep the agent registered on the relay across ANY
@@ -1111,6 +1110,7 @@ def _create_relay_lifespan(relay_url: str, addr_data: dict, summary: str, port: 
                     # CLOSE-WAIT per reconnect (#548). The announce message is
                     # built by callback, after the connection, because it is
                     # signed and has to be fresh for the socket it announces on.
+                    endpoints = await asyncio.to_thread(announce.get_endpoints, port)
                     await relay.serve_once(
                         relay_url,
                         lambda: announce.create_announce_message(
