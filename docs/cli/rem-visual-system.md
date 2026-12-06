@@ -1,14 +1,70 @@
 # The REM reader's visual system
 
-Status: in force for Projects (the three views and the project record) since #3096. The other places are
-being brought onto it one at a time; `tests/unit/test_rem_reader_visual_system.py` counts what is left in
-each and fails when a count goes up. When you fix a place, lower its number in that test in the same change
-and update the table at the end of this page.
+Porcelain (冷瓷青翠) is the first skin in Settings. It is the default for both the live and offline reader.
+A component describes its role once in HTML. The selected skin supplies its appearance; the light and dark
+themes supply values for the same colour roles.
 
-The reader is one HTML file, `connectonion/rem/reader.html`. Every value below is a custom property in the
-token sheet at the top of that file (between `/* fuse:tokens */` and `/* /fuse:tokens */`). Nothing outside
-the sheet may write a size, a family, a weight, a colour, a radius, a shadow or a duration
-(`tests/unit/test_rem_reader_style_sheet.py`). This page says what each token is *for*, which a lint cannot.
+The reader assembles its HTML from `connectonion/rem/reader_ui/`. The shared custom properties live in
+[`styles/tokens.css`](../../connectonion/rem/reader_ui/styles/tokens.css), checked by
+`tests/unit/test_rem_reader_style_sheet.py`. This page describes how pages and components use them.
+
+## Porcelain components
+
+Porcelain uses a near-white canvas, white sheets, dark ink and cool grey.
+A dark theme uses the same roles. Pages share the components below and choose a layout according to their job.
+Today is a task surface. People, Organisations and Knowledge are for finding and reading records.
+
+[Open the component screenshot atlas](rem-visual-atlas/overview.html) to review the proposed default theme at 390, 768 and 1440 px in light and dark. The rc42 reference section shows the released reader with synthetic records.
+
+### Page layout and navigation
+
+| Layout | Desktop | Narrow screen | Examples |
+| --- | --- | --- | --- |
+| Reading | `--measure` (720 px) content column, prose capped at `--measure-read` (34 em) | One column, 16 px gutters | Knowledge, project or person record, password detail |
+| Directory | Shared content edge and title position. Start at 720 px and allow up to 1120 px for tables whose columns need the space | One-column rows. Preserve the name, useful metadata, and row action | Password list, People, Organisations |
+| Workspace | Up to 1120 px for the primary surface and supporting column combined | Primary activity first, supporting information below or in a drawer | Today, project board |
+
+The desktop rail and phone bottom navigation belong to one shell, with shared names, icons, order, and selection state.
+Desktop uses a left rail. Phone uses the bottom bar and More. Preserve the page title and a labeled route back from
+detail views. Going back to a filtered list restores the filter and scroll position. Tabs change the current view
+and use the existing ink underline. The rail's active item uses one slim Viridian edge and an active label.
+
+### Component rules
+
+| Component | Shared rule |
+| --- | --- |
+| Primary button | One filled ink button per active page or dialog for its main action. Use a verb that names the outcome. The existing `--green` and `--on-green` tokens carry this role. |
+| Secondary and quiet buttons | Outline for a secondary action. Plain text or icon for a quiet action. All variants share spacing, focus, hover, pressed, disabled and working states. Icons alone need an accessible name. Aim for 40 px desktop and at least 44 px touch targets. |
+| Close, Back, Cancel | Close uses the shared X icon button at the top trailing edge of an overlay, with an accessible name, Escape support, and focus returned to its opener. Back is a labeled navigation action. Cancel names a real cancellation and reports the outcome if work is in flight. |
+| Tags, filters, status | A tag is neutral metadata. A filter uses the shared selected keycap and an accessible pressed or selected state. A status uses a word and may add an icon or colour. A tag that opens a page uses link semantics. |
+| Page, card, inset | `--canvas` for the page, `--paper` for sheets, `--well` for insets, and `--rule` for dividers. Use existing elevation levels for sheets, panels, and dialogs. Use the existing 6 px control and 10 px card radius. |
+| Emphasis and feedback | Use the 1 px hairline for separation. Use a 2 px mark for selected navigation or strong focus, with focus visible independently of selection. Use Viridian for the active navigation edge and the existing activity signals. Apply the existing rose warning token to overdue or error cues with explanatory text. |
+| Fields and feedback | Place visible labels above inputs and validation beside the relevant field. The action owns its working, success and failure messages. A retry is offered when the action can safely be repeated. |
+
+### Using the components in a new page
+
+The shared primitives are ordinary HTML attributes and classes. A renderer can use them with `el()`;
+the same markup works in the standalone HTML snapshot. Keep the action handler, accessible label and
+record data in the renderer that owns them. For instance, a choice that filters the records can be built as
+
+```js
+const filter = el("button", {
+  type: "button", class: "control-choice", "aria-pressed": String(selected), text: t("Recent")
+});
+filter.onclick = selectRecent;
+```
+
+| Reusable part | How a renderer uses it |
+| --- | --- |
+| Page frame | The router assigns `data-layout="reading"`, `directory` or `workspace` to the main landmark. `page_frames.css` sets its content measure and gutters. A wide record can keep its section index beside its reading column. |
+| Action | A native button or action link carries `data-action="primary"`, `"secondary"` or `"quiet"`. Use native disabled state and `aria-busy` when relevant. The first skin sizes standalone targets with `--control-size`. |
+| Selection and form | `.control-choice` uses the control's selected state, `.control-tab` identifies a view switch, and `.control-field` styles a labeled native input. |
+| Sheet, row and metadata | Apply `.reader-sheet` to a grouped surface, `.reader-inset` to a recessed detail, `.reader-row` to a list or table row and `.reader-empty` to an empty state. A `.reader-tag` on a span is metadata. Use an anchor with an actual destination for a navigable tag. A `.reader-status` carries the status in its text. |
+| Dismiss | Create a button with `dismissControl()` and connect it to the surface's existing close path. That path handles unsaved work, focus return and Escape. Use a separately labeled action to cancel a job. |
+| Skin | `tokens.css` owns shared measurements, colours and theme values. Skin changes in Settings are applied to the existing document. New components use these variables for their rendering. |
+
+Verify a new use in light and dark at 390, 768 and 1440 px, and check a skin switch in Settings.
+Exercise the keyboard and the return path with the actual component on its page.
 
 ## The rules a page is judged by
 
@@ -70,7 +126,7 @@ A 4px grid: every gap and padding is a multiple of 4. The named steps are `--u1`
 | `--ink` | #0d1315 | pure Obsidian ink, and the darkest step of any measure |
 | `--grey` | #4f5e66 | second cool slate ink: what explains a row (a sentence under a name, a date, a column head) |
 | `--pencil` | #8b99a1 | REM's inference: dashed lines and outlines. Never a text colour |
-| `--rule` | #e2e8ee | crisp Cold Porcelain hairlines between rows |
+| `--rule` | #dae3ec | crisp Cold Porcelain hairlines between rows |
 | `--well` | #f3f6f9 | porcelain inset: an empty cell, an input, a hovered row, a segment track. Light enough that it never reads as a grey-blue chip on the white page (#3608) |
 | `--green` | #0d1315 | **the one primary action** of a screen (Obsidian keycap on light, porcelain on dark) |
 | `--red` | #d41e63 | crisp Onion Rose-Pink for overdue items (replaces alarm red) |
@@ -93,10 +149,7 @@ reading the live reader with WebGL, because the Host serves the engine. The flat
 1.4 MB engine), a browser without WebGL, an engine that failed to load, and reduced motion. The page says nothing
 about dimensions there.
 
-How much of something there was is said in **steps of ink, never in hue**: `--heat-0` (nothing, the well),
-`--heat-1`, `--heat-2`, `--heat-3`, `--heat-4` (all of the ink). They are mixed from ink and paper, so the dark
-theme follows without a second set. A strip that uses them always says in words what is counted and what a
-step means.
+Weekly activity uses five steps on one scale. `--heat-0` is the empty well. The next three steps (`--heat-1`, `--heat-2`, `--heat-3`) mix Viridian with paper at 18%, 42% and 70%. `--heat-4` is solid Viridian. The strip names what was counted and the period each cell represents.
 
 Dark is the same names under the two theme selectors; a page never writes a dark value of its own.
 
