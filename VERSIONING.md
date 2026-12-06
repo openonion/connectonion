@@ -405,6 +405,8 @@ Release candidate 1.9.7rc43 for 1.9.7 targets REM queue recovery, mail index con
 Host relay reconnects, and session persistence. Stable remains 1.9.6.
 See the [candidate notes](docs/releases/1.9.7rc43.md).
 
+- 1.9.7rc43 (REM queue recovery and mail index, Host reconnect and session storage, reader focus).
+
 ### Previous candidate: 1.9.7rc42
 Release candidate 1.9.7rc42 for 1.9.7 previews moving published REM Markdown
 between devices. Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc42.md).
