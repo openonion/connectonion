@@ -549,3 +549,35 @@ async def test_supervisor_republishes_current_endpoints(monkeypatch):
         assert announcements == [["ws://192.0.2.1:8000/ws"], ["ws://192.0.2.2:8000/ws"]]
     finally:
         await stop()
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_send_failure_releases_client_reader(monkeypatch):
+    started = asyncio.Event()
+    closed = asyncio.Event()
+    ws = AsyncMock()
+    first = {"type": "CONNECT", "session_id": "session"}
+
+    async def session_handler(send_msg, recv_msg):
+        assert await recv_msg() == first
+        started.set()
+        assert await recv_msg() is None
+        closed.set()
+
+    frames = iter([first])
+
+    async def receive(websocket, timeout):
+        frame = next(frames, None)
+        if frame is not None:
+            return frame
+        await started.wait()
+        raise asyncio.TimeoutError
+
+    monkeypatch.setattr(relay, "recv_relay_msg", receive)
+    # Use a local transport fixture; no key generation or sealing is needed.
+    monkeypatch.setattr("connectonion.network.sealed.host_seal_or_pass",
+                        AsyncMock(side_effect=lambda send, recv, *a, **kw: (send, recv, None)))
+    monkeypatch.setattr("connectonion.network.announce.create_announce_message", lambda *a, **kw: {})
+    ws.send.side_effect = [None, websockets.exceptions.ConnectionClosedError(None, None)]
+    await relay.serve_loop(ws, {}, addr_data={"key": "fixture"}, session_handler=session_handler)
+    await asyncio.wait_for(closed.wait(), 2)

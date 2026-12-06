@@ -21,7 +21,9 @@ no `AsyncClient`, and every remote agent call crashed.
 
 ## Current preview
 
-Release candidate **1.9.7rc42** previews moving published REM Markdown between devices. [Candidate notes](releases/1.9.7rc42.md).
+Release candidate **1.9.7rc43** fixes interrupted REM rounds, incremental mail indexing, Host relay reconnection and session writes, and keyboard focus in the REM reader. [Candidate notes](releases/1.9.7rc43.md).
+
+Before it, release candidate **1.9.7rc42** previews moving published REM Markdown between devices. [Candidate notes](releases/1.9.7rc42.md).
 
 Before it, release candidate **1.9.7rc41** adds support for authorized ordinary SSH devices and device-level context-flow policy. [Candidate notes](releases/1.9.7rc41.md).
 
