@@ -83,11 +83,10 @@ def test_more_sheet_and_skin_switch_preserve_their_controls(page):
 
     page.evaluate("() => { uiLanguage = 'zh'; openShortcuts(); }", isolated_context=False)
     close = page.locator("#shortcuts").get_by_role("button", name="关闭", exact=True)
-    for skin in ("klein", "onion", "classic"):
+    for skin in ("klein", "onion", "classic", "porcelain"):
         page.evaluate("skin => setSkin(skin)", skin, isolated_context=False)
-        assert close.inner_text() == "关闭"
-        assert not close.locator("svg").is_visible()
-    page.evaluate("setSkin('porcelain')", isolated_context=False)
-    assert close.inner_text() == "" and close.locator("svg").is_visible()
+        assert close.locator("svg").is_visible()
+        assert close.inner_text() == ""
+        assert close.bounding_box()["width"] >= 44
     close.press("Enter")
     assert not page.locator("#shortcuts[open]").count()

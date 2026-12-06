@@ -1,7 +1,7 @@
 /* Standalone actions opt in with data-action. btn-act, btn-line / btn-action and
    btn-quiet retain their roles when the page changes its primary step. A control
    with its own legacy class can name primary, secondary or quiet explicitly. */
-:root:is(:not([data-skin]), [data-skin="porcelain"]) {
+:root {
   :is([data-action], .control-choice, .control-tab, .control-field) {
     box-sizing: border-box;
     min-height: var(--control-size);
@@ -110,7 +110,7 @@
   }
   [data-action][aria-busy="true"] { cursor: progress; }
   /* btn-act also has important per-page hover and disabled colours. Keep its
-     text readable on the Porcelain fill even when the pointer stays over it. */
+     text readable on the primary fill even when the pointer stays over it. */
   .btn-act[data-action=""]:where(:not(:disabled, [aria-disabled="true"])),
   .btn-act[data-action=""][aria-busy="true"] { color: var(--on-green) !important; }
   .btn-act[data-action=""]:is(:disabled, [aria-disabled="true"]):where(:not([aria-busy="true"])) {
@@ -140,7 +140,3 @@
   .key-field .control-field { flex: none; width: 100%; }
   .key-add > [data-action] { align-self: flex-end; }
 }
-
-/* In the other skins the inputs remain direct flex items, as before. */
-:root[data-skin]:not([data-skin="porcelain"]) .key-field { display: contents; }
-:root[data-skin]:not([data-skin="porcelain"]) .key-field > span { display: none; }

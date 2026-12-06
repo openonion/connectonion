@@ -1,10 +1,4 @@
-/* The default skin has no data-skin attribute. Other skins keep their existing button faces. */
-:root[data-skin]:not([data-skin="porcelain"]) .dismiss-control:has(.dismiss-caption) > .icw,
-:root[data-skin]:not([data-skin="porcelain"]) :is(.palette-dismiss, .import-dismiss, .rail-dismiss) {
-  display: none;
-}
-
-:root:is(:not([data-skin]), [data-skin="porcelain"]) {
+:root {
   .dismiss-control {
     display: inline-grid;
     place-items: center;

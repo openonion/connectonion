@@ -1,3 +1,28 @@
+/* Settings choices preview the same token declarations as each skin's root. */
+#settings .settings-appearance > h3 {
+  margin: var(--u3) 0 0; color: var(--ink); font: var(--w-bold) var(--s-lead)/var(--lh-head) var(--font);
+}
+#settings .skin-settings-row { grid-template-columns: 1fr; gap: var(--u2); }
+#settings .skin-switch {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; justify-self: stretch;
+  gap: var(--u2); padding: 0; background: transparent; border: 0; box-shadow: none;
+}
+#settings .skin-switch .control-choice {
+  display: flex; justify-content: flex-start; gap: var(--u2); text-align: start;
+  border: var(--hair) solid var(--rule);
+}
+#settings .skin-selected { display: block; font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+#settings .settings-skin-swatch {
+  display: inline-grid; place-items: center; flex: none; width: 2.5em; height: 1.9em;
+  box-sizing: border-box; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--canvas);
+}
+#settings .settings-skin-swatch::before {
+  content: ""; box-sizing: border-box; width: 72%; height: 64%;
+  background: var(--paper); border-inline-start: 0.45em solid var(--viridian); box-shadow: var(--e-ring);
+}
+#settings .settings-skin-guide { justify-self: stretch; justify-content: space-between; gap: var(--u2); }
+#settings .settings-skin-guide:focus-visible { outline: var(--rule-heavy) solid var(--ink); outline-offset: 2px; }
+
 /* The guide demonstrates the active reader cascade, including all four skins. */
 .skin-guide {
   display: grid;
@@ -14,17 +39,18 @@
 .skin-guide h2 { font: var(--w-bold) var(--s-title)/var(--lh-head) var(--font); }
 .skin-guide h3 { font: var(--w-bold) var(--s-lead)/var(--lh-head) var(--font); }
 .guide-head { display: grid; gap: var(--u3); }
-.guide-actions, .skin-guide-export { display: flex; align-items: center; flex-wrap: wrap; gap: var(--u2); min-width: 0; }
-.skin-guide-export:has(.skin-guide-text:not([hidden])) { flex-basis: 100%; }
+.guide-head h1 { justify-self: start; }
+.skin-guide-export { display: flex; align-items: center; flex-wrap: wrap; gap: var(--u2); min-width: 0; }
+.skin-guide .guide-settings { justify-self: start; display: inline-flex; align-items: center; gap: var(--u1); }
+.guide-settings svg { width: 1em; height: 1em; transform: rotate(180deg); }
 .skin-guide .skin-guide-text { flex-basis: 100%; width: 100%; min-width: 0; box-sizing: border-box; }
 .skin-guide .guide-focus-example, .skin-guide summary:focus-visible {
   outline: var(--rule-heavy) solid var(--ink); outline-offset: 2px;
 }
 
 .guide-identity { padding-block: var(--u4); border-block: var(--hair) solid var(--rule); }
-.guide-byline { display: flex; align-items: center; gap: var(--u2); color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
-.guide-byline .guide-mode { border-inline-start: var(--hair) solid var(--rule); padding-inline-start: var(--u2); }
-.skin-guide .guide-skin { margin-block: var(--u1) var(--u4); font: var(--w-bold) var(--s-display)/var(--lh-tight) var(--font); letter-spacing: var(--track-display); }
+.guide-mode { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+.skin-guide .guide-identity > h2 { margin-block-end: var(--u3); }
 .skin-guide .guide-palette { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--u3) var(--u4); }
 .guide-color { position: relative; min-width: 0; padding-inline-start: calc(var(--u5) + var(--u2)); }
 .guide-color dt { color: var(--ink); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
@@ -38,9 +64,6 @@
 .skin-guide .guide-section > h2 { margin-block-end: var(--u3); }
 .guide-tabs { margin-block-end: var(--u2); }
 .guide-filters { max-width: 100%; flex-wrap: wrap; }
-/* The Settings switch lives outside #main. Its legacy keycaps use .theme-btn's
-   own height, even on phones where #main normally enlarges every button. */
-:root[data-skin]:not([data-skin="porcelain"]) #main .skin-guide .theme-btn { min-height: revert; }
 .guide-canvas { padding: var(--u3); border: var(--hair) solid var(--rule); border-radius: var(--r-card); background: var(--canvas); }
 .guide-canvas [role="tabpanel"] { min-width: 0; }
 .skin-guide .guide-records { list-style: none; padding: 0; margin: var(--u3) 0 var(--u2); }
@@ -98,8 +121,11 @@
 .guide-mini.workspace i:nth-child(2) { grid-row: span 2; height: auto; background: var(--rule); }
 .guide-activity figcaption, .guide-activity ol { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u2); }
 .guide-activity figcaption span { color: var(--night-sub); }
-.guide-activity ol { margin: var(--u3) 0 0; list-style: none; color: var(--ink); }
-.guide-activity li { display: grid; flex: 1; justify-items: center; gap: var(--u1); font: var(--s-ui)/var(--lh-ui) var(--font); }
+.guide-activity ol {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: start; gap: var(--u1);
+  margin: var(--u3) 0 0; list-style: none; color: var(--ink);
+}
+.guide-activity li { display: grid; justify-items: center; white-space: nowrap; gap: var(--u1); font: var(--s-ui)/var(--lh-ui) var(--font); }
 
 @media (max-width: 640px) {
   .skin-guide { gap: var(--u4); padding-block: var(--u3); }

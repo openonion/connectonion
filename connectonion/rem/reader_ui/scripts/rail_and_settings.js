@@ -153,10 +153,15 @@ function placeBeside(menu, button) {
 // Nothing folds (#3604): every place is a cell of the rail, on a computer as in the phone's sheet. 更多 stays in
 // the markup, hidden and empty, because the phone's tab bar and older links still look for it.
 function fitRail() {
-  // Resizing must keep keyboard focus on the same cell.
   const nav = document.getElementById("nav");
   const target = document.activeElement?.closest("#nav .nav") || nav.querySelector('[aria-current="page"]');
-  target?.scrollIntoView?.({ block: "nearest" });
+  const scroller = matchMedia("(max-width: 640px)").matches ? nav.parentElement : nav;
+  // Scroll the rail itself. scrollIntoView() on a link also moves the browser's starting point for Tab.
+  if (target && scroller.scrollHeight > scroller.clientHeight) {
+    const cell = target.getBoundingClientRect(), bounds = scroller.getBoundingClientRect();
+    if (cell.top < bounds.top) scroller.scrollTop += cell.top - bounds.top;
+    else if (cell.bottom > bounds.bottom) scroller.scrollTop += cell.bottom - bounds.bottom;
+  }
 }
 function renderRail(routeKey) {
   // Activity and review are reached from Memory changes.
@@ -184,7 +189,7 @@ function renderRail(routeKey) {
 function renderRailEnd(ownerOpen, skinGuideOpen) {
   const end = document.getElementById("rail-end"), owner = REM.owner && byPath(REM.owner);
   const settings = railCell("button", { type: "button", class: "nav settings-open" + (skinGuideOpen ? " active" : ""),
-    "aria-current": skinGuideOpen ? "location" : null, "aria-controls": "settings" }, "settings", t("Settings"));
+    "aria-current": skinGuideOpen ? "location" : null, "aria-controls": "settings", "aria-haspopup": "dialog" }, "settings", t("Settings"));
   settings.onclick = openSettings;
   // Your face is its own picture and has no word under it, so its name shows beside it on hover and on keyboard
   // focus; fixed, so a rail that scrolls does not clip it.
@@ -222,8 +227,8 @@ function openSettings() {
   if (!sheet.open) sheet.showModal();
 }
 // Settings replaces the radio groups after a choice. The click handlers restore focus on the new selection.
-function settingsRadioKeys(event) {
-  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+function settingsRadioKeys(event, columns = 1) {
+  const step = { ArrowRight: 1, ArrowDown: columns, ArrowLeft: -1, ArrowUp: -columns }[event.key];
   if (!step) return;
   const radios = [...event.currentTarget.children];
   const index = radios.indexOf(event.target);
@@ -249,12 +254,15 @@ function renderSettings() {
     };
     themeSwitch.appendChild(btn);
   }
-  const currentSkin = document.documentElement.dataset.skin || "porcelain";
+  const [currentSkin, currentSkinName] = REM_SKINS.find(([id]) => id === document.documentElement.dataset.skin) || REM_SKINS[0];
   const skinSwitch = el("div", { class: "skin-switch theme-switch n3-seg", role: "radiogroup", "aria-label": t("Skin") });
-  skinSwitch.onkeydown = settingsRadioKeys;
+  skinSwitch.onkeydown = event => settingsRadioKeys(event, 2);
   for (const [skinKey, skinName] of REM_SKINS) {
-    const btn = el("button", { class: "theme-btn control-choice" + (currentSkin === skinKey ? " active" : ""), type: "button", role: "radio",
-      tabindex: currentSkin === skinKey ? "0" : "-1", "aria-checked": String(currentSkin === skinKey), text: t(skinName), title: t(skinName + " skin") });
+    const selected = currentSkin === skinKey;
+    const swatch = el("span", { class: "settings-skin-swatch", "data-skin": skinKey, "data-theme": current, "aria-hidden": "true" });
+    const btn = el("button", { class: "theme-btn control-choice" + (selected ? " active" : ""), type: "button", role: "radio",
+      tabindex: selected ? "0" : "-1", "aria-checked": String(selected), "aria-label": t(skinName), title: t(skinName + " skin") },
+      [swatch, el("span", {}, [t(skinName), selected ? el("small", { class: "skin-selected", text: t("Selected") }) : null])]);
     btn.onclick = () => {
       setSkin(skinKey);
       document.querySelector('#settings .skin-switch [aria-checked="true"]').focus({ preventScroll: true });
@@ -276,20 +284,27 @@ function renderSettings() {
   const translating = translateAll();
   const row = (title, control, note) => el("div", { class: "set-row" }, [el("div", {}, [el("div", { class: "set-k", text: t(title) }), note ? el("div", { class: "set-note", text: note }) : null]), control]);
   const skinRow = row("Skin", skinSwitch);
-  const guide = el("a", { class: "settings-skin-guide", href: "#view=skin-guide", text: t("View design guide") });
+  const guideWasFocused = document.activeElement?.matches(".settings-skin-guide");
+  const guide = el("a", { class: "settings-skin-guide", href: "#view=skin-guide",
+    text: t("{skin} design guide", { skin: t(currentSkinName) }) });
   guide.append(icon("right"));
   guide.onclick = event => {
     if (!plainLinkClick(event)) return;
     document.getElementById("settings").close();
     closeNav();
-    const focusMain = () => document.getElementById("main").focus({ preventScroll: true });
-    if (location.hash === guide.hash) focusMain();
-    else window.addEventListener("hashchange", focusMain, { once: true });
+    const focusTitle = () => document.getElementById("guide-title")?.focus();
+    if (location.hash === guide.hash) {
+      event.preventDefault();
+      focusTitle();
+    } else window.addEventListener("hashchange", focusTitle, { once: true });
   };
   skinRow.classList.add("skin-settings-row");
   skinRow.append(guide);
   foot.replaceChildren(
-    row("Interface language", languageSwitch), skinRow, row("Theme", themeSwitch), row("Reduce motion", motion),
+    row("Interface language", languageSwitch),
+    el("section", { class: "settings-appearance", "aria-labelledby": "appearance-title" }, [
+      el("h3", { id: "appearance-title", text: t("Appearance") }), skinRow, row("Theme", themeSwitch), row("Reduce motion", motion)
+    ]),
     // replaceChildren writes a null as the word "null": the rows only the live page has are left out instead.
     notebookLanguages(), ...[translating && row("Translate pages", translating), ignoredSendersList()].filter(Boolean),
     el("div", { class: "set-rem" }, [icon("moon"), el("span", { class: "set-state", text: words })]),
@@ -302,6 +317,7 @@ function renderSettings() {
   state.setAttribute("aria-label", t("REM status") + " · " + words);
   state.classList.toggle("off", nightlyUpdatesOff());
   state.onclick = openSettings;
+  if (guideWasFocused) guide.focus({ preventScroll: true });
 }
 // Where an ignored sender is let back in: a quiet list, each with a worded button. Only the live page has one.
 function ignoredSendersList() {

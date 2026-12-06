@@ -580,7 +580,7 @@
   .bau-tags { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 2px; padding: 3px; background: var(--well); border: var(--hair) solid var(--rule); border-radius: var(--radius); min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .bau-tags::-webkit-scrollbar { display: none; }
   .bau-tag-k { display: none; }
-  .bau-tagbar .bau-tag.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 0; border-radius: var(--radius); background: transparent; color: var(--grey); font-size: var(--s-ui); font-weight: var(--w-regular); line-height: var(--lh-ui); font-family: var(--font); text-decoration: none; cursor: pointer; white-space: nowrap; flex: none; }
+  .bau-tags .bau-tag { flex: none; }
   .bau-tagbar .bau-tag.chip:hover { color: var(--ink); }
   .bau-tagbar .bau-tag.chip.on { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .bau-tagbar .bau-tag.chip .chip-n { font-family: var(--mono); font-size: var(--s-ui); color: var(--grey); }

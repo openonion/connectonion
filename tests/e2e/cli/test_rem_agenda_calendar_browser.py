@@ -547,6 +547,7 @@ def test_today_shows_its_cards_then_the_calendar_and_no_day_plan_list(agenda, wi
     # The seven days from today, with today's timeline under them; Thursday 1 Oct is today in the fixture.
     jumps = cal.locator(".tcal-strip .cal-jump")
     assert jumps.count() == 7 and jumps.first.get_attribute("aria-pressed") == "true" and "Today" in jumps.first.inner_text()
+    assert jumps.first.locator(".cal-wd").evaluate("(day) => getComputedStyle(day).color === getComputedStyle(day.parentElement).color")
     assert cal.locator(".tcal-day .cal-day").count() == 1 and cal.locator(".tcal-day .cal-now").count() == 1
     assert cal.locator(".tcal-day .cal-ev", has_text="Quarterly receipts with Ines").count() == 1
     assert "#c=agenda" not in [a.get_attribute("href") for a in page.locator("#nav a").all()]

@@ -440,7 +440,8 @@ readerStorage("co-rem-skin").then(saved => {
 Object.assign(UI.zh, {
   "Skin": "皮肤", "Porcelain": "冷瓷青翠", "Klein": "克莱因蓝", "Onion": "洋葱书系", "Classic": "经典黑白",
   "Porcelain skin": "冷瓷青翠皮肤", "Klein skin": "克莱因蓝皮肤", "Onion skin": "洋葱书系皮肤", "Classic skin": "经典黑白皮肤",
-  "View design guide": "查看设计规范", "Skin design guide": "皮肤设计规范", "Choose a skin": "选择皮肤"
+  "{skin} design guide": "{skin}设计规范", "Skin design guide": "皮肤设计规范", "Choose a skin": "选择皮肤",
+  "Appearance": "外观", "Selected": "已选", "Back to Settings": "返回设置"
 });
 
 // ---------- helpers ----------

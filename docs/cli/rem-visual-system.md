@@ -1,6 +1,6 @@
 # The REM reader's visual system
 
-Porcelain (冷瓷青翠) is the first skin in Settings. It is the default for both the live and offline reader.
+The live and offline reader open in Porcelain (冷瓷青翠) by default. Settings offers four skins.
 A component describes its role once in HTML. The selected skin supplies its appearance; the light and dark
 themes supply values for the same colour roles.
 
@@ -10,18 +10,31 @@ The reader assembles its HTML from `connectonion/rem/reader_ui/`. The shared cus
 
 ## Inspect a skin in the reader
 
-Open **Settings → Skin → View design guide**. The guide also has a direct address, `#view=skin-guide`,
+In **Settings → Appearance → Skin**, open the link named for your selected skin, such as **Klein design guide**. The guide also has a direct address, `#view=skin-guide`,
 in both the live reader and its offline HTML. It shows the active skin at the current theme and screen
-size. To compare skins, open Settings from the guide, select another skin and close Settings.
+size. To compare skins, use **Back to Settings**, select another skin and close the sheet. Each swatch previews the skin in the selected theme, and the current choice is labeled **Selected**.
 
 The guide pairs rendered components with the CSS values behind them. Its Markdown export gives a designer
 or coding agent the current skin's tokens, their roles and the relevant reader source files. Include the
 changes you want when handing it to an AI. You can open the guide on an empty notebook.
 
-## Porcelain components
+## Choosing a skin
 
-Porcelain uses a near-white canvas, white sheets, dark ink and cool grey.
-A dark theme uses the same roles. Pages share the components below and choose a layout according to their job.
+| Settings name | How to recognise it |
+| --- | --- |
+| Porcelain · 冷瓷青翠 | Near-white paper, cool slate text and a viridian accent on navigation and activity. |
+| Klein · 克莱因蓝 | Cool blue-grey canvas, ultramarine navigation and a deep blue night panel. The accent lightens for dark surfaces. |
+| Onion · 洋葱书系 | Ruby accents, charcoal night panels and compact, nearly square corners. In dark mode, warning text uses warm coral. |
+| Classic · 经典黑白 | Ink-on-paper navigation, neutral surfaces and broad rounded cards. Alerts retain their own colour. |
+
+Compare Today on the same synthetic notebook in [all four light skins](rem-visual-atlas/four-skins-light.jpg) and [all four dark skins](rem-visual-atlas/four-skins-dark.jpg).
+
+Theme (System, Light or Dark) controls the brightness of the selected skin. Inspect the active combination in the design guide. The Skin command in search opens Settings at the current choice.
+
+## Shared components
+
+All four skins use the same interaction states, page frames and responsive control sizes. The skin supplies colours, radii and surface treatments.
+Pages choose a layout according to their job.
 Today is a task surface. People, Organisations and Knowledge are for finding and reading records.
 
 In a source checkout, [open the component screenshot atlas](rem-visual-atlas/overview.html) to review the design references at 390, 768 and 1440 px in light and dark. The rc42 reference section shows the released reader with synthetic records.
@@ -37,7 +50,7 @@ In a source checkout, [open the component screenshot atlas](rem-visual-atlas/ove
 The desktop rail and phone bottom navigation belong to one shell, with shared names, icons, order, and selection state.
 Desktop uses a left rail. Phone uses the bottom bar and More. Preserve the page title and a labeled route back from
 detail views. A record opened from a list returns to its filter, expanded results and scroll position. A record opened by a direct link points back to its own directory. Tabs change the current view
-and use the existing ink underline. The rail's active item uses one slim Viridian edge and an active label.
+and use the existing ink underline. The rail’s active item uses the current skin’s accent and an active label.
 
 ### Component rules
 
@@ -47,8 +60,8 @@ and use the existing ink underline. The rail's active item uses one slim Viridia
 | Secondary and quiet buttons | Outline for a secondary action. Plain text or icon for a quiet action. All variants share spacing, focus, hover, pressed, disabled and working states. Icons alone need an accessible name. Aim for 40 px desktop and at least 44 px touch targets. |
 | Close, Back, Cancel | Close uses the shared X icon button at the top trailing edge of an overlay, with an accessible name, Escape support, and focus returned to its opener. Back is a labeled navigation action. Cancel names a real cancellation and reports the outcome if work is in flight. |
 | Tags, filters, status | A tag is neutral metadata. A filter uses the shared selected keycap and an accessible pressed or selected state. A status uses a word and may add an icon or colour. A tag that opens a page uses link semantics. |
-| Page, card, inset | `--canvas` for the page, `--paper` for sheets, `--well` for insets, and `--rule` for dividers. Use existing elevation levels for sheets, panels, and dialogs. Use the existing 6 px control and 10 px card radius. |
-| Emphasis and feedback | Use the 1 px hairline for separation. Use a 2 px mark for selected navigation or strong focus, with focus visible independently of selection. Use Viridian for the active navigation edge and the existing activity signals. Apply the existing rose warning token to overdue or error cues with explanatory text. |
+| Page, card, inset | `--canvas` for the page, `--paper` for sheets, `--well` for insets, and `--rule` for dividers. Use existing elevation levels for sheets, panels, and dialogs. Use the skin’s control and card radius tokens. |
+| Emphasis and feedback | Use the 1 px hairline for separation. Use a 2 px mark for selected navigation or strong focus, with focus visible independently of selection. Use the active skin’s accent for navigation and activity. Pair the warning colour with text for overdue items and errors. |
 | Fields and feedback | Place visible labels above inputs and validation beside the relevant field. The action owns its working, success and failure messages. A retry is offered when the action can safely be repeated. |
 
 ### Using the components in a new page
@@ -72,7 +85,7 @@ filter.onclick = selectRecent;
 | Reusable part | How a renderer uses it |
 | --- | --- |
 | Page frame | The router assigns `data-layout="reading"`, `directory` or `workspace` to the main landmark. `page_frames.css` sets its content measure and gutters. A wide record can keep its section index beside its reading column. Mark narrative text with `.reader-prose` for the 34 em line length. |
-| Action | A native button or action link carries `data-action="primary"`, `"secondary"` or `"quiet"`. Use native disabled state and `aria-busy` when relevant. The first skin sizes standalone targets with `--control-size`. |
+| Action | A native button or action link carries `data-action="primary"`, `"secondary"` or `"quiet"`. Use native disabled state and `aria-busy` when relevant. All four skins size standalone targets with `--control-size`. |
 | Selection and form | `.control-choice` uses the control's selected state, `.control-tab` identifies a view switch, and `.control-field` styles a labeled native input. |
 | Sheet, row and metadata | Apply `.reader-sheet` to a grouped surface, `.reader-inset` to a recessed detail, `.reader-row` to a list or table row and `.reader-empty` to an empty state. A `.reader-tag` on a span is metadata. Use an anchor with an actual destination for a navigable tag. A `.reader-status` carries the status in its text. |
 | Dismiss | Create a button with `dismissControl()` and connect it to the surface's existing close path. That path handles unsaved work, focus return and Escape. Use a separately labeled action to cancel a job. |
@@ -133,6 +146,8 @@ A 4px grid: every gap and padding is a multiple of 4. The named steps are `--u1`
 
 ## Colour
 
+The values in this table are the default Porcelain light palette. The design guide shows the selected skin and theme’s resolved values.
+
 | Token | Light | Meaning |
 |---|---|---|
 | `--canvas` | #fdfdfe | the page: white on white (#3589), a breath of blue so it is never warm (`B >= G >= R`) |
@@ -149,7 +164,7 @@ A 4px grid: every gap and padding is a multiple of 4. The named steps are `--u1`
 | `--viridian` / `--viridian-bright` | #007a45 / #00ff85 | Lucid Viridian structural signal, active edge, and REM sleep hypnogram curve |
 | `--rose-bright` | #ff5492 | `<= 1%` Rose-Pink quiet lever & dawn awakening node on Obsidian |
 
-Pluggable skins (`#3470`) override these semantic tokens under `:root[data-skin="klein" | "onion" | "classic"]` inside `/* fuse:tokens */`, switchable in **Settings ▸ Skin** (`co-rem-skin`) or `⌘K`.
+Pluggable skins (`#3470`) override these semantic tokens under `:root[data-skin="klein" | "onion" | "classic"]` inside `/* fuse:tokens */`, selected in **Settings → Skin** (`co-rem-skin`).
 
 The **3D knowledge graph** is the one place hue names a kind (#3309): there every mark is a sphere, so colour does
 the work shape does on the 2D map. Tag pages take the accent (`--green`, ink in light mode); the other kinds are

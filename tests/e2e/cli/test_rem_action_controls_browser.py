@@ -1,4 +1,4 @@
-"""Porcelain controls on real reader pages, with the synthetic Knowledge notebook."""
+"""Shared controls on real reader pages, with the synthetic Knowledge notebook."""
 import os
 import sys
 from pathlib import Path
@@ -23,17 +23,19 @@ def test_project_view_links_and_settings_choices_share_the_control_size(browser,
     assert board.evaluate("b => getComputedStyle(b).minHeight") == f"{size}px"
     assert board.evaluate("b => getComputedStyle(b).borderBottomColor === getComputedStyle(b).color")
     board.evaluate("b => b.setAttribute('aria-current', 'false')")
-    assert page.locator(".pd-views [aria-current=false]").evaluate("b => getComputedStyle(b).borderBottomColor === 'rgba(0, 0, 0, 0)'")
+    inactive = page.locator(".pd-views [aria-current=false]")
+    assert inactive.evaluate("b => getComputedStyle(b).borderBottomColor === 'rgba(0, 0, 0, 0)'")
+    inactive.evaluate("b => b.setAttribute('aria-current', 'page')")
 
     page.evaluate("document.getElementById('settings').showModal()", isolated_context=False)
     skin = page.locator(".skin-switch .control-choice[aria-checked=true]")
     assert skin.bounding_box()["height"] >= size
     assert skin.evaluate("b => getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)'")
-    for name in ["klein", "onion", "classic"]:
+    for name in ("klein", "onion", "classic", "porcelain"):
         page.evaluate("name => setSkin(name)", name, isolated_context=False)
-        assert skin.evaluate("b => getComputedStyle(b).height") == "30px"
-    page.evaluate("setSkin('porcelain')", isolated_context=False)
-    assert skin.evaluate("b => getComputedStyle(b).minHeight") == f"{size}px"
+        assert skin.bounding_box()["height"] >= size
+        assert skin.evaluate("b => getComputedStyle(b).minHeight") == f"{size}px"
+        assert board.evaluate("b => getComputedStyle(b).minHeight") == f"{size}px"
     page.close()
 
 
@@ -45,9 +47,11 @@ def test_key_form_keeps_its_labels_focus_and_save_feedback(today, width, theme, 
     page.evaluate("lang => setInterfaceLanguage(lang)", language, isolated_context=False)
     page.locator(".key-adder > summary").click()
     form = page.locator(".key-add")
-    for field in form.locator("input").all():
-        assert field.evaluate("input => input.labels[0].innerText.trim() === input.getAttribute('aria-label')")
-        assert field.bounding_box()["height"] >= (44 if width == 390 else 40)
+    for skin in ("porcelain", "klein", "onion", "classic"):
+        page.evaluate("skin => setSkin(skin)", skin, isolated_context=False)
+        for field in form.locator("input").all():
+            assert field.evaluate("input => input.labels[0].innerText.trim() === input.getAttribute('aria-label')")
+            assert field.bounding_box()["height"] >= (44 if width == 390 else 40)
     password = form.locator("input[type=password]")
     password.fill("synthetic value")
     password.press("Tab")

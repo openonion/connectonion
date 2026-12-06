@@ -56,9 +56,6 @@ const SKIN_GUIDE_TOKEN_GROUPS = [
   }]
 ];
 
-// Only Porcelain's reader-wide action and frame rules apply these dimensions.
-const SKIN_GUIDE_PORCELAIN_DIMENSIONS = new Set(["--control-size", "--page-gutter", "--measure-wide"]);
-
 function skinGuideSpec() {
   const root = document.documentElement;
   const skin = root.dataset.skin || "porcelain", theme = root.dataset.theme || "auto";
@@ -67,10 +64,8 @@ function skinGuideSpec() {
   const groups = SKIN_GUIDE_TOKEN_GROUPS.map(([id, label, roles]) => {
     const tokens = [];
     for (const [name, role] of Object.entries(roles)) {
-      const scope = SKIN_GUIDE_PORCELAIN_DIMENSIONS.has(name) ? "porcelain" : "shared";
-      if (scope === "porcelain" && skin !== scope) continue;
       const value = style.getPropertyValue(name).trim();
-      if (value) tokens.push({ name, label: role, value, scope });
+      if (value) tokens.push({ name, label: role, value });
     }
     return { id, label, tokens };
   });
@@ -99,26 +94,25 @@ function skinGuideMarkdown(spec = skinGuideSpec()) {
     lines.push("", "## " + group.label, "", "| CSS variable | Role | Computed value |", "| --- | --- | --- |");
     for (const token of group.tokens) lines.push(`| ${skinGuideCode(token.name)} | ${token.label} | ${skinGuideCode(token.value)} |`);
   }
-  const porcelain = skin === "porcelain";
-  const selector = porcelain ? ':root:is(:not([data-skin]), [data-skin="porcelain"])' : `:root[data-skin="${skin}"]`;
+  const selector = skin === "porcelain" ? ':root:is(:not([data-skin]), [data-skin="porcelain"])' : `:root[data-skin="${skin}"]`;
   lines.push("", "## Customizing this skin", "",
     "- Source directory: `connectonion/rem/reader_ui/`. Token definitions and theme media queries live in `styles/tokens.css`.",
-    `- Scope token overrides and component changes to ${skinGuideCode(selector)}. Put overrides after the existing rules for the same mode.`,
+    `- The active reader selector is ${skinGuideCode(selector)}. Edit the token declarations shared with its Settings swatch so the preview follows the skin. Scope component overrides to the active reader selector.`,
     '- For explicit dark mode append `[data-theme="dark"]` to the skin selector. For system dark append `:not([data-theme="light"])` inside `@media (prefers-color-scheme: dark)`.',
     "- Values reflect the current viewport, pointer and motion settings. Keep responsive rules and variable references in source. Relative units and expressions such as `currentColor` resolve where a component uses them.",
-    porcelain
-      ? "- Porcelain uses `--page-gutter` on `#main[data-layout]` and `--measure-wide` on its wider frames in `styles/page_frames.css`. In `styles/action_controls.css`, `[data-action]` takes `--control-size` as a minimum. In `styles/dismiss_control.css`, `.dismiss-control` uses it for both dimensions."
-      : "- Reader actions and frames keep their sizes from the domain stylesheets, including `styles/shell_and_reading.css` and `styles/desk_and_open.css`. The guide controls and Settings guide link have their own minimum height. Porcelain alone applies target, gutter and wide measure rules across reader pages.",
-    porcelain
-      ? "- `styles/reader_surfaces.css` uses `.reader-sheet` for elevated surfaces, `.reader-inset` for recessed areas and `.nav.active` for the selected navigation edge."
-      : "- `styles/reader_surfaces.css` also styles `.tag-links a.tag-link[href]` across skins.",
+    "", "## Shared reader components", "",
+    "- Frames (`styles/page_frames.css`): routes set `#main[data-layout]` to reading, directory or workspace. All three use `--page-gutter`. Wider frames use `--measure-wide` and prose uses `--measure-read`.",
+    "- Actions (`styles/action_controls.css`): use `data-action` for primary, secondary and quiet actions. Choices (`.control-choice`), tabs (`.control-tab`) and fields (`.control-field`) share the responsive minimum height `--control-size`. Expose selected, busy and disabled states to assistive technology.",
+    "- Dismiss buttons (`styles/dismiss_control.css`): use `dismissControl()` for a named close button sized to `--control-size` on both axes. Return keyboard focus to the opener when a sheet closes.",
+    "- Surfaces (`styles/reader_surfaces.css`): use `.reader-sheet` for raised groups, `.reader-inset` for recessed areas and `.reader-empty` for empty states. Rows, tags and status text use `.reader-row`, `.reader-tag` and `.reader-status`.",
+    "- Navigation uses `aria-current` with the active rail edge or mobile tab marker. Retain native links for list and record navigation.",
     "- Keep the contrast of `--on-green` on `--green` for primary actions and `--ink` on `--paper` for reading. Preserve keyboard focus and reduced-motion rules.",
     "", "### Component markup", "",
     "The approval sheet in `scripts/waiting_and_desk.js` renders this primary action. Style its existing class and attribute within the skin scope so its click handler, accessible name and disabled state keep working.",
     "", "```html", '<button id="approval-confirm" type="button" class="btn-act" data-action="">Confirm</button>', "```",
     "", "### Registering a new skin", "",
     '1. Append a unique `["your-id", "Your Name"]` pair to `REM_SKINS` in `scripts/privacy_and_theme.js`. Add Chinese translations for `Your Name` and `Your Name skin` to `UI.zh` there. Settings builds its choices from this list in `scripts/rail_and_settings.js`.',
-    '2. In `styles/tokens.css`, add overrides under `:root[data-skin="your-id"]`. Use the selected skin’s source declarations as a starting point and add light, explicit dark and system dark rules for the new ID.',
+    '2. In `styles/tokens.css`, follow an existing skin’s paired root and Settings swatch selectors for light, explicit dark and system dark. Both read the same declarations.',
     "3. Scope any new component rules to the new ID in the component stylesheet. Check Settings and a reader page in both modes. See `docs/cli/rem-visual-system.md` and `docs/cli/rem-visual-atlas/overview.html` for the 390, 768 and 1440 px references.", "");
   return lines.join("\n");
 }

@@ -42,7 +42,7 @@ def test_a_skill_page_opens_at_the_same_frame_width_as_an_org_page(tmp_path):
         browser.close()
 
 
-def test_porcelain_frames_follow_navigation_and_yield_to_the_selected_skin(tmp_path):
+def test_frames_follow_navigation_and_remain_stable_when_switching_skins(tmp_path):
     from patchright.sync_api import sync_playwright
     from connectonion.rem import reader as rem_reader
     from rem_reader_notebook import build
@@ -68,14 +68,11 @@ def test_porcelain_frames_follow_navigation_and_yield_to_the_selected_skin(tmp_p
             page.evaluate("(route) => { location.hash = route }", route)
             page.wait_for_function("layout => document.querySelector('#main').dataset.layout === layout",
                                    arg=layout)
-        page.set_viewport_size({"width": 390, "height": 844})
-        assert main.evaluate("el => getComputedStyle(el).paddingInlineStart") == "16px"
-        page.set_viewport_size({"width": 1600, "height": 900})
-        assert main.evaluate("el => getComputedStyle(el).maxWidth") == "1200px"
-        page.locator(".settings-open").click()
-        for skin in ("Klein", "Onion", "Classic", "Porcelain"):
-            page.locator(".skin-switch").get_by_role("radio", name=skin, exact=True).click()
+        for skin in ("porcelain", "klein", "onion", "classic"):
+            page.evaluate("skin => setSkin(skin)", skin, isolated_context=False)
             assert main.get_attribute("data-layout") == "workspace"
-            width = main.evaluate("el => getComputedStyle(el).maxWidth")
-            assert (width == "1200px") == (skin == "Porcelain"), (skin, width)
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert main.evaluate("el => getComputedStyle(el).paddingInlineStart") == "16px", skin
+            page.set_viewport_size({"width": 1600, "height": 900})
+            assert main.evaluate("el => getComputedStyle(el).maxWidth") == "1200px", skin
         browser.close()

@@ -380,6 +380,7 @@
   .today-cal .cal-jump { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 64px; padding: 6px 0; border: 0; border-left: var(--hair) solid var(--rule); background: none; color: var(--ink); cursor: pointer; font: inherit; }
   .today-cal .cal-jump.weekend { background: var(--well); }
   .today-cal .cal-jump.on { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
+  .today-cal .cal-jump.on :is(.cal-wd, .cal-wx, .tcal-dots) { color: inherit; }
   .today-cal .cal-jump .cal-wx { margin: 0; order: 0; }
   .tcal-dots { min-height: 13px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-tight) var(--font); letter-spacing: 2px; }
   .tcal-week .cal-allday { grid-template-columns: 72px repeat(7, minmax(56px, 1fr)); border-bottom: 0; }

@@ -279,7 +279,7 @@ def test_an_empty_place_speaks_chinese(tmp_path, monkeypatch, browser):
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_disclosed_decision_uses_paper_and_inset_only_in_porcelain(tmp_path, monkeypatch, browser, theme):
+def test_disclosed_decision_uses_the_selected_skin_for_its_sheet_and_inset(tmp_path, monkeypatch, browser, theme):
     page = _page(browser, _open(tmp_path, monkeypatch), "#c=decisions", width=768)
     page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
     decision = page.locator(".place-decision").first
@@ -296,8 +296,13 @@ def test_disclosed_decision_uses_paper_and_inset_only_in_porcelain(tmp_path, mon
           return matches;
         }""", [selector, token])
 
-    assert uses_surface(".place-rows", "--paper")
-    assert uses_surface(".place-open", "--well")
-    page.evaluate("document.documentElement.dataset.skin = 'classic'")
-    assert not uses_surface(".place-open", "--well")
+    for skin, card_radius, inset_radius in [
+        ("porcelain", "10px", "6px"), ("klein", "10px", "6px"),
+        ("onion", "4px", "3px"), ("classic", "22px", "16px"),
+    ]:
+        page.evaluate("skin => setSkin(skin)", skin, isolated_context=False)
+        assert uses_surface(".place-rows", "--paper"), skin
+        assert uses_surface(".place-open", "--well"), skin
+        assert decision.evaluate("n => getComputedStyle(n.closest('.place-rows')).borderTopLeftRadius") == card_radius
+        assert decision.locator(".place-open").evaluate("n => getComputedStyle(n).borderTopLeftRadius") == inset_radius
     page.close()

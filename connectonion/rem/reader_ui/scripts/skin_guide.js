@@ -212,7 +212,7 @@ function updateSkinGuide(guide, spec) {
   const main = guide.parentElement, frame = getComputedStyle(main);
   const width = main.clientWidth - parseFloat(frame.paddingLeft) - parseFloat(frame.paddingRight);
   const tabbar = document.getElementById("tabbar");
-  const fields = { ".guide-skin": t(spec.name), ".guide-mode": t(spec.mode === "dark" ? "Dark" : "Light"),
+  const fields = { "#guide-title": t("{skin} design guide", { skin: t(spec.name) }), ".guide-mode": t(spec.mode === "dark" ? "Dark" : "Light"),
     ".guide-width": Math.round(width) + " px",
     ".guide-nav": tabbar?.getClientRects().length ? guideWords("Bottom tabs", "底部标签栏") : guideWords("Side rail", "侧边栏") };
   for (const [selector, value] of Object.entries(fields)) {
@@ -226,15 +226,20 @@ function updateSkinGuide(guide, spec) {
 function renderSkinGuide(main) {
   const mounted = main.querySelector(":scope > .skin-guide"), spec = skinGuideSpec();
   if (mounted && mounted.lang === uiLanguage) { updateSkinGuide(mounted, spec); return; }
-  const settings = guideButton(t("Settings"), "btn-action guide-settings", { "data-action": "secondary" });
-  settings.onclick = () => openSettings();
+  const settings = guideButton(t("Back to Settings"), "btn-quiet guide-settings", {
+    "data-action": "quiet", "aria-haspopup": "dialog", "aria-controls": "settings"
+  });
+  settings.prepend(icon("right"));
+  settings.onclick = () => {
+    settings.focus({ preventScroll: true });
+    openSettings();
+    document.querySelector("#settings .settings-skin-guide").focus();
+  };
   const guide = el("article", { class: "skin-guide", lang: uiLanguage, "aria-labelledby": "guide-title" }, [
-    el("header", { class: "guide-head" }, [el("h1", { id: "guide-title", text: t("Skin design guide") }),
-      el("div", { class: "guide-actions" }, [skinGuideExport(), settings])]),
-    el("section", { class: "guide-identity", "aria-labelledby": "guide-skin-name" }, [
-      el("div", { class: "guide-byline" }, [el("span", { text: guideWords("Current skin", "当前皮肤") }),
-        el("span", { class: "guide-mode" })]),
-      el("h2", { id: "guide-skin-name", class: "guide-skin" }),
+    el("header", { class: "guide-head" }, [settings, el("h1", { id: "guide-title", tabindex: "-1" }),
+      el("span", { class: "guide-mode" }), skinGuideExport()]),
+    el("section", { class: "guide-identity", "aria-labelledby": "guide-palette-title" }, [
+      el("h2", { id: "guide-palette-title", text: guideWords("Palette", "配色") }),
       guidePalette(spec.groups.find(group => group.id === "palette").tokens)
     ]),
     guideComponents(), guideScale(spec), guideLayoutAndActivity(), guideTokenList(spec.groups)

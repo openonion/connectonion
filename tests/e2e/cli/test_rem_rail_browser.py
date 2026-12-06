@@ -112,16 +112,12 @@ def test_a_tall_rail_shows_every_place_in_order_and_has_no_more(browser, tmp_pat
 
 def test_the_keyboard_walks_the_rail_in_the_order_you_see(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
-    walked = []
-    for _ in range(30):
+    # The logo and Today have the same href but are distinct keyboard stops.
+    stops = [".skip", ".rail .brand", *(f'#nav > a[href="{href}"]' for href in ORDER),
+             ".rail .settings-open", ".rail .nav.you"]
+    for selector in stops:
         page.keyboard.press("Tab")
-        stop = page.evaluate("""() => { const a = document.activeElement; if (!a.closest('.rail')) return null;
-          return a.matches('.nav.more') ? 'more' : a.matches('.settings-open') ? 'settings' : a.matches('.nav.you') ? 'you' : a.getAttribute('href'); }""")
-        if stop and stop not in walked:
-            walked.append(stop)
-    rail = page.evaluate(RAIL)
-    assert [stop for stop in walked if stop in ORDER] == ORDER == rail["places"]  # every place is a tab stop, in order
-    assert walked[-2:] == ["settings", "you"] and "more" not in walked  # More is not there to stop at
+        assert page.locator(selector).evaluate("node => node.matches(':focus-visible')"), selector
 
 
 SCROLL = """() => {
