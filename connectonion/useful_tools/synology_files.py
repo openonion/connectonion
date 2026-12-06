@@ -10,9 +10,15 @@ MAX_SEARCH = 10000
 
 
 def nas_path(value: str, *, root: bool = True) -> str:
+    # Only one trailing slash is cosmetic. Stripping them all before the
+    # segment check made '//' and '///' look like '/', so an empty segment was
+    # accepted and silently rewritten to the share root.
+    segments = value.split('/')[1:] if isinstance(value, str) and value.startswith('/') else []
+    if value != '/' and segments and segments[-1] == '':
+        segments = segments[:-1]
     if (not isinstance(value, str) or not value.startswith('/') or '\\' in value
             or any(ord(c)<32 for c in value)
-            or (value != '/' and any(part in {'','.','..'} for part in value.rstrip('/').split('/')[1:]))):
+            or (value != '/' and any(part in {'','.','..'} for part in segments))):
         raise SynologyError('Use a complete NAS path without empty, dot or parent segments.', 'invalid_path')
     result = value.rstrip('/') or '/'
     if result == '/' and not root:
