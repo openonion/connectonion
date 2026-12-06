@@ -1227,19 +1227,6 @@
   /* The switch keeps its width when its bold tab changes (#3140's longer names moved it 3 px). */
   .knowledge-switch .theme-btn { flex-direction: column; justify-content: center; }
   .knowledge-switch .theme-btn::after { content: attr(data-text); height: 0; overflow: hidden; visibility: hidden; font-weight: var(--w-bold); }
-  /* A tag row is a <p>, and the prose rule `:is(p, .thread .who, …) a` underlines every link in a paragraph at (0,2,1):
-     :is() takes its most specific argument. A bare .tag-link (0,1,0) lost and still read as an underlined word, so the
-     chip is `.tag-links a.tag-link[href]` (0,3,1), which wins wherever the two rules sit in the sheet. */
-  /* Art director, #3313: a solid --well pill in body ink was the 调查 button's exact material, and at 390 two rows of tags
-     above 调查 read as one button group. A tag is quieter than any action: second ink, a fill lighter than --well, a
-     hairline edge, 24 px tall against the button's 40. */
-  .tag-links a.tag-link[href], .session-tags a.tag-link[href] { display: inline-flex; align-items: center; box-sizing: border-box;
-    min-height: 24px; padding: 0 10px; border-radius: var(--r-pill); border: var(--hair) solid var(--rule);
-    background: var(--fill-chip); color: var(--grey); text-decoration: none;
-    overflow-wrap: anywhere; font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
-  .tag-links a.tag-link[href]:hover, .tag-links a.tag-link[href]:focus-visible,
-  .session-tags a.tag-link[href]:hover, .session-tags a.tag-link[href]:focus-visible { background: var(--well); color: var(--ink); }
-  .tag-links a.tag-link[href]:focus-visible, .session-tags a.tag-link[href]:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
   .tag-bar { margin: 0 0 16px; }
   .tag-hit { margin: 0 0 16px; }
   .tag-written { max-width: 720px; margin: 8px 0 24px; padding-bottom: 16px; border-bottom: var(--hair) solid var(--rule); }

@@ -14,7 +14,7 @@ Porcelain uses a near-white canvas, white sheets, dark ink and cool grey.
 A dark theme uses the same roles. Pages share the components below and choose a layout according to their job.
 Today is a task surface. People, Organisations and Knowledge are for finding and reading records.
 
-[Open the component screenshot atlas](rem-visual-atlas/overview.html) to review the proposed default theme at 390, 768 and 1440 px in light and dark. The rc42 reference section shows the released reader with synthetic records.
+In a source checkout, [open the component screenshot atlas](rem-visual-atlas/overview.html) to review the design references at 390, 768 and 1440 px in light and dark. The rc42 reference section shows the released reader with synthetic records.
 
 ### Page layout and navigation
 
@@ -26,7 +26,7 @@ Today is a task surface. People, Organisations and Knowledge are for finding and
 
 The desktop rail and phone bottom navigation belong to one shell, with shared names, icons, order, and selection state.
 Desktop uses a left rail. Phone uses the bottom bar and More. Preserve the page title and a labeled route back from
-detail views. Going back to a filtered list restores the filter and scroll position. Tabs change the current view
+detail views. A record opened from a list returns to its filter, expanded results and scroll position. A record opened by a direct link points back to its own directory. Tabs change the current view
 and use the existing ink underline. The rail's active item uses one slim Viridian edge and an active label.
 
 ### Component rules
@@ -43,6 +43,11 @@ and use the existing ink underline. The rail's active item uses one slim Viridia
 
 ### Using the components in a new page
 
+The implementation lives in [page frames](../../connectonion/rem/reader_ui/styles/page_frames.css),
+[action controls](../../connectonion/rem/reader_ui/styles/action_controls.css),
+[surfaces and navigation](../../connectonion/rem/reader_ui/styles/reader_surfaces.css) and the
+[dismiss button](../../connectonion/rem/reader_ui/scripts/dismiss_control.js).
+
 The shared primitives are ordinary HTML attributes and classes. A renderer can use them with `el()`;
 the same markup works in the standalone HTML snapshot. Keep the action handler, accessible label and
 record data in the renderer that owns them. For instance, a choice that filters the records can be built as
@@ -56,7 +61,7 @@ filter.onclick = selectRecent;
 
 | Reusable part | How a renderer uses it |
 | --- | --- |
-| Page frame | The router assigns `data-layout="reading"`, `directory` or `workspace` to the main landmark. `page_frames.css` sets its content measure and gutters. A wide record can keep its section index beside its reading column. |
+| Page frame | The router assigns `data-layout="reading"`, `directory` or `workspace` to the main landmark. `page_frames.css` sets its content measure and gutters. A wide record can keep its section index beside its reading column. Mark narrative text with `.reader-prose` for the 34 em line length. |
 | Action | A native button or action link carries `data-action="primary"`, `"secondary"` or `"quiet"`. Use native disabled state and `aria-busy` when relevant. The first skin sizes standalone targets with `--control-size`. |
 | Selection and form | `.control-choice` uses the control's selected state, `.control-tab` identifies a view switch, and `.control-field` styles a labeled native input. |
 | Sheet, row and metadata | Apply `.reader-sheet` to a grouped surface, `.reader-inset` to a recessed detail, `.reader-row` to a list or table row and `.reader-empty` to an empty state. A `.reader-tag` on a span is metadata. Use an anchor with an actual destination for a navigable tag. A `.reader-status` carries the status in its text. |

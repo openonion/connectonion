@@ -1,0 +1,49 @@
+/* The default skin has no data-skin attribute. Other skins keep their existing button faces. */
+:root[data-skin]:not([data-skin="porcelain"]) .dismiss-control:has(.dismiss-caption) > .icw,
+:root[data-skin]:not([data-skin="porcelain"]) :is(.palette-dismiss, .import-dismiss, .rail-dismiss) {
+  display: none;
+}
+
+:root:is(:not([data-skin]), [data-skin="porcelain"]) {
+  .dismiss-control {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    box-sizing: border-box;
+    width: var(--control-size);
+    height: var(--control-size);
+    min-width: var(--control-size);
+    min-height: var(--control-size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ink);
+    box-shadow: none;
+    cursor: pointer;
+  }
+  .dismiss-control .ic { width: calc(var(--u3) + var(--u1)); height: calc(var(--u3) + var(--u1)); }
+  .dismiss-caption { display: none; }
+  .dismiss-control:hover:enabled { background: var(--fill-hover); }
+  .dismiss-control:active:enabled { background: var(--fill-press); }
+  .dismiss-control:focus-visible { outline: var(--rule-heavy) solid var(--ink); outline-offset: var(--hair); }
+  .dismiss-control:disabled { color: var(--grey); opacity: .55; cursor: default; }
+
+  /* The palette's input keeps its whole row, with space reserved for the trailing button. */
+  .palette-dismiss { position: absolute; inset-block-start: var(--u2); inset-inline-end: var(--u2); }
+  #palette input { padding-inline-end: calc(var(--control-size) + var(--u3)); }
+  .key-adder[open] { position: relative; }
+  .key-adder[open] > summary { min-height: var(--control-size); padding-inline-end: var(--control-size); }
+  .import-dismiss { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+  .rail-dismiss { display: none; }
+  @media (max-width: 640px) {
+    .rail[data-open="true"] .rail-dismiss { display: inline-grid; align-self: flex-end; }
+  }
+  .shortcuts[open] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .shortcuts .dismiss-control { grid-area: 1 / 2; }
+  .shortcuts dl { grid-column: 1 / -1; grid-row: 2; }
+
+  .today-detail .qhead-acts { opacity: 1; order: 1; }
+  .today-detail .qclose { order: 1; }
+  #approval-sheet .dismiss-control { order: 1; }
+}

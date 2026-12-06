@@ -188,3 +188,16 @@ def test_a_category_with_no_page_yet_is_not_a_place(browser, tmp_path, monkeypat
     assert "#c=principles" not in rail["places"] + rail["menu"] and "#c=works" not in rail["places"] + rail["menu"]
     assert rail["places"] == [place for place in ORDER if place in rail["places"]] and not rail["more"]
     assert {"#c=knowledge", "#c=skills", "#c=decisions", "#view=changes"} <= set(rail["places"]) and "#c=agenda" not in rail["places"]
+
+
+def test_the_active_place_stays_marked_when_more_is_closed(browser, tmp_path, monkeypatch):
+    page = _page(browser, _open(tmp_path, monkeypatch), 390, 844, "#c=decisions", phone=True)
+    more = page.locator("#tabbar .nav-toggle")
+    assert more.get_attribute("aria-current") == "location"
+    assert more.get_attribute("aria-expanded") == "false"
+    assert more.evaluate("n => getComputedStyle(n, '::before').borderTopWidth") == "2px"
+    more.click()
+    assert page.locator('#nav a[aria-current="page"]').get_attribute("href") == "#c=decisions"
+    page.locator('#nav a[href="#c=people"]').click()
+    page.wait_for_selector('#tabbar a[href="#c=people"][aria-current="page"]')
+    assert more.get_attribute("aria-current") in (None, "false")

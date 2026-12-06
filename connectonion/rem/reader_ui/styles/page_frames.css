@@ -1,0 +1,42 @@
+/* The default Porcelain skin owns these frames. The route chooses the layout,
+   including during lazy loading. Tables and calendars keep their internal scroll. */
+:root:is(:not([data-skin]), [data-skin="porcelain"]) #main[data-layout] {
+  padding-inline: var(--page-gutter);
+  max-width: calc(var(--measure) + 2 * var(--page-gutter));
+}
+:root:is(:not([data-skin]), [data-skin="porcelain"]) #main[data-layout="workspace"],
+:root:is(:not([data-skin]), [data-skin="porcelain"]) #main[data-layout="directory"]:is(.wide, :has(table, .place-principles, .gx-topics)) {
+  max-width: calc(var(--measure-wide) + 2 * var(--page-gutter));
+}
+/* The map and its entries list keep their common title edge and full-bleed canvas.
+   These two surfaces apply the page gutter inside their viewport. */
+:root:is(:not([data-skin]), [data-skin="porcelain"]) #main:has(> :is(.gx-map, .gx-topics)) { padding-inline: 0; }
+:root:is(:not([data-skin]), [data-skin="porcelain"]) #main > :is(.gx-map, .gx-topics) { padding-inline: var(--page-gutter); }
+:root:is(:not([data-skin]), [data-skin="porcelain"]) .gx-map .gx-stage { margin-inline: calc(-1 * var(--page-gutter)); }
+
+:root:is(:not([data-skin]), [data-skin="porcelain"]) :is(p.reader-prose, .reader-prose p, .reader-prose blockquote) {
+  max-inline-size: var(--measure-read);
+  line-height: var(--lh-read);
+}
+@media (min-width: 1280px) {
+  /* Keep the record's section index beside the 720px reading column. */
+  :root:is(:not([data-skin]), [data-skin="porcelain"]) #main.reading:has(> .page-nav) {
+    max-width: calc(var(--measure) + 260px + 48px + 2 * var(--page-gutter));
+    grid-template-columns: minmax(0, var(--measure)) 260px;
+  }
+  :root:is(:not([data-skin]), [data-skin="porcelain"]) #main.reading::before {
+    width: min(calc(var(--measure) + 48px), calc(100% - 32px));
+  }
+  :root:is(:not([data-skin]), [data-skin="porcelain"]) #main.reading:not(:has(> .page-nav)) {
+    display: block;
+  }
+}
+@media (min-width: 1100px) {
+  /* Reserve the evidence panel's actual footprint when the reading pane reflows. */
+  :root:is(:not([data-skin]), [data-skin="porcelain"]) body.evidence-open #main[data-layout] {
+    width: calc(100% - 404px);
+  }
+  :root:is(:not([data-skin]), [data-skin="porcelain"]) body.evidence-open #main.reading:has(> .page-nav) {
+    grid-template-columns: minmax(0, var(--measure));
+  }
+}

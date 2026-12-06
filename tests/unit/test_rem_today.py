@@ -222,7 +222,7 @@ STRIP_ROWS = {
     'plain': (None, None, None, [['Open the Outlook thread', 'btn-quiet']]),
     'replied': ('replied', None, None, [['Open the Outlook thread', 'btn-quiet']]),
     'replied_and_prepared': ('replied', 'prepared', None, [['Open the Outlook thread', 'btn-quiet']]),
-    'returned': ('task', None, '2026-11-07', [['Open the Outlook thread', 'btn-quiet'], ['New mail · 2026-11-07', 'done-tag']]),
+    'returned': ('task', None, '2026-11-07', [['Open the Outlook thread', 'btn-quiet'], ['New mail · 2026-11-07', 'done-tag reader-status']]),
 }
 
 
@@ -243,7 +243,9 @@ def test_a_row_that_carries_the_strip_has_no_mark_done_of_its_own(row):
       const shown = strip => threadActions(entry, false, strip).children.filter(Boolean).map(node => [node.text, node.class]);
       console.log(JSON.stringify({strip: shown(true), row: shown(false)}));
     ''')
-    assert result['strip'] == expected
+    for (text, classes), (expected_text, required_classes) in zip(result['strip'], expected, strict=True):
+        assert text == expected_text
+        assert set(required_classes.split()) <= set(classes.split())
     assert not any(text == 'Mark done' for text, _ in result['strip'])
     assert any(text == 'Mark done' for text, _ in result['row'])
 
@@ -286,7 +288,7 @@ def test_the_strips_mark_done_is_the_rows_own_done_and_takes_the_pages_way_of_cl
     assert result['file'] == result['snapshot'] == [[word, 'disabled', reason, 'why-close'] for word in ('Mark done', 'Not now', 'Ignore')]
 
 
-TODAY_CARD = ['personCard', 'snapshotCloseLine', 'cardHead', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep']
+TODAY_CARD = ['personCard', 'snapshotCloseLine', 'cardHead', 'dismissControl', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep']
 
 
 def _today_card_js(body):
@@ -424,7 +426,7 @@ def test_task_state_never_overrides_channel_or_draft_badge(provider, label, prep
 @pytest.mark.parametrize('status', ['prepared', 'no_reply'])
 def test_ready_draft_on_any_cited_thread_beats_owner_last(state, status):
     steps_order = re.search(r'const STEPS = .*?;', TEMPLATE.read_text()).group(0)
-    functions = steps_order + reader_functions('personCard', 'snapshotCloseLine', 'cardHead', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'draftPanel', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep',
+    functions = steps_order + reader_functions('personCard', 'snapshotCloseLine', 'cardHead', 'dismissControl', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'draftPanel', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep',
                                                'threadDraft', 'draftNote', 'mailboxLink', 'threadUrl')
     result = _run_reader_js(functions + 'const state = ' + json.dumps(state) + ', status = ' + json.dumps(status) + ';\n' + r'''
       const entry = {r:{path:'people/fern.md', title:'Fern'}, t:{text:'You owe Fern feedback. [1] [2]'}};

@@ -437,7 +437,7 @@ function orgListRows(rows, col, state) {
 function orgListControls(rows, draw) {
   const layout = el("div", {class: "org-layout-switch", role: "group", "aria-label": orgTableT("List layout")});
   for (const [mode, label] of [["tree", "By structure"], ["flat", "Flat"]]) {
-    const button = el("button", {type: "button", "data-mode": mode, "aria-pressed": String(orgListMode === mode), text: orgTableT(label)});
+    const button = el("button", {type: "button", class: "control-tab", "data-mode": mode, "aria-pressed": String(orgListMode === mode), text: orgTableT(label)});
     button.onclick = () => {
       orgListMode = mode;
       if (mode === "tree") { orgFilter.tab = "all"; ORG_SORT.sort = "last"; ORG_SORT.desc = true; orgsView(); }
@@ -461,7 +461,7 @@ function orgKindFilters(rows, draw) {
   const tabs = ["all", ...kinds];
   if (!tabs.includes(orgFilter.tab)) orgFilter.tab = "all";
   bar.append(...tabs.map(kind => {
-    const button = el("button", {type: "button", "aria-pressed": String(orgFilter.tab === kind), text: kind === "all" ? orgTableT("All") : orgTableT(ORG_KINDS[kind] || kind || "Unclassified")});
+    const button = el("button", {type: "button", class: "control-choice", "aria-pressed": String(orgFilter.tab === kind), text: kind === "all" ? orgTableT("All") : orgTableT(ORG_KINDS[kind] || kind || "Unclassified")});
     button.onclick = () => { orgFilter.tab = kind; orgListMode = "flat"; bar.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === button))); draw(); };
     return button;
   }));
@@ -587,7 +587,7 @@ function orgOpening(v) {
   const recent = v.people.length > 4;
   const contact = through ? (uiLanguage === "zh" ? `${recent ? "最近往来的 4 位联系人是" : "往来联系人包括"} ${through}。` : `${recent ? "Your most recent 4 contacts are" : "Your contacts include"} ${through}. `) : "";
   const normalized = text => text.toLocaleLowerCase().replace(/[\s。.!?！？]+$/u, "").replace(/\s+/g, " ");
-  return el("p", { class: "ov-sub ov-opening" }, [orgProse(sentence(summary), { quote: false }),
+  return el("p", { class: "ov-sub ov-opening reader-prose" }, [orgProse(sentence(summary), { quote: false }),
     relation && !normalized(summary).includes(normalized(relation)) ? orgProse(sentence(relation), { quote: false }) : null, count, contact,
     first ? sentence(orgT("In touch since {date}", { date: calendarDate(first) })) : "",
     last ? sentence(orgT("Last contact {date}", { date: calendarDate(last) })) : ""]);
@@ -663,7 +663,7 @@ function orgYourSide(v) {
         : orgPersonNote(p) ? el("small", { class: "ov-tk" }, [orgPersonNote(p)]) : null])))]) : null;
 }
 function orgTreeItem(d) {
-  const row = el("div", { class: "ov-trow", "data-kind": d.kind }, [el("span", { class: "ov-twisty", "aria-hidden": "true" }),
+  const row = el("div", { class: "ov-trow reader-row", "data-kind": d.kind }, [el("span", { class: "ov-twisty", "aria-hidden": "true" }),
     el("span", { class: "ov-tl1" }, [d.link ? el("a", { href: d.link, tabindex: "-1", text: d.label, ...(d.tip ? { title: d.tip } : {}) }) : el("b", { text: d.label }),
       // A role the page wrote in English stays the page's words, marked as the original (#3410: 「team member」).
       d.meta ? el("small", { class: "ov-tk" }, [ourRole(d.meta)]) : null])]);
@@ -778,7 +778,7 @@ function orgCoda(v) {
 }
 
 function orgCurtain(r) {
-  const show = el("button", { type: "button", class: "ov-btn ghost", text: orgT("Show") });
+  const show = el("button", { type: "button", class: "ov-btn ghost", "data-action": "secondary", text: orgT("Show") });
   show.onclick = () => {
     const seen = new Set();
     for (let page = r; page && !seen.has(page.path); page = byPath(page.parent)) {
@@ -956,14 +956,14 @@ function skillsHref({ family, view }) {
   return "#c=skills" + (family ? "&family=" + encodeURIComponent(family) : "") + (view === "most" ? "" : "&v=" + view);
 }
 function skillTabs(rows, state) {
-  const tab = (family, name, n) => el("a", { href: skillsHref({ ...state, family }), ...(state.family === family ? { "aria-current": "true" } : {}) },
+  const tab = (family, name, n) => el("a", { href: skillsHref({ ...state, family }), class: "control-choice", ...(state.family === family ? { "aria-current": "true" } : {}) },
     [name, el("span", { class: "n", text: String(n) })]);
   return el("nav", { class: "skill-tabs", "aria-label": t("Family") },
     [tab("", t("All"), rows.length), ...skillFamilyCounts(rows).map(([family, n]) => tab(family, skillFamilyName(family), n))]);
 }
 function skillViews(state) {
   return el("nav", { class: "skill-views", "aria-label": t("View") }, SKILL_VIEWS.map(([view, name]) =>
-    el("a", { href: skillsHref({ ...state, view }), ...(state.view === view ? { "aria-current": "true" } : {}), text: t(name) })));
+    el("a", { href: skillsHref({ ...state, view }), class: "control-tab", ...(state.view === view ? { "aria-current": "true" } : {}), text: t(name) })));
 }
 function skillGroups(shown) {
   return skillFamilyCounts(shown).flatMap(([family, n]) =>
@@ -1103,7 +1103,7 @@ function sessionComposer(r) {
   if (!liveHere()) box.append(liveReaderLine("Continuing this session with its agent happens in the live reader."));
   else if (!r.session_id || !["codex", "claude-code"].includes(kind)) box.append(el("p", { class: "session-composer-note", text: t("Session id not archived") }));
   else {
-    const start = el("button", { type: "button", class: "btn-line", text: t("Continue with {agent}", { agent: name }) });
+    const start = el("button", { type: "button", class: "btn-line", "data-action": "", text: t("Continue with {agent}", { agent: name }) });
     start.onclick = () => {
       OPEN_TALKS.set(r.path, talkPanel({ action: "begin", session: r.path }));
       box.replaceChildren(OPEN_TALKS.get(r.path));
@@ -1226,7 +1226,7 @@ function sessionRow(group, terms) {
   const pending = !r.session_summary, shown = sessionShown(r);
   const meta = sessionMeta(group, todo) + (pending ? " · " + t("Still being summarised") : "");
   const excerpt = terms.length ? sessionExcerpt(r, terms) : shown.said ? { speaker: t("You"), text: shown.said } : null;
-  return el("li", { class: "session-row" + (pending ? " pending" : "") }, [sessionStateMark(r), el("div", { class: "session-card-content" }, [
+  return el("li", { class: "session-row reader-row" + (pending ? " pending" : "") }, [sessionStateMark(r), el("div", { class: "session-card-content" }, [
     el("a", { class: "session-title", href: href(r) + (state.find ? "&find=" + encodeURIComponent(state.find) : ""), html: sessionHighlight(shown.title, terms) }),
     excerpt ? el("div", { class: "session-excerpt" }, [excerpt.speaker ? el("span", { class: "session-speaker", text: excerpt.speaker + " " }) : null,
       el("span", { html: sessionHighlight(excerpt.text, terms) })]) : null,
@@ -1235,7 +1235,7 @@ function sessionRow(group, terms) {
 // A day's private-project sessions sit behind one curtain; nothing of them is in the DOM until shown.
 function sessionCurtain(groups, terms) {
   const count = groups.reduce((n, group) => n + group.length, 0);
-  const row = el("li", { class: "session-row session-curtain" });
+  const row = el("li", { class: "session-row session-curtain reader-row" });
   row.dataset.sessionDay = groups[0][0].session_date || "";
   const show = sessionButton("Show", () => row.replaceWith(...groups.map(group => {
     const revealed = sessionRow(group, terms);
@@ -1267,7 +1267,7 @@ function sessionDayItems(day, records, terms) {
   return items;
 }
 function sessionDayTitle(day) {
-  if (!day) return t("Undated");
+  if (!day) return [t("Undated")];
   const date = new Date(day + "T00:00:00Z"), format = options => new Intl.DateTimeFormat(uiLocale(), { timeZone: "UTC", ...options }).format(date);
   const name = daysSince(day) === 0 ? t("Today") : daysSince(day) === 1 ? t("Yesterday") : format({ month: "short", day: "numeric" });
   const weekday = format({ weekday: "short" });
@@ -1288,7 +1288,7 @@ function sessionGroups(records, terms, limit = SESSION_PAGE) {
     for (const item of items.slice(at, at + limit)) {
       let rows = list.lastElementChild;
       if (!rows || rows.dataset.day !== item.day) {
-        rows = el("ul", { class: "session-rows" });
+        rows = el("ul", { class: "session-rows reader-sheet" });
         rows.dataset.day = item.day;
         list.append(el("h2", { class: "session-day" }, sessionDayTitle(item.day)), rows);
       }
@@ -1298,7 +1298,7 @@ function sessionGroups(records, terms, limit = SESSION_PAGE) {
     at += limit;
     const count = at < items.length ? t("{n} of {m} sessions shown", { n: shown, m: records.length }) : t("All {m} sessions shown", { m: records.length });
     foot.replaceChildren(el("p", { class: "session-count", role: "status", text: count + (items.some(item => item.folded) ? " · " + t("a row that folds several sessions counts each of them") : "") }));
-    if (at < items.length) foot.append(sessionButton("Earlier sessions", page, { class: "session-more" }));
+    if (at < items.length) foot.append(sessionButton("Earlier sessions", page, { class: "session-more", "data-action": "secondary" }));
   };
   do { page(); } while (at < saved && at < items.length);
   content.append(list, foot);
@@ -1337,21 +1337,21 @@ function sessionStopped(records) {
   const r = records.find(r => r.session_outcome === "partial" && r.session_summary && !sessionPrivate(r));
   if (!r) return null;
   const tool = sessionTool(r), todos = sessionFollowUps(r).slice(0, 3);
-  return el("section", { class: "session-stopped", "aria-label": t("You stopped here") }, [
-    el("p", { class: "session-stopped-kicker" }, [el("span", { class: "chip lamp", text: t("Unfinished") }),
+  return el("section", { class: "session-stopped reader-sheet", "aria-label": t("You stopped here") }, [
+    el("p", { class: "session-stopped-kicker" }, [el("span", { class: "chip lamp reader-status", text: t("Unfinished") }),
       [t("You stopped here"), fmtDate(r.session_date), sessionPlace(r), tool.name].join(" · ")]),
     el("h2", {}, [el("a", { href: href(r), text: sessionShown(r).title })]),
     el("p", { class: "session-stopped-summary", text: ownerAsYou(plainLine(sessionPart(r, "Summary") || r.session_summary)) }),
     todos.length ? el("ul", { class: "session-stopped-todos" }, todos.map(item => el("li", { text: item }))) : null,
     el("div", { class: "session-stopped-actions" }, [
-      el("a", { class: "btn-act play", href: href(r) + "&h=session-continue", text: t("Continue in {tool}", { tool: tool.name }) }),
+      el("a", { class: "btn-act play", "data-action": "", href: href(r) + "&h=session-continue", text: t("Continue in {tool}", { tool: tool.name }) }),
       el("a", { class: "session-stopped-full", href: href(r), text: t("Full record") })])]);
 }
 const SESSION_TABS = [["", "", "All"], ["outcome", "partial", "Unfinished"], ["agent", "codex", "Codex"], ["agent", "claude-code", "Claude Code"]];
 function sessionTabs(records, change) {
   const unfinished = records.filter(r => r.session_outcome === "partial").length;
   return el("div", { class: "session-tabs", role: "group", "aria-label": t("Show") }, SESSION_TABS.map(([key, value, name]) =>
-    sessionButton(name, () => change("tab", key + "=" + value), { "data-tab": key + "=" + value, "aria-pressed": "false",
+    sessionButton(name, () => change("tab", key + "=" + value), { class: "control-choice", "data-tab": key + "=" + value, "aria-pressed": "false",
       "data-count": key === "outcome" ? String(unfinished) : "" })));
 }
 function sessionFilterNames(state) {
@@ -1379,13 +1379,13 @@ function sessionResults(records, total, state, terms, change) {
 function sessionsView() {
   const main = document.getElementById("main"), records = inCategory("sessions").sort(sessionOrder);
   if (!records.length) {
-    main.replaceChildren(el("h1", { text: label("sessions") }), el("p", { class: "quiet-line", text: t(REM.status?.worker?.enabled ? "Agent sessions queued for tonight" : "Agent sessions pending — background updates off") }));
+    main.replaceChildren(el("h1", { text: label("sessions") }), el("p", { class: "quiet-line reader-empty", text: t(REM.status?.worker?.enabled ? "Agent sessions queued for tonight" : "Agent sessions pending — background updates off") }));
     return;
   }
   const state = Object.fromEntries(SESSION_KEYS.map(key => [key, route()[key] || ""]));
   if (state.from || state.to) state.when = "";
   const view = el("section", { class: "sessions-view r4" }), results = el("div", { id: "session-results" }), tabs = sessionTabs(records, change);
-  const search = el("input", { id: "session-search", type: "search", "aria-label": t("Search sessions"), placeholder: t("Search what you typed and what the agent replied"), value: state.find });
+  const search = el("input", { id: "session-search", class: "control-field", type: "search", "aria-label": t("Search sessions"), placeholder: t("Search what you typed and what the agent replied"), value: state.find });
   let timer;
   search.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { if (view.isConnected) change("find", search.value); }, 120); };
   view.append(el("p", { class: "page-kicker", text: label("sessions") }),
@@ -1427,7 +1427,7 @@ function sessionContextRow(r, find = "") {
     el("span", { class: "session-context-summary", text: sessionPreview(ownerAsYou(r.session_summary || r.session_reply || sessionText(r).agent)) }),
     el("time", { text: fmtDate(r.session_date) }),
     el("span", { class: "session-tags" }, (r.session_tags || []).slice(0, 3).map(tag => el("a", {
-      href: sessionHash({ project: r.session_project, tag }), text: tag })))]);
+      class: "reader-tag", href: sessionHash({ project: r.session_project, tag }), text: tag })))]);
 }
 function projectSessions(r) {
   const sessions = inCategory("sessions").filter(s => s.session_project === r.path).sort(sessionOrder);
@@ -1438,7 +1438,7 @@ function projectSessions(r) {
     el("ul", { class: "session-context-rows" }, sessions.slice(0, 10).map(s => sessionContextRow(s))),
     el("a", { href: sessionHash({ project: r.path }), text: t("All {n} sessions", { n: sessions.length }) }),
     el("div", { class: "session-tags" }, [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5)
-      .map(([tag, count]) => el("a", { href: sessionHash({ project: r.path, tag }), text: tag + " " + count })))]);
+      .map(([tag, count]) => el("a", { class: "reader-tag", href: sessionHash({ project: r.path, tag }), text: tag + " " + count })))]);
 }
 // A project's record is knowledge (#3096, the designer's review in #3085): what it is, where it stands, how
 // active it has been, what was decided, who is involved and its sessions by date. What is still open is one
@@ -1576,7 +1576,7 @@ function sessionMarkText(quote, text, needle) {
   quote.replaceChildren(...nodes);
 }
 function sessionFind(attachment, body, initial) {
-  const input = el("input", { type: "search", placeholder: t("Find in this conversation"), "aria-label": t("Find in this conversation") });
+  const input = el("input", { type: "search", class: "control-field", placeholder: t("Find in this conversation"), "aria-label": t("Find in this conversation") });
   const status = el("span", { class: "session-find-status", role: "status", "aria-live": "polite" });
   const previous = sessionButton("↑", () => move(-1), { "aria-label": t("Previous match") });
   const next = sessionButton("↓", () => move(1), { "aria-label": t("Next match") });
@@ -1694,7 +1694,7 @@ function sessionRecord(r, heading) {
       project ? el("span", { class: "sep", text: "/" }) : null, project ? el("a", { href: href(project), text: project.title }) : null]),
     el("header", { class: "page-head" }, [el("h1", { text: r.title }), sessionFactsLine(r),
       // The shared tag row when the session's tags are in the vocabulary; its own session filter links otherwise.
-      pageTagRow(r) || el("div", { class: "session-tags" }, (r.session_tags || []).map(tag => el("a", { class: "tag-link", href: sessionHash({ tag }), text: tag })))]),
+      pageTagRow(r) || el("div", { class: "session-tags" }, (r.session_tags || []).map(tag => el("a", { class: "tag-link reader-tag", href: sessionHash({ tag }), text: tag })))]),
     el("section", { class: "session-summary" }, [summary ? el("h2", { text: t("Summary") }) : null,
       el("p", { class: "lede" + (summary ? "" : " session-unsummarised"), text: summary || (sessionOpenText(r) ? t("Not summarised yet") + " — " + unlabelled(sessionOpenText(r)).replace(/\s+/g, " ").slice(0, 160) : t("This session's content is hidden")) })]),
     attachment.node,
@@ -1771,12 +1771,12 @@ if (typeof taskView === "function") {
     if (runChanged.length) {
       main.appendChild(localDatesIn(el("div", { class: "changed-pages" }, [
         sectionHead("Pages rewritten", isLastNight ? "Last night's runs" : passDate || "Current context"),
-        el("ul", { class: "hits" }, runChanged.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
+        el("ul", { class: "hits reader-sheet" }, runChanged.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
     }
     if (stampChanged.length) {
       main.appendChild(localDatesIn(el("div", { class: "changed-pages metadata-updates" }, [
         sectionHead("Recent metadata updates", "Date stamp updates"),
-        el("ul", { class: "hits" }, stampChanged.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
+        el("ul", { class: "hits reader-sheet" }, stampChanged.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
     }
     // Which policies the night changed (#3542), after the pages it rewrote.
     if (typeof policyChanges === "function") main.append(policyChanges() || "");

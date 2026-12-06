@@ -169,7 +169,7 @@ function agGuests(e) {
 // said in words here and on hover; the edge of a block is only the second cue.
 function agDetail(e, anchor) {
   document.querySelector(".cal-detail")?.remove();
-  const phone = innerWidth <= 640, close = el("button", { type: "button", class: "ibtn", "aria-label": agT("Close") }, [icon("x")]);
+  const phone = innerWidth <= 640, close = dismissControl("ibtn", { label: agT("Close") });
   const dialog = el("dialog", { class: "cal-detail" + (phone ? " n3-sheet" : ""), "aria-label": e.title }, [
     el("div", { class: "sheet-head" }, [el("h2", { text: e.title }), close]),
     el("p", { class: "cal-when", text: agWhen(e) }), agWeather(e.first) && e.first === e.last ? el("p", { class: "cal-wx-line", text: agWeatherSaid(agWeather(e.first)) }) : null,
@@ -423,12 +423,12 @@ function agendaBar(range) {
   const week = agendaState.view === "week";
   const button = (text, attrs, act) => { const b = el("button", { type: "button", ...attrs }, [text]); b.onclick = act; return b; };
   const views = el("div", { class: "seg ag-views", role: "group" }, [["week", "Week"], ["month", "Month"]].map(([view, name]) =>
-    button(agT(name), { "aria-pressed": String(agendaState.view === view) }, () => { Object.assign(agendaState, { view, start: "", month: "", sel: "" }); agendaView(); })));
+    button(agT(name), { class: "control-choice", "aria-pressed": String(agendaState.view === view) }, () => { Object.assign(agendaState, { view, start: "", month: "", sel: "" }); agendaView(); })));
   const read = REM.calendar?.read?.length ? el("span", { class: "ag-source", text: REM.calendar.read.map(c =>
     agT("{name} · read {when}", { name: c.name, when: fmtTime(c.at) })).join(" · ") }) : null;
   return el("div", { class: "agenda-bar" }, [
     button("‹", { class: "ag-step", "aria-label": agT(week ? "Previous week" : "Previous month") }, () => agStep(-1)),
-    button(agT("Today"), { class: "ag-today" }, () => { Object.assign(agendaState, { start: "", month: "", sel: "" }); agendaView(); }),
+    button(agT("Today"), { class: "ag-today", "data-action": "secondary" }, () => { Object.assign(agendaState, { start: "", month: "", sel: "" }); agendaView(); }),
     button("›", { class: "ag-step", "aria-label": agT(week ? "Next week" : "Next month") }, () => agStep(1)),
     el("span", { class: "ag-range", text: range }), read, views]);
 }
@@ -489,7 +489,7 @@ function todayCalendar() {
     : [button(t("Show the week"), () => open("week")), button(t("This month"), () => open("month"))];
   return el("section", { class: "today-cal" + (todayCal.expanded ? " expanded" : ""), id: "today-calendar", "aria-label": t("Schedule") }, [
     el("div", { class: "tcal-head" }, [el("h2", { text: t("Schedule") }), el("div", { class: "tcal-controls" }, controls)]),
-    agendaNote(), ...(todayCal.expanded ? [agendaBlock(entries)] : [el("div", { class: "tcal-frame" }, [tcalWeek(entries), tcalDay(entries)])])]);
+    agendaNote(), ...(todayCal.expanded ? [agendaBlock(entries)] : [el("div", { class: "tcal-frame reader-sheet" }, [tcalWeek(entries), tcalDay(entries)])])]);
 }
 function tcalWeek(entries) {
   const today = agToday(), sel = todayCal.day || today, days = Array.from({ length: 7 }, (_, i) => agDay(today, i));
@@ -1009,7 +1009,7 @@ function projectTimeline(all) {
   const canvas = el("div", { class: "pa-canvas" }, [paMonths(weeks), ...live.map(r => paStrip(r, weeks)),
     still.length ? el("div", { class: "pa-divider" }) : null, ...still.map(r => paStrip(r, weeks))]);
   const time = el("div", { class: "pa-time", tabindex: "0", role: "region", "aria-label": pdT("Activity by week. Left and right arrows move a month; Home returns to this week.") }, [canvas]);
-  const today = el("button", { type: "button", class: "pa-today", text: pdT("Today") });
+  const today = el("button", { type: "button", class: "pa-today", "data-action": "secondary", text: pdT("Today") });
   today.onclick = () => paToday(time);
   time.addEventListener("scroll", () => paEdge(time, rows), { passive: true });
   time.addEventListener("keydown", event => paKeyDown(event, time));
@@ -1124,9 +1124,9 @@ function projectHead(all, state) {
   return el("header", { class: "pd-head" }, [
     el("h1", { class: "pd-title" }, [pdT("Projects"), el("span", { class: "pd-count", text: String(all.length) })]),
     el("div", { class: "pd-views", role: "navigation", "aria-label": pdT("View") }, PD_VIEWS.map(([key, name]) =>
-      el("a", { href: pdHref({ view: key }), class: key === state.view ? "on" : "", ...(key === state.view ? { "aria-current": "page" } : {}), text: pdT(name) }))),
+      el("a", { href: pdHref({ view: key }), class: "control-tab" + (key === state.view ? " on" : ""), ...(key === state.view ? { "aria-current": "page" } : {}), text: pdT(name) }))),
     state.view === "board" ? el("div", { class: "pd-head-end" }, [el("div", { class: "pd-seg pd-asks", role: "group" }, PD_ASKS.map(([key, name]) =>
-      el("a", { href: pdHref({ ask: key }), class: key === state.ask ? "on" : "", "aria-pressed": String(key === state.ask), text: pdT(name) })))]) : null]);
+      el("a", { href: pdHref({ ask: key }), class: "control-choice" + (key === state.ask ? " on" : ""), "aria-current": key === state.ask ? "true" : null, "aria-pressed": String(key === state.ask), text: pdT(name) })))]) : null]);
 }
 function projectDot(r) {
   const tier = projectTier(r), word = pdT(PD_HEALTH[tier]);
@@ -1139,9 +1139,9 @@ function projectNameNode(r) {
 // ---- the list: the timeline's rows as a table, at body size ----
 function projectListRow(r) {
   const late = projectLiveLate(r), open = projectTodayCount(r);
-  return el("div", { class: "pl-row", role: "row", "data-path": r.path }, [
+  return el("div", { class: "pl-row reader-row", role: "row", "data-path": r.path }, [
     el("div", { class: "pl-name", role: "cell" }, [el("a", { class: "pa-title", href: href(r), text: r.title }), projectSayNode(r)]),
-    el("div", { class: "pl-state", role: "cell" }, [el("span", { text: projectStateWord(r) }), late ? el("span", { class: "red", text: pdT("{n} days late", { n: late.days }) }) : null]),
+    el("div", { class: "pl-state", role: "cell" }, [el("span", { class: "reader-status", text: projectStateWord(r) }), late ? el("span", { class: "red reader-status reader-warning", text: pdT("{n} days late", { n: late.days }) }) : null]),
     el("div", { class: "pl-last", role: "cell", "data-label": pdT("Last active"), text: projectLastWords(r) }),
     el("div", { class: "pl-strip", role: "cell" }, [paMini(r)]),
     el("div", { class: "pl-open", role: "cell" }, [open ? projectTodayLink(r, pdT("{n} in Today", { n: open })) : null])]);
@@ -1151,13 +1151,13 @@ function projectList(all) {
   const head = el("div", { class: "pl-row pl-head", role: "row" }, ["Project", "Status", "Last active", "Last 12 weeks", "Open"].map(name =>
     el("div", { role: "columnheader", text: pdT(name) })));
   return el("section", { class: "pa pl-wrap" }, [paKey(),
-    el("div", { class: "pl", role: "table" }, [head, ...live.map(projectListRow),
+    el("div", { class: "pl reader-sheet", role: "table" }, [head, ...live.map(projectListRow),
       still.length ? el("div", { class: "pa-divider", text: paDividerWords(still.length) }) : null, ...still.map(projectListRow)])]);
 }
 
 // ---- the board: the axis is a question ----
 function projectCard(r, note, extra) {
-  return el("article", { class: "pd-card" + (projectTier(r) === "off_track" ? " late" : ""), "data-path": r.path }, [
+  return el("article", { class: "pd-card reader-sheet" + (projectTier(r) === "off_track" ? " late" : ""), "data-path": r.path }, [
     el("div", { class: "pd-card-head" }, [projectNameNode(r), el("span", { class: "pd-when", text: projectLastWords(r) })]),
     note ? projectNoteNode(note, true) : null, extra ? el("p", { class: "pd-card-extra", text: extra }) : null,
     el("div", { class: "pd-card-foot" }, [paMini(r)])]);
@@ -1174,10 +1174,10 @@ function projectColumn(title, caption, children, red = false) {
 // it waits on, quoted from a request, was not something to scan (#3096): open work is counted and lives in Today.
 function projectStateCard(r) {
   const late = projectLiveLate(r);
-  return el("article", { class: "pd-card pd-state-card" + (late ? " late" : ""), "data-path": r.path }, [
+  return el("article", { class: "pd-card pd-state-card reader-sheet" + (late ? " late" : ""), "data-path": r.path }, [
     el("a", { href: href(r), class: "pa-title pd-card-name", text: r.title }), projectSayNode(r, "pa-say pd-card-say"),
     el("div", { class: "pd-card-foot" }, [paMini(r), el("span", { class: "pd-card-when" }, [
-      late ? el("span", { class: "red", text: pdT("{n} days late", { n: late.days }) }) : null, el("span", { class: "pd-when", text: projectCardWhen(r) })])])]);
+      late ? el("span", { class: "red reader-status reader-warning", text: pdT("{n} days late", { n: late.days }) }) : null, el("span", { class: "pd-when", text: projectCardWhen(r) })])])]);
 }
 // A finished card says when it finished, the day its page's Status names (#3539); every other card, when it last moved.
 function projectCardWhen(r) {
@@ -1186,7 +1186,7 @@ function projectCardWhen(r) {
 }
 function projectStateColumn(state, name, rows) {
   const open = pdStateOpen.has(state) || rows.length <= PD_FOLD_AT + 1, shown = open ? rows : rows.slice(0, PD_FOLD_AT);
-  const more = el("button", { type: "button", class: "pd-fold-btn pd-col-more", text: pdT("Show {n} more", { n: rows.length - shown.length }) });
+  const more = el("button", { type: "button", class: "pd-fold-btn pd-col-more", "data-action": "quiet", text: pdT("Show {n} more", { n: rows.length - shown.length }) });
   more.onclick = () => { pdStateOpen.add(state); projectsView(); };
   return el("section", { class: "pd-colm pd-state-col" + (rows.length ? "" : " is-empty"), "data-state": state }, [
     el("h2", {}, [el("i", { class: "pd-state-dot " + state, "aria-hidden": "true" }), el("span", { text: pdT(name) }), el("small", { text: String(rows.length) })]),
@@ -1223,7 +1223,7 @@ function projectBoardDrop(all, notes) {
     .split("\u0000").flatMap((part, i) => i ? [el("span", { class: "pd-inf", text: pdT("can be set down") }), part] : [part]));
   const last = r => projectLast(r) ? pdDay(calendarDay(projectLast(r))) : "";
   return [say, [
-    projectColumn(pdT("Can be set down"), pdT("quiet and nobody waiting"), drop.length ? [el("span", { class: "tag", text: pdT("Inference") }), projectCompact(drop.sort((a, b) => projectLast(a).localeCompare(projectLast(b))), last)] : []),
+    projectColumn(pdT("Can be set down"), pdT("quiet and nobody waiting"), drop.length ? [el("span", { class: "tag reader-tag", text: pdT("Inference") }), projectCompact(drop.sort((a, b) => projectLast(a).localeCompare(projectLast(b))), last)] : []),
     projectColumn(pdT("Quiet, promises still open"), pdT("quiet, someone still waits"), open.map(r => projectCard(r, notes.get(r.path)))),
     projectColumn(pdT("Still moving"), pdT("activity within 30 days"), moving.length ? [projectCompact(moving.sort(projectRank), last)] : [])]];
 }
@@ -1232,9 +1232,9 @@ function projectBoardSame(all, pairs) {
   const touched = new Set(pairs.flatMap(p => p.rows || [p.a, p.b]));
   const rest = all.filter(r => !touched.has(r));
   // Names first, as links; then the basis and REM's reading of it, in pencil.
-  const pairCard = (rows, basis) => el("article", { class: "pd-card pd-pair" }, [
+  const pairCard = (rows, basis) => el("article", { class: "pd-card pd-pair reader-sheet" }, [
     el("div", { class: "pd-pair-names" }, rows.flatMap((r, i) => [i ? el("span", { class: "mut", text: rows.length === 2 ? " · " : pdT(", ") }) : null, el("a", { href: href(r), text: r.title })])),
-    el("p", { class: "pd-card-extra" }, [el("span", { class: "pd-inf", text: basis }), el("span", { class: "tag", text: pdT("Inference") })])]);
+    el("p", { class: "pd-card-extra" }, [el("span", { class: "pd-inf", text: basis }), el("span", { class: "tag reader-tag", text: pdT("Inference") })])]);
   const say = pdT("{g} groups may each be one project: {s} share sessions, {t} are marked on their page, {u} have similar names; the other {rest} show no signal. All are inferences; REM merges nothing by itself.",
     { g: pairs.length, s: sessions.length, t: page.length, u: name.length, rest: rest.length });
   return [say, [

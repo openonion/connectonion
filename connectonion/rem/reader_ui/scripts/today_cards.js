@@ -94,7 +94,7 @@ function stepAction({ entry, step }, group, cls) {
   if (step === "live") return liveReaderAction(cls);
   if (step === "open") return null;  // the name above already opens the page; opening it does nothing about the item
   const review = step === "send" || step === "recheck";
-  const button = el("button", { type: "button", class: (step === "recheck" ? "btn-line" : cls) + (review ? " review-reply" : ""),
+  const button = el("button", { type: "button", "data-action": "", class: (step === "recheck" ? "btn-line" : cls) + (review ? " review-reply" : ""),
     text: t({ send: "Review the reply to {name}", recheck: "Review the reply to {name}", approve: "Approve", done: "Mark done" }[step], { name }) });
   button.onclick = event => {
     if (review) return openDraft(event.currentTarget.closest(".qcard"));
@@ -105,7 +105,7 @@ function stepAction({ entry, step }, group, cls) {
 }
 // A snapshot cannot draft: the step is named and disabled; the page's one snapshot line says why (D-60).
 function liveReaderAction(cls) {
-  return el("button", { type: "button", class: cls, disabled: "", text: t("Draft in the live reader") });
+  return el("button", { type: "button", class: cls, "data-action": "", disabled: "", text: t("Draft in the live reader") });
 }
 // "Not done yet": REM decided the item looks handled by your reply; you say it is not. Kept on this device,
 // it stays in Today and on the People list until it is marked done.
@@ -158,12 +158,12 @@ function cardHead(group, late, skippable, tick = group.entries.length > 1, pos =
   if (done) done.onclick = event => event.currentTarget.closest(".qcard").markDone();
   // No ‹ 1 / 2 › here: the list above is the index, and a second way to page people read as a second count.
   // The detail opens beside the list, so it says how to put it away again.
-  const close = closeable ? el("button", { type: "button", class: "btn-quiet qclose", text: t("Close") }) : null;
-  if (close) close.onclick = () => { todayOpen = null; redrawKeepingScroll(); };
+  const close = closeable ? dismissControl("btn-quiet qclose", { legacyText: t("Close") }) : null;
+  if (close) close.onclick = () => openToday(r.path);
   return el("div", { class: "qhead" }, [
     el("span", { class: "qmark" + (r.category === "orgs" ? " org" : ""), title: t(r.category === "orgs" ? "Organisation" : "Person") }),
     el("a", { class: "today-who", href: href(r), text: threadWho(r) }),
-    org ? el(page ? "a" : "span", { class: "meta org-chip", title: role ? plainLine(role) : "", ...(page ? { href: href(page) } : {}) }, [el("span", { class: "org-mark", "aria-hidden": "true", text: org.trim()[0]?.toUpperCase() || "" }), org]) : null,
+    org ? el(page ? "a" : "span", { class: "meta org-chip reader-tag", title: role ? plainLine(role) : "", ...(page ? { href: href(page) } : {}) }, [el("span", { class: "org-mark", "aria-hidden": "true", text: org.trim()[0]?.toUpperCase() || "" }), org]) : null,
     el("span", { class: "qhead-acts" }, [close, done]),
     qageNode(late, entries[0].t, r)]);
 }
@@ -516,7 +516,7 @@ function oneAction(status, primary, keep, rest) {
 function handButtons(entry, show, panel, mark, lead, draftFooter = false) {
   const status = el("span", { class: "handoff-status", role: "status" });
   const buttons = Object.entries(AGENT_NAMES).map(([agent, name]) => {
-    const button = el("button", { type: "button", class: "btn-quiet" + (lead === "task" && agent === "codex" ? " strip-lead" : ""), "data-agent": agent,
+    const button = el("button", { type: "button", class: "btn-quiet" + (lead === "task" && agent === "codex" ? " strip-lead" : ""), "data-agent": agent, "data-action": draftFooter ? "secondary" : null,
       text: t(entry.ask ? "Ask {agent} to look" : "Hand to {agent}", { agent: draftFooter && agent === "claude" ? "Claude Code" : name }), ...snapshotWhy("Handing work to an agent happens in the live reader.") });
     button.onclick = event => handOver(entry, agent, show, event?.currentTarget?.closest(".qcard"), status);
     return button;
@@ -798,7 +798,7 @@ function contextLinks(entry) {
 }
 function openContext(entry, talk) {
   const part = (title, nodes) => nodes.length ? el("section", { class: "context-part" }, [el("h3", { text: t(title) }), ...nodes]) : null;
-  const close = el("button", { type: "button", class: "ibtn", "aria-label": t("Close") }, [icon("x")]);
+  const close = dismissControl();
   const messages = contextMessages(entry);
   const dialog = el("dialog", { id: "item-context", class: "n3-sheet context-sheet", "aria-labelledby": "context-title" }, [
     el("div", { class: "sheet-head" }, [el("h2", { id: "context-title", text: threadWho(entry.who || entry.r) }), close]),
@@ -911,7 +911,7 @@ function seeResult(task) {
   return [button, null];
 }
 function openTaskPanel(title, content, trigger) {
-  const panel = evidencePanel(), close = el('button', { type: 'button', class: 'evidence-close', text: t('Close ×'), 'aria-label': t('Close source context') });
+  const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
   close.onclick = closeEvidence;
   panel.replaceChildren(el('div', { class: 'evidence-handle', 'aria-hidden': 'true' }),
     el('div', { class: 'evidence-top' }, [el('span', { text: title }), close]), content);
@@ -1009,8 +1009,8 @@ function talkTurn(turn, name, from) {
 // One conversation: each message is a turn of the same agent session; the page follows it while it answers.
 function talkPanel(begin) {
   const turns = el("div", { class: "talk-turns" }), status = el("p", { class: "talk-status", role: "status", text: t("Opening the conversation…") });
-  const input = el("textarea", { rows: "2", "aria-label": t("Your message"), "data-keep": "talk:" + (begin.agent || "codex") + ":" + (begin.key || begin.session) });
-  const send = el("button", { type: "submit", class: "btn-line", text: t("Send"), disabled: "" });
+  const input = el("textarea", { rows: "2", class: "control-field", "aria-label": t("Your message"), "data-keep": "talk:" + (begin.agent || "codex") + ":" + (begin.key || begin.session) });
+  const send = el("button", { type: "submit", class: "btn-line", "data-action": "", text: t("Send"), disabled: "" });
   const form = el("form", { class: "talk-form" }, [input, send]), box = el("section", { class: "talk", "aria-live": "polite" }, [turns, status, form]);
   box.talkBegin = begin;  // Reloads reopen this same Host conversation, even before begin has answered.
   let talk = null;

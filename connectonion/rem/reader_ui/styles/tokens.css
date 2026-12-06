@@ -89,6 +89,9 @@
     --track-display: -0.035em;
 
     /* grid */
+    --control-size: 40px;
+    --page-gutter: var(--u5);
+    --measure-wide: 1120px;
     --measure: 720px;
     --measure-read: 34em; /* a reading column: about 34 Chinese or 70 Latin characters */
     --gap: 36px;
@@ -400,6 +403,8 @@
   }
   /* A phone's display element is 36. */
   @media (max-width: 640px) { :root { --s-display: 36px; } }
+  @media (max-width: 820px) { :root { --page-gutter: var(--u3); } }
+  @media (max-width: 719px), (pointer: coarse) { :root { --control-size: 44px; } }
   /* 设置 ▸ 减少动态效果: the same stillness, chosen in the reader. */
   :root.calm { --t-press: 0ms; --t-state: 0ms; --t-draw: 0ms; --t-stagger: 0ms; --t-burn: 0ms; --t-ember: 0ms; --t-night: 0ms; --t-spin: 0ms; }
   /* /fuse:tokens */

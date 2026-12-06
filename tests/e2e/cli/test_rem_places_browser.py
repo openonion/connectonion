@@ -276,3 +276,28 @@ def test_an_empty_place_speaks_chinese(tmp_path, monkeypatch, browser):
     assert empty.locator(".place-empty-lead").inner_text().startswith("「原则」")
     assert empty.locator("code.place-command").inner_text() == "co rem abstract"
     page.close()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_disclosed_decision_uses_paper_and_inset_only_in_porcelain(tmp_path, monkeypatch, browser, theme):
+    page = _page(browser, _open(tmp_path, monkeypatch), "#c=decisions", width=768)
+    page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+    decision = page.locator(".place-decision").first
+    decision.locator("summary").click()
+
+    def uses_surface(selector, token):
+        return decision.evaluate("""(node, [selector, token]) => {
+          const probe = document.createElement('span');
+          probe.style.backgroundColor = 'var(' + token + ')';
+          node.append(probe);
+          const target = node.closest(selector) || node.querySelector(selector);
+          const matches = getComputedStyle(target).backgroundColor === getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return matches;
+        }""", [selector, token])
+
+    assert uses_surface(".place-rows", "--paper")
+    assert uses_surface(".place-open", "--well")
+    page.evaluate("document.documentElement.dataset.skin = 'classic'")
+    assert not uses_surface(".place-open", "--well")
+    page.close()

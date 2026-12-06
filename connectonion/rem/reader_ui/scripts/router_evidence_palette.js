@@ -15,26 +15,41 @@ function localiseTitles() {
     r.title = title.replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "").trim();
   }
 }
+// Route-owned page width. A missing record still gets a reading frame, and
+// choosing a skin does not change which view a link opens.
+function readerPageLayout(state, closed) {
+  if (closed) return "reading";
+  if (state.reviews || state.query) return "directory";
+  if (state.record === "skills/catalog/index.md") return "directory";
+  if (state.record) return state.record.startsWith("sessions/") ? "workspace" : "reading";
+  if (state.view === "changes" || state.view === "activity") return "directory";
+  if (state.view === "open" || state.view === "agenda" || knowledgeShowsGraph(state)) return "workspace";
+  if (!state.category || ["agenda", "projects"].includes(state.category)) return "workspace";
+  return "directory";
+}
 function render() {
   if (!REM) return;
-  const cur = route();
-  if (cur.view !== "open" || cur.item) document.querySelector(".bau-toast")?.remove();
+  const state = route();
+  const main = document.getElementById("main");
+  const closed = publicClosedPlace(state);
+  main.dataset.layout = readerPageLayout(state, closed);
+  if (state.view !== "open" || state.item) document.querySelector(".bau-toast")?.remove();
   localiseTitles();
   listedRecords._c = null;
   renderLangProgress();
   threadEntries.cacheEnabled = true;
-  const state = route();
   // An opened page with no Chinese version is asked for at once (live reader); its state is the top bar's (#3143).
   if (state.record && byPath(state.record)) translationQueued(byPath(state.record));
   if (!detailReady && needsDetails(state)) {
+    main.classList.remove("reading", "wide");
     renderRail(railActive());
-    document.getElementById("main").replaceChildren(el("p", { role: "status", text: t("Loading…") }));
+    main.replaceChildren(el("p", { role: "status", text: t("Loading…") }));
     loadDetails().then(render, error => {
       detailLoad = null;
       if (!needsDetails(route())) return;
       const retry = el("button", { type: "button", text: t("Try again") });
       retry.onclick = render;
-      document.getElementById("main").replaceChildren(el("p", { role: "alert", text: error.message }), retry);
+      main.replaceChildren(el("p", { role: "alert", text: error.message }), retry);
     });
     return;
   }
@@ -51,16 +66,15 @@ function render() {
   document.getElementById("q").setAttribute("aria-label", t("Search the notebook"));
   document.querySelector(".skip").textContent = t("Skip to content");
   document.querySelector(".search .kbd").setAttribute("aria-label", t("Command palette"));
-  const { record: r, category: c, query, related, heading, view, reviews } = route();
+  const { record: r, category: c, query, related, heading, view, reviews } = state;
   renderRail(railActive());
-  renderCrumb(route());
+  renderCrumb(state);
   const box = document.getElementById("q");
   if (!(document.activeElement === box && box.value.trim() === (query || "")) && box.value !== (query || "")) box.value = query || "";
   document.getElementById("main").classList.toggle("wide", !!(c && !r && !query && !reviews && ((COLUMNS[c] || c === "people" || c === "skills") && inCategory(c).length)));
   const reading = r && byPath(r);
   document.getElementById("main").classList.toggle("reading", !query && !reviews && !!reading && ["people", "orgs", "projects", "skills", "agents", "devices", "keys", "notes", "agenda", ...ENTRY_KINDS].includes(reading.category) && reading.path !== "skills/catalog/index.md");
-  const closed = publicClosedPlace(route());
-  if (closed) document.getElementById("main").replaceChildren(publicGate(closed, !!r));
+  if (closed) main.replaceChildren(publicGate(closed, !!r));
   else if (reviews) reviewPage();
   else if (query) search(query, related);
   else if (r) record(r, heading);
@@ -173,7 +187,7 @@ function mailMessage(context, quote) {
     ...(subject ? [el("p", { class: "msg-subject evidence-subject", text: subject })] : [])]),
     ...(rows.length ? [el("div", { class: "msg-people evidence-participants" }, rows.map(([label, people]) =>
       el("div", { class: "msg-row" }, [el("span", { class: "msg-label", text: t(label) }), ...people.map(personChip)])))] : []),
-    context.body_empty ? el("p", { class: "evidence-empty-body", text: t(context.header_only ? "REM kept who wrote this and when, not the message itself."
+    context.body_empty ? el("p", { class: "evidence-empty-body reader-empty", text: t(context.header_only ? "REM kept who wrote this and when, not the message itself."
       : "The retained message has no body text. Its headers are available.") })
       : el("div", { class: "msg-body" }, [quote])]);
 }
@@ -349,7 +363,7 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   const context = (REM.source_context || {})[sourceId(source.text, source.plain)], line = fromList ? { text: "", numbers: [] } : evidenceLine(trigger);
   const numbers = line.numbers.length ? line.numbers : [source.n];
   const excerpt = context?.excerpt || "", span = supportingSpan(line.text, excerpt);
-  const panel = evidencePanel(), close = el("button", { type: "button", class: "evidence-close", text: t("Close ×"), "aria-label": t("Close source context") });
+  const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
   close.onclick = closeEvidence;
   panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
     el("div", { class: "evidence-top" }, [el("span", { text: fromList ? t("Source {n}", { n: source.n }) : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length }) }), close]),
@@ -441,7 +455,7 @@ function evidenceControls(panel) {
 }
 document.addEventListener("keydown", event => {
   const panel = document.getElementById("evidence-panel");
-  if (!panel || panel.parentElement.hidden) return;
+  if (!panel || panel.parentElement.hidden || document.querySelector("dialog:modal")) return;
   if (event.key === "Escape") { event.preventDefault(); closeEvidence(); }
   if (event.key !== "Tab" || innerWidth >= 1100) return;
   const controls = evidenceControls(panel);
@@ -505,7 +519,7 @@ document.addEventListener("click", e => {
 });
 // The source card for a chip whose page is not in this snapshot (a private or unlisted page): it says so, no jump.
 function openMissingSource(number, trigger) {
-  const panel = evidencePanel(), close = el("button", { type: "button", class: "evidence-close", text: t("Close ×"), "aria-label": t("Close source context") });
+  const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
   close.onclick = closeEvidence;
   panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
     el("div", { class: "evidence-top" }, [el("span", { text: t("Source {n}", { n: number.toUpperCase() }) }), close]),
@@ -571,12 +585,16 @@ document.addEventListener("click", e => {
 qInput.addEventListener("blur", () => { setTimeout(() => { if (document.activeElement !== qInput && document.activeElement !== qClear) document.body.classList.remove("searching"); }, 120); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
+    if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
     if (document.activeElement === qInput) {
       if (qInput.value) { clearTimeout(qTimer); qInput.value = ""; history.replaceState(null, "", preSearchHash || "#"); render(); } else qInput.blur();
       return;
     }
-    closeNav();
-    if (document.activeElement.closest("#rail-menu")) toggle.focus();
+    if (rail.dataset.open === "true") {
+      e.preventDefault();
+      closeNav();
+      toggle.focus();
+    }
   }
   if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
     e.preventDefault(); qInput.focus();
@@ -668,8 +686,10 @@ function openPalette() {
   const input = el("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list", autocomplete: "off", spellcheck: "false",
     "aria-label": t("Search or run a command"), placeholder: t("Search people, projects, pages — or type an action") });
   const list = el("ul", { id: "palette-list", role: "listbox" });
-  const dialog = el("dialog", { id: "palette", class: "palette", "aria-label": t("Command palette") }, [input, list,
+  const close = dismissControl("ibtn palette-dismiss");
+  const dialog = el("dialog", { id: "palette", class: "palette", "aria-label": t("Command palette") }, [input, close, list,
     el("p", { class: "palette-foot", text: t("↑↓ move · Enter open · Esc close") })]);
+  close.onclick = () => dialog.close();
   let shown = [], active = 0;
   const mark = () => {
     [...list.children].forEach((node, i) => node.setAttribute("aria-selected", String(i === active)));
@@ -689,7 +709,7 @@ function openPalette() {
     mark();
   };
   input.oninput = () => { active = 0; draw(); };
-  dialog.addEventListener("keydown", event => {
+  input.addEventListener("keydown", event => {
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && shown.length) {
       event.preventDefault();
       active = (active + (event.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length;
@@ -712,7 +732,7 @@ function openPalette() {
 const SHORTCUTS = [["J / K", "Next or previous card"], ["S", "Skip to the next card"], ["E", "Mark done (the card in focus)"], ["R", "Reply"], ["⌘K", "Search or run a command"], ["/", "Search"], ["?", "These shortcuts"], ["Esc", "Close"]];
 function openShortcuts() {
   if (!dropClosed("shortcuts")) return;
-  const close = el("button", { type: "button", class: "btn-quiet", text: t("Close") });
+  const close = dismissControl("btn-quiet", { legacyText: t("Close") });
   const dialog = el("dialog", { id: "shortcuts", class: "palette shortcuts", "aria-labelledby": "shortcuts-title" }, [
     el("h2", { id: "shortcuts-title", text: t("Keyboard shortcuts") }),
     el("dl", {}, SHORTCUTS.flatMap(([keys, what]) => [el("dt", {}, [el("kbd", { text: keys })]), el("dd", { text: t(what) })])), close]);
@@ -743,7 +763,7 @@ document.addEventListener("keydown", event => {
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") { event.preventDefault(); openPalette(); return; }
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || typingIn(event.target) || document.querySelector("dialog[open]")) return;
   if (event.key === "?") { event.preventDefault(); openShortcuts(); return; }
-  if (event.key === "Escape" && typeof todayOpen !== "undefined" && todayOpen) { todayOpen = null; redrawKeepingScroll(); return; }
+  if (event.key === "Escape" && typeof todayOpen !== "undefined" && todayOpen) { openToday(todayOpen); return; }
   const key = event.key.toLowerCase();
   if (key === "e" && event.repeat) return;  // a held E is one press: Undo brings back one card, not a deck
   if (railActive() === "today" && ["j", "k", "e", "r", "s"].includes(key) && todayKey(key)) event.preventDefault();
@@ -956,7 +976,7 @@ function waitForNewBuild(again = false) {
   waitForNewBuild.active = true;
   waitForNewBuild.tries = (waitForNewBuild.tries || 0) + 1;
   if (!document.getElementById("upgrading")) {
-    const dismiss = el("button", { type: "button", class: "lang-act", "aria-label": t("Close"), text: "×" });
+    const dismiss = dismissControl("lang-act", { legacyText: "×" });
     dismiss.onclick = () => { waitForNewBuild.dismissed = true; waitForNewBuild.active = false; document.getElementById("upgrading")?.remove(); };
     document.body.appendChild(el("div", { id: "upgrading", class: "host-lost", role: "status" },
       [el("span", { id: "upgrading-words", text: t("Switching to the new version…") }), dismiss]));

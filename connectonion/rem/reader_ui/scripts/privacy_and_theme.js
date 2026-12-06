@@ -45,10 +45,10 @@ function publicClosedCount(place) {
 }
 // What a closed place draws: its name, why, how many, and the one tap back to this computer's level.
 function publicGate(place, isRecord) {
-  const back = el("button", { type: "button", class: "public-gate-back", text: t("Cover sensitive") });
+  const back = el("button", { type: "button", class: "public-gate-back", "data-action": "secondary", text: t("Cover sensitive") });
   back.onclick = () => setPrivacy("cover");
   const name = place === "today" ? t("Today") : place === "open" ? t("Waiting on you") : label(place);
-  return el("div", { class: "empty public-gate", "data-place": place }, [
+  return el("div", { class: "empty public-gate reader-empty", "data-place": place }, [
     el("span", { class: "lead", text: t("Not shown at Public only") + (uiLanguage === "zh" ? "：" : ": ") + name }),
     el("p", { text: t("This page is about your own people, work or machines, and nothing on it is marked public.") }),
     isRecord ? null : el("p", { class: "public-gate-n", text: t(PUBLIC_CLOSED[place], { n: publicClosedCount(place) }) }), back].filter(Boolean));

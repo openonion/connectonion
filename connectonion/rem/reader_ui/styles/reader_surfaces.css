@@ -1,0 +1,116 @@
+/* The paragraph link rule applies inside tag rows too. Keep enough specificity
+   here to retain the quiet chip and its focus ring in every installed skin. */
+:is(.tag-links, .session-tags) a.tag-link[href],
+:root:is(:not([data-skin]), [data-skin="porcelain"]) .reader-tag {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  border: var(--hair) solid var(--rule);
+  background: var(--fill-chip);
+  color: var(--grey);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font);
+}
+:is(.tag-links, .session-tags) a.tag-link[href]:is(:hover, :focus-visible) { background: var(--well); color: var(--ink); }
+:is(.tag-links, .session-tags) a.tag-link[href]:focus-visible { outline: var(--rule-heavy) solid var(--ink); outline-offset: 1px; }
+
+/* Porcelain is the default (setSkin removes data-skin). Domain renderers choose
+   the material. Their layout, disclosure mechanics and privacy states stay local. */
+:root:is(:not([data-skin]), [data-skin="porcelain"]) {
+  .reader-sheet {
+    background: var(--paper);
+    border: 0;
+    border-radius: var(--r-card);
+    box-shadow: var(--e1);
+  }
+  .reader-sheet:is(.place-card:hover, .place-card:focus-within) { box-shadow: var(--e2); }
+  .reader-sheet:is(.review, .best, .claim-card, .key-facts) { padding: var(--u3); }
+  .reader-sheet.review + .review { margin-top: var(--u3); }
+  .reader-sheet:is(.session-rows, .session-stopped) { outline: none; }
+  .reader-sheet:is(.gx-rows, .pl, .place-rows, .hits) { padding-inline: var(--u3); }
+  .reader-sheet > :last-child:is(.place-decision, li, .pl-row) { border-bottom: 0; }
+
+  .reader-inset { background: var(--well); border-radius: var(--r-inner); }
+  .place-open.reader-inset { padding: var(--u3); margin-bottom: var(--u2); }
+  .reader-empty:not(:empty) {
+    background: var(--well);
+    border: 0;
+    border-radius: var(--r-card);
+    padding: var(--u3);
+    color: var(--grey);
+    font: var(--s-body)/var(--lh-body) var(--font);
+  }
+  .reader-empty > .lead { color: var(--ink); font: var(--w-bold) var(--s-body)/var(--lh-body) var(--font); }
+
+  .reader-row:hover, .reader-row:focus-within,
+  tr.reader-row:is(:hover, :focus-within) > td { background: var(--well); }
+  :is(a, summary).reader-row:active { background: var(--fill-press); }
+  .reader-sheet .sheet td, .reader-sheet.table-scroll td { font-size: var(--s-body); }
+  .reader-sheet .sheet td.num { font-variant-numeric: tabular-nums; }
+
+  .keys-sheet .key-row td.name a { white-space: normal; overflow-wrap: anywhere; }
+
+  /* Let the longest word and the sort arrow set each column's minimum.
+     The existing scroller owns overflow when extra columns are shown. */
+  @media (min-width: 601px) {
+    .reader-sheet .org-table { table-layout: auto; }
+    .reader-sheet .org-table .c-name { min-width: 12em; }
+    .reader-sheet .org-name-text { max-inline-size: 16em; }
+    .reader-sheet .org-name-text > a { white-space: normal; overflow-wrap: anywhere; }
+    .reader-sheet .org-table .c-summary { min-width: 13em; }
+    .reader-sheet .org-table th { padding-inline: 0; }
+    .reader-sheet .org-table th button { overflow-wrap: normal; word-break: normal; }
+  }
+
+  /* Static metadata and links share a material. The arrow identifies the links
+     even on a touch screen. Its empty text alternative keeps the spoken label. */
+  .reader-tag { gap: var(--u1); height: auto; max-width: 100%; white-space: normal; box-shadow: none; }
+  a.reader-tag[href]::after { content: "↗" / ""; flex: none; }
+  a.reader-tag[href]:is(:hover, :focus-visible) {
+    background: var(--well);
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  /* A status remains readable as a word, alongside any existing state icon. */
+  .reader-status, .sessions-view .reader-status {
+    padding: 0;
+    height: auto;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--grey);
+    font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font);
+    white-space: normal;
+  }
+  .reader-status.reader-warning { color: var(--red); }
+  :is(.pl-state, td) .reader-status { font-size: var(--s-body); }
+
+  .nav.active {
+    border-left: var(--rule-heavy) solid var(--viridian);
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  .nav:hover { background: var(--well); }
+  .rail[data-open="true"] .nav[aria-current="page"]::after { font-weight: var(--w-bold); }
+  .tab[aria-current] { color: var(--ink); font-weight: var(--w-bold); }
+  .tab[aria-current]::before {
+    content: "";
+    position: absolute;
+    inset: 0 var(--u2) auto;
+    border-top: var(--rule-heavy) solid var(--viridian);
+  }
+  :is(.nav, .tab, a.reader-tag, a.reader-row, summary.reader-row):focus-visible {
+    outline: var(--rule-heavy) solid var(--ink);
+    outline-offset: 2px;
+  }
+  /* Keep the ring inside the rail's scrolling viewport and the phone tab bar. */
+  :is(.nav, .tab):focus-visible { outline-offset: -2px; }
+}

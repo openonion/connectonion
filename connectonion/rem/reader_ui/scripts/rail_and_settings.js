@@ -152,27 +152,28 @@ function placeBeside(menu, button) {
 }
 // Nothing folds (#3604): every place is a cell of the rail, on a computer as in the phone's sheet. 更多 stays in
 // the markup, hidden and empty, because the phone's tab bar and older links still look for it.
-let railDrawn = { places: [], active: "" };
 function fitRail() {
-  const nav = document.getElementById("nav"), { places, active } = railDrawn;
-  const cells = [...nav.children].slice(0, places.length);
-  cells.forEach(cell => { cell.hidden = false; });
-  nav.replaceChildren(...cells, ...railMore([], active));
-  // A low window scrolls the places; the one he is on is brought into view.
-  const current = cells.find(cell => String(cell.className ?? cell.class ?? "").split(" ").includes("active"));
-  if (current && current.scrollIntoView) current.scrollIntoView({ block: "nearest" });
+  // Resizing must keep keyboard focus on the same cell.
+  const nav = document.getElementById("nav");
+  const target = document.activeElement?.closest("#nav .nav") || nav.querySelector('[aria-current="page"]');
+  target?.scrollIntoView?.({ block: "nearest" });
 }
-function renderRail(active) {
+function renderRail(routeKey) {
+  // Activity and review are reached from Memory changes.
+  const active = ["activity", "reviews", "logs", "notes"].includes(routeKey) ? "changes" : routeKey;
   const nav = document.getElementById("nav"), places = railPlaces(active);
   const mine = threadCounts().mine;
-  nav.replaceChildren(...places.map(([key, picture, name, link, word, group], i) =>
-    railCell("a", { href: link, class: "nav" + (active === key ? " active" : "") + (i && group !== places[i - 1][5] ? " group" : ""),
-      ...(active === key ? { "aria-current": "page" } : {}) }, picture, name, word,
-      key === "open" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null)));
-  railDrawn = { places, active };
+  const ownerOpen = REM.owner && route().record === REM.owner;
+  const cells = places.map(([key, picture, name, link, word, group], i) => {
+    const current = active === key && !ownerOpen;
+    return railCell("a", { href: link, class: "nav" + (current ? " active" : "") + (i && group !== places[i - 1][5] ? " group" : ""),
+      ...(current ? { "aria-current": "page" } : {}) }, picture, name, word,
+      key === "open" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null);
+  });
+  nav.replaceChildren(...cells, ...railMore([], active));
   fitRail();
-  renderRailEnd(active);
-  renderTabbar(active);
+  renderRailEnd(ownerOpen);
+  renderTabbar(ownerOpen ? "owner" : active, places.slice(0, 3), mine);
   renderLangToggle();
   renderPrivacyControl();
   renderDisplayMenu();
@@ -180,14 +181,15 @@ function renderRail(active) {
   const ownerPage = byPath(REM.owner);
   document.getElementById("brand-sub").textContent = ownerPage ? t("{name}'s memory", { name: ownerPage.title.split(/\s+/)[0] }) : (REM.root || "").split("/").filter(Boolean).slice(-1).join("");
 }
-function renderRailEnd(active) {
+function renderRailEnd(ownerOpen) {
   const end = document.getElementById("rail-end"), owner = REM.owner && byPath(REM.owner);
   const settings = railCell("button", { type: "button", class: "nav settings-open", "aria-controls": "settings" }, "settings", t("Settings"));
   settings.onclick = openSettings;
   // Your face is its own picture and has no word under it, so its name shows beside it on hover and on keyboard
   // focus; fixed, so a rail that scrolls does not clip it.
   const you = owner && t("You") + " · " + owner.title;
-  const link = owner && el("a", { href: href(owner), class: "nav you" + (route().record === owner.path ? " active" : ""), "aria-label": you, "data-name": you },
+  const link = owner && el("a", { href: href(owner), class: "nav you" + (ownerOpen ? " active" : ""),
+    "aria-current": ownerOpen ? "page" : null, "aria-label": you, "data-name": you },
     [face(owner.title, "s"), el("span", { class: "you-name", "aria-hidden": "true", text: you })]);
   // Placed from the face when it shows, as 更多 is from its button (placeBeside).
   if (link) link.onfocus = link.onmouseenter = () => { const box = link.getBoundingClientRect(); link.lastChild.style.top = box.top + box.height / 2 + "px"; };
@@ -195,18 +197,23 @@ function renderRailEnd(active) {
   end.replaceChildren(...[settings, link].filter(Boolean));
 }
 // Phone (D-123): the rail and the ⌘K bar give way to a floating tab bar: 今天 · 等你 · 人物 · 搜索 · 更多.
-function renderTabbar(active) {
+function renderTabbar(active, places, mine) {
   const bar = document.getElementById("tabbar"), toggle = bar.querySelector(".nav-toggle");
-  const tab = (key, iconName, title, link, badge) => el("a", { href: link, class: "tab" + (active === key ? " active" : ""),
-    ...(active === key ? { "aria-current": "page" } : {}) }, [icon(iconName), badge, el("span", { text: title })]);
-  const search = el("button", { type: "button", class: "tab tab-search" }, [icon("search"), el("span", { text: t("Search") })]);
+  const tabs = places.map(([key, picture, name, link]) => el("a", {
+    href: link, class: "tab" + (active === key ? " active" : ""), "aria-current": active === key ? "page" : null,
+    "aria-label": key === "open" && mine ? name + " · " + mine : name
+  }, [icon(picture), key === "open" && mine ? el("span", { class: "n", text: String(mine) }) : null,
+    el("span", { text: key === "open" ? t("Waiting") : name })]));
+  const search = el("button", { type: "button", class: "tab tab-search", "aria-current": active === "search" ? "location" : null }, [icon("search"), el("span", { text: t("Search") })]);
   search.onclick = () => { document.body.classList.add("searching"); document.getElementById("q").focus(); };
+  const close = dismissControl("ibtn", { existing: document.querySelector(".rail-dismiss") });
+  close.onclick = () => { closeNav(); toggle.focus(); };
   bar.setAttribute("aria-label", t("Tabs"));
   toggle.replaceChildren(icon("ellipsis"), el("span", { text: t("More") }));
   toggle.classList.add("tab");
-  const mine = threadCounts().mine;
-  bar.replaceChildren(tab("today", "sun", t("Today"), "#"), tab("open", "message-square-reply", t("Waiting"), "#view=open", mine ? el("span", { class: "n", text: String(mine) }) : null),
-    tab("people", "users", label("people"), "#c=people"), search, toggle);
+  if (active === "search" || places.some(([key]) => key === active)) toggle.removeAttribute("aria-current");
+  else toggle.setAttribute("aria-current", "location");
+  bar.replaceChildren(...tabs, search, toggle);
 }
 function openSettings() {
   askTranslateStatus();
@@ -218,13 +225,11 @@ function openSettings() {
 function renderSettings() {
   const s = REM.status || {}, foot = document.getElementById("foot"), current = document.documentElement.dataset.theme || "auto";
   document.getElementById("settings-title").textContent = t("Settings");
-  const close = document.querySelector("#settings .settings-close");
-  close.replaceChildren(icon("x"));
-  close.setAttribute("aria-label", t("Close"));
+  const close = dismissControl("ibtn", { existing: document.querySelector("#settings .settings-close") });
   close.onclick = () => document.getElementById("settings").close();
   const themeSwitch = el("div", { class: "theme-switch n3-seg", role: "radiogroup", "aria-label": t("Theme") });
   for (const mode of ["auto", "light", "dark"]) {
-    const btn = el("button", { class: "theme-btn" + (current === mode ? " active" : ""), type: "button", role: "radio",
+    const btn = el("button", { class: "theme-btn control-choice" + (current === mode ? " active" : ""), type: "button", role: "radio",
       "aria-checked": String(current === mode), text: t(mode[0].toUpperCase() + mode.slice(1)), title: t(mode + " theme") });
     btn.onclick = () => setTheme(mode);
     themeSwitch.appendChild(btn);
@@ -232,14 +237,14 @@ function renderSettings() {
   const currentSkin = document.documentElement.dataset.skin || "porcelain";
   const skinSwitch = el("div", { class: "skin-switch theme-switch n3-seg", role: "radiogroup", "aria-label": t("Skin") });
   for (const [skinKey, skinName] of REM_SKINS) {
-    const btn = el("button", { class: "theme-btn" + (currentSkin === skinKey ? " active" : ""), type: "button", role: "radio",
+    const btn = el("button", { class: "theme-btn control-choice" + (currentSkin === skinKey ? " active" : ""), type: "button", role: "radio",
       "aria-checked": String(currentSkin === skinKey), text: t(skinName), title: t(skinName + " skin") });
     btn.onclick = () => setSkin(skinKey);
     skinSwitch.appendChild(btn);
   }
   const languageSwitch = el("div", { class: "language-switch n3-seg", role: "group", "aria-label": t("Interface language") });
   for (const [tag, name] of [["en", "EN"], ["zh", "中文"]]) {
-    const button = el("button", { type: "button", class: "theme-btn" + (uiLanguage === tag ? " active" : ""),
+    const button = el("button", { type: "button", class: "theme-btn control-choice" + (uiLanguage === tag ? " active" : ""),
       "aria-pressed": String(uiLanguage === tag), lang: tag, text: name });
     button.onclick = () => setInterfaceLanguage(tag);
     languageSwitch.appendChild(button);
@@ -273,7 +278,7 @@ function ignoredSendersList() {
   return el("div", { class: "set-ignored" }, [el("div", { class: "set-k", text: t("Ignored senders") }),
     el("div", { class: "set-note", text: t("Their mail stays out of Today and gets no draft.") }),
     el("ul", {}, found.map(([address, day]) => {
-      const back = el("button", { type: "button", class: "btn-quiet", text: t("Show again") });
+      const back = el("button", { type: "button", class: "btn-quiet", "data-action": "", text: t("Show again") });
       back.onclick = async () => {
         back.disabled = true;
         if (await saveIgnoredSender(address, false)) return;
@@ -290,7 +295,7 @@ function remStateWords(s) {
     : s.next_run ? t("Next pass") + " " + fmtTime(s.next_run) : t(scheduleState(s) || "No pass scheduled").replace(/`/g, "");
 }
 function shortcutsLink() {
-  const button = el("button", { type: "button", class: "btn-quiet shortcuts-open", text: t("Keyboard shortcuts") });
+  const button = el("button", { type: "button", class: "btn-quiet shortcuts-open", "data-action": "", text: t("Keyboard shortcuts") });
   button.onclick = () => { document.getElementById("settings").close(); openShortcuts(); };
   return button;
 }
@@ -309,7 +314,7 @@ function row(r, opts) {
   const meta = sshSource ? [t(sshSource), policyMeta].filter(Boolean).join(" · ")
     : standing ? principleStanding(r).split(" · ")[0] : opts?.kind ? singular(r.category)
     : r.category === "people" ? company(r) : policyMeta;
-  const li = el("li", {}, [
+  const li = el("li", { class: "reader-row" }, [
     el("div", { class: "t" }, [
       el("span", {}, [el("a", { href: href(r), text: pageName(r) }), updatedMarker(r), meta ? el("span", { class: "meta", text: meta }) : null,
         r.category === "people" && restingFriends().has(r.path) ? el("span", { class: "meta", text: t("No chats yet") }) : null, statusPill(r)]),
@@ -389,7 +394,7 @@ function emptyLine(thread) {
 function emptyState(lead, action = "Explore memory →", href = "#view=graph", clear = null) {
   const link = el("a", { href, text: t(action) });
   if (clear) link.onclick = event => { event.preventDefault(); clear(link); };
-  return el("div", { class: "empty" }, [el("span", { class: "lead", text: t(lead) }), link]);
+  return el("div", { class: "empty reader-empty" }, [el("span", { class: "lead", text: t(lead) }), link]);
 }
 function sectionHead(title, note) {
   title = t(title);
@@ -499,7 +504,7 @@ function claimValue(claim, r, after, compact = false) {
 function changeCard(claim) {
   const r = byPath(claim.record);
   if (!r) return null;
-  const card = el("article", { class: "claim-card" }, [
+  const card = el("article", { class: "claim-card reader-sheet" }, [
     el("span", { class: "claim-kind", text: claim.kind === "newly recorded" ? t("Newly recorded · supported") : t("Revised in memory · supported") }),
     el("h3", {}, [el("a", { href: href(r), text: r.title }), " / " + t(claim.field)]),
     claim.before ? el("p", { class: "before" }, [t("Before: "), claimValue(claim, r, false)]) : null,
@@ -710,7 +715,7 @@ function taskResult(entry) {
     const replyText = String(task.reply).replace(markRe, "").trim();
     const reply = el("textarea", {readonly: "", "aria-label": t("Prepared reply")});
     reply.value = replyText;
-    const copy = el("button", {type: "button", class: "btn-quiet", text: t("Copy prepared reply")});
+    const copy = el("button", {type: "button", class: "btn-quiet", "data-action": "", text: t("Copy prepared reply")});
     copy.onclick = () => copyToClipboard(replyText);
     result.append(reply, copy);
   }

@@ -1,0 +1,146 @@
+/* Standalone actions opt in with data-action. btn-act, btn-line / btn-action and
+   btn-quiet retain their roles when the page changes its primary step. A control
+   with its own legacy class can name primary, secondary or quiet explicitly. */
+:root:is(:not([data-skin]), [data-skin="porcelain"]) {
+  :is([data-action], .control-choice, .control-tab, .control-field) {
+    box-sizing: border-box;
+    min-height: var(--control-size);
+    border-radius: var(--radius);
+    transition: background-color var(--t-press) var(--ease-out), border-color var(--t-press) var(--ease-out);
+  }
+
+  :is([data-action], .control-choice, .control-tab) {
+    min-width: var(--control-size);
+    max-width: 100%;
+    height: auto;
+    align-content: center;
+    padding: var(--u2) 12px;
+    font: var(--w-bold) var(--s-body)/var(--lh-ui) var(--font);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  [data-action] {
+    border: var(--hair) solid var(--rule);
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: none;
+  }
+
+  :is([data-action="quiet"], .btn-quiet[data-action=""]) {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  :is(.control-choice, .control-tab) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--u1);
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font);
+  }
+
+  :is([data-action], .control-choice, .control-tab):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):hover {
+    background: var(--fill-hover);
+    transform: none;
+  }
+  :is([data-action], .control-choice, .control-tab):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):active {
+    background: var(--fill-press);
+  }
+
+  :is([data-action="primary"], .btn-act[data-action=""]),
+  .control-choice:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], [aria-current="true"], [aria-current="page"]) {
+    background: var(--green);
+    color: var(--on-green);
+    border-color: transparent;
+    font-weight: var(--w-bold);
+  }
+  :is([data-action="primary"], .btn-act[data-action=""]):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):hover {
+    background: var(--green);
+    box-shadow: var(--e1);
+  }
+  :is([data-action="primary"], .btn-act[data-action=""]):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):active {
+    background: var(--grey);
+    box-shadow: none;
+  }
+
+  .control-tab {
+    border-radius: 0;
+    border-bottom: var(--rule-heavy) solid transparent;
+    color: var(--grey);
+  }
+  .control-tab:is([aria-selected="true"], [aria-current="page"], [aria-current="true"], [aria-pressed="true"]) {
+    border-bottom-color: var(--ink);
+    color: var(--ink);
+    font-weight: var(--w-bold);
+    background: transparent;
+    text-decoration: none;
+  }
+
+  .control-field, #session-search.control-field {
+    padding: var(--u2) 12px;
+    border: var(--hair) solid var(--rule);
+    background: var(--well);
+    color: var(--ink);
+    font: var(--w-regular) var(--s-body)/var(--lh-ui) var(--font);
+  }
+  .control-field::placeholder { color: var(--grey); }
+  .control-field[aria-invalid="true"], .control-field:user-invalid { border-color: var(--red); }
+  .gx-search.control-field { padding-inline-end: var(--u5); }
+  #session-search.control-field { padding-inline-start: 36px; outline: none; }
+
+  :is([data-action], .control-tab, .control-choice, .control-field):focus-visible,
+  #session-search.control-field:focus-visible {
+    outline: var(--rule-heavy) solid var(--ink);
+    outline-offset: 2px;
+  }
+  [data-action]:is(:disabled, [aria-disabled="true"]):where(:not([aria-busy="true"])),
+  .control-choice:disabled, .control-field:disabled {
+    color: var(--grey);
+    border-color: var(--rule);
+    background: var(--well);
+    box-shadow: none;
+    transform: none;
+    cursor: default;
+  }
+  [data-action][aria-busy="true"] { cursor: progress; }
+  /* btn-act also has important per-page hover and disabled colours. Keep its
+     text readable on the Porcelain fill even when the pointer stays over it. */
+  .btn-act[data-action=""]:where(:not(:disabled, [aria-disabled="true"])),
+  .btn-act[data-action=""][aria-busy="true"] { color: var(--on-green) !important; }
+  .btn-act[data-action=""]:is(:disabled, [aria-disabled="true"]):where(:not([aria-busy="true"])) {
+    color: var(--grey) !important;
+  }
+  [data-action][aria-busy="true"]::before {
+    content: "";
+    display: inline-block;
+    width: var(--u2);
+    height: var(--u2);
+    margin-inline-end: var(--u2);
+    border: var(--rule-heavy) solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: var(--round);
+    animation: key-spin var(--t-spin) var(--ease-even) infinite;
+  }
+
+  /* Keep the manual key fields in the existing wrapping form. */
+  .key-field {
+    display: flex;
+    flex: 1 1 180px;
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--u1);
+    font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font);
+  }
+  .key-field .control-field { flex: none; width: 100%; }
+  .key-add > [data-action] { align-self: flex-end; }
+}
+
+/* In the other skins the inputs remain direct flex items, as before. */
+:root[data-skin]:not([data-skin="porcelain"]) .key-field { display: contents; }
+:root[data-skin]:not([data-skin="porcelain"]) .key-field > span { display: none; }
