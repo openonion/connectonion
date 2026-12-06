@@ -23,6 +23,9 @@ PRAGMA foreign_keys = ON;
 
 Incremental auto-vacuum is configured before creating any tables on a new file.
 A matching schema with the wrong on-disk auto-vacuum setting is also rebuilt.
+Mail refresh compares the current projection with indexed rows and writes only
+new, changed, or removed messages. A change to the notebook owner's addresses
+also refreshes fallback thread grouping.
 WAL and auto-vacuum persist in the file; synchronous and foreign-key settings
 are applied on each writer connection. Plain external SQLite connections must
 enable their own foreign-key enforcement.

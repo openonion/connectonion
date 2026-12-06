@@ -399,3 +399,20 @@ def test_five_unnamed_stalls_in_a_row_hold_that_step_and_say_so_then_let_go(tmp_
     clock[0] += timedelta(hours=6, minutes=1)
     assert native._stall_hold(tmp_path) == ""
     assert "unnamed_stalls" not in read_json(state_path(tmp_path, "round.json"), {})
+
+
+def test_session_summary_skips_archived_head(tmp_path, monkeypatch):
+    from connectonion.rem import native_round, sessions
+    from connectonion.rem.files import Notebook, state_path, write_json
+
+    stale = {"key": "archived", "record": "sessions/old.md"}
+    valid = {"key": "valid", "record": "sessions/current.md"}
+    book = Notebook(tmp_path)
+    book.write(valid["record"], "# Current session\n")
+    write_json(state_path(tmp_path, "sessions.json"), {"sessions": {"valid": valid["record"]}})
+    cursor = {"phase": "daily-investigation", "summaries": [stale, valid]}
+    monkeypatch.setattr(sessions, "prepare", lambda root, rows, config, **kw: {"rows": rows})
+
+    prepared = native_round._summary_turn(tmp_path, cursor, {}, tmp_path)
+    assert cursor["summaries"] == [valid]
+    assert prepared["record"] == valid["record"]
