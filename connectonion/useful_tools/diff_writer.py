@@ -36,7 +36,7 @@ from typing import Optional, Tuple
 
 from ..core.interrupt import UserInterrupt
 from ..core.tool_result import ToolFailure
-from .file_tools.write import confirm_written
+from .file_tools.write import confirm_written, text_as_written
 
 # Permission modes (like Claude Code's Shift+Tab cycle)
 MODE_NORMAL = "normal"      # Prompt for every edit
@@ -118,7 +118,7 @@ class DiffWriter:
 
         # Auto mode or approved: write file
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        file_path.write_text(content, encoding="utf-8")
+        file_path.write_text(text_as_written(content), encoding="utf-8")
 
         confirmed = confirm_written(file_path, content)
         if isinstance(confirmed, ToolFailure):
