@@ -63,7 +63,8 @@ def write_packet(path: Path, pair: dict, keys: dict, kind: str, items: list) -> 
 def _received_file(path: Path, peer: str) -> bytes:
     co_dir = project_co_dir()
     inbox = files_dir(co_dir).resolve()
-    absolute = path.expanduser().absolute()
+    incoming = path.expanduser()
+    absolute = incoming.parent.resolve() / incoming.name
     try:
         relative = absolute.relative_to(inbox).as_posix()
     except ValueError as error:

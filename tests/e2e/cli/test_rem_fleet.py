@@ -220,7 +220,14 @@ def test_explicit_inbox_receipt_authenticates_path_sender_and_bytes(devices, tmp
     receipt["sha256"] = hashlib.sha256(incoming.read_bytes()).hexdigest()
     receipt["via"] = "backend"
     log.write_text(json.dumps(receipt) + "\n")
-    assert invoke(1, "apply", incoming, "--ack", ack)["applied"] == 1
+    alias = tmp_path / "desktop-alias"
+    try:
+        alias.symlink_to(projects[1], target_is_directory=True)
+    except (NotImplementedError, OSError):
+        # Some Windows test accounts cannot create symlinks.
+        alias = projects[1]
+    aliased_incoming = alias / incoming.relative_to(projects[1])
+    assert invoke(1, "apply", aliased_incoming, "--ack", ack)["applied"] == 1
 
     assert b"# Synthetic" not in bundle.read_bytes()
     assert b"projects/fixture" not in bundle.read_bytes()
