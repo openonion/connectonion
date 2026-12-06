@@ -1,0 +1,9 @@
+# A batched edit that rewrote every line's ending
+
+`multi_edit` is the tool an agent uses when one change spans several places: apply every replacement, or none. The atomicity is real — the content is built in memory and written once at the end. What it did not preserve was the file it was writing back.
+
+Text mode does two translations, one at each end. Reading turns `\r\n` into `\n`. Writing turns `\n` into the platform's separator. Do both and the file keeps some ending, just not necessarily its own: on Windows an LF file comes back CRLF, on Linux a CRLF file comes back LF, and a file with both styles is flattened to whichever platform ran the tool. Replace one word, get a diff of the whole file. Every reviewer has seen this diff, and none of them believed the change was one word.
+
+The fix is to stop translating. `newline=""` on both the read and the write means the string in memory holds exactly the bytes on disk, and the write puts them back. The replacement logic does not change: `old_string` is matched against the content as it is, so a caller who writes `\n` in a pattern still matches an LF file, and a CRLF file needs the `\r\n` it actually contains. That is the trade — `edit()` accepts a plain `\n` pattern and translates it to the file's ending, while `multi_edit` stays literal. Being literal is what makes a batch of edits on a mixed-ending file behave predictably: each `old_string` matches the bytes it describes, and nothing else moves.
+
+This is the same defect that was fixed in `edit()` earlier, and the reason it survived there is worth stating: the test suite ran on Linux, where a CRLF file is unusual, and on Windows, where an LF-only file is. Each platform hid the other's half of the bug. `multi_edit` now has tests that write bytes directly and compare bytes back — CRLF, LF, mixed, and a batch that edits one of each — so the platform that runs them no longer decides what "unchanged" means.
