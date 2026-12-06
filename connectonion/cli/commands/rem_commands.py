@@ -3353,6 +3353,8 @@ def make_rem_app(factory):
     add_decisions_app(rem, factory, _handle)
     from .rem_import import add_import_app
     add_import_app(rem, factory, _handle)
+    from .rem_fleet import add_fleet_app
+    add_fleet_app(rem, factory, _handle)
 
     # ------------------------------------------------ Compatibility aliases
 
