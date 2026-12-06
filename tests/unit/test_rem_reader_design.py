@@ -49,6 +49,9 @@ def test_only_the_3d_graph_paints_with_the_kind_colours():
     its tone table, its list and legend dots, and nothing else."""
     css = TEMPLATE.read_text(encoding="utf-8")
     outside_sheet = css.split("/* /fuse:tokens */", 1)[1]
+    # The skin guide lists each CSS variable alongside its human-readable role.
+    # Documenting a name does not apply its colour to an element.
+    outside_sheet = re.sub(r'"--kind-[a-z]+": "[A-Za-z ]+ graph nodes"', "", outside_sheet)
     uses = [line.strip() for line in outside_sheet.splitlines() if "--kind-" in line]
     assert uses and all(line.startswith((".gx-dot", "const GRAPH_3D_TONE")) for line in uses), uses
 

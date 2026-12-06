@@ -178,6 +178,10 @@
   .ibtn:hover { background: var(--well); color: var(--ink); }
   .reader-settings .foot { display: flex; flex-direction: column; color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
   .set-row { display: flex; align-items: center; justify-content: space-between; gap: var(--u3); padding: 12px 0; border-top: var(--hair) solid var(--rule); }
+  .skin-settings-row { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 0; }
+  .skin-settings-row .skin-switch { justify-self: end; max-width: 100%; flex-wrap: wrap; }
+  .settings-skin-guide { grid-column: 1 / -1; justify-self: end; display: inline-flex; align-items: center; gap: var(--u1); min-height: var(--control-size); color: var(--ink); }
+  .settings-skin-guide svg { width: 1em; height: 1em; }
   .set-k { color: var(--ink); font: var(--w-regular) var(--s-body)/1.4 var(--font); }
   .set-ignored { padding: 12px 0; border-top: var(--hair) solid var(--rule); }
   .set-ignored ul { list-style: none; margin: 8px 0 0; padding: 0; }

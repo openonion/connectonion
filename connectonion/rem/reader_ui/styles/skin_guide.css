@@ -1,0 +1,112 @@
+/* The guide demonstrates the active reader cascade, including all four skins. */
+.skin-guide {
+  display: grid;
+  gap: var(--u5);
+  min-width: 0;
+  padding-block: var(--u4);
+  color: var(--ink);
+  font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font);
+}
+.skin-guide :is(h1, h2, h3, dl, dt, dd, p, ul, figure) { margin: 0; }
+.skin-guide [hidden] { display: none; }
+.skin-guide code { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--mono); }
+.skin-guide h1 { font: var(--w-bold) var(--s-head)/var(--lh-head) var(--font); letter-spacing: var(--track-display); }
+.skin-guide h2 { font: var(--w-bold) var(--s-title)/var(--lh-head) var(--font); }
+.skin-guide h3 { font: var(--w-bold) var(--s-lead)/var(--lh-head) var(--font); }
+.guide-head { display: grid; gap: var(--u3); }
+.guide-actions, .skin-guide-export { display: flex; align-items: center; flex-wrap: wrap; gap: var(--u2); min-width: 0; }
+.skin-guide-export:has(.skin-guide-text:not([hidden])) { flex-basis: 100%; }
+.skin-guide .skin-guide-text { flex-basis: 100%; width: 100%; min-width: 0; box-sizing: border-box; }
+.skin-guide .guide-focus-example, .skin-guide summary:focus-visible {
+  outline: var(--rule-heavy) solid var(--ink); outline-offset: 2px;
+}
+
+.guide-identity { padding-block: var(--u4); border-block: var(--hair) solid var(--rule); }
+.guide-byline { display: flex; align-items: center; gap: var(--u2); color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+.guide-byline .guide-mode { border-inline-start: var(--hair) solid var(--rule); padding-inline-start: var(--u2); }
+.skin-guide .guide-skin { margin-block: var(--u1) var(--u4); font: var(--w-bold) var(--s-display)/var(--lh-tight) var(--font); letter-spacing: var(--track-display); }
+.skin-guide .guide-palette { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--u3) var(--u4); }
+.guide-color { position: relative; min-width: 0; padding-inline-start: calc(var(--u5) + var(--u2)); }
+.guide-color dt { color: var(--ink); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
+.guide-swatch {
+  position: absolute; inset-inline-start: 0; inset-block-start: 0;
+  width: var(--u5); height: var(--u5); border-radius: var(--radius); box-shadow: var(--e-ring);
+}
+.guide-color dd { overflow-wrap: anywhere; }
+
+.guide-section { min-width: 0; }
+.skin-guide .guide-section > h2 { margin-block-end: var(--u3); }
+.guide-tabs { margin-block-end: var(--u2); }
+.guide-filters { max-width: 100%; flex-wrap: wrap; }
+/* The Settings switch lives outside #main. Its legacy keycaps use .theme-btn's
+   own height, even on phones where #main normally enlarges every button. */
+:root[data-skin]:not([data-skin="porcelain"]) #main .skin-guide .theme-btn { min-height: revert; }
+.guide-canvas { padding: var(--u3); border: var(--hair) solid var(--rule); border-radius: var(--r-card); background: var(--canvas); }
+.guide-canvas [role="tabpanel"] { min-width: 0; }
+.skin-guide .guide-records { list-style: none; padding: 0; margin: var(--u3) 0 var(--u2); }
+.guide-finder, .guide-options { display: flex; flex-wrap: wrap; gap: var(--u2) var(--u3); align-items: center; }
+.guide-finder { align-items: end; margin-block-end: var(--u3); }
+.guide-finder label { flex: 0 1 22em; min-width: 0; }
+.guide-finder label > span { display: flex; align-items: center; gap: var(--u1); font-weight: var(--w-bold); }
+.guide-finder label > input { display: block; margin: var(--u1) 0 0; }
+.guide-empty { padding: var(--u3); color: var(--grey); }
+.guide-record-row { display: flex; align-items: center; justify-content: space-between; gap: var(--u3); padding: var(--u2) var(--u3); }
+.guide-record-row + .guide-record-row { border-block-start: var(--hair) solid var(--rule); }
+.guide-record-row > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--u1) var(--u2); min-width: 0; }
+.guide-record-row > button { flex: none; }
+.guide-record-row .btn-action:disabled { color: var(--grey); background: var(--well); box-shadow: none; cursor: default; }
+.guide-paper { display: grid; gap: var(--u2); padding: var(--u4); }
+.guide-paper .reader-tag { justify-self: start; }
+.guide-paper .reader-prose { max-width: var(--measure-read); line-height: var(--lh-read); }
+.skin-guide .guide-frame { display: flex; flex-wrap: wrap; gap: var(--u2) var(--u4); margin-block-start: var(--u2); }
+.guide-frame > div { display: flex; align-items: baseline; gap: var(--u2); }
+.guide-frame dt { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+.guide-frame dd { font-variant-numeric: tabular-nums; }
+.guide-dialog {
+  box-sizing: border-box; width: min(calc(100% - 2 * var(--u3)), var(--measure-read)); max-height: calc(100dvh - 2 * var(--u3));
+  margin: auto; padding: var(--u3); overflow: auto; border: 0; border-radius: var(--r-card); background: var(--paper); color: var(--ink); box-shadow: var(--e3);
+}
+.guide-dialog::backdrop { background: var(--overlay); }
+.guide-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: var(--u2); padding-inline-start: var(--u2); }
+.guide-scales { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--u4); }
+.guide-type, .guide-spacing { border-block-start: var(--hair) solid var(--rule); }
+.guide-type > div, .guide-spacing > div { display: flex; align-items: center; justify-content: space-between; gap: var(--u3); padding-block: var(--u2); border-bottom: var(--hair) solid var(--rule); }
+.guide-type-head { font: var(--w-bold) var(--s-head)/var(--lh-head) var(--font); }
+.guide-type-body { font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
+.guide-type-ui { font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
+.guide-spacing dd { display: flex; align-items: center; gap: var(--u2); }
+.guide-spacing dd i { height: var(--u2); background: var(--viridian); border-radius: var(--r-cell); }
+.guide-spacing dd code { min-width: 4ch; text-align: end; }
+.guide-tokens { border-block: var(--hair) solid var(--rule); }
+.guide-tokens summary, .guide-patterns summary { min-height: var(--u5); align-content: center; cursor: pointer; font-weight: var(--w-bold); }
+.guide-tokens section { padding-block: var(--u3); }
+.guide-tokens h3 { padding-block-end: var(--u2); }
+.guide-tokens dl > div { display: grid; grid-template-columns: minmax(12ch, 1fr) minmax(0, 2fr); gap: var(--u2); padding: var(--u1) 0; border-top: var(--hair) solid var(--rule); overflow-wrap: anywhere; }
+.guide-tokens [data-name][hidden] { display: none; }
+.guide-patterns { border-block-start: var(--hair) solid var(--rule); }
+.guide-frames { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--u3); padding-block: var(--u3); }
+.guide-frames figcaption { display: grid; gap: var(--u1); margin-top: var(--u2); }
+.guide-frames figcaption span { color: var(--grey); font: var(--s-ui)/var(--lh-ui) var(--font); }
+.guide-mini {
+  height: var(--u6); box-sizing: border-box; display: grid; align-content: center; gap: var(--u1);
+  padding: var(--u2); border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--well);
+}
+.guide-mini i { background: var(--pencil); height: var(--u1); }
+.guide-mini.reading i { width: 50%; justify-self: center; }
+.guide-mini.directory i { width: 100%; }
+.guide-mini.workspace { grid-template-columns: 2fr 1fr; }
+.guide-mini.workspace i:nth-child(2) { grid-row: span 2; height: auto; background: var(--rule); }
+.guide-activity figcaption, .guide-activity ol { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u2); }
+.guide-activity figcaption span { color: var(--night-sub); }
+.guide-activity ol { margin: var(--u3) 0 0; list-style: none; color: var(--ink); }
+.guide-activity li { display: grid; flex: 1; justify-items: center; gap: var(--u1); font: var(--s-ui)/var(--lh-ui) var(--font); }
+
+@media (max-width: 640px) {
+  .skin-guide { gap: var(--u4); padding-block: var(--u3); }
+  .skin-guide .guide-palette { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--u3) var(--u2); }
+  .guide-swatch { width: var(--u4); height: var(--u5); }
+  .guide-color { padding-inline-start: calc(var(--u4) + var(--u2)); }
+  .guide-scales { grid-template-columns: minmax(0, 1fr); }
+  .guide-record-row { padding-inline: var(--u2); }
+  .guide-paper { padding: var(--u3); }
+}

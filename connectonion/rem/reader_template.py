@@ -26,6 +26,7 @@ STYLE_PARTS: tuple[str, ...] = (
     "styles/reader_surfaces.css",
     "styles/action_controls.css",
     "styles/dismiss_control.css",
+    "styles/skin_guide.css",
 )
 
 SCRIPT_PARTS: tuple[str, ...] = (
@@ -44,6 +45,8 @@ SCRIPT_PARTS: tuple[str, ...] = (
     "scripts/record_and_search.js",
     "scripts/knowledge_graph.js",
     "scripts/list_navigation.js",
+    "scripts/skin_guide_export.js",
+    "scripts/skin_guide.js",
     "scripts/router_evidence_palette.js",
 )
 

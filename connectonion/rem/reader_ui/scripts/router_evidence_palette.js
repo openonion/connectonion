@@ -78,6 +78,7 @@ function render() {
   else if (reviews) reviewPage();
   else if (query) search(query, related);
   else if (r) record(r, heading);
+  else if (view === "skin-guide") renderSkinGuide(main);
   else if (view === "open" || view === "changes") taskView(view);
   else if (view === "activity" || c === "logs" || c === "notes") activityView();
   else if (knowledgeShowsGraph({ category: c, view })) knowledgeGraph();
@@ -87,7 +88,7 @@ function render() {
   quietLaterPrimaries(document.getElementById("main"));
   tidyText(document.getElementById("main"));
   document.title = (reviews ? t("Questions & connections") : closed && r ? label(closed) : r ? (privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
-    view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
+    view === "skin-guide" ? t("Skin design guide") : view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
   for (const link of document.querySelectorAll("#nav a.active")) link.setAttribute("aria-current", "page");
   const viewKey = r || c || view || (reviews ? "reviews" : query ? "search" : "today");
   if (viewKey !== entranceView) document.querySelectorAll("#main .fresh-label, #main .updated-label, #main .changed-value").forEach(node => node.classList.add("memory-enter"));
@@ -101,7 +102,7 @@ function render() {
 function renderCrumb({ record: r, category: c, query, view, reviews }) {
   const page = r && byPath(r);
   const rCat = !page && r ? r.split("/")[0] : "";
-  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes")
+  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "skin-guide" ? t("Skin design guide") : view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes")
     : view === "activity" || c === "logs" || c === "notes" ? t("Activity") : view === "agenda" ? label("agenda") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : rCat && CATEGORY_LABEL[rCat] ? label(rCat) : todayCrumb();
   document.getElementById("crumb").replaceChildren(page ? el("a", { "data-list-back": "", href: categoryHref(page.category), text: page.category === "notes" ? label("notes") : categoryName(page.category) }) : name);
 }
@@ -646,12 +647,15 @@ function paletteItems() {
   const pages = [["Today", "#"], ["Waiting on you", "#view=open"], ["Memory changes", "#view=changes"]]
     .map(([title, link]) => [t(title), link]).concat(memoryCategories().map(c => [label(c), "#c=" + c]), [[graphT("Knowledge graph"), "#view=graph"]])
     .map(([title, link]) => ({ id: "page:" + link, label: t("Open {page}", { page: title }), hint: t("Page"), run: go(link) }));
-  const skins = REM_SKINS.map(([key, name]) => ({ id: "skin:" + key, label: t("Skin: {skin}", { skin: t(name) }), hint: t("Skin"), run: () => setSkin(key) }));
+  const skinSettings = { id: "skin:settings", label: t("Choose a skin"), hint: t("Settings"), run: () => {
+    openSettings();
+    document.querySelector('#settings .skin-switch [aria-checked="true"]').focus();
+  } };
   const themes = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]].map(([m, n]) => ({ id: "theme:" + m, label: t("Theme") + ": " + t(n), hint: t("Theme"), run: () => setTheme(m) }));
   const privs = PRIVACY_LEVELS.map(lv => ({ id: "privacy:" + lv, label: t("Privacy") + ": " + t(PRIVACY_WORDS[lv][0]), hint: t("Privacy"), run: () => setPrivacy(lv) }));
   const records = listedRecords().filter(r => ["people", "orgs", "agents", "devices", "projects", "knowledge", "keys", "skills", "decisions", "principles", "sessions"].includes(r.category))
     .map(r => ({ id: "r:" + r.path, label: r.title, hint: singular(r.category), run: go(href(r)) }));
-  return [...todayActions(), ...pages, ...skins, ...themes, ...privs, ...records];
+  return [...todayActions(), ...pages, skinSettings, ...themes, ...privs, ...records];
 }
 function paletteResults(query, items) {
   if (!query.trim()) {
@@ -1060,6 +1064,18 @@ document.addEventListener("keydown", ev => {
 
 document.addEventListener("click", followListLink);
 window.addEventListener("hashchange", render);
+// CSS changes automatically with the skin. Keep the printed spec values in sync as well.
+new MutationObserver(refreshSkinGuide).observe(document.documentElement, {
+  attributes: true, attributeFilter: ["data-skin", "data-theme", "class"]
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", refreshSkinGuide);
+matchMedia("(pointer: coarse)").addEventListener("change", refreshSkinGuide);
+matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", refreshSkinGuide);
+let guideFrame = 0;
+window.addEventListener("resize", () => {
+  if (route().view !== "skin-guide" || guideFrame) return;
+  guideFrame = requestAnimationFrame(() => { guideFrame = 0; refreshSkinGuide(); });
+});
 // The privacy levels' page-wide wiring (#2840): close the menu, curtain whatever is drawn, lift a curtain.
 document.addEventListener("click", event => { if (!event.target.closest?.(".privacy-level-host")) document.querySelector(".privacy-menu") && togglePrivacyMenu(false); });
 document.addEventListener("click", event => {

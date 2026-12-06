@@ -172,7 +172,7 @@ function renderRail(routeKey) {
   });
   nav.replaceChildren(...cells, ...railMore([], active));
   fitRail();
-  renderRailEnd(ownerOpen);
+  renderRailEnd(ownerOpen, routeKey === "skin-guide");
   renderTabbar(ownerOpen ? "owner" : active, places.slice(0, 3), mine);
   renderLangToggle();
   renderPrivacyControl();
@@ -181,9 +181,10 @@ function renderRail(routeKey) {
   const ownerPage = byPath(REM.owner);
   document.getElementById("brand-sub").textContent = ownerPage ? t("{name}'s memory", { name: ownerPage.title.split(/\s+/)[0] }) : (REM.root || "").split("/").filter(Boolean).slice(-1).join("");
 }
-function renderRailEnd(ownerOpen) {
+function renderRailEnd(ownerOpen, skinGuideOpen) {
   const end = document.getElementById("rail-end"), owner = REM.owner && byPath(REM.owner);
-  const settings = railCell("button", { type: "button", class: "nav settings-open", "aria-controls": "settings" }, "settings", t("Settings"));
+  const settings = railCell("button", { type: "button", class: "nav settings-open" + (skinGuideOpen ? " active" : ""),
+    "aria-current": skinGuideOpen ? "location" : null, "aria-controls": "settings" }, "settings", t("Settings"));
   settings.onclick = openSettings;
   // Your face is its own picture and has no word under it, so its name shows beside it on hover and on keyboard
   // focus; fixed, so a rail that scrolls does not clip it.
@@ -220,6 +221,16 @@ function openSettings() {
   const sheet = document.getElementById("settings");
   if (!sheet.open) sheet.showModal();
 }
+// Settings replaces the radio groups after a choice. The click handlers restore focus on the new selection.
+function settingsRadioKeys(event) {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  const radios = [...event.currentTarget.children];
+  const index = radios.indexOf(event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  radios[(index + step + radios.length) % radios.length].click();
+}
 // Settings (D-123): one sheet for language, theme, motion, labelled passages, the notebook's languages,
 // REM's state and the release. #rendered-at stays in the page so a failed rebuild can say so.
 function renderSettings() {
@@ -228,18 +239,26 @@ function renderSettings() {
   const close = dismissControl("ibtn", { existing: document.querySelector("#settings .settings-close") });
   close.onclick = () => document.getElementById("settings").close();
   const themeSwitch = el("div", { class: "theme-switch n3-seg", role: "radiogroup", "aria-label": t("Theme") });
+  themeSwitch.onkeydown = settingsRadioKeys;
   for (const mode of ["auto", "light", "dark"]) {
     const btn = el("button", { class: "theme-btn control-choice" + (current === mode ? " active" : ""), type: "button", role: "radio",
-      "aria-checked": String(current === mode), text: t(mode[0].toUpperCase() + mode.slice(1)), title: t(mode + " theme") });
-    btn.onclick = () => setTheme(mode);
+      tabindex: current === mode ? "0" : "-1", "aria-checked": String(current === mode), text: t(mode[0].toUpperCase() + mode.slice(1)), title: t(mode + " theme") });
+    btn.onclick = () => {
+      setTheme(mode);
+      document.querySelector('#settings .theme-switch:not(.skin-switch) [aria-checked="true"]').focus({ preventScroll: true });
+    };
     themeSwitch.appendChild(btn);
   }
   const currentSkin = document.documentElement.dataset.skin || "porcelain";
   const skinSwitch = el("div", { class: "skin-switch theme-switch n3-seg", role: "radiogroup", "aria-label": t("Skin") });
+  skinSwitch.onkeydown = settingsRadioKeys;
   for (const [skinKey, skinName] of REM_SKINS) {
     const btn = el("button", { class: "theme-btn control-choice" + (currentSkin === skinKey ? " active" : ""), type: "button", role: "radio",
-      "aria-checked": String(currentSkin === skinKey), text: t(skinName), title: t(skinName + " skin") });
-    btn.onclick = () => setSkin(skinKey);
+      tabindex: currentSkin === skinKey ? "0" : "-1", "aria-checked": String(currentSkin === skinKey), text: t(skinName), title: t(skinName + " skin") });
+    btn.onclick = () => {
+      setSkin(skinKey);
+      document.querySelector('#settings .skin-switch [aria-checked="true"]').focus({ preventScroll: true });
+    };
     skinSwitch.appendChild(btn);
   }
   const languageSwitch = el("div", { class: "language-switch n3-seg", role: "group", "aria-label": t("Interface language") });
@@ -256,8 +275,21 @@ function renderSettings() {
   const words = remStateWords(s);
   const translating = translateAll();
   const row = (title, control, note) => el("div", { class: "set-row" }, [el("div", {}, [el("div", { class: "set-k", text: t(title) }), note ? el("div", { class: "set-note", text: note }) : null]), control]);
+  const skinRow = row("Skin", skinSwitch);
+  const guide = el("a", { class: "settings-skin-guide", href: "#view=skin-guide", text: t("View design guide") });
+  guide.append(icon("right"));
+  guide.onclick = event => {
+    if (!plainLinkClick(event)) return;
+    document.getElementById("settings").close();
+    closeNav();
+    const focusMain = () => document.getElementById("main").focus({ preventScroll: true });
+    if (location.hash === guide.hash) focusMain();
+    else window.addEventListener("hashchange", focusMain, { once: true });
+  };
+  skinRow.classList.add("skin-settings-row");
+  skinRow.append(guide);
   foot.replaceChildren(
-    row("Interface language", languageSwitch), row("Skin", skinSwitch), row("Theme", themeSwitch), row("Reduce motion", motion),
+    row("Interface language", languageSwitch), skinRow, row("Theme", themeSwitch), row("Reduce motion", motion),
     // replaceChildren writes a null as the word "null": the rows only the live page has are left out instead.
     notebookLanguages(), ...[translating && row("Translate pages", translating), ignoredSendersList()].filter(Boolean),
     el("div", { class: "set-rem" }, [icon("moon"), el("span", { class: "set-state", text: words })]),

@@ -8,6 +8,16 @@ The reader assembles its HTML from `connectonion/rem/reader_ui/`. The shared cus
 [`styles/tokens.css`](../../connectonion/rem/reader_ui/styles/tokens.css), checked by
 `tests/unit/test_rem_reader_style_sheet.py`. This page describes how pages and components use them.
 
+## Inspect a skin in the reader
+
+Open **Settings → Skin → View design guide**. The guide also has a direct address, `#view=skin-guide`,
+in both the live reader and its offline HTML. It shows the active skin at the current theme and screen
+size. To compare skins, open Settings from the guide, select another skin and close Settings.
+
+The guide pairs rendered components with the CSS values behind them. Its Markdown export gives a designer
+or coding agent the current skin's tokens, their roles and the relevant reader source files. Include the
+changes you want when handing it to an AI. You can open the guide on an empty notebook.
+
 ## Porcelain components
 
 Porcelain uses a near-white canvas, white sheets, dark ink and cool grey.
