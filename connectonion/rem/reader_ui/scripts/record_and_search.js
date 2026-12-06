@@ -827,7 +827,7 @@ function activityPanel(r, recent = false, limit = 5) {
 }
 
 function recordEyebrow(r, person) {
-  const k = known(r), children = [el("a", { href: categoryHref(r.category), text: categoryName(r.category) }),
+  const k = known(r), children = [el("a", { "data-list-back": "", href: categoryHref(r.category), text: categoryName(r.category) }),
     updatedMarker(r, true)];
   const sshSource = r.category === "devices" && sshDeviceSource(r);
   if (sshSource) return el("div", { class: "eyebrow" }, [children[0],
@@ -895,7 +895,7 @@ function record(path, heading) {
     fitNames();
     if (orgHidden(r)) return;
   } else {
-    main.appendChild(el("div", { class: "mobile-back" }, [el("a", { href: categoryHref(r.category) }, ["← " + categoryName(r.category)])]));
+    main.appendChild(el("div", { class: "mobile-back" }, [el("a", { "data-list-back": "← ", href: categoryHref(r.category) }, ["← " + categoryName(r.category)])]));
     main.appendChild(recordEyebrow(r, person));
     if (r.category === "projects") head.append(projectStateLine(r), recordActs(r) || "");
     if (r.category !== "projects" && !r.policy_only && !(["agenda", "notes"].includes(r.category) && !intro && (facts(r).open?.length || threads(r).items.length))) head.appendChild(leadRow(r));
@@ -1388,7 +1388,8 @@ function search(q, relatedPath = "") {
   hits.sort((a, b) => (((!b.r.private || privacyLevel === "all") && b.r.title.toLowerCase().includes(needle)) ? 1 : 0)
     - (((!a.r.private || privacyLevel === "all") && a.r.title.toLowerCase().includes(needle)) ? 1 : 0));
   main.appendChild(el("div", { class: "eyebrow" }, [el("span", { text: t("Search") })]));
-  main.appendChild(el("h1", { text: "“" + q + "”" }));
+  const heading = el("h1", { text: "“" + q + "”" });
+  main.appendChild(heading);
   const asTag = tagResolve(q);
   if (asTag) main.appendChild(el("p", { class: "tag-hit" }, [el("a", { class: "chip", href: tagHref(asTag) },
     [t("Tag {label}", { label: tagLabel(asTag) }), " ", el("span", { class: "chip-n", text: String(REM.tags[asTag].count || 0) })])]));
@@ -1413,12 +1414,16 @@ function search(q, relatedPath = "") {
     groups.get(hit.r.category).push(hit);
   }
   const isPath = l => /^(?:\/|~\/|[A-Z]:\\)\S+/.test(l) || /^(?:File|Path)[:：]\s*[/~]/.test(l);
+  const expanded = new Set();
+  let selected = "all";
+  const saved = listControl(heading, "results", () => ({ selected, expanded: [...expanded] }));
+  if (groups.has(saved?.selected)) selected = saved.selected;
   if (groups.size > 1) {
     const chips = el("div", { class: "search-kinds", role: "group", "aria-label": t("Kinds") });
-    const choose = kind => { chips.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === kind)));
+    const choose = kind => { selected = kind; chips.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === kind)));
       main.querySelectorAll(".search-group").forEach(g => { g.hidden = kind !== "all" && g.dataset.kind !== kind; }); };
     for (const [kind, words, n] of [["all", t("All"), hits.length], ...[...groups].map(([c, list]) => [c, label(c), list.length])]) {
-      const b = el("button", { type: "button", class: "chip ghost", "data-kind": kind, "aria-pressed": String(kind === "all") }, [el("span", { text: words }), el("span", { class: "mono", text: " " + n })]);
+      const b = el("button", { type: "button", class: "chip ghost", "data-kind": kind, "aria-pressed": String(kind === selected) }, [el("span", { text: words }), el("span", { class: "mono", text: " " + n })]);
       b.onclick = () => choose(kind);
       chips.appendChild(b);
     }
@@ -1427,6 +1432,7 @@ function search(q, relatedPath = "") {
   const FIRST = 5;
   for (const [c, list] of groups) {
     const group = el("section", { class: "search-group", "data-kind": c });
+    group.hidden = selected !== "all" && selected !== c;
     main.appendChild(group);
     group.appendChild(el("h2", { class: "section group" }, [el("span", { text: label(c) }), el("span", { class: "n", text: String(list.length) })]));
     const buildHitRow = (hit) => {
@@ -1468,11 +1474,13 @@ function search(q, relatedPath = "") {
     if (list.length > FIRST) {
       const more = el("button", { type: "button", class: "chip ghost search-more", text: t("Show all {n} results", { n: list.length }) });
       more.onclick = () => {
+        expanded.add(c);
         ul.querySelectorAll("li[hidden]").forEach(li => { li.hidden = false; });
         if (list.length > DOM_CAP) ul.append(...list.slice(DOM_CAP).map(buildHitRow));
         more.remove();
       };
       group.appendChild(more);
+      if (saved?.expanded.includes(c)) more.onclick();
     }
     if (c === "sessions") group.appendChild(el("a", { href: sessionHash({ find: q }),
       text: list.length === 1 ? t("Open in Agent sessions →") : t("{n} matching sessions →", { n: list.length }) }));

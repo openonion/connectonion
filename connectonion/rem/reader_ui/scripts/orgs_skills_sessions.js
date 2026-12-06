@@ -392,6 +392,13 @@ function orgsTopLevel(rows) {
   return orgTableT("{n} at the top level", {n: rows}) + (units ? " · " + orgTableT(units === 1 ? "1 unit inside them" : "{n} units inside them", {n: units}) : "");
 }
 function orgsView() {
+  const saved = restoringList?.controls.orgTree;
+  if (saved) {
+    orgListMode = saved.mode;
+    orgFilter.tab = saved.tab;
+    orgCollapsed = new Set(saved.collapsed);
+    ORG_SORT.search = { text: saved.text, collapsed: new Set(saved.searchCollapsed) };
+  }
   document.getElementById("main").textContent = "";
   const rows = orgRows().map(orgTableRow);
   // A column empty for 80% or more of the rows is left out of the default set (#3131, #3160); Columns still offers it.
@@ -408,6 +415,8 @@ function orgsView() {
     matches: (d, needle) => orgFilterRows([d], orgFilter.tab, needle).length > 0,
     visible: orgListRows, filters: draw => orgListControls(rows, draw)});
   const directory = document.querySelector(".org-directory");
+  listControl(directory, "orgTree", () => ({ mode: orgListMode, tab: orgFilter.tab, collapsed: [...orgCollapsed],
+    text: ORG_SORT.search?.text, searchCollapsed: [...(ORG_SORT.search?.collapsed || [])] }));
   // Capture the user's sort intent, including clicking the already selected Last contact.
   directory.addEventListener("click", event => { if (event.target.closest("th button")) orgListMode = "flat"; }, true);
   directory.addEventListener("change", event => { if (event.target.matches(".people-sort")) orgListMode = "flat"; }, true);
@@ -531,7 +540,7 @@ function orgCrumb(r) {
   const chain = [], seen = new Set([r.path]);
   for (let page = byPath(r.parent); page && !seen.has(page.path); page = byPath(page.parent)) { seen.add(page.path); chain.unshift(page); }
   const links = chain.length ? chain.map(page => el("a", { href: href(page), text: orgName(page) }))
-    : [el("a", { href: categoryHref("orgs"), text: label("orgs") }), ...(r.kind ? [document.createTextNode(orgTableT(ORG_KINDS[r.kind] || r.kind))] : [])];
+    : [el("a", { "data-list-back": "", href: categoryHref("orgs"), text: label("orgs") }), ...(r.kind ? [document.createTextNode(orgTableT(ORG_KINDS[r.kind] || r.kind))] : [])];
   return el("div", { class: "ov-crumb", role: "navigation", "aria-label": orgT("Where this sits") }, links.flatMap((node, i) => i ? [" › ", node] : [node]));
 }
 function orgOver(r) {
@@ -978,7 +987,6 @@ function skillsView() {
 }
 
 // ---------- sessions: structure first, conversations searchable ----------
-let lastSessionListHash = "#c=sessions";
 const SESSION_TEXT = new Map();
 const SESSION_KEYS = ["find", "project", "agent", "when", "from", "to", "person", "tag", "outcome"];
 const SESSION_OUTCOMES = { done: "Done", partial: "Partial", abandoned: "Abandoned", unknown: "Unknown" };
@@ -1275,6 +1283,7 @@ function sessionGroups(records, terms, limit = SESSION_PAGE) {
   const items = [...days].flatMap(([day, rows]) => sessionDayItems(day, rows, terms));
   const list = el("div", { class: "session-list" }), foot = el("div", { class: "session-foot" }), content = document.createDocumentFragment();
   let at = 0, shown = 0;
+  const saved = listControl(list, "sessions", () => at);
   const page = () => {
     for (const item of items.slice(at, at + limit)) {
       let rows = list.lastElementChild;
@@ -1291,7 +1300,7 @@ function sessionGroups(records, terms, limit = SESSION_PAGE) {
     foot.replaceChildren(el("p", { class: "session-count", role: "status", text: count + (items.some(item => item.folded) ? " · " + t("a row that folds several sessions counts each of them") : "") }));
     if (at < items.length) foot.append(sessionButton("Earlier sessions", page, { class: "session-more" }));
   };
-  page();
+  do { page(); } while (at < saved && at < items.length);
   content.append(list, foot);
   return content;
 }
@@ -1395,7 +1404,6 @@ function sessionsView() {
     update();
   }
   function update() {
-    lastSessionListHash = sessionHash(state);
     const terms = sessionTerms(state.find), matches = records.filter(r => sessionMatches(r, state, terms));
     if (search.value !== state.find) search.value = state.find;
     const tab = state.outcome === "partial" ? "outcome=partial" : state.agent ? "agent=" + state.agent : "=";
@@ -1682,7 +1690,7 @@ function sessionRecord(r, heading) {
   CITES = { from: r.path, sources: Object.fromEntries(sourceList(r).map(s => [s.n, s.text])) };
   const summary = ownerAsYou(unlabelled(r.session_summary || sessionSection(r, "Summary"))), followups = sessionSection(r, "Follow-ups");
   const page = el("article", { class: "session-page" }, [
-    el("div", { class: "eyebrow" }, [el("a", { href: lastSessionListHash, text: label("sessions") }),
+    el("div", { class: "eyebrow" }, [el("a", { "data-list-back": "", href: categoryHref("sessions"), text: label("sessions") }),
       project ? el("span", { class: "sep", text: "/" }) : null, project ? el("a", { href: href(project), text: project.title }) : null]),
     el("header", { class: "page-head" }, [el("h1", { text: r.title }), sessionFactsLine(r),
       // The shared tag row when the session's tags are in the vocabulary; its own session filter links otherwise.

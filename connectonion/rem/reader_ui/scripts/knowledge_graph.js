@@ -1526,7 +1526,7 @@ function entryHead(r, model, written) {
   const first = topic ? topicRows(r).map(row => row.date).filter(Boolean).sort()[0] : "";
   const unwritten = written ? "" : first ? graphT("REM has not written this page yet · named in {n} records since {date}", { n: topicRows(r).length, date: fmtDate(first) }) : graphT("REM has not written this page yet");
   const sources = model.sources.length;
-  return el("header", { class: "gx-topic-head" }, [el("a", { class: "gx-crumb", href: categoryHref(r.category), text: categoryName(r.category) }),
+  return el("header", { class: "gx-topic-head" }, [el("a", { class: "gx-crumb", "data-list-back": "", href: categoryHref(r.category), text: categoryName(r.category) }),
     el("div", { class: "gx-topic-name" }, [topic ? graphGlyph("knowledge", 32, r.private) : null, el("h1", { class: "gx-statement", text: title })]),
     aka.length ? el("p", { class: "entry-aka", text: entryT("Also known as {names}", { names: aka.join(" · ") }) }) : null,
     unwritten ? el("p", { class: "gx-lede", text: unwritten }) : null,

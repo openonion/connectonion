@@ -38,6 +38,8 @@ function render() {
     });
     return;
   }
+  const curHash = location.hash;
+  beginListRender(curHash, state);
   cacheChineseInterface();
   for (const r of REM.records) swapLanguage(r, r.readLanguage ?? (uiLanguage === "en" ? "" : uiLanguage));
   // A session whose title came from a labelled turn is named in the reader's own words, in its current language.
@@ -54,8 +56,6 @@ function render() {
   renderCrumb(route());
   const box = document.getElementById("q");
   if (!(document.activeElement === box && box.value.trim() === (query || "")) && box.value !== (query || "")) box.value = query || "";
-  const curHash = typeof location !== "undefined" ? location.hash : "";
-  if (curHash !== "#today-calendar") window.scrollTo(0, 0);
   document.getElementById("main").classList.toggle("wide", !!(c && !r && !query && !reviews && ((COLUMNS[c] || c === "people" || c === "skills") && inCategory(c).length)));
   const reading = r && byPath(r);
   document.getElementById("main").classList.toggle("reading", !query && !reviews && !!reading && ["people", "orgs", "projects", "skills", "agents", "devices", "keys", "notes", "agenda", ...ENTRY_KINDS].includes(reading.category) && reading.path !== "skills/catalog/index.md");
@@ -79,6 +79,7 @@ function render() {
   if (viewKey !== entranceView) document.querySelectorAll("#main .fresh-label, #main .updated-label, #main .changed-value").forEach(node => node.classList.add("memory-enter"));
   entranceView = viewKey;
   refreshFocusExpansion();
+  finishListRender();
   restoreAfterReload();
 }
 
@@ -88,7 +89,7 @@ function renderCrumb({ record: r, category: c, query, view, reviews }) {
   const rCat = !page && r ? r.split("/")[0] : "";
   const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes")
     : view === "activity" || c === "logs" || c === "notes" ? t("Activity") : view === "agenda" ? label("agenda") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : rCat && CATEGORY_LABEL[rCat] ? label(rCat) : todayCrumb();
-  document.getElementById("crumb").replaceChildren(page ? el("a", { href: categoryHref(page.category), text: page.category === "notes" ? label("notes") : categoryName(page.category) }) : name);
+  document.getElementById("crumb").replaceChildren(page ? el("a", { "data-list-back": "", href: categoryHref(page.category), text: page.category === "notes" ? label("notes") : categoryName(page.category) }) : name);
 }
 function sourceFind(excerpt, quote) {
   const input = el("input", { type: "search", id: "evidence-find-input", "aria-label": t("Find in archived source") });
@@ -1037,6 +1038,7 @@ document.addEventListener("keydown", ev => {
   }
 });
 
+document.addEventListener("click", followListLink);
 window.addEventListener("hashchange", render);
 // The privacy levels' page-wide wiring (#2840): close the menu, curtain whatever is drawn, lift a curtain.
 document.addEventListener("click", event => { if (!event.target.closest?.(".privacy-level-host")) document.querySelector(".privacy-menu") && togglePrivacyMenu(false); });

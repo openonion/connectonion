@@ -473,7 +473,7 @@ function personHead(r) {
   // the facts under one hairline as single-line rows. Nothing else floats in the header.
   return el("header", { class: "r4-head person-head hero" }, [
     // The crumb starts the page's one left edge (#3131), above the face, as on every reading page.
-    el("a", { class: "page-crumb", href: categoryHref("people"), text: categoryName("people") }),
+    el("a", { class: "page-crumb", "data-list-back": "", href: categoryHref("people"), text: categoryName("people") }),
     el("div", { class: "hero-top" }, [fusedFace(r, late, "xl"),
       el("div", { class: "hero-who" }, [
         el("div", { class: "hero-marks" }, [updatedMarker(r, true)]),
@@ -1566,7 +1566,9 @@ function friendFold(which) {
   const find = el("input", { type: "search", class: "directory-find", "aria-label": t("Find a friend…"), placeholder: t("Find a friend…") });
   const list = el("ul", { class: "friend-list", "aria-label": t("WeChat friends table") });
   const more = el("button", { type: "button", class: "directory-more", text: t("Show more contacts") });
-  let limit = 100;
+  const saved = listControl(find, which, () => ({ text: find.value, limit }));
+  let limit = saved?.limit || 100;
+  find.value = saved?.text || "";
   const draw = () => {
     const needle = find.value.trim().toLowerCase();
     const matched = people.filter(r => !needle || r.title.toLowerCase().includes(needle));
@@ -1595,7 +1597,9 @@ function peopleView(items, config = {}) {
   const find = el("input", { type: "search", class: "people-find " + (config.findClass || ""), placeholder: translate(config.placeholder || "Filter name, company, role"), "aria-label": t("Filter {category}", { category: label(category).toLowerCase() }) });
   const empty = el("div", { class: "people-empty" });
   const moreWrap = el("div", { class: "people-more-wrap", style: "margin-top:12px" });
-  let pageLimit = 100;
+  const saved = listControl(find, "table", () => ({ text: state.text, sort: state.sort, desc: state.desc, pageLimit }));
+  let pageLimit = saved?.pageLimit || 100;
+  if (saved) Object.assign(state, { text: saved.text, sort: saved.sort, desc: saved.desc });
   const rows = config.rows || items.map(peopleRow);
   const urlFiltered = !!(route().tag || route().src);
   for (const d of rows) if (!d.text) d.text = [d.r.title, d.org?.name || "", plainValue(d.f.company), plainValue(d.f.role), d.f.email].join(" ").toLowerCase();
@@ -1638,10 +1642,10 @@ function peopleView(items, config = {}) {
   find.value = state.text;
   find.oninput = () => { state.text = find.value; draw(); };
   // Enter opens the first match: type a name, press Enter, you are on the page.
-  find.onkeydown = event => { const first = tbody.querySelector("tr[data-href]"); if (event.key === "Enter" && first) location.hash = first.dataset.href; };
+  find.onkeydown = event => { const first = tbody.querySelector("tr[data-href]"); if (event.key === "Enter" && first) openListRecord(first.dataset.href); };
   tbody.addEventListener("click", event => {
     const row = event.target.closest("tr[data-href]");
-    if (row && !event.target.closest("a, button, input") && !String(window.getSelection())) location.hash = row.dataset.href;
+    if (row && !event.target.closest("a, button, input") && !String(window.getSelection())) openListRecord(row.dataset.href);
   });
   draw();
   main.appendChild(el("div", { class: "r4 r4-people wide " + (config.className || "") }, [
@@ -1866,8 +1870,19 @@ function keysTable(items) {
     if (missed) find.parentNode.appendChild(none); else none.remove();
   };
   for (const b of blocks) b.toggle.addEventListener("click", () => { if (!find.value.trim()) remembered.set(b.site, b.toggle.getAttribute("aria-expanded") === "true"); });
-  return el("div", { class: "keys-list" }, [find, el("div", { class: "sheet-scroll keys-sheet" + (phone ? " keys-phone" : ""), tabindex: "0", role: "region",
+  const box = el("div", { class: "keys-list" }, [find, el("div", { class: "sheet-scroll keys-sheet" + (phone ? " keys-phone" : ""), tabindex: "0", role: "region",
     "aria-label": t("{name} table", { name: label("keys") }) }, [list])]);
+  const saved = listControl(find, "keys", () => ({ query: find.value,
+    open: [...remembered].filter(([, open]) => open).map(([site]) => site),
+    folded: blocks.filter(b => !b.head.hidden && b.toggle.getAttribute("aria-expanded") === "false").map(b => b.site) }));
+  if (saved) {
+    const open = new Set(saved.open), folded = new Set(saved.folded);
+    for (const b of blocks) remembered.set(b.site, open.has(b.site));
+    find.value = saved.query;
+    find.oninput();
+    if (find.value) for (const b of blocks) if (folded.has(b.site)) b.setOpen(false);
+  }
+  return box;
 }
 // co's own credentials (#3305, owner 2026-11-22: «我们自己的密钥是在 keys.env 里面»), grouped by service (#3326):
 // one row per service with "connected" and a count; settings that aren't secrets (scopes, expiry times, flags, the
