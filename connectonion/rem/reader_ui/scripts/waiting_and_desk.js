@@ -1174,6 +1174,7 @@ function todoRow(task, today) {
 }
 Object.assign(UI.zh, {
   "Questions for you": "等你回答",
+  "No open threads waiting on you today.": "今天没有等你跟进的往来。",
   "Answer saved.": "已保存回答。",
   "Could not save the answer. Try again.": "回答未保存，请重试。"
 });
@@ -1368,7 +1369,11 @@ function faceStrip(groups, current) {
 // their place and size say so, and the line "start with these N people" went (owner, 2026-11-13, #2994).
 function countLine(ticked, cards = 0) {
   const mine = threadCounts().mine;
-  if (!mine) return el("h1", { class: "count-line" }, [el("b", { class: "count", text: "0" }), el("span", { class: "count-words", text: t("Nobody is waiting on you today.") })]);
+  if (!mine) {
+    const message = REM.task_questions?.length ? "No open threads waiting on you today." : "Nobody is waiting on you today.";
+    return el("h1", { class: "count-line" }, [el("b", { class: "count", text: "0" }),
+      el("span", { class: "count-words", text: t(message) })]);
+  }
   return el("h1", { class: "count-line" }, [el("b", { class: "count" + (ticked ? " ticked" : ""), text: String(mine) }),
     el("span", { class: "count-words", text: t(mine === 1 ? "thing waiting on you" : "things waiting on you") }),
     // The list shows fewer rows than the count; the title says which set its rows are (owner, 2026-11-29: the
