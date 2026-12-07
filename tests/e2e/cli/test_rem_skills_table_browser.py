@@ -102,7 +102,9 @@ def test_skills_is_one_table_with_most_used_first_and_no_cards(browser, tmp_path
     assert last[3:] == ["Never", "0"]
     assert page.locator('.skill-table tbody tr:has-text("co-env") td.c-last').inner_text() == "3 months ago"
     heights = page.locator(".skill-table tbody tr").evaluate_all("rows => rows.map(row => row.getBoundingClientRect().height)")
-    assert max(heights) <= 44  # one line a row, as People
+    # Short rows stay compact. Long descriptions can use the documented two reading lines.
+    assert heights[0] <= 44 and max(heights) <= 64
+    assert first.locator(".c-what").evaluate("cell => parseFloat(getComputedStyle(cell).fontSize)") >= 15
     assert page.locator(".skill-table tbody tr").first.bounding_box()["y"] < 300  # the table starts in the first screen's top third
     assert page.locator(".skill-views [aria-current]").inner_text() == "Most used"
     first.locator("td.c-what").click()
