@@ -400,15 +400,38 @@ def _held_by_other(meta, caller: str) -> bool:
     return time.time() - (meta.get("claim_at") or 0) < GUARD_WINDOW
 
 
-def launch_failure_advice(first_line: str) -> str:
+# What Chrome prints when a sandbox (Claude Code's Bash sandbox, sandbox-exec)
+# refuses the macOS IPC its child processes need to reach the parent. The
+# launch then ends as a bare TargetClosedError (onionwright#77).
+SANDBOX_MARKERS = ("Mach rendezvous failed", "Connection to notification center invalid")
+
+
+def _log_tail(path: Path = Path.home() / ".co" / "browser.log", size: int = 65536) -> str:
+    """The end of the daemon's log, where Chrome's stderr lands; "" when there is none."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(max(0, path.stat().st_size - size))
+            return handle.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def launch_failure_advice(first_line: str, detail: str = "") -> str:
     """What to tell someone whose browser would not start.
 
     Two different failures wear the same exception and the advice for one is
     nonsense for the other. A deployed agent on a Linux server was told to run
     `co browser` from a desktop Terminal, when what it needed was the browser
-    installed — the executable was simply not on disk.
+    installed — the executable was simply not on disk. `detail` is the rest of
+    the error and the log, where Chrome's own stderr says which one it was.
     """
     log = "Full log at ~/.co/browser.log."
+    if any(marker in detail for marker in SANDBOX_MARKERS):
+        return ("The browser cannot start inside this sandbox: Chrome's helper processes were "
+                "refused the system IPC they need (\"Mach rendezvous failed\"). This is the "
+                "environment, not a co browser bug, so there is nothing to report.\n"
+                "Next: run `co browser` outside the sandbox — from a normal Terminal, or let "
+                f"your agent run this one command with its sandbox off.\n{log}")
     if "xecutable doesn't exist" in first_line:
         return ("No browser is installed for this user.\n"
                 f"Install it with:  patchright install chromium\n{log}")
@@ -1000,9 +1023,10 @@ class BrowserDaemon:
                 # Chrome aborted at startup: str(exc) is a huge patchright "Call log".
                 # Keep the first line and point at the full log instead of dumping it.
                 first = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+                advice = launch_failure_advice(first, str(exc) + "\n" + _log_tail())
                 return False, (
                     f"{type(exc).__name__}: {first}\n"
-                    f"Chrome failed to start. {launch_failure_advice(first)}"
+                    f"Chrome failed to start. {advice}"
                 )
             code = getattr(exc, "exit_code", None)
             if isinstance(code, int):

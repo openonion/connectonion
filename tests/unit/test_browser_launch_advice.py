@@ -101,3 +101,38 @@ class TestTheLogIsAlwaysNamed:
                              "Target page or browser has been closed"):
                     assert "~/.co/browser.log" in daemon.launch_failure_advice(line), \
                         (system, line)
+
+
+class TestASandboxIsNamedAsTheCause:
+    """onionwright#77: inside Claude Code's Bash sandbox both engines died with a
+    bare TargetClosedError and an invitation to file a bug. Chrome's own stderr
+    said why — its helpers could not reach the parent over Mach IPC."""
+
+    STDERR = ("[123:456:ERROR:mach_port_rendezvous.cc(310)] Mach rendezvous failed, terminating process\n"
+              "Connection to notification center invalid")
+
+    def test_the_sandbox_is_named_and_the_way_out_is_given(self):
+        with patch.object(daemon.platform, "system", return_value="Darwin"):
+            advice = daemon.launch_failure_advice(
+                "BrowserType.launch_persistent_context: Target page, context or browser has been closed",
+                self.STDERR)
+
+        assert "cannot start inside this sandbox" in advice
+        assert "outside the sandbox" in advice
+        assert "nothing to report" in advice
+        assert "desktop Terminal (a logged-in window" not in advice
+        assert "~/.co/browser.log" in advice
+
+    def test_the_marker_is_found_in_the_daemon_log_too(self, tmp_path):
+        log = tmp_path / "browser.log"
+        log.write_text("x" * 100000 + "\n" + self.STDERR + "\n")
+
+        assert "Mach rendezvous failed" in daemon._log_tail(log)
+        assert daemon._log_tail(tmp_path / "missing.log") == ""
+
+    def test_without_the_marker_nothing_changes(self):
+        with patch.object(daemon.platform, "system", return_value="Darwin"):
+            advice = daemon.launch_failure_advice("Target page or browser has been closed",
+                                                  "some other chrome output")
+
+        assert "sandbox" not in advice and "desktop Terminal" in advice
