@@ -20,11 +20,12 @@ import os
 
 from .. import model_providers
 from ..model_providers import OLLAMA_BASE_URL, Provider, ProviderState, bare
+from . import funding
 from .config import LEVEL_MODELS, level_rows
 from .files import RemError
 
 
-def survey(config: dict, *, timeout: float = model_providers.DEFAULT_TIMEOUT) -> dict:
+def survey(config: dict, *, timeout: float = model_providers.DEFAULT_TIMEOUT, reading: dict | None = None) -> dict:
     """Every provider, asked once, with what each level is set to run on.
 
     The shape is a contract: `co rem models --json` is read by the reader's
@@ -39,8 +40,14 @@ def survey(config: dict, *, timeout: float = model_providers.DEFAULT_TIMEOUT) ->
         rows.append({"provider": provider.id, "endpoint": state.endpoint, "reachable": state.reachable,
                      "connected": state.connected, "reason": state.reason, "detail": state.detail,
                      "models": state.models,
+                     "funding": funding.for_provider(provider, reachable=state.reachable),
                      "connect_command": "" if state.reachable else _connect(provider, state)})
-    return {"runner": config["runner"], "levels": level_rows(config), "providers": rows,
+    levels = level_rows(config)
+    pays = {row["provider"]: row["funding"] for row in rows}
+    for level in levels:
+        level["pays"] = funding.for_level(level["model"], config, pays)["pays"]
+    return {"runner": config["runner"], "runner_funding": funding.for_runner(config, reading=reading),
+            "levels": levels, "providers": rows,
             "note": ("A provider-qualified model (ollama/<model>, co/<model>, groq/<model>, openrouter/<model>, "
                      "grok/<model>, mistral/<model>) runs on runner coai only.")}
 

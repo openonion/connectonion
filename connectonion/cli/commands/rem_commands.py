@@ -3075,8 +3075,12 @@ def make_rem_app(factory):
             ctx.obj["json"] = True
 
         def operation(root):
-            # One question per provider, asked once: what it holds and where it answered (#3496).
-            return survey(read_config(root)), ["config"]
+            # One question per provider, asked once: what it holds, where it answered, and whose money it
+            # spends (#3496). The runner's plan is read here rather than in the host: it can start Codex's
+            # app-server, which belongs to a command a person ran, not to every page build.
+            from ...rem import quota
+            config = read_config(root)
+            return survey(config, reading=quota.read(config)), ["config"]
         _handle(ctx, operation, ["config"], draw=lambda value: card(value, lambda arguments: _next(ctx, arguments)))
 
     @rem.command("logs", cls=V("co rem logs"))
