@@ -20,6 +20,7 @@ import os
 
 from .. import model_providers
 from ..model_providers import OLLAMA_BASE_URL, Provider, ProviderState, bare
+from . import funding
 from .config import LEVEL_MODELS, RUNNERS, level_rows, run_on
 from .files import RemError
 
@@ -50,9 +51,9 @@ def mapping(config: dict, routes: dict | None = None) -> dict:
             "cloud": {"runner": CLOUD["runner"], "levels": dict(CLOUD["levels"])}}
 
 
-def survey(config: dict, *, routes: dict | None = None,
-           timeout: float = model_providers.DEFAULT_TIMEOUT) -> dict:
-    """Every provider, asked once, with the saved mapping the reader draws.
+def survey(config: dict, *, routes: dict | None = None, timeout: float = model_providers.DEFAULT_TIMEOUT,
+           reading: dict | None = None) -> dict:
+    """Every provider, asked once, with the saved mapping the reader draws and whose money each spends.
 
     The shape is a contract: `co rem models --json` is read by the reader's
     Models sheet, so every row carries the same keys whether or not the
@@ -66,8 +67,13 @@ def survey(config: dict, *, routes: dict | None = None,
         rows.append({"provider": provider.id, "prefix": provider.prefix, "endpoint": state.endpoint,
                      "reachable": state.reachable, "connected": state.connected, "reason": state.reason,
                      "detail": state.detail, "models": state.models,
+                     "funding": funding.for_provider(provider, reachable=state.reachable),
                      "connect_command": "" if state.reachable else _connect(provider, state)})
-    return {**mapping(config, routes), "providers": rows,
+    saved = mapping(config, routes)
+    pays = {row["provider"]: row["funding"] for row in rows}
+    for level in saved["levels"]:
+        level["pays"] = funding.for_level(level["model"], config, pays)["pays"]
+    return {**saved, "runner_funding": funding.for_runner(config, reading=reading), "providers": rows,
             "note": ("A provider-qualified model (ollama/<model>, co/<model>, groq/<model>, openrouter/<model>, "
                      "grok/<model>, mistral/<model>) runs on runner coai only.")}
 

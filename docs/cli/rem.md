@@ -2832,11 +2832,31 @@ it:
 
 ```
 Provider         endpoint
-  ✓ ollama       http://localhost:11434/v1 · 10 models
+  ✓ ollama       http://localhost:11434/v1 · 10 models · this Mac
                  deepseek-v4.1-flash:cloud  763B · FP8 · 1M ctx
-  ✗ openai       https://api.openai.com/v1 · not connected
+  ✓ co           https://oo.openonion.ai/v1 · connected, managed catalogue · OpenOnion credits
+  ✗ openai       https://api.openai.com/v1 · not connected · your OpenAI key
                  → co env set OPENAI_API_KEY <key>
 ```
+
+Every row also says **whose money it spends**, because that is the question in
+front of a switch. `ollama` runs on this Mac — except a model named `:cloud`,
+which bills to your Ollama plan; `co` spends OpenOnion credits and `co rem models
+--json` carries the balance when it can be read; every other provider bills the
+key you gave it. OpenAI, Anthropic, Google, Groq, OpenRouter, xAI and Mistral
+publish no remaining balance for a project key, so the row names the key and does
+not invent a number.
+
+The last block is the runner's own plan, read the same way `co rem status` reads
+it: Codex reports a used percentage without starting a model turn.
+
+```
+Funding          whose money, and what is left of it
+  plan           your Codex plan · 18% used
+```
+
+A level's row names the funding it will spend (`· your Codex plan`), which is the
+one thing a switch cannot tell you after the fact.
 
 The provider list is the one `co ai` routes with, so a name means the same thing
 in both: `ollama/<model>`, `co/<model>`, `groq/<model>`, `openrouter/<model>`,
