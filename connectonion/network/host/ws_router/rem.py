@@ -49,9 +49,10 @@ async def handle_rem_read(data, send_msg, conn, routes):
             except (RemError, ValueError, TypeError) as error:
                 response["error"] = str(error)
         else:
-            from ....rem.reader import SHARED_PAGE, cached_page
+            from ....rem.reader import REMOTE_PAGE, cached_page
 
-            html, building = await asyncio.to_thread(cached_page, root, SHARED_PAGE)
+            # Only the owner reads this (is_admin above): his own page, not the redacted share (#3573).
+            html, building = await asyncio.to_thread(cached_page, root, REMOTE_PAGE)
             if html is None:
                 response["error"] = ("REM is preparing your remote snapshot. Try again shortly." if building
                                      else "The REM remote snapshot is unavailable. Check the Host's reader log.")

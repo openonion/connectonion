@@ -263,7 +263,7 @@ def test_the_rem_path_is_reserved_from_publisher_routes():
     assert "/rem" in _RESERVED_PREFIXES
 
 
-def test_remote_read_uses_only_the_cached_redacted_snapshot(host, cache, clock, monkeypatch):
+def test_remote_read_uses_only_the_owners_cached_page(host, cache, clock, monkeypatch):
     from connectonion.network.host.ws_router.rem import handle_rem_read
 
     owner_text = "An owner-only detail [sensitive]"
@@ -286,7 +286,7 @@ def test_remote_read_uses_only_the_cached_redacted_snapshot(host, cache, clock, 
     assert not read("guest")["ok"] and not cache
     assert "preparing" in read("owner")["error"]
     assert cache == [host.root]
-    reader.refresh(host.root, ("shared",))
+    reader.refresh(host.root, ("remote", "shared"))
     cache.clear()
 
     def no_inline_render(*args, **kwargs):
@@ -294,8 +294,9 @@ def test_remote_read_uses_only_the_cached_redacted_snapshot(host, cache, clock, 
 
     monkeypatch.setattr(reader, "snapshot", no_inline_render)
     response = read("owner")
-    assert response["ok"] and "Public note" in response["html"]
-    assert "An owner-only detail" not in response["html"]
+    # WIKI_READ is owner-only: he reads his own page, as on this computer (#3573); a share stays redacted (#3435).
+    assert response["ok"] and "Public note" in response["html"] and owner_text in response["html"]
+    assert "An owner-only detail" not in reader.cached_page(host.root, reader.SHARED_PAGE)[0]
     assert not read("guest")["ok"] and not cache
     clock[0] += reader.STALE_SCHEDULE_SECONDS + 1
     assert read("owner")["html"] == response["html"] and cache == [host.root]
