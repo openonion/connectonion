@@ -1,5 +1,5 @@
 /* Settings choices preview the same token declarations as each skin's root. */
-#settings .settings-appearance > h3 {
+#settings .settings-appearance > h3, #settings .settings-models > h3 {
   margin: var(--u3) 0 0; color: var(--ink); font: var(--w-bold) var(--s-lead)/var(--lh-head) var(--font);
 }
 #settings .skin-settings-row { grid-template-columns: 1fr; gap: var(--u2); }

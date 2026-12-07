@@ -3054,6 +3054,10 @@ def make_rem_app(factory):
                     clear_route(root, stage)
                 else:
                     set_route(root, stage, config["runner"], model)
+            if routes and not no_check:
+                # The same night-time refusal a level gets, one stage narrower (#3496 PR 2).
+                from ...rem.models import check_models
+                check_models(config, set(), routes={stage: model for stage, model in routes if model != "default"})
             value = {"config": config, "routes": routing(root)}
             # The tier is measured when the model changes, never read off its name (#1847).
             if {"model", "models.level3", "runner"} & set(values[::2]) and not no_check:
@@ -3079,8 +3083,9 @@ def make_rem_app(factory):
             # spends (#3496). The runner's plan is read here rather than in the host: it can start Codex's
             # app-server, which belongs to a command a person ran, not to every page build.
             from ...rem import quota
+            from ...rem.inquiry import routing
             config = read_config(root)
-            return survey(config, reading=quota.read(config)), ["config"]
+            return survey(config, routes=routing(root), reading=quota.read(config)), ["config"]
         _handle(ctx, operation, ["config"], draw=lambda value: card(value, lambda arguments: _next(ctx, arguments)))
 
     @rem.command("logs", cls=V("co rem logs"))
