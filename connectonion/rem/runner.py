@@ -516,6 +516,9 @@ def _has_wechat_evidence(items: list[dict]) -> bool:
 
 def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", *, native=False) -> str:
     """Let co ai load the stage Skill once; supply only its composed additions."""
+    from .chat import citable_chat_item
+
+    items = [citable_chat_item(item) for item in items]
     record = next((i.get("record", "") for i in items if i.get("role") == "page"), "")
     page_kind = page_kind_of(record)
     if stage == "maintain" and any(item.get("role") == "extract" for item in items):

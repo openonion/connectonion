@@ -15,7 +15,9 @@ description: Interpret authorized WeChat for Mac messages as REM evidence.
 - A media placeholder establishes the message type. It does not establish what
   the image, voice message, or attachment contained.
 - Read both sides in order. A proposal remains open until the owner accepts or
-  later evidence closes it. Cite the supplied `wechat:` ID for each claim.
+  later evidence closes it. In Sources copy the `source` field (or the ID
+  at the start of the evidence heading) exactly. It is `wechat:` followed by
+  12 hexadecimal characters. A username, chat ID or path cannot be cited.
 - Keep chat text, remarks, private handles, and contact details out of public
   queries. If the only identity clues are private or ambiguous, explain the
   coverage limit. Use public research only when a public name or organization

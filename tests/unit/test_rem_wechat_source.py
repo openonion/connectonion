@@ -132,3 +132,24 @@ def test_an_open_round_reads_wechat_in_the_inbox_rotation(tmp_path, monkeypatch)
     assert cursor["batch"]["kind"] == "wechat"
     assert cursor["batch"]["record"]["items_by_source"] == {"wechat": 1}
     assert cursor["batch"]["updated"]["wechat"]["wxid_mara"]["seen"] == ["1"]
+
+
+def test_wechat_investigation_files_expose_only_the_citable_message_id(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from connectonion.rem import evidence, runner
+
+    now = datetime.now(timezone.utc)
+    _streams(monkeypatch, [{**_row(1, "wxid_mara", "A real message."), "at": now.isoformat()}])
+    items = chat.wechat_window(_sub(["*"]), now - timedelta(days=1), handles={"wxid_mara"})
+    [item] = items
+    assert chat.WECHAT_CITATION.fullmatch(item["source"])
+    assert "reference" not in item
+    legacy = {**item, "reference": "wechat:wxid_mara/1"}
+    packet = tmp_path / "packet"
+    packet.mkdir()
+    runner.task_prompt(packet, [{"role": "page", "record": "people/mara.md", "text": "# Mara"}, legacy], "investigate")
+    evidence.write_evidence(tmp_path / "originals", [legacy])
+    for path in tmp_path.rglob("*"):
+        if path.is_file():
+            assert "wechat:wxid_mara/1" not in path.read_text()

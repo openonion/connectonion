@@ -269,3 +269,99 @@ def test_one_name_one_organisation_and_one_last_contact_on_two_pages_is_proposed
     found = next(found for found in same_person.candidates(root)
                  if found["pages"] == ["people/mia-chen-2.md", "people/mia-chen.md"])
     assert found["why"] == "same name: mia chen"
+
+
+def test_same_person_gets_only_authorized_wechat_counterpart_originals(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from connectonion.rem import chat, service
+
+    book = Notebook(tmp_path)
+    wechat, mail = "people/wechat.md", "people/mail.md"
+    book.stub_person(wechat, "Robin Test", ["wxid_robin"])
+    _person(book, mail, "Robin Test", "robin@example.test")
+    now = datetime.now(timezone.utc)
+    source = {"kind": "wechat", "enabled": True, "consented": True, "chats": ["*", "fixture@chatroom"],
+              "since": (now - timedelta(days=2)).isoformat()}
+    monkeypatch.setattr(service, "subscriptions", lambda root: {"wechat": source})
+    def message(n, correspondent, sender, text):
+        return {"id": str(n), "chat": correspondent, "kind": "text", "sender": sender, "at": now.isoformat(), "text": text}
+    other = [message(1, "wxid_robin", "wxid_robin", "My email is robin@example.test."),
+             message(2, "wxid_other", "wxid_other", "Unrelated private message."),
+             message(3, "fixture@chatroom", "wxid_robin", "Group private message.")]
+    owner = [message(4, "wxid_robin", "wxid_owner", "Owner-only text.")]
+    monkeypatch.setattr(chat, "_wechat_streams", lambda: (("other", other), ("user", owner)))
+    pair = {"pages": [mail, wechat], "why": "same name"}
+    directory = tmp_path / "packet"
+    directory.mkdir()
+    task = same_person.prepare(tmp_path, pair, directory=directory)
+    packet = (directory / "material.md").read_text()
+    assert "My email is robin@example.test." in packet
+    assert all(text not in packet for text in ("Unrelated private message.", "Group private message.", "Owner-only text."))
+    [short_id] = task["wechat_sources"]
+    assert chat.WECHAT_CITATION.fullmatch(short_id)
+
+    answer = {"same": True, "address_role": "verified through WeChat",
+              "reason": "The contact gives the other page's email as their own.", "wechat_sources": [short_id]}
+    from connectonion.rem.runner import RunFailed
+    for invented in ([], ["wechat:deadbeef0000"]):
+        with pytest.raises(RunFailed, match="short evidence IDs"):
+            same_person.check(task, {"result": json.dumps({**answer, "wechat_sources": invented})})
+    assert not read_json(state_path(tmp_path, same_person.VERDICTS), {})
+    source["consented"] = False
+    with pytest.raises(RunFailed, match="approval changed"):
+        same_person.check(task, {"result": json.dumps(answer)})
+    source["consented"] = True
+    merged = same_person.check(task, {"result": json.dumps(answer)})
+    assert merged["same"] and len(book.list("people")) == 1
+
+
+def test_chat_activity_can_reopen_an_older_name_only_no(tmp_path):
+    from datetime import datetime, timezone
+    from connectonion.rem import onboard
+
+    a, b = "people/a.md", "people/b.md"
+    book = Notebook(tmp_path)
+    book.stub_person(a, "Robin Test", ["wxid_robin"])
+    book.stub_person(b, "Robin Test", [])
+    key = a + "|" + b
+    write_json(state_path(tmp_path, same_person.VERDICTS), {key: {"same": False, "why": "same name: robin test"}})
+    now = datetime.now(timezone.utc)
+    write_json(state_path(tmp_path, "subscriptions.json"), {"wechat": {
+        "kind": "wechat", "enabled": True, "consented": True, "chats": ["wxid_robin"], "since": ""}})
+    onboard.record_activity(tmp_path, [{"address": "wxid_robin", "last": now.isoformat(), "sent": 0, "received": 2}])
+    [pair] = same_person.candidates(tmp_path)
+    assert pair["pages"] == [a, b]
+    write_json(state_path(tmp_path, same_person.VERDICTS), {key: {**pair, "same": False}})
+    assert not same_person.candidates(tmp_path)
+
+
+def test_unavailable_wechat_does_not_spend_the_identity_ready_checkpoint(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    from connectonion.rem import chat, service
+    from connectonion.useful_tools import bounded_fs
+
+    book = Notebook(tmp_path)
+    a, b = "people/a.md", "people/b.md"
+    book.stub_person(a, "Robin Test", ["wxid_robin"])
+    book.stub_person(b, "Robin Test", [])
+    now = datetime.now(timezone.utc)
+    sub = {"enabled": True, "consented": True, "chats": ["*"], "since": ""}
+    monkeypatch.setattr(service, "subscriptions", lambda root: {"wechat": sub})
+    def blocked(*args, **kwargs):
+        raise bounded_fs.BoundedTimeout("fixture archive not responding")
+    monkeypatch.setattr(chat, "wechat_window", blocked)
+    directory = tmp_path / "packet"
+    directory.mkdir()
+    pair = {"pages": [a, b], "why": "same name", "wechat_at": now.isoformat()}
+    task = same_person.prepare(tmp_path, pair, directory=directory)
+    assert task["wechat_sources"] == []
+    assert "WeChat archive could not be read" in (directory / "material.md").read_text()
+    output = {"result": json.dumps({"same": False, "address_role": "unclear", "reason": "Missing evidence."})}
+    result = same_person.check(task, output)
+    assert "wechat_at" not in result
+    assert result["wechat_attempted_on"] == result["date"]
+    assert not same_person._due(tmp_path, result, "same name", pair["wechat_at"])
+    assert same_person._due(tmp_path, {**result, "wechat_attempted_on": "2000-01-01"}, "same name", pair["wechat_at"])
+    assert not same_person._due(tmp_path, {"same": False, "address_role": "assistant or delegate"},
+                                "same name", pair["wechat_at"])
