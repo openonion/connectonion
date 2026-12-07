@@ -407,6 +407,15 @@ See the [preview notes](docs/releases/1.9.8a1.md).
 
 - 1.9.8a1 (REM skin settings and reader audit fixes, #3643 and #3646).
 
+### Stable release: 1.9.7
+
+Stable 1.9.7 is 1.9.7rc44's code, released by the owner's decision on 2026-12-07 after forty-four
+release candidates. Published candidates are labelled Beta; this release moves the PyPI classifier to
+Production/Stable. The opt-in browser suites (`CO_REM_BROWSER_TEST=1`) were red on main at release (#2868, #3521,
+#2320; not a CI gate), and the notes say what else is known. See the [1.9.7 notes](docs/releases/1.9.7.md).
+
+- 1.9.7 (stable; the REM reader redesign, context-flow policy, SQLite store, WeChat and Discord sources, Hosts on Claude Code).
+
 ### Previous candidate: 1.9.7rc44
 Release candidate 1.9.7rc44 defers a timed-out WeChat onboarding step while other REM work continues.
 Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc44.md).
