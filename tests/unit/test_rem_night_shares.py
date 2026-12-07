@@ -345,3 +345,85 @@ def test_a_round_whose_pages_are_all_parked_still_saves_the_calendar_and_the_day
     night_row = (value.get('data') or value)['nights'][0]
     assert night_row['day_plan']['dates'] == ['2026-09-07', '2026-09-08']
     assert read_json(state_path(notebook, 'round.json'), {})['calendar']['day_plan'] == night_row['day_plan']
+
+
+def test_recent_wechat_first_passes_get_an_early_bounded_share(notebook, monkeypatch):
+    from datetime import timedelta
+
+    from connectonion.rem import onboard
+
+    book = Notebook(notebook)
+    latest = service.now()
+    people = [person(f"chat-{i}") for i in range(6)]
+    for i, job in enumerate(people):
+        book.stub_person(job["record"], f"Chat Person {i}", [f"wxid_test{i}"])
+    onboard.record_activity(notebook, [
+        {"address": f"wxid_test{i}", "last": (latest - timedelta(days=i + 1)).isoformat(),
+         "sent": 0 if i == 0 else 100, "received": 2}
+        for i in range(6)
+    ])
+    waiting = [person(f"mail-{i}") for i in range(10)]
+    for job in waiting:
+        book.stub_person(job["record"], "Mail Person", [])
+    write_json(state_path(notebook, WAITING), {"jobs": waiting})
+    write_json(state_path(notebook, "people/investigated.json"), {people[1]["record"]: latest.isoformat()})
+    clock = {"kind": "wechat", "enabled": True, "consented": True, "chats": ["*"],
+             "since": (latest - timedelta(days=60)).isoformat()}
+    monkeypatch.setattr(service, "subscriptions", lambda root: {"wechat": clock})
+    monkeypatch.setattr(native_round, "_read_sources", lambda *args: {"done": True, "record": {}})
+    monkeypatch.setattr(onboard, "run_due", lambda *args, **kwargs: [])
+    cursor = native_round.prepare(notebook, read_config(notebook), scheduled=False)
+    records = [job["record"] for job in cursor["jobs"]]
+    assert records[:3] == [people[i]["record"] for i in (0, 2, 3)]
+    assert [record for record in records if record in {job["record"] for job in waiting}] == [
+        job["record"] for job in waiting
+    ]
+    serve(monkeypatch)
+    cursor.update(summaries=[], same_left=0, same_new_left=0)
+    served = walk(notebook, cursor)
+    assert served[:3] == records[:3]
+    assert len(served) == 12 and waiting[0]["record"] in served
+
+
+@pytest.mark.parametrize("already_listed", [True, False])
+def test_wechat_collection_advances_a_first_pass_in_an_existing_queue(notebook, monkeypatch, already_listed):
+    from connectonion.rem import onboard
+
+    book = Notebook(notebook)
+    old = person("old")
+    contact = person("recent")
+    done = person("done")
+    cursor = cursor_of(notebook, [old, done, *([contact] if already_listed else [])], job_index=1)
+    for job, handle in ((contact, "wxid_recent"), (done, "wxid_done")):
+        book.stub_person(job["record"], job["record"], [handle])
+    moment = service.now()
+    write_json(state_path(notebook, "people/investigated.json"), {done["record"]: moment.isoformat()})
+    if not already_listed:
+        onboard.queue_first(notebook, "wechat", [{"record": contact["record"], "material": False}])
+    items = [{"correspondent": handle, "timestamp": moment.isoformat(), "source": "wechat:fixture"}
+             for handle in ("wxid_recent", "wxid_done")]
+    batch = {"kind": "wechat", "record": {"items": len(items)}, "items": items, "done": False, "digested": None}
+    monkeypatch.setattr(service, "_selected_sources", lambda *args: {})
+    monkeypatch.setattr(native_round, "_read_sources", lambda *args: batch)
+    native_round.read_new_mail(notebook, cursor, read_config(notebook), moment)
+    assert [job["record"] for job in cursor["jobs"]] == [old["record"], contact["record"], done["record"]]
+    assert cursor["job_index"] == 1
+
+
+def test_carry_prioritizes_fresh_first_passes_without_moving_the_open_page():
+    finished, opened = person("finished"), person("opened")
+    stale = {**person("stale"), "wechat_first_at": "2026-11-30T12:00:00+00:00"}
+    newest = person("recent")
+    carry = {"jobs": [finished, opened, stale, newest], "job_index": 1}
+    fresh = [{**newest, "wechat_first_at": "2026-12-01T12:00:00+00:00"}]
+    jobs = native_round._queue(native_round._carry_jobs(carry, fresh), keep_first=True, wechat_first=3)
+    assert [job["record"] for job in jobs] == [opened["record"], newest["record"], stale["record"]]
+    assert "wechat_first_at" not in jobs[-1]
+
+
+def test_saved_waiting_jobs_do_not_keep_stale_wechat_priority(notebook):
+    waiting = {**person("waiting"), "wechat_first_at": service.now().isoformat()}
+    Notebook(notebook).stub_person(waiting["record"], "Waiting Contact", ["wxid_waiting"])
+    write_json(state_path(notebook, WAITING), {"jobs": [waiting]})
+    jobs = native_round._with_waiting(notebook, [])
+    assert jobs == [person("waiting")]

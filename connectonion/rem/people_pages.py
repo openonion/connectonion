@@ -87,7 +87,8 @@ def last_activity(root: Path, record: str, *, state: dict | None = None, activit
     return max(stamps).isoformat() if stamps else ""
 
 
-def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = None, since: str = "") -> list[dict]:
+def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = None, since: str = "",
+          collected_wechat: dict[str, str] | None = None) -> list[dict]:
     """People to investigate: the last `recent_days` first, then older, newest first in each.
 
     `mode` is "update" when mail arrived after the page was last investigated
@@ -96,11 +97,12 @@ def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = 
     is after it: what the daily round's later runs follow.
     """
     from .queue import excluded_people, last_investigated, order
-    from .service import notebook_zone
+    from .service import notebook_zone, now as current_time
     zone = notebook_zone(read_config(root))
-    now = now or datetime.now(timezone.utc)
+    now = now or current_time()
     today = now.astimezone(zone).date()
-    cutoff = (now - timedelta(days=recent_days)).isoformat()
+    recent_cutoff = now - timedelta(days=recent_days)
+    cutoff = recent_cutoff.isoformat()
     state, activity = _map(root), _activity(root)
     done = read_json(state_path(root, "people/investigated.json"), {})
     excluded = excluded_people(state)
@@ -113,13 +115,15 @@ def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = 
     # An address-book friend with nothing to read yet stays 待了解 and costs no investigation (#3347).
     resting = set(idle(root))
     chats = chat_activity(root)
+    collected_wechat = collected_wechat or {}
     rows = []
     for record in notebook.list("people"):
         if record in excluded or record.endswith("/index.md"):
             continue
         chat = chats.get(record, {})
+        chat_last = max(chat.get("last", ""), collected_wechat.get(record, ""))
         row = mapped.get(record, {})
-        last = last_activity(root, record, state=state, activity=activity, chat_at=chat.get("last", ""))
+        last = last_activity(root, record, state=state, activity=activity, chat_at=chat_last)
         if record in resting and not (last or row.get("mails")):
             continue
         status = next((line for line in notebook.read(record).splitlines() if line.startswith("Investigation:")), "")
@@ -140,12 +144,14 @@ def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = 
             continue
         if since and not last > since:
             continue
-        chat_at = _stamp(chat.get("last"))
+        chat_at = _stamp(chat_last)
         rows.append({"record": record, "mode": mode, "days": window, "last_activity": last,
                      "recent": last >= cutoff, "mails": (row.get("mails") or 0) + chat.get("total", 0),
                      "sent": (row.get("sent") or 0) + chat.get("sent", int(chat.get("mine") is True)),
                      "received": (row.get("received") or 0) + chat.get("received", 0),
                      **({"wechat_update": True} if chat_at and at and chat_at > at else {}),
+                     **({"wechat_first_at": chat_at.isoformat()}
+                        if chat_at and chat_at >= recent_cutoff and not at else {}),
                      "last_investigated": investigated.isoformat() if investigated else None})
     _onboarded_first(root, rows, done, excluded | resting, notebook)
     # Onboarded first, and among them chats, then friends the owner named, then the rest (#3347).

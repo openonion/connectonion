@@ -123,7 +123,7 @@ def prepare(root, config, *, scheduled, carry=None):
                              lambda: list(refresh_basics(root)) + list(project_pages.refresh_last_activity(root)))
     # Adding a source onboards it (#3331): the night maps each local source that is new, widened or grows on its
     # own (WeChat contacts), and puts the people pages it made or reached first in the investigation queue.
-    from .onboard import run_due
+    from .onboard import STATE as ONBOARD_STATE, _scope, run_due
     basics_changed = basics_changed + _upkeep(root, "onboarding", lambda: list(run_due(root, sources, night=True)))
     onboarding = read_json(state_path(root, UPKEEP), {}).get("onboarding", {}).get("deferred")
     if onboarding:
@@ -146,9 +146,16 @@ def prepare(root, config, *, scheduled, carry=None):
     recent = limit_runs(root, logs, service.notebook_zone(config))
     first = not any(row.get("phase") == "daily-investigation" for row in recent)
     phase = "daily-investigation" if first else "daily-update"
+    wechat = sources.get("wechat", {})
+    mapped_chat = read_json(state_path(root, ONBOARD_STATE), {}).get("wechat", {})
+    wechat_mapped = (wechat.get("enabled") and wechat.get("consented") and wechat.get("chats")
+                     and not onboarding and not mapped_chat.get("error")
+                     and mapped_chat.get("scope", _scope(wechat)) == _scope(wechat))
+    first_chats = _wechat_priority(config) if wechat_mapped else 0
+    jobs = _with_parked(root, _with_waiting(root, _jobs(root, first, logs, sources, set_aside)))
     cursor = {"phase": phase, "started_at": moment.isoformat(), "slot": slot.isoformat() if slot else None,
               "batch": batch, "batch_index": 0, "summaries": sessions._summary_candidates(root, config["limits"]["summaries_per_round"]),
-              "jobs": _queue(_with_parked(root, _with_waiting(root, _jobs(root, first, logs, sources, set_aside)))),
+              "jobs": _queue(jobs, wechat_first=first_chats),
               "job_index": 0, "current": None,
               "changed": basics_changed + topics["created"], "topics": topics, "same_left": 3, "same_new_left": 10, "translations": [], "translated": 0, "sessions": imported,
               "mail_slot": slot.isoformat() if slot else None, "set_aside": set_aside, **identity(root)}
@@ -157,15 +164,12 @@ def prepare(root, config, *, scheduled, carry=None):
         # draft and remaining jobs. New mail can invalidate that draft as usual.
         carry['run'].update(outcome='partial', finished_at=moment.isoformat(), changed=carry['changed'])
         write_json(state_path(root, f"runs/{carry['run']['id']}.json"), carry['run'])
-        jobs = {job['record']: job for job in carry['jobs'][carry['job_index']:]}
-        # The pages that round passed over for a used share are not behind its index.
-        for job in [*cursor['jobs'], *carry.get('waiting', [])]:
-            jobs.setdefault(job['record'], job)
+        merged = _carry_jobs(carry, jobs)
         # Task material is retained while its originating round is unfinished.
         # Keep that work's origin so cleanup cannot delete a carried inquiry plan.
         # The open page's draft belongs to the first job: it keeps that place.
         opened = bool(carry.get('current') or carry.get('project_quote'))
-        cursor.update(started_at=carry['started_at'], jobs=_queue(list(jobs.values()), keep_first=opened),
+        cursor.update(started_at=carry['started_at'], jobs=_queue(merged, keep_first=opened, wechat_first=first_chats),
                       current=carry.get('current'), project_quote=carry.get('project_quote'))
     if not batch["done"] and batch["digested"] is not None:
         _digest(cursor, batch["digested"])
@@ -201,6 +205,8 @@ def read_new_mail(root, cursor, config, slot):
                           cursor.setdefault("set_aside", []))
     batch["progress_before"] = read_json(state_path(root, "progress.json"), {})
     cursor.update(batch=batch, batch_index=0, mail_slot=slot.isoformat())
+    if batch.get("kind") == "wechat" and batch.get("items") and not (cursor.get("current") or cursor.get("project_quote")):
+        _prioritize_collected_wechat(root, cursor, config, batch["items"])
     if batch["record"].get("items"):
         cursor["run"]["batch"] = batch["record"]
         write_json(state_path(root, f"runs/{cursor['run']['id']}.json"), cursor["run"])
@@ -302,7 +308,7 @@ def _with_parked(root, jobs):
     waiting, due = fetch_stalls.waiting(root), fetch_stalls.due(root)
     jobs = [job for job in jobs if job["record"] not in waiting]
     queued = {job["record"] for job in jobs}
-    return jobs + [job for record, job in due.items() if record not in queued]
+    return jobs + [_without_wechat_priority(job) for record, job in due.items() if record not in queued]
 
 
 # The pages a night's share did not reach, kept for the next round. Not under catchup/<night>/:
@@ -316,10 +322,76 @@ def _share(job):
     return "skill_pages" if job.get("kind") == "skill" and not job.get("retry_refused") else "investigations"
 
 
-def _queue(jobs, *, keep_first=False):
-    """Skill pages after every other page, each group in the order it came."""
+def _wechat_priority(config):
+    limit = config["limits"]["investigations_per_night"]
+    return max(1, limit // 4) if limit else 0
+
+
+def _queue(jobs, *, keep_first=False, wechat_first=0):
+    """Keep the opened page and reserve early opportunities for first WeChat investigations."""
     head, rest = (jobs[:1], jobs[1:]) if keep_first else ([], jobs)
+    promoted = sorted((job for job in rest if job.get("kind") == "person" and job.get("wechat_first_at")),
+                      key=lambda job: job["wechat_first_at"], reverse=True)[:wechat_first]
+    if promoted:
+        owners = [job for job in rest if job.get("kind") == "owner"]
+        promoted_records = {job["record"] for job in promoted + owners}
+        head += owners + promoted
+        rest = [job for job in rest if job["record"] not in promoted_records]
     return head + sorted(rest, key=lambda job: _share(job) == "skill_pages")
+
+
+def _carry_jobs(carry, listed):
+    """Use today's priority on a carried job without replacing its prepared work."""
+    priority = {job["record"]: job.get("wechat_first_at") for job in listed}
+    merged = {}
+    for job in [*carry["jobs"][carry["job_index"]:], *listed, *carry.get("waiting", [])]:
+        # A skipped share can only be represented in the waiting list.
+        record = job["record"]
+        if record not in merged:
+            merged[record] = _without_wechat_priority(job)
+            if priority.get(record):
+                merged[record]["wechat_first_at"] = priority[record]
+    return list(merged.values())
+
+
+def _without_wechat_priority(job):
+    return {key: value for key, value in job.items() if key != "wechat_first_at"}
+
+
+def _prioritize_collected_wechat(root, cursor, config, items):
+    """Refresh the unused part of an existing round from a newly collected batch."""
+    from .chat import _one_to_one
+    from .onboard import _roster
+    from .people_pages import RECENT_DAYS, queue
+    from .refusals import due_for_retry, parked_waiting, waiting_for_material
+
+    index = cursor.get("job_index", 0)
+    jobs = cursor.get("jobs", [])
+    if index >= len(jobs):
+        return
+    handles, _ = _roster(Notebook(root))
+    now = service.now()
+    cutoff = (now - timedelta(days=RECENT_DAYS)).isoformat()
+    latest = {}
+    for item in items:
+        handle = item.get("correspondent", "")
+        record = handles.get(handle.casefold())
+        if record and _one_to_one(handle) and item["source"].startswith("wechat:") and item["timestamp"] >= cutoff:
+            latest[record] = max(latest.get(record, ""), item["timestamp"])
+    if not latest:
+        return
+    consumed = {job["record"] for job in jobs[:index]}
+    blocked = consumed | fetch_stalls.waiting(root) | due_for_retry(root).keys() | parked_waiting(root).keys()
+    spent = waiting_for_material(root)
+    fresh = {row["record"]: {**row, "kind": "person", "wechat_first_at": latest[row["record"]]}
+             for row in queue(root, now=now, collected_wechat=latest)
+             if row.get("wechat_first_at") and row["record"] in latest and row["record"] not in blocked
+             and (row["record"] not in spent or _newer(latest[row["record"]], spent[row["record"]]))}
+    pending = [_without_wechat_priority(job) for job in jobs[index:]]
+    for i, job in enumerate(pending):
+        if job.get("kind") == "person" and job["record"] in fresh:
+            pending[i] = fresh.pop(job["record"])
+    cursor["jobs"] = jobs[:index] + _queue(pending + list(fresh.values()), wechat_first=_wechat_priority(config))
 
 
 def _with_waiting(root, jobs):
@@ -331,7 +403,8 @@ def _with_waiting(root, jobs):
     this round gives it, and the backlog cannot push a person with new mail back for weeks."""
     queued, book = {job["record"] for job in jobs}, Notebook(root)
     waited = read_json(state_path(root, WAITING), {}).get("jobs", [])
-    return [job for job in waited if job["record"] not in queued and book.exists(job["record"])] + jobs
+    return [_without_wechat_priority(job) for job in waited
+            if job["record"] not in queued and book.exists(job["record"])] + jobs
 
 
 def _night_shares(root, config):
