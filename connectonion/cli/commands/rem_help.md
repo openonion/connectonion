@@ -1249,6 +1249,7 @@ Read
   list          Every node with a policy file: level, open and never counts, and what the last compile refused.
   show          One node as code reads it: level, never, open with evidence, edges, who it reaches.
   flows         Rows of the flow record; the ids are what an open entry cites.
+  review-push   Stage ranked relationship questions in Today from a proposal file.
 The night's verbs
   write         Write a node's body, and identities and relations seen, each recorded as unverified.
   open          Open a topic to a node, citing a flow to it that the owner decided; without evidence, suggest it.
@@ -1342,6 +1343,24 @@ Example: co rem policy flows --owner --to people/mira-osei
          co rem policy flows --pending
          co rem policy flows --last 20
 Next: co rem policy open NODE --topic TOPIC --tag TAG --evidence ID
+Back: co rem policy --help
+```
+
+
+## co rem policy review-push
+
+```
+co rem policy review-push — Stage relationship questions for one night in Today.
+
+Usage:   co rem policy review-push PROPOSALS --night YYYY-MM-DD
+Example: co rem policy review-push candidates.json --night 2026-12-07
+
+  PROPOSALS      A JSON array with person, name, role, projects, interactions,
+                 last_contact and topics for each candidate.
+  --night        The notebook's scheduled local night date. Use the same date on retries.
+
+Writes: up to 3 new local Tasks; at most 3 unanswered at a time.
+Today saves the owner's choice in Task history. Delivery is outside this command.
 Back: co rem policy --help
 ```
 

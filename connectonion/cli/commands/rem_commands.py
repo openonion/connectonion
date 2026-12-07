@@ -1678,7 +1678,8 @@ def make_rem_app(factory):
             # page writes nothing.
             rest = [*getattr(ctx, "_protected_args", []), *ctx.args]
             from .rem_task_db import is_storage_command
-            ctx.meta["rem_skip_carry_over"] = "--help" in rest or is_storage_command(rest)
+            ctx.meta["rem_skip_carry_over"] = ("--help" in rest or is_storage_command(rest)
+                                                or rest[:2] == ["policy", "review-push"])
             return super().invoke(ctx)
 
     rem.info.cls = RemGroup
@@ -2887,6 +2888,28 @@ def make_rem_app(factory):
                      last: int = typer.Option(50, "--last", min=1),
                      pending: bool = typer.Option(False, "--pending")):
         _policy(ctx, "flows", lambda policy, root: policy.flows(root, to, owner, last, pending), ["policy"])
+
+    @policy_app.command("review-push", cls=V("co rem policy review-push"))
+    def policy_review_push(ctx: typer.Context, proposals: Path, night: str = typer.Option(..., "--night")):
+        from ...rem import push_review
+        from ...rem.files import RemError
+        from ...rem.languages import owner_language
+
+        def operation(root):
+            try:
+                with proposals.open(encoding="utf-8") as stream:
+                    text = stream.read(1_000_001)
+                if len(text) > 1_000_000:
+                    raise RemError("Relationship proposal JSON is limited to 1,000,000 characters.")
+                value = json.loads(text)
+            except (OSError, ValueError, RecursionError):
+                raise RemError("Expected a readable JSON array of relationship proposals.") from None
+            language = owner_language(root) or ""
+            report = push_review.stage(root, value, night=night, chinese=language.split("-")[0] == "zh")
+            return report, ["open"]
+
+        _handle(ctx, operation, ["policy", "review-push", "--help"],
+                draw=lambda result: f"Added {len(result['created'])} questions. {result['pending']} wait in Today.")
 
     @policy_app.command("write", cls=V("co rem policy write"))
     def policy_write(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),

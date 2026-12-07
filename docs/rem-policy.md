@@ -180,3 +180,30 @@ co rem policy open people/mira-osei --topic "demo schedule" --tag schedule --evi
 co rem policy ask people/mira-osei --topic "her visa" --tag visa
 co rem policy compile
 ```
+
+
+### Reviewing push proposals in Today
+
+A local trial can pass a candidate array to `co rem policy review-push
+candidates.json --night 2026-12-07`. For example:
+
+```json
+[
+  {
+    "person": "people/mira",
+    "name": "Mira",
+    "role": "partner",
+    "projects": ["projects/connectonion"],
+    "interactions": 8,
+    "last_contact": "2026-12-06",
+    "topics": {"Product progress": "auto", "Fundraising": "ask", "Family": "never"}
+  }
+]
+```
+
+Candidate references and relationship evidence come from the caller. Keep the
+same local night date on retries. Partners and cofounders precede clients,
+then acquaintances. Within a role tier, shared projects, conversation count,
+and latest contact break ties in that order. A change in role or in the set of
+shared projects allows another question after the earlier one is answered.
+The command preserves answers in Task history and has no delivery step.
