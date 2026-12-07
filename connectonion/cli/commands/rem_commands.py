@@ -2628,8 +2628,10 @@ def make_rem_app(factory):
                   + (f" (candidate kept at {row['candidate']})"
                      if row.get('candidate') and Path(row['candidate']).is_file() else '')
                   for row in value.get("parked", [])]
-        return "\n".join([*value.get("notices", []), value.get("reason") or value["outcome"],
-                           *(value.get("changed") or []), *parked])
+        reason = value.get("reason") or value["outcome"]
+        if value.get("partial_reason"):
+            reason = f"Partial round. {value['partial_reason']}"
+        return "\n".join([*value.get("notices", []), reason, *(value.get("changed") or []), *parked])
 
     @rem.command("exec", cls=V("co rem exec"))
     def native_exec(ctx: typer.Context, scheduled: bool = typer.Option(False, "--scheduled")):

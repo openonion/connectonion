@@ -59,6 +59,20 @@ def scheduled_slot(root, config):
 # resumes after it instead of redoing it; a start that completes clears the record.
 UPKEEP = "round-upkeep.json"
 UPKEEP_HOURS = 12
+ROUND_START = "starting a new round"
+ONBOARDING_STEP = f"{ROUND_START}: onboarding"
+# Older builds gave the same upkeep step a different prefix when carrying a round.
+ONBOARDING_STEPS = {ONBOARDING_STEP, "preparing the next task: onboarding"}
+
+
+def defer_onboarding(root, *, at, seconds=None):
+    """Checkpoint a timed-out WeChat scan for this start only."""
+    path = state_path(root, UPKEEP)
+    steps = read_json(path, {})
+    elapsed = f" after {seconds} seconds" if seconds is not None else ""
+    reason = f"WeChat onboarding passed its deadline{elapsed}. It will retry in the next round"
+    steps["onboarding"] = {"at": at, "value": [], "deferred": {"reason": reason, "seconds": seconds}}
+    write_json(path, steps)
 
 
 def _upkeep(root, name, step):
@@ -76,7 +90,7 @@ def _upkeep(root, name, step):
 
 def prepare(root, config, *, scheduled, carry=None):
     from .catchup import identity, limit_runs
-    from .native import preparation_stage
+    from .native import preparation_stage, progress_step
     moment = service.now()
     slot = scheduled_slot(root, config) if scheduled else None
     if scheduled and slot is None:
@@ -86,6 +100,7 @@ def prepare(root, config, *, scheduled, carry=None):
     from .tidy import tidy
     from .languages import refresh
     from .project_material import extract as collect_projects
+    progress_step(ROUND_START)
     preparation_stage("mailboxes")
     service.refresh_init_mailboxes(root, lock_held=True)
     service._resume_archive(root)
@@ -110,6 +125,9 @@ def prepare(root, config, *, scheduled, carry=None):
     # own (WeChat contacts), and puts the people pages it made or reached first in the investigation queue.
     from .onboard import run_due
     basics_changed = basics_changed + _upkeep(root, "onboarding", lambda: list(run_due(root, sources, night=True)))
+    onboarding = read_json(state_path(root, UPKEEP), {}).get("onboarding", {}).get("deferred")
+    if onboarding:
+        set_aside.append(onboarding["reason"])
     # How much of each source REM can read (#3353): a gap (e.g. WeChat databases with no key after a history
     # migration) is stored for Today's one line, instead of being found later by the owner.
     from .coverage import record as record_coverage
@@ -153,6 +171,8 @@ def prepare(root, config, *, scheduled, carry=None):
         _digest(cursor, batch["digested"])
     record, path = daily._reserve(root, phase, 0, {}, moment=moment)
     record.update(outcome="pending", native_round=True, batch=batch["record"])
+    if onboarding:
+        record["upkeep_deferred"] = onboarding["reason"]
     write_json(path, record)
     cursor["run"] = record
     write_json(state_path(root, "round.json"), cursor)
@@ -830,11 +850,13 @@ def prepare_tag_node(root, cursor, config, directory):
 def finish(root, cursor):
     from .night_stats import recent
     cursor.update(done=True, pending=None)
-    outcome = 'failed' if cursor.get('blocked_reason') else 'completed'
+    blocked = cursor.get("blocked_reason")
+    deferred = cursor["run"].get("upkeep_deferred")
+    outcome = "failed" if blocked else "partial" if deferred else "completed"
     cursor["run"].update(outcome=outcome, finished_at=service.now().isoformat(), changed=cursor["changed"],
                          night=recent(root, nights=1)[0])
-    if cursor.get('blocked_reason'):
-        cursor['run']['reason'] = cursor['blocked_reason']
+    if reason := blocked or deferred:
+        cursor["run"]["reason"] = reason
     write_json(state_path(root, f"runs/{cursor['run']['id']}.json"), cursor["run"])
     if cursor["slot"]:
         write_json(state_path(root, "worker.json"), {**service.worker_state(root), "last_scheduled_slot": cursor["slot"],
