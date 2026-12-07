@@ -60,7 +60,7 @@ def agenda(tmp_path, monkeypatch):
     def fixed_snapshot(root, local=False, today=False):
         data = snapshot(root, local, today=today)
         data["as_of"] = FROZEN.isoformat()
-        data["status"]["timezone"] = "UTC"
+        data["timezone"] = data["status"]["timezone"] = "UTC"
         data["today_queue"] = queue(root, records=data["records"], contexts=data["source_context"],
                                     states=data["threads"], as_of=FROZEN.date())
         return data
@@ -394,10 +394,11 @@ def test_agenda_says_in_words_which_calendars_it_read_and_which_it_left_out(agen
     page = agenda
     _open(page, width)
     note = page.locator(".agenda-read").inner_text()
-    # Small, under the header, above the calendar on a desk and on a phone.
+    # Readable provenance under the header and above the calendar at both widths.
     body = page.locator(".cal-week" if width > 640 else ".cal-phone").bounding_box()
     read = page.locator(".agenda-read").bounding_box()
-    assert read["y"] + read["height"] <= body["y"] and page.locator(".agenda-read").evaluate("node => getComputedStyle(node).fontSize") == "11px"
+    assert read["y"] + read["height"] <= body["y"]
+    assert page.locator(".agenda-read").evaluate("node => parseFloat(getComputedStyle(node).fontSize)") >= 13
     assert "Google Calendar: 1 own calendar read; 3 left out (2 shared as free/busy, 1 shared read-only)." in note
     assert "Outlook: 2 own calendars read; none left out." in note
     page.evaluate("() => setInterfaceLanguage('zh')", isolated_context=False)
@@ -467,7 +468,7 @@ def test_a_calendar_that_failed_says_when_and_why_and_how_old_its_events_are(age
     assert "Google Calendar has more than 1000 events in these weeks; REM kept the first 1000 and skipped the rest." in note
 
 
-@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("width", [1440, 768, 390])
 def test_each_day_with_a_forecast_says_its_weather_and_the_page_says_where_it_is_for_and_from_whom(agenda, width):
     """Owner, 2026-11-17: «Why isn't the weather for these days shown on the calendar?»"""
     page = agenda
@@ -478,6 +479,10 @@ def test_each_day_with_a_forecast_says_its_weather_and_the_page_says_where_it_is
         marks = page.locator(".cal-heads .cal-head .cal-wx")
         assert marks.count() == 5, "the two days with no forecast show nothing"
         assert marks.first.inner_text() == "22° / 14°" and marks.first.locator("svg").count() == 1
+        assert marks.evaluate_all("""nodes => nodes.every(n => {
+          const cell = n.closest('.cal-head').getBoundingClientRect(), mark = n.getBoundingClientRect();
+          return mark.left >= cell.left && mark.right <= cell.right;
+        })""")
         # The condition and the chance of rain are words on hover, never the picture alone.
         assert marks.nth(1).get_attribute("title") == "Showers, 70% chance of rain, 20° / 12°"
         assert marks.nth(2).get_attribute("title").startswith("Storm, 90% chance of rain")
@@ -491,6 +496,11 @@ def test_each_day_with_a_forecast_says_its_weather_and_the_page_says_where_it_is
         strip = page.locator(".cal-strip .cal-jump")
         assert strip.first.locator(".cal-wx").inner_text() == "22°" and strip.nth(6).locator(".cal-wx").count() == 0
         assert "Showers, 70% chance of rain, 20° / 12°" in page.locator("#cal-day-2026-10-02 .ag-dayhead").inner_text()
+        for view in ("Week", "Month"):
+            page.get_by_role("button", name=view, exact=True).click()
+            for control in page.locator(".agenda-bar .ag-step").all():
+                box = control.bounding_box()
+                assert min(box["width"], box["height"]) >= 44
     # A failed read keeps the earlier forecast and says when it failed, why, and how old the forecast is.
     page.evaluate("""() => { REM.weather = { ...REM.weather, error: { at: '2026-10-01T06:10:00+00:00', reason: 'timed out', error: '' }, read_at: '2026-09-30T06:10:00+00:00' }; render(); }""", isolated_context=False)
     note = page.locator(".agenda-read .agenda-weather").inner_text()
@@ -547,6 +557,7 @@ def test_today_shows_its_cards_then_the_calendar_and_no_day_plan_list(agenda, wi
     # The seven days from today, with today's timeline under them; Thursday 1 Oct is today in the fixture.
     jumps = cal.locator(".tcal-strip .cal-jump")
     assert jumps.count() == 7 and jumps.first.get_attribute("aria-pressed") == "true" and "Today" in jumps.first.inner_text()
+    assert jumps.first.locator(".cal-wd").evaluate("(day) => getComputedStyle(day).color === getComputedStyle(day.parentElement).color")
     assert cal.locator(".tcal-day .cal-day").count() == 1 and cal.locator(".tcal-day .cal-now").count() == 1
     assert cal.locator(".tcal-day .cal-ev", has_text="Quarterly receipts with Ines").count() == 1
     assert "#c=agenda" not in [a.get_attribute("href") for a in page.locator("#nav a").all()]
@@ -611,6 +622,7 @@ def test_the_day_plans_proposals_are_dashed_suggestions_that_lead_to_their_card(
         page.screenshot(path=os.path.join(TCAL_SHOTS, "today-cal-after-suggested-1440.png"))
     block.click()
     page.wait_for_function("() => document.querySelector('#main .today-brief .qcard.raised, #main .today-brief .qcard.focal')?.dataset.path === window.suggested")
+    page.locator("#today-detail .qclose").click()
     page.locator("#today-calendar .tcal-drop").click()
     assert page.locator("#today-calendar .cal-suggest").count() == 0
     page.evaluate("() => render()", isolated_context=False)

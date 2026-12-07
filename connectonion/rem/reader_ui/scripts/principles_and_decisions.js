@@ -52,10 +52,10 @@ const PLACE_FILLS = {
 function placeEmpty(c) {
   const [holds, command] = PLACE_HOLDS[c] || [];
   if (!holds) return emptyState("No pages yet");
-  return el("section", { class: "place-empty", "data-place": c }, [
+  return el("section", { class: "place-empty reader-empty", "data-place": c }, [
     el("span", { class: "place-empty-mark" }, [icon(placeIcon(c))]),
     el("p", { class: "place-empty-lead", text: t(holds) }),
-    el("p", { class: "place-empty-how" }, [t(PLACE_FILLS[command]), " ", el("code", { class: "place-command", text: "co rem " + command })]),
+    el("p", { class: "place-empty-how" }, [t(PLACE_FILLS[command]), " ", el("code", { class: "place-command reader-inset", text: "co rem " + command })]),
     el("div", { class: "place-empty-run", "data-command": command })]);
 }
 function placeIcon(c) {
@@ -110,7 +110,7 @@ function principleCards(items) {
 }
 function principleCard(r, i) {
   const { reason, from, reach } = principleParts(r);
-  return el("li", { class: "place-card", style: "--i:" + Math.min(i, 8) }, [
+  return el("li", { class: "place-card reader-sheet", style: "--i:" + Math.min(i, 8) }, [
     el("h2", { class: "place-sentence" }, [el("a", { href: href(r), text: pageName(r) })]),
     reason ? rowLine("place-reason", principleLead(reason), summaryLine(principleLead(reason)), r.path, "p") : null,
     // One standing line, the same the record page prints (#3588): how many decisions, first and last seen; a
@@ -156,12 +156,12 @@ function decisionGroups(items) {
 function decisionList(items) {
   const groups = decisionGroups(items), drawn = principlesByDecision();
   // One group with no project is just the list: a lone "No project" heading would say nothing.
-  if (groups.length === 1 && !groups[0].project) return el("div", { class: "place-rows" }, groups[0].rows.map(r => decisionRow(r, drawn)));
+  if (groups.length === 1 && !groups[0].project) return el("div", { class: "place-rows reader-sheet" }, groups[0].rows.map(r => decisionRow(r, drawn)));
   return el("div", { class: "place-groups" }, groups.map(g => el("section", { class: "place-group" }, [
     el("h2", { class: "place-group-head" }, [
       g.project ? el("a", { href: href(g.project), text: pageName(g.project) }) : el("span", { text: t("No project") }),
       el("span", { class: "place-group-n", text: g.rows.length === 1 ? t("1 decision") : t("{n} decisions", { n: g.rows.length }) })]),
-    el("div", { class: "place-rows" }, g.rows.map(r => decisionRow(r, drawn)))])));
+    el("div", { class: "place-rows reader-sheet" }, g.rows.map(r => decisionRow(r, drawn)))])));
 }
 function principlesByDecision() {
   const drawn = new Map();
@@ -173,7 +173,7 @@ function decisionRow(r, drawn) {
   const why = pageSection(r, DECISION_WHY), lead = known(r).intro, decided = decidedOn(r);
   const line = why || lead, plain = statementLead(summaryLine(line));
   return el("details", { class: "place-decision", "data-path": r.path }, [
-    el("summary", { class: "place-row" }, [
+    el("summary", { class: "place-row reader-row" }, [
       el("span", { class: "place-name", text: pageName(r) }),
       plain ? rowLine("place-line", line, plain, r.path, "span") : null,
       decided ? el("time", { class: "place-when", datetime: decided, text: t("Decided {date}", { date: calendarDate(decided) }) }) : null,
@@ -183,8 +183,8 @@ function decisionRow(r, drawn) {
 function decisionOpen(r, lead, why, principles) {
   const cost = pageSection(r, DECISION_COST), sources = decisionSources(r);
   const part = (name, node) => node ? [el("dt", { text: t(name) }), el("dd", {}, [node])] : [];
-  const prose = text => text ? el("div", { class: "place-prose", html: markdown(text, r.path) }) : null;
-  return el("div", { class: "place-open" }, [
+  const prose = text => text ? el("div", { class: "place-prose reader-prose", html: markdown(text, r.path) }) : null;
+  return el("div", { class: "place-open reader-inset" }, [
     el("dl", {}, [
       ...part("Chosen", prose(lead)), ...part("Why", prose(why)), ...part("What it cost", prose(cost)),
       ...part("Principle", principles.length ? el("ul", { class: "place-links" }, principles.map(p => el("li", {}, [el("a", { href: href(p), text: pageName(p) })]))) : null),
@@ -210,9 +210,9 @@ function decisionSources(r) {
 const STATED_DAY = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:Last activity|Last seen|Date|Made|最近活动|日期)(?:\*\*)?\s*[:：]\s*(\d{4}-\d{2}-\d{2})/im;
 function statedDay(r) { return r.last_activity || (STATED_DAY.exec(r.text || "") || [])[1] || ""; }
 function placeList(items) {
-  return el("ul", { class: "place-rows" }, items.slice().sort((a, b) => statedDay(b).localeCompare(statedDay(a)) || pageName(a).localeCompare(pageName(b))).map(r => {
+  return el("ul", { class: "place-rows reader-sheet" }, items.slice().sort((a, b) => statedDay(b).localeCompare(statedDay(a)) || pageName(a).localeCompare(pageName(b))).map(r => {
     const raw = known(r).summary, plain = summaryLine(raw), last = statedDay(r);
-    return el("li", {}, [el("a", { class: "place-row", href: href(r) }, [
+    return el("li", {}, [el("a", { class: "place-row reader-row", href: href(r) }, [
       el("span", { class: "place-name", text: pageName(r) }),
       plain ? rowLine("place-line", raw, plain.length > 200 ? plain.slice(0, 197) + "…" : plain, r.path, "span") : null,
       last ? el("time", { class: "place-when", datetime: last.slice(0, 10), text: shortDate(last) }) : null])]);

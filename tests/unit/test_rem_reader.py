@@ -12,6 +12,7 @@ import pytest
 from connectonion.rem.config import prepare
 from connectonion.rem.files import Notebook
 from connectonion.rem.reader import TEMPLATE, contact_candidates, open_reader, reader_path, render, write_reader
+from connectonion.rem.reader_template import read_part
 
 HOSTILE = "# Alice\n\nSaid: <script>alert(1)</script> and </script><img src=x onerror=alert(2)>\n"
 
@@ -117,7 +118,7 @@ def test_round_nine_browser_fixture_retains_all_four_context_disclosures(tmp_pat
 ])
 def test_numbered_card_source_keeps_its_label_and_popup_text(card):
     page = TEMPLATE.read_text()
-    names = ['sourceList', 'sourceId', 'rawSection', 'listItems', 'openEvidence', 'isWebSource', 'webSource', 'webLink']
+    names = ['sourceList', 'sourceId', 'rawSection', 'listItems', 'openEvidence', 'isWebSource', 'webSource', 'webLink', 'dismissControl']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
     result = _run_reader_js(functions + 'const card = ' + json.dumps(card) + ';' + r'''
       const COMMENT = /<!--[\s\S]*?-->/g, UNKNOWN_TEXT = /^Unknown$/;
@@ -125,7 +126,7 @@ def test_numbered_card_source_keeps_its_label_and_popup_text(card):
         + '- [3] gmail:followup — 2026-11-02\n\n## Notes\n9. Not a source\n'};
       const sources = sourceList(r), REM = {}, evidenceLayout = () => {}, scrollEvidenceSpan = () => {};
       const evidenceLine = () => ({numbers: [], text: 'elara@example.com [1]'});
-      const supportingSpan = () => null, markedSpan = text => text, chipLabel = () => 'source 1';
+      const supportingSpan = () => null, markedSpan = text => text, chipLabel = () => 'source 1', icon = () => ({});
       const tidyText = node => node;
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children, focus() {}});
       const panel = {children: [], parentElement: {}, replaceChildren(...nodes) {this.children = nodes;},
@@ -1637,7 +1638,7 @@ def test_thread_actions_show_drafts_and_discarded_state_without_copy_prompt():
 def test_person_card_prepared_draft_replaces_primary_action_with_mailcard():
     page = TEMPLATE.read_text()
     functions = re.search(r'const STEPS = .*?;', page).group(0) + '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['personCard', 'snapshotCloseLine', 'cardHead', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep', 'mailboxLink', 'threadUrl',
+                          for name in ['personCard', 'snapshotCloseLine', 'cardHead', 'dismissControl', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep', 'mailboxLink', 'threadUrl',
                                        'taskResult', 'threadDraft', 'draftNote', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName', 'draftNowButton', 'mailtoLink'])
     result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const momentClass = () => '', momentData = () => ({}), ageNodes = text => [text], qageNode = (late, thread, r) => el(`span`, { class: `qage` + (late ? ` late` : ``), text: late ? t(late === 1 ? `1 day overdue` : `{n} days overdue`, { n: late }) : threadAge(thread, r) }); const kindBadge = () => null, threadKind = () => ({kind: 'gmail', channel: 'Gmail', thread: 'mail:gmail:pilot', mail: true});\n" + r'''
       const draft = {id: 'pilot-reply', thread: 'mail:gmail:pilot', provider: 'gmail', status: 'prepared',
@@ -2731,13 +2732,14 @@ def test_project_mobile_row_omits_the_redundant_investigated_label():
 
 
 def test_conversation_reopens_at_the_cited_message_instead_of_old_scroll_position():
-    function = re.search(r'function openConversation\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    function = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+                         for name in ('openConversation', 'dismissControl'))
     result = _run_reader_js(function + r'''
       const scrolls = [], cited = {scrollIntoView: options => scrolls.push(options)};
       const dialog = {scrollTop: 999, append() {}, appendChild() {}, addEventListener() {}, showModal() {}, querySelector: () => cited};
       const document = {getElementById: () => dialog};
       const el = (tag, attrs, children) => ({tag, ...attrs, children, focus() {}});
-      const byPath = () => null, sourceSender = () => 'You', pageName = page => page?.title;
+      const byPath = () => null, sourceSender = () => 'You', pageName = page => page?.title, icon = () => ({});
       const conversationFor = () => ({subject: 'Example', cited_ids: ['example:3'], messages: [{id: 'example:3', sender: 'You', excerpt: 'Cited example.'}]});
       openConversation({}, 'example', {focus() {}});
       console.log(JSON.stringify({scrollTop: dialog.scrollTop, scrolls}));
@@ -3162,10 +3164,11 @@ def test_writer_refuses_slots_and_allows_send_after_owner_fills_them():
     did = re.search(r'function remDid\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
     channel = re.search(r'function replyChannel\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
     evidence = re.search(r'function writerMail\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
-    result = _run_reader_js(split + what + did + channel + evidence + function + r'''
+    result = _run_reader_js(split + what + did + channel + evidence + read_part("scripts/dismiss_control.js") + function + r'''
       const nodes = [], sent = [], REM = {}, innerWidth = 1440;
       const el = (tag, attrs = {}, children = []) => {const node = {tag, ...attrs, children, get childNodes() { return this.children; },
-        append(child) { this.children.push(child); }, addEventListener() {}, showModal() {}, focus() {}, close() {this.closed = true;}, remove() {}};
+        append(child) { this.children.push(child); }, setAttribute(k,v) { this[k] = v; }, removeAttribute(k) { delete this[k]; },
+        addEventListener() {}, showModal() {}, focus() {}, close() {this.closed = true;}, remove() {}};
         nodes.push(node); return node;};
       const icon = () => ({}), motionStilled = () => true, setTimeout = f => f();
       let answer = null;
@@ -3185,7 +3188,7 @@ def test_writer_refuses_slots_and_allows_send_after_owner_fills_them():
         console.log(JSON.stringify({blocked, sent, closed: !!dialog.closed, label: send.textContent, chip: chip.textContent}));
       })();
     ''')
-    assert result['blocked'] == {'sent': 0, 'closed': False, 'notice': "Answer REM's question on the right first: 意见", 'chip': '意见'}
+    assert result['blocked'] == {'sent': 0, 'closed': False, 'notice': "Answer in Reply assistance first: 意见", 'chip': '意见'}
     assert result['sent'] == ['Feedback: looks good'] and result['chip'] == 'looks good'
     assert result['closed'] and result['label'] == 'Reply sent'
 
@@ -3237,7 +3240,7 @@ def test_unresolved_mail_alias_opens_recorded_source_instead_of_a_guessed_provid
     assert result['href'] == '#r=fern&h=src-3'
 
 
-APPROVAL_DOM = r'''
+APPROVAL_DOM = read_part('scripts/dismiss_control.js') + r'''
 let todaySent = null;  // the reply Today just sent; approvalUndoBar leaves its undo to Today's row
 class ApprovalNode {
   constructor(tag, attrs = {}, children = []) {
@@ -3263,6 +3266,7 @@ class ApprovalNode {
   querySelector(selector) { return this.querySelectorAll(selector)[0]; }
 }
 const el = (tag, attrs, children) => new ApprovalNode(tag, attrs, children);
+const icon = name => el('span', {'aria-hidden': 'true'});
 const document = {body: el('body'), documentElement: {classList: {contains: () => true}},
   getElementById(id) {return this.body.querySelector('#' + id);}};
 const remCommand = command => 'co rem ' + command, render = () => {}, threadStates = {}, notebookThreads = {};
@@ -3368,7 +3372,7 @@ def test_approval_request_freezes_all_controls_until_response():
   const sheet = document.getElementById('approval-sheet');
   const pending = document.getElementById('approval-confirm').onclick();
   const controls = sheet.querySelectorAll('.approval-row').flatMap(row => row.querySelectorAll('input, textarea, button'));
-  const frozen = [...controls, document.getElementById('approval-confirm'), sheet.querySelectorAll('button').find(b => b.textContent === 'Close')].every(n => n.disabled);
+  const frozen = [...controls, document.getElementById('approval-confirm'), sheet.querySelectorAll('button').find(b => b['aria-label'] === 'Close')].every(n => n.disabled);
   settle({results: []}); await pending;
   console.log(JSON.stringify({frozen, restored: !sheet.querySelector('input').disabled}));
 })();
@@ -3644,19 +3648,21 @@ def _rail(language, room=2000, active='skills', filled=True):
     drawn = page[page.index('const ICONS = {'):page.index('function openSettings() {')]
     return _run_reader_js('\n'.join([
         'Object.assign(UI, {en: ' + english + ', zh: ' + chinese + '}); uiLanguage = ' + json.dumps(language) + ';',
-        labels, re.search(r'function label\(.*', page)[0], re.search(r'function memoryCategories\(.*', page)[0],
+        read_part('scripts/dismiss_control.js'), labels, re.search(r'function label\(.*', page)[0], re.search(r'function memoryCategories\(.*', page)[0],
         # renderRail names the header's language button too: the page's own function, not a stand-in.
         re.search(r'function renderLangToggle\(.*?\n\}', page, re.S)[0],
         f'const STAND_ROOM = {room}, STAND_ACTIVE = {json.dumps(active)}, STAND_FILLED = {json.dumps(filled)};', r"""
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: (children || []).filter(Boolean)});
       const node = () => ({children: [], replaceChildren(...kids) { this.children = kids.filter(Boolean); },
-        querySelectorAll: () => [], setAttribute() {}, classList: {add() {}}});
+        querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, removeAttribute() {}, classList: {add() {}}});
       const shown = n => (n.class || '').split(' ').includes('nav') && (n.hidden === undefined || n.hidden === false);
       const nodes = {nav: {...node(), parentNode: {clientHeight: STAND_ROOM}, get offsetHeight() { return this.children.filter(shown).length * 56 - 4; }},
         'rail-end': {...node(), offsetHeight: 0}, tabbar: node(), 'brand-sub': node(), q: node(),
         'lang-toggle': {...node(), setAttribute(name, value) { this[name] = value; }, getAttribute(name) { return this[name]; }}}, toggle = node();
+      nodes.nav.querySelector = selector => selector === '[aria-current="page"]'
+        ? nodes.nav.children.find(child => child['aria-current'] === 'page') || null : null;
       nodes.tabbar.querySelector = () => toggle;
-      const document = {getElementById: id => nodes[id], body: {classList: {add() {}}}};
+      const document = {getElementById: id => nodes[id], querySelector: () => node(), body: {classList: {add() {}}}};
       const ACTIVITY = new Set(['notes', 'logs']), detailReady = true, matchMedia = () => ({matches: false});
       const REM = {owner: 'people/ada.md', categories: ['people', 'orgs', 'projects', 'skills', 'agenda', 'knowledge', 'notes',
         'decisions', 'principles', 'sessions', 'opportunities', 'works']};

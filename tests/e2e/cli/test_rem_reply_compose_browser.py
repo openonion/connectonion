@@ -31,7 +31,8 @@ def _card(page, width=1440, channels=None, body=None):
           render();
         }""", [channels, body], isolated_context=False)
     page.evaluate("scrollTo(0, 0)", isolated_context=False)
-    return page.locator(".qcard.open")
+    page.locator(".today-row[data-path='people/ines-halvorsen.md'] .today-row-open").click()
+    return page.locator("#today-detail .qcard")
 
 
 def _writer(page, width=1440, **kw):
@@ -54,13 +55,16 @@ def test_the_writer_has_a_title_bar_with_close_at_the_top_right_and_esc_closes(t
     page.locator("dialog.writer").wait_for(state="detached")
 
 
-def test_on_a_phone_the_writer_is_a_sheet_with_cancel_left_and_send_right(today):
+def test_on_a_phone_the_writer_keeps_cancel_send_and_close_in_the_title_bar(today):
     page, _, _ = today
     dialog = _writer(page, 390)
     title = dialog.locator(".writer-title")
-    cancel, send = title.get_by_role("button", name="Cancel", exact=True), title.get_by_role("button", name="Send", exact=True)
-    assert cancel.is_visible() and send.is_visible()
-    assert cancel.bounding_box()["x"] < 80 and send.bounding_box()["x"] > 390 - 140
+    close, send = title.get_by_role("button", name="Close", exact=True), title.get_by_role("button", name="Send", exact=True)
+    cancel = title.get_by_role("button", name="Cancel", exact=True)
+    assert cancel.is_visible() and close.is_visible() and send.is_visible()
+    assert cancel.bounding_box()["x"] < 80
+    assert 390 - 160 < send.bounding_box()["x"] < close.bounding_box()["x"]
+    assert close.bounding_box()["width"] >= 44
     # One standard bar of about 56px, the title cut rather than wrapped; the letter's opening is on the first screen.
     bar = title.bounding_box()
     assert 48 <= bar["height"] <= 64, bar
@@ -105,9 +109,10 @@ def test_a_changed_letter_asks_once_before_esc_closes_it(today):
     page.locator("dialog.writer").wait_for(state="detached")
 
 
-def test_rems_question_is_answered_on_the_right_and_lands_in_the_letter(today):
+@pytest.mark.parametrize("width", [1440, 390, 320])
+def test_rems_question_is_answered_in_reply_assistance_and_lands_in_the_letter(today, width):
     page, calls, _ = today
-    dialog = _writer(page)
+    dialog = _writer(page, width)
     side = dialog.locator(".writer-side .writer-choices")
     assert side.is_visible()
     dialog.locator(".writer-context summary").click()
@@ -118,7 +123,11 @@ def test_rems_question_is_answered_on_the_right_and_lands_in_the_letter(today):
     assert letter.locator(".slot-chip").inner_text() == "邮件附件 / 共享文件夹"
     # Send before answering: the writer says what is missing and takes the focus to it; nothing is sent.
     dialog.get_by_role("button", name="Send", exact=True).click()
-    assert "邮件附件 / 共享文件夹" in dialog.locator(".writer-notice").inner_text()
+    assert "Answer in Reply assistance first: 邮件附件 / 共享文件夹" in dialog.locator(".writer-notice").inner_text()
+    if width <= 390:
+        for target in dialog.locator(".writer-choices button, .writer-original summary, .writer-context summary").all():
+            box = target.bounding_box()
+            assert box and min(box["height"], box["width"]) >= 44
     assert page.evaluate("!!document.activeElement.closest('.writer-choices')", isolated_context=False)
     assert not [path for path, _ in calls if path in ("/rem/approve", "/rem/draft")]
     side.get_by_role("button", name="共享文件夹").click()

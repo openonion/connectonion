@@ -35,6 +35,10 @@ python -m pip install --upgrade 'connectonion==1.9.7'
 
 Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leaves it running; the REM desk.
 
+## Current preview
+
+Preview **1.9.8a1** adds REM's four skin guides to Settings. It makes privacy scope visible and improves mobile replies, calendar layout and directory alignment. [Preview notes](releases/1.9.8a1.md).
+
 ## Candidates for 1.9.7
 
 Release candidate **1.9.7rc44** lets REM continue when WeChat onboarding times out and records the resulting round as partial. [Candidate notes](releases/1.9.7rc44.md).

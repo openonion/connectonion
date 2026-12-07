@@ -22,10 +22,16 @@ STYLE_PARTS: tuple[str, ...] = (
     "styles/knowledge_graph.css",
     "styles/principles_and_decisions.css",
     "styles/desk_and_open.css",
+    "styles/page_frames.css",
+    "styles/reader_surfaces.css",
+    "styles/action_controls.css",
+    "styles/dismiss_control.css",
+    "styles/skin_guide.css",
 )
 
 SCRIPT_PARTS: tuple[str, ...] = (
     "scripts/i18n_and_boot.js",
+    "scripts/dismiss_control.js",
     "scripts/privacy_and_theme.js",
     "scripts/markdown_and_tags.js",
     "scripts/page_facts_and_threads.js",
@@ -38,6 +44,9 @@ SCRIPT_PARTS: tuple[str, ...] = (
     "scripts/orgs_skills_sessions.js",
     "scripts/record_and_search.js",
     "scripts/knowledge_graph.js",
+    "scripts/list_navigation.js",
+    "scripts/skin_guide_export.js",
+    "scripts/skin_guide.js",
     "scripts/router_evidence_palette.js",
 )
 

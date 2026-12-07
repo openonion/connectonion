@@ -3,6 +3,7 @@
    name these (tests/unit/test_rem_reader_style_sheet.py). Cold Porcelain canvas (B >= G >= R, never warm cream),
    Pure Obsidian instrument slabs (--night, zero purple mud), Lucid Viridian structural signal, and <=1% Rose-Pink
    quiet lever (--red / --rose-bright). Built-in pluggable skins sit under [data-skin="..."]. */
+  .settings-skin-swatch,
   :root {
     color-scheme: light;
     --canvas: #fdfdfe; /* the page: white on white (#3589), a breath of blue so it is never warm (B >= G >= R) */
@@ -89,6 +90,9 @@
     --track-display: -0.035em;
 
     /* grid */
+    --control-size: 40px;
+    --page-gutter: var(--u5);
+    --measure-wide: 1120px;
     --measure: 720px;
     --measure-read: 34em; /* a reading column: about 34 Chinese or 70 Latin characters */
     --gap: 36px;
@@ -136,6 +140,7 @@
   }
 
   @media (prefers-color-scheme: dark) {
+    .settings-skin-swatch:not([data-theme="light"]),
     :root:not([data-theme="light"]) {
       color-scheme: dark;
       --canvas: #080c0e;
@@ -147,17 +152,17 @@
       --kind-notes: #a6b4bc;
       --raised: #11181b;
       --ink: #edf3f5;
-      --grey: #95a5ad;
+      --grey: #a4b4bc;
       --pencil: #65757d;
-      --rule: #232e33;
+      --rule: #35434b;
       --well: #171f23;
       --red: #ff5c97;
       --amber: #f5b841;
-      --night: #06090b;
-      --night-2: #11181c;
+      --night: #10191d;
+      --night-2: #1b282f;
       --night-ink: #eef4f6;
       --night-sub: #95a5ad;
-      --night-rule: #1f2b30;
+      --night-rule: #35464f;
       --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
       --viridian: #00ff85;
       --viridian-bright: #00ff85;
@@ -174,6 +179,7 @@
       --e-green: 0 2px 0 rgba(0, 0, 0, .65);
     }
   }
+  .settings-skin-swatch[data-theme="dark"],
   :root[data-theme="dark"] {
     color-scheme: dark;
     --canvas: #080c0e;
@@ -185,17 +191,17 @@
     --kind-notes: #a6b4bc;
     --raised: #11181b;
     --ink: #edf3f5;
-    --grey: #95a5ad;
+    --grey: #a4b4bc;
     --pencil: #65757d;
-    --rule: #232e33;
+    --rule: #35434b;
     --well: #171f23;
     --red: #ff5c97;
     --amber: #f5b841;
-    --night: #06090b;
-    --night-2: #11181c;
+    --night: #10191d;
+    --night-2: #1b282f;
     --night-ink: #eef4f6;
     --night-sub: #95a5ad;
-    --night-rule: #1f2b30;
+    --night-rule: #35464f;
     --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     --viridian: #00ff85;
     --viridian-bright: #00ff85;
@@ -213,6 +219,7 @@
   }
 
   /* Pluggable Skin 2 (#3470): Klein Atelier — Cold Porcelain + Deep Ultramarine Night + Crisp Rose */
+  .settings-skin-swatch[data-skin="klein"],
   :root[data-skin="klein"] {
     --canvas: #f2f5fa;
     --well: #f2f5fa;
@@ -229,6 +236,7 @@
     --rose-bright: #ff699e;
   }
   @media (prefers-color-scheme: dark) {
+    .settings-skin-swatch[data-skin="klein"]:not([data-theme="light"]),
     :root[data-skin="klein"]:not([data-theme="light"]) {
       --canvas: #080c12;
       --rail-bg: #0b1018;
@@ -250,6 +258,7 @@
       --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     }
   }
+  .settings-skin-swatch[data-skin="klein"][data-theme="dark"],
   :root[data-skin="klein"][data-theme="dark"] {
     --canvas: #080c12;
     --rail-bg: #0b1018;
@@ -272,6 +281,7 @@
   }
 
   /* Pluggable Skin 3 (#3470): Onion Bookcraft — Cold Bone Porcelain + Pure Obsidian + Crisp Onion Ruby */
+  .settings-skin-swatch[data-skin="onion"],
   :root[data-skin="onion"] {
     --canvas: #f4f5f8;
     --well: #f4f5f8;
@@ -292,6 +302,7 @@
     --r-pill: 3px;
   }
   @media (prefers-color-scheme: dark) {
+    .settings-skin-swatch[data-skin="onion"]:not([data-theme="light"]),
     :root[data-skin="onion"]:not([data-theme="light"]) {
       --canvas: #0a0c10;
       --rail-bg: #0d1015;
@@ -304,12 +315,14 @@
       --well: #181d26;
       --green: #eef1f6;
       --on-green: #0a0c10;
+      --red: #ff806c; /* warm warning text beside the ruby selection accent */
       --viridian: #ff5c97;
       --viridian-bright: #ff5c97;
       --viridian-wash: #29121d;
       --rose-bright: #00ff85;
     }
   }
+  .settings-skin-swatch[data-skin="onion"][data-theme="dark"],
   :root[data-skin="onion"][data-theme="dark"] {
     --canvas: #0a0c10;
     --rail-bg: #0d1015;
@@ -322,6 +335,7 @@
     --well: #181d26;
     --green: #eef1f6;
     --on-green: #0a0c10;
+    --red: #ff806c; /* warm warning text beside the ruby selection accent */
     --viridian: #ff5c97;
     --viridian-bright: #ff5c97;
     --viridian-wash: #29121d;
@@ -329,6 +343,7 @@
   }
 
   /* Pluggable Skin 4 (#3470): Classic Desk — Original N3 monochrome ink-on-paper */
+  .settings-skin-swatch[data-skin="classic"],
   :root[data-skin="classic"] {
     --canvas: #ffffff;
     --rail-bg: #ffffff;
@@ -359,6 +374,7 @@
     --r-pill: 999px;
   }
   @media (prefers-color-scheme: dark) {
+    .settings-skin-swatch[data-skin="classic"]:not([data-theme="light"]),
     :root[data-skin="classic"]:not([data-theme="light"]) {
       --canvas: #0f110f;
       --rail-bg: #0f110f;
@@ -377,6 +393,7 @@
       --viridian-wash: #20241f;
     }
   }
+  .settings-skin-swatch[data-skin="classic"][data-theme="dark"],
   :root[data-skin="classic"][data-theme="dark"] {
     --canvas: #0f110f;
     --rail-bg: #0f110f;
@@ -396,10 +413,14 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .settings-skin-swatch,
     :root { --t-press: 0ms; --t-state: 0ms; --t-draw: 0ms; --t-stagger: 0ms; --t-burn: 0ms; --t-ember: 0ms; --t-night: 0ms; --t-spin: 0ms; }
   }
   /* A phone's display element is 36. */
-  @media (max-width: 640px) { :root { --s-display: 36px; } }
+  @media (max-width: 640px) { .settings-skin-swatch, :root { --s-display: 36px; } }
+  @media (max-width: 820px) { .settings-skin-swatch, :root { --page-gutter: var(--u3); } }
+  @media (max-width: 719px), (pointer: coarse) { .settings-skin-swatch, :root { --control-size: 44px; } }
   /* 设置 ▸ 减少动态效果: the same stillness, chosen in the reader. */
+  :root.calm .settings-skin-swatch,
   :root.calm { --t-press: 0ms; --t-state: 0ms; --t-draw: 0ms; --t-stagger: 0ms; --t-burn: 0ms; --t-ember: 0ms; --t-night: 0ms; --t-spin: 0ms; }
   /* /fuse:tokens */

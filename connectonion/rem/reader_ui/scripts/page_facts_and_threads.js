@@ -499,15 +499,15 @@ function kindBadge(entry) {
   const kind = threadKind(entry), chat = threadDraft(entry)?.channel;
   // A reply rewritten for a chat says that chat, the same word as its draft and its footer (#3312 C).
   if (chat && chat !== "mail") return { lark: larkMark, whatsapp: whatsappMark }[chat]?.()
-    || el("span", { class: "kind-badge", text: t("{channel} reply", { channel: { lark: "Lark", whatsapp: "WhatsApp" }[chat] || chat }) });
+    || el("span", { class: "kind-badge reader-tag", text: t("{channel} reply", { channel: { lark: "Lark", whatsapp: "WhatsApp" }[chat] || chat }) });
   if (kind?.kind === "outlook") return outlookMark();
   if (kind?.kind === "gmail") return gmailMark();
   if (kind?.kind === "whatsapp") return whatsappMark();
   if (kind?.kind === "lark") return larkMark();
   if (kind?.kind === "github") return githubMark();
   if (/^(codex|claude)/.test(String(kind?.kind || ""))) return codexMark();
-  if (!kind) return el("span", {class: "kind-badge", text: t("Task")});
-  return el("span", { class: "kind-badge" + (kind.mail ? " mail" : ""), text: kind.mail ? t("{channel} reply", { channel: kind.channel }) : kind.channel });
+  if (!kind) return el("span", {class: "kind-badge reader-tag", text: t("Task")});
+  return el("span", { class: "kind-badge reader-tag" + (kind.mail ? " mail" : ""), text: kind.mail ? t("{channel} reply", { channel: kind.channel }) : kind.channel });
 }
 // A new message only.  A mailto with "Re: <subject>" is not a reply: the mail
 // app sends it without In-Reply-To, so it lands outside the thread.
@@ -583,9 +583,9 @@ function threadActions(entry, onPage = false, strip = false) {
   }
   const primary = undo || draft?.status === "no_reply" ? null : primaryAction(entry, !strip);
   return el("div", { class: "thread-actions" }, [
-    undo ? el("span", { class: "done-tag", text: stateWord(threadStates[doneKey(entry)]?.state)
+    undo ? el("span", { class: "done-tag reader-status", text: stateWord(threadStates[doneKey(entry)]?.state)
       + " · " + fmtDate(calendarDay(threadStates[doneKey(entry)]?.at || REM.as_of)) }) : onPage ? quietOnly(primary) : primary,
-    ...(entry.t.returnedAt ? [el("span", { class: "done-tag", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done]);
+    ...(entry.t.returnedAt ? [el("span", { class: "done-tag reader-status", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done]);
 }
 // Full-screen writing: the letter on the left, editable; on the right what the
 // owner needs to remember, the Chinese reading, and the cited messages.
@@ -649,8 +649,8 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
   // Enter and paste stay plain text, so the letter holds only text and chips.
   body.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); document.execCommand("insertText", false, "\n"); } });
   body.addEventListener("paste", event => { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); });
-  const send = el("button", { type: "button", class: "btn-act", text: t("Send") });
-  const close = el("button", { type: "button", class: "writer-close", "aria-label": t("Close"), title: t("Close") + " (Esc)" }, [icon("x")]);
+  const send = el("button", { type: "button", class: "btn-act", "data-action": "", text: t("Send") });
+  const close = dismissControl("writer-close", { title: t("Close") + " (Esc)" });
   const notice = el("p", { class: "mail-status writer-notice", role: "status" });
   const { original, examples } = writerMail(draft);
   // REM's open questions, answered on the right: the chip in the letter shows the answer.
@@ -670,15 +670,15 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
   const unanswered = () => slots.filter(([, i]) => !fills[i] && chips[i].isConnected !== false);
   const did = el("p", { class: "writer-did", text: remDid(draft) });
   const reach = replyChannel(draft, who?.title || mailbox(draft.to).name);
-  const fix = el("button", { type: "button", class: reach.defect ? "btn-act" : "btn-line", text: t("Rewrite it as an email") });
+  const fix = el("button", { type: "button", class: reach.defect ? "btn-act" : "btn-line", "data-action": "", text: t("Rewrite it as an email") });
   fix.onclick = () => { dialog.close(); onFix?.(); };
   const band = reach.defect ? el("p", { class: "mail-defect writer-defect", role: "alert" }, [reach.defectWords, " ", fix])
     : reach.note ? el("p", { class: "mail-redrafted writer-defect", role: "status", text: reach.note }) : null;
   const channel = draft.channel || "mail";
   const channelWord = channel === "mail" ? (draft.provider === "gmail" ? "Gmail" : "Outlook") : t({ lark: "Lark", whatsapp: "WhatsApp" }[channel] || channel);
-  // The title bar: who it goes to and on what, × at the top right; on a phone 取消 top left and 发送 top right.
-  const cancel = el("button", { type: "button", class: "btn-quiet writer-cancel", text: t("Cancel") });
-  const sendTop = el("button", { type: "button", class: "btn-act writer-send-top", text: t("Send") });
+  // On a phone Cancel and Send stay in the title bar. Cancel and Close share the dirty check.
+  const cancel = el("button", { type: "button", class: "btn-quiet writer-cancel", "data-action": "quiet", text: t("Cancel") });
+  const sendTop = el("button", { type: "button", class: "btn-act writer-send-top", "data-action": "", text: t("Send") });
   const title = el("header", { class: "writer-title" }, [cancel,
     el("h2", { text: t("Reply to {name}", { name: who?.title || to.name }) + " · " + channelWord }), sendTop, close]);
   const dialog = el("dialog", { class: "writer " + (channel === "mail" ? "provider-" + (draft.provider || "mail") : "chat"), "aria-label": t("Reply draft") }, [
@@ -718,7 +718,7 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
     if (reach.defect) { notice.textContent = reach.defectWords; fix.focus(); return; }
     const left = unanswered();
     if (left.length) {
-      notice.textContent = t("Answer REM's question on the right first: {what}", { what: slotWhat(left[0][0]) });
+      notice.textContent = t("Answer in Reply assistance first: {what}", { what: slotWhat(left[0][0]) });
       const row = rows[slots.indexOf(left[0])];
       (row.querySelector("input:invalid") || row.querySelector("button, input"))?.focus();
       return;
@@ -726,9 +726,11 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
     const text = letterText();
     if (!text.trim()) { notice.textContent = t("Write a reply before sending"); body.focus(); return; }
     send.disabled = close.disabled = sendTop.disabled = true;
+    for (const button of [send, sendTop]) button.ariaBusy = "true";
     send.textContent = sendTop.textContent = t("Sending…");
     notice.textContent = "";
     const error = await onSend(text.trim() === draft.body.trim() ? undefined : text);
+    for (const button of [send, sendTop]) button.ariaBusy = "false";
     if (!error) {
       send.textContent = sendTop.textContent = t("Reply sent");
       setTimeout(() => dialog.close(), motionStilled() ? 0 : 700);
@@ -860,7 +862,7 @@ function schedulingInputs(row, needsPlace, fills, i, onChange, keep, spec = null
   const proposed = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(spec?.proposed || "")
     ? t("As proposed: {time}", { time: fmtDate(spec.proposed.slice(0, 10)) + " · " + spec.proposed.slice(11) }) : "";
   const suggestions = [...(proposed ? [proposed] : []), ...(REM.shared ? [] : calendarSlotChoices(REM.calendar, Date.now(), range))];
-  const field = (label, suffix) => el("input", { type: "text", "aria-label": t(label), placeholder: t(label),
+  const field = (label, suffix) => el("input", { type: "text", class: "control-field", "aria-label": t(label), placeholder: t(label),
     ...(keep ? { "data-keep": keep + ":" + i + suffix } : {}) });
   const time = field("Meeting time or alternatives", "");
   const place = needsPlace ? field("Meeting location (required)", ":location") : null;
@@ -879,7 +881,7 @@ function schedulingInputs(row, needsPlace, fills, i, onChange, keep, spec = null
     : "No verified calendar times. Enter a time manually.") }));
   const said = choice => choice === proposed ? choice.replace(/^[^:：]*[:：]\s*/, "") : choice;
   for (const choice of suggestions) {
-    const button = el("button", { type: "button", "aria-pressed": "false", text: choice });
+    const button = el("button", { type: "button", class: "control-choice", "aria-pressed": "false", text: choice });
     buttons.set(choice, button);
     button.onclick = () => {
       const offered = times();
@@ -911,7 +913,7 @@ function slotChoices(part, fills, i, onChange, keep, spec = null, zh = false) {
     schedulingInputs(row, needsPlace, fills, i, onChange, keep, spec);
   } else if (choices.length > 1) for (const answer of answers) {
     const choice = answer.text;
-    const button = el("button", { type: "button", "aria-pressed": "false", "data-answer": choice, text: answer.label });
+    const button = el("button", { type: "button", class: "control-choice", "aria-pressed": "false", "data-answer": choice, text: answer.label });
     button.onclick = () => {
       fills[i] = choice;
       for (const other of row.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
@@ -919,7 +921,7 @@ function slotChoices(part, fills, i, onChange, keep, spec = null, zh = false) {
     };
     row.appendChild(button);
   } else {
-    const input = el("input", { type: "text", "aria-label": what, placeholder: t("Type your answer"), ...(keep ? { "data-keep": keep + ":" + i } : {}) });
+    const input = el("input", { type: "text", class: "control-field", "aria-label": what, placeholder: t("Type your answer"), ...(keep ? { "data-keep": keep + ":" + i } : {}) });
     input.oninput = () => { fills[i] = input.value.trim() || undefined; onChange(); };
     row.appendChild(input);
   }
@@ -988,7 +990,7 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
   const hint = el("span", { class: "choose-hint" });
   const provider = draft.provider === "gmail" ? "Gmail" : "Outlook";
   const status = el("p", { class: "quiet-line mail-status", role: "status" });
-  const send = el("button", { type: "button", class: "btn-act", text: t("Send") });
+  const send = el("button", { type: "button", class: "btn-act", "data-action": "", text: t("Send") });
   const edit = el("button", { type: "button", class: "btn-quiet edit-provider", text: t("Edit in {provider}", { provider }) });
   const skip = el("button", { type: "button", class: "btn-quiet", text: t("Skip"), ...snapshotWhy("This is an offline snapshot; open REM to mark it.") });
   const writeLabel = t("Write full screen");
@@ -1002,7 +1004,7 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
   if (!offered.includes(channel)) offered.unshift(channel);
   const channelName = name => t({ mail: "Mail", lark: "Lark", whatsapp: "WhatsApp" }[name]);
   const channels = el("div", { class: "mail-channels", role: "group", "aria-label": t("Reply channel"), ...(offered.length > 1 ? {} : { hidden: "" }) }, offered.map(name => {
-    const pill = el("button", { type: "button", class: "channel" + (name === channel ? " active" : ""), "aria-pressed": String(name === channel),
+    const pill = el("button", { type: "button", class: "channel control-choice" + (name === channel ? " active" : ""), "aria-pressed": String(name === channel),
       text: name === channel ? channelName(name) : t("Switch to {channel}", { channel: channelName(name) }),
       ...(name === channel ? {} : { title: t(name === "mail" ? "REM rewrites it as an email." : "REM rewrites it as a chat message.") }) });
     if (name !== channel) pill.onclick = () => { pill.textContent = t("Rewriting for {channel}…", { channel: channelName(name) }); run("redraft", undefined, name); };
@@ -1020,7 +1022,7 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
   let letter;
   // Rewritten for a chat this person is not on: said so, never sent, and mail offered (#3312 C).
   const defectWords = reach.defectWords;
-  const backToMail = el("button", { type: "button", class: "btn-line", text: t("Rewrite it as an email") });
+  const backToMail = el("button", { type: "button", class: "btn-line", "data-action": "", text: t("Rewrite it as an email") });
   if (reach.defect) { backToMail.className = "btn-act"; send.className = "btn-quiet"; }
   const defect = reach.defect ? el("p", { class: "mail-defect", role: "alert" }, [defectWords, " ", backToMail])
     : reach.note ? el("p", { class: "mail-redrafted", role: "status", text: reach.note }) : null;
@@ -1061,12 +1063,13 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
   if (globalThis.ResizeObserver) new ResizeObserver(measure).observe(letter);
   if (!REM.live) {
     // A snapshot cannot send (D-60): Send is shown disabled, and the page says why once, never with a command.
-    actions.replaceChildren(el("button", {type: "button", class: "btn-act", disabled: "", text: t("Send")}));
+    actions.replaceChildren(el("button", {type: "button", class: "btn-act", "data-action": "", disabled: "", text: t("Send")}));
     channels.replaceChildren(el("span", {text: t({mail: "Mail", lark: "Lark", whatsapp: "WhatsApp"}[channel])}));
     return draft.private ? privateFallback(el("div", {}, [el("div", {class: "private"}, [card])])) : card;
   }
   const busy = (on, sending) => {
     send.disabled = edit.disabled = skip.disabled = write.disabled = on;
+    send.ariaBusy = String(on && sending);
     send.textContent = t(on && sending ? "Sending…" : "Send");
     if (!on) syncChoices();
   };
@@ -1151,7 +1154,7 @@ function threadDecisionHistory(r) {
       const undo = el("button", { type: "button", class: "btn-quiet", text: t("Undo"), ...snapshotWhy("This is an offline snapshot; open REM to mark it.") });
       undo.onclick = () => setDone(entry, false);
       return el("li", {}, [privateFallback(el("span", { text: entry.t.text })), " · ",
-        el("span", { class: "done-tag", text: stateWord(value.state)
+        el("span", { class: "done-tag reader-status", text: stateWord(value.state)
           + " · " + fmtDate(calendarDay(value.at || REM.as_of)) }), undo]);
     }))]);
 }
@@ -1338,13 +1341,13 @@ function sourcesBlock(r) {
   const kinds = SOURCE_KINDS.filter(kind => counts[kind]);
   const chips = kinds.length > 1 ? el("div", { class: "src-kinds", role: "group", "aria-label": t("Source kinds") },
     ["all", ...kinds].map(kind => {
-      const b = el("button", { type: "button", class: "chip ghost", "aria-pressed": String(kind === "all"), "data-kind": kind }, [
+      const b = el("button", { type: "button", class: "chip ghost control-choice", "aria-pressed": String(kind === "all"), "data-kind": kind }, [
         el("span", { text: t({ all: "All", mail: "Mail", session: "Sessions", file: "Files", other: "Other" }[kind]) }),
         el("span", { class: "mono", text: " " + (kind === "all" ? summaries.length : counts[kind]) })]);
       b.onclick = () => { state.kind = kind; apply(); };
       return b;
     })) : null;
-  const filter = summaries.length > SOURCE_FILTER_AT ? el("input", { type: "search", class: "src-filter", placeholder: t("Filter sources…"), "aria-label": t("Filter sources") }) : null;
+  const filter = summaries.length > SOURCE_FILTER_AT ? el("input", { type: "search", class: "src-filter control-field", placeholder: t("Filter sources…"), "aria-label": t("Filter sources") }) : null;
   if (filter) filter.oninput = () => { state.query = filter.value.trim().toLowerCase(); apply(); };
   const more = el("button", { type: "button", class: "chip ghost src-more" });
   more.onclick = () => { state.all = true; apply(); };
@@ -1638,21 +1641,21 @@ function sheet(c, items) {
   const state = SHEET[c] = SHEET[c] || { sort: null, desc: false, filter: "all", text: "" };
   const wrap = el("div", { class: "sheet-box" });
   const bar = el("div", { class: "sheet-bar" });
-  const find = el("input", { type: "search", class: "sheet-find", placeholder: t("Filter {category}", { category: label(c).toLowerCase() }) + "…", "aria-label": t("Filter {category}", { category: label(c).toLowerCase() }), value: state.text });
+  const find = el("input", { type: "search", class: "sheet-find control-field", placeholder: t("Filter {category}", { category: label(c).toLowerCase() }) + "…", "aria-label": t("Filter {category}", { category: label(c).toLowerCase() }), value: state.text });
   const chips = el("div", { class: "seg", role: "group", "aria-label": t("Show") });
   const count = el("span", { class: "sheet-count mono" });
   bar.append(find, chips, count);
   const table = el("table", { class: "sheet" });
   const thead = el("thead"), tbody = el("tbody");
   table.append(thead, tbody);
-  const scroller = el("div", { class: "sheet-scroll", tabindex: "0", role: "region", "aria-label": t("{name} table", { name: label(c) }) }, [table]);
+  const scroller = el("div", { class: "sheet-scroll reader-sheet", tabindex: "0", role: "region", "aria-label": t("{name} table", { name: label(c) }) }, [table]);
   wrap.append(bar, scroller);
   const draw = () => {
     chips.textContent = "";
     for (const [key, name, test] of FILTERS) {
       const n = items.filter(r => test(r, facts(r))).length;
       if (key !== "all" && !n) continue;
-      const b = el("button", { type: "button", class: state.filter === key ? "on" : "", "aria-pressed": String(state.filter === key) }, [t(name), el("span", { class: "n", text: String(n) })]);
+      const b = el("button", { type: "button", class: "control-choice" + (state.filter === key ? " on" : ""), "aria-pressed": String(state.filter === key) }, [t(name), el("span", { class: "n", text: String(n) })]);
       b.onclick = () => { state.filter = key; draw(); };
       chips.appendChild(b);
     }
@@ -1673,7 +1676,7 @@ function sheet(c, items) {
     thead.appendChild(tr);
     tbody.textContent = "";
     for (const r of rows) {
-      const row = el("tr", { "data-href": href(r) });
+      const row = el("tr", { class: "reader-row", "data-href": href(r) });
       for (const c2 of cols) row.appendChild(el("td", { "data-empty": String(!knownValue(c2.cell(r, facts(r))?.textContent)), "data-label": t(c2.label), class: "c-" + c2.key + " " + (c2.cls || "") + (c2.num ? " num" : "") }, [c2.cell(r, facts(r))]));
       tbody.appendChild(row);
     }

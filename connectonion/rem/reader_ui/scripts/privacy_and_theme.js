@@ -2,23 +2,26 @@
 // 默认是消失的…分到一级二级三级») ----
 // One source of truth, privacyLevel: "all" shows every labelled passage; "cover" (this computer's default) shows
 // [personal] and keeps each [sensitive] passage behind a curtain lifted one at a time; "public" takes [personal] and
-// [sensitive] out of the page entirely, for screen sharing. A snapshot or remote reader starts at "public".
+// [sensitive] out of the page entirely. The passage-only scope keeps the notebook's sections visible.
 // :root carries hide-private for "public" (every existing rule reads it) and privacy-cover for "cover".
-const PRIVACY_LEVELS = ["all", "cover", "public"];
+const PRIVACY_LEVELS = ["all", "cover", "passages", "public"];
 Object.assign(UI.zh, { "Show all": "全部显示", "Cover sensitive": "遮住敏感", "Public only": "只看公开", "Privacy": "隐私",
   "Personal and sensitive passages are shown.": "私人和敏感内容都显示。",
   "Personal shown; each sensitive passage is covered until you tap it.": "私人内容显示；每段敏感内容先遮住，点一下才显示。",
-  "Personal and sensitive passages are taken out, for sharing your screen.": "私人和敏感内容都拿掉，适合共享屏幕。",
+  "Hide labelled passages": "隐藏标注内容", "Passages hidden": "已隐藏标注",
+  "Personal and sensitive passages are hidden. Notebook sections stay visible.": "隐藏私人和敏感段落，笔记分类仍可见。",
+  "Hides labelled passages and closes private notebook sections for screen sharing.": "隐藏标注段落并关闭私人分类，适合共享屏幕。",
   "Sensitive · tap to show": "敏感 · 点一下显示", "Cover again": "重新遮住", "A sensitive item (covered)": "一件敏感的事（已遮住，在「显示」里选全部显示可看）", "Sensitive": "敏感", "Personal passage": "私人", "All": "全部", "Covered": "遮敏感", "Public": "公开", "Display": "显示", "Language": "语言", "1 passage hidden": "1 处已隐藏", "{n} passages hidden": "{n} 处已隐藏",
   "Not shown at Public only": "只看公开时不显示", "This page is about your own people, work or machines, and nothing on it is marked public.": "这一页讲的是你自己的人、事或机器，上面没有标成公开的内容。",
   "{n} waiting on you": "{n} 件等你处理", "{n} open items": "{n} 件待处理", "{n} people": "{n} 位人物", "{n} keys": "{n} 把钥匙", "{n} devices": "{n} 台设备", "{n} sessions": "{n} 个会话" });
 const PRIVACY_WORDS = { all: ["Show all", "Personal and sensitive passages are shown.", "All"],
   cover: ["Cover sensitive", "Personal shown; each sensitive passage is covered until you tap it.", "Covered"],
-  public: ["Public only", "Personal and sensitive passages are taken out, for sharing your screen.", "Public"] };
+  passages: ["Hide labelled passages", "Personal and sensitive passages are hidden. Notebook sections stay visible.", "Passages hidden"],
+  public: ["Public only", "Hides labelled passages and closes private notebook sections for screen sharing.", "Public only"] };
 let privacyLevel = "cover";
 // This computer: a file opened here, or the live reader on loopback. The phone and the relay are elsewhere.
 function onThisComputer() { return location.protocol === "file:" || /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname); }
-function privacyDefault() { return REM?.shared || !onThisComputer() ? "public" : "cover"; }
+function privacyDefault() { return REM?.shared || !onThisComputer() ? "passages" : "cover"; }
 function applyPrivacyClasses() {
   const root = document.documentElement;
   root.classList.toggle("hide-private", privacyLevel === "public");
@@ -33,6 +36,8 @@ let privacyRemoved = false;  // whether Public only has taken passages out of th
 const PUBLIC_CLOSED = { today: "{n} waiting on you", open: "{n} open items", people: "{n} people", keys: "{n} keys", devices: "{n} devices", sessions: "{n} sessions" };
 let privacyStarted = false;  // the level is the reader's own starting default, nobody chose it
 function publicClosing() { return privacyLevel === "public" && !privacyStarted && !REM?.shared; }
+function privacyScope() { return privacyLevel === "public" && !publicClosing() ? "passages" : privacyLevel; }
+function privacyLevels() { return REM?.shared ? PRIVACY_LEVELS.filter(level => level !== "public") : PRIVACY_LEVELS; }
 // The place a route belongs to when that place is closed at Public only, else "".
 function publicClosedPlace({ record, category, query, view, reviews } = {}) {
   if (!publicClosing() || query || reviews) return "";
@@ -45,24 +50,24 @@ function publicClosedCount(place) {
 }
 // What a closed place draws: its name, why, how many, and the one tap back to this computer's level.
 function publicGate(place, isRecord) {
-  const back = el("button", { type: "button", class: "public-gate-back", text: t("Cover sensitive") });
+  const back = el("button", { type: "button", class: "public-gate-back", "data-action": "secondary", text: t("Cover sensitive") });
   back.onclick = () => setPrivacy("cover");
   const name = place === "today" ? t("Today") : place === "open" ? t("Waiting on you") : label(place);
-  return el("div", { class: "empty public-gate", "data-place": place }, [
+  return el("div", { class: "empty public-gate reader-empty", "data-place": place }, [
     el("span", { class: "lead", text: t("Not shown at Public only") + (uiLanguage === "zh" ? "：" : ": ") + name }),
     el("p", { text: t("This page is about your own people, work or machines, and nothing on it is marked public.") }),
     isRecord ? null : el("p", { class: "public-gate-n", text: t(PUBLIC_CLOSED[place], { n: publicClosedCount(place) }) }), back].filter(Boolean));
 }
 function setPrivacy(level, { save = true, redraw: again = true, started = false } = {}) {
-  // Shared and remote readers only *start* at Public only; whoever is looking may still choose.
   const prevLevel = privacyLevel;
   const wasPublic = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private");
   const closedBefore = publicClosing();
-  privacyLevel = PRIVACY_LEVELS.includes(level) ? level : privacyDefault();
-  privacyStarted = started;
+  const scope = PRIVACY_LEVELS.includes(level) ? level : privacyDefault();
+  privacyLevel = scope === "passages" ? "public" : scope;
+  privacyStarted = scope === "passages" || started;
   applyPrivacyClasses();
   const isPublic = privacyLevel === "public";
-  if (save) readerStorage("co-rem-privacy", privacyLevel);
+  if (save) readerStorage("co-rem-privacy", privacyScope());
   renderPrivacyControl();
   renderDisplayMenu();
   if (!again || !REM) return;
@@ -163,30 +168,37 @@ function coverCurtain(node, first = true) {
 }
 // The old switch and every "Show labelled passages" button now go through the levels.
 // It only ever took passages in and out, so it does not close a place (#3586): that is the menu's 只看公开.
-function togglePrivate() { const hidden = document.documentElement.classList.contains("hide-private"); setPrivacy(hidden ? "all" : "public", { started: !hidden }); }
+function togglePrivate() { setPrivacy(document.documentElement.classList.contains("hide-private") ? "all" : "passages"); }
 function revealLabelled() { setPrivacy("all"); }
 function renderPrivacyControl() {
   const button = document.getElementById("privacy-level");
   if (!button) return;
-  const [word, , short] = PRIVACY_WORDS[privacyLevel];
-  // The state in words; a phone's top bar has room for its short word.
-  // The short word in the bar (公开 / 遮敏感 / 全部); the full word and its meaning in the title and menu (rc34 check).
+  const [word, description, short] = PRIVACY_WORDS[privacyScope()];
   button.replaceChildren(el("span", { class: "pl-short", text: t(short) }));
-  button.title = t(PRIVACY_WORDS[privacyLevel][1]);
+  button.title = t(description);
   button.setAttribute("aria-label", t("Privacy") + ": " + t(word));
   button.onclick = event => { event.stopPropagation(); togglePrivacyMenu(); };
+}
+function privacyMenuItems(close, opener) {
+  return privacyLevels().map(level => {
+    const [word, description] = PRIVACY_WORDS[level];
+    const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyScope()), "data-level": level },
+      [el("span", { text: t(word) }), el("small", { text: t(description) })]);
+    item.onclick = () => {
+      close(false);
+      if (level === "cover") forgetLifts();
+      setPrivacy(level);
+      opener.focus({ preventScroll: true });
+    };
+    return item;
+  });
 }
 function togglePrivacyMenu(open) {
   const button = document.getElementById("privacy-level"), host = button.parentElement;
   const shown = host.querySelector(".privacy-menu");
   if (shown || open === false) { shown?.remove(); button.setAttribute("aria-expanded", "false"); return; }
   const menu = el("ul", { class: "privacy-menu", role: "menu", "aria-label": t("Privacy") }, [
-    ...PRIVACY_LEVELS.map(level => {
-      const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyLevel), "data-level": level },
-        [el("span", { text: t(PRIVACY_WORDS[level][0]) }), el("small", { text: t(PRIVACY_WORDS[level][1]) })]);
-      item.onclick = () => { togglePrivacyMenu(false); if (level === "cover") forgetLifts(); setPrivacy(level); button.focus({ preventScroll: true }); };
-      return el("li", {}, [item]);
-    }),
+    ...privacyMenuItems(togglePrivacyMenu, button).map(item => el("li", {}, [item])),
     el("li", { class: "privacy-legend", role: "presentation" }, [
       el("span", {}, [el("i", { class: "personal", "aria-hidden": "true" }), t("Personal passage")]),
       el("span", {}, [el("i", { class: "sensitive", "aria-hidden": "true" }), t("Sensitive")])
@@ -292,7 +304,7 @@ function pruneEmptyPublicSections(root) {
     return !/[\p{L}\p{N}]/u.test(clone.textContent || "");
   };
   for (const list of within("ul, ol, dl, p, blockquote")) {
-    if (!list.isConnected || list.matches(".privacy-menu, .toc")) continue;
+    if (!list.isConnected || list.matches(".privacy-menu, .toc, [role='status'], [role='alert'], [aria-live]")) continue;
     if (list.matches("ul, ol, dl") && ![...list.children].some(c => !c.hidden && !emptyText(c))) { list.remove(); privacyRemoved = true; }
     else if (list.matches("p, blockquote") && !list.classList.contains("privacy-count") && emptyText(list) && !list.querySelector("img, svg, input, button")) { list.remove(); privacyRemoved = true; }
   }
@@ -440,7 +452,8 @@ readerStorage("co-rem-skin").then(saved => {
 Object.assign(UI.zh, {
   "Skin": "皮肤", "Porcelain": "冷瓷青翠", "Klein": "克莱因蓝", "Onion": "洋葱书系", "Classic": "经典黑白",
   "Porcelain skin": "冷瓷青翠皮肤", "Klein skin": "克莱因蓝皮肤", "Onion skin": "洋葱书系皮肤", "Classic skin": "经典黑白皮肤",
-  "Skin: {skin}": "切换皮肤：{skin}"
+  "{skin} design guide": "{skin}设计规范", "Skin design guide": "皮肤设计规范", "Choose a skin": "选择皮肤",
+  "Appearance": "外观", "Selected": "已选", "Back to Settings": "返回设置"
 });
 
 // ---------- helpers ----------

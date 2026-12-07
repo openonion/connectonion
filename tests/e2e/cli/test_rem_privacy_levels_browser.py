@@ -1,8 +1,9 @@
-"""Three privacy levels in the reader's top bar (#2840, first slice).
+"""Privacy scopes in the reader's top bar (#2840, #3646).
 
 Owner, 2026-11-19: «隐私级别过滤的那么一个按钮，也就跟翻译的按钮应该就在右上角…某些内容默认是蒙版或者默认是消失的…分到一级二级三级».
 全部显示 shows every labelled passage; 遮住敏感 (this computer's default) keeps each [sensitive] passage behind a
-curtain lifted one at a time; 只看公开 takes [personal] and [sensitive] out of the page. A remote reader starts at 只看公开.
+curtain lifted one at a time. A remote reader starts at 隐藏标注内容, which hides labelled passages.
+只看公开 also closes private notebook sections.
 """
 
 import os
@@ -130,7 +131,7 @@ def test_the_chosen_level_is_kept_on_this_device_after_a_reload(tmp_path, monkey
         browser.close()
 
 
-def test_a_remote_reader_starts_at_public_only(tmp_path, monkeypatch):
+def test_the_remote_default_hides_passages_and_public_only_closes_places(tmp_path, monkeypatch):
     from patchright.sync_api import sync_playwright
     path = _reader(tmp_path, monkeypatch)
     html = path.read_text()
@@ -141,8 +142,18 @@ def test_a_remote_reader_starts_at_public_only(tmp_path, monkeypatch):
         page.route("https://relay.example/**", lambda route: route.fulfill(body=html, content_type="text/html"))
         page.goto("https://relay.example/rem#r=people%2Fwren-hale.md")
         page.locator("#main h1").first.wait_for()
-        assert page.evaluate("privacyLevel", isolated_context=False) == "public"
+        control = page.locator("#display-menu")
+        assert control.inner_text() == "已隐藏标注"
         assert SECRET_SAYS not in page.evaluate("document.getElementById('main').innerHTML", isolated_context=False)
+        control.click()
+        selected = page.locator('.display-pop [data-level="passages"]')
+        assert selected.get_attribute("aria-checked") == "true"
+        page.locator('.display-pop [data-level="public"]').click()
+        page.locator("#main .public-gate").wait_for()
+        assert control.inner_text() == "只看公开"
+        page.reload()
+        page.locator("#main .public-gate").wait_for()
+        assert control.inner_text() == "只看公开"
         browser.close()
 
 
@@ -157,7 +168,7 @@ def test_the_control_sits_in_the_top_bar_reachable_on_a_phone_and_its_menu_is_on
         assert box["height"] >= 44 and box["x"] + box["width"] <= 390
         assert control.evaluate("n => !!n.closest('.top-end')")
         control.click()
-        assert page.locator(".display-pop [data-level]").count() == 3
+        assert page.locator(".display-pop [data-level]").count() == 4
         assert _topmost(page, ".display-pop")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         if SHOTS:
@@ -194,11 +205,13 @@ def test_at_the_default_level_no_sensitive_text_is_legible_anywhere(tmp_path, mo
         assert "hospital" not in page.evaluate(VISIBLE_TEXT, isolated_context=False)
         assert "prefers calls" in page.evaluate(VISIBLE_TEXT, isolated_context=False)  # personal still shows
         page.goto(path.as_uri() + "#q=hospital")
-        page.wait_for_timeout(500)
-        # The search box and its header echo the query itself; every result row must keep the passage covered.
+        page.locator("#main .reader-empty").wait_for()
+        assert page.locator("#main .hits li").count() == 0
+        # A publicly searchable name can return the page without disclosing its sensitive passages.
+        page.goto(path.as_uri() + "#q=Wren")
+        page.locator("#main .hits li").first.wait_for()
         rows = page.locator("#main .hits").evaluate_all("lists => lists.map(l => l.innerText).join(' ')").lower()
         shown = page.evaluate(VISIBLE_TEXT, isolated_context=False)
-        assert page.locator("#main .hits li").count() >= 1
         assert "hospital this month" not in shown and "in hospital" not in shown, rows
         # Lists draw a page's lead through the same row as tag pages and Today's links.
         page.goto(path.as_uri() + "#c=people")

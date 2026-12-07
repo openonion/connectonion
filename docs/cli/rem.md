@@ -1544,13 +1544,15 @@ and the render 35 s, plus 73 s for the details.
 
 ### Privacy levels, place by place
 
-The top bar has three levels. The notebook only ever marks what is *not* public (`[personal]`, `[sensitive]`), so
-the levels are defined by those marks and, for 只看公开, by one rule for the places nobody labels row by row.
+The top bar names the current privacy scope. Open it to change scope. On a phone
+the same menu holds interface language. The scopes use the notebook's
+`[personal]` and `[sensitive]` labels and a place rule for **Public only**.
 
 | Level | Labelled passages | Places about you |
 |---|---|---|
 | 全部显示 | shown | shown |
 | 遮住敏感 (this computer's default) | `[personal]` shown; each `[sensitive]` passage covered until tapped | shown |
+| 隐藏标注内容 (remote default) | taken out; the page says how many | shown |
 | 只看公开 (for sharing your screen) | taken out; the page says how many | closed, see below |
 
 A session turn is a labelled passage when its heading carries a level (`### 09:12 [sensitive]`) or the mark is
@@ -1572,10 +1574,10 @@ and a button back to 遮住敏感.
 | Organisations, Projects, Agents, Skills, Knowledge, Decisions, Principles, Memory changes | drawn, with labelled passages taken out |
 | Search and the knowledge graph | leave out pages of the closed places |
 
-A place is closed when 只看公开 was chosen, in the menu, in the command palette or as this device's saved level.
-A reader that only *starts* at 只看公开 because it is not on this computer keeps its places until someone chooses
-the level, and a shared snapshot is never closed: its content was already chosen for its reader. A sentence on an
-open page can still name a person; the rule closes places, it does not rewrite sentences.
+A place is closed when you choose **Public only**, in the menu or command palette,
+or when this device restores that choice. Remote readers begin at **Hide labelled
+passages**. A prepared shared snapshot keeps the sections already chosen for its
+reader. Open sections can still mention people in their unlabelled text.
 
 **How a covered passage is drawn.** At 遮住敏感 a sensitive passage is frosted glass, the way a chat app hides a
 spoiler: it keeps its length, its line breaks and its place, so clearing it moves nothing. What is blurred is a

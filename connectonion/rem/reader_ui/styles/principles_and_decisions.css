@@ -10,7 +10,7 @@
     animation: place-rise var(--t-draw) var(--spring-soft) both; animation-delay: calc(var(--i) * var(--t-stagger)); }
   .place-card:hover { box-shadow: var(--e2); transform: translateY(-2px); }
   .place-card:active { transform: translateY(0); transition-duration: var(--t-press); }
-  .place-sentence { margin: 0; font: var(--w-bold) var(--s-head)/var(--lh-head) var(--font); letter-spacing: -.015em; text-wrap: balance; color: var(--ink); }
+  .place-sentence { margin: 0; font: var(--w-bold) var(--s-title)/var(--lh-head) var(--font); letter-spacing: -.015em; text-wrap: balance; color: var(--ink); }
   .place-sentence a { color: inherit; text-decoration: none; }
   /* The whole card opens the principle; the decision links sit above that so each still goes to its own page. */
   .place-sentence a::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-card); }
@@ -25,7 +25,7 @@
     text-decoration: underline; text-decoration-color: var(--rule); text-decoration-thickness: var(--hair); text-underline-offset: 3px;
     transition: text-decoration-color var(--t-press) var(--ease-out); }
   .place-from a:hover { text-decoration-color: var(--ink); }
-  .place-reach { margin: auto 0 0; padding-top: var(--u3); border-top: var(--hair) solid var(--rule); color: var(--grey); font: var(--s-ui)/var(--lh-body) var(--font); }
+  .place-reach { margin: auto 0 0; padding-top: var(--u3); border-top: var(--hair) solid var(--rule); color: var(--grey); font: var(--s-body)/var(--lh-body) var(--font); }
 
   /* The row every list here shares: a name in bold, one grey sentence, a date in words. */
   .place-rows { list-style: none; margin: 0; padding: 0; border-top: var(--hair) solid var(--rule); }
@@ -78,7 +78,7 @@
   @media (max-width: 1100px) { .place-cards { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 719px) {
     .place-card { padding: var(--u3); }
-    .place-sentence { font-size: var(--s-title); }
+    .place-sentence { font-size: var(--s-lead); }
     .place-from a { display: flex; align-items: center; min-height: 44px; padding: 0; }
     .place-row { grid-template-columns: minmax(0, 1fr) auto; }
     .place-line { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

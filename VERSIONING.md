@@ -400,7 +400,15 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7
+## Current Version: 1.9.8a1
+Preview 1.9.8a1 brings REM's four skin guides into Settings and improves
+privacy scope, mobile replies and shared reader layout.
+See the [preview notes](docs/releases/1.9.8a1.md).
+
+- 1.9.8a1 (REM skin settings and reader audit fixes, #3643 and #3646).
+
+### Stable release: 1.9.7
+
 Stable 1.9.7 is 1.9.7rc44's code, released by the owner's decision on 2026-12-07 after forty-four
 release candidates. Published candidates are labelled Beta; this release moves the PyPI classifier to
 Production/Stable. The opt-in browser suites (`CO_REM_BROWSER_TEST=1`) were red on main at release (#2868, #3521,

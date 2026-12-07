@@ -40,3 +40,39 @@ def test_a_skill_page_opens_at_the_same_frame_width_as_an_org_page(tmp_path):
         assert frames["skill"] == frames["org"] == frames["project"], frames
         assert 1080 <= frames["skill"][1] <= 1140, frames
         browser.close()
+
+
+def test_frames_follow_navigation_and_remain_stable_when_switching_skins(tmp_path):
+    from patchright.sync_api import sync_playwright
+    from connectonion.rem import reader as rem_reader
+    from rem_reader_notebook import build
+
+    root = build(tmp_path / "rem", datetime(2026, 11, 20, tzinfo=timezone.utc))
+    sessions = root / "sessions"
+    sessions.mkdir(exist_ok=True)
+    (sessions / "field-review.md").write_text("# Field review\n\nReview the field notes.\n", encoding="utf-8")
+    snapshot = tmp_path / "frame.html"
+    snapshot.write_text(rem_reader.render(root, local=True), encoding="utf-8")
+    with sync_playwright() as api:
+        browser = api.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.route("http*://**/*", lambda request: request.abort())
+        page.goto(snapshot.as_uri())
+        main = page.locator("#main")
+        page.evaluate("location.hash = 'c=sessions'")
+        page.get_by_role("heading", name="Undated").wait_for()
+        for route, layout in (("", "workspace"), ("c=orgs", "directory"),
+                              ("r=orgs%2Ffernhill-labs.md", "reading"),
+                              ("q=harbour", "directory"), ("view=graph", "workspace"),
+                              ("c=knowledge&view=entries", "directory"), ("view=agenda", "workspace")):
+            page.evaluate("(route) => { location.hash = route }", route)
+            page.wait_for_function("layout => document.querySelector('#main').dataset.layout === layout",
+                                   arg=layout)
+        for skin in ("porcelain", "klein", "onion", "classic"):
+            page.evaluate("skin => setSkin(skin)", skin, isolated_context=False)
+            assert main.get_attribute("data-layout") == "workspace"
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert main.evaluate("el => getComputedStyle(el).paddingInlineStart") == "16px", skin
+            page.set_viewport_size({"width": 1600, "height": 900})
+            assert main.evaluate("el => getComputedStyle(el).maxWidth") == "1200px", skin
+        browser.close()

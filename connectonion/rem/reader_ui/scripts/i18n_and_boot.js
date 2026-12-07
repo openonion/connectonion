@@ -446,7 +446,7 @@ const UI = {
     "Show the whole letter": "展开全文",
     "REM drafted this reply from the thread.": "REM 根据这段往来起草了这封回复。",
     "Discard your changes to this reply?": "放弃对这封回复的修改？",
-    "Answer REM's question on the right first: {what}": "先在右边回答 REM 的问题：{what}",
+    "Answer in Reply assistance first: {what}": "请先在「回复辅助」中回答：{what}",
     "Reply body": "回信正文",
     "The thread": "往来邮件",
     "Skip": "跳过",
@@ -738,7 +738,7 @@ const UI = {
     "No agent sessions yet.": "还没有智能体会话。",
     "See what you worked on with your coding agents, including decisions and follow-ups.": "在这里回顾你与编程智能体的工作、决定和后续事项。",
     "Search sessions": "搜索会话",
-    "Search what you typed and what the agent replied": "搜你说过的话和 agent 的回复",
+    "Search messages and replies": "搜索消息和回复",
     "Agent": "智能体",
     "Agent request": "给智能体的请求",
     "Owner unconfirmed": "待确认负责人",
@@ -1546,8 +1546,10 @@ function toggleLangMenu(open) {
 function renderDisplayMenu() {
   const button = document.getElementById("display-menu");
   if (!button) return;
-  button.textContent = t("Display");
-  button.setAttribute("aria-label", t("Display") + ": " + t(PRIVACY_WORDS[privacyLevel][0]));
+  const [word, description, short] = PRIVACY_WORDS[privacyScope()];
+  button.textContent = t(short);
+  button.title = t(description);
+  button.setAttribute("aria-label", t(short) + " · " + t("Display") + " · " + t(word));
   button.onclick = event => { event.stopPropagation(); toggleDisplayMenu(); };
 }
 function toggleDisplayMenu(open) {
@@ -1560,12 +1562,7 @@ function toggleDisplayMenu(open) {
     item.onclick = () => { toggleDisplayMenu(false); button.focus(); if (uiLanguage !== code) document.getElementById("lang-toggle").click(); };
     return item;
   });
-  const levels = PRIVACY_LEVELS.map(level => {
-    const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyLevel), "data-level": level },
-      [el("span", { text: t(PRIVACY_WORDS[level][0]) }), el("small", { text: t(PRIVACY_WORDS[level][1]) })]);
-    item.onclick = () => { toggleDisplayMenu(false); button.focus(); if (level === "cover") forgetLifts(); setPrivacy(level); };
-    return item;
-  });
+  const levels = privacyMenuItems(toggleDisplayMenu, button);
   const { parts } = langParts();
   const cmdBtn = el("button", { type: "button", role: "menuitem", class: "dp-cmd", style: "display:block;width:100%;min-height:44px;margin-top:6px;padding:8px 12px;border:0;border-radius:var(--radius);background:var(--well);color:var(--ink);font:inherit;text-align:left;cursor:pointer", text: "⌘K · " + t("Command palette") });
   cmdBtn.onclick = () => { toggleDisplayMenu(false); openPalette(); };

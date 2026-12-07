@@ -112,16 +112,12 @@ def test_a_tall_rail_shows_every_place_in_order_and_has_no_more(browser, tmp_pat
 
 def test_the_keyboard_walks_the_rail_in_the_order_you_see(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
-    walked = []
-    for _ in range(30):
+    # The logo and Today have the same href but are distinct keyboard stops.
+    stops = [".skip", ".rail .brand", *(f'#nav > a[href="{href}"]' for href in ORDER),
+             ".rail .settings-open", ".rail .nav.you"]
+    for selector in stops:
         page.keyboard.press("Tab")
-        stop = page.evaluate("""() => { const a = document.activeElement; if (!a.closest('.rail')) return null;
-          return a.matches('.nav.more') ? 'more' : a.matches('.settings-open') ? 'settings' : a.matches('.nav.you') ? 'you' : a.getAttribute('href'); }""")
-        if stop and stop not in walked:
-            walked.append(stop)
-    rail = page.evaluate(RAIL)
-    assert [stop for stop in walked if stop in ORDER] == ORDER == rail["places"]  # every place is a tab stop, in order
-    assert walked[-2:] == ["settings", "you"] and "more" not in walked  # More is not there to stop at
+        assert page.locator(selector).evaluate("node => node.matches(':focus-visible')"), selector
 
 
 SCROLL = """() => {
@@ -188,3 +184,16 @@ def test_a_category_with_no_page_yet_is_not_a_place(browser, tmp_path, monkeypat
     assert "#c=principles" not in rail["places"] + rail["menu"] and "#c=works" not in rail["places"] + rail["menu"]
     assert rail["places"] == [place for place in ORDER if place in rail["places"]] and not rail["more"]
     assert {"#c=knowledge", "#c=skills", "#c=decisions", "#view=changes"} <= set(rail["places"]) and "#c=agenda" not in rail["places"]
+
+
+def test_the_active_place_stays_marked_when_more_is_closed(browser, tmp_path, monkeypatch):
+    page = _page(browser, _open(tmp_path, monkeypatch), 390, 844, "#c=decisions", phone=True)
+    more = page.locator("#tabbar .nav-toggle")
+    assert more.get_attribute("aria-current") == "location"
+    assert more.get_attribute("aria-expanded") == "false"
+    assert more.evaluate("n => getComputedStyle(n, '::before').borderTopWidth") == "2px"
+    more.click()
+    assert page.locator('#nav a[aria-current="page"]').get_attribute("href") == "#c=decisions"
+    page.locator('#nav a[href="#c=people"]').click()
+    page.wait_for_selector('#tabbar a[href="#c=people"][aria-current="page"]')
+    assert more.get_attribute("aria-current") in (None, "false")

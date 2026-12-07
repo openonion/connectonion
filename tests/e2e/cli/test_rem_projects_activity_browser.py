@@ -152,6 +152,12 @@ def test_time_scrolls_back_and_forward_without_an_end_and_today_returns(reader):
     now = first.locator(".pa-c.now")
     assert now.evaluate(in_view)  # it opens on this week
     assert time.evaluate("n => n.scrollLeft") > 0
+    # A queued scroll can reach an outgoing timeline after its layout is gone.
+    time.evaluate("""n => {
+      n.style.display = 'none';
+      paEdge(n, []);
+      n.style.removeProperty('display');
+    }""", isolated_context=False)
     before, earliest = first.locator(".pa-c").count(), first.locator(".pa-c").first.get_attribute("data-w")
     for _ in range(3):  # back, and back again: there is no first week
         held = first.locator(".pa-c").count()
