@@ -54,9 +54,9 @@ function finishListRender() {
     if (saved.panes[i]) node.scrollTo(...saved.panes[i]);
   });
   if (saved.opener) {
-    const group = document.getElementById(saved.openerGroup) || document.getElementById("main");
-    const links = group.querySelectorAll("a[href=" + CSS.escape(saved.opener) + "]");
-    [...links].find(link => !link.closest("details:not([open])") && link.getClientRects().length)?.focus({ preventScroll: true });
+    const group = saved.openerGroup && document.getElementById(saved.openerGroup);
+    const links = (group || document.getElementById("main")).querySelectorAll("a[href=" + CSS.escape(saved.opener) + "]");
+    [...links].find(link => link.getClientRects().length)?.focus({ preventScroll: true });
   }
 }
 

@@ -91,9 +91,18 @@ def test_a_principle_is_a_card_that_says_which_decisions_it_came_from(tmp_path, 
     links = page.locator(".place-from a").evaluate_all("links => links.map(a => a.getAttribute('href'))")
     assert len(links) == 10 and all(link.startswith("#r=decisions%2F") for link in links)
     cards.nth(1).locator(".place-from summary").click()
-    cards.nth(1).locator(".place-from a").first.click()
+    evidence_link = cards.nth(1).locator(".place-from a").first
+    assert first.locator(f'a[href="{evidence_link.get_attribute("href")}"]').is_visible()
+    evidence_link.press("Enter")
     page.wait_for_selector(".place", state="detached")
     assert "Scheduling rides a tick, not a calendar" in page.locator("#main h1").first.inner_text()
+    page.go_back()
+    page.locator(".place-cards").wait_for()
+    assert page.locator(".place-from[open]").count() == 2
+    assert evidence_link.evaluate("link => document.activeElement === link")
+    cards.nth(1).locator(".place-sentence a").click()
+    page.locator(".entry-drawn").wait_for()
+    assert page.locator(".entry-drawn a").count() == 3  # legacy ./decision.md links
     assert page.broken == []
     page.close()
 
