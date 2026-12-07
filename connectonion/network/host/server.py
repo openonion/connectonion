@@ -930,7 +930,8 @@ def _create_handoff_lifespan(co_dir: Path):
 
 
 def _create_rem_upgrade_lifespan(rem_root):
-    """A Host that serves REM notices an upgrade under it and starts the build that replaces it when idle (#3112)."""
+    """A Host that serves REM notices an upgrade under it and starts the build that replaces it when idle (#3112),
+    and starts the owner's remote page (REMOTE_PAGE) at once so the first remote open finds it (#3573)."""
     if rem_root is None:
         return None, None
     from ...rem import live_host
@@ -947,6 +948,11 @@ def _create_rem_upgrade_lifespan(rem_root):
 
     async def on_startup():
         threading.Thread(target=watch, name="rem-upgrade-watch", daemon=True).start()
+        # The remote reader's page is started now, not on the first WIKI_READ: the cache sits in the
+        # OS temp folder, which macOS clears, and a missing page answered "preparing" (#3573).
+        if rem_root.is_dir():
+            from ...rem.reader import REMOTE_PAGE, cached_page
+            threading.Thread(target=cached_page, args=(rem_root, REMOTE_PAGE), name="rem-remote-prewarm", daemon=True).start()
 
     async def on_shutdown():
         stop.set()

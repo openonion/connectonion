@@ -661,9 +661,35 @@ def test_the_upgrade_watch_keeps_looking_after_a_half_written_install(monkeypatc
             raise SyntaxError("half-written _version.py")
         done.set()
     monkeypatch.setattr(live_host, "notice_upgrade", notice)
+    monkeypatch.setattr(reader, "cached_page", lambda root, name: (None, False))
     start, stop = server._create_rem_upgrade_lifespan(tmp_path)
     asyncio.run(start())
     assert done.wait(2) and ticks[:2] == [tmp_path, tmp_path]
+    asyncio.run(stop())
+
+
+def test_a_host_starts_building_the_remote_page_when_it_starts(monkeypatch, tmp_path):
+    """#3573: the saved shared.html lives in the OS temp folder, which macOS clears. A Host
+    that serves REM starts its build at startup, so the first remote open is not 'preparing'."""
+    import asyncio
+    import threading
+    from connectonion.network.host import server
+    spawned, done = [], threading.Event()
+    monkeypatch.setattr(reader.subprocess, "Popen", lambda args, **kw: spawned.append(args) or done.set())
+    start, stop = server._create_rem_upgrade_lifespan(tmp_path)
+    asyncio.run(start())
+    assert done.wait(5), "no build of the remote page was started"
+    asyncio.run(stop())
+    assert spawned[0][-1] == "remote" and str(tmp_path) in spawned[0]
+    [thread.join(5) for thread in threading.enumerate() if thread.name == "rem-remote-prewarm"]
+
+
+def test_a_host_without_its_notebook_folder_starts_no_build(monkeypatch, tmp_path):
+    import asyncio
+    from connectonion.network.host import server
+    monkeypatch.setattr(reader.subprocess, "Popen", lambda *a, **k: pytest.fail("built a missing notebook"))
+    start, stop = server._create_rem_upgrade_lifespan(tmp_path / "missing")
+    asyncio.run(start())
     asyncio.run(stop())
 
 
