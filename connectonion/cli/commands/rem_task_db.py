@@ -38,9 +38,12 @@ def _pretty(value):
 
 
 def sqlite_migrate(ctx, handle, write):
-    from ...rem import task_db
+    from ...rem import migrate, task_db
+    from ...rem.files import RemError
 
     def operation(root):
+        if ctx.obj["default_root"] and not root.exists() and migrate.old_root().is_dir():
+            raise RemError("Found an older co wiki notebook. Copy it and specify the copy with --root.")
         report = task_db.migrate(root, write=write)
         return report, VERIFY if report["active"] else [*MIGRATE, "--write"]
 
@@ -51,7 +54,7 @@ def sqlite_migrate(ctx, handle, write):
             return f"Imported Task records: {report['imported']}. notebook.db now stores Tasks."
         return "Task SQLite storage is active. No new Task records were imported."
 
-    handle(ctx, operation, MIGRATE, draw=draw)
+    handle(ctx, operation, ["task", "migrate", "--help"], draw=draw)
 
 
 def add_task_db_commands(app, handle):

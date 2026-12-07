@@ -173,10 +173,12 @@ def test_task_dry_run_does_not_carry_over_the_legacy_notebook(tmp_path, monkeypa
     legacy = tmp_path / ".co" / "wiki"
     legacy.mkdir(parents=True)
     runner = CliRunner()
-    result = runner.invoke(app, ["rem", "task", "migrate", "--sqlite", "--dry-run"])
-    assert result.exit_code == 0, (result.output, result.exception)
-    assert legacy.is_dir()
-    assert not (tmp_path / ".co" / "rem").exists()
+    for flag in ("--dry-run", "--write"):
+        result = runner.invoke(app, ["rem", "task", "migrate", "--sqlite", flag])
+        assert result.exit_code == 1, (result.output, result.exception)
+        assert "older co wiki notebook" in result.output
+        assert legacy.is_dir()
+        assert not (tmp_path / ".co" / "rem").exists()
 
 
 def test_markdown_export_round_trips_unicode_line_separators(tmp_path):
