@@ -14,3 +14,17 @@ images:
     viewport: 390x844, light
     commit: b5cd7f065b2aaec5ea5c693d6f09f2406da3c1c3
     source_run: Local Chrome fixture with a generated contact and message.
+  - file: remote-owner-page.webp
+    alt: The owner's remote page with two upcoming meetings, the week strip and four items waiting on him.
+    caption: The page served to the owner on another device now carries his Agenda and calendar.
+    scenario: Build the remote and shared pages from the invented fixture notebook with a saved calendar and to-dos.
+    viewport: 1280x860, light
+    commit: e60615d2385386ae9b98bfc28b8d6030bc986f30
+    source_run: Local headless Chrome capture of the cached remote.html from the fictional fixture notebook, issue 3573.
+  - file: shared-page.webp
+    alt: The shared page with the same waiting items but no meetings or calendar, marked Passages hidden.
+    caption: The page shared with other people still leaves out the owner's meetings and to-dos.
+    scenario: Same fixture notebook, cached shared.html.
+    viewport: 1280x860, light
+    commit: e60615d2385386ae9b98bfc28b8d6030bc986f30
+    source_run: Local headless Chrome capture of the cached shared.html from the fictional fixture notebook, issue 3573.
