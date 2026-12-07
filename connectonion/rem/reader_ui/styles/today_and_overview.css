@@ -494,3 +494,7 @@
 .state-done .bot-dot { background: var(--grey); }
 .settings-keys-row a { display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; padding: 8px 0; }
 .settings-keys-row a > span:not(.icw) { flex: 1; }
+.task-questions .task-question { padding: 0.75rem 0; overflow-wrap: anywhere; }
+.task-question p { margin: 0.25rem 0; white-space: pre-line; }
+.task-question [role="status"]:empty { display: none; }
+.task-question-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }

@@ -146,3 +146,12 @@ later step generates them from the tasks. Running the migration again creates no
 `source` key and a history line already present is not added again.
 
 To undo it, delete `<notebook>/tasks/`. Nothing else was written.
+
+
+### Local Today questions
+
+A Task question marked `from=local:today` appears in the owner's Today reader
+when it is open and has choices. The live reader records the chosen option
+against the exact version displayed. It closes the Task after its last
+question. Local answers are kept in Task history. The reader leaves questions
+addressed to a native session or Bot on their existing paths.
