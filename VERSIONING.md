@@ -400,12 +400,12 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a8
-Preview 1.9.8a8 gives the owner his own page when he opens co rem from another
-device, with his Agenda, calendar and to-dos, and the Host builds it at start.
-It also adds a policy migration dry run and caps discovery questions. See the
-[preview notes](docs/releases/1.9.8a8.md).
+## Current Version: 1.9.8a9
+Preview 1.9.8a9 stops WeChat contacts with no email address from scanning the
+whole mailbox, which parked every investigation of a night at its 10-minute
+deadline. See the [preview notes](docs/releases/1.9.8a9.md).
 
+- 1.9.8a9 (WeChat-only people no longer scan the whole mailbox, #3682).
 - 1.9.8a8 (the owner's remote page built at Host start, #3573; policy migration dry run, #3662; discovery question budget, #3659).
 - 1.9.8a7 (Task migration into notebook.db, replay verification, and Markdown export, #3662).
 - 1.9.8a6 (Gmail draft discovery and pending device Tasks, #3659).
