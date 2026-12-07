@@ -85,8 +85,10 @@ def _plan(pays: str, reading: dict | None, unknown: str) -> dict:
 
 def _balance(provider: Provider, *, timeout: float) -> float | None:
     """`balance_usd` from OpenOnion's own endpoint, or None when it cannot be read."""
-    import os
-    key = next((os.environ.get(name) for name in provider.credential if os.environ.get(name)), "")
+    # The key from the selected env file, as `co status` resolves it: the Host's process environment
+    # often does not carry it, and reading only os.environ left the balance blank (#3664).
+    from .. import model_providers
+    key = model_providers._key(provider)
     if not key:
         return None
     from ..backend import backend_url   # the one place the origin is decided, so a staging or local backend is honoured

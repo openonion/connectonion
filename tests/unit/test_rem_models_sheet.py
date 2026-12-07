@@ -12,7 +12,7 @@ from connectonion.rem.reader import TEMPLATE
 
 NAMES = ["modelsSection", "modelsRunnerRow", "modelsSwitchRow", "modelsLocalModel", "modelsLevelRow",
          "modelsChoose", "modelsStagesBox", "modelsSelect", "modelsOptions", "modelsProviders",
-         "modelsUndoRow", "modelIsLocal", "modelKey", "modelWords", "modelRunnerWords", "modelsLive"]
+         "modelsUndoRow", "modelsFundingWords", "modelIsLocal", "modelKey", "modelWords", "modelRunnerWords", "modelsLive"]
 
 
 def _source():
@@ -46,8 +46,8 @@ const el = (tag, attrs = {{}}, children = []) => {{
   return node;
 }};
 const REM = {json.dumps(data)};
-let MODELS = REM.__providers ? {{ providers: REM.__providers }} : null;
-if (MODELS) delete REM.__providers;
+let MODELS = REM.__providers ? {{ providers: REM.__providers, choices: REM.__choices }} : null;
+if (MODELS) {{ delete REM.__providers; delete REM.__choices; }}
 let MODELS_ERROR = "", MODELS_BUSY = false;
 const MODEL_RUNNER_NAMES = {{ codex: "Codex", "claude-code": "Claude Code", coai: "ConnectOnion" }};
 const hostPost = () => Promise.reject(new Error("no host in a test"));
@@ -140,10 +140,34 @@ def test_undo_appears_only_when_the_host_holds_something_to_put_back():
         node.get("text") or "" for node in _node(_run(None, data={"models": undoable, "__providers": PROVIDERS}, live=True)))
 
 
+CHOICES = [{"id": "gpt-6.1-terra", "provider": "codex", "own": True}, {"id": "gpt-6.1-sol", "provider": "codex", "own": True},
+           {"id": "gpt-6-luna", "provider": "codex", "own": True}]
+
+
+def test_the_picker_offers_the_runners_choices_and_nothing_it_cannot_run():
+    """#3664: with the Host's choices, a Codex picker holds Codex's models, not Ollama's or Google's."""
+    section = _run(None, data={"models": MAPPING, "__providers": PROVIDERS, "__choices": CHOICES}, live=True)
+    level_pick = [node for node in _node(section, tag="select") if "model-select" in (node.get("class") or "")][0]
+    options = [node.get("value") for node in level_pick["children"]]
+    assert options == ["default", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-luna"]
+    assert level_pick.get("value") == "gpt-6-luna"
+
+
+def test_each_provider_says_whose_money_it_spends_and_what_is_left():
+    providers = [{**PROVIDERS[0], "funding": {"kind": "local", "pays": "this Mac", "balance_usd": None, "limit": None, "unknown": ""}},
+                 {"provider": "co", "prefix": "co/", "endpoint": "https://oo.openonion.ai/v1", "reachable": True, "connected": True,
+                  "models": [], "connect_command": "",
+                  "funding": {"kind": "credits", "pays": "OpenOnion credits", "balance_usd": 4.22, "limit": None, "unknown": ""}}]
+    section = _run(None, data={"models": MAPPING, "__providers": providers}, live=True)
+    text = " ".join(node.get("text") or "" for node in _node(section))
+    assert "OpenOnion credits · $4.22 left" in text and "this Mac" in text
+
+
 def test_every_new_word_has_its_chinese_twin():
     _functions, zh = _source()
     for english in ("Models", "Runner", "Providers", "Use Ollama for every level", "Use my cloud models",
-                    "Undo the last model change", "Give one stage its own model", "not connected", "medium"):
+                    "Undo the last model change", "Give one stage its own model", "not connected", "medium",
+                    "{pays} · ${balance} left"):
         assert english in zh, english
     section = _run(None, data={"models": MAPPING}, live=False, language="zh")
     words = " ".join(node.get("text") or "" for node in _node(section))
