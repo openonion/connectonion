@@ -19,7 +19,7 @@ from __future__ import annotations
 import os
 
 from .. import model_providers
-from ..model_providers import OLLAMA_BASE_URL, Provider, ProviderState, bare
+from ..model_providers import OLLAMA_BASE_URL, Provider, ProviderState, bare, shown
 from . import funding
 from .config import LEVEL_MODELS, RUNNERS, level_rows, run_on
 from .files import RemError
@@ -66,16 +66,74 @@ def survey(config: dict, *, routes: dict | None = None, timeout: float = model_p
         state = model_providers.state(provider, timeout=timeout)
         rows.append({"provider": provider.id, "prefix": provider.prefix, "endpoint": state.endpoint,
                      "reachable": state.reachable, "connected": state.connected, "reason": state.reason,
-                     "detail": state.detail, "models": state.models,
+                     "detail": state.detail, "models": state.models or _managed(provider, state),
                      "funding": funding.for_provider(provider, reachable=state.reachable),
                      "connect_command": "" if state.reachable else _connect(provider, state)})
-    saved = mapping(config, routes)
+    saved = {**mapping(config, routes), "choices": choices(config, rows, routes=routes, catalogue=_codex_catalogue())}
     pays = {row["provider"]: row["funding"] for row in rows}
     for level in saved["levels"]:
         level["pays"] = funding.for_level(level["model"], config, pays)["pays"]
     return {**saved, "runner_funding": funding.for_runner(config, reading=reading), "providers": rows,
             "note": ("A provider-qualified model (ollama/<model>, co/<model>, groq/<model>, openrouter/<model>, "
                      "grok/<model>, mistral/<model>) runs on runner coai only.")}
+
+
+# The Claude Code aliases a notebook can name; it publishes no catalogue to ask.
+CLAUDE_MODELS = ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+# Raw provider ids that are not chat models: speech, images, video, embeddings (#3664).
+NOT_TEXT = ("tts", "imagen", "image", "embedding", "veo", "audio", "whisper", "transcribe", "realtime", "moderation", "aqa")
+
+
+def choices(config: dict, rows: list[dict], *, routes: dict | None = None, catalogue: list[str] = ()) -> list[dict]:
+    """What a picker offers: only models the notebook's runner can run, its own first (#3664).
+
+    Codex offers its own catalogue (`codex debug models`), Claude Code its aliases,
+    ConnectOnion our managed `co/` models, then every reachable provider's text
+    models. Whatever the notebook already runs is always offered, so a picker
+    never hides the current choice.
+    """
+    from ..core.usage import FREE_MANAGED_MODELS, PAID_MANAGED_MODELS
+    runner = config["runner"]
+    own = {"codex": list(catalogue) or sorted(set(LEVEL_MODELS.values())), "claude-code": list(CLAUDE_MODELS),
+           "coai": [*FREE_MANAGED_MODELS, *PAID_MANAGED_MODELS]}[runner]
+    found = [{"id": name, "provider": runner if runner != "coai" else "co", "own": True} for name in own]
+    if runner == "coai":
+        for row in rows:
+            if row["provider"] == "co" or not row["reachable"]:
+                continue
+            found += [{"id": row["prefix"] + model["id"], "provider": row["provider"], "own": False}
+                      for model in row["models"] if not any(word in model["id"].lower() for word in NOT_TEXT)]
+    current = [str(model) for model in (config.get("models") or {}).values()]
+    current += [str(route["model"] if isinstance(route, dict) else route) for route in (routes or {}).values()]
+    seen, unique = set(), []
+    for choice in found + [{"id": name, "provider": shown(name, runner), "own": False} for name in current if name != "default"]:
+        if choice["id"] not in seen:
+            seen.add(choice["id"])
+            unique.append(choice)
+    return unique
+
+
+def _managed(provider: Provider, state: ProviderState) -> list[dict]:
+    """OpenOnion's managed models: it has no list route, so a connected `co` showed "0 models" (#3664)."""
+    if provider.id != "co" or not state.reachable:
+        return []
+    from ..core.usage import FREE_MANAGED_MODELS, PAID_MANAGED_MODELS
+    return [{"id": name.removeprefix("co/"), "params": "", "quantization": "", "context": None}
+            for name in (*FREE_MANAGED_MODELS, *PAID_MANAGED_MODELS)]
+
+
+def _codex_catalogue() -> list[str]:
+    """Codex's own listed models, or [] when Codex cannot be asked: the defaults then stand in."""
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which("codex"):
+        return []
+    try:
+        listed = subprocess.run(["codex", "debug", "models"], capture_output=True, text=True, timeout=5)
+        return [model["slug"] for model in json.loads(listed.stdout)["models"] if model.get("visibility") == "list"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return []
 
 
 def _connect(provider: Provider, state: ProviderState) -> str:

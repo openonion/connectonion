@@ -1057,7 +1057,13 @@ function modelsOptions(current, blank) {
     ? [el("option", { value: "", text: blank })]
     : [el("option", { value: "default", text: t("The runner's default model") })];
   const known = new Set(options.map(option => option.value));
-  for (const provider of MODELS?.providers || []) {
+  // The Host's choices are what this runner can run, its own first (#3664); an older Host sends none.
+  for (const choice of MODELS?.choices || []) {
+    if (known.has(choice.id)) continue;
+    known.add(choice.id);
+    options.push(el("option", { value: choice.id, text: choice.id }));
+  }
+  if (!MODELS?.choices) for (const provider of MODELS?.providers || []) {
     if (!provider.reachable || !provider.models.length) continue;
     for (const model of provider.models) {
       const value = (provider.prefix || "") + model.id;
@@ -1080,9 +1086,18 @@ function modelsProviders(providers) {
     box.appendChild(el("div", { class: "set-model-provider" }, [
       el("span", { class: "set-model-provider-name", text: provider.provider }),
       el("span", { class: "set-model-provider-state", text: provider.reachable ? state : provider.endpoint + " · " + state }),
-      provider.connect_command ? el("code", { class: "set-model-fix", text: provider.connect_command }) : null]));
+      provider.connect_command ? el("code", { class: "set-model-fix", text: provider.connect_command }) : null,
+      provider.funding ? el("span", { class: "set-model-funding set-note", text: modelsFundingWords(provider.funding) }) : null]));
   }
   return box;
+}
+
+// Whose money a provider spends and, where it can be read, what is left (#3541, #3664).
+function modelsFundingWords(funding) {
+  const pays = t(funding.pays);
+  if (typeof funding.balance_usd === "number") return t("{pays} · ${balance} left", { pays, balance: funding.balance_usd.toFixed(2) });
+  if (funding.limit && typeof funding.limit.used_percent === "number") return t("{pays} · {used}% used", { pays, used: funding.limit.used_percent });
+  return pays;
 }
 
 function modelsUndoRow() {
@@ -1110,6 +1125,8 @@ Object.assign(UI.zh, {
   "nothing answers at {endpoint}": "{endpoint} 没有响应",
   "Not saved": "没有保存", "Try again": "再试一次",
   "Reading the providers…": "正在读取提供方…",
+  "{pays} · ${balance} left": "{pays} · 还剩 ${balance}", "{pays} · {used}% used": "{pays} · 已用 {used}%",
+  "this Mac": "这台 Mac", "OpenOnion credits": "OpenOnion 额度",
   "The provider list could not be read; the saved mapping is above.": "读不到提供方列表；上面的映射是已保存的。",
   "Model for {level}": "{level}用的模型", "Model for {stage}": "{stage}用的模型",
   "{stage} uses {run}": "{stage} 用 {run}", ", the rest of {level} uses {model}": "，{level}的其余用 {model}",
