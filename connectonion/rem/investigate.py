@@ -953,6 +953,15 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
                 rows = [r for address in emails
                         for r in (_patient(client.list_with, address, begin.isoformat(), finish.isoformat()) or [])]
                 searched += f"; searched on the server for {', '.join(emails)}"
+            elif record.startswith("people/") and any(h.startswith("wxid_") for h in handles):
+                # 2026-12-08: a WeChat contact has a wxid and a display name ("AF",
+                # "Alicia"), no address. Scanning every header of the mailbox to match
+                # that name ran each of them into the 10-minute deadline: one night
+                # parked 35 such pages and finished no investigation. A chat contact's
+                # name is not an address; their mail is found once an address is known.
+                # A person mapped from mail by name alone still scans, as before.
+                rows = []
+                searched += "; no address on the page, so the mailbox was not scanned"
             else:
                 rows, cursor = [], begin
                 while cursor < finish:
