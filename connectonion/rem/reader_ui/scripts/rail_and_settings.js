@@ -223,6 +223,7 @@ function renderTabbar(active, places, mine) {
 }
 function openSettings() {
   askTranslateStatus();
+  askModels();
   const sheet = document.getElementById("settings");
   if (!sheet.open) sheet.showModal();
 }
@@ -307,6 +308,7 @@ function renderSettings() {
     ]),
     // replaceChildren writes a null as the word "null": the rows only the live page has are left out instead.
     notebookLanguages(), ...[translating && row("Translate pages", translating), ignoredSendersList()].filter(Boolean),
+    ...[modelsSection()].filter(Boolean),
     el("div", { class: "set-rem" }, [icon("moon"), el("span", { class: "set-state", text: words })]),
     el("div", { class: "memory-legend" }, [el("span", { class: "memory-legend-dot", "aria-hidden": "true", text: "●" }), " " + t("updated last night") + "  ",
       el("span", { class: "uncertain-marker", "aria-hidden": "true", text: "◌" }), t("not confirmed by sources")]),
@@ -870,3 +872,248 @@ if (typeof updatedMarker === "function") {
   };
 }
 
+
+// Models (#3496 PR 2): the runner and the five levels in the one place a model can be changed, because a
+// model REM cannot run is a failure at 01:00, not here. The rows come from REM.models, the page's own saved
+// mapping, so drawing them never waits on a provider; the provider list arrives with GET /rem/models the
+// first time the sheet opens. Every change is one POST — set_config(check=True) behind it — and the Host
+// keeps the previous files byte for byte, so Undo puts back the exact mapping rather than a re-written one.
+let MODELS = null;          // the Host's {mapping, providers} once asked; null until then
+let MODELS_ERROR = "", MODELS_BUSY = false;
+
+function modelsLive() {
+  return liveHere() && !!REM.models;
+}
+// A model that names its provider can only run on ConnectOnion's own loop (co_ai/harness.py).
+function modelIsLocal(model) {
+  return /^(?:ollama|co|groq|openrouter|grok|mistral)\//.test(model || "");
+}
+// The config key of a level row: "level 1" is models.level1, and investigation is models.investigate.
+function modelKey(row) {
+  return row.level === "investigate" ? "investigate" : row.level.replace("level ", "level");
+}
+function modelWords(row) {
+  return t("{run} at {effort}", { run: row.run_on, effort: t(row.effort) });
+}
+
+// The provider list is asked for once per sheet, and only in the live reader: a saved copy has no Host.
+async function askModels(again) {
+  if (!modelsLive() || (MODELS && !again)) return;
+  MODELS_BUSY = true; renderSettings();
+  const reply = await fetch("/rem/models").then(response => response.json().then(body => ({ ...body, ok: response.ok })), () => ({ ok: false }));
+  MODELS_BUSY = false;
+  if (reply.ok) {
+    // The Host, not the page build, holds the one Undo: a page built before the change must not say
+    // "nothing to put back" while the Host still can (the build runs in another process).
+    MODELS = reply; MODELS_ERROR = "";
+    REM.models.can_undo = !!reply.can_undo;
+  } else if (reply.error) MODELS_ERROR = reply.error;
+  renderSettings();
+}
+
+// One change, one reply: the saved mapping, or the server's refusal in its own words (it says what to run).
+async function saveModels(body) {
+  MODELS_BUSY = true; MODELS_ERROR = ""; renderSettings();
+  const reply = await hostPost("/rem/models", body);
+  MODELS_BUSY = false;
+  if (!reply.ok) {
+    MODELS_ERROR = reply.error || t("Not saved") + " · " + t("Try again");
+    renderSettings();
+    return;
+  }
+  REM.models = reply.mapping;
+  MODELS = { ...(MODELS || {}), ...reply.mapping };
+  renderSettings();
+}
+
+function modelsSection() {
+  const saved = REM.models;
+  if (!saved || !saved.levels) return null;
+  const live = modelsLive();
+  // Its own section after Appearance, headed the same way (#3496): Settings keeps main's layout.
+  const box = el("section", { class: "set-models settings-models", "aria-labelledby": "models-title" }, [
+    el("h3", { id: "models-title", text: t("Models") }),
+    el("div", { class: "set-note", text: t("Which model runs each level. Choosing a local model (ollama/…) also switches the runner to ConnectOnion, because that is the loop that can run it.") }),
+    modelsRunnerRow(saved, live)]);
+  if (live) box.appendChild(modelsSwitchRow(saved));
+  for (const row of saved.levels) box.appendChild(modelsLevelRow(saved, row, live));
+  if (live && MODELS?.providers) box.appendChild(modelsProviders(MODELS.providers));
+  if (live && !MODELS) box.appendChild(el("div", { class: "set-note", text: MODELS_BUSY
+    ? t("Reading the providers…") : t("The provider list could not be read; the saved mapping is above.") }));
+  if (MODELS_ERROR) box.appendChild(el("div", { class: "set-model-error", role: "status", text: MODELS_ERROR }));
+  if (live && saved.can_undo) box.appendChild(modelsUndoRow());
+  if (!live) box.appendChild(el("div", { class: "set-note", text: t("A saved copy shows what REM runs on. Change it in the app.") }));
+  return box;
+}
+
+const MODEL_RUNNER_NAMES = { codex: "Codex", "claude-code": "Claude Code", coai: "ConnectOnion" };
+// What each runner can and cannot run, in one line: the two bring their own catalogue, so no local model.
+function modelRunnerWords(runner) {
+  return runner === "coai" ? t("Runs the models listed here, local ones included.")
+    : t("Runs its own model catalogue; a local model cannot run here.");
+}
+
+function modelsRunnerRow(saved, live) {
+  const words = [el("div", { class: "set-k", text: t("Runner") }),
+    el("div", { class: "set-note", text: modelRunnerWords(saved.runner) })];
+  if (!live) return el("div", { class: "set-row set-models-runner" },
+    [el("div", {}, words), el("span", { class: "set-model-current", text: MODEL_RUNNER_NAMES[saved.runner] || saved.runner })]);
+  const segment = el("div", { class: "n3-seg", role: "radiogroup", "aria-label": t("Runner") });
+  for (const runner of saved.runners || []) {
+    const on = saved.runner === runner.id;
+    const button = el("button", { type: "button", class: "theme-btn" + (on ? " active" : ""), role: "radio",
+      "aria-checked": String(on), text: MODEL_RUNNER_NAMES[runner.id] || runner.id,
+      title: modelRunnerWords(runner.id) });
+    if (live && !on) {
+      button.disabled = MODELS_BUSY;
+      button.onclick = () => saveModels({ action: "runner", runner: runner.id });
+    }
+    segment.appendChild(button);
+  }
+  return el("div", { class: "set-row set-models-runner" }, [el("div", {}, words), segment]);
+}
+
+// The two one-click switches. Both say what they will do before they are pressed, including the runner
+// change and the stage overrides they clear — a switch that quietly leaves one stage behind is a lie.
+function modelsSwitchRow(saved) {
+  const local = modelsLocalModel();
+  const useLocal = el("button", { type: "button", class: "btn-act set-model-local", text: t("Use Ollama for every level"), disabled: !local || MODELS_BUSY });
+  if (local) useLocal.onclick = () => saveModels({ action: "preset", name: "ollama", model: local });
+  const useCloud = el("button", { type: "button", class: "btn-quiet", text: t("Use my cloud models"), disabled: MODELS_BUSY });
+  useCloud.onclick = () => saveModels({ action: "preset", name: "cloud" });
+  return el("div", { class: "set-models-switch" }, [
+    el("div", { class: "set-model-switch-row" }, [useLocal, useCloud]),
+    el("div", { class: "set-note", text: local
+      ? t("Every level goes to {model} and the runner to ConnectOnion; stage overrides are cleared.", { model: local })
+      : t("Ollama has no model here, so there is nothing local to switch to.") }),
+    el("div", { class: "set-note", text: t("Cloud: every level goes back to the Codex defaults (Luna, and Sol for level 4 and investigation), the runner to Codex, and stage overrides are cleared.") })]);
+}
+
+// The local model a one-click switch picks, and the list the picker offers: first Ollama model by default.
+function modelsLocalModel() {
+  const ollama = (MODELS?.providers || []).find(provider => provider.provider === "ollama" && provider.reachable && provider.models.length);
+  return ollama ? "ollama/" + ollama.models[0].id : "";
+}
+
+function modelsLevelRow(saved, row, live) {
+  const key = modelKey(row);
+  const overrides = Object.entries(saved.routes || {}).filter(([stage]) => (row.stages || []).includes(stage));
+  const head = el("div", { class: "set-model-head" }, [
+    el("div", { class: "set-model-level", text: row.level === "investigate" ? t("Investigation") : t(row.level) }),
+    el("div", { class: "set-model-words", text: modelWords(row) })]);
+  const box = el("div", { class: "set-model-row" }, [head]);
+  for (const [stage, route] of overrides) {
+    box.appendChild(el("div", { class: "set-model-override" },
+      [el("span", { text: t("{stage} uses {run}", { stage: t(stage), run: route.run_on }) }),
+        el("span", { class: "set-note", text: t(", the rest of {level} uses {model}", { level: t(row.level), model: row.model }) })]));
+  }
+  if (live) {
+    const select = modelsSelect({ class: "model-select", "aria-label": t("Model for {level}", { level: t(row.level) }) },
+                                 row.model, "");
+    select.disabled = MODELS_BUSY;
+    select.onchange = () => modelsChoose({ levels: { [key]: select.value } }, select.value, saved);
+    box.appendChild(select);
+    box.appendChild(modelsStagesBox(saved, row));
+  }
+  return box;
+}
+
+// One model chosen for a level or a stage: a local one cannot run on Codex or Claude Code, so the same
+// click asks for the runner switch, which the note above the rows has already said.
+function modelsChoose(body, model, saved) {
+  if (modelIsLocal(model) && saved.runner !== "coai") body.runner = "coai";
+  saveModels({ action: "save", ...body });
+}
+
+function modelsStagesBox(saved, row) {
+  const details = el("details", { class: "set-model-stages" }, [el("summary", { text: t("Give one stage its own model") })]);
+  for (const stage of row.stages || []) {
+    const route = (saved.routes || {})[stage];
+    const select = modelsSelect({ class: "model-stage-select", "aria-label": t("Model for {stage}", { stage: t(stage) }) },
+                                 route ? route.model : "", t("Same as {level}", { level: t(row.level) }));
+    select.disabled = MODELS_BUSY;
+    select.onchange = () => {
+      if (!select.value) return saveModels({ action: "save", clear_routes: [stage] });
+      modelsChoose({ routes: { [stage]: select.value } }, select.value, saved);
+    };
+    details.appendChild(el("div", { class: "set-model-stage" }, [el("span", { text: t(stage) }), select]));
+  }
+  return details;
+}
+
+// The picker: options first, then its value, because a <select> refuses a value it does not hold yet.
+function modelsSelect(attributes, current, blank) {
+  const select = el("select", attributes);
+  for (const option of modelsOptions(current, blank)) select.appendChild(option);
+  if (current) select.value = current;
+  return select;
+}
+
+// The options a picker offers: what the reachable providers hold, the runner's default (or the level's model,
+// for a stage), and the saved value even when no provider lists it any more — a picker that hides the current
+// choice says the wrong thing.
+function modelsOptions(current, blank) {
+  const options = blank
+    ? [el("option", { value: "", text: blank })]
+    : [el("option", { value: "default", text: t("The runner's default model") })];
+  const known = new Set(options.map(option => option.value));
+  for (const provider of MODELS?.providers || []) {
+    if (!provider.reachable || !provider.models.length) continue;
+    for (const model of provider.models) {
+      const value = (provider.prefix || "") + model.id;
+      if (known.has(value)) continue;
+      known.add(value);
+      options.push(el("option", { value, text: value }));
+    }
+  }
+  if (current && !known.has(current)) options.push(el("option", { value: current, text: current }));
+  return options;
+}
+
+// Every provider is listed, reachable or not: one that does not answer shows the command that connects it.
+function modelsProviders(providers) {
+  const box = el("div", { class: "set-models-providers" }, [el("div", { class: "set-k", text: t("Providers") })]);
+  for (const provider of providers) {
+    const state = provider.reachable ? t("{n} models", { n: provider.models.length })
+      : provider.reason === "auth" ? t("the key was refused")
+      : provider.connected ? t("nothing answers at {endpoint}", { endpoint: provider.endpoint }) : t("not connected");
+    box.appendChild(el("div", { class: "set-model-provider" }, [
+      el("span", { class: "set-model-provider-name", text: provider.provider }),
+      el("span", { class: "set-model-provider-state", text: provider.reachable ? state : provider.endpoint + " · " + state }),
+      provider.connect_command ? el("code", { class: "set-model-fix", text: provider.connect_command }) : null]));
+  }
+  return box;
+}
+
+function modelsUndoRow() {
+  const button = el("button", { type: "button", class: "btn-quiet set-model-undo", text: t("Undo the last model change"), disabled: MODELS_BUSY });
+  button.onclick = () => saveModels({ action: "undo" });
+  return el("div", { class: "set-row" }, [el("span", { class: "set-k", text: t("Undo") }), button]);
+}
+
+Object.assign(UI.zh, {
+  "Models": "模型", "Runner": "运行者", "Providers": "提供方",
+  "Runs its own model catalogue; a local model cannot run here.": "用它自己的模型目录，跑不了本地模型。",
+  "Runs the models listed here, local ones included.": "跑这里列出的模型，包括本地模型。",
+  "Which model runs each level. Choosing a local model (ollama/…) also switches the runner to ConnectOnion, because that is the loop that can run it.":
+    "每一级用哪个模型。选本地模型（ollama/…）会同时把运行者切到 ConnectOnion，因为那是能跑它的循环。",
+  "Use Ollama for every level": "全部用 Ollama", "Use my cloud models": "用我的云端模型",
+  "Every level goes to {model} and the runner to ConnectOnion; stage overrides are cleared.": "五级全部换成 {model}，运行者切到 ConnectOnion；单阶段覆盖会清掉。",
+  "Ollama has no model here, so there is nothing local to switch to.": "这里没有 Ollama 模型，没有可切的本地模型。",
+  "Cloud: every level goes back to the Codex defaults (Luna, and Sol for level 4 and investigation), the runner to Codex, and stage overrides are cleared.":
+    "云端：五级回到 Codex 默认（Luna，第 4 级和调查用 Sol），运行者回到 Codex，单阶段覆盖清掉。",
+  "Give one stage its own model": "给某个阶段单独指定模型",
+  "Same as {level}": "跟{level}一样", "The runner's default model": "运行者的默认模型",
+  "Undo the last model change": "撤销上次模型改动", "Undo": "撤销",
+  "A saved copy shows what REM runs on. Change it in the app.": "这是保存下来的副本，只显示 REM 在跑什么。要改请在应用里改。",
+  "{n} models": "{n} 个模型", "not connected": "未连接", "the key was refused": "密钥被拒绝",
+  "nothing answers at {endpoint}": "{endpoint} 没有响应",
+  "Not saved": "没有保存", "Try again": "再试一次",
+  "Reading the providers…": "正在读取提供方…",
+  "The provider list could not be read; the saved mapping is above.": "读不到提供方列表；上面的映射是已保存的。",
+  "Model for {level}": "{level}用的模型", "Model for {stage}": "{stage}用的模型",
+  "{stage} uses {run}": "{stage} 用 {run}", ", the rest of {level} uses {model}": "，{level}的其余用 {model}",
+  "{run} at {effort}": "{run}，{effort}",
+  "level 1": "第 1 级", "level 2": "第 2 级", "level 3": "第 3 级", "level 4": "第 4 级", "Investigation": "调查",
+  "minimal": "极简", "low": "低", "medium": "中", "high": "高", "xhigh": "很高", "max": "最高"
+});

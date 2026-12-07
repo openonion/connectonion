@@ -1475,6 +1475,30 @@ has no button (it is `investigate me`). In a file snapshot the button is off,
 with the snapshot line pointing at the live reader. A name in a mail card with no
 page has no "create and investigate" yet: `co rem stub` can make the page.
 
+**Models in Settings (#3496 PR 2).** The Settings sheet now carries the model
+mapping, which used to be reachable only through `co rem config set`: a runner
+row — Codex, Claude Code, ConnectOnion, each with the one thing it cannot do
+("Runs its own model catalogue; a local model cannot run here.") — then one row
+per level showing `provider · model at effort` and a picker built from
+`GET /rem/models` (the same document as `co rem models --json`, asked when the
+sheet opens, never during a page build). A stage can be given its own model
+(`route.<stage>`) from the row it belongs to, and the row then says
+"translate uses ollama/x, the rest of level 1 uses ollama/y". Two one-click
+switches apply atomically — *Use Ollama for every level* (which also moves the
+runner to ConnectOnion, because that is the loop that can run a local model)
+and *Use my cloud models* — and each says what it will do, including the stage
+overrides it clears, before it is pressed. A provider that does not answer is
+listed with the one command that connects it, never hidden.
+
+Every change is one `POST /rem/models` — `save`, `runner`, `preset` or `undo` —
+and goes through `set_config(check=True)`, so a model the runner cannot run is
+refused here in the same words the CLI uses, and nothing is written. Undo puts
+back the exact files the change replaced (`config.yaml`, `.state/config-explicit.json`,
+`.state/routing.json`), byte for byte, so a saved value that equals an old
+default is not silently rewritten as today's; it is one step, held in memory by
+the Host, and it goes when the Host restarts. A saved copy shows the mapping
+read-only and says so.
+
 Opening is a file read. The reader keeps its last render outside the notebook,
 in a private per-user folder in the temporary directory (`co-rem-cache-<uid>`,
 mode 700, pages 600, a planted link refused), and serves it at once. Whether it
