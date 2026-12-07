@@ -12,6 +12,9 @@ Status: decided (owner, 2026-12-07). Tracked in #3669. Not implemented; it depen
 >
 > 首页可以做一些统计卡片……之前 Today 的内容直接移交到首页里，也就是主要图标所在的位置，相当于我们的
 > Dashboard……最后就剩下 3 个 Tab。
+>
+> 在还没有 Task 或 Bot，只有 Memory 的时候，就只显示 Memory……左侧边栏有内容的时候才显示内容，没有内容的时候它就
+> 没有东西。
 
 ## The decision
 
@@ -39,6 +42,14 @@ Keys move to Settings.
 4. **Old links keep working.** `#c=<category>` opens that Memory section. `#view=…` opens the matching Home
    filter.
 5. **Undo, not "are you sure".**
+6. **A tab shows only when it has something.**
+   - Memory always shows.
+   - Home shows once the notebook holds any Task, in any status, so clearing every ask shows the empty
+     state instead of making the tab vanish.
+   - Bots shows once one Bot exists.
+   - With Memory alone, the logo opens Memory.
+   - Inside Memory, a section with no pages is not listed. This is the existing `railHas` rule, moved one
+     level down.
 
 ## Alternatives rejected
 
