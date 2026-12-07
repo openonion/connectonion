@@ -4438,6 +4438,21 @@ tokens (0.91M input tokens recorded of 9.2M used on 2026-11-17). A turn closed
 at its deadline adds what the adapter reported before the task is parked. A
 `--usage-json` given by hand still replaces the task's usage.
 
+### How REM investigates WeChat
+
+REM reads the chats available in WeChat for Mac within the source's authorized
+window. Approved WeChat chats take turns with mail even while a scheduled round
+is still investigating. Nightly onboarding maps people from the chosen direct
+chats and keeps friends with no readable messages waiting for evidence. A new
+chat can wake a known person, including when it synced to the Mac after the
+last round started. WeChat only includes groups explicitly chosen and approved.
+
+Person investigation uses the mapped WeChat handle to read both sides of a
+direct chat. Recent WeChat activity counts toward automatic deepening. Enrich
+follows open leads and Muse studies the evidence and previous questions.
+Accepted WeChat citations have private originals for later research and the
+local reader. Chat labels and private handles stay out of public searches.
+
 ### When WeChat onboarding passes the preparation deadline
 
 The next call skips WeChat onboarding for this round and resumes from the saved

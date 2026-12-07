@@ -83,7 +83,7 @@ def test_resting_and_quiet_friends_fold_collapsed_under_the_table(reader):
     assert "Friend 0000" not in table and "Ash Kiln" not in table   # resting and quiet: folded
     assert "Wren Pike" in table and "Mara" in table                  # recent WeChat and mail people: the table
     folds = page.locator("details.friend-directory")
-    assert folds.locator("summary").all_inner_texts() == ["WeChat friends · no chats · 12", "WeChat friends · not in 90 days · 1"]
+    assert folds.locator("summary").all_inner_texts() == ["WeChat friends · no authorized chats · 12", "WeChat friends · not in 90 days · 1"]
     assert all(d.get_attribute("open") is None for d in folds.all())  # collapsed
     resting = folds.nth(0)
     resting.locator("summary").click()
@@ -136,7 +136,7 @@ def test_a_wechat_page_labels_its_id_wechat_and_says_when_you_last_chatted(reade
     assert "wxid_" not in page.locator("header.person-head").inner_text()
     page.goto(BASE + "#r=people%2Ffriend-0001-wechat.md")
     page.wait_for_selector(".hero-meta")
-    assert "WeChat friend · no chats yet" in page.locator(".hero-meta").inner_text()
+    assert "WeChat friend · no authorized chats yet" in page.locator(".hero-meta").inner_text()
 
 
 def test_the_folds_read_in_chinese(reader):
@@ -144,4 +144,4 @@ def test_the_folds_read_in_chinese(reader):
     _people(page)
     page.evaluate("() => { setInterfaceLanguage('zh'); }", isolated_context=False)
     _people(page)
-    assert page.locator("details.friend-directory summary").all_inner_texts() == ["微信好友 · 暂无聊天 12 位", "微信好友 · 近 90 天没聊过 1 位"]
+    assert page.locator("details.friend-directory summary").all_inner_texts() == ["微信好友 · 授权范围内暂无聊天 12 位", "微信好友 · 近 90 天没聊过 1 位"]

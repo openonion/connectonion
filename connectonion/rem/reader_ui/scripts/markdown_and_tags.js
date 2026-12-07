@@ -297,7 +297,7 @@ function sourceChannel(kind) {
   // left a web source's card with its header alone (rc35 hunt).
   kind = String(kind || "");
   if (!kind) return "";
-  return t(({ gmail: "Gmail", outlook: "Outlook", codex: "Session", claude: "Session", "project-source": "Repo", whatsapp: "WhatsApp", github: "GitHub", web: "Web" })[kind]
+  return t(({ gmail: "Gmail", outlook: "Outlook", codex: "Session", claude: "Session", "project-source": "Repo", wechat: "WeChat", whatsapp: "WhatsApp", github: "GitHub", web: "Web" })[kind]
     || (/^(codex|claude)[- ]/.test(kind) ? "Session" : kind.charAt(0).toUpperCase() + kind.slice(1)));
 }
 // A web source is named for a person, never by its URL-encoded query (rc35 hunt: "duckduckgo.com/?q=%22…"): a saved
@@ -766,9 +766,10 @@ function splitTrailers(text) {
 
 function sourceLabel(id) {
   const parts = id.split(":");
+  const context = REM.source_context?.[id];
+  if (/^wechat:[0-9a-f]{12}$/i.test(id)) return t("WeChat message");
   const opaque = /^(?:[0-9a-f]{32,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
   if (/\.[^/\\]+$/.test(parts.at(-1)) || !parts.some(part => opaque.test(part))) return id;
-  const context = REM.source_context?.[id];
   const session = /^(codex|claude-code):/.exec(id);
   if (session && context?.time) return t(session[1] === "codex" ? "Codex session" : "Claude Code session") + " · " + threadDate(calendarDay(context.time));
   return parts.map(part => opaque.test(part) ? part.slice(0, 8) + "…" : part).join(":");

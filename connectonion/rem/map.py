@@ -126,7 +126,7 @@ def _chat_people_rows(subscriptions: dict) -> list[dict]:
     rows = []
     for sub in (subscriptions or {}).values():
         if sub.get("kind") == "wechat" and sub.get("enabled") and sub.get("consented"):
-            rows += wechat_people()
+            rows += wechat_people(chats=sub.get("chats"), since=sub.get("since", ""))
     return rows
 
 
@@ -304,6 +304,15 @@ def service_page(title: str, emails: list[str], row: dict | None, automated: set
     return _service([{'address': address, 'name': title, 'sent': 0, 'received': 1} for address in addresses])
 
 
+def _wechat_name_collisions(rows: list[dict]) -> set[str]:
+    handles = {}
+    for row in rows:
+        if row.get("source_kind", row.get("kind")) == "wechat" and row.get("name"):
+            name = " ".join(row["name"].split()).casefold()
+            handles.setdefault(name, set()).add(row["address"].casefold())
+    return {name for name, addresses in handles.items() if len(addresses) > 1}
+
+
 def _people_groups(rows: list[dict]) -> list[list[dict]]:
     """Rows that are one person: the same full display name (two words or more).
 
@@ -315,9 +324,12 @@ def _people_groups(rows: list[dict]) -> list[list[dict]]:
     another man's mobile (contacts audit P2, E2). It stays a group of its own.
     """
     groups = {}
+    ambiguous = _wechat_name_collisions(rows)
     for row in rows:
         name = ' '.join(str(row.get('name') or '').split()).casefold()
         named = len(name.split()) >= 2 and '@' not in name and not RELAY.search(row['address'])
+        if row.get("source_kind", row.get("kind")) == "wechat" and name in ambiguous:
+            named = False
         key = name if named else row['address'].casefold()
         groups.setdefault(key, []).append(row)
     return sorted(groups.values(), key=lambda g: (-sum(r.get('mails', 0) for r in g), g[0]['address']))

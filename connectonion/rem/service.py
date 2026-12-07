@@ -116,7 +116,7 @@ def subscriptions(root: Path) -> dict:
                      "enabled": False, "consented": False,
                      "adapter": "available" if (chat_home("whatsapp") / "received.jsonl").is_file()
                      else "waiting for co whatsapp listen"},
-        # Off until chosen. Unlike WhatsApp it needs no listener: `co wechat sync` reads WeChat for Mac's own
+        # Off until chosen. Unlike WhatsApp it needs no listener: REM reads WeChat for Mac's own
         # databases each time, and "*" reads every one-to-one chat (people), never a group unless named.
         # On by default once WeChat's keys are captured (co wechat key capture) for the owner's default notebook
         # (~/.co/rem) only (#3375); non-default roots never inherit HOME-wide sources automatically.
@@ -125,12 +125,14 @@ def subscriptions(root: Path) -> dict:
                    "enabled": _wechat_ready, "consented": _wechat_ready,
                    "adapter": "available" if _home_wechat_ready else "waiting for co wechat"},
     }
+    wechat_defaults = defaults["wechat"]
     defaults.update(saved)
     # Capturing WeChat's keys IS the local, reversible consent (#3279): keys present means the source is
     # enabled and consented on the default owner notebook or a notebook that already explicitly stored a
     # wechat subscription (#3281, #3375). An explicit `co rem sources remove wechat` stays off.
-    wechat = defaults.get("wechat")
-    if _home_wechat_ready and (_is_default_owner_root(root) or "wechat" in saved) and wechat and not wechat.get("unsubscribed"):
+    wechat = defaults["wechat"] = {**wechat_defaults, **defaults["wechat"]}
+    if (_home_wechat_ready and (_is_default_owner_root(root) or "wechat" in saved)
+            and wechat.get("chats") == ["*"] and not wechat.get("unsubscribed")):
         wechat["enabled"] = True
         wechat["consented"] = True
     return defaults
