@@ -1,0 +1,43 @@
+version: v1.9.8a4
+images:
+- file: principles-desktop-before.webp
+  alt: Two expanded principle cards share the desktop row in 1.9.8a2.
+  caption: Two expanded principle cards share the desktop row in 1.9.8a2.
+  scenario: Browse Principles in the fictional Vesper Weather Pilot notebook.
+  viewport: 1440x900, light
+  commit: 157fb4bc6c716e0153f1a4ebf3ccf38201767dc4
+  source_run: Independent Chrome reader comparison for https://github.com/openonion/connectonion/issues/3652
+- file: principles-desktop-after.webp
+  alt: Each principle has its own row with a short reason and a separate evidence
+    control.
+  caption: Each principle has its own row with a short reason and a separate evidence
+    control.
+  scenario: Browse Principles in the fictional Vesper Weather Pilot notebook.
+  viewport: 1440x900, light
+  commit: 9e84d108d05984898010b3d7d14c90d084f7c56a
+  source_run: Independent Chrome reader comparison for https://github.com/openonion/connectonion/issues/3652
+- file: principles-phone-before.webp
+  alt: The first principle and its six supporting decisions fill the phone screen
+    in 1.9.8a2.
+  caption: The first principle and its six supporting decisions fill the phone screen
+    in 1.9.8a2.
+  scenario: Browse Principles in the fictional Vesper Weather Pilot notebook.
+  viewport: 390x844, dark
+  commit: 157fb4bc6c716e0153f1a4ebf3ccf38201767dc4
+  source_run: Independent Chrome reader comparison for https://github.com/openonion/connectonion/issues/3652
+- file: principles-phone-after.webp
+  alt: The same phone now shows three complete principles above the bottom navigation.
+  caption: The same phone now shows three complete principles above the bottom navigation.
+  scenario: Browse Principles in the fictional Vesper Weather Pilot notebook.
+  viewport: 390x844, dark
+  commit: 9e84d108d05984898010b3d7d14c90d084f7c56a
+  source_run: Independent Chrome reader comparison for https://github.com/openonion/connectonion/issues/3652
+- file: principles-phone-evidence.webp
+  alt: Opening the evidence count reveals the five cited decisions. The focus indicator
+    stays on the disclosure.
+  caption: Opening the evidence count reveals the five cited decisions. The focus
+    indicator stays on the disclosure.
+  scenario: Browse Principles in the fictional Vesper Weather Pilot notebook.
+  viewport: 390x844, dark
+  commit: 9e84d108d05984898010b3d7d14c90d084f7c56a
+  source_run: Independent Chrome reader comparison for https://github.com/openonion/connectonion/issues/3652
