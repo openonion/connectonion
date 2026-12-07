@@ -37,6 +37,8 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
+Preview **1.9.8a5** discovers other devices through the same connected Gmail account and adds local confirmation Tasks. [Preview notes](releases/1.9.8a5.md).
+
 Preview **1.9.8a4** shows one principle per row in Porcelain. Expand its evidence to visit the supporting decisions, or follow a decision back to the principle. [Preview notes](releases/1.9.8a4.md).
 
 Preview **1.9.8a3** keeps `co browser` working after `co rem upgrade`. [Preview notes](releases/1.9.8a3.md).
