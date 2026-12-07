@@ -586,3 +586,18 @@ def test_explicit_pages_bypass_infrastructure_rest(root):
     assert depth.candidates(root) == []
     result = depth.slot(root, records=[RECORD], stage=lambda *a: {})
     assert [row['record'] for row in result['rounds']] == [RECORD]
+
+
+def test_depth_counts_wechat_activity_and_skips_friends_without_messages(root):
+    from connectonion.rem import onboard
+
+    person, idle = "people/mara.md", "people/idle.md"
+    notebook = Notebook(root)
+    notebook.stub_person(person, "Mara", ["wxid_mara"])
+    notebook.stub_person(idle, "Idle", ["wxid_idle"])
+    onboard.record_activity(root, [{"address": "wxid_mara", "last": "2026-10-19T06:00:00+00:00",
+                                    "sent": 3, "received": 7}])
+    onboard.queue_first(root, "wechat", [{"record": idle, "material": False}])
+    by_record = {row["record"]: row for row in depth.candidates(root)}
+    assert (by_record[person]["value"], by_record[person]["recent"]) == (10, 2)
+    assert idle not in by_record

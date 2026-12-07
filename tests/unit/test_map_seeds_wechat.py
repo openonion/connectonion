@@ -110,6 +110,22 @@ def test_an_unsubscribed_wechat_source_is_not_re_consented(tmp_path, monkeypatch
     assert sub["consented"] is False and sub.get("unsubscribed") is True
 
 
+def test_saved_keys_do_not_approve_a_new_group_chat(tmp_path, monkeypatch):
+    from connectonion.rem import service
+
+    home = tmp_path / "home"
+    keys = home / ".co/wechat/keys.json"
+    keys.parent.mkdir(parents=True)
+    keys.write_text("{}")
+    monkeypatch.setattr(service.Path, "home", staticmethod(lambda: home))
+    root = home / ".co/rem"
+    service.toggle_source(root, "wechat", True, chats=["123@chatroom"])
+    sub = service.subscriptions(root)["wechat"]
+    assert sub["enabled"] and not sub["consented"]
+    service.approve_sources(root)
+    assert service.subscriptions(root)["wechat"]["consented"]
+
+
 def test_seed_requires_consent_so_a_seeded_page_is_also_readable(tmp_path, monkeypatch):
     # The seed and the chat reader use the same gate: enabled but not consented seeds nothing (#3289).
     from connectonion.rem import chat

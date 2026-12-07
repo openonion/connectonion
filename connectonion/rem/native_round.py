@@ -181,21 +181,23 @@ def prepare(root, config, *, scheduled, carry=None):
 
 
 def read_new_mail(root, cursor, config, slot):
-    """A round can run all day; each scheduled slot reads the next mailbox into it.
+    """A round can run all day; each scheduled slot reads the next inbox into it.
 
-    Mail used to be read only when a round began, so a 14-hour round left every
-    mailbox unread since morning. The batch runs before the round's remaining jobs.
+    The batch runs before the round's remaining jobs. WeChat shares the rotation
+    so a long investigation backlog and nonempty mailboxes cannot starve it.
     """
     # A slot's read is one source batch; the coding sessions are read when a round begins.
     stopped = fetch_stalls.stopped(root)
     selected = service._selected_sources(root, "")
     mailboxes = {name: source for name, source in selected.items() if source.get("kind") in service.MAIL_KINDS}
     usable = {name: source for name, source in mailboxes.items() if source["kind"] not in stopped}
+    usable.update({name: source for name, source in selected.items() if source.get("kind") == "wechat"
+                   and source.get("consented") and source.get("chats")})
     if mailboxes and not usable:
         # Every mailbox is stopped this turn: the slot reads nothing, not the sessions mid-round.
         cursor["mail_slot"] = slot.isoformat()
         return
-    batch = _read_sources(root, usable or selected, read_json(state_path(root, "progress.json"), {}), config,
+    batch = _read_sources(root, usable if mailboxes else selected, read_json(state_path(root, "progress.json"), {}), config,
                           cursor.setdefault("set_aside", []))
     batch["progress_before"] = read_json(state_path(root, "progress.json"), {})
     cursor.update(batch=batch, batch_index=0, mail_slot=slot.isoformat())
@@ -262,12 +264,13 @@ def _jobs(root, first, logs, sources, set_aside=None):
     if first:
         resting = daily._found_nothing_lately(root)
         rows = [{**row, "record": row["path"], "kind": daily._route(root, row["path"])}
-                for row in daily.unfinished_by_recency(root) if row["path"] not in resting]
+                for row in daily.unfinished_by_recency(root)
+                if row["path"] not in resting or row.get("wechat_update") or row.get("onboarded") == "wechat"]
         if number(root) is None:
             return daily._owner_due(root) + rows
     else:
         rows = [{**row, "kind": "person"} for row in people_queue(root)
-                if row["mode"] == "full" or row["last_activity"] > previous]
+                if row["mode"] == "full" or row.get("wechat_update") or row["last_activity"] > previous]
         rows += [{**row, "kind": "project"} for row in project_pages.queue(root, since=previous, include_backlog=True, now=service.now())]
         queued = {row["record"] for row in rows}
         resting = daily._found_nothing_lately(root)

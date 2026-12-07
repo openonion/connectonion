@@ -47,3 +47,88 @@ def test_wechat_is_offered_off_until_chosen(tmp_path):
     sub = service.subscriptions(tmp_path / "rem")["wechat"]
     assert sub["kind"] == "wechat" and sub["chats"] == ["*"]
     assert sub["enabled"] is False and sub["consented"] is False
+
+
+def test_person_research_reads_the_authorized_dm_without_an_inbox(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from connectonion.rem.investigate import gather
+
+    now = datetime.now(timezone.utc)
+    fresh = (now - timedelta(hours=2)).isoformat()
+    old = (now - timedelta(days=5)).isoformat()
+    since = (now - timedelta(days=2)).isoformat()
+    _streams(monkeypatch, [
+        {**_row(1, "wxid_mara", "Mara made an offer"), "at": fresh},
+        {**_row(2, "wxid_mara", "I accepted", sender="wxid_me"), "at": fresh},
+        {**_row(3, "wxid_other", "Mara is a different person"), "at": fresh},
+        {**_row(4, "wxid_mara2", "Wrong contact"), "at": fresh},
+        {**_row(5, "wxid_mara", "Outside consent window"), "at": old},
+        {**_row(6, "wxid_mara", "System notice"), "at": fresh, "kind": "system"},
+    ])
+    sub = {**_sub(["*"]), "root": str(tmp_path / "missing-inbox"), "since": since}
+    kwargs = dict(days=30, clients={}, record="people/mara.md")
+    items, coverage = gather("Mara", ["Mara", "wxid_mara"], subscriptions={"wechat": sub}, **kwargs)
+    assert [i["text"] for i in items] == ["Mara made an offer", "I accepted"]
+    assert any(line.startswith("wechat:") and "2 read" in line for line in coverage)
+    denied, _ = gather("Mara", ["wxid_mara"], subscriptions={"wechat": {**sub, "consented": False}}, **kwargs)
+    assert denied == []
+
+
+def test_wechat_research_indexes_once_per_source_for_several_people(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from connectonion.rem.investigate import gather
+
+    fresh = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    scans = []
+    rows = [{**_row(1, "wxid_mara", "First"), "at": fresh},
+            {**_row(2, "wxid_quinn", "Second"), "at": fresh}]
+    def scan():
+        scans.append(True)
+        return (("other", rows),)
+    monkeypatch.setattr(chat, "_wechat_streams", scan)
+    subscriptions = {"wechat": _sub(["*"])}
+    for days, handle, expected in ((1, "wxid_mara", "First"), (30, "wxid_quinn", "Second")):
+        items, _ = gather(handle, [handle], days=days, clients={}, subscriptions=subscriptions, record="people/test.md")
+        assert [i["text"] for i in items] == [expected]
+    assert scans == [True]
+
+
+def test_wechat_skill_reaches_all_research_stages_and_muse_reopens_a_citation(tmp_path):
+    from connectonion.rem import muse, runner
+    from connectonion.rem.files import Notebook
+
+    record = "people/mara.md"
+    source = "wechat:123456abcdef"
+    original = {"role": "other", "source": source, "text": "The booking is confirmed.",
+                "speaker": "Mara", "timestamp": "2026-11-19T00:00:00+00:00"}
+    page = f"# Mara\n\nThe booking is confirmed. [1]\n\n## Sources\n- [1] {source} — 2026-11-19\n"
+    runner._write_page(Notebook(tmp_path), record, page, [original])
+    assert muse._cited_originals(tmp_path, page)[0]["text"] == original["text"]
+    from connectonion.rem.reader_model import cited_context
+    assert source not in cited_context(tmp_path, [{"text": page}])
+    material = [{"role": "page", "record": record, "text": page},
+                {"role": "evidence-index", "sources": [source], "text": ""}]
+    for stage in ("investigate", "enrich", "muse"):
+        task = tmp_path / stage
+        task.mkdir()
+        runner.task_prompt(task, material, stage)
+        assert "rem-source-wechat" in (task / "instructions.md").read_text()
+
+
+def test_an_open_round_reads_wechat_in_the_inbox_rotation(tmp_path, monkeypatch):
+    from connectonion.rem import native_round
+    from connectonion.rem.config import default_config
+    from connectonion.rem.files import state_path, write_json
+
+    sub = _sub(["*"])
+    monkeypatch.setattr(service, "_selected_sources", lambda *args: {
+        "outlook": {"kind": "outlook"}, "wechat": sub})
+    write_json(state_path(tmp_path, "progress.json"), {"rem_last_source": "outlook"})
+    _streams(monkeypatch, [_row(1, "wxid_mara", "A message received during a long round")])
+    cursor = {"run": {"id": "round_in_progress"}}
+    native_round.read_new_mail(tmp_path, cursor, default_config(), service.now())
+    assert cursor["batch"]["kind"] == "wechat"
+    assert cursor["batch"]["record"]["items_by_source"] == {"wechat": 1}
+    assert cursor["batch"]["updated"]["wechat"]["wxid_mara"]["seen"] == ["1"]

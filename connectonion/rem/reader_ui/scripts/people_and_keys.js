@@ -502,9 +502,9 @@ function personMeta(r, late) {
   if (chat && calendarDay(chat.last) >= (isoDay(lastValue) || "")) lastText = fmtDate(calendarDay(chat.last));
   // Who wrote last and since when: what the chats say before any model reads them (#3372).
   // The earliest date is one unbroken span: at 390 it must not wrap as "2024 / 年3月5日".
-  const wechat = chat ? el("span", {}, [t("WeChat · {n} messages in 90 days", { n: chat.n90 || 0 }),
-    chat.first ? " · " : "", chat.first ? el("span", { class: "hero-date", text: t("chatting since {when}", { when: fmtDate(calendarDay(chat.first)) }) }) : null])
-    : restingFriends().has(r.path) ? el("span", { text: t("WeChat friend · no chats yet") }) : null;
+  const wechat = chat ? el("span", {}, [t(chat.since ? "WeChat · {n} authorized messages in 90 days" : "WeChat · {n} messages in 90 days", { n: chat.n90 || 0 }),
+    chat.first ? " · " : "", chat.first ? el("span", { class: "hero-date", text: t(chat.since ? "earliest in scope {when}" : "chatting since {when}", { when: fmtDate(calendarDay(chat.first)) }) }) : null])
+    : restingFriends().has(r.path) ? el("span", { text: t("WeChat friend · no authorized chats yet") }) : null;
   // The place keeps its privacy mark, so a [personal] location hides with the others (the facts panel that used to
   // guard it is gone from person pages, #3131).
   const parts = [place ? el("span", { class: "hero-place", html: inline(place.value, r.path) }) : null,
@@ -1560,7 +1560,7 @@ function friendFold(which) {
   const people = listRows("people").filter(r => which === "resting" ? restingFriends().has(r.path) : quietFriend(r))
     .sort(which === "quiet" ? (a, b) => (chatActivity(b).last || "").localeCompare(chatActivity(a).last || "") : (a, b) => a.title.localeCompare(b.title));
   if (!people.length) return null;
-  const summary = which === "resting" ? "WeChat friends · no chats · {n}" : "WeChat friends · not in 90 days · {n}";
+  const summary = which === "resting" ? "WeChat friends · no authorized chats · {n}" : "WeChat friends · not in 90 days · {n}";
   const details = el("details", { class: "contact-directory friend-directory" });
   details.appendChild(el("summary", { text: t(summary, { n: people.length }) }));
   const find = el("input", { type: "search", class: "directory-find control-field", "aria-label": t("Find a friend…"), placeholder: t("Find a friend…") });
@@ -1581,7 +1581,7 @@ function friendFold(which) {
   draw();
   details.appendChild(el("div", { class: "directory-body" }, [
     el("p", { class: "directory-note", text: t(which === "resting"
-      ? "In your WeChat address book, with no chats on this Mac yet. REM investigates each one once a chat or a mail arrives."
+      ? "In your WeChat address book, without messages in REM's authorized chat history. A readable chat or mail can make them eligible for investigation."
       : "WeChat friends you have chatted with, but not in the last 90 days. Each keeps its page.") }),
     find, list, more]));
   return details;

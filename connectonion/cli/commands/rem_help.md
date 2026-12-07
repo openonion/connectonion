@@ -449,8 +449,8 @@ after two rounds that each add at most 1 in total across quotes, sources and
 insights, with a size change under 600 characters. Count from the last round.
 
 Selection details:
-  value = mail count for people, session count for projects, or the total mail
-          count of an organisation's mapped people.
+  value = mail and WeChat message counts for people, session count for projects,
+          or the total mail count of an organisation's mapped people.
   recent = 2 for activity within 30 days, otherwise 1.
   thin = 1 / (1 + quotes/3 + sources/10).
   priority = log2(2 + value) ** 2 * recent * thin / (1 + rounds).

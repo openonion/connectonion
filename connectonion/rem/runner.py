@@ -506,6 +506,14 @@ def page_kind_of(record: str) -> str:
     return PAGE_KINDS.get(record.split("/")[0], "")
 
 
+def _has_wechat_evidence(items: list[dict]) -> bool:
+    from .reader_model import _source_ids
+
+    sources = {source for item in items for source in (item.get("source", ""), *item.get("sources", []))}
+    sources.update(_source_ids([item for item in items if item.get("role") == "page" and "text" in item]))
+    return any(isinstance(source, str) and source.startswith("wechat:") for source in sources)
+
+
 def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", *, native=False) -> str:
     """Let co ai load the stage Skill once; supply only its composed additions."""
     record = next((i.get("record", "") for i in items if i.get("role") == "page"), "")
@@ -517,6 +525,8 @@ def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", 
         kind = ""
     one_page = stage in ONE_PAGE_STAGES or (stage == "maintain" and any(item.get("one_page") for item in items))
     owner = any(i.get("role") == "page" and i.get("owner") for i in items)
+    if stage in ONE_PAGE_STAGES and not kind and _has_wechat_evidence(items):
+        kind = "wechat"
     text = instructions(stage, kind, page_kind=page_kind if one_page and record else "", owner=owner)
     # co ai expands /rem-{stage} before delegating. Repeating that core in the
     # arguments sent every rule twice on every model turn (#1972).
@@ -1362,7 +1372,13 @@ def _write_page(notebook, record, text, items, *, receipt=None, preserve_text=Fa
         store.refresh(notebook.root)
         text = people_basics.fill(notebook, record, text)
     retain_research(notebook.root, text, items)
-    retain_cited_github(notebook.root, items, _source_ids([{"text": text}]))
+    cited = _source_ids([{"text": text}])
+    retain_cited_github(notebook.root, items, cited)
+    if any(source.startswith("wechat:") for source in cited):
+        from .chat import retain_wechat_originals
+        from .project_claim_review import original_items
+
+        retain_wechat_originals(notebook.root, original_items(items), cited)
     dates = source_dates(notebook.root, text, items, notebook_zone(read_config(notebook.root, validated=False)))
     saved = text if preserve_text else trail_privacy_marks(collapse_repeated_markers(renumber_sources(settle_sources(text, dates))))
     if record.startswith("projects/"):

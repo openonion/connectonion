@@ -1039,7 +1039,7 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
             coverage.append(f"{kind}: {why}; not searched")
     if domains:
         coverage.append(f"{len(left_out)} notice or owner-only messages on the domain left out")
-    from .chat import CHAT_KINDS, collect_chat
+    from .chat import CHAT_KINDS, _one_to_one, collect_chat, wechat_window
     for name, sub in subscriptions.items():
         chat = sub.get("kind") in CHAT_KINDS
         if sub.get("kind") not in KINDS and not chat:
@@ -1051,6 +1051,24 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
             continue
         if sub.get("enabled") is False:
             coverage.append(f"{name}: disabled, not searched")
+            continue
+        if sub.get("kind") == "wechat":
+            if not sub.get("consented"):
+                coverage.append(f"{name}: not authorized, not searched")
+                continue
+            owner = sent_only or bool(own_addresses.intersection(handles))
+            direct = set(handles) if record.startswith("people/") and not owner else None
+            try:
+                window = wechat_window(sub, start, handles=direct)
+            except (RemError, OSError) as error:
+                coverage.append(f"{name}: unreadable ({error})")
+                continue
+            picked = [item for item in window if (item["role"] == "user" if owner else
+                      (direct is not None and _one_to_one(item["correspondent"]))
+                      or any(handle in " ".join(item[key] for key in ("text", "speaker", "correspondent")).lower()
+                             for handle in handles))]
+            items += picked
+            coverage.append(f"{name}: {len(window)} messages in authorized window, {len(picked)} read")
             continue
         if not Path(sub.get("root", "")).is_dir():
             coverage.append(f"{name}: source directory unavailable, not searched")

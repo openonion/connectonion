@@ -16,7 +16,8 @@ from queue import Queue
 from . import muse, quota, runner, service
 from .config import read_config
 from .files import Notebook, RemError, read_json, state_path, write_json
-from .page_review import _listed_sources, quotes as page_quotes
+from .page_review import _listed_sources
+from .page_review import quotes as page_quotes
 
 REST_DAYS = 30
 DEPTH_PHASES = quota.DEPTH_PHASES
@@ -89,9 +90,12 @@ def _notification_org(record, mapped_rows) -> bool:
     return all(person.get("automated_hint") or person.get("one_way") for person in people)
 
 
-def _candidate(notebook, record, mapped_rows, rounds, today) -> dict:
+def _candidate(notebook, record, mapped_rows, rounds, today, *, chat=None) -> dict:
     text = notebook.read(record)
     value, last = _value_last(record, mapped_rows.get(record), text, mapped_rows)
+    if chat:
+        value += chat.get("total", 0)
+        last = max(filter(None, (last, chat.get("last"))), key=_stamp, default=None)
     metrics = page_metrics(text)
     recent = 2 if last and today - _stamp(last) <= timedelta(days=30) else 1
     thin = 1 / (1 + metrics["quotes"] / 3 + metrics["sources"] / 10)
@@ -104,11 +108,14 @@ def _candidate(notebook, record, mapped_rows, rounds, today) -> dict:
 
 
 def candidates(root) -> list[dict]:
+    from .onboard import activity, idle
+
     mapped = read_json(state_path(root, "map.json"), {})
     history = read_json(state_path(root, "depth.json"), {})
     owner = mapped.get("owner")
     owner = owner.get("record") if isinstance(owner, dict) else owner
     mapped_rows = _mapped_rows(mapped)
+    chats, resting = activity(root), set(idle(root))
     notebook, today, rows = Notebook(root), service.now(), []
     for record in notebook.list():
         row = mapped_rows.get(record, {})
@@ -116,10 +123,13 @@ def candidates(root) -> list[dict]:
                 or row.get("classification") == "account owner" or row.get("automated_hint")
                 or _notification_org(record, mapped_rows)):
             continue
-        rounds = history.get(record, [])
-        if _resting(rounds, today):
+        if record in resting and not (record in chats or row.get("mails")):
             continue
-        rows.append(_candidate(notebook, record, mapped_rows, rounds, today))
+        rounds = history.get(record, [])
+        chat = chats.get(record)
+        if _resting(rounds, today) and not (chat and _stamp(chat["last"]) > _stamp(rounds[-1]["at"])):
+            continue
+        rows.append(_candidate(notebook, record, mapped_rows, rounds, today, chat=chat))
     return sorted(rows, key=lambda row: (-row["priority"], row["record"]))
 
 
@@ -239,10 +249,13 @@ def slot(root, *, records=None, pages=None, stage=None, say=None, skip=()) -> di
         choices = [row for row in candidates(root) if row["record"] not in skip]
         pages = config["limits"]["depth_pages_per_slot"] if pages is None else pages
     else:
+        from .onboard import activity
+
         history = read_json(state_path(root, "depth.json"), {})
         mapped_rows = _mapped_rows(read_json(state_path(root, "map.json"), {}))
+        chats = activity(root)
         notebook, today = Notebook(root), service.now()
-        choices = [_candidate(notebook, record, mapped_rows, history.get(record, []), today)
+        choices = [_candidate(notebook, record, mapped_rows, history.get(record, []), today, chat=chats.get(record))
                    for record in dict.fromkeys(records)]
         pages = len(choices)
     problem, _ = runner.ready(config)

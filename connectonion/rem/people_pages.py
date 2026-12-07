@@ -74,14 +74,15 @@ def _activity(root: Path) -> dict:
     return read_json(state_path(root, "people/activity.json"), {})
 
 
-def last_activity(root: Path, record: str, *, state: dict | None = None, activity: dict | None = None) -> str:
-    """The newest mail with this person the notebook knows of: the map's, or a later listing's."""
+def last_activity(root: Path, record: str, *, state: dict | None = None, activity: dict | None = None,
+                  chat_at: str = "") -> str:
+    """The newest mapped or newly listed correspondence with this person."""
     state = _map(root) if state is None else state
     activity = _activity(root) if activity is None else activity
     from .merge import records_for
     records = records_for(root, record)
     values = [row.get("last") for row in state.get("people", []) if row.get("record") in records]
-    values += [activity.get(key) for key in records]
+    values += [chat_at, *(activity.get(key) for key in records)]
     stamps = [stamp for value in values if (stamp := _stamp(value))]
     return max(stamps).isoformat() if stamps else ""
 
@@ -108,14 +109,19 @@ def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = 
     mapped = {resolve(root, row.get("record") or ""): row for row in state.get("people", [])}
     excluded = {resolve(root, record) for record in excluded if record}
     notebook = Notebook(root)
-    from .onboard import idle
+    from .onboard import activity as chat_activity, idle
     # An address-book friend with nothing to read yet stays 待了解 and costs no investigation (#3347).
     resting = set(idle(root))
+    chats = chat_activity(root)
     rows = []
     for record in notebook.list("people"):
-        if record in excluded or record in resting or record.endswith("/index.md"):
+        if record in excluded or record.endswith("/index.md"):
             continue
-        last = last_activity(root, record, state=state, activity=activity)
+        chat = chats.get(record, {})
+        row = mapped.get(record, {})
+        last = last_activity(root, record, state=state, activity=activity, chat_at=chat.get("last", ""))
+        if record in resting and not (last or row.get("mails")):
+            continue
         status = next((line for line in notebook.read(record).splitlines() if line.startswith("Investigation:")), "")
         investigated = last_investigated(status)
         # The exact time this code last investigated the page, when it did: the
@@ -134,10 +140,12 @@ def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = 
             continue
         if since and not last > since:
             continue
-        row = mapped.get(record, {})
+        chat_at = _stamp(chat.get("last"))
         rows.append({"record": record, "mode": mode, "days": window, "last_activity": last,
-                     "recent": last >= cutoff, "mails": row.get("mails") or 0,
-                     "sent": row.get("sent") or 0, "received": row.get("received") or 0,
+                     "recent": last >= cutoff, "mails": (row.get("mails") or 0) + chat.get("total", 0),
+                     "sent": (row.get("sent") or 0) + chat.get("sent", int(chat.get("mine") is True)),
+                     "received": (row.get("received") or 0) + chat.get("received", 0),
+                     **({"wechat_update": True} if chat_at and at and chat_at > at else {}),
                      "last_investigated": investigated.isoformat() if investigated else None})
     _onboarded_first(root, rows, done, excluded | resting, notebook)
     # Onboarded first, and among them chats, then friends the owner named, then the rest (#3347).
