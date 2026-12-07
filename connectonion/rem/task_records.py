@@ -200,6 +200,23 @@ def create(root: Path, title: str, *, about=(), source=(), who='owner', at=None)
     return read(root, task['id'])
 
 
+def ensure_question(root: Path, title: str, question: str, *, source: str, evidence: str,
+                    options: tuple[str, ...]) -> dict:
+    """Create one scan question per source, with its first ask in the same write."""
+    with maintenance_lock(root):
+        for task in listing(root):
+            if source in task['source']:
+                return task
+        at, who = _at(), 'device-scan'
+        task = {'id': _new_id(), 'context': [], 'history': [
+            _history_line(at, who, 'create', {'title': title, 'source': [source, evidence]}),
+            _history_line(at, who, 'ask', {'q': 'q1', 'text': question,
+                                          'options': json.dumps(list(options), ensure_ascii=False)}),
+        ]}
+        _save(root, task)
+        return read(root, task['id'])
+
+
 def append(root: Path, task_id: str, who: str, verb: str, *, at=None, **keys) -> dict:
     line = _history_line(at, who, verb, keys)
     with maintenance_lock(root):
