@@ -1176,6 +1176,8 @@ Object.assign(UI.zh, {
   "Questions for you": "等你回答",
   "No open threads waiting on you today.": "今天没有等你跟进的往来。",
   "Answer saved.": "已保存回答。",
+  "This question has changed or already been answered. Refresh Today.": "这个问题已更新或已回答。请刷新 Today。",
+  "Choose one of the options shown on this question.": "请选择这条问题上显示的选项。",
   "Could not save the answer. Try again.": "回答未保存，请重试。"
 });
 function taskQuestionRow(card) {
@@ -1202,7 +1204,7 @@ function taskQuestionRow(card) {
         status.focus({ preventScroll: true });
         return;
       }
-      status.textContent = reply.error || t("Could not save the answer. Try again.");
+      status.textContent = t(reply.error || "Could not save the answer. Try again.");
       for (const choice of choices.children) choice.disabled = false;
     };
     choices.append(button);
