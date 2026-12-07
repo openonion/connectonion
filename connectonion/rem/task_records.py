@@ -1,9 +1,9 @@
 """
-Purpose: A task is a file of its own, `<notebook>/tasks/<id>.md`, whose history is the truth (#3636)
+Purpose: A Task whose history is the truth, with Markdown and an opt-in SQLite store (#3636, #3662)
 LLM-Note:
   Dependencies: imports from [files, census, threads] | imported by [cli/commands/rem_commands.py] | tested by [tests/unit/test_task_records.py]
   Data flow: create/append/add_context → history lines and context blocks → summary rewritten from them → atomic write
-  State/Effects: writes only under <notebook>/tasks/, under the maintenance lock; migrate reads .state and pages, edits neither
+  State/Effects: writes to tasks/ or notebook.db under the maintenance lock; migrate reads but leaves old pages and .state intact
   Integration: exposes create, read, parse, append, add_context, merge, display, listing, migrate | docs/rem-task-records.md
 
 The frontmatter is a summary of the history and nothing else. A task line under a page's Open threads was known by its
@@ -162,13 +162,19 @@ def parse(text: str) -> dict:
 
 
 def read(root: Path, task_id: str) -> dict:
+    from . import task_db
     path = _path(root, task_id)
+    if task_db.active(root):
+        return task_db.read(root, task_id)
     if not path.is_file():
         raise RemError(f'No task {task_id}')
     return parse(path.read_text(encoding='utf-8'))
 
 
 def listing(root: Path) -> list[dict]:
+    from . import task_db
+    if task_db.active(root):
+        return task_db.listing(root)
     folder = Path(root) / 'tasks'
     return [parse(path.read_text(encoding='utf-8')) for path in sorted(folder.glob('t-*.md'))] if folder.is_dir() else []
 
@@ -181,7 +187,12 @@ def display(task: dict) -> str:
 
 
 def _save(root: Path, task: dict) -> None:
-    atomic_write(_path(root, task['id']), render(task['id'], task['history'], task['context']))
+    from . import task_db
+    file = _path(root, task['id'])
+    if task_db.active(root):
+        task_db.save_many(root, [task])
+    else:
+        atomic_write(file, render(task['id'], task['history'], task['context']))
 
 
 def _history_line(at, who, verb, keys) -> dict:
@@ -477,10 +488,14 @@ def migrate(root: Path, *, write: bool = False) -> dict:
     if write:
         with maintenance_lock(root):
             plan, counts = _plan(root)
-            for entry in plan.tasks.values():
-                if entry['lines']:
-                    task = entry['task']
-                    _save(root, {**task, 'history': task['history'] + entry['lines']})
+            from . import task_db
+            changed = [{**entry['task'], 'history': entry['task']['history'] + entry['lines']}
+                       for entry in plan.tasks.values() if entry['lines']]
+            if changed and task_db.active(root):
+                task_db.save_many(root, changed)
+            else:
+                for task in changed:
+                    _save(root, task)
     else:   # a dry run only reads, so it takes no lock and never waits for the night
         plan, counts = _plan(root)
     new = sum(entry['new'] for entry in plan.tasks.values())

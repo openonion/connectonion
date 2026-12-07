@@ -12,6 +12,38 @@ the line lost the state. Now each task has an id and one file.
 `<notebook>/tasks/<id>.md`, beside the page folders. It is not a page: `co rem list` and the reader's
 categories do not show it, the night does not investigate it, and no search indexes it.
 
+## Try the SQLite Task preview
+
+Start with a copy of your notebook. Preview the import, then move the
+copy's existing Task records to `notebook.db`.
+
+```bash
+co rem --root /path/to/notebook-copy task migrate --sqlite --dry-run
+co rem --root /path/to/notebook-copy task migrate --sqlite --write
+co rem --root /path/to/notebook-copy task verify
+```
+
+If the copy still holds legacy Open threads, marks or receipts, run
+`co rem --root /path/to/notebook-copy task migrate --write` to import them
+into the active Task store. Once SQLite is active, Task producers such
+as Gmail device discovery write there too. The original `tasks/*.md`
+files remain as the pre-import snapshot. These commands cover Tasks.
+Pages, the policy store and Today's existing inputs are outside the migration.
+
+Read a Task with `co rem task get TASK_ID`. `co rem task schema` prints
+the supported JSON input for `co rem task put < event.json`. A Task edit
+updates the history, summary and change journal in one transaction.
+Retrying an identical event keeps the original event. Task event input
+changes the local record. Flow execution and delivery use separate entry points.
+
+`co rem task backup /tmp/notebook-snapshot.db` takes a SQLite snapshot.
+Use `co rem task export /tmp/rem-tasks-export` to create a fresh Markdown
+tree with `tasks/<id>.md`. To verify the backup, place a copy named
+`notebook.db` in a separate notebook directory and run `co rem task verify`
+against that directory. Keep the original copy when trying the preview.
+
+[SQLite Task migration design](https://github.com/openonion/connectonion/issues/3662)
+
 ## The file
 
 ```markdown

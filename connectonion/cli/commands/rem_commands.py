@@ -2820,8 +2820,15 @@ def make_rem_app(factory):
         _handle(ctx, lambda root: (stop(root, task_id), ["task", "status", task_id]), ["task", "status"])
 
     @task_app.command("migrate", cls=V("co rem task migrate"))
-    def task_migrate(ctx: typer.Context, write: bool = typer.Option(False, "--write")):
+    def task_migrate(ctx: typer.Context, write: bool = typer.Option(False, "--write"),
+                     sqlite: bool = typer.Option(False, "--sqlite"),
+                     dry_run: bool = typer.Option(False, "--dry-run")):
         from ...rem.task_records import migrate
+
+        if write and dry_run:
+            raise typer.BadParameter("Choose --write or --dry-run.")
+        if sqlite:
+            return rem_task_db.sqlite_migrate(ctx, _handle, write)
 
         def draw(data):
             verb = "Created" if data["write"] else "Would create"
@@ -2831,6 +2838,9 @@ def make_rem_app(factory):
         _handle(ctx, lambda root: (migrate(root, write=write),
                                    ["task", "status"] if write else ["task", "migrate", "--write"]),
                 ["task", "--help"], draw=draw)
+
+    from . import rem_task_db
+    rem_task_db.add_task_db_commands(task_app, _handle)
 
     # ----------------------------------------------------------------- Policy
 
