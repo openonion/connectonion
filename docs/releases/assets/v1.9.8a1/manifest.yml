@@ -1,4 +1,4 @@
-version: v1.9.7rc45
+version: v1.9.8a1
 images:
 - file: porcelain-today-rc44.webp
   alt: Dark Porcelain Today in rc44

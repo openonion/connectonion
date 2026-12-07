@@ -21,7 +21,7 @@ no `AsyncClient`, and every remote agent call crashed.
 
 ## Current preview
 
-Release candidate **1.9.7rc45** adds REM's four skin guides to Settings. It makes privacy scope visible and improves mobile replies, calendar layout and directory alignment. [Candidate notes](releases/1.9.7rc45.md).
+Preview **1.9.8a1** adds REM's four skin guides to Settings. It makes privacy scope visible and improves mobile replies, calendar layout and directory alignment. [Preview notes](releases/1.9.8a1.md).
 
 Before it, release candidate **1.9.7rc44** lets REM continue when WeChat onboarding times out and records the resulting round as partial. [Candidate notes](releases/1.9.7rc44.md).
 

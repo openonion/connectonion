@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_rem_today_fuse_browser import DRAFT, OVERDUE, today  # noqa: E402,F401
+from test_rem_reply_compose_browser import _writer  # noqa: E402
+from test_rem_today_fuse_browser import today  # noqa: E402,F401
 
 pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
                                 reason="opt in with CO_REM_BROWSER_TEST=1; requires installed Chrome")
@@ -36,12 +37,7 @@ def _luminance(rgb):
 def test_the_writer_backdrop_dims_the_page(today, scheme):
     page, _, _ = today
     page.emulate_media(color_scheme=scheme)
-    page.set_viewport_size({"width": 1440, "height": 900})
-    page.evaluate(OVERDUE, isolated_context=False)
-    page.evaluate(DRAFT, True, isolated_context=False)
-    page.evaluate("scrollTo(0, 0)", isolated_context=False)
-    page.locator(".qcard.open .mail-write").click()
-    page.locator("dialog.writer[open]").wait_for()
+    _writer(page)
     backdrop, body, html = (_rgba(v) for v in page.evaluate(READ, isolated_context=False))
     surface = body if body[3] > 0 else html
     a = backdrop[3]

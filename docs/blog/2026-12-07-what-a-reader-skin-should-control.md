@@ -31,5 +31,5 @@ We checked the reply, calendar, sessions and empty-directory cases with
 fictional data at several widths. The checks include a reply with an unanswered
 question and a simulated refusal that keeps the draft. We would revisit the
 shared geometry if ordinary long names or translated actions routinely needed
-per-skin layout exceptions. The [candidate notes](../releases/1.9.7rc45.md) record
+per-skin layout exceptions. The [preview notes](../releases/1.9.8a1.md) record
 what changed and the [reader guide](../cli/rem-visual-system.md) records the rules.
