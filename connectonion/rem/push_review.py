@@ -86,7 +86,7 @@ def _task(row, night, position, chinese):
     names = {"partner": "合伙人", "cofounder": "联合创始人", "client": "客户", "acquaintance": "一般认识的人"}
     title = f"开始给{name}推送？" if chinese else f"Start pushing updates to {name}?"
     context = f"关系：{names[role]}。" if chinese else f"Relationship: {role}."
-    note = "当前只保存你的选择。" if chinese else "This preview saves your choice."
+    note = "这次只把选择记在这条待办里。" if chinese else "This preview records your choice in this task."
     return task_questions.new_task(
         title, "\n".join([context, *details, note]), ("推送", "不推送") if chinese else ("Push", "Don't push"),
         who="night", about=[row["person"] + ".md"],
@@ -108,7 +108,7 @@ def stage(root, proposals, *, night, chinese=False):
         made = sum(night_id in task["source"] for task in prior)
         pending = sum(_pending(task) for task in prior)
         room = max(0, min(LIMIT - made, LIMIT - pending))
-        selected = [row for row in ordered if _eligible(by_person[SOURCE + row["person"]], row)][:room]
+        selected = [row for row in ordered if _eligible(by_person[SOURCE + row["person"]], row, night_id)][:room]
         tasks = [_task(row, night, index, chinese) for index, row in enumerate(selected, made)]
         if tasks and task_db.active(root):
             task_db.save_many(root, tasks)
@@ -122,8 +122,14 @@ def _pending(task):
     return task["status"] == "open" and task["asking"] is not None
 
 
-def _eligible(tasks, row):
+def _eligible(tasks, row, night_id):
+    if not tasks:
+        return True
     if any(_pending(task) for task in tasks):
         return False
-    last = max(tasks, key=lambda task: (task["history"][0]["at"], task["id"]), default=None)
-    return last is None or _revision(row) not in last["source"]
+
+    def offered(task):
+        return next((source for source in task["source"] if source.startswith(NIGHT)), "")
+
+    last = max(tasks, key=offered)
+    return offered(last) < night_id and _revision(row) not in last["source"]

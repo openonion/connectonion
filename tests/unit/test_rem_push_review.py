@@ -50,6 +50,8 @@ def test_only_material_change_reopens_a_review(tmp_path):
     candidate.update(interactions=20, last_contact="2026-12-08", topics={"New topic": "auto"})
     assert push_review.stage(tmp_path, [candidate], night="2026-12-08")["created"] == []
     candidate.update(projects=["projects/joint"])
+    assert push_review.stage(tmp_path, [candidate], night="2026-12-06")["created"] == []
+    assert push_review.stage(tmp_path, [candidate], night="2026-12-07")["created"] == []
     assert len(push_review.stage(tmp_path, [candidate], night="2026-12-09")["created"]) == 1
     assert push_review.stage(tmp_path, [candidate], night="2026-12-10")["created"] == []
 
