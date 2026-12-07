@@ -131,3 +131,25 @@ def test_concurrent_first_scans_keep_one_draft_for_this_device(tmp_path):
         second = pool.submit(device_discovery.scan, tmp_path, gmail, local, "Main Mac", at=NOW)
         assert {job.result(timeout=10)["published"] for job in (first, second)} == {"created", "unchanged"}
     assert len(gmail.drafts) == 1
+
+
+def test_flood_keeps_existing_questions_and_defers_the_rest(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    mailbox, local = Mailbox(), keys()
+    for index in range(50):
+        mailbox.drafts[str(index + 100)] = device_discovery.encode_card(
+            keys(), f"Device {index}", ACCOUNT, NOW + timedelta(seconds=index))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        reports = list(pool.map(lambda _: device_discovery.scan(tmp_path, mailbox, local, "Main", at=NOW), range(2)))
+
+    assert [report["deferred"] for report in reports] == [40, 40]
+    assert [row["task"] for row in reports[0]["devices"]] == [row["task"] for row in reports[1]["devices"]]
+    assert len(task_records.listing(tmp_path)) == 10
+    first = reports[0]["devices"][0]["task"]
+    task_records.append(tmp_path, first, "owner", "ignore")
+    later = device_discovery.scan(tmp_path, mailbox, local, "Main", at=NOW)
+    assert later["deferred"] == 39
+    assert sum(row["status"] == "open" for row in later["devices"]) == 10
+    assert next(row for row in later["devices"] if row["task"] == first)["status"] == "ignored"
+    assert not list(tmp_path.rglob("flows.jsonl"))
