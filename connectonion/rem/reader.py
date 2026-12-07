@@ -558,6 +558,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     from .project_data import enrich_records
     data['inferred_projects'] = enrich_records(root, records, contexts, local=local, states=data['threads'], owner=owner)
     from .today import queue as today_queue
+    from .task_questions import pending as task_questions
+    data['task_questions'] = task_questions(root) if local and not public_only else []
     data['today_queue'] = today_queue(root, records=records, contexts=contexts, states=data['threads'])
     # Settings lists them so an ignored sender can be seen again; a shared page names no addresses.
     from .threads import ignored_senders
@@ -829,7 +831,7 @@ def reader_version(root: Path) -> list:
     from .live_host import version_on_disk
     state = root / ".state"
     paths = [root, *(root / name for name in CATEGORIES), state / CHANGED,
-             state / "rem.db", state / "rem.db-wal", TEMPLATE]
+             state / "rem.db", state / "rem.db-wal", root / "notebook.db", TEMPLATE]
     from .service import notebook_today
     # The Today queue and every "overdue" turn over at the notebook's midnight.
     key = [str(root.resolve()), str(TEMPLATE), version_on_disk(),

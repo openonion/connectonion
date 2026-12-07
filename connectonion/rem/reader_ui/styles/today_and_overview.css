@@ -454,3 +454,8 @@
     .cal-count { display: block; color: var(--grey); font-size: var(--s-meta); line-height: var(--lh-head); }
     .cal-daylist { margin-top: 16px; }
   }
+
+.task-questions .task-question { padding: 0.75rem 0; overflow-wrap: anywhere; }
+.task-question p { margin: 0.25rem 0; white-space: pre-line; }
+.task-question [role="status"]:empty { display: none; }
+.task-question-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }

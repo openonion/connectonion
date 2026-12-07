@@ -997,3 +997,38 @@ def test_manual_builder_keeps_saved_cache_when_index_preparation_fails(host, cac
     with pytest.raises(ValueError, match="preparation failed"):
         reader.refresh(root, ("live",))
     assert reader._read_page(root, "live.html") == "old page"
+
+
+@pytest.mark.parametrize("sqlite", [False, True])
+def test_today_answers_the_displayed_local_task_once(host, monkeypatch, sqlite):
+    from connectonion.rem import task_db, task_questions, task_records
+
+    if sqlite:
+        task_db.migrate(host.root, write=True)
+    task = task_records.create(host.root, "Private decision")
+    task_records.ask(host.root, task["id"], "night", "Should this stay on the list?",
+                     options=("Keep", "Dismiss"), from_=task_questions.LOCAL)
+    native = task_records.create(host.root, "Native worker")
+    task_records.ask(host.root, native["id"], "night", "Continue?", options=("Yes",), from_="host/s-1")
+
+    card, = reader.snapshot(host.root, local=True, today=True)["task_questions"]
+    assert reader.snapshot(host.root)["task_questions"] == []
+    assert reader.snapshot(host.root, local=True, public_only=True)["task_questions"] == []
+    assert card["task"] == task["id"]
+    monkeypatch.setattr(reader, "owner_changed", Mock())
+    request = {"task": card["task"], "revision": card["revision"], "option": "Keep"}
+
+    def answer(**replace):
+        return call(host.routes, "POST", "/rem/task-answer", cookie=f"co_rem={host.token}",
+                    body=json.dumps({**request, **replace}).encode())
+
+    assert call(host.routes, "POST", "/rem/task-answer", body=json.dumps(request).encode())[0] == 401
+    assert answer(revision="stale")[0] == 409
+    assert answer(option="Another option")[0] == 409
+    assert answer(task=native["id"])[0] == 409
+    assert answer()[0] == 200
+    assert answer(option="Dismiss")[0] == 409
+    saved = task_records.read(host.root, task["id"])
+    assert saved["status"] == "done" and saved["asking"] is None
+    assert [dict(event["keys"])["value"] for event in saved["history"] if event["verb"] == "answer"] == ["Keep"]
+    assert task_questions.pending(host.root) == []

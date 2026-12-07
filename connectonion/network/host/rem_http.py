@@ -225,7 +225,7 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models"):
         await _action(scope, receive, send, root, headers)
     else:
         await _reply(send, 404, "not found")
@@ -338,7 +338,13 @@ async def _action(scope, receive, send, root, headers):
         return
     from ...rem.files import RemError
     from ...rem import drafts, threads, translate
-    if scope["path"] == "/rem/task":
+    if scope["path"] == "/rem/task-answer":
+        from ...rem import task_questions
+        if not all(isinstance(body.get(key), str) for key in ("task", "revision", "option")):
+            await _reply(send, 400, json.dumps({"error": "Expected task, revision and option"}), "application/json")
+            return
+        operation = lambda: task_questions.answer(root, body["task"], body["revision"], body["option"])
+    elif scope["path"] == "/rem/task":
         from ...rem import tasks
         action = body.get("action", "status")
         if action == "run":
@@ -492,7 +498,7 @@ async def _action(scope, receive, send, root, headers):
                                                         or body.get("action", "status") == "status"
                                                         and (result or {}).get("result") == "running")
             or scope["path"] in ("/rem/talk", "/rem/translate-all")):
-        if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request"):
+        if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request", "/rem/task-answer"):
             await asyncio.to_thread(owner_changed, root, builds=("live",))
         else:
             await asyncio.to_thread(owner_changed, root)
