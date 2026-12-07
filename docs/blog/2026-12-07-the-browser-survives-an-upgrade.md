@@ -12,3 +12,5 @@ The upgrade builds co a fresh uv tool environment. Onionwright, the browser driv
 uv also creates its tool environments without pip, and the installer ran `python -m pip`. Now, when this Python has no pip, the installer uses `uv pip install --python <this interpreter>`, which puts the package where co can import it. When uv is not on PATH either, the message says so and names what to install.
 
 Issue: #3654.
+
+The fix ships in preview 1.9.8a3.
