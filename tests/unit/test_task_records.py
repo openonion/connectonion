@@ -85,7 +85,7 @@ def test_a_context_block_cites_the_page_by_its_hash_and_is_never_rewritten(tmp_p
     book = Notebook(root)
     book.stub_project('projects/pilot.md', 'Pilot', [])
     page = book.read('projects/pilot.md')
-    task_id = tasks.create(root, 'Review the pilot', who='owner')['id']
+    task_id = tasks.create(root, 'Review the pilot', who='owner', at='2026-12-07T09:59:00Z')['id']
     first = tasks.add_context(root, task_id, for_='bots/code', by='0xabc', items=[
         {'page': 'projects/pilot.md', 'sections': 'Facts, Where it stands'},
         {'note': 'Reply in Chinese, formally'},
