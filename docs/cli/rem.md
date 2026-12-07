@@ -1424,9 +1424,9 @@ translation-only exec rounds skip the slot.
 **Principles, Decisions, Opportunities, Works (#3095).** Each of these places has
 its own page; none is the generic list.
 
-- **Principles** are cards you read whole: the sentence, the reason it keeps coming
-  back, "From 3 decisions" (出自 3 项决定) with a link to each decision it was drawn
-  from, and when to reach for it. The card opens the principle's page.
+- **Principles** in Porcelain appear one per row. Open a title to read the
+  principle, or expand “From 3 decisions” (出自 3 项决定) to inspect its evidence.
+  The principle supported by the most decisions appears first.
 - **Decisions** are grouped under the project each was made in, the project with
   most decisions first and "No project" (未归入项目) last. A row opens in place
   (click, Enter or Space) and shows Chosen, Why, What it cost, the principle drawn

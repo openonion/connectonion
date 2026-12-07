@@ -81,6 +81,7 @@ def test_a_principle_is_a_card_that_says_which_decisions_it_came_from(tmp_path, 
     assert len(_texts(page, ".principles-note")) == 1  # the caveat is said once, on the place
     first = cards.nth(0)
     assert first.locator(".place-reason").inner_text().startswith("Work stalled whenever a step needed a meeting")
+    first.locator(".place-from summary").click()
     assert first.locator(".place-reach").inner_text() == "Reach for it when a proposal has more than one approver."
     assert _texts(first, ".place-from a") == ["What the Harbour pilot costs", "When the night run starts",
                                              "The reader ships as one HTML file", "Scheduling rides a tick, not a calendar"]
@@ -89,6 +90,7 @@ def test_a_principle_is_a_card_that_says_which_decisions_it_came_from(tmp_path, 
     # every "from" link is a real decision page, also when the principle wrote it as ./name.md
     links = page.locator(".place-from a").evaluate_all("links => links.map(a => a.getAttribute('href'))")
     assert len(links) == 10 and all(link.startswith("#r=decisions%2F") for link in links)
+    cards.nth(1).locator(".place-from summary").click()
     cards.nth(1).locator(".place-from a").first.click()
     page.wait_for_selector(".place", state="detached")
     assert "Scheduling rides a tick, not a calendar" in page.locator("#main h1").first.inner_text()

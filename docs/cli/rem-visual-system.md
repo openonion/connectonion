@@ -308,16 +308,17 @@ twenty weeks, the same scale.
 Every place the rail shows has a page of its own. None falls through to the generic list row. The rules are in
 `styles/principles_and_decisions.css` under the `.place-` prefix and hold no caption and no written-out leading.
 
-**Principles are cards.** A principle is short enough to read whole, so the card is the page: the sentence at
-`--s-head` bold, the reason at `--s-body`, then "From N decisions" (`--s-ui` bold grey) over the decisions it
-was drawn from, each a link to that decision, and "Reach for it when…" under a hairline. Two columns, one below
-1100px. The card is `--raised` with `--e1`, lifts to `--e2` on hover with `--spring`, and the whole card opens
-the principle while the decision links stay their own targets. The principle most decisions stand behind is first.
+**Porcelain shows one principle per row** across the directory at every viewport width. Read down the titles and
+two-line reasons. Open a title to read the full principle. The evidence control shows how many decisions support
+the principle and when they were seen. Open it with a tap, Enter or Space for the decision links and usage note.
+A directly stated principle shows its source date as text. The other skins keep their complete cards.
+The directory, record and backlinks use the same evidence, including translated headings and older relative links.
+Principles with the most supporting decisions come first.
 
 **Decisions sit under their project and open in place.** A group head (`--s-lead` bold, the project's name as
 a link, "N decisions" beside it) and under it rows; decisions that name no project come last under "No project",
 and a notebook with no project links at all shows one plain list. A row is a native `<details>`: Enter, Space
-or a click opens it where it is. Closed it shows the title, one grey sentence and "Decided Sep 2". Open it shows
+or a click opens it where it is. Closed it shows the title, one grey sentence and "Decided Sep 2". The preview line gives way to
 Chosen, Why, What it cost, Principle (the principles drawn from it) and Source, then "Open the full page →".
 The source reads "Your words · Sep 7 · the session's page"; a source ID never reaches the screen.
 

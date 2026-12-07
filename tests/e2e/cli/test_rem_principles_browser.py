@@ -19,7 +19,7 @@ PAGES = {
 
 Pattern: three times the reported answer disagreed with what the system did.
 
-Drawn from:
+## Drawn from
 - [Trigger choice](../decisions/trigger-choice.md): the calendar said it was scheduled.
 - [Receipts are written by the job](../decisions/receipts.md): the schedule said it ran.
 - [Login is read from the credential](../decisions/login.md): the status said signed in.
@@ -105,3 +105,36 @@ def test_in_chinese_the_decisions_a_principle_names_read_by_their_chinese_titles
     # The one with a Chinese title reads in Chinese; one not translated yet keeps the words it was written with.
     assert links == ["触发方式的选择", "Receipts are written by the job", "Login is read from the credential"]
     assert page.locator(".entry .entry-meta").inner_text().startswith("出自 3 项决定")
+
+def test_evidence_and_layout_agree_across_directory_record_and_decision(page):
+    page, uri = page
+    show(page, uri, "#c=principles", ".place-card")
+    cards = page.locator(".place-card")
+    first = cards.first
+    for width in (390, 768, 1100, 1101, 1440):
+        page.set_viewport_size({"width": width, "height": 900})
+        first_box, next_box = first.bounding_box(), cards.nth(1).bounding_box()
+        assert first_box["width"] == page.locator(".place-cards").bounding_box()["width"]
+        assert next_box["y"] >= first_box["y"] + first_box["height"] - 1
+    proof = first.locator(".place-from summary")
+    assert not first.locator(".place-from a").first.is_visible()
+    proof.press("Enter")
+    links = first.locator(".place-from a")
+    targets = links.evaluate_all("nodes => nodes.map(n => n.hash)")
+    assert len(targets) == 3 and links.first.is_visible()
+    assert cards.nth(1).locator("details").count() == 0
+    links.first.click()
+    page.locator(".entry h1").wait_for()
+    assert page.evaluate("location.hash") == targets[0]
+    page.go_back()
+    assert links.first.is_visible()
+    first.locator(".place-sentence a").click()
+    page.locator(".entry-drawn").wait_for()
+    assert page.locator(".entry-drawn a").evaluate_all("nodes => nodes.map(n => n.hash)") == targets
+    show(page, uri, "#c=decisions", ".place-decision")
+    decision = page.locator('[data-path="decisions/trigger-choice.md"].place-decision')
+    decision.locator("summary").press("Enter")
+    assert not decision.locator(".place-line").is_visible()
+    assert decision.locator('.place-open a[href="#r=principles%2Fmeasure-the-behaviour.md"]').is_visible()
+    decision.locator("summary").press("Space")
+    assert decision.locator(".place-line").is_visible()

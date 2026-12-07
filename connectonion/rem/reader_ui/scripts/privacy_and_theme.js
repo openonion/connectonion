@@ -440,12 +440,14 @@ function setSkin(skin) {
   if (valid === "porcelain") delete document.documentElement.dataset.skin;
   else document.documentElement.dataset.skin = valid;
   readerStorage("co-rem-skin", valid);
+  if (document.querySelector(".place-principles")) render();
   renderSettings();
   redrawMountedGraph();
 }
 readerStorage("co-rem-skin").then(saved => {
   if (saved && REM_SKINS.some(([k]) => k === saved) && saved !== "porcelain") {
     document.documentElement.dataset.skin = saved;
+    if (document.querySelector(".place-principles")) render();
     if (document.getElementById("foot")?.childElementCount) renderSettings();
   }
 });
