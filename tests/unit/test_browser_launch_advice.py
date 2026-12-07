@@ -8,7 +8,15 @@ browser installed — the executable was simply not there.
 
 from unittest.mock import patch
 
+import pytest
+
 from connectonion.cli.browser_agent import daemon
+
+
+@pytest.fixture(autouse=True)
+def _no_real_launchctl(monkeypatch):
+    """A macOS CI runner's own session must not decide what these tests read."""
+    monkeypatch.setattr(daemon, "_macos_session", lambda: "")
 
 
 class TestTheAdviceMatchesTheFailure:
@@ -103,36 +111,34 @@ class TestTheLogIsAlwaysNamed:
                         (system, line)
 
 
-class TestASandboxIsNamedAsTheCause:
-    """onionwright#77: inside Claude Code's Bash sandbox both engines died with a
-    bare TargetClosedError and an invitation to file a bug. Chrome's own stderr
-    said why — its helpers could not reach the parent over Mach IPC."""
 
-    STDERR = ("[123:456:ERROR:mach_port_rendezvous.cc(310)] Mach rendezvous failed, terminating process\n"
-              "Connection to notification center invalid")
+class TestAShellWithoutAWindowSessionIsNamed:
+    """onionwright#77: a headed launch from a tmux server started outside the
+    login session died as a bare TargetClosedError, on both engines. launchd
+    calls that session Background, not Aqua, and --headless works from it."""
 
-    def test_the_sandbox_is_named_and_the_way_out_is_given(self):
-        with patch.object(daemon.platform, "system", return_value="Darwin"):
-            advice = daemon.launch_failure_advice(
-                "BrowserType.launch_persistent_context: Target page, context or browser has been closed",
-                self.STDERR)
+    CLOSED = "BrowserType.launch_persistent_context: Target page, context or browser has been closed"
 
-        assert "cannot start inside this sandbox" in advice
-        assert "outside the sandbox" in advice
-        assert "nothing to report" in advice
-        assert "desktop Terminal (a logged-in window" not in advice
+    def test_a_background_session_is_named_and_headless_is_the_next_step(self):
+        with patch.object(daemon.platform, "system", return_value="Darwin"), \
+                patch.object(daemon, "_macos_session", return_value="Background"):
+            advice = daemon.launch_failure_advice(self.CLOSED)
+
+        assert "no window session" in advice and "Background" in advice
+        assert "co browser close && co browser --headless" in advice
         assert "~/.co/browser.log" in advice
 
-    def test_the_marker_is_found_in_the_daemon_log_too(self, tmp_path):
-        log = tmp_path / "browser.log"
-        log.write_text("x" * 100000 + "\n" + self.STDERR + "\n")
+    def test_a_window_session_keeps_the_terminal_advice(self):
+        with patch.object(daemon.platform, "system", return_value="Darwin"), \
+                patch.object(daemon, "_macos_session", return_value="Aqua"):
+            advice = daemon.launch_failure_advice(self.CLOSED)
 
-        assert "Mach rendezvous failed" in daemon._log_tail(log)
-        assert daemon._log_tail(tmp_path / "missing.log") == ""
+        assert "desktop Terminal" in advice and "no window session" not in advice
 
-    def test_without_the_marker_nothing_changes(self):
-        with patch.object(daemon.platform, "system", return_value="Darwin"):
-            advice = daemon.launch_failure_advice("Target page or browser has been closed",
-                                                  "some other chrome output")
+    def test_a_headless_launch_is_never_told_to_go_headless(self):
+        with patch.object(daemon.platform, "system", return_value="Darwin"), \
+                patch.object(daemon, "_macos_session", return_value="Background") as asked:
+            advice = daemon.launch_failure_advice(self.CLOSED, headless=True)
 
-        assert "sandbox" not in advice and "desktop Terminal" in advice
+        assert "no window session" not in advice
+        asked.assert_not_called()

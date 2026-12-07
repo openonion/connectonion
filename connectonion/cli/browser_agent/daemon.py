@@ -22,6 +22,7 @@ import re
 import shlex
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -400,44 +401,43 @@ def _held_by_other(meta, caller: str) -> bool:
     return time.time() - (meta.get("claim_at") or 0) < GUARD_WINDOW
 
 
-# What Chrome prints when a sandbox (Claude Code's Bash sandbox, sandbox-exec)
-# refuses the macOS IPC its child processes need to reach the parent. The
-# launch then ends as a bare TargetClosedError (onionwright#77).
-SANDBOX_MARKERS = ("Mach rendezvous failed", "Connection to notification center invalid")
-
-
-def _log_tail(path: Path = Path.home() / ".co" / "browser.log", size: int = 65536) -> str:
-    """The end of the daemon's log, where Chrome's stderr lands; "" when there is none."""
+def _macos_session() -> str:
+    """launchd's name for this shell's session: Aqua for a logged-in window session, else e.g. Background."""
     try:
-        with path.open("rb") as handle:
-            handle.seek(max(0, path.stat().st_size - size))
-            return handle.read().decode("utf-8", "replace")
-    except OSError:
+        return subprocess.run(["launchctl", "managername"], capture_output=True, text=True,
+                              timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
         return ""
 
 
-def launch_failure_advice(first_line: str, detail: str = "") -> str:
+def launch_failure_advice(first_line: str, headless: bool = False) -> str:
     """What to tell someone whose browser would not start.
 
     Two different failures wear the same exception and the advice for one is
     nonsense for the other. A deployed agent on a Linux server was told to run
     `co browser` from a desktop Terminal, when what it needed was the browser
-    installed — the executable was simply not on disk. `detail` is the rest of
-    the error and the log, where Chrome's own stderr says which one it was.
+    installed — the executable was simply not on disk.
+
+    On macOS a headed launch from a shell outside the login window session (a
+    tmux server started elsewhere, ssh, launchd) dies as a bare
+    TargetClosedError: Chrome cannot reach the window server. launchd names
+    that session Background, not Aqua, and --headless works from it
+    (onionwright#77).
     """
     log = "Full log at ~/.co/browser.log."
-    if any(marker in detail for marker in SANDBOX_MARKERS):
-        return ("The browser cannot start inside this sandbox: Chrome's helper processes were "
-                "refused the system IPC they need (\"Mach rendezvous failed\"). This is the "
-                "environment, not a co browser bug, so there is nothing to report.\n"
-                "Next: run `co browser` outside the sandbox — from a normal Terminal, or let "
-                f"your agent run this one command with its sandbox off.\n{log}")
     if "xecutable doesn't exist" in first_line:
         return ("No browser is installed for this user.\n"
                 f"Install it with:  patchright install chromium\n{log}")
     if platform.system() == "Darwin":
+        session = "" if headless else _macos_session()
+        if session and session != "Aqua":
+            return (f"This shell has no window session (launchctl managername: {session}; a tmux, ssh "
+                    "or launchd shell started outside the login window), so a browser with a window "
+                    "cannot open here. That is the shell, not a co browser bug.\n"
+                    "Next: co browser close && co browser --headless <command>, or run co browser "
+                    f"from a Terminal window.\n{log}")
         return ("Run `co browser` from a desktop Terminal (a logged-in window "
-                f"session), not over ssh/cron/detached.\n{log}")
+                f"session), not over ssh/cron/detached, or add --headless.\n{log}")
     display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
     if platform.system() == "Linux" and display and "has been closed" in first_line:
         # A headed launch against a display that is configured but dead fails
@@ -1023,7 +1023,7 @@ class BrowserDaemon:
                 # Chrome aborted at startup: str(exc) is a huge patchright "Call log".
                 # Keep the first line and point at the full log instead of dumping it.
                 first = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
-                advice = launch_failure_advice(first, str(exc) + "\n" + _log_tail())
+                advice = launch_failure_advice(first, headless=self._headless)
                 return False, (
                     f"{type(exc).__name__}: {first}\n"
                     f"Chrome failed to start. {advice}"
