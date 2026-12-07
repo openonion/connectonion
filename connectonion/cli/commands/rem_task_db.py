@@ -13,6 +13,14 @@ MIGRATE = ["task", "migrate", "--sqlite"]
 VERIFY = ["task", "verify"]
 
 
+def is_storage_command(args):
+    if args[:1] != ["task"] or len(args) < 2:
+        return False
+    if args[1] == "migrate":
+        return "--sqlite" in args or "--write" not in args or "--dry-run" in args
+    return args[1] in ("get", "schema", "put", "verify", "export", "backup")
+
+
 def _input():
     from ...rem.files import RemError
 

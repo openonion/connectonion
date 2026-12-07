@@ -24,7 +24,7 @@ _FIELDS = {
     "reopen": ({}, {}),
 }
 _BASE = {"task": {"type": "string", "pattern": _TASK}, "at": {"type": "string", "pattern": _AT},
-         "who": {"type": "string", "pattern": r"^[^\r\n·]+$"}, "verb": {"enum": list(_FIELDS)}}
+         "who": {"type": "string", "pattern": r"^[^\x00-\x1f\x7f-\x9f\u2028\u2029·]+$"}, "verb": {"enum": list(_FIELDS)}}
 
 
 def schema() -> dict:

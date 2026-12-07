@@ -97,7 +97,7 @@ def _block_text(block: dict) -> str:
 
 
 def _parse_block(text: str) -> dict:
-    head, *items = text.strip().splitlines()
+    head, *items = text.strip().split('\n')
     name, at, *rest = head[4:].split(SEP)
     fields = dict(_parse_pairs(' '.join(rest)))
     return {'name': name, 'at': at, 'for': fields.get('for', ''), 'by': fields.get('by', ''),
@@ -153,7 +153,7 @@ def parse(text: str) -> dict:
     body = text[match.end():]
     history_part = body.partition('## History\n')[2]
     context_part = body.partition('## Context\n')[2].partition('## History\n')[0]
-    history = sorted((_parse_line(line) for line in history_part.splitlines() if line.startswith('- ')), key=_order)
+    history = sorted((_parse_line(line) for line in history_part.split('\n') if line.startswith('- ')), key=_order)
     blocks = [_parse_block('### ' + chunk) for chunk in re.split(r'^### ', context_part, flags=re.M)[1:]]
     task = {'id': front.get('id', ''), **_summary(history), 'context': blocks, 'history': history}
     if task['asking']:   # the question's full id, which a session message cites to answer it

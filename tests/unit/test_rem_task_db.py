@@ -160,3 +160,37 @@ def test_cli_keeps_pending_question_bindings(tmp_path):
     with pytest.raises(RemError, match="no unanswered question"):
         task_events.put(root, wrong)
     assert task_events.put(root, {**wrong, "data": {"q": "q1"}})["asking"] is None
+
+
+def test_task_dry_run_does_not_carry_over_the_legacy_notebook(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from typer.testing import CliRunner
+
+    from connectonion.cli.main import app
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    legacy = tmp_path / ".co" / "wiki"
+    legacy.mkdir(parents=True)
+    runner = CliRunner()
+    result = runner.invoke(app, ["rem", "task", "migrate", "--sqlite", "--dry-run"])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert legacy.is_dir()
+    assert not (tmp_path / ".co" / "rem").exists()
+
+
+def test_markdown_export_round_trips_unicode_line_separators(tmp_path):
+    from connectonion.rem import task_events
+
+    root = tmp_path / "notes"
+    task_db.migrate(root, write=True)
+    title = "First\u2028second\u0085third\u2029fourth"
+    event = {"task": "t-" + "0" * 26, "at": AT, "who": "owner", "verb": "create", "data": {"title": title}}
+    task_events.put(root, event)
+    out = tmp_path / "export"
+    task_db.export(root, out)
+    assert tasks.read(out, event["task"])["title"] == title
+    assert task_db.migrate(out, write=True)["imported"] == 1
+    assert task_db.verify(out) == {"tasks": 1, "changes": 1}
+    with pytest.raises(RemError, match="who:"):
+        task_events.put(root, {**event, "who": "owner\u2028night"})

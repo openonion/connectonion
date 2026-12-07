@@ -27,7 +27,7 @@ After activation, Task changes go to `notebook.db`. Use `co rem task get
 TASK_ID` to read one record, `co rem task schema` and `co rem task put` for
 explicit JSON events, and `co rem task export DIRECTORY` to recover Markdown
 in a new folder. `co rem task backup FILE` takes a checked SQLite snapshot.
-[Task storage and migration](../rem-task-records.md#try-the-sqlite-task-preview)
+[Task storage and migration](https://github.com/openonion/connectonion/blob/main/docs/rem-task-records.md#try-the-sqlite-task-preview)
 
 ## Find your other device through Gmail
 
