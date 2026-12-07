@@ -1,0 +1,16 @@
+version: v1.9.8a8
+images:
+  - file: wechat-citation-desktop.webp
+    alt: The desktop People reader opens the WeChat original for citation 1.
+    caption: A fictional person page and the retained WeChat message behind its email citation.
+    scenario: Open a citation in the private People reader on a fictional notebook.
+    viewport: 1440x900, light
+    commit: b5cd7f065b2aaec5ea5c693d6f09f2406da3c1c3
+    source_run: Local Chrome fixture with a generated contact and message.
+  - file: wechat-citation-mobile.webp
+    alt: The mobile People reader displays the WeChat message behind the selected citation.
+    caption: A tap on the citation opens the same original on a phone viewport.
+    scenario: Tap the citation in the fictional person page on a touch device.
+    viewport: 390x844, light
+    commit: b5cd7f065b2aaec5ea5c693d6f09f2406da3c1c3
+    source_run: Local Chrome fixture with a generated contact and message.
