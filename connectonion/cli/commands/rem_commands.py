@@ -237,6 +237,36 @@ def _decoding(trace):
     return None
 
 
+def _map_devices(ctx, root, source: str, dry_run: bool):
+    """Preview or map local and SSH device evidence."""
+    from ...rem.devices import map_devices
+    from ...rem.files import Notebook, RemError, maintenance_lock
+    if source:
+        raise RemError("Device discovery uses local files. Run co rem map devices without --source")
+    if dry_run:
+        rows = map_devices(Notebook(root), dry_run=True)
+    else:
+        with maintenance_lock(root):
+            rows = map_devices(Notebook(root))
+    local = next((row for row in rows if row["source"] == "local"), None)
+    record = next((row["record"] for row in rows if row["record"]), "")
+    follow = ["map", "devices"] if dry_run else (["show", record] if record else ["init"])
+    if ctx.obj["json"]:
+        return {"record": local["record"] if local else "", "written": bool(local and local["written"] and not dry_run),
+                "dry_run": dry_run, "devices": rows}, follow
+    if not rows:
+        return "No local or SSH device evidence found.", follow
+    lines = []
+    for row in rows:
+        if row.get("ambiguous"):
+            lines.append(f"{row['name']}: several existing devices match ({', '.join(row['ambiguous'])})")
+            continue
+        changed = row["written"] or row["policy_written"]
+        said = ("would write" if dry_run else "written") if changed else "already up to date"
+        lines.append(f"{row['record']}: {said} ({row['source']})")
+    return "\n".join(lines), follow
+
+
 def _map_summary(report: dict, dry_run: bool) -> str:
     """`co rem map` in words: per source and kind, each count with its own names; names on the owner's terminal.
 
@@ -2225,8 +2255,10 @@ def make_rem_app(factory):
         from ...rem.service import subscriptions
 
         def operation(root):
+            if kind == "devices":
+                return _map_devices(ctx, root, source, dry_run)
             if kind and kind not in onboard.KIND_WORDS:
-                raise RemError(f"KIND is one of {', '.join(onboard.KIND_WORDS)}: co rem map people --source wechat")
+                raise RemError(f"KIND is one of {', '.join(onboard.KIND_WORDS)}, devices: co rem map people --source wechat")
             if not kind and not source:
                 raise RemError("Name a source or a kind: co rem map people --source wechat, or co rem map people")
             subs = subscriptions(root)
@@ -2596,8 +2628,10 @@ def make_rem_app(factory):
                   + (f" (candidate kept at {row['candidate']})"
                      if row.get('candidate') and Path(row['candidate']).is_file() else '')
                   for row in value.get("parked", [])]
-        return "\n".join([*value.get("notices", []), value.get("reason") or value["outcome"],
-                           *(value.get("changed") or []), *parked])
+        reason = value.get("reason") or value["outcome"]
+        if value.get("partial_reason"):
+            reason = f"Partial round. {value['partial_reason']}"
+        return "\n".join([*value.get("notices", []), reason, *(value.get("changed") or []), *parked])
 
     @rem.command("exec", cls=V("co rem exec"))
     def native_exec(ctx: typer.Context, scheduled: bool = typer.Option(False, "--scheduled")):
@@ -2775,6 +2809,19 @@ def make_rem_app(factory):
     def task_stop(ctx: typer.Context, task_id: str = typer.Argument(...)):
         from ...rem.tasks import stop
         _handle(ctx, lambda root: (stop(root, task_id), ["task", "status", task_id]), ["task", "status"])
+
+    @task_app.command("migrate", cls=V("co rem task migrate"))
+    def task_migrate(ctx: typer.Context, write: bool = typer.Option(False, "--write")):
+        from ...rem.task_records import migrate
+
+        def draw(data):
+            verb = "Created" if data["write"] else "Would create"
+            counts = ", ".join(f"{value} {key.replace('_', ' ')}" for key, value in data["from"].items())
+            return (f"{verb} {data['created']} tasks, {data['existing']} already there; "
+                    f"{data['lines_added']} history lines.\nFrom: {counts}.")
+        _handle(ctx, lambda root: (migrate(root, write=write),
+                                   ["task", "status"] if write else ["task", "migrate", "--write"]),
+                ["task", "--help"], draw=draw)
 
     # ----------------------------------------------------------------- Policy
 
@@ -3336,6 +3383,8 @@ def make_rem_app(factory):
     add_decisions_app(rem, factory, _handle)
     from .rem_import import add_import_app
     add_import_app(rem, factory, _handle)
+    from .rem_fleet import add_fleet_app
+    add_fleet_app(rem, factory, _handle)
 
     # ------------------------------------------------ Compatibility aliases
 

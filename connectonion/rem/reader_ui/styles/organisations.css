@@ -28,13 +28,13 @@
   .ov-dot { width: 7px; height: 7px; border-radius: var(--round); flex: none; display: inline-block; }
   .ov-dot.lamp { background: var(--ink); } .ov-dot.late { background: var(--red); }
   .ov-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--radius); font-family: inherit; font-size: var(--s-meta); font-weight: var(--w-bold); white-space: nowrap; border: 0; outline: var(--hair) solid var(--rule); outline-offset: calc(-1 * var(--hair)); background: var(--paper); color: var(--ink); cursor: pointer; transition: background var(--t-press) var(--ease-out); }
-  .ov-btn:hover { background: var(--rule); }
+  .ov-btn:hover { background: var(--well); }
   .ov-btn.sm { height: 28px; padding: 0 10px; font-size: var(--s-meta); }
   .ov-btn.ghost { outline-color: transparent; background: none; color: var(--grey); }
   .ov-card, .ov-rows { background: var(--paper); border-radius: var(--radius); outline: var(--hair) solid var(--rule); overflow: hidden; }
   .ov-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; min-height: 56px; box-sizing: border-box; }
   .ov-row + .ov-row, .ov-rows > .ov-more, .ov-card > .ov-more { border-top: var(--hair) solid var(--rule); }
-  .ov-row:hover { background: var(--rule); text-decoration: none; }
+  .ov-row:hover { background: var(--well); text-decoration: none; }
   .ov-body { flex: 1; min-width: 0; }
   .ov-t { font-size: var(--s-body); font-weight: var(--w-regular); line-height: 20px; display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; }
   .ov-kind, .ov-role { color: var(--grey); font-weight: var(--w-regular); font-size: var(--s-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -47,7 +47,7 @@
   .ov-lock { display: inline-flex; align-items: center; gap: 5px; color: var(--grey); }
   .ov-lock .ov-i { width: 13px; height: 13px; }
   .ov-more { display: flex; width: 100%; justify-content: center; align-items: center; gap: 4px; min-height: 44px; border: 0; background: none; color: var(--grey); font-family: inherit; font-size: var(--s-meta); cursor: pointer; }
-  .ov-more:hover { background: var(--rule); }
+  .ov-more:hover { background: var(--well); }
   /* list */
   .ov-k { font-size: var(--s-meta); color: var(--grey); font-weight: var(--w-regular); display: flex; gap: 8px; align-items: center; }
   .ov-ft { display: block; font-size: var(--s-body); line-height: 24px; font-weight: var(--w-bold); letter-spacing: -.01em; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -55,9 +55,9 @@
   .ov-bar { display: flex; align-items: center; gap: 8px; margin: 36px 0 4px; }
   .ov-findbox { flex: 1; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: var(--radius); background: var(--paper); outline: var(--hair) solid var(--rule); color: var(--grey); }
   .ov-find { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink); font-family: inherit; font-size: var(--s-meta); padding: 0; }
-  .ov-tabs { display: flex; gap: 2px; padding: 3px; border-radius: var(--radius); background: var(--rule); }
+  .ov-tabs { display: flex; gap: 2px; padding: 3px; border-radius: var(--radius); background: var(--well); }
   .ov-tabs button { border: 0; background: none; font-family: inherit; font-size: var(--s-meta); font-weight: var(--w-regular); padding: 4px 10px; border-radius: var(--radius); color: var(--grey); cursor: pointer; white-space: nowrap; }
-  .ov-tabs button[aria-pressed="true"] { background: var(--paper); color: var(--ink); outline: var(--hair) solid var(--rule); }
+  .ov-tabs button[aria-pressed="true"] { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .ov-tabs i { font-style: normal; color: var(--grey); margin-left: 4px; }
   .ov h2.ov-grp { font-size: var(--s-meta); color: var(--grey); margin: 0; padding: 20px 4px 8px; }
   .ov-kind.unknown { font-style: normal; }

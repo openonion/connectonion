@@ -120,7 +120,8 @@ def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monk
           appendChild(node) {this.children.push(node); return node;},
           append(...nodes) {this.children.push(...nodes);},
           get childNodes() {return this.children;},   // overview keeps what it drew until the new page is built
-          cloneNode() {return this;},
+          cloneNode() {return this;}, replaceChildren(...nodes) {this.children = nodes;},
+          prepend(...nodes) {this.children.unshift(...nodes);},   // the calendar is drawn on Today again (#3603)
           querySelector() {return null;}, querySelectorAll() {return [];}};
       }
       const main = el('main');
@@ -152,8 +153,9 @@ def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monk
     assert any('dd late' == n.get('class') for n in rendered)
     # The index is rows now (owner, 2026-11-29): the late row is one line, and its day is red.
     row = next(n for n in rendered if 'today-row' in n.get('class', '').split() and n.get('data-path'))
-    assert any('row-when late' == n.get('class') for n in nodes(row))
-    assert any(n.get('class') == 'row-ask' and 'feedback' in n.get('text', '').lower() for n in nodes(row))
+    # It is the Waiting-for-you row (#3603): the sentence in .what, its age in .when, red when overdue.
+    assert any({'when', 'overdue'} <= set(n.get('class', '').split()) for n in nodes(row))
+    assert any(n.get('class') == 'what' and 'feedback' in n.get('html', '').lower() for n in nodes(row))
     # Laziness is stronger than before: the detail (thread, words, draft, strip) is not built at all until a
     # row opens, so the first screen parses nothing heavy.
     assert not any('qcard' in n.get('class', '') for n in rendered)

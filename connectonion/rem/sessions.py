@@ -29,6 +29,16 @@ NOTABLE = re.compile(r"^(?:git (?:commit|push|merge|rebase)|gh (?:pr|release|wor
                      r"npm publish|twine upload|uv publish|docker|wrangler|vercel|gcloud|ssh|"
                      r"\./deploy[^\s]*|[^\s]*deploy[^\s]*\.sh|co (?:deploy|rem))(?:\s|$)")
 SHELL_TOOLS = {"exec", "exec_command", "shell", "shell_command", "run_shell_command", "Bash"}
+# The agent's answer to each turn is kept beside what the owner typed (#3604, #3092): its last words before his
+# next turn, text only. A reply is cut at REPLY_CHARS and a page holds PAGE_REPLY_CHARS of them; the page says so
+# when either is hit. Steps on the way and tool output are not kept.
+REPLY_CHARS = 1500
+PAGE_REPLY_CHARS = 60_000
+# A program that starts a session per job writes the same opening every time: one deployed agent made 220 of the
+# owner's 393 Codex pages (#3604). Five or more one-turn sessions in one folder that open with the same line, each
+# longer than anyone types, are one job and one page. A short opening ("continue") or a second turn is a person.
+JOB_RUNS = 5
+JOB_CHARS = 1000
 # These are harness-launched runs, not the owner's words.
 AUTOMATED_PROMPT = re.compile(
     r"\A(?:Read[ \t]+[`\"']?(?:[^\s`\"']*/)?(?:prompt|instructions|task)\.(?:txt|md)\b|"
@@ -253,7 +263,8 @@ def _read_session_data(data: bytes, path: Path, kind: str, since: datetime) -> t
         if meta.get("subagent"):
             return {}, "exec_or_subagent"
         session = {"id": meta.get("id") or path.stem, "cwd": meta.get("cwd") or "",
-                   "code_cwds": {meta.get("cwd") or ""}, "kind": kind, "messages": [], "reply": "", "touched": Counter(), "pr_calls": set(),
+                   "code_cwds": {meta.get("cwd") or ""}, "kind": kind, "messages": [], "reply": "", "replies": {},
+                   "touched": Counter(), "pr_calls": set(),
                    "artifacts": {"prs": {}, "commits": {}, "branches": {}, "files": {},
                                  "commands": {"count": 0, "notable": {}}}}
         reasons = set()
@@ -294,6 +305,9 @@ def _read_session_data(data: bytes, path: Path, kind: str, since: datetime) -> t
             session["id"] = item.get("session") or session["id"]
             session["cwd"] = item.get("cwd") or session["cwd"]
             session["code_cwds"].add(session["cwd"])
+            if session["reply"] and session["messages"]:
+                # What the agent last said before this turn answers the turn before it.
+                session["replies"][len(session["messages"]) - 1] = (session["reply"], session.get("ended", ""))
             session["reply"] = ""  # A later owner turn makes an earlier reply non-final.
             session["ended"] = item["timestamp"]
             session["messages"].append({**item, "text": _redact(item["text"]),
@@ -417,6 +431,10 @@ def _structure_lines(session: dict, notebook: Notebook, folders: dict, zone, day
     if session.get("ended"):
         ended = source.timestamp(session["ended"]).astimezone(zone)
         lines += [f"- Ended: {ended.strftime('%Y-%m-%d %H:%M')}"]
+    if session.get("runs"):
+        runs = session["runs"]
+        first, last = (source.timestamp(runs[key]).astimezone(zone).date().isoformat() for key in ("first", "last"))
+        lines += [f"- Runs: {runs['count']} of this prompt in this folder, {first} to {last}"]
     if saved:
         lines += [f"- Outcome: {saved.get('outcome', 'unknown')}", f"- Tags: {', '.join(saved.get('tags', []))}"]
         if saved.get("title"):
@@ -431,6 +449,26 @@ def _structure_lines(session: dict, notebook: Notebook, folders: dict, zone, day
     return lines
 
 
+def _reply_lines(session: dict, zone, day: str) -> list[str]:
+    replies = session.get("replies") or {}
+    lines, used = [], 0
+    for index in sorted(replies):
+        text, when = replies[index]
+        clipped = text[:REPLY_CHARS] + source.TRUNCATION_NOTE.format(dropped=len(text) - REPLY_CHARS) if len(text) > REPLY_CHARS else text
+        if used + len(clipped) > PAGE_REPLY_CHARS:
+            break
+        used += len(clipped)
+        local = source.timestamp(when).astimezone(zone) if when else None
+        stamp = local.strftime("%H:%M" if local.date().isoformat() == day else "%Y-%m-%d %H:%M") if local else ""
+        lines += [f"### Turn {index + 1} · {stamp}".rstrip(" ·"), _quote(clipped), ""]
+    if not lines:
+        return []
+    shown = sum(line.startswith("### Turn ") for line in lines)
+    limit = ([f"- Shown: {shown} of {len(replies)} replies (a page holds {PAGE_REPLY_CHARS:,} characters of replies)", ""]
+             if shown < len(replies) else [])
+    return ["## Replies", *limit, *lines]
+
+
 def _page(session: dict, notebook: Notebook, folders: dict, zone, saved=None) -> tuple[str, str]:
     messages = session["messages"]
     day = source.timestamp(messages[0]["timestamp"]).astimezone(zone).date().isoformat()
@@ -439,6 +477,7 @@ def _page(session: dict, notebook: Notebook, folders: dict, zone, saved=None) ->
         local = source.timestamp(message["timestamp"]).astimezone(zone)
         stamp = local.strftime("%H:%M" if local.date().isoformat() == day else "%Y-%m-%d %H:%M")
         lines += [f"### {stamp}", _quote(message["text"]), ""]
+    lines += _reply_lines(session, zone, day)
     reply = session["reply"]
     if reply:
         clipped = reply[:3000] + source.TRUNCATION_NOTE.format(dropped=len(reply) - 3000) if len(reply) > 3000 else reply
@@ -494,6 +533,8 @@ def reader_fields(text: str) -> dict:
     return {"session_project": project[1] if project else "", "session_date": facts.get("Date", ""),
             "session_time": clock[0] if clock else "", "session_agent": facts.get("Agent", ""),
             "session_turns": int(facts.get("Turns", "0")), "session_folder": facts.get("Folder", ""),
+            # One page for every run of a job (#3604): "- Runs: 220 of this prompt in this folder, …".
+            "session_runs": int(runs[1]) if (runs := re.match(r"(\d+) ", facts.get("Runs", ""))) else 0,
             "session_first": _excerpt(first), "session_reply": _excerpt(_section(text, "Final reply")),
             "session_title": "" if title_hidden else heading[1] if heading else "",
             "session_title_hidden": title_hidden, "session_all_hidden": bool(turns) and open_turn is None,
@@ -572,6 +613,13 @@ def _import_file(path, kind, since, notebook, folders, zone, progress, counts, s
                                          "record": "", "session": ""}
         return why
     key = f"{kind}:{session['id']}"
+    job = _job(session)
+    started = source.timestamp(session["messages"][0]["timestamp"]).astimezone(timezone.utc).isoformat()
+    if job and job in progress.get("jobs", {}):
+        # One more run of a job that already has its page: counted, never written (#3604).
+        progress["files"][str(path)] = {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "record": "",
+                                         "session": key, "since": since.isoformat(), "job": job, "started": started}
+        return "repeated_job"
     day, page = _page(session, notebook, folders, zone)
     record = progress["sessions"].get(key) or _record(session, day)
     updated = notebook.path(record).is_file()
@@ -587,10 +635,69 @@ def _import_file(path, kind, since, notebook, folders, zone, progress, counts, s
         "started": source.timestamp(session["messages"][0]["timestamp"]).astimezone(timezone.utc).isoformat(),
         "ended": source.timestamp(session["ended"]).astimezone(timezone.utc).isoformat() if session.get("ended") else "",
         "printed_commits": [{"sha": c["sha"].lower(), "branch": c["branch"]} for c in session["artifacts"]["commits"]]}
+    if job:
+        progress["files"][str(path)].update(job=job, started=started)
     progress["sessions"][key] = record
     counts["updated" if updated else "imported"] += 1
     counts.setdefault('changed', []).append(record)
+    if not updated:
+        counts.setdefault("fresh", set()).add(record)
     return ""
+
+
+def _job(session: dict) -> str:
+    """What makes two sessions runs of one job: the agent, the folder and the opening line; "" for a conversation."""
+    messages = session["messages"]
+    if len(messages) != 1 or len(messages[0]["text"]) < JOB_CHARS:
+        return ""
+    return hashlib.sha256("\n".join((session["kind"], session["cwd"], _title(session))).encode()).hexdigest()[:16]
+
+
+def _fold_jobs(notebook: Notebook, progress: dict, counts: dict, skipped: Counter, folders: dict, zone) -> None:
+    """Keep one page for each job, the first run's, saying how often it ran; the other runs leave Sessions.
+
+    A page written in this same import is removed; one the owner may have seen goes to the archive."""
+    from .tidy import _archive
+    runs = {}
+    for path, entry in progress["files"].items():
+        if entry.get("job"):
+            runs.setdefault(entry["job"], []).append((entry["started"], path))
+    jobs = progress.setdefault("jobs", {})
+    for job, found in runs.items():
+        if len(found) < JOB_RUNS and job not in jobs:
+            continue
+        found.sort()
+        for _, path in found[1:]:
+            entry = progress["files"][path]
+            record = entry.get("record")
+            if not record:
+                continue
+            if notebook.path(record).is_file():
+                if record in counts.get("fresh", ()):
+                    notebook.path(record).unlink()
+                    counts["imported"] -= 1
+                else:
+                    _archive(notebook, record)
+            counts["changed"] = [changed for changed in counts["changed"] if changed != record]
+            progress["sessions"].pop(entry["session"], None)
+            entry["record"] = ""
+            skipped["repeated_job"] += 1
+        said = {"count": len(found), "first": found[0][0], "last": found[-1][0], "path": found[0][1]}
+        if jobs.get(job) == said:
+            continue
+        jobs[job] = said
+        keeper = progress["files"][found[0][1]]
+        kind = keeper["session"].split(":", 1)[0]
+        session, why = _read_session(Path(found[0][1]), kind, source.timestamp(keeper["since"]))
+        if why:
+            continue  # the first run's transcript is gone or changed: the next import settles it
+        session["runs"] = said
+        day, page = _page(session, notebook, folders, zone)
+        record = keeper.get("record") or progress["sessions"].get(keeper["session"]) or _record(session, day)
+        notebook.write(record, page)
+        keeper["record"] = progress["sessions"][keeper["session"]] = record
+        if record not in counts["changed"]:
+            counts["changed"].append(record)
 
 
 def import_sessions(root: Path, *, days: int = 180, now: datetime | None = None,
@@ -607,9 +714,12 @@ def import_sessions(root: Path, *, days: int = 180, now: datetime | None = None,
     skipped = Counter()
     with nullcontext() if lock_held else maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         progress = read_json(state_path(root, "sessions.json"), {"files": {}, "sessions": {}})
-        settings = {"days": days, "timezone": str(zone), "format": 4}
+        # Format 5 (#3604): replies on the page, turns typed in the desktop and phone apps, one page per job.
+        # Every transcript in the window is read once more; pages keep their names.
+        settings = {"days": days, "timezone": str(zone), "format": 5}
         if progress.get("settings") != settings:
             progress["files"] = {}
+            progress.pop("jobs", None)
         progress["settings"] = settings
         folders = page_folders(notebook)
         for name, sub in service.subscriptions(root).items():
@@ -628,7 +738,9 @@ def import_sessions(root: Path, *, days: int = 180, now: datetime | None = None,
                                    evidence_since=now - timedelta(days=CODE_CHURN_DAYS))
                 if why:
                     skipped[why] += 1
+        _fold_jobs(notebook, progress, counts, skipped, folders, zone)
         write_json(state_path(root, "sessions.json"), progress)
+    counts.pop("fresh", None)
     return {**counts, "skipped": dict(skipped), "seconds": round(time.monotonic() - started, 3)}
 
 
@@ -645,6 +757,9 @@ def _session_snapshot(root: Path, key: str) -> dict:
     session, why = _read_session(path, key.split(":", 1)[0], since)
     if why or f"{session['kind']}:{session['id']}" != key:
         raise RemError("Session transcript no longer contains the imported conversation")
+    said = progress.get("jobs", {}).get(entry.get("job", ""))
+    if said and said.get("path") == str(path):
+        session["runs"] = said  # a summary or a rewrite keeps the job's count on its page
     return {"session": session, "record": entry["record"],
             "timezone": progress.get("settings", {}).get("timezone") or "UTC"}
 

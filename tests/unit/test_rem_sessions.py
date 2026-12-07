@@ -483,7 +483,7 @@ def test_rem_session_reader_fields(notebook):
     record, = book.list("sessions")
     fields = reader_fields(book.read(record))
     assert fields == {"session_project": "", "session_date": "2026-10-16", "session_time": "09:12",
-                      "session_agent": "Codex", "session_turns": 2, "session_folder": "/work/demo",
+                      "session_agent": "Codex", "session_turns": 2, "session_folder": "/work/demo", "session_runs": 0,
                       "session_first": "Ask Corin about the reader", "session_reply": "Ready. Open the reader.",
                       "session_title": "Ask Corin", "session_title_hidden": False, "session_all_hidden": False,
                       "session_started_with": "Ask Corin", "session_summary": "",
@@ -1040,8 +1040,7 @@ def test_code_evidence_backfills_recent_sessions_without_a_full_reimport(noteboo
     assert import_sessions(root, now=NOW)["imported"] == 2
     index = read_json(state_path(root, "sessions.json"), {})
     for entry in index["files"].values():
-        entry.pop("code_evidence")  # an index written by rc61, before code evidence existed
-    index["settings"]["format"] = 4
+        entry.pop("code_evidence")  # an entry written before code evidence existed, in an index of today's format
     write_json(state_path(root, "sessions.json"), index)
     counts = import_sessions(root, now=NOW)
     assert (counts["updated"], counts["unchanged"]) == (1, 1)

@@ -140,9 +140,11 @@ def test_a_sensitive_relation_reason_is_a_curtain_bar_in_place(page):
     reasons = page.evaluate("""() => [...document.querySelectorAll('#main .relation-basis')].map(n => ({
       curtain: n.classList.contains('curtain'), level: n.dataset.level || '', text: n.textContent }))""",
                             isolated_context=False)
-    sensitive = [r for r in reasons if "zephyrcove" in r["text"]]
+    # Covered means frosted (#3604): the reason's own words are out of the page, so it is found by its cover.
+    sensitive = [r for r in reasons if r["curtain"]]
     assert sensitive, reasons
-    assert all(r["curtain"] and r["level"] == "sensitive" for r in sensitive), sensitive
+    assert all(r["level"] == "sensitive" for r in sensitive), sensitive
+    assert not any("zephyrcove" in r["text"] for r in reasons), reasons
     assert not any(t in r["text"] for r in reasons for t in TOKENS), "the reason's words carry no mark"
 
 

@@ -40,18 +40,18 @@ def test_every_rail_word_is_the_start_of_its_places_name(reader, lang):
 
 
 @pytest.mark.parametrize("height", [540, 400])
-def test_more_opens_beside_its_button_in_a_low_window(reader, height):
+def test_a_low_window_scrolls_the_rail_and_has_no_more(reader, height):
     page, uri = reader
     page.set_viewport_size({"width": 960, "height": height})
     page.goto(uri)
-    page.locator(".nav.more").click()  # #3091: a low rail folds its last places under More; it does not scroll
-    page.evaluate("Promise.all(document.getElementById('rail-more').getAnimations().map(a => a.finished))")  # measured settled, not mid pop-in
-    button, menu = page.locator(".nav.more").bounding_box(), page.locator("#rail-more").bounding_box()
-    _shot(page, f"rail-more-scrolled-{height}.png")
-    assert menu["y"] >= 0 and menu["y"] + menu["height"] <= height, menu      # none of it past the window
-    assert menu["y"] <= button["y"] + button["height"] and menu["y"] + menu["height"] >= button["y"], (menu, button)
-    assert abs(menu["y"] + menu["height"] - (button["y"] + button["height"])) <= 8 or menu["y"] <= 8, (menu, button)
-    assert page.locator("#rail-more a").last.evaluate("a => { a.scrollIntoView({block: 'nearest'}); const b = a.getBoundingClientRect(); return b.bottom <= innerHeight; }")
+    # #3604: every place is a cell of the rail; a low rail scrolls its places and keeps Settings in the window.
+    assert not page.locator(".nav.more").is_visible() and page.locator("#rail-more a").count() == 0
+    _shot(page, f"rail-scrolls-{height}.png")
+    assert page.locator("#nav").evaluate("nav => nav.scrollHeight > nav.clientHeight")
+    last = page.locator("#nav > a.nav").last
+    last.scroll_into_view_if_needed()
+    assert last.evaluate("a => { const b = a.getBoundingClientRect(), n = a.parentElement.getBoundingClientRect(); return b.top >= n.top - 1 && b.bottom <= n.bottom + 1; }")
+    assert page.locator(".settings-open").evaluate("b => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }")
 
 
 def test_your_face_says_your_name_on_keyboard_focus(reader):

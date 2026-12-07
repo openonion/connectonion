@@ -197,3 +197,12 @@ def test_save_and_atomic_update_fail_closed_when_lock_is_unavailable(
     with pytest.raises(TimeoutError, match="session storage lock"):
         storage.atomic_update("update", lambda _current: _make_session("update"))
     assert not storage.path.exists()
+
+
+def test_save_after_torn_last_line_keeps_the_new_revision(storage):
+    storage.save(_make_session("before"))
+    with storage.path.open("ab") as file:
+        file.write(b'{"session_id":"interrupted')
+    saved = storage.save(_make_session("after"))
+    assert storage.get("after") == saved
+    assert storage.get("before") is not None

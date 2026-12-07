@@ -1,0 +1,23 @@
+version: v1.9.7rc40
+images:
+  - file: today-draft-drawer-desktop.webp
+    alt: "REM Today with a completed Codex task selected and its draft drawer open"
+    caption: "The completed task's status is readable alongside the open draft drawer."
+    scenario: "Open the task drawer for a completed Codex task in the Chrome fixture."
+    viewport: "1440x900, light"
+    commit: c9f3d7c709fcecceb32c340c579b055c87d7c75d
+    source_run: "https://github.com/openonion/connectonion/pull/3624"
+  - file: waiting-on-others-phone.webp
+    alt: "Open threads on a phone with Waiting on others selected and the filters wrapped"
+    caption: "The link from Today selects Waiting on others, with all three directions visible."
+    scenario: "Follow the Waiting on others link from Today in the Chrome fixture."
+    viewport: "390x844, light"
+    commit: c9f3d7c709fcecceb32c340c579b055c87d7c75d
+    source_run: "https://github.com/openonion/connectonion/pull/3624"
+  - file: full-screen-writer-phone.webp
+    alt: "Full-screen Outlook reply draft opened from a Today task on a phone"
+    caption: "The draft opens in the full-screen writer from the Today task."
+    scenario: "Open the draft from the task drawer in the Chrome fixture."
+    viewport: "390x844, light"
+    commit: c9f3d7c709fcecceb32c340c579b055c87d7c75d
+    source_run: "https://github.com/openonion/connectonion/pull/3624"

@@ -222,7 +222,7 @@ STRIP_ROWS = {
     'plain': (None, None, None, [['Open the Outlook thread', 'btn-quiet']]),
     'replied': ('replied', None, None, [['Open the Outlook thread', 'btn-quiet']]),
     'replied_and_prepared': ('replied', 'prepared', None, [['Open the Outlook thread', 'btn-quiet']]),
-    'returned': ('task', None, '2026-11-07', [['Open the Outlook thread', 'btn-quiet'], ['New mail · 2026-11-07', 'done-tag']]),
+    'returned': ('task', None, '2026-11-07', [['Open the Outlook thread', 'btn-quiet'], ['New mail · 2026-11-07', 'done-tag reader-status']]),
 }
 
 
@@ -243,7 +243,9 @@ def test_a_row_that_carries_the_strip_has_no_mark_done_of_its_own(row):
       const shown = strip => threadActions(entry, false, strip).children.filter(Boolean).map(node => [node.text, node.class]);
       console.log(JSON.stringify({strip: shown(true), row: shown(false)}));
     ''')
-    assert result['strip'] == expected
+    for (text, classes), (expected_text, required_classes) in zip(result['strip'], expected, strict=True):
+        assert text == expected_text
+        assert set(required_classes.split()) <= set(classes.split())
     assert not any(text == 'Mark done' for text, _ in result['strip'])
     assert any(text == 'Mark done' for text, _ in result['row'])
 
@@ -286,7 +288,7 @@ def test_the_strips_mark_done_is_the_rows_own_done_and_takes_the_pages_way_of_cl
     assert result['file'] == result['snapshot'] == [[word, 'disabled', reason, 'why-close'] for word in ('Mark done', 'Not now', 'Ignore')]
 
 
-TODAY_CARD = ['personCard', 'snapshotCloseLine', 'cardHead', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep']
+TODAY_CARD = ['personCard', 'snapshotCloseLine', 'cardHead', 'dismissControl', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep']
 
 
 def _today_card_js(body):
@@ -424,7 +426,7 @@ def test_task_state_never_overrides_channel_or_draft_badge(provider, label, prep
 @pytest.mark.parametrize('status', ['prepared', 'no_reply'])
 def test_ready_draft_on_any_cited_thread_beats_owner_last(state, status):
     steps_order = re.search(r'const STEPS = .*?;', TEMPLATE.read_text()).group(0)
-    functions = steps_order + reader_functions('personCard', 'snapshotCloseLine', 'cardHead', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'draftPanel', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep',
+    functions = steps_order + reader_functions('personCard', 'snapshotCloseLine', 'cardHead', 'dismissControl', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'draftPanel', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep',
                                                'threadDraft', 'draftNote', 'mailboxLink', 'threadUrl')
     result = _run_reader_js(functions + 'const state = ' + json.dumps(state) + ', status = ' + json.dumps(status) + ';\n' + r'''
       const entry = {r:{path:'people/fern.md', title:'Fern'}, t:{text:'You owe Fern feedback. [1] [2]'}};
@@ -591,7 +593,7 @@ def test_the_queue_is_built_once_per_notebook_change(tmp_path, monkeypatch):
 # Owner, 2026-11-29: the top of Today opened with the whole thread, its draft and its buttons — too much to read.
 # It is 3–4 summary lines now, each as light as a To-do or a Waiting row: where it came from, who, the one thing
 # being asked, how long, and the one action; the thread and the draft open under the line that is opened.
-TODAY_ROW = ['openToday', 'compactRow', 'rowAction', 'rowType', 'rowState', 'rowDays', 'rowReason', 'rowAsk', 'rowMenu', 'stepAction', 'cardStep', 'groupStep']
+TODAY_ROW = ['openToday', 'todayLine', 'rowType', 'rowReason', 'stepAction', 'cardStep', 'groupStep']
 
 # The page around a row, and the pipeline that decides which rows exist: the queue, the people's groups, the
 # deck's order, and the four lines the index draws from them.
@@ -627,6 +629,12 @@ ROWS_PRELUDE = r'''
         agentBusy = () => false, draftRecheck = () => null, blocksWork = () => false, isDone = () => false,
         href = r => '#r=' + r.path, closeEntries = () => {},
         draftNowButton = () => null, mailtoLink = () => null;
+      // The row itself is the Waiting-for-you row (bauRow, #3603), a DOM builder; here it is its options as a tree,
+      // so a test reads what Today asked the shared row to draw: the sentence's click, and the grey line under it.
+      const liveHere = () => true, bauCloseEntry = () => {};
+      const bauRow = (entry, opts) => ({tag: 'li', ...opts.attrs, entry, opts, children: [
+        {tag: 'div', class: 'bau-main ' + opts.mainAttrs.class, onclick: opts.open, 'aria-expanded': opts.mainAttrs['aria-expanded']},
+        opts.sub ? {tag: 'p', class: 'row-reason', text: opts.sub} : null].filter(Boolean)});
       const group = (title, mark, extra = 0) => {
         const r = {path: 'people/' + title.toLowerCase() + '.md', title}, rows = [{key: title, mark, r,
           t: {dir: 'mine', text: 'You owe ' + title + ' a review.', since: '2026-11-03'}}];
@@ -666,50 +674,45 @@ def test_today_top_is_three_or_four_summary_rows_that_open_the_thread_beneath():
     result = _rows_js(r"""
       const groups = [group('Mara', 'gmail-mark'), group('Ines', 'outlook-mark', 2), group('Fern', 'whatsapp-mark'),
         group('Tom', 'codex-mark'), group('Bea', 'gmail-mark')];
-      const rows = groups.slice(0, 4).map((g, i) => compactRow({group: g, also: []}, i, 4));
-      const line = rows[0].children[0], end = line.children[3];
+      const rows = groups.slice(0, 4).map((g, i) => todayLine({group: g, also: []}, i, 4));
+      const line = rows[0].children[0];
       line.onclick();
       const opened = todayOpen;
       line.onclick();
       console.log(JSON.stringify({count: rows.length, opened, closed: todayOpen, redraws,
-        line: line.children.map(child => child.class === 'row-who' ? child.text : (child.class || child.text)),
-        ask: line.children[2].text,
-        end: end.children.map(child => child.text ?? child),
-        acts: rows[0].children.filter(child => child.class === 'row-acts').length,
-        act: rows[0].children[2].children[0].class, word: rows[0].children[2].children[0].text}));
+        entry: rows[0].entry.key, select: rows[0].opts.select, pills: rows[0].opts.pills, klass: rows[0].class,
+        path: rows[0]['data-path'], step: rows[0]['data-step'], type: rows[0]['data-type'],
+        main: rows[0].opts.mainAttrs}));
     """)
     # Four lines, never the whole deck: the rest are one row of their own (todayCards).
     assert result['count'] == 4
-    # A line is the source's mark, the name, the one ask and, on the right, what it is and how many days.
-    assert result['line'] == ['row-ask', None, 'row-ask', 'row-end'] or result['line'][0] == 'src-box'
-    assert result['ask'] == 'Review the pilot.'
-    # The type is on the line, not buried in the seventh row's words, beside how many days it has waited.
-    assert result['end'] == ['Reply', '12d']
+    # A line is the Waiting-for-you row for that person's next item (#3603): the same done mark, sentence, name and
+    # age, with no batch box because four lines are nothing to batch. A plain reply adds no pill of its own.
+    assert result['entry'] == 'Mara' and result['select'] is False and result['pills'] == []
+    assert result['klass'] == 'today-row' and result['path'] == 'people/mara.md' and result['type'] == 'reply'
+    # Its sentence is a button to the keyboard and says whether its thread is open beside the list.
+    assert result['main']['role'] == 'button' and result['main']['tabindex'] == '0'
+    assert result['main']['aria-controls'] == 'today-detail' and result['main']['class'] == 'today-row-open'
     # Its click opens that item's thread beside the list, and the open line says so; clicking again puts it away.
     assert result['opened'] == 'people/mara.md' and result['closed'] is None and result['redraws'] == 2
-    # One verb and a ⋯, in a strip the row shows on hover; a row with nothing to send says so in words.
-    assert result['acts'] == 1 and result['act'] == 'btn-quiet row-act' and result['word'] == 'Open this item'
 
 
 def test_a_row_with_several_asks_says_how_many_more_and_a_reply_leads_with_its_review():
     result = _rows_js(r"""
-      const many = compactRow({group: group('Ines', 'outlook-mark', 2), also: []}, 0, 1);
+      const many = todayLine({group: group('Ines', 'outlook-mark', 2), also: []}, 0, 1);
       const sendGroup = group('Bea', 'gmail-mark');
       reply = {state: 'queued', provider: 'gmail', thread: 'mail:gmail:pilot'};
       draft = {status: 'prepared', provider: 'gmail', thread: 'mail:gmail:pilot', body: ''};
-      const send = compactRow({group: sendGroup, also: []}, 0, 1);
-      send.children[2].children[0].onclick();
-      console.log(JSON.stringify({reason: many.children[1].text, state: send.children[0].children[3].children[0].text,
-        act: send.children[2].children[0].class, word: send.children[2].children[0].text,
+      const send = todayLine({group: sendGroup, also: []}, 0, 1);
+      send.children[0].onclick();
+      console.log(JSON.stringify({reason: many.children[1].text, sendReason: send.children[1].text, step: send['data-step'],
         open: todayOpen, drafted: focused}));
     """)
     # The second line is the reason it is here; a prepared reply says so before it is opened.
     assert result['reason'] == '3 asks on the same thing.'
-    assert result['state'] == 'Draft ready'
-    # A prepared reply's one action is the review that opens it; the line itself opens the thread.
-    assert result['act'] == 'btn-line row-act review-reply'
-    assert result['word'] == 'Review the reply to Bea'
-    assert result['open'] == 'people/bea.md'
+    assert result['step'] == 'send' and 'Draft ready' in result['sendReason']
+    # A prepared reply opens on its draft: the line's click and Details do what «Review the reply» did.
+    assert result['open'] == 'people/bea.md' and result['drafted'] == ['the-card']
 
 
 # Owner, 2026-11-29 (second pass on #3513): the real notebook opened Today on two lines — one PR series under two
@@ -743,8 +746,8 @@ def test_today_fills_four_rows_from_the_queues_own_order_when_nothing_is_due(tmp
       console.log(JSON.stringify({groups: groups.map(group => group.r.title), rows: rows.length,
         who: rows.map(row => row.group.r.title), also: rows.map(row => row.also.map(item => item.group.r.title)),
         covering, total: Math.max(11, covering),
-        reasons: rows.map((row, i) => compactRow(row, i, rows.length).children[1]?.class),
-        second: rows.map((row, i) => compactRow(row, i, rows.length).children[1]?.text)}));
+        reasons: rows.map((row, i) => todayLine(row, i, rows.length).children[1]?.class),
+        second: rows.map((row, i) => todayLine(row, i, rows.length).children[1]?.text)}));
     """, names=TODAY_LIST, prelude=TODAY_LIST_PRELUDE)
     # Before the fix: the due section was empty and the morning's two live rows were the whole candidate set.
     assert result['groups'] == ['Roger Yao', 'Jalaj Jain']
@@ -797,7 +800,7 @@ def test_a_line_with_work_ready_is_above_a_line_that_only_waited_longer():
       const rows = todayRowGroups(todayGroups([old, ready]));
       console.log(JSON.stringify({who: rows.map(row => row.group.r.title), work: rows.map(row => workReady(row.group)),
         waiting: rows.map(row => waitDays(row.group)),
-        reasons: rows.map((row, i) => compactRow(row, i, rows.length).children[1]?.text)}));
+        reasons: rows.map((row, i) => todayLine(row, i, rows.length).children[1]?.text)}));
     """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
     # The finished agent's line is first, whatever the other one's age, and it says what can be done with it.
     assert result['who'] == ['Mara Ostrowski', 'Ines Okafor']
@@ -818,7 +821,7 @@ def test_a_prepared_draft_leads_and_says_it_can_be_sent_in_one_click():
       REM.today_queue = [queued(old, 'today'), queued(drafted, 'today')];
       const rows = todayRowGroups(todayGroups([old, drafted]));
       console.log(JSON.stringify({who: rows.map(row => row.group.r.title), work: rows.map(row => workReady(row.group)),
-        reason: compactRow(rows[0], 0, rows.length).children[1]?.text}));
+        reason: todayLine(rows[0], 0, rows.length).children[1]?.text}));
     """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
     assert result['who'] == ['Bea Lindqvist', 'Fern Vale'] and result['work'] == [True, False]
     assert result['reason'] == 'Draft ready — about 30 seconds to send.'
@@ -837,8 +840,8 @@ def test_a_prepared_yes_no_is_work_and_only_waits_are_counted_by_days():
       REM.today_queue = [short, long, mid, approve].map(entry => queued(entry, 'today'));
       const rows = todayRowGroups(todayGroups([short, long, mid, approve]));
       console.log(JSON.stringify({who: rows.map(row => row.group.r.title), work: rows.map(row => workReady(row.group)),
-        reason: compactRow(rows[0], 0, rows.length).children[1]?.text,
-        rest: rows.slice(1).map((row, i) => compactRow(row, i + 1, rows.length).children[1]?.text)}));
+        reason: todayLine(rows[0], 0, rows.length).children[1]?.text,
+        rest: rows.slice(1).map((row, i) => todayLine(row, i + 1, rows.length).children[1]?.text)}));
     """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
     # The REM-prepared yes/no is first although it is the newest; the rest wait longest first.
     assert result['who'] == ['Dina Titkova', 'Vern Chan', 'Tom Reilly', 'Mara Ostrowski']
@@ -868,7 +871,7 @@ def _report_row(entry_summary, name='Roger Yao'):
       entry._task = {agent: 'codex', result: 'completed', summary: """ + json.dumps(entry_summary) + r"""};
       REM.today_queue = [queued(entry, 'today')];
       const row = todayRowGroups(todayGroups([entry]))[0];
-      const reason = compactRow(row, 0, 1).children[1].text;
+      const reason = todayLine(row, 0, 1).children[1].text;
       console.log(JSON.stringify({reason, chars: [...reason].length, han: (reason.match(/[\u4e00-\u9fff]/g) || []).length}));
     """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS + _zh_js(''))
 
@@ -902,6 +905,6 @@ def test_the_english_row_says_the_same_short_sentence():
         summary: 'Organised 91 pages of the pilot; still the raw specs, prices and cases are missing, awaiting your confirmation.'};
       REM.today_queue = [queued(entry, 'today')];
       const row = todayRowGroups(todayGroups([entry]))[0];
-      console.log(JSON.stringify({reason: compactRow(row, 0, 1).children[1].text}));
+      console.log(JSON.stringify({reason: todayLine(row, 0, 1).children[1].text}));
     """, names=WORK_TODAY, prelude=TODAY_LIST_PRELUDE + DAYS_JS)
     assert result['reason'] == 'Codex organised 91 pages, waiting for your yes'

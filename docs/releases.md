@@ -19,9 +19,47 @@ no `AsyncClient`, and every remote agent call crashed.
   overflow the OIP frame limit. If a target read fails, the command says
   "nothing was written" and stops before loading any cookies ([#2887](https://github.com/openonion/connectonion/issues/2887)).
 
+## Current release
+
+Stable **1.9.7** is the default production channel. REM's reader is redesigned (Today, a 3D knowledge graph,
+skins, privacy that holds on the server), every person, organisation, agent and device has a context-flow policy,
+and REM keeps a SQLite store and reads WeChat. A Host can answer through Claude Code with a restricted tool set.
+See [1.9.7 notes](releases/1.9.7.md) and the
+[GitHub release](https://github.com/openonion/connectonion/releases/tag/v1.9.7).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.7'
+```
+
+## Previous stable
+
+Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leaves it running; the REM desk.
+
 ## Current preview
 
-Release candidate **1.9.7rc37**: every person, organisation, agent and device has a policy file beside its page, and what REM sends is decided from it: the owner chooses per topic whether it goes by itself, asks first or is never mentioned; what must wait becomes an approve item in Today with a 24-hour expiry; a project is suggested as public only when its repository was checked, and once the owner confirms, replies about its published content go by themselves (#3542). The bright green is #00ff85 in the reader's skins, the Control Center, the starter page and the API docs (#3582). The policy stage and the reply writer's topic choice have not been run with a real model. See [1.9.7rc37 notes](releases/1.9.7rc37.md).
+Preview **1.9.8a3** keeps `co browser` working after `co rem upgrade`. [Preview notes](releases/1.9.8a3.md).
+
+Preview **1.9.8a2** gives each REM task a file of its own and adds `co rem task migrate`, which shows what it would move before it writes anything. [Preview notes](releases/1.9.8a2.md).
+
+Preview **1.9.8a1** adds REM's four skin guides to Settings. It makes privacy scope visible and improves mobile replies, calendar layout and directory alignment. [Preview notes](releases/1.9.8a1.md).
+
+## Candidates for 1.9.7
+
+Release candidate **1.9.7rc44** lets REM continue when WeChat onboarding times out and records the resulting round as partial. [Candidate notes](releases/1.9.7rc44.md).
+
+Before it, release candidate **1.9.7rc43** fixes interrupted REM rounds, incremental mail indexing, Host relay reconnection and session writes, and keyboard focus in the REM reader. [Candidate notes](releases/1.9.7rc43.md).
+
+Before it, release candidate **1.9.7rc42** previews moving published REM Markdown between devices. [Candidate notes](releases/1.9.7rc42.md).
+
+Before it, release candidate **1.9.7rc41** adds support for authorized ordinary SSH devices and device-level context-flow policy. [Candidate notes](releases/1.9.7rc41.md).
+
+Before it, release candidate **1.9.7rc40** fixes `co rem open` after snapshot cache cleanup. Today's Waiting on others link opens the matching list, and task titles have more room next to an open draft drawer on desktop. Phone navigation keeps the waiting filters visible and identifies the current tab for assistive technology. [Candidate notes](releases/1.9.7rc40.md).
+
+Before it, release candidate **1.9.7rc39**: Today uses the Waiting-for-you row, the calendar and the week's weather are on Today again and the night's curve sleeps only where work ran (#3603); one chosen state and lifted tables in every place (#3608); a sensitive passage is frosted glass over a stand-in and its words leave the page until cleared (#3604); every place is in the rail on a computer, with pages for Principles, Decisions, Opportunities and Works (#3091, #3095); the knowledge graph is 3D wherever 3D can run; session pages keep the agent's replies and fold one program's job into one page; replies that need a yes/no or a time offer buttons (#3301). [Candidate notes](releases/1.9.7rc39.md).
+
+Before it, release candidate **1.9.7rc38**: the reader's page is near pure white with soft depth, a waiting row keeps its controls and its height under the pointer, and each page decides what its right half is for (#3589); Principles says its caveat once on the place and dates each principle by the decisions it rests on (#3588); the Sessions list folds a job that ran many times into one row, gives an unsummarised session an honest title and pages evenly (#3587); at 只看公开 the places about the owner's own people, items, keys, machines and sessions are closed, one hidden item is one curtain, and the badge, the tab and the hidden line agree (#3586); `co auth notion` signs in through Notion or takes a pasted token (#3455). See the [1.9.7rc38 notes](releases/1.9.7rc38.md).
+
+Before it, release candidate **1.9.7rc37**: every person, organisation, agent and device has a policy file beside its page, and what REM sends is decided from it: the owner chooses per topic whether it goes by itself, asks first or is never mentioned; what must wait becomes an approve item in Today with a 24-hour expiry; a project is suggested as public only when its repository was checked, and once the owner confirms, replies about its published content go by themselves (#3542). The bright green is #00ff85 in the reader's skins, the Control Center, the starter page and the API docs (#3582). The policy stage and the reply writer's topic choice have not been run with a real model. See [1.9.7rc37 notes](releases/1.9.7rc37.md).
 
 Before it, release candidate **1.9.7rc36**: co rem status reads each whole-notebook scan once and says it is counting, about twice as fast, and prints only its card (#3516, #3514); Today's sleep curve reads like a real hypnogram: idle is awake at the top, each run sinks to the depth of its work, every run is marked, and a run's stage reads in the owner's words (#3520, #3504); a round start that passes the deadline resumes after the steps it finished, and when Gmail or WeChat has brought nothing for days, the night card's first line says so in amber, grouped by day, with its cause and the owner's fix (#3525, #3524); a person page says what they know from the owner (#3547), one person on two pages is found again (#3537), one number for people and organisations (#3538), rows that keep two lines and a Done lane that means finished (#3540, #3539), and Today's hand-off count and notebook clock (#3518, #3517). See [1.9.7rc36 notes](releases/1.9.7rc36.md).
 Before it, release candidate **1.9.7rc35** shows recorded overnight tokens and estimated subscription usage in REM Today ([#3488](https://github.com/openonion/connectonion/issues/3488)). Remote REM serves the owner a cached, compressed snapshot. See [1.9.7rc35 notes](releases/1.9.7rc35.md).

@@ -34,7 +34,7 @@ function tagLinks(r, said = []) {
   const already = new Set(said.filter(Boolean).map(word => tagNorm(String(word))));
   const repeats = slug => already.has(tagNorm(REM.tags[slug].page || "")) || already.has(tagNorm(tagLabel(slug)));
   const slugs = (r.tags || []).filter(slug => REM.tags?.[slug] && REM.tags[slug].page !== r.path && !repeats(slug));
-  return slugs.length ? el("span", { class: "tag-links" }, slugs.map(slug => el("a", { class: "tag-link", href: tagHref(slug), text: tagLabel(slug) }))) : null;
+  return slugs.length ? el("span", { class: "tag-links" }, slugs.map(slug => el("a", { class: "tag-link reader-tag", href: tagHref(slug), text: tagLabel(slug) }))) : null;
 }
 // One row of a page's tags under its title, on every kind (owner, 2026-11-19): the same links the person card shows,
 // each opening the page the tag names or the tag's own page. Nothing when the page has no tag.
@@ -65,7 +65,7 @@ function tagPage(slug) {
   main.appendChild(el("h1", { class: "tag-title", text: tagLabel(slug) }));
   // The tag page REM wrote from these pages (#3140, `co rem tag`): what the tag is, how its pages connect, when.
   const written = tagWritten(slug);
-  if (written) main.appendChild(el("article", { class: "tag-written note", "aria-label": t("Tag page") }, [
+  if (written) main.appendChild(el("article", { class: "tag-written note reader-prose", "aria-label": t("Tag page") }, [
     el("div", { html: markdown(tagProse(written), written.path) }),
     el("a", { class: "tag-written-open", href: href(written), text: t("Open the tag page →") })]));
   main.appendChild(el("p", { class: "lede", text: pages.length ? t(pages.length === 1 ? "1 page carries this tag" : "{n} pages carry this tag", { n: pages.length })
@@ -75,7 +75,7 @@ function tagPage(slug) {
     const group = pages.filter(r => r.category === kind);
     if (!group.length) continue;
     main.appendChild(el("section", { class: "tag-group" }, [sectionHead(label(kind), String(group.length)),
-      el("ul", { class: "hits" }, group.map(r => row(r, { kind: false, hideZeroUsage: true })))]));
+      el("ul", { class: "hits reader-sheet" }, group.map(r => row(r, { kind: false, hideZeroUsage: true })))]));
   }
 }
 // A list's tag chips: the tags its pages carry, with counts, most used first; one tap filters, a second clears.
@@ -158,7 +158,7 @@ function tagBar(c, records) {
   const base = "#c=" + c + extra;
   const link = chip => {
     const on = keyOf(chip) === active || (chip.slugs.length === 1 && chip.slugs[0] === active);
-    return el("a", { class: "chip" + (on ? " on" : ""), href: on ? base : base + "&tag=" + encodeURIComponent(keyOf(chip)),
+    return el("a", { class: "chip control-choice" + (on ? " on" : ""), href: on ? base : base + "&tag=" + encodeURIComponent(keyOf(chip)),
       "aria-current": on ? "true" : null, title: chip.slugs.map(tagLabel).join(" · ") }, [chip.name, " ", el("span", { class: "chip-n", text: String(chip.paths.size) })]);
   };
   const more = coded.length ? el("details", { class: "chip-more" + (coded.some(chip => keyOf(chip) === active || chip.slugs.includes(active)) ? " on" : "") }, [
@@ -167,7 +167,7 @@ function tagBar(c, records) {
   if (more?.classList.contains("on")) more.open = true;
   return el("nav", { class: "open-chips tag-bar", "aria-label": t("Filter by tag") }, [
     el("span", { class: "bar-label", text: t("Tags") }),
-    el("a", { class: "chip" + (active ? "" : " on"), href: base, "aria-current": active ? null : "true", text: t("All") }),
+    el("a", { class: "chip control-choice" + (active ? "" : " on"), href: base, "aria-current": active ? null : "true", text: t("All") }),
     ...readable.map(link), more]);
 }
 const TAG_LISTS = ["people", "orgs", "agents", "devices", "projects", "skills", "decisions", "principles"];
@@ -729,7 +729,7 @@ function markdown(text, from) {
       i += 2;
       const rows = [];
       while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(cells(lines[i++]));
-      out.push('<div class="table-scroll" role="region" aria-label="Table" tabindex="0"><table><thead><tr>' + head.map(c => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>" +
+      out.push('<div class="table-scroll reader-sheet" role="region" aria-label="Table" tabindex="0"><table><thead><tr>' + head.map(c => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>" +
         rows.map(r => "<tr>" + r.map(c => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>");
       continue;
     }
@@ -778,7 +778,7 @@ function sourceChips(text) {
   for (const part of text.split(/,\s*(?=[a-z][a-z-]*:)/i)) {
     const m = /^([a-z][a-z-]*:[^\s(]+)\s*(?:\(([^)]*)\))?/i.exec(part.trim());
     if (!m) continue;
-    const chip = el("span", { class: "chip", text: sourceLabel(m[1]), title: m[1] });
+    const chip = el("span", { class: "chip reader-tag", text: sourceLabel(m[1]), title: m[1] });
     if (m[2]) chip.appendChild(el("span", { class: "d", text: m[2] }));
     chips.push(chip);
   }
@@ -819,6 +819,10 @@ const STAMP = /^Investigation:[^\n]*$/m;
 const COMMENT = /<!--[\s\S]*?-->/g;
 // A person page's lead as mapping writes it (files.py PERSON_LEAD, #1974): a slot, not a finding.
 const UNFILLED_LEAD = /^(?:Unknown\s*—\s*not investigated yet\.?(?:\s*Last contact[:：]\s*Unknown\.?)?|未知\s*[—–-]+\s*尚未调查[。.]?)$/i;
+function sshDeviceSource(r) {
+  if (r.category !== "devices") return "";
+  return /^- Discovery source: (SSH config · Known host|SSH config|Known host) \[/m.exec(r.original ?? r.text)?.[1] || "";
+}
 const KNOWN = new Map();
 function known(r) {
   const uiLang = typeof uiLanguage !== "undefined" ? uiLanguage : "en";
@@ -858,8 +862,9 @@ function known(r) {
   // The page's own last activity (census.py), never the file's mtime: a map
   // rewrites every project page, and "Recently active" dated them all today.
   const mapLast = r.category === "people" ? (r.mail?.last || "") : "";
-  const last = r.category === "skills" ? (skillUsage(r)?.last || "") : r.last_activity !== undefined ? (r.last_activity || mapLast)
-    : (/\blast(?: contact)?[:：]\s*(\d{4}-\d{2}-\d{2})/i.exec(r.text) || [])[1] || mapLast || String(r.updated || "").slice(0, 10);
+  const sshLast = r.category === "devices" && sshDeviceSource(r) ? /^- Last activity: (\d{4}-\d{2}-\d{2})\b/m.exec(r.original ?? r.text)?.[1] || "" : null;
+  const last = sshLast ?? (r.category === "skills" ? (skillUsage(r)?.last || "") : r.last_activity !== undefined ? (r.last_activity || mapLast)
+    : (/\blast(?: contact)?[:：]\s*(\d{4}-\d{2}-\d{2})/i.exec(r.text) || [])[1] || mapLast || String(r.updated || "").slice(0, 10));
   const summary = r.category === "sessions" ? [parseFacts(r).get("Agent")?.[0]?.value, r.session_time,
     plainLine(parseFacts(r).get("Project")?.[0]?.value || "")].filter(Boolean).join(" · ")
     : plainLine((intro ? { text: intro } : kept.find(k => !MECHANICAL.has(k.title.toLowerCase())) || { text: "" }).text);
@@ -910,11 +915,11 @@ function byActivity(a, b) {
   return auto(a) - auto(b) || rank(a) - rank(b) || known(b).last.localeCompare(known(a).last) || a.title.localeCompare(b.title);
 }
 function statusPill(r) {
-  if (r.category === "sessions") return null;
+  if (r.category === "sessions" || (r.category === "devices" && sshDeviceSource(r))) return null;
   const st = known(r).status;
   // A skill's research state ("Source reviewed", "Getting to know them") is nothing the owner can act on (sprint 13).
   if (st === "Investigated" || r.category === "skills") return null;
   const label = ({Mapped: "Getting to know them", "Partly investigated": "More to learn"})[st] || st;
-  return el("span", { class: "pill status" + (st === "Mapped" ? " mapped" : ""), title: st === "Partly investigated" ? t("Some sections are filled from sources; the rest are not investigated yet.") : known(r).stamp || label }, [moon(st), t(label)]);
+  return el("span", { class: "pill status reader-status" + (st === "Mapped" ? " mapped" : ""), title: st === "Partly investigated" ? t("Some sections are filled from sources; the rest are not investigated yet.") : known(r).stamp || label }, [moon(st), t(label)]);
 }
 

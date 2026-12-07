@@ -144,9 +144,8 @@ def test_mobile_record_keeps_freshness_and_primary_navigation_in_reach(reader):
 
 @pytest.mark.parametrize('place', ['', '#c=knowledge'], ids=['today', 'knowledge-active'])
 def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, place):
-    """D-132, #3091: a 72px rail of pictures with their words under them. It shows as many places as its height holds
-    and folds the rest under 更多, so in a low window nothing is clipped, nothing scrolls, and every place, settings
-    and you stay in reach."""
+    """D-132, #3091, #3604: a 72px rail of pictures with their words under them. Every place is in it; in a low
+    window the places scroll, nothing is squeezed, and settings and you stay in the window."""
     page, uri = reader
     page.set_viewport_size({'width': 960, 'height': 1000})
     page.goto(uri + place)
@@ -154,17 +153,16 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
       return [b.top, b.bottom, b.width, n.getAttribute('href')]; })"""
     every = [box[3] for box in page.locator('#nav > a.nav').evaluate_all(boxes)]
     assert len(every) == 10 and not page.locator('.nav.more').is_visible()  # room for all of them: no 更多 (no Agenda, #3152)
-    for height, places in ((700, 7), (540, 4)):
+    for height in (700, 540):
         page.set_viewport_size({'width': 960, 'height': height})
-        page.wait_for_function(f"[...document.querySelectorAll('#nav > a.nav')].filter(n => n.getClientRects().length).length === {places}")
-        cells = page.locator('.rail .nav').evaluate_all(boxes)
-        assert len(cells) == places + 3  # the places, 更多, settings, you
-        assert all(top >= 0 and bottom <= height and width == 56 for top, bottom, width, _ in cells), cells
+        page.wait_for_function("document.getElementById('nav').scrollHeight > document.getElementById('nav').clientHeight")
+        cells = page.locator('#nav > a.nav').evaluate_all(boxes)
+        assert [href for *_, href in cells] == every and not page.locator('.nav.more').is_visible()  # #3604: none folded, none lost
+        assert all(width == 56 and round(bottom - top) == 52 for top, bottom, width, _ in cells), cells  # none squeezed
         assert all(a[1] <= b[0] for a, b in zip(cells, cells[1:])), cells
-        assert [round(bottom - top) for top, bottom, _, _ in cells[:-1]] == [52] * (places + 2)  # none squeezed
+        foot = page.locator('.rail-end .nav').evaluate_all(boxes)
+        assert len(foot) == 2 and all(top >= 0 and bottom <= height for top, bottom, _, _ in foot), foot  # settings and you stay in the window
         assert page.locator('.rail').evaluate('rail => [rail.scrollHeight, rail.clientHeight, rail.getBoundingClientRect().width]') == [height, height, 72]
-        folded = page.locator('#rail-more a').evaluate_all("links => links.map(a => a.getAttribute('href'))")
-        assert [href for *_, href in cells[:places]] + folded == every  # the same places in the same order, none lost
     assert page.evaluate('scrollY') == 0
     # Each place is named under its picture without a hover; the full name is the link's accessible name.
     people = page.locator('#nav a[href="#c=people"]')
@@ -174,18 +172,15 @@ def test_short_desktop_rail_keeps_every_place_and_the_settings_in_reach(reader, 
       cell = w.parentElement.getBoundingClientRect(), picture = w.parentElement.querySelector('.ic').getBoundingClientRect();
       return {word: w.textContent, shown: s.opacity === '1' && s.visibility === 'visible', size: s.fontSize, height: b.height,
         inside: b.left >= cell.left && b.right <= cell.right && b.bottom <= cell.bottom, under: b.top >= picture.bottom}; })""")
-    words = [w for w in words if w['height']]  # the folded places are not drawn
-    assert [w['word'] for w in words][:3] == ['Today', 'Waiting', 'People'] and [w['word'] for w in words][-2:] == ['More', 'Settings']  # no Agenda (#3152)
+    words = [w for w in words if w['height']]
+    assert [w['word'] for w in words][:3] == ['Today', 'Waiting', 'People'] and [w['word'] for w in words][-1] == 'Settings'  # no Agenda (#3152), no More (#3604)
     expected = {'shown': True, 'size': '11px', 'height': 14, 'inside': True, 'under': True}
     failures = [{'word': w['word'], **{key: w[key] for key, value in expected.items() if w[key] != value}}
                 for w in words if any(w[key] != value for key, value in expected.items())]
     assert not failures, failures
-    page.locator('.nav.more').click()
-    assert page.locator('#rail-more a[href="#view=changes"]').is_visible()
-    menu = page.locator('#rail-more').bounding_box()
-    assert menu['x'] >= 64 and menu['y'] >= 0 and menu['y'] + menu['height'] <= 540  # beside the rail, none of it cut off
-    page.mouse.click(600, 300)
-    assert not page.locator('#rail-more').is_visible()
+    changes = page.locator('#nav a[href="#view=changes"]')
+    changes.scroll_into_view_if_needed()
+    assert changes.is_visible()  # raw material is in the rail itself, one scroll away
     page.locator('.settings-open').click()
     assert page.locator('#settings').evaluate('d => d.open') and 'Updated ' in page.locator('#foot').inner_text()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -2214,10 +2209,10 @@ def test_the_rail_counts_only_what_waits_on_you_and_shows_every_place_it_has_roo
     rows = page.locator('#nav > a')
     names = rows.evaluate_all("rows => rows.map(row => row.getAttribute('aria-label'))")
     # #2961: each name starts with the word you see (Orgs · Organisations)
-    assert names == ['Today', 'Waiting on you', 'People', 'Orgs · Organisations', 'Projects', 'Keys', 'Knowledge', 'Decisions', 'Skills',
+    assert names == ['Today', 'Waiting on you', 'People', 'Orgs · Organisations', 'Projects', 'Knowledge', 'Decisions', 'Keys', 'Skills',
                      'Changes · Memory changes']
     assert [text.split('\n')[0].strip() for text in rows.all_inner_texts()] == [
-        'Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Keys', 'Knowledge', 'Decisions', 'Skills', 'Changes']
+        'Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Knowledge', 'Decisions', 'Keys', 'Skills', 'Changes']
     more = [text.strip() for text in page.locator('#rail-more a').all_inner_texts()]
     assert more == [] and not page.locator('.nav.more').is_visible()  # the rail is filled before anything folds
     assert not {'Graph', 'Activity', 'Questions & connections'} & set(names + more)  # D-02, D-03
@@ -4167,7 +4162,8 @@ def test_round7_home_brief_today_limits_search_and_progressive_disclosure(reader
         assert page.locator('.deal .dd').inner_text() == '2 d'  # the face says its days overdue
     # The access decision cites [4], whose message predates its prose date; its age follows the evidence and it leaves Today.
     assert page.evaluate('todayEntries(threadEntries()).length', isolated_context=False) == 6
-    assert page.locator('.others .waiting-more').get_attribute('href') == '#view=open'
+    href = '#view=open&dir=theirs' if page.evaluate('threadCounts().theirs', isolated_context=False) else '#view=open'
+    assert page.locator('.others .waiting-more').get_attribute('href') == href
     # A static, undrafted mail card opens its recorded provider thread; it
     # cannot promise a live Draft now action. Local completion stays available.
     assert page.locator('.qcard .card-acts a[target="_blank"]').count() == 1

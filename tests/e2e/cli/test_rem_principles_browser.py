@@ -69,17 +69,17 @@ def show(page, uri, fragment, wait):
 
 def test_the_place_says_the_caveat_once_and_each_row_says_what_it_rests_on(page):
     page, uri = page
-    show(page, uri, "#c=principles", "#main .hits li")
+    show(page, uri, "#c=principles", "#main .place-card")  # the place is cards since #3095
     note = page.locator("#main .principles-note")
     assert note.count() == 1
     assert note.inner_text() == ("REM read 4 decisions. 1 reason came back in three or more of them: inferred from what you decided, "
                                  "not a rule you declared. 1 you said yourself.")
-    rows = {row.locator(".t a").inner_text(): row for row in page.locator("#main .hits li").all()}
-    inferred, stated = rows["Measure the behaviour"], rows["Ship previews without asking"]
-    assert "From 3 decisions" in inferred.locator(".meta").first.inner_text()
-    assert "You said this yourself" in stated.locator(".meta").first.inner_text()
-    # The date is the last time the reason was seen, in the decisions' own evidence; never the day the file was written.
-    assert "Dec 1" in inferred.locator(".when").inner_text() and "Nov 20" in stated.locator(".when").inner_text()
+    cards = {card.locator(".place-sentence a").inner_text(): card for card in page.locator("#main .place-card").all()}
+    inferred, stated = cards["Measure the behaviour"], cards["Ship previews without asking"]
+    # The standing line is the record page's own: how many decisions, then the dates in the decisions' own evidence;
+    # never the day the file was written.
+    assert inferred.locator(".place-from-n").inner_text().startswith("From 3 decisions") and "last seen Dec 1" in inferred.locator(".place-from-n").inner_text()
+    assert stated.locator(".place-from-n").inner_text().startswith("You said this yourself · Nov 20")
     assert "Pattern:" not in page.locator("#main").inner_text()
 
 
@@ -97,7 +97,7 @@ def test_a_principle_page_is_dated_by_its_decisions_and_opens_with_the_reason(pa
 
 def test_in_chinese_the_decisions_a_principle_names_read_by_their_chinese_titles(page):
     page, uri = page
-    show(page, uri, "#c=principles", "#main .hits li")
+    show(page, uri, "#c=principles", "#main .place-card")
     page.evaluate("""() => { byPath("decisions/trigger-choice.md").translations = { zh: "# 触发方式的选择\\n\\n用心跳。" };
       setInterfaceLanguage("zh"); location.hash = "#r=principles%2Fmeasure-the-behaviour.md"; render(); }""", isolated_context=False)
     page.locator(".entry .entry-drawn li").first.wait_for()

@@ -132,7 +132,7 @@ def test_the_way_back_is_one_tap_and_a_reader_that_only_started_at_public_keeps_
     assert "vellacourt" not in _main(page)
 
 
-def test_one_item_with_three_covered_passages_is_one_curtain_and_one_tap_shows_all_of_it(page):
+def test_one_item_with_three_covered_passages_is_one_control_and_one_tap_shows_all_of_it(page):
     # A Waiting row on a real notebook covers its sentence, its hand-off line and its snippet separately: three to
     # five bars for one item. The row here is built the way the list builds one, a part covered before it is attached.
     _go(page, "view=open", "cover")
@@ -147,16 +147,20 @@ def test_one_item_with_three_covered_passages_is_one_curtain_and_one_tap_shows_a
     }""")
     page.wait_for_timeout(150)
     row = page.evaluate("""() => { const li = document.getElementById('probe-3586'), bars = [...li.querySelectorAll('.curtain:not(.lifted)')];
-      return { all: bars.length, drawn: bars.filter(c => c.getClientRects().length).length, text: li.innerText }; }""")
-    assert row["all"] == 3 and row["drawn"] == 1, row
+      return { all: bars.length, controls: bars.filter(c => c.getAttribute('role') === 'button' && c.tabIndex === 0).length,
+               quiet: bars.filter(c => c.getAttribute('aria-hidden') === 'true' && !c.hasAttribute('tabindex')).length, text: li.innerText }; }""")
+    # One control for the row (#3604): each passage stays frosted in its own place, so the sentence keeps its
+    # length, and only the first is a tab stop with a name; the others are drawn with it and say nothing.
+    assert row == {**row, "all": 3, "controls": 1, "quiet": 2}, row
     assert "is with the user since Monday" in row["text"]      # the words between stay readable (#3536)
+    assert not any(word in row["text"] for word in ("vellacourt", "marrowby", "quenby")), row
     page.locator("#probe-3586 .curtain:not(.curtain-more)").click()
     page.wait_for_timeout(100)
     after = page.evaluate("""() => { const li = document.getElementById('probe-3586');
       return { covered: li.querySelectorAll('.curtain:not(.lifted)').length, lifted: li.querySelectorAll('.curtain.lifted').length, more: li.querySelectorAll('.curtain-more').length }; }""")
     assert after == {"covered": 0, "lifted": 3, "more": 0}, after
-    # The fixture's own labelled item is one bar on its row too.
-    drawn = page.evaluate("""() => [...document.querySelectorAll('#main li.bau-row')].map(li => [...li.querySelectorAll('.curtain:not(.lifted)')].filter(c => c.getClientRects().length).length)""")
+    # The fixture's own labelled item is one control on its row too.
+    drawn = page.evaluate("""() => [...document.querySelectorAll('#main li.bau-row')].map(li => li.querySelectorAll('.curtain:not(.lifted)[role="button"]').length)""")
     assert drawn and max(drawn) == 1, drawn
 
 

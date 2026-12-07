@@ -947,6 +947,8 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
                                   **({'progress': progress} if progress else {}))
     if progress:
         progress("mapped installed skills", len(report['skills']['created']) + len(report['skills']['preserved']))
+    from .devices import map_devices
+    report['devices'] = map_devices(notebook)
     if inventory:
         for skill in report['skills']['skills']:
             inventory.skill(skill)

@@ -294,9 +294,25 @@ def _install_spec(target: str) -> str:
     return f"connectonion=={target}"
 
 
-def _uv_install_args(uv: str, target: str, *, force: bool = False, offline: bool = False) -> list[str]:
+def _carried(live_tools: Path) -> list[str]:
+    """What the environment being replaced had installed beside co, to install again (#3654).
+
+    `uv tool install --force` builds the new environment fresh, so the browser driver `co browser` installed
+    into the old one was gone after every upgrade, and the first browser command afterwards failed.
+    """
+    from ..cli.commands.onionwright_install import ONIONWRIGHT_REQUIREMENT
+    site = Path(live_tools) / "connectonion"
+    had = any(site.glob("lib/python*/site-packages/onionwright-*.dist-info")) or any(
+        site.glob("Lib/site-packages/onionwright-*.dist-info"))
+    return [ONIONWRIGHT_REQUIREMENT] if had else []
+
+
+def _uv_install_args(uv: str, target: str, *, force: bool = False, offline: bool = False,
+                     carry: list[str] = ()) -> list[str]:
     args = [uv, "tool", "install", "--no-config", "--default-index", "https://pypi.org/simple",
             "--python", sys._base_executable]
+    for requirement in carry:
+        args += ["--with", requirement]
     if force:
         args.append("--force")
     if offline:
@@ -443,11 +459,12 @@ def run_atomic_upgrade(
 
 
 def _install_upgrade(uv, target, live_tools, live_bin, base_env, run) -> None:
+    carry = _carried(live_tools)
     with tempfile.TemporaryDirectory(prefix="co-upgrade-stage-") as stage_raw:
         stage_tools = Path(stage_raw) / "tools"
         stage_bin = Path(stage_raw) / "bin"
         stage_env = {**base_env, "UV_TOOL_DIR": str(stage_tools), "UV_TOOL_BIN_DIR": str(stage_bin)}
-        staged = run(_uv_install_args(uv, target, force=True, offline=False), capture_output=True, text=True, env=stage_env, timeout=300)
+        staged = run(_uv_install_args(uv, target, force=True, offline=False, carry=carry), capture_output=True, text=True, env=stage_env, timeout=300)
         if staged.returncode != 0:
             err = (staged.stderr or staged.stdout or "staging uv tool install failed").strip()
             raise RemError(f"Staged install failed (previous version kept): {err[:400]}")
@@ -477,9 +494,9 @@ def _install_upgrade(uv, target, live_tools, live_bin, base_env, run) -> None:
                 had_backup = True
 
             live_env = {**base_env, "UV_TOOL_DIR": str(live_tools), "UV_TOOL_BIN_DIR": str(live_bin)}
-            promoted = run(_uv_install_args(uv, target, force=True, offline=True), capture_output=True, text=True, env=live_env, timeout=300)
+            promoted = run(_uv_install_args(uv, target, force=True, offline=True, carry=carry), capture_output=True, text=True, env=live_env, timeout=300)
             if promoted.returncode != 0:
-                promoted = run(_uv_install_args(uv, target, force=True, offline=False), capture_output=True, text=True, env=live_env, timeout=300)
+                promoted = run(_uv_install_args(uv, target, force=True, offline=False, carry=carry), capture_output=True, text=True, env=live_env, timeout=300)
             if promoted.returncode != 0:
                 raise RemError((promoted.stderr or promoted.stdout or "live swap failed").strip())
 

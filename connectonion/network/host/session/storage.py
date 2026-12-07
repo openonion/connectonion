@@ -220,8 +220,14 @@ class SessionStorage:
         return committed
 
     def _append_locked(self, session: Session) -> None:
-        with open(self.path, "a", encoding="utf-8") as f:
-            f.write(session.model_dump_json() + "\n")
+        with self.path.open("a+b") as file:
+            file.seek(0, os.SEEK_END)
+            if file.tell():
+                file.seek(-1, os.SEEK_END)
+                if file.read(1) != b"\n":
+                    # Keep an interrupted record separate from the new revision.
+                    file.write(b"\n")
+            file.write((session.model_dump_json() + "\n").encode("utf-8"))
 
     def _latest_record(self, session_id: str) -> Session | None:
         """Newest valid record shape for an id, including expired history."""
