@@ -12,6 +12,7 @@ from .fleet_wire import ADDRESS, canonical
 KIND = "co-device/1"
 SIGNATURE = re.compile(r"[0-9a-f]{128}")
 MAX_CARD_BYTES = 4096
+MAX_PENDING_DEVICES = 10
 
 
 def encode_card(keys, name, account, at):
@@ -64,16 +65,36 @@ def _publish(mailbox, own, keys, name, account, at):
     return "updated" if own else "created"
 
 
-def _question(root, local, card):
+def _question(root, source, card):
     peer, name = card["address"], card["name"]
-    question = f"{name} ({peer}) appeared in your Gmail. Is it your device?"
-    task = task_records.ensure_question(
-        root, f"New device: {name}", question,
-        source=f"device-discovery:{local}:{peer}", evidence=f"mailbox:gmail:{card['draft_id']}",
-        options=("是我的", "不是"),
+    item = task_records._question_record(
+        f"New device: {name}", f"{name} ({peer}) appeared in your Gmail. Is it your device?",
+        source, f"mailbox:gmail:{card['draft_id']}", ("是我的", "不是"),
     )
-    return {"address": peer, "name": name, "task": task["id"], "status": task["status"],
-            "question": task["asking"]["text"] if task["asking"] and task["status"] == "open" else None}
+    task_records._save(root, item)
+    return task_records.read(root, item["id"])
+
+
+def _questions(root, local, cards):
+    prefix = f"device-discovery:{local}:"
+    known = {source: task for task in task_records.listing(root)
+             for source in task["source"] if source.startswith(prefix)}
+    room = MAX_PENDING_DEVICES - sum(task["status"] == "open" and bool(task["asking"])
+                                     for task in known.values())
+    devices, deferred = [], 0
+    # Stable on repeated scans. A new card cannot displace an unanswered question.
+    for peer, card in sorted(cards.items(), key=lambda item: (-item[1]["seen"].timestamp(), item[0])):
+        source = prefix + peer
+        task = known.get(source)
+        if task is None:
+            if room <= 0:
+                deferred += 1
+                continue
+            task = _question(root, source, card)
+            room -= 1
+        devices.append({"address": peer, "name": card["name"], "task": task["id"], "status": task["status"],
+                        "question": task["asking"]["text"] if task["asking"] and task["status"] == "open" else None})
+    return devices, deferred
 
 
 def scan(root, mailbox, keys, name, *, at=None):
@@ -85,6 +106,6 @@ def scan(root, mailbox, keys, name, *, at=None):
     with maintenance_lock(root, wait=10, operation="devices scan"):
         cards, ignored = _latest_cards(mailbox, account, at)
         published = _publish(mailbox, cards.pop(local, None), keys, name, account, at)
-    devices = [_question(root, local, card) for card in cards.values()]
+        devices, deferred = _questions(root, local, cards)
     return {"published": published, "local": {"address": local, "name": name},
-            "ignored": ignored, "devices": devices}
+            "ignored": ignored, "devices": devices, "deferred": deferred}

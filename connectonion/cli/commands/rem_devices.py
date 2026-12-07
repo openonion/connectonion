@@ -40,8 +40,10 @@ def _draw(result):
     for row in result["devices"]:
         status = "awaiting confirmation" if row["question"] else row["status"]
         lines.append(f"{row['name']} · {status} · {row['task']}\n  {row['address']}")
-    if not result["devices"]:
+    if not result["devices"] and not result["deferred"]:
         lines.append("No other device cards found. Run this command on your other device, then scan here again.")
+    if result["deferred"]:
+        lines.append(f"{result['deferred']} additional device card(s) wait for space in the review queue.")
     if result["ignored"]:
         lines.append(f"Ignored {result['ignored']} invalid or different-account card(s).")
     return escape("\n".join(lines))
