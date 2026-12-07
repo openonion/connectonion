@@ -34,7 +34,7 @@ function sectionBody(r, s) {
     const items = listItems(s.text).map(t => /^(Now|Changed|At stake|Pattern|现在|变化|利害|模式)[:：]\s*(.*)$/i.exec(t.replace(/^\*\*([^*]+)\*\*/, "$1")));
     if (items.length && items.every(Boolean)) {
       return el("div", { class: "block-insight" }, [el("ul", { class: "insight" }, items.map(m => el("li", { class: "ins-" + m[1].toLowerCase().replace(/\s+/g, "-") }, [
-        el("span", { class: "badge", text: t(m[1]) }), privateFallback(el("span", { class: "txt", html: inline(m[2], r.path) }))])))]);
+        el("span", { class: "badge reader-tag", text: t(m[1]) }), privateFallback(el("span", { class: "txt", html: inline(m[2], r.path) }))])))]);
     }
   }
   if (name === "open threads") {
@@ -78,7 +78,7 @@ function sectionBody(r, s) {
 const FACT_LABELS = {
   people: ["Email", "Phone", "Company", "Role", "Location", "Time zone", "Links", "How we know them", "First contact", "Last contact",
     "Signing entity", "Handles", "Language", "Also known as"],
-  devices: ["Kind", "Host", "Location", "Role", "Status", "Last activity"],
+  devices: ["Kind", "Host", "SSH endpoint", "Discovery source", "Location", "Role", "Status", "Last activity"],
   projects: ["Repository", "Stack", "Status", "People", "Organisation", "Started", "Last activity"],
   orgs: ["What they do", "Website", "Location", "Legal entity", "Your contacts", "First contact", "Last contact"]
 };
@@ -121,6 +121,7 @@ function originalQuote(node) {
 function factValue(item, from, label = "") {
   // A kind word is the reader's own vocabulary ("course" → 课程); any other English value is the page's words.
   if (["Kind", "Role", "Role in unit", "You are"].includes(label)) item = { ...item, value: labelWord(item.value) };
+  if (label === "Discovery source") item = { ...item, value: t(item.value) };
   item = oneDate(item);
   const day = /^\d{4}-\d{2}-\d{2}$/.test(item.value);
   const email = /^[\w.+-]+@[\w-]+\.[\w.-]+$/.test(item.value);
@@ -226,7 +227,7 @@ function age(day) {
 // Tag only explicit blocking language; age alone does not imply urgency.
 function blocksWork(thread) { return /\b(?:blocks|blocked|blocking)\b|\bbefore\b[^.!?\n]*\bcan\b/i.test(thread.text); }
 function blockerTag(thread) {
-  return blocksWork(thread) ? el("small", { class: "blocker-tag", text: t("blocker") }) : null;
+  return blocksWork(thread) ? el("small", { class: "blocker-tag reader-status", text: t("blocker") }) : null;
 }
 // Show an explicit deadline first, without inferring whether it was met. Something happening today or tomorrow says
 // when first and how old second (#3406: a card about a demo at 14:00 today read 「2 天」).
@@ -324,7 +325,9 @@ function leadRow(r) {
     const first = thread.items[0];
     row.appendChild(el("a", { class: "lead-open " + first.dir, href: "#r=" + encodeURIComponent(r.path) + "&h=open-threads" }, [
       el("span", { class: "dir", text: t(DIRECTION_LABEL[first.dir]) }), el("span", { class: "txt", text: threadPreview(first.text) }),
-      threadAge(first) ? el("span", { class: "age mono" + ((!first.due && daysSince(first.since) === 0) ? " today" : ""), text: threadAge(first) }) : null,
+      // Under the title a bare 「5 天」 read as time left (#2249): the card says it is how long the ask has waited.
+      threadAge(first) ? el("span", { class: "age mono" + ((!first.due && daysSince(first.since) === 0) ? " today" : ""),
+        text: !upcomingWhen(first, r) && first.since && daysSince(first.since) > 0 ? [t("waiting {age}", { age: age(first.since) }), first.due ? dueLabel(first) : ""].filter(Boolean).join(" · ") : threadAge(first) }) : null,
       thread.items.length > 1 ? el("span", { class: "more mono", text: t("+{n} more", { n: thread.items.length - 1 }) }) : null]));
   }
   const hasProjectFinding = r.category === "projects" && !/^\s*-?\s*Unknown\b/i.test(section(r, "insight")?.text.trim() || "Unknown");
@@ -729,7 +732,7 @@ function openConversation(r, id, trigger) {
   let dialog = document.getElementById("conversation-dialog");
   if (!dialog) { dialog = el("dialog", { id: "conversation-dialog", class: "evidence-dialog", "aria-label": t("Conversation") }); document.body.appendChild(dialog); }
   dialog.textContent = "";
-  const close = el("button", { type: "button", class: "evidence-close", text: t("Close ×"), "aria-label": t("Close conversation") });
+  const close = dismissControl("evidence-close", { label: t("Close conversation"), legacyText: t("Close ×") });
   close.onclick = () => dialog.close();
   dialog.append(el("div", { class: "evidence-top" }, [el("span", { class: "focus-kicker", text: t("Archived conversation") }), close]),
     el("h2", { text: pageName(byPath(conversation.subject)) || conversation.subject }),
@@ -765,7 +768,7 @@ function activityType(text) {
 }
 function activityDisclosure(list, rows, recent) {
   let selected = "All", expanded = false;
-  const more = el("button", { class: "btn-action activity-more", type: "button", "aria-expanded": "false" });
+  const more = el("button", { class: "btn-action activity-more", "data-action": "", type: "button", "aria-expanded": "false" });
   const update = () => {
     const privateHidden = document.documentElement.classList.contains("hide-private");
     const matching = rows.filter(row => (selected === "All" || row.dataset.type === selected)
@@ -807,7 +810,7 @@ function activityPanel(r, recent = false, limit = 5) {
   for (const name of ["All", "Conversation", "Commitment", "Decision"]) {
     const count = name === "All" ? rows.length : rows.filter(row => row.dataset.type === name).length;
     if (!count) continue;
-    const button = el("button", { type: "button", class: name === "All" ? "active" : "",
+    const button = el("button", { type: "button", class: "control-choice" + (name === "All" ? " active" : ""),
       "aria-pressed": String(name === "All"), text: t(name) + " " + count });
     button.onclick = () => {
       for (const b of filters.querySelectorAll("button")) { b.classList.toggle("active", b === button); b.setAttribute("aria-pressed", String(b === button)); }
@@ -824,8 +827,11 @@ function activityPanel(r, recent = false, limit = 5) {
 }
 
 function recordEyebrow(r, person) {
-  const k = known(r), children = [el("a", { href: categoryHref(r.category), text: categoryName(r.category) }),
+  const k = known(r), children = [el("a", { "data-list-back": "", href: categoryHref(r.category), text: categoryName(r.category) }),
     updatedMarker(r, true)];
+  const sshSource = r.category === "devices" && sshDeviceSource(r);
+  if (sshSource) return el("div", { class: "eyebrow" }, [children[0],
+    el("span", { class: "sep", text: "/" }), el("span", { text: t(sshSource) })]);
   // A node with only a policy file has no page whose dates could be told: its overview says when once (#3542).
   if (r.policy_only) return el("div", { class: "eyebrow" }, [children[0]]);
   const status = !person && statusPill(r);
@@ -873,7 +879,7 @@ function record(path, heading) {
   if (ENTRY_KINDS.has(r.category)) {
     main.appendChild(entryPage(r));
     const gxRail = entryRail(r);
-    attachPageNav(main, r, gxRail ? [gxRail] : []);
+    attachPageNav(main, r, gxRail ? [gxRail] : [], ENTRY_OUTLINE_FROM);
     entryReveal(heading);
     return;
   }
@@ -889,7 +895,7 @@ function record(path, heading) {
     fitNames();
     if (orgHidden(r)) return;
   } else {
-    main.appendChild(el("div", { class: "mobile-back" }, [el("a", { href: categoryHref(r.category) }, ["← " + categoryName(r.category)])]));
+    main.appendChild(el("div", { class: "mobile-back" }, [el("a", { "data-list-back": "← ", href: categoryHref(r.category) }, ["← " + categoryName(r.category)])]));
     main.appendChild(recordEyebrow(r, person));
     if (r.category === "projects") head.append(projectStateLine(r), recordActs(r) || "");
     if (r.category !== "projects" && !r.policy_only && !(["agenda", "notes"].includes(r.category) && !intro && (facts(r).open?.length || threads(r).items.length))) head.appendChild(leadRow(r));
@@ -915,7 +921,7 @@ function record(path, heading) {
 
   const projectContext = r.category === "projects" ? el("div", { class: "project-context" },
     [leadRow(r), k.status === "Mapped" ? null : recordFocus(r, true)]) : null;
-  const note = el("div", { class: "note" });
+  const note = el("div", { class: "note reader-prose" });
   if (intro) note.insertAdjacentHTML("beforeend", markdown(intro, r.path));
   for (const s of ordered(r, k.kept)) {
     if (FACT_LABELS[r.category] && CARD_SECTIONS.has(s.title.toLowerCase())) continue;
@@ -1015,9 +1021,9 @@ function record(path, heading) {
 
   const foot = el("div", { class: "page-foot" });
   // The raw path is for the owner's terminal, not for reading: the button says what it does; the path is its tooltip.
-  const pathBtn = el("button", { class: "btn-action copy-path", type: "button", text: t("Copy the file path"), title: r.path });
+  const pathBtn = el("button", { class: "btn-action copy-path", "data-action": "", type: "button", text: t("Copy the file path"), title: r.path });
   pathBtn.onclick = () => copyToClipboard(REM.root + "/" + r.path, pathBtn, t("Path copied"));
-  const copyMd = el("button", { class: "btn-action", type: "button", text: t("Copy Markdown"), title: t("Copy the page as written, unknowns included") });
+  const copyMd = el("button", { class: "btn-action", "data-action": "", type: "button", text: t("Copy Markdown"), title: t("Copy the page as written, unknowns included") });
   copyMd.onclick = () => copyToClipboard(r.text, copyMd, t("Markdown copied"));
   foot.append(pathBtn, copyMd);
   const languages = languageBar(r);
@@ -1143,7 +1149,7 @@ function openRawId(id, trigger) {
   const path = new URLSearchParams(location.hash.slice(1)).get("r"), r = path && byPath(path);
   const listed = r && sourceList(r).find(source => sourceId(source.text, source.plain) === id);
   if (listed) return openEvidence(r, listed.n, trigger, { fromList: true });
-  const panel = evidencePanel(), close = el("button", { type: "button", class: "evidence-close", text: t("Close ×"), "aria-label": t("Close source context") });
+  const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
   close.onclick = closeEvidence;
   const context = REM.source_context?.[id];
   panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
@@ -1297,12 +1303,12 @@ function identityChoices(records, query, related = false) {
   const section = el("section", { class: "search-group" }, [
     el("h2", { class: "section", text: t("Choose a page") }),
     el("p", { class: "lede", text: t("Several pages match this name. Choose one to keep their facts and connections separate.") })]);
-  const list = el("ul", { class: "hits" });
+  const list = el("ul", { class: "hits reader-sheet" });
   for (const [index, r] of records.entries()) {
     const detailId = "identity-choice-" + index;
     const destination = related ? "#q=" + encodeURIComponent(query) + "&related=" + encodeURIComponent(r.path) : href(r);
     const details = identityDetails(r);
-    list.appendChild(el("li", {}, [el("div", { class: "t" }, [el("a", { href: destination, text: typeof pageName === "function" ? pageName(r) : r.title, "aria-describedby": detailId }),
+    list.appendChild(el("li", { class: "reader-row" }, [el("div", { class: "t" }, [el("a", { href: destination, text: typeof pageName === "function" ? pageName(r) : r.title, "aria-describedby": detailId }),
       el("span", { class: "when", text: label(r.category) })]),
       el("dl", { class: "best-facts", id: details.length ? detailId : detailId + "-facts" }, details.flatMap(([name, value]) => [el("dt", { text: t(name) }), el("dd", { text: value })])),
       !details.length ? el("p", { class: "hit", id: detailId, text: t("No visible identifying details. Open the page to check its sources.") }) : null,
@@ -1382,9 +1388,10 @@ function search(q, relatedPath = "") {
   hits.sort((a, b) => (((!b.r.private || privacyLevel === "all") && b.r.title.toLowerCase().includes(needle)) ? 1 : 0)
     - (((!a.r.private || privacyLevel === "all") && a.r.title.toLowerCase().includes(needle)) ? 1 : 0));
   main.appendChild(el("div", { class: "eyebrow" }, [el("span", { text: t("Search") })]));
-  main.appendChild(el("h1", { text: "“" + q + "”" }));
+  const heading = el("h1", { text: "“" + q + "”" });
+  main.appendChild(heading);
   const asTag = tagResolve(q);
-  if (asTag) main.appendChild(el("p", { class: "tag-hit" }, [el("a", { class: "chip", href: tagHref(asTag) },
+  if (asTag) main.appendChild(el("p", { class: "tag-hit" }, [el("a", { class: "chip reader-tag", href: tagHref(asTag) },
     [t("Tag {label}", { label: tagLabel(asTag) }), " ", el("span", { class: "chip-n", text: String(REM.tags[asTag].count || 0) })])]));
   main.appendChild(el("p", { class: "lede", text: t(hits.length === 1 ? "{n} page matches — literal, case-insensitive" : "{n} pages match — literal, case-insensitive", { n: hits.length }) }));
   if (!hits.length) {
@@ -1407,12 +1414,16 @@ function search(q, relatedPath = "") {
     groups.get(hit.r.category).push(hit);
   }
   const isPath = l => /^(?:\/|~\/|[A-Z]:\\)\S+/.test(l) || /^(?:File|Path)[:：]\s*[/~]/.test(l);
+  const expanded = new Set();
+  let selected = "all";
+  const saved = listControl(heading, "results", () => ({ selected, expanded: [...expanded] }));
+  if (groups.has(saved?.selected)) selected = saved.selected;
   if (groups.size > 1) {
     const chips = el("div", { class: "search-kinds", role: "group", "aria-label": t("Kinds") });
-    const choose = kind => { chips.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === kind)));
+    const choose = kind => { selected = kind; chips.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === kind)));
       main.querySelectorAll(".search-group").forEach(g => { g.hidden = kind !== "all" && g.dataset.kind !== kind; }); };
     for (const [kind, words, n] of [["all", t("All"), hits.length], ...[...groups].map(([c, list]) => [c, label(c), list.length])]) {
-      const b = el("button", { type: "button", class: "chip ghost", "data-kind": kind, "aria-pressed": String(kind === "all") }, [el("span", { text: words }), el("span", { class: "mono", text: " " + n })]);
+      const b = el("button", { type: "button", class: "chip ghost control-choice", "data-kind": kind, "aria-pressed": String(kind === selected) }, [el("span", { text: words }), el("span", { class: "mono", text: " " + n })]);
       b.onclick = () => choose(kind);
       chips.appendChild(b);
     }
@@ -1421,6 +1432,7 @@ function search(q, relatedPath = "") {
   const FIRST = 5;
   for (const [c, list] of groups) {
     const group = el("section", { class: "search-group", "data-kind": c });
+    group.hidden = selected !== "all" && selected !== c;
     main.appendChild(group);
     group.appendChild(el("h2", { class: "section group" }, [el("span", { text: label(c) }), el("span", { class: "n", text: String(list.length) })]));
     const buildHitRow = (hit) => {
@@ -1443,7 +1455,7 @@ function search(q, relatedPath = "") {
       }
       lines = lines || [];
       const shownTitle = typeof pageName === "function" ? pageName(r) : r.title;
-      const li = el("li", {}, [
+      const li = el("li", { class: "reader-row" }, [
         el("div", { class: "t" }, [el("span", {}, [el("a", { href: href(r) + (c === "sessions" ? "&find=" + encodeURIComponent(q) : ""), html: highlight(shownTitle, needle) }), statusPill(r)]),
           el("span", { class: "when", text: shortDate(known(r).last) })])]);
       const line = lines.map(l => l.trim().replace(/^#+\s*/, "").replace(/^[-+]\s+/, ""))
@@ -1453,7 +1465,7 @@ function search(q, relatedPath = "") {
       return li;
     };
     const DOM_CAP = 12;
-    const ul = el("ul", { class: "hits" }, list.slice(0, DOM_CAP).map((hit, i) => {
+    const ul = el("ul", { class: "hits reader-sheet" }, list.slice(0, DOM_CAP).map((hit, i) => {
       const li = buildHitRow(hit);
       if (i >= FIRST) li.hidden = true;
       return li;
@@ -1462,11 +1474,13 @@ function search(q, relatedPath = "") {
     if (list.length > FIRST) {
       const more = el("button", { type: "button", class: "chip ghost search-more", text: t("Show all {n} results", { n: list.length }) });
       more.onclick = () => {
+        expanded.add(c);
         ul.querySelectorAll("li[hidden]").forEach(li => { li.hidden = false; });
         if (list.length > DOM_CAP) ul.append(...list.slice(DOM_CAP).map(buildHitRow));
         more.remove();
       };
       group.appendChild(more);
+      if (saved?.expanded.includes(c)) more.onclick();
     }
     if (c === "sessions") group.appendChild(el("a", { href: sessionHash({ find: q }),
       text: list.length === 1 ? t("Open in Agent sessions →") : t("{n} matching sessions →", { n: list.length }) }));
@@ -1499,7 +1513,7 @@ function bestMatch(r) {
       : [["Repository", plainValue(first("Repository"))], ["Status", plainValue(first("Status"))], ["Last activity", k.last ? fmtDate(k.last) : ""]];
   const open = f.open.find(o => !(privacyLevel === "public" && /[\[［](?:personal|sensitive)[\]］]/i.test(o.originalText || o.text || "")));
   const factCells = cells.filter(([, v]) => knownValue(v) && !(privacyLevel === "public" && /[\[［](?:personal|sensitive)[\]］]/i.test(v)));
-  return el("section", { class: "best" }, [
+  return el("section", { class: "best reader-sheet" }, [
     el("div", { class: "best-head" }, [el("span", { class: "lead", text: t("Best match") }), el("a", { href: href(r), text: typeof pageName === "function" ? pageName(r) : r.title }), statusPill(r)]),
     factCells.length ? el("dl", { class: "best-facts" }, factCells.flatMap(([name, v]) => [el("dt", { text: t(name) }), el("dd", { class: v ? "" : "none", text: v ? displayLine(v) : t("— not found") })])) : null,
     open && displayLine(open.text) ? el("div", { class: "best-open" }, [el("span", { class: "dir", text: t(DIRECTION_LABEL[open.dir]) }), el("span", { text: displayLine(open.text) })]) : null]);
@@ -1516,8 +1530,8 @@ function reviewPage() {
   if (!REM.live) main.appendChild(liveReaderLine("This is a snapshot; decide these on the live page."));
   for (const row of REM.reviews || []) {
     if (row.subjects.some(path => privateTopicHidden(byPath(path) || {}))) continue;
-    const box = el("section", { class: "review" });
-    box.appendChild(el("div", { class: "eyebrow" }, [el("span", { class: "pill" + (row.status === "pending" ? " warn" : " quiet"), text: t(row.status) }), el("span", { text: t(row.kind || "") })]));
+    const box = el("section", { class: "review reader-sheet" });
+    box.appendChild(el("div", { class: "eyebrow" }, [el("span", { class: "pill reader-status" + (row.status === "pending" ? " warn" : " quiet"), text: t(row.status) }), el("span", { text: t(row.kind || "") })]));
     box.appendChild(el("h2", { text: pageWords(row.question) }));
     box.appendChild(el("p", { class: "basis", ...(typeof inline === "function" ? { html: inline(pageWords(row.basis), row.subjects?.[0] || "") } : { text: pageWords(row.basis) }) }));
     box.appendChild(el("p", { class: "subjects" }, row.subjects.map(path => el("a", { href: "#r=" + encodeURIComponent(path), text: pageName(byPath(path)) || path }))));
@@ -1531,11 +1545,11 @@ function reviewPage() {
 // the review stays pending, so 改主意 can bring the choice back. A recorded verdict is final there.
 function reviewActions(row, box) {
   const acts = el("div", { class: "review-acts" }), status = el("p", { class: "quiet-line", role: "status" });
-  const answer = row.kind === "question" ? el("textarea", { rows: "2", "aria-label": t("Your answer"), placeholder: t("Your answer"), "data-keep": "review:" + row.id }) : null;
+  const answer = row.kind === "question" ? el("textarea", { rows: "2", class: "control-field", "aria-label": t("Your answer"), placeholder: t("Your answer"), "data-keep": "review:" + row.id }) : null;
   const choices = row.kind === "question" ? [["answer", "Save answer"], [null, "Not sure"]] : [["yes", "Yes"], ["no", "No"], [null, "Not sure"]];
   const reset = () => { acts.textContent = ""; status.textContent = ""; if (answer) acts.appendChild(answer); acts.append(...choices.map(choose)); };
   const choose = ([verdict, words]) => {
-    const button = el("button", { type: "button", text: t(words) });
+    const button = el("button", { type: "button", "data-action": verdict ? "secondary" : "quiet", text: t(words) });
     button.onclick = async () => {
       if (!verdict) {
         const back = el("button", { type: "button", class: "btn-quiet", text: t("Change my mind") });

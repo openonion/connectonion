@@ -2,23 +2,26 @@
 // 默认是消失的…分到一级二级三级») ----
 // One source of truth, privacyLevel: "all" shows every labelled passage; "cover" (this computer's default) shows
 // [personal] and keeps each [sensitive] passage behind a curtain lifted one at a time; "public" takes [personal] and
-// [sensitive] out of the page entirely, for screen sharing. A snapshot or remote reader starts at "public".
+// [sensitive] out of the page entirely. The passage-only scope keeps the notebook's sections visible.
 // :root carries hide-private for "public" (every existing rule reads it) and privacy-cover for "cover".
-const PRIVACY_LEVELS = ["all", "cover", "public"];
+const PRIVACY_LEVELS = ["all", "cover", "passages", "public"];
 Object.assign(UI.zh, { "Show all": "全部显示", "Cover sensitive": "遮住敏感", "Public only": "只看公开", "Privacy": "隐私",
   "Personal and sensitive passages are shown.": "私人和敏感内容都显示。",
   "Personal shown; each sensitive passage is covered until you tap it.": "私人内容显示；每段敏感内容先遮住，点一下才显示。",
-  "Personal and sensitive passages are taken out, for sharing your screen.": "私人和敏感内容都拿掉，适合共享屏幕。",
-  "Sensitive · tap to show": "敏感 · 点一下显示", "A sensitive item (covered)": "一件敏感的事（已遮住，在「显示」里选全部显示可看）", "Sensitive": "敏感", "Personal passage": "私人", "All": "全部", "Covered": "遮敏感", "Public": "公开", "Display": "显示", "Language": "语言", "1 passage hidden": "1 处已隐藏", "{n} passages hidden": "{n} 处已隐藏",
+  "Hide labelled passages": "隐藏标注内容", "Passages hidden": "已隐藏标注",
+  "Personal and sensitive passages are hidden. Notebook sections stay visible.": "隐藏私人和敏感段落，笔记分类仍可见。",
+  "Hides labelled passages and closes private notebook sections for screen sharing.": "隐藏标注段落并关闭私人分类，适合共享屏幕。",
+  "Sensitive · tap to show": "敏感 · 点一下显示", "Cover again": "重新遮住", "A sensitive item (covered)": "一件敏感的事（已遮住，在「显示」里选全部显示可看）", "Sensitive": "敏感", "Personal passage": "私人", "All": "全部", "Covered": "遮敏感", "Public": "公开", "Display": "显示", "Language": "语言", "1 passage hidden": "1 处已隐藏", "{n} passages hidden": "{n} 处已隐藏",
   "Not shown at Public only": "只看公开时不显示", "This page is about your own people, work or machines, and nothing on it is marked public.": "这一页讲的是你自己的人、事或机器，上面没有标成公开的内容。",
   "{n} waiting on you": "{n} 件等你处理", "{n} open items": "{n} 件待处理", "{n} people": "{n} 位人物", "{n} keys": "{n} 把钥匙", "{n} devices": "{n} 台设备", "{n} sessions": "{n} 个会话" });
 const PRIVACY_WORDS = { all: ["Show all", "Personal and sensitive passages are shown.", "All"],
   cover: ["Cover sensitive", "Personal shown; each sensitive passage is covered until you tap it.", "Covered"],
-  public: ["Public only", "Personal and sensitive passages are taken out, for sharing your screen.", "Public"] };
+  passages: ["Hide labelled passages", "Personal and sensitive passages are hidden. Notebook sections stay visible.", "Passages hidden"],
+  public: ["Public only", "Hides labelled passages and closes private notebook sections for screen sharing.", "Public only"] };
 let privacyLevel = "cover";
 // This computer: a file opened here, or the live reader on loopback. The phone and the relay are elsewhere.
 function onThisComputer() { return location.protocol === "file:" || /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname); }
-function privacyDefault() { return REM?.shared || !onThisComputer() ? "public" : "cover"; }
+function privacyDefault() { return REM?.shared || !onThisComputer() ? "passages" : "cover"; }
 function applyPrivacyClasses() {
   const root = document.documentElement;
   root.classList.toggle("hide-private", privacyLevel === "public");
@@ -33,6 +36,8 @@ let privacyRemoved = false;  // whether Public only has taken passages out of th
 const PUBLIC_CLOSED = { today: "{n} waiting on you", open: "{n} open items", people: "{n} people", keys: "{n} keys", devices: "{n} devices", sessions: "{n} sessions" };
 let privacyStarted = false;  // the level is the reader's own starting default, nobody chose it
 function publicClosing() { return privacyLevel === "public" && !privacyStarted && !REM?.shared; }
+function privacyScope() { return privacyLevel === "public" && !publicClosing() ? "passages" : privacyLevel; }
+function privacyLevels() { return REM?.shared ? PRIVACY_LEVELS.filter(level => level !== "public") : PRIVACY_LEVELS; }
 // The place a route belongs to when that place is closed at Public only, else "".
 function publicClosedPlace({ record, category, query, view, reviews } = {}) {
   if (!publicClosing() || query || reviews) return "";
@@ -45,24 +50,24 @@ function publicClosedCount(place) {
 }
 // What a closed place draws: its name, why, how many, and the one tap back to this computer's level.
 function publicGate(place, isRecord) {
-  const back = el("button", { type: "button", class: "public-gate-back", text: t("Cover sensitive") });
+  const back = el("button", { type: "button", class: "public-gate-back", "data-action": "secondary", text: t("Cover sensitive") });
   back.onclick = () => setPrivacy("cover");
   const name = place === "today" ? t("Today") : place === "open" ? t("Waiting on you") : label(place);
-  return el("div", { class: "empty public-gate", "data-place": place }, [
+  return el("div", { class: "empty public-gate reader-empty", "data-place": place }, [
     el("span", { class: "lead", text: t("Not shown at Public only") + (uiLanguage === "zh" ? "：" : ": ") + name }),
     el("p", { text: t("This page is about your own people, work or machines, and nothing on it is marked public.") }),
     isRecord ? null : el("p", { class: "public-gate-n", text: t(PUBLIC_CLOSED[place], { n: publicClosedCount(place) }) }), back].filter(Boolean));
 }
 function setPrivacy(level, { save = true, redraw: again = true, started = false } = {}) {
-  // Shared and remote readers only *start* at Public only; whoever is looking may still choose.
   const prevLevel = privacyLevel;
   const wasPublic = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private");
   const closedBefore = publicClosing();
-  privacyLevel = PRIVACY_LEVELS.includes(level) ? level : privacyDefault();
-  privacyStarted = started;
+  const scope = PRIVACY_LEVELS.includes(level) ? level : privacyDefault();
+  privacyLevel = scope === "passages" ? "public" : scope;
+  privacyStarted = scope === "passages" || started;
   applyPrivacyClasses();
   const isPublic = privacyLevel === "public";
-  if (save) readerStorage("co-rem-privacy", privacyLevel);
+  if (save) readerStorage("co-rem-privacy", privacyScope());
   renderPrivacyControl();
   renderDisplayMenu();
   if (!again || !REM) return;
@@ -84,36 +89,116 @@ function setPrivacy(level, { save = true, redraw: again = true, started = false 
 }
 function uncurtain(root) {
   for (const node of root.querySelectorAll(".curtain")) {
+    frostClear(node);
     node.classList.remove("curtain", "lifted", "curtain-more");
-    for (const name of ["role", "aria-label", "tabindex", "data-curtain", "data-curtain-short", "title"]) node.removeAttribute(name);
+    for (const name of ["role", "aria-label", "aria-hidden", "tabindex", "data-curtain", "title"]) node.removeAttribute(name);
   }
+}
+// ---------- the frosted cover (#3604) ----------
+// A covered passage is drawn as frosted glass, the way a chat app hides a spoiler. A blur over the real words would
+// leak them (a selection copies them, the browser's find lands on them, a screen reader reads them, a screenshot can
+// be sharpened), so what is blurred is a stand-in: the same elements, each letter swapped for another of its kind,
+// spaces and punctuation where they were, so the passage keeps its length and its line breaks. The passage's own
+// nodes are held here, out of the document, until the cover is cleared.
+const FROST_KEPT = new WeakMap();
+const FROST_HAN = "的一是在不了有和人这中大为上个国我以要他时来用们生到作地于出就分对成会可主发年动同工也能下过子说产种面而方后多定行学法所民得经";
+const FROST_BLANK = new Set(["IMG", "SVG", "VIDEO", "AUDIO", "IFRAME", "CANVAS", "OBJECT", "EMBED", "INPUT", "TEXTAREA", "SELECT", "SCRIPT", "STYLE"]);
+const FROST_INLINE = new Set(["SPAN", "A", "EM", "STRONG", "B", "I", "U", "S", "CODE", "MARK", "SMALL", "Q", "CITE", "ABBR", "TIME", "SUB", "SUP", "LABEL", "BUTTON"]);
+// A letter is swapped for another about as wide (a narrow one for a narrow one), so the stand-in wraps where the
+// passage does and clearing it does not move the page.
+const FROST_SETS = ["iljtfr", "mw", "abcdeghknopqsuvxyz", "IJ", "MW", "ABCDEFGHKLNOPQRSTUVXYZ"];
+function frostGlyph(ch, n) {
+  if (/[0-9]/.test(ch)) return String(n % 10);
+  const set = FROST_SETS.find(letters => letters.includes(ch));
+  if (set) return set[n % set.length];
+  if (/\p{Script=Han}/u.test(ch)) return FROST_HAN[n % FROST_HAN.length];
+  return /[\p{L}\p{N}]/u.test(ch) ? FROST_SETS[2][n % FROST_SETS[2].length] : ch;   // a space or a mark keeps the line's shape
+}
+// The same passage always draws the same stand-in (seeded by its length), so a redraw does not flicker.
+function frostStandIn(from, state) {
+  const out = document.createDocumentFragment();
+  for (const child of from.childNodes) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      out.append([...child.nodeValue].map(ch => frostGlyph(ch, (state.n = (state.n * 1103515245 + 12345) & 0x7fffffff) >>> 8)).join(""));
+    } else if (child.nodeType === Node.ELEMENT_NODE && !child.classList.contains("frost-again")) {
+      // Only the class comes along: an href, a title, an id or a data- attribute could carry the words.
+      const copy = document.createElement(FROST_BLANK.has(child.tagName.toUpperCase()) || ["A", "BUTTON", "LABEL"].includes(child.tagName) ? "span" : child.tagName);
+      if (typeof child.className === "string" && child.className) copy.className = child.className;
+      if (!FROST_BLANK.has(child.tagName.toUpperCase())) copy.append(frostStandIn(child, state));
+      out.append(copy);
+    }
+  }
+  return out;
+}
+function frostDrawn(node) { return node.childNodes.length === 1 && node.firstChild.classList?.contains("frost") && FROST_KEPT.has(node); }
+function frostCover(node) {
+  if (frostDrawn(node)) return;
+  node.querySelectorAll(":scope > .frost, .frost-again").forEach(old => old.remove());   // words written in over a cover: cover those
+  const kept = document.createDocumentFragment(), state = { n: (node.textContent.length * 2654435761) >>> 0 };
+  const shown = el("span", { class: "frost" + (FROST_INLINE.has(node.tagName) ? "" : " frost-block"), "aria-hidden": "true" });
+  shown.inert = true;
+  shown.append(frostStandIn(node, state));
+  kept.append(...node.childNodes);
+  FROST_KEPT.set(node, kept);
+  node.append(shown);
+}
+function frostClear(node) {
+  const kept = FROST_KEPT.get(node);
+  FROST_KEPT.delete(node);
+  node.querySelectorAll(":scope > .frost, .frost-again").forEach(old => old.remove());
+  if (kept) node.append(kept);
+}
+// Covered: the first passage of a row is the control (one tab stop, one name), the others are drawn with it.
+function coverCurtain(node, first = true) {
+  node.classList.add("curtain");
+  node.classList.remove("lifted");
+  node.classList.toggle("curtain-more", !first);
+  node.setAttribute("data-curtain", t("Sensitive · tap to show"));
+  node.title = t("Sensitive · tap to show");
+  if (first) {
+    node.tabIndex = 0;
+    node.setAttribute("role", "button");
+    node.setAttribute("aria-label", t("Sensitive · tap to show"));
+    node.removeAttribute("aria-hidden");
+  } else {
+    for (const name of ["role", "aria-label", "tabindex"]) node.removeAttribute(name);
+    node.setAttribute("aria-hidden", "true");
+  }
+  frostCover(node);
 }
 // The old switch and every "Show labelled passages" button now go through the levels.
 // It only ever took passages in and out, so it does not close a place (#3586): that is the menu's 只看公开.
-function togglePrivate() { const hidden = document.documentElement.classList.contains("hide-private"); setPrivacy(hidden ? "all" : "public", { started: !hidden }); }
+function togglePrivate() { setPrivacy(document.documentElement.classList.contains("hide-private") ? "all" : "passages"); }
 function revealLabelled() { setPrivacy("all"); }
 function renderPrivacyControl() {
   const button = document.getElementById("privacy-level");
   if (!button) return;
-  const [word, , short] = PRIVACY_WORDS[privacyLevel];
-  // The state in words; a phone's top bar has room for its short word.
-  // The short word in the bar (公开 / 遮敏感 / 全部); the full word and its meaning in the title and menu (rc34 check).
+  const [word, description, short] = PRIVACY_WORDS[privacyScope()];
   button.replaceChildren(el("span", { class: "pl-short", text: t(short) }));
-  button.title = t(PRIVACY_WORDS[privacyLevel][1]);
+  button.title = t(description);
   button.setAttribute("aria-label", t("Privacy") + ": " + t(word));
   button.onclick = event => { event.stopPropagation(); togglePrivacyMenu(); };
+}
+function privacyMenuItems(close, opener) {
+  return privacyLevels().map(level => {
+    const [word, description] = PRIVACY_WORDS[level];
+    const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyScope()), "data-level": level },
+      [el("span", { text: t(word) }), el("small", { text: t(description) })]);
+    item.onclick = () => {
+      close(false);
+      if (level === "cover") forgetLifts();
+      setPrivacy(level);
+      opener.focus({ preventScroll: true });
+    };
+    return item;
+  });
 }
 function togglePrivacyMenu(open) {
   const button = document.getElementById("privacy-level"), host = button.parentElement;
   const shown = host.querySelector(".privacy-menu");
   if (shown || open === false) { shown?.remove(); button.setAttribute("aria-expanded", "false"); return; }
   const menu = el("ul", { class: "privacy-menu", role: "menu", "aria-label": t("Privacy") }, [
-    ...PRIVACY_LEVELS.map(level => {
-      const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyLevel), "data-level": level },
-        [el("span", { text: t(PRIVACY_WORDS[level][0]) }), el("small", { text: t(PRIVACY_WORDS[level][1]) })]);
-      item.onclick = () => { togglePrivacyMenu(false); setPrivacy(level); button.focus({ preventScroll: true }); };
-      return el("li", {}, [item]);
-    }),
+    ...privacyMenuItems(togglePrivacyMenu, button).map(item => el("li", {}, [item])),
     el("li", { class: "privacy-legend", role: "presentation" }, [
       el("span", {}, [el("i", { class: "personal", "aria-hidden": "true" }), t("Personal passage")]),
       el("span", {}, [el("i", { class: "sensitive", "aria-hidden": "true" }), t("Sensitive")])
@@ -174,22 +259,18 @@ function applyPrivacy(root) {
       if (!labelled(node) || node.closest(".curtain") || node.parentElement?.closest(".private")) continue;
       node.dataset.level = passageLevel(node);
       if (node.dataset.level !== "sensitive") continue;
-      node.classList.add("curtain");
-      Object.assign(node, { tabIndex: 0 });
-      node.setAttribute("role", "button");
-      node.setAttribute("data-curtain", t("Sensitive · tap to show"));
-      node.setAttribute("data-curtain-short", t("Sensitive"));
-      node.setAttribute("aria-label", t("Sensitive · tap to show"));
-      node.title = t("Sensitive · tap to show");
+      coverCurtain(node);
     }
-    // One item is one curtain (#3586): in a row, the first covered passage is the bar and the others are drawn
-    // with it, so three covered clauses of one sentence do not read as three hidden things. Lifting lifts them all.
-    // Regrouped whenever the row or a part of it arrives, since a part may be covered before it is in its row.
+    // One item is one cover (#3586): the covered passages of a row are one control. Each stays frosted in its own
+    // place (#3604: the sentence keeps its length), the first is the tab stop and carries the name, and clearing one
+    // clears them all. Regrouped whenever the row or a part of it arrives, since a part may be covered before it
+    // is in its row.
     const rows = new Set([...within(".curtain:not(.lifted)").map(curtainRow), root.closest("li, tr")].filter(Boolean));
     for (const row of rows) {
       const bars = [...row.querySelectorAll(".curtain:not(.lifted)")].filter(other => curtainRow(other) === row);
-      bars.forEach((bar, i) => bar.classList.toggle("curtain-more", i > 0));
+      bars.forEach((bar, i) => { if (bar.classList.contains("curtain-more") !== i > 0 || !frostDrawn(bar)) coverCurtain(bar, i === 0); });
     }
+    for (const node of within(".curtain:not(.lifted)")) if (liftedRows.has(curtainKey(node))) liftCurtain(node, { remember: false });
     return;
   }
   // Public only: the passages leave the page, and each place says how many it lost.
@@ -223,7 +304,7 @@ function pruneEmptyPublicSections(root) {
     return !/[\p{L}\p{N}]/u.test(clone.textContent || "");
   };
   for (const list of within("ul, ol, dl, p, blockquote")) {
-    if (!list.isConnected || list.matches(".privacy-menu, .toc")) continue;
+    if (!list.isConnected || list.matches(".privacy-menu, .toc, [role='status'], [role='alert'], [aria-live]")) continue;
     if (list.matches("ul, ol, dl") && ![...list.children].some(c => !c.hidden && !emptyText(c))) { list.remove(); privacyRemoved = true; }
     else if (list.matches("p, blockquote") && !list.classList.contains("privacy-count") && emptyText(list) && !list.querySelector("img, svg, input, button")) { list.remove(); privacyRemoved = true; }
   }
@@ -273,13 +354,67 @@ function mendAfterRemoving(node) {
 }
 // The row a curtain belongs to: one list item, one table row. Prose outside a list has none, each passage its own bar.
 function curtainRow(node) { return node.parentElement?.closest("li, tr"); }
-function liftCurtain(node) {
-  const row = curtainRow(node);
-  for (const one of row ? [...row.querySelectorAll(".curtain")].filter(other => curtainRow(other) === row) : [node]) {
-    one.classList.add("lifted");
-    one.classList.remove("curtain-more");
-    for (const name of ["role", "aria-label", "tabindex", "title"]) one.removeAttribute(name);
+// A row the owner uncovered stays uncovered on this device (#3536): he read it once and should not have to tap
+// it every morning. The key is a hash of the row's own words, so nothing about the row is written down, and a
+// row whose words change is covered again. Choosing 遮住敏感 from the menu covers everything and forgets them.
+const LIFTED_KEY = "co-rem-lifted", LIFTED_MAX = 300;
+let liftedRows = (() => { try { return new Set(JSON.parse(localStorage.getItem(LIFTED_KEY) || "[]")); } catch (error) { return new Set(); } })();
+function curtainKey(node) {
+  // The row's own words, covered or not (#3604): a covered passage draws a stand-in, so its words are read from
+  // where they are kept.
+  const row = curtainRow(node) || node;
+  let said = row.textContent;
+  for (const one of [row, ...row.querySelectorAll(".curtain")]) {
+    const kept = FROST_KEPT.get(one);
+    if (kept) said = said.replace(one.textContent, () => kept.textContent);
   }
+  const words = said.replace(/\s+/g, " ").trim();
+  let hash = 5381;
+  for (let i = 0; i < words.length; i++) hash = (hash * 33 ^ words.charCodeAt(i)) >>> 0;
+  return hash.toString(36) + "." + words.length;
+}
+function rememberLift(node) {
+  liftedRows.delete(curtainKey(node));
+  liftedRows.add(curtainKey(node));
+  liftedRows = new Set([...liftedRows].slice(-LIFTED_MAX));
+  readerStorage(LIFTED_KEY, JSON.stringify([...liftedRows]));
+}
+function forgetLifts() {
+  liftedRows = new Set();
+  readerStorage(LIFTED_KEY, "[]");
+  if (typeof document !== "undefined") uncurtain(document);  // so the level, applied next, covers them again
+}
+function curtainGroup(node) {
+  const row = curtainRow(node);
+  return row ? [...row.querySelectorAll(".curtain")].filter(other => curtainRow(other) === row) : [node, ...node.querySelectorAll(".curtain")];
+}
+function liftCurtain(node, { remember = true } = {}) {
+  if (remember) rememberLift(node);
+  // A passage covered inside another (a part covered before it was put in its row) is out of the page until the
+  // outer one is cleared, so the group is read again after each pass until nothing in it is covered.
+  const group = [], covered = () => curtainGroup(node).filter(one => !one.classList.contains("lifted"));
+  for (let pass = covered(); pass.length; pass = covered()) {
+    for (const one of pass) {
+      frostClear(one);
+      one.classList.add("lifted");
+      one.classList.remove("curtain-more");
+      for (const name of ["role", "aria-label", "aria-hidden", "tabindex", "title"]) one.removeAttribute(name);
+      group.push(one);
+    }
+  }
+  // Cleared is not for good: one small control after the row's last passage covers it again.
+  const again = el("button", { type: "button", class: "frost-again", "aria-label": t("Cover again"), title: t("Cover again") });
+  again.onclick = event => {
+    event.preventDefault(); event.stopPropagation();
+    again.remove();
+    liftedRows.delete(curtainKey(node));   // covered again on purpose: no longer remembered as read (#3536)
+    readerStorage(LIFTED_KEY, JSON.stringify([...liftedRows]));
+    let first = null;
+    for (const one of group) if (one.isConnected) { coverCurtain(one, !first); first = first || one; }   // an inner one leaves with its outer
+    first?.focus();
+  };
+  again.append(orgIcon("lock"));
+  group[group.length - 1].append(again);
 }
 
 
@@ -305,19 +440,22 @@ function setSkin(skin) {
   if (valid === "porcelain") delete document.documentElement.dataset.skin;
   else document.documentElement.dataset.skin = valid;
   readerStorage("co-rem-skin", valid);
+  if (document.querySelector(".place-principles")) render();
   renderSettings();
   redrawMountedGraph();
 }
 readerStorage("co-rem-skin").then(saved => {
   if (saved && REM_SKINS.some(([k]) => k === saved) && saved !== "porcelain") {
     document.documentElement.dataset.skin = saved;
+    if (document.querySelector(".place-principles")) render();
     if (document.getElementById("foot")?.childElementCount) renderSettings();
   }
 });
 Object.assign(UI.zh, {
   "Skin": "皮肤", "Porcelain": "冷瓷青翠", "Klein": "克莱因蓝", "Onion": "洋葱书系", "Classic": "经典黑白",
   "Porcelain skin": "冷瓷青翠皮肤", "Klein skin": "克莱因蓝皮肤", "Onion skin": "洋葱书系皮肤", "Classic skin": "经典黑白皮肤",
-  "Skin: {skin}": "切换皮肤：{skin}"
+  "{skin} design guide": "{skin}设计规范", "Skin design guide": "皮肤设计规范", "Choose a skin": "选择皮肤",
+  "Appearance": "外观", "Selected": "已选", "Back to Settings": "返回设置"
 });
 
 // ---------- helpers ----------

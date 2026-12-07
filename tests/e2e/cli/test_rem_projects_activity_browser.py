@@ -88,6 +88,11 @@ def test_the_timeline_is_a_square_a_week_under_named_months_on_one_scale(reader,
     expect(atlas.locator('.pa-c[data-w="2026-09-28"]')).to_have_attribute("aria-label", "1 activity in the week of Sep 28, 2026")
     expect(atlas.locator('.pa-c[data-w="2026-08-24"]')).to_have_attribute("aria-label", "No activity in the week of Aug 24, 2026")
     expect(atlas.locator('.pa-c[data-w="2026-10-05"]')).to_have_class(re.compile(r"\bahead\b"))
+    # A week with nothing in it is still drawn, so a row reads as time; before the project's first week nothing is.
+    ring = "n => getComputedStyle(n).boxShadow !== 'none'"
+    assert atlas.locator('.pa-c[data-w="2026-08-24"]').evaluate(ring)
+    assert not atlas.locator('.pa-c[data-w="2026-06-01"]').evaluate(ring)
+    assert page.locator(".pa-scale .pa-c.l0").evaluate(ring)
     # The same count is the same step in another row.
     fern = page.locator('.pa-canvas .pa-strip[data-path="projects/fernhill-pilot.md"]')
     expect(fern.locator('.pa-c[data-w="2026-09-28"]')).to_have_class(re.compile(r"\bl3\b"))
@@ -147,6 +152,12 @@ def test_time_scrolls_back_and_forward_without_an_end_and_today_returns(reader):
     now = first.locator(".pa-c.now")
     assert now.evaluate(in_view)  # it opens on this week
     assert time.evaluate("n => n.scrollLeft") > 0
+    # A queued scroll can reach an outgoing timeline after its layout is gone.
+    time.evaluate("""n => {
+      n.style.display = 'none';
+      paEdge(n, []);
+      n.style.removeProperty('display');
+    }""", isolated_context=False)
     before, earliest = first.locator(".pa-c").count(), first.locator(".pa-c").first.get_attribute("data-w")
     for _ in range(3):  # back, and back again: there is no first week
         held = first.locator(".pa-c").count()
@@ -195,6 +206,8 @@ def test_the_list_is_the_same_rows_as_a_table_at_body_size(reader, width):
     expect(atlas.locator(".pl-strip .pa-c")).to_have_count(12)
     expect(atlas.locator('.pl-strip .pa-c[data-w="2026-09-21"]')).to_have_class(re.compile(r"\bl4\b"))
     expect(atlas.locator(".pl-open a")).to_have_text("2 in Today")
+    # Nothing open, or no date on record, is an empty cell: no dash stands in for it (#2995).
+    assert "—" not in page.locator(".pl").inner_text()
     expect(page.locator('.pl-row[data-path="projects/capstone-review.md"] .pl-state .red')).to_have_text("14 days late")
     # Table text is body size, the same as the timeline's rows: the name, the sentence and every cell.
     sizes = page.evaluate("""() => [...document.querySelectorAll('.pl-row[data-path] .pa-title, .pl-row[data-path] .pa-say, .pl-row[data-path] [role=cell]')]
@@ -268,8 +281,10 @@ def test_a_project_record_is_knowledge_and_sends_open_work_to_today(reader, widt
     expect(line).to_have_text("2 open items are in Today")
     assert _smallest_text(page, ".record-focus.projects") >= 13
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # Open items live under their correspondents, so the line opens Waiting filtered to this project (#3165).
     line.click()
-    expect(page.locator(".today-brief, .today, #main .n3-today").first).to_be_visible()
+    expect(page.locator("#main .bau-dirbar")).to_be_visible()
+    assert "view=open" in page.url and "tag=project%3AAtlas" in page.url
 
 
 def test_a_project_record_carries_no_translation_note_of_its_own(reader):

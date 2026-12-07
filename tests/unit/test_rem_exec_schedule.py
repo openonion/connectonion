@@ -549,3 +549,13 @@ def test_exec_does_not_reap_stale_owner_when_maintenance_lock_is_free(tmp_path, 
     monkeypatch.setattr(codex_exec.os, 'kill', kill)
     assert codex_exec.run_turn(tmp_path, run=lambda *a, **kw: CompletedProcess(a, 0)) == 'completed'
     kill.assert_not_called()
+
+
+@pytest.mark.parametrize(("marker", "expected"), [("held", "held"), ("partial_reason", "partial")])
+def test_exec_turn_reports_a_deferred_round_instead_of_completed(tmp_path, monkeypatch, marker, expected):
+    reason = 'WeChat onboarding passed its deadline'
+    result = {'outcome': 'done', 'reason': reason if marker == 'held' else 'round done',
+              marker: True if marker == 'held' else reason}
+    receipt = _turn_of(tmp_path, monkeypatch, [_cli(tmp_path, monkeypatch, ['next', '--scheduled'], result)])
+    assert receipt['result'] == expected and receipt['reason'] == reason
+    assert receipt['accepted'] == 0

@@ -78,7 +78,7 @@ def test_phone_top_bar_is_one_display_menu_with_language_translation_and_privacy
         for hidden in ("#lang-toggle", "#lang-progress", ".privacy-level-host"):
             assert not page.locator(hidden).is_visible(), hidden
         show = page.locator("#display-menu")
-        assert show.is_visible() and show.inner_text().strip() == "显示"
+        assert show.is_visible() and show.inner_text().strip() == "遮敏感"
         box = show.bounding_box()
         assert box["height"] >= 44 and box["width"] >= 44
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

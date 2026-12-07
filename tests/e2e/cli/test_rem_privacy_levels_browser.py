@@ -1,8 +1,9 @@
-"""Three privacy levels in the reader's top bar (#2840, first slice).
+"""Privacy scopes in the reader's top bar (#2840, #3646).
 
 Owner, 2026-11-19: «隐私级别过滤的那么一个按钮，也就跟翻译的按钮应该就在右上角…某些内容默认是蒙版或者默认是消失的…分到一级二级三级».
 全部显示 shows every labelled passage; 遮住敏感 (this computer's default) keeps each [sensitive] passage behind a
-curtain lifted one at a time; 只看公开 takes [personal] and [sensitive] out of the page. A remote reader starts at 只看公开.
+curtain lifted one at a time. A remote reader starts at 隐藏标注内容, which hides labelled passages.
+只看公开 also closes private notebook sections.
 """
 
 import os
@@ -130,7 +131,7 @@ def test_the_chosen_level_is_kept_on_this_device_after_a_reload(tmp_path, monkey
         browser.close()
 
 
-def test_a_remote_reader_starts_at_public_only(tmp_path, monkeypatch):
+def test_the_remote_default_hides_passages_and_public_only_closes_places(tmp_path, monkeypatch):
     from patchright.sync_api import sync_playwright
     path = _reader(tmp_path, monkeypatch)
     html = path.read_text()
@@ -141,8 +142,18 @@ def test_a_remote_reader_starts_at_public_only(tmp_path, monkeypatch):
         page.route("https://relay.example/**", lambda route: route.fulfill(body=html, content_type="text/html"))
         page.goto("https://relay.example/rem#r=people%2Fwren-hale.md")
         page.locator("#main h1").first.wait_for()
-        assert page.evaluate("privacyLevel", isolated_context=False) == "public"
+        control = page.locator("#display-menu")
+        assert control.inner_text() == "已隐藏标注"
         assert SECRET_SAYS not in page.evaluate("document.getElementById('main').innerHTML", isolated_context=False)
+        control.click()
+        selected = page.locator('.display-pop [data-level="passages"]')
+        assert selected.get_attribute("aria-checked") == "true"
+        page.locator('.display-pop [data-level="public"]').click()
+        page.locator("#main .public-gate").wait_for()
+        assert control.inner_text() == "只看公开"
+        page.reload()
+        page.locator("#main .public-gate").wait_for()
+        assert control.inner_text() == "只看公开"
         browser.close()
 
 
@@ -157,7 +168,7 @@ def test_the_control_sits_in_the_top_bar_reachable_on_a_phone_and_its_menu_is_on
         assert box["height"] >= 44 and box["x"] + box["width"] <= 390
         assert control.evaluate("n => !!n.closest('.top-end')")
         control.click()
-        assert page.locator(".display-pop [data-level]").count() == 3
+        assert page.locator(".display-pop [data-level]").count() == 4
         assert _topmost(page, ".display-pop")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         if SHOTS:
@@ -194,11 +205,13 @@ def test_at_the_default_level_no_sensitive_text_is_legible_anywhere(tmp_path, mo
         assert "hospital" not in page.evaluate(VISIBLE_TEXT, isolated_context=False)
         assert "prefers calls" in page.evaluate(VISIBLE_TEXT, isolated_context=False)  # personal still shows
         page.goto(path.as_uri() + "#q=hospital")
-        page.wait_for_timeout(500)
-        # The search box and its header echo the query itself; every result row must keep the passage covered.
+        page.locator("#main .reader-empty").wait_for()
+        assert page.locator("#main .hits li").count() == 0
+        # A publicly searchable name can return the page without disclosing its sensitive passages.
+        page.goto(path.as_uri() + "#q=Wren")
+        page.locator("#main .hits li").first.wait_for()
         rows = page.locator("#main .hits").evaluate_all("lists => lists.map(l => l.innerText).join(' ')").lower()
         shown = page.evaluate(VISIBLE_TEXT, isolated_context=False)
-        assert page.locator("#main .hits li").count() >= 1
         assert "hospital this month" not in shown and "in hospital" not in shown, rows
         # Lists draw a page's lead through the same row as tag pages and Today's links.
         page.goto(path.as_uri() + "#c=people")
@@ -228,7 +241,8 @@ def test_a_sensitive_waiting_item_is_covered_in_today_and_the_open_list(tmp_path
 
 # rc35 hunt: a curtain in the middle of a sentence broke the line. Its label rode in front of the hidden words, so
 # the bar was wider than the passage and could not wrap, and the word before it ("如果") hung at the end of the line.
-# A curtain is a word-sized redaction on the same line as its sentence, on every page kind.
+# A cover starts on the same line as its sentence, on every page kind. Since #3604 it is frosted glass as long as
+# the passage, wrapping like the words it stands for, where it used to be one capped bar.
 INLINE_SECRET = "the landlord sells the building"
 INLINE_PAGES = {
     "people/ivy-marsh.md": ("# Ivy Marsh\n\n## Who they are\nIvy rents a studio. If " + INLINE_SECRET + " [sensitive] [1] she will"
@@ -272,10 +286,12 @@ def test_a_curtain_in_mid_sentence_stays_on_the_sentence_line(tmp_path, monkeypa
         page.locator("#main h1").first.wait_for()
         page.wait_for_selector("#main .curtain:not(.lifted)")
         g = _curtain_geometry(page)
-        assert not _legible(page, "landlord sells")                  # still a solid redaction
-        assert len(g["rects"]) == 1                                  # one bar, never split across lines
+        assert not _legible(page, "landlord sells")                  # its words are out of the page
+        # Frosted (#3604): the cover is as long as the passage and wraps where its words would, so on a phone
+        # it may take two lines; every piece fits its column and the page never scrolls sideways.
+        assert 1 <= len(g["rects"]) <= 3, g["rects"]
         bar = g["rects"][0]
-        assert bar["width"] <= g["box"]["width"] + 1                 # it fits its column
+        assert all(r["width"] <= g["box"]["width"] + 1 for r in g["rects"])
         assert g["scroll"] <= 0
         if width == 1440:
             # The word before the curtain and the curtain sit on the same line.

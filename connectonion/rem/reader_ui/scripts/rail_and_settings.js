@@ -91,10 +91,11 @@ function icon(name, cls = "") {
 // The pictures of the places that are also record categories.
 const CATEGORY_ICON = { agents: "agent", devices: "layers", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
   opportunities: "activity", works: "doc" };
-// The rail (D-132, #2953, #3091): ONE ordered list of places, each a picture with its word under it, settings and
-// you at the foot. The order reads top to bottom as act, who and what, what the notebook concluded, then the raw
-// material it was built from; a hairline parts the groups. The rail shows as many places as its height holds and
-// only what does not fit goes under 更多 (fitRail), so 更多 is gone when everything fits. Each row is
+// The rail (D-132, #2953, #3091, #3604): ONE ordered list of places, each a picture with its word under it, settings
+// and you pinned at the foot. On a computer every place is in the rail: nothing sits behind 更多, and a window too
+// low for all of them scrolls the list (the owner, 2026-12-01). The order follows use, top to bottom: what he acts
+// on, who and what he works with, what the notebook concluded, the machinery (agents, machines, keys, skills), then
+// the raw material it was all built from; a hairline parts the groups. Each row is
 // [key, picture, name, link, word, group]. The word is the name unless the English name is wider than the cell;
 // then the name is one hover away and in the accessible name, which starts with the word you see (WCAG 2.5.3:
 // saying "Orgs" finds Orgs · Organisations). The phone sheet reads data-name.
@@ -102,16 +103,17 @@ function railPlaces(active) {
   const category = (c, picture, group, word) => [c, picture, label(c), "#c=" + c, word, group];
   return [["today", "sun", t("Today"), "#", undefined, 0],
     ["open", "message-square-reply", t("Waiting on you"), "#view=open", t("Waiting on you, in the rail"), 0],
-    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("agents", CATEGORY_ICON.agents, 1), category("devices", CATEGORY_ICON.devices, 1), category("projects", "folder", 1),
-    category("keys", "key", 1),
+    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("projects", "folder", 1),
     // One Knowledge place, not Knowledge plus All records (#2996): the owner could not tell them apart. It holds
     // the wiki's entries and the graph All records drew; every record that list held is in its own category.
     category("knowledge", "book", 2), category("decisions", CATEGORY_ICON.decisions, 2), category("principles", CATEGORY_ICON.principles, 2),
-    category("skills", "zap", 2),
-    // Raw material last (the owner, #3091), then the places that are the first to fold in a lower window.
-    category("sessions", CATEGORY_ICON.sessions, 3, t("Agent sessions, in the rail")),
-    category("opportunities", CATEGORY_ICON.opportunities, 3, t("Opportunities, in the rail")), category("works", CATEGORY_ICON.works, 3),
-    ["changes", "activity", t("Memory changes"), "#view=changes", t("Memory changes, in the rail"), 3]].filter(([key]) => railHas(key, active));
+    category("opportunities", CATEGORY_ICON.opportunities, 2, t("Opportunities, in the rail")), category("works", CATEGORY_ICON.works, 2),
+    // The machinery: who works for him, where, with which keys and which skills. Looked up, not lived in.
+    category("agents", CATEGORY_ICON.agents, 3), category("devices", CATEGORY_ICON.devices, 3), category("keys", "key", 3), category("skills", "zap", 3),
+    // Raw material last (the owner, #3091): what the notebook was built from sits under everything it concluded,
+    // and Agent sessions, the rawest of it, is the last place of all.
+    ["changes", "activity", t("Memory changes"), "#view=changes", t("Memory changes, in the rail"), 4],
+    category("sessions", CATEGORY_ICON.sessions, 4, t("Agent sessions, in the rail"))].filter(([key]) => railHas(key, active));
 }
 // One rule, the one 更多 always had: the eight places every notebook has, and Memory changes, always show; a
 // record category that came later (Decisions, Principles, Agent sessions, Opportunities, Works) shows once it
@@ -148,35 +150,35 @@ function placeBeside(menu, button) {
   const foot = innerHeight - button.getBoundingClientRect().bottom;
   menu.style.bottom = Math.max(8, Math.min(foot, innerHeight - 8 - menu.offsetHeight)) + "px";
 }
-// The phone's sheet lists every place, so nothing folds there; on a desktop the places are too tall when they
-// and 更多 need more than the rail has between the mark and Settings.
-function railOverflows(nav) {
-  if (matchMedia("(max-width: 640px)").matches) return false;
-  return nav.offsetHeight > nav.parentNode.clientHeight - document.getElementById("rail-end").offsetHeight - 4;
-}
-// The height rule (#3091): show every place; while they do not fit, fold the last one shown under 更多.
-let railDrawn = { places: [], active: "" };
+// Nothing folds (#3604): every place is a cell of the rail, on a computer as in the phone's sheet. 更多 stays in
+// the markup, hidden and empty, because the phone's tab bar and older links still look for it.
 function fitRail() {
-  const nav = document.getElementById("nav"), { places, active } = railDrawn;
-  const cells = [...nav.children].slice(0, places.length);
-  const fold = shown => {
-    cells.forEach((cell, i) => { cell.hidden = i >= shown; });
-    nav.replaceChildren(...cells, ...railMore(places.slice(shown), active));
-  };
-  let shown = places.length;
-  for (fold(shown); shown && railOverflows(nav);) fold(--shown);
+  const nav = document.getElementById("nav");
+  const target = document.activeElement?.closest("#nav .nav") || nav.querySelector('[aria-current="page"]');
+  const scroller = matchMedia("(max-width: 640px)").matches ? nav.parentElement : nav;
+  // Scroll the rail itself. scrollIntoView() on a link also moves the browser's starting point for Tab.
+  if (target && scroller.scrollHeight > scroller.clientHeight) {
+    const cell = target.getBoundingClientRect(), bounds = scroller.getBoundingClientRect();
+    if (cell.top < bounds.top) scroller.scrollTop += cell.top - bounds.top;
+    else if (cell.bottom > bounds.bottom) scroller.scrollTop += cell.bottom - bounds.bottom;
+  }
 }
-function renderRail(active) {
+function renderRail(routeKey) {
+  // Activity and review are reached from Memory changes.
+  const active = ["activity", "reviews", "logs", "notes"].includes(routeKey) ? "changes" : routeKey;
   const nav = document.getElementById("nav"), places = railPlaces(active);
   const mine = threadCounts().mine;
-  nav.replaceChildren(...places.map(([key, picture, name, link, word, group], i) =>
-    railCell("a", { href: link, class: "nav" + (active === key ? " active" : "") + (i && group !== places[i - 1][5] ? " group" : ""),
-      ...(active === key ? { "aria-current": "page" } : {}) }, picture, name, word,
-      key === "open" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null)));
-  railDrawn = { places, active };
+  const ownerOpen = REM.owner && route().record === REM.owner;
+  const cells = places.map(([key, picture, name, link, word, group], i) => {
+    const current = active === key && !ownerOpen;
+    return railCell("a", { href: link, class: "nav" + (current ? " active" : "") + (i && group !== places[i - 1][5] ? " group" : ""),
+      ...(current ? { "aria-current": "page" } : {}) }, picture, name, word,
+      key === "open" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null);
+  });
+  nav.replaceChildren(...cells, ...railMore([], active));
   fitRail();
-  renderRailEnd(active);
-  renderTabbar(active);
+  renderRailEnd(ownerOpen, routeKey === "skin-guide");
+  renderTabbar(ownerOpen ? "owner" : active, places.slice(0, 3), mine);
   renderLangToggle();
   renderPrivacyControl();
   renderDisplayMenu();
@@ -184,14 +186,16 @@ function renderRail(active) {
   const ownerPage = byPath(REM.owner);
   document.getElementById("brand-sub").textContent = ownerPage ? t("{name}'s memory", { name: ownerPage.title.split(/\s+/)[0] }) : (REM.root || "").split("/").filter(Boolean).slice(-1).join("");
 }
-function renderRailEnd(active) {
+function renderRailEnd(ownerOpen, skinGuideOpen) {
   const end = document.getElementById("rail-end"), owner = REM.owner && byPath(REM.owner);
-  const settings = railCell("button", { type: "button", class: "nav settings-open", "aria-controls": "settings" }, "settings", t("Settings"));
+  const settings = railCell("button", { type: "button", class: "nav settings-open" + (skinGuideOpen ? " active" : ""),
+    "aria-current": skinGuideOpen ? "location" : null, "aria-controls": "settings", "aria-haspopup": "dialog" }, "settings", t("Settings"));
   settings.onclick = openSettings;
   // Your face is its own picture and has no word under it, so its name shows beside it on hover and on keyboard
   // focus; fixed, so a rail that scrolls does not clip it.
   const you = owner && t("You") + " · " + owner.title;
-  const link = owner && el("a", { href: href(owner), class: "nav you" + (route().record === owner.path ? " active" : ""), "aria-label": you, "data-name": you },
+  const link = owner && el("a", { href: href(owner), class: "nav you" + (ownerOpen ? " active" : ""),
+    "aria-current": ownerOpen ? "page" : null, "aria-label": you, "data-name": you },
     [face(owner.title, "s"), el("span", { class: "you-name", "aria-hidden": "true", text: you })]);
   // Placed from the face when it shows, as 更多 is from its button (placeBeside).
   if (link) link.onfocus = link.onmouseenter = () => { const box = link.getBoundingClientRect(); link.lastChild.style.top = box.top + box.height / 2 + "px"; };
@@ -199,50 +203,75 @@ function renderRailEnd(active) {
   end.replaceChildren(...[settings, link].filter(Boolean));
 }
 // Phone (D-123): the rail and the ⌘K bar give way to a floating tab bar: 今天 · 等你 · 人物 · 搜索 · 更多.
-function renderTabbar(active) {
+function renderTabbar(active, places, mine) {
   const bar = document.getElementById("tabbar"), toggle = bar.querySelector(".nav-toggle");
-  const tab = (key, iconName, title, link, badge) => el("a", { href: link, class: "tab" + (active === key ? " active" : "") }, [icon(iconName), badge, el("span", { text: title })]);
-  const search = el("button", { type: "button", class: "tab tab-search" }, [icon("search"), el("span", { text: t("Search") })]);
+  const tabs = places.map(([key, picture, name, link]) => el("a", {
+    href: link, class: "tab" + (active === key ? " active" : ""), "aria-current": active === key ? "page" : null,
+    "aria-label": key === "open" && mine ? name + " · " + mine : name
+  }, [icon(picture), key === "open" && mine ? el("span", { class: "n", text: String(mine) }) : null,
+    el("span", { text: key === "open" ? t("Waiting") : name })]));
+  const search = el("button", { type: "button", class: "tab tab-search", "aria-current": active === "search" ? "location" : null }, [icon("search"), el("span", { text: t("Search") })]);
   search.onclick = () => { document.body.classList.add("searching"); document.getElementById("q").focus(); };
+  const close = dismissControl("ibtn", { existing: document.querySelector(".rail-dismiss") });
+  close.onclick = () => { closeNav(); toggle.focus(); };
   bar.setAttribute("aria-label", t("Tabs"));
   toggle.replaceChildren(icon("ellipsis"), el("span", { text: t("More") }));
   toggle.classList.add("tab");
-  const mine = threadCounts().mine;
-  bar.replaceChildren(tab("today", "sun", t("Today"), "#"), tab("open", "message-square-reply", t("Waiting"), "#view=open", mine ? el("span", { class: "n", text: String(mine) }) : null),
-    tab("people", "users", label("people"), "#c=people"), search, toggle);
+  if (active === "search" || places.some(([key]) => key === active)) toggle.removeAttribute("aria-current");
+  else toggle.setAttribute("aria-current", "location");
+  bar.replaceChildren(...tabs, search, toggle);
 }
 function openSettings() {
   askTranslateStatus();
   const sheet = document.getElementById("settings");
   if (!sheet.open) sheet.showModal();
 }
+// Settings replaces the radio groups after a choice. The click handlers restore focus on the new selection.
+function settingsRadioKeys(event, columns = 1) {
+  const step = { ArrowRight: 1, ArrowDown: columns, ArrowLeft: -1, ArrowUp: -columns }[event.key];
+  if (!step) return;
+  const radios = [...event.currentTarget.children];
+  const index = radios.indexOf(event.target);
+  if (index < 0) return;
+  event.preventDefault();
+  radios[(index + step + radios.length) % radios.length].click();
+}
 // Settings (D-123): one sheet for language, theme, motion, labelled passages, the notebook's languages,
 // REM's state and the release. #rendered-at stays in the page so a failed rebuild can say so.
 function renderSettings() {
   const s = REM.status || {}, foot = document.getElementById("foot"), current = document.documentElement.dataset.theme || "auto";
   document.getElementById("settings-title").textContent = t("Settings");
-  const close = document.querySelector("#settings .settings-close");
-  close.replaceChildren(icon("x"));
-  close.setAttribute("aria-label", t("Close"));
+  const close = dismissControl("ibtn", { existing: document.querySelector("#settings .settings-close") });
   close.onclick = () => document.getElementById("settings").close();
   const themeSwitch = el("div", { class: "theme-switch n3-seg", role: "radiogroup", "aria-label": t("Theme") });
+  themeSwitch.onkeydown = settingsRadioKeys;
   for (const mode of ["auto", "light", "dark"]) {
-    const btn = el("button", { class: "theme-btn" + (current === mode ? " active" : ""), type: "button", role: "radio",
-      "aria-checked": String(current === mode), text: t(mode[0].toUpperCase() + mode.slice(1)), title: t(mode + " theme") });
-    btn.onclick = () => setTheme(mode);
+    const btn = el("button", { class: "theme-btn control-choice" + (current === mode ? " active" : ""), type: "button", role: "radio",
+      tabindex: current === mode ? "0" : "-1", "aria-checked": String(current === mode), text: t(mode[0].toUpperCase() + mode.slice(1)), title: t(mode + " theme") });
+    btn.onclick = () => {
+      setTheme(mode);
+      document.querySelector('#settings .theme-switch:not(.skin-switch) [aria-checked="true"]').focus({ preventScroll: true });
+    };
     themeSwitch.appendChild(btn);
   }
-  const currentSkin = document.documentElement.dataset.skin || "porcelain";
+  const [currentSkin, currentSkinName] = REM_SKINS.find(([id]) => id === document.documentElement.dataset.skin) || REM_SKINS[0];
   const skinSwitch = el("div", { class: "skin-switch theme-switch n3-seg", role: "radiogroup", "aria-label": t("Skin") });
+  skinSwitch.onkeydown = event => settingsRadioKeys(event, 2);
   for (const [skinKey, skinName] of REM_SKINS) {
-    const btn = el("button", { class: "theme-btn" + (currentSkin === skinKey ? " active" : ""), type: "button", role: "radio",
-      "aria-checked": String(currentSkin === skinKey), text: t(skinName), title: t(skinName + " skin") });
-    btn.onclick = () => setSkin(skinKey);
+    const selected = currentSkin === skinKey;
+    const swatch = el("span", { class: "settings-skin-swatch", "data-skin": skinKey, "data-theme": current, "aria-hidden": "true" });
+    const btn = el("button", { class: "theme-btn control-choice" + (selected ? " active" : ""), type: "button", role: "radio",
+      tabindex: selected ? "0" : "-1", "aria-checked": String(selected), "aria-label": t(skinName), title: t(skinName + " skin") },
+      [swatch, el("span", {}, [t(skinName), selected ? el("small", { class: "skin-selected", text: t("Selected") }) : null])]);
+    btn.onclick = () => {
+      setSkin(skinKey);
+      document.querySelector('#settings .skin-switch [aria-checked="true"]').focus({ preventScroll: true });
+    };
     skinSwitch.appendChild(btn);
   }
   const languageSwitch = el("div", { class: "language-switch n3-seg", role: "group", "aria-label": t("Interface language") });
   for (const [tag, name] of [["en", "EN"], ["zh", "中文"]]) {
-    const button = el("button", { type: "button", class: "theme-btn" + (uiLanguage === tag ? " active" : ""),
+    const button = el("button", { type: "button", class: "theme-btn control-choice" + (uiLanguage === tag ? " active" : ""),
       "aria-pressed": String(uiLanguage === tag), lang: tag, text: name });
     button.onclick = () => setInterfaceLanguage(tag);
     languageSwitch.appendChild(button);
@@ -254,8 +283,28 @@ function renderSettings() {
   const words = remStateWords(s);
   const translating = translateAll();
   const row = (title, control, note) => el("div", { class: "set-row" }, [el("div", {}, [el("div", { class: "set-k", text: t(title) }), note ? el("div", { class: "set-note", text: note }) : null]), control]);
+  const skinRow = row("Skin", skinSwitch);
+  const guideWasFocused = document.activeElement?.matches(".settings-skin-guide");
+  const guide = el("a", { class: "settings-skin-guide", href: "#view=skin-guide",
+    text: t("{skin} design guide", { skin: t(currentSkinName) }) });
+  guide.append(icon("right"));
+  guide.onclick = event => {
+    if (!plainLinkClick(event)) return;
+    document.getElementById("settings").close();
+    closeNav();
+    const focusTitle = () => document.getElementById("guide-title")?.focus();
+    if (location.hash === guide.hash) {
+      event.preventDefault();
+      focusTitle();
+    } else window.addEventListener("hashchange", focusTitle, { once: true });
+  };
+  skinRow.classList.add("skin-settings-row");
+  skinRow.append(guide);
   foot.replaceChildren(
-    row("Interface language", languageSwitch), row("Skin", skinSwitch), row("Theme", themeSwitch), row("Reduce motion", motion),
+    row("Interface language", languageSwitch),
+    el("section", { class: "settings-appearance", "aria-labelledby": "appearance-title" }, [
+      el("h3", { id: "appearance-title", text: t("Appearance") }), skinRow, row("Theme", themeSwitch), row("Reduce motion", motion)
+    ]),
     // replaceChildren writes a null as the word "null": the rows only the live page has are left out instead.
     notebookLanguages(), ...[translating && row("Translate pages", translating), ignoredSendersList()].filter(Boolean),
     el("div", { class: "set-rem" }, [icon("moon"), el("span", { class: "set-state", text: words })]),
@@ -268,6 +317,7 @@ function renderSettings() {
   state.setAttribute("aria-label", t("REM status") + " · " + words);
   state.classList.toggle("off", nightlyUpdatesOff());
   state.onclick = openSettings;
+  if (guideWasFocused) guide.focus({ preventScroll: true });
 }
 // Where an ignored sender is let back in: a quiet list, each with a worded button. Only the live page has one.
 function ignoredSendersList() {
@@ -276,7 +326,7 @@ function ignoredSendersList() {
   return el("div", { class: "set-ignored" }, [el("div", { class: "set-k", text: t("Ignored senders") }),
     el("div", { class: "set-note", text: t("Their mail stays out of Today and gets no draft.") }),
     el("ul", {}, found.map(([address, day]) => {
-      const back = el("button", { type: "button", class: "btn-quiet", text: t("Show again") });
+      const back = el("button", { type: "button", class: "btn-quiet", "data-action": "", text: t("Show again") });
       back.onclick = async () => {
         back.disabled = true;
         if (await saveIgnoredSender(address, false)) return;
@@ -293,7 +343,7 @@ function remStateWords(s) {
     : s.next_run ? t("Next pass") + " " + fmtTime(s.next_run) : t(scheduleState(s) || "No pass scheduled").replace(/`/g, "");
 }
 function shortcutsLink() {
-  const button = el("button", { type: "button", class: "btn-quiet shortcuts-open", text: t("Keyboard shortcuts") });
+  const button = el("button", { type: "button", class: "btn-quiet shortcuts-open", "data-action": "", text: t("Keyboard shortcuts") });
   button.onclick = () => { document.getElementById("settings").close(); openShortcuts(); };
   return button;
 }
@@ -305,22 +355,24 @@ function toggleCalm() {
 
 // One page as one row: its name, what it is to you, what is open, when.
 function row(r, opts) {
-  const k = known(r);
+  const k = known(r), sshSource = r.category === "devices" && sshDeviceSource(r);
   // A principle's row says what it rests on and when that was last seen, not the night its file was written (#3588).
   const standing = r.category === "principles" && r.written && !(opts && opts.kind) ? principleFacts(r) : null;
-  const meta = standing ? principleStanding(r).split(" · ")[0] : (opts && opts.kind) ? singular(r.category) : r.category === "people" ? company(r)
-    : ["agents", "devices"].includes(r.category) && typeof policyRowWords === "function" ? policyRowWords(r) : "";
-  const li = el("li", {}, [
+  const policyMeta = ["agents", "devices"].includes(r.category) && typeof policyRowWords === "function" ? policyRowWords(r) : "";
+  const meta = sshSource ? [t(sshSource), policyMeta].filter(Boolean).join(" · ")
+    : standing ? principleStanding(r).split(" · ")[0] : opts?.kind ? singular(r.category)
+    : r.category === "people" ? company(r) : policyMeta;
+  const li = el("li", { class: "reader-row" }, [
     el("div", { class: "t" }, [
       el("span", {}, [el("a", { href: href(r), text: pageName(r) }), updatedMarker(r), meta ? el("span", { class: "meta", text: meta }) : null,
         r.category === "people" && restingFriends().has(r.path) ? el("span", { class: "meta", text: t("No chats yet") }) : null, statusPill(r)]),
-      el("span", { class: "when", text: shortDate(standing ? standing.last : k.last) })])]);
+      sshSource && !k.last ? null : el("span", { class: "when", text: shortDate(standing ? standing.last : k.last) })])]);
   // A page's Tags line is shown by its tag row, never as its summary (#3140: tag-page members read "Tags: pilot").
   const rawBase = /^\s*(?:\*\*)?(?:Tags|标签)(?:\*\*)?\s*[:：]/i.test(k.summary || "") ? "" : k.summary;
   const raw = r.category === "orgs" && typeof stripStaleOrgPeopleCount === "function" ? stripStaleOrgPeopleCount(rawBase) : rawBase;
   const summary = STATEMENT_CATEGORIES.includes(r.category) ? statementLead(summaryLine(r.category === "principles" ? principleLead(raw) : raw)) : summaryLine(raw);
   const lead = summary.length > 220 ? summary.slice(0, 217) + "…" : summary;
-  if (lead) li.appendChild(rowLine("hit", raw, lead, r.path));
+  if (lead && !sshSource) li.appendChild(rowLine("hit", raw, lead, r.path));
   const open = threads(r).items[0];
   if (open) li.appendChild(el("div", { class: "hit open" }, [el("span", { class: "k", text: t(DIRECTION_LABEL[open.dir]) }), rowLine("", open.text, displayLine(open.text), r.path, "span")]));
   const u = r.category === "skills" ? skillUsage(r) : null;
@@ -390,7 +442,7 @@ function emptyLine(thread) {
 function emptyState(lead, action = "Explore memory →", href = "#view=graph", clear = null) {
   const link = el("a", { href, text: t(action) });
   if (clear) link.onclick = event => { event.preventDefault(); clear(link); };
-  return el("div", { class: "empty" }, [el("span", { class: "lead", text: t(lead) }), link]);
+  return el("div", { class: "empty reader-empty" }, [el("span", { class: "lead", text: t(lead) }), link]);
 }
 function sectionHead(title, note) {
   title = t(title);
@@ -500,7 +552,7 @@ function claimValue(claim, r, after, compact = false) {
 function changeCard(claim) {
   const r = byPath(claim.record);
   if (!r) return null;
-  const card = el("article", { class: "claim-card" }, [
+  const card = el("article", { class: "claim-card reader-sheet" }, [
     el("span", { class: "claim-kind", text: claim.kind === "newly recorded" ? t("Newly recorded · supported") : t("Revised in memory · supported") }),
     el("h3", {}, [el("a", { href: href(r), text: r.title }), " / " + t(claim.field)]),
     claim.before ? el("p", { class: "before" }, [t("Before: "), claimValue(claim, r, false)]) : null,
@@ -711,7 +763,7 @@ function taskResult(entry) {
     const replyText = String(task.reply).replace(markRe, "").trim();
     const reply = el("textarea", {readonly: "", "aria-label": t("Prepared reply")});
     reply.value = replyText;
-    const copy = el("button", {type: "button", class: "btn-quiet", text: t("Copy prepared reply")});
+    const copy = el("button", {type: "button", class: "btn-quiet", "data-action": "", text: t("Copy prepared reply")});
     copy.onclick = () => copyToClipboard(replyText);
     result.append(reply, copy);
   }

@@ -130,8 +130,9 @@ def _blocks(sheet):
     sheet = _strip_css_comments(sheet)
     out = {}
     for media, selector, body in re.findall(r'(@media[^{]*\{\s*)?([^{}@]+?)\s*\{([^{}]*)\}', sheet):
-        out[(media.strip().rstrip('{').strip(), selector.strip())] = dict(
-            (k, v.strip()) for k, v in re.findall(r'(--[\w-]+)\s*:\s*([^;]+)', body))
+        declarations = {k: v.strip() for k, v in re.findall(r'(--[\w-]+)\s*:\s*([^;]+)', body)}
+        for member in selector.split(','):
+            out[(media.strip().rstrip('{').strip(), member.strip())] = declarations
     return out
 
 
@@ -377,7 +378,8 @@ def test_the_sheet_has_seven_sizes_two_weights_and_three_elevations():
     """N3 (D-123) with the written scale of #3096: 44 / 24 / 20 / 17 / 15 / 13 / 11, regular and semibold,
     e1 resting, e2 the one focus card, e3 menus and sheets."""
     blocks = _blocks(_parts()[0])
-    light = blocks.get(('', ':root'), {})
+    light = blocks[('', ':root')]
+    assert blocks[('', '.settings-skin-swatch')] == light
     sizes = {n: light[n] for n in light if n.startswith('--s-')}
     assert sizes == {'--s-display': '44px', '--s-head': '24px', '--s-title': '20px', '--s-lead': '17px',
                      '--s-body': '15px', '--s-ui': '13px', '--s-meta': '11px'}
@@ -394,6 +396,8 @@ def test_dark_is_the_same_names_under_the_existing_theme_selectors():
     light = blocks[('', ':root')]
     auto = blocks[('@media (prefers-color-scheme: dark)', ':root:not([data-theme="light"])')]
     forced = blocks[('', ':root[data-theme="dark"]')]
+    assert blocks[('@media (prefers-color-scheme: dark)', '.settings-skin-swatch:not([data-theme="light"])')] == auto
+    assert blocks[('', '.settings-skin-swatch[data-theme="dark"]')] == forced
     assert auto == forced, 'the two dark selectors must agree'
     assert auto and set(auto) <= set(light), set(auto) - set(light)
     motion = blocks[('@media (prefers-reduced-motion: reduce)', ':root')]

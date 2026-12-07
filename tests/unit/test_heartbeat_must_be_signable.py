@@ -19,8 +19,8 @@ class TestTheFallbackDoesNotSendSomethingUnsignable:
     def test_no_frame_is_sent_without_a_signing_key(self):
         """Re-signing needs the private key, and the branch exists precisely
         because it is absent. Sending anyway is a guaranteed rejection."""
-        source = inspect.getsource(relay)
-        fallback = source[source.index("heartbeat_interval (60s) elapsed"):]
+        source = inspect.getsource(relay.serve_loop)
+        fallback = source[source.index("except asyncio.TimeoutError:"):]
         fallback = fallback[:fallback.index("except websockets")]
 
         else_branch = fallback[fallback.index("else:"):]
@@ -51,8 +51,8 @@ class TestTheHealthyPathIsUnchanged:
     def test_a_signing_key_still_produces_a_fresh_signed_frame(self):
         """The branch that works builds a new message rather than editing one,
         which is the only way it can carry a valid signature."""
-        source = inspect.getsource(relay)
-        fallback = source[source.index("heartbeat_interval (60s) elapsed"):]
+        source = inspect.getsource(relay.serve_loop)
+        fallback = source[source.index("except asyncio.TimeoutError:"):]
 
         assert "create_announce_message(" in fallback
         assert fallback.index("create_announce_message(") < fallback.index("else:")

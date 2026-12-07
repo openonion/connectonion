@@ -196,6 +196,25 @@ def test_a_host_outside_the_login_session_says_so_prominently_with_the_one_fix(t
     _import_shot(page, "no-session", width)
 
 
+def test_close_import_preserves_the_pending_request_and_its_result(today):
+    page, _, _ = today
+    _empty_keys(page, 390)
+    _held_import(page)
+    adder = page.locator(".key-adder")
+    opener = adder.locator(":scope > summary")
+    adder.locator("[data-source=chrome]").click()
+    cancel = adder.get_by_role("button", name="Cancel", exact=True)
+    close = adder.get_by_role("button", name="Close", exact=True)
+    assert cancel.is_visible() and close.is_visible()
+    close.click()
+    assert adder.get_attribute("open") is None and opener.evaluate("e => e === document.activeElement")
+    page.evaluate("window.importAnswer({ok: true, filed: 1, sites: ['fixture.example']})", isolated_context=False)
+    opener.click()
+    assert "fixture.example" in adder.locator(".key-import-result").inner_text()
+    close.press("Escape")
+    assert adder.get_attribute("open") is None and opener.evaluate("e => e === document.activeElement")
+
+
 def test_cancel_returns_to_the_sources_and_a_late_answer_is_ignored(today):
     page, calls, answers = today
     _empty_keys(page)

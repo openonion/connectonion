@@ -400,7 +400,64 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7rc37
+## Current Version: 1.9.8a4
+Preview 1.9.8a4 gives each Porcelain principle a full row and lets readers follow
+the supporting decisions in either direction. See the [preview notes](docs/releases/1.9.8a4.md).
+
+- 1.9.8a4 (Porcelain principle rows, consistent decision evidence and compact expanded decisions, #3652).
+- 1.9.8a3 (co browser after co rem upgrade, #3654 and #3655).
+- 1.9.8a2 (REM task records and migration, #3636 and #3651).
+- 1.9.8a1 (REM skin settings and reader audit fixes, #3643 and #3646).
+
+### Stable release: 1.9.7
+
+Stable 1.9.7 is 1.9.7rc44's code, released by the owner's decision on 2026-12-07 after forty-four
+release candidates. Published candidates are labelled Beta; this release moves the PyPI classifier to
+Production/Stable. The opt-in browser suites (`CO_REM_BROWSER_TEST=1`) were red on main at release (#2868, #3521,
+#2320; not a CI gate), and the notes say what else is known. See the [1.9.7 notes](docs/releases/1.9.7.md).
+
+- 1.9.7 (stable; the REM reader redesign, context-flow policy, SQLite store, WeChat and Discord sources, Hosts on Claude Code).
+
+### Previous candidate: 1.9.7rc44
+Release candidate 1.9.7rc44 defers a timed-out WeChat onboarding step while other REM work continues.
+Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc44.md).
+
+- 1.9.7rc44 (REM onboarding timeout recovery and held/partial receipts, #3641).
+
+### Previous candidate: 1.9.7rc43
+Release candidate 1.9.7rc43 for 1.9.7 targets REM queue recovery, mail index consistency,
+Host relay reconnects, and session persistence. Stable remains 1.9.6.
+See the [candidate notes](docs/releases/1.9.7rc43.md).
+
+- 1.9.7rc43 (REM queue recovery and mail index, Host reconnect and session storage, reader focus).
+
+### Previous candidate: 1.9.7rc42
+Release candidate 1.9.7rc42 for 1.9.7 previews moving published REM Markdown
+between devices. Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc42.md).
+
+- 1.9.7rc42 (REM Markdown revision sync, #3628).
+
+### Previous candidate: 1.9.7rc41
+Release candidate 1.9.7rc41 for 1.9.7 adds support for authorized ordinary SSH devices and device-level context-flow policy. Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc41.md).
+
+- 1.9.7rc41 (authorized ordinary SSH devices and device context-flow policy).
+
+### Previous candidate: 1.9.7rc40
+Release candidate 1.9.7rc40 for 1.9.7 fixes `co rem open` after snapshot cache cleanup and restores readable Today rows and Waiting on others navigation (#3624). Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc40.md).
+
+- 1.9.7rc40 (REM snapshot recovery, Today task row width, and Waiting on others navigation #3624).
+
+### Previous candidate: 1.9.7rc39
+Release candidate 1.9.7rc39 for 1.9.7: Today uses the Waiting-for-you row, the calendar and the week's weather are on Today again and the night's curve sleeps only where work ran (#3603); one chosen state and lifted tables in every place (#3608); a sensitive passage is frosted glass over a stand-in and its words leave the page until cleared (#3604); every place is in the rail on a computer, with pages for Principles, Decisions, Opportunities and Works (#3091, #3095); the knowledge graph is 3D wherever 3D can run (#3603); session pages keep the agent's replies, count desktop and phone turns, and fold one program's job into one page (#3604); replies that need a yes/no or a time offer buttons (#3301). Known gaps and the unchanged night schedule are in the [candidate notes](docs/releases/1.9.7rc39.md).
+
+- 1.9.7rc39 (Today row, calendar and weather, curve #3603; one look #3608; frosted cover #3604; rail and places #3091 #3095 #3096 #3097 #3506; 3D graph; sessions import; reply choices #3301; Keys #3451).
+
+### Previous candidate: 1.9.7rc38
+Release candidate 1.9.7rc38 for 1.9.7: the reader's page is near pure white with soft depth, a waiting row keeps its controls and its height under the pointer, and each page decides what its right half is for (#3589); Principles says its caveat once on the place and dates each principle by the decisions it rests on (#3588); the Sessions list folds a job that ran many times into one row, gives an unsummarised session an honest title and pages evenly (#3587); at 只看公开 the places about the owner's own people, items, keys, machines and sessions are closed, one hidden item is one curtain, and the badge, the tab and the hidden line agree (#3586); `co auth notion` signs in through Notion or takes a pasted token (#3455). See the [candidate notes](docs/releases/1.9.7rc38.md).
+
+- 1.9.7rc38 (white page with depth, steady waiting rows, planned right half #3589; Principles caveat and dates #3588; Sessions list #3587; 只看公开 per place #3586; co auth notion #3455).
+
+### Previous candidate: 1.9.7rc37
 Release candidate 1.9.7rc37 for 1.9.7: every person, organisation, agent and device has a policy file beside its page, and what REM sends is decided from it: the owner chooses per topic whether it goes by itself, asks first or is never mentioned; what must wait becomes an approve item in Today with a 24-hour expiry; a project is suggested as public only when its repository was checked, and once the owner confirms, replies about its published content go by themselves (#3542). The bright green is #00ff85 in the reader's skins, the Control Center, the starter page and the API docs (#3582). The policy stage and the reply writer's topic choice have not been run with a real model. Stable remains 1.9.6. See [candidate notes](docs/releases/1.9.7rc37.md).
 
 - 1.9.7rc37 (a policy per person, organisation, agent and device, held flows in Today, public projects #3542; the bright green is #00ff85 #3582).

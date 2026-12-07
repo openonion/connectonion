@@ -960,7 +960,7 @@ def page_path(root: Path, name: str):
     return _cache_dir() / file if file else None
 
 
-def _link(root: Path, current: Path) -> Path:
+def _link(root: Path, current: Path) -> Path | None:
     """The stable file page, brought up to the manifest's set when a build stopped
     between naming that set and copying it here (comparing two files' times)."""
     link = _cached(root, "file.html")
@@ -970,9 +970,22 @@ def _link(root: Path, current: Path) -> Path:
         info = None
     if info is not None and stat.S_ISLNK(info.st_mode):
         raise OSError(f"refusing a planted reader link: {link}")
-    if info is None or info.st_mtime_ns < current.lstat().st_mtime_ns:
-        _replace(link, current.read_text(encoding="utf-8"))
+    try:
+        current_info = current.lstat()
+    except FileNotFoundError:
+        return link if info is not None else None
+    if info is None or info.st_mtime_ns < current_info.st_mtime_ns:
+        # A reader can hold an old manifest while a publisher prunes its files.
+        text = _read(current)
+        if text is None:
+            return link if info is not None else None
+        _replace(link, text)
     return link
+
+
+def _file_generation_missing(manifest: dict) -> bool:
+    file = manifest["files"].get("file.html")
+    return not file or not (_cache_dir() / file).is_file()
 
 
 def _read_page(root: Path, name: str):
@@ -1156,8 +1169,11 @@ def _refresh_once(root: Path, builds):
             _cached(root, f"pending-{build}").unlink()
         for _ in range(3):
             started, version = _now(), reader_version(root)
-            rows = {build: saved(root, build) for build in wanted}
+            manifest = _manifest(root)
+            rows = {build: manifest["rows"].get(build, {}) for build in wanted}
             stale = [build for build in wanted if index_rebuilt or _behind(rows[build], version, started)]
+            if "file" in wanted and "file" not in stale and _file_generation_missing(manifest):
+                stale.append("file")
             index_rebuilt = False
             tree = None
             if any(_unchecked(rows[build], started) for build in wanted if build not in stale):
@@ -1363,8 +1379,11 @@ def _rebuild_stale(root: Path, name: str, version: list, *, owner: bool = False)
     """Start the background build when this page needs one that is missing, behind the
     key, or older than REBUILD_INTERVAL, and it is due (owner: now). True when a
     build was started or is running."""
-    rows = {build: saved(root, build) for build in NEEDS[name]}
+    manifest = _manifest(root)
+    rows = {build: manifest["rows"].get(build, {}) for build in NEEDS[name]}
     missing = [build for build in NEEDS[name] if not rows[build]]
+    if name == "file.html" and not missing and _file_generation_missing(manifest):
+        missing.append("file")
     behind = [build for build in NEEDS[name] if rows[build] and _behind(rows[build], version, _now())]
     unchecked = [build for build in NEEDS[name] if rows[build] and _unchecked(rows[build], _now())]
     last = max((rows[build].get("built_at", 0) for build in NEEDS[name] if rows[build]), default=0)

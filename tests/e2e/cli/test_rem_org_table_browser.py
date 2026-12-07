@@ -64,6 +64,19 @@ def test_org_table_columns_links_activity_and_calm_blanks(browser, tmp_path, mon
         assert word not in text
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     if width == 1440:
+        # A narrow column can wrap at spaces. Each English word must still fit
+        # on one line, inside the header, alongside its sort indicator.
+        header = page.locator('.org-table th.c-people button')
+        assert header.evaluate(r"""button => {
+          const label = button.firstChild, bounds = button.getBoundingClientRect();
+          return label.textContent === 'People known there' && [...label.textContent.matchAll(/\S+/g)].every(word => {
+            const range = document.createRange();
+            range.setStart(label, word.index);
+            range.setEnd(label, word.index + word[0].length);
+            const rects = range.getClientRects();
+            return rects.length === 1 && rects[0].left >= bounds.left && rects[0].right <= bounds.right;
+          });
+        }""")
         for key in ('summary', 'location'):
             assert cedar.locator('.c-' + key + ' .clamp').evaluate('e => getComputedStyle(e).maxWidth') == 'none'
         assert page.locator('.people-scroll').evaluate('e => e.scrollWidth <= e.clientWidth + 1')

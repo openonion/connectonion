@@ -471,3 +471,34 @@ def test_people_recent_filter_uses_the_notebook_day(tmp_path, monkeypatch):
     assert "people/boundary.md" in {row["record"] for row in store.people_table(root, recent_days=10)}
     assert "people/boundary.md" not in {row["record"] for row in store.people_table(
         root, recent_days=10, today="2026-09-30")}
+
+
+def test_mail_refresh_updates_threads_without_rewriting_unchanged_messages(tmp_path):
+    from connectonion.rem import store
+
+    prepare(tmp_path)
+    inventory = state_path(tmp_path, "source-inventory.jsonl")
+    original = {"type": "mail", "source": "gmail", "id": "first",
+                "from": OWNER, "to": ["person@example.test"], "subject": "Example"}
+    fixed = {**original, "id": "fixed", "thread": "provider-id"}
+    _jsonl(inventory, [original, fixed])
+    store.refresh(tmp_path)
+    with sqlite3.connect(store.db_path(tmp_path)) as db:
+        first_thread = db.execute("select thread from messages where id = 'gmail:first'").fetchone()
+        db.executescript("""
+            create table message_writes (id text);
+            create trigger message_added after insert on messages begin
+                insert into message_writes values (new.id);
+            end;
+            create trigger message_deleted after delete on messages begin
+                insert into message_writes values (old.id);
+            end;
+        """)
+        _jsonl(inventory, [original, fixed, {**original, "id": "new"}])
+        store.refresh(tmp_path)
+        assert db.execute("select id from message_writes").fetchall() == [("gmail:new",)]
+
+        write_json(state_path(tmp_path, "mail/archive.json"), {"owner_addresses": [OWNER]})
+        store.refresh(tmp_path)
+        assert db.execute("select thread from messages where id = 'gmail:first'").fetchone() != first_thread
+        assert db.execute("select id from message_writes where id = 'gmail:fixed'").fetchall() == []

@@ -13,6 +13,12 @@ also available through `co rem --help` and each subcommand's `--help` page.
 Old command names (`unfinished`, `people`, `daily`, `subscribe`, `subscriptions`,
 `unsubscribe`, `route`, `usage`) remain compatibility aliases and print their new name.
 
+## Paired project Markdown preview
+
+Use `co rem fleet` to exchange reviewed Markdown for one agreed project
+between two paired devices. A receiving device applies revisions without
+calling a model. See the [preview walkthrough](rem-fleet-preview.md).
+
 ## What it is
 
 **co rem enables decentralized context flow.** It connects context from your
@@ -694,7 +700,7 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem scan people --days 150 --min-mails 1` | Enumerate correspondent signals from Gmail/Outlook; no model. Repeat `--mine <address>` for own addresses. |
 | `co rem scan orgs --days 180 --min-people 2` | List work domains that two or more people write from — where an organisation page earns its place. No model. |
 | `co rem scan projects --days 150` | Enumerate session working directories and local Git repository identities; no model. |
-| `co rem import sessions --days 30` | Agent sessions: one page per Codex or Claude Code conversation you typed in, under `sessions/`, linked to the project whose folder it ran in (a worktree counts as its repository). Your typed messages and the final reply, with what the session produced (pull requests, commits, branches, changed files). No model. Automation, harness prompts, subagents, `/tmp` probes and REM's own runs stay out; init and sync run it. |
+| `co rem import sessions --days 30` | Agent sessions: one page per Codex or Claude Code conversation you typed in, under `sessions/`, linked to the project whose folder it ran in (a worktree counts as its repository). Your typed messages, the agent's reply to each (its last words before your next turn, text only: 1,500 characters a reply, 60,000 a page, and the page says so when it cut something) and the final reply, with what the session produced (pull requests, commits, branches, changed files). No model. A turn you sent from the desktop or phone app counts as typed. Automation, harness prompts, compaction summaries, subagents, `/tmp` probes and REM's own runs stay out; five or more one-turn sessions in one folder that open with the same line (a program's job) are one page that says how often it ran, and pages written for the other runs move to `.state/archived/`. init and sync run it. |
 | `co rem import sessions --summarise` | Also ask the configured model, eight sessions per turn, for each session's title, summary, topic tags, outcome, your decisions (kept only when quoted word for word) and open follow-ups. `--limit` caps it (default 40). The reader's **Agent sessions** list searches and filters them. |
 | `co rem stub person "Alice" --email alice@example.org --handle 艾丽丝` | Create the canonical person skeleton if absent. |
 | `co rem stub org "UNSW" --domain unsw.edu.au --person people/rowan-ashdown.md` | Create an organisation skeleton; `People here` holds links, not copies. |
@@ -720,6 +726,7 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem sync` | The whole update: one batch of new material; then the day's first run investigates unfinished pages, most recent first, and every later run updates only the people and projects with something new. What the schedule runs (`sync --scheduled`). |
 | `co rem collect [--source NAME] [--with ADDRESS] [--dry-run]` | Read one batch of approved new material only, using the existing extraction/page updates. No investigation, deepen, abstract or translation. Dry run reads metadata only. |
 | `co rem map [people\|orgs\|projects\|knowledge] --source NAME [--dry-run]` | Make pages for what one source holds, without a model (#3331). Each source yields its own kinds of page: gmail/outlook people and orgs, wechat people, codex/claude-code projects; `co rem sources` lists them. A person already on a page from another source gets the new handle on that page; nothing is removed or rewritten. A kind the source doesn't yield is refused (exit 2, nothing written). `co rem map people` maps people from every enabled source. Next: `co rem investigate people --source NAME --new`. |
+| `co rem map devices [--dry-run]` | Preview or write private device pages and their matching policies for this machine and devices named by local SSH files. No SSH connection or model call. `co rem init` runs the same discovery during its map stage. Open **Devices**, choose a device, and review its **Policy**. [SSH discovery and device policy](../rem-policy.md#review-a-discovered-device) (#3506, #3542). |
 | `co rem investigate people --source NAME [--new\|--existing\|--all] [--limit N] [--list]` | Investigate the people pages one source reaches by handle, never-investigated pages first; an investigated page is appended to (#3105). |
 | Adding a source onboards it (#3331) | `co rem sources add NAME` maps an approved source at once. Each night maps the local sources that grow on their own (WeChat contacts). A widened source (`--since`, `--chat`, `--project`) is mapped again. The people pages it made, or gave a new handle, go first in the investigation queue until investigated; a page investigated before is appended to. `co rem sources` and `co rem status` show per source when it was mapped, what it made and what still waits. Mail and coding sources are also mapped by `co rem init` and `co rem map`, not at night: a mail map is a 180-day metadata scan over the network. |
 | `co rem sources add codex --project /path/to/repo --since 30d` | Save a scoped source choice. |
@@ -1415,6 +1422,31 @@ translation-only exec rounds skip the slot.
 
 ### What the reader shows
 
+**Principles, Decisions, Opportunities, Works (#3095).** Each of these places has
+its own page; none is the generic list.
+
+- **Principles** in Porcelain appear one per row. Open a title to read the
+  principle, or expand “From 3 decisions” (出自 3 项决定) to inspect its evidence.
+  The principle supported by the most decisions appears first.
+- **Decisions** are grouped under the project each was made in, the project with
+  most decisions first and "No project" (未归入项目) last. A row opens in place
+  (click, Enter or Space) and shows Chosen, Why, What it cost, the principle drawn
+  from it and the source in words ("Your words · Sep 7 · the session's page"),
+  with "Open the full page →" for the rest. "Decided Sep 2" appears only when the
+  page itself states the day ("Chosen 2026-09-02"); a page that states none shows
+  none, never the day the file was written.
+- **Opportunities** and **Works** are one row each: the name, one sentence, and
+  the day the page states, newest first.
+- **An empty place** says what it will hold and names the command that fills it:
+  `co rem abstract` for Decisions and Principles, `co rem investigate` for
+  People and Projects, `co rem sync` for Opportunities, Works and Devices,
+  `co rem map-skills` for Skills. Knowledge keeps its own sentence (it is filed
+  on the night run) and Organisations its own until its list calls the same
+  component. You run the command in a terminal; the reader has no run button
+  yet (#3086).
+
+The design rules are in [rem-visual-system.md](rem-visual-system.md).
+
 **The Investigate button (#3105).** A person's, organisation's and project's head
 has one button whose verb never changes: **Investigate** (调查), or **Up to date**
 (已是最新), greyed, when there is nothing to do. The reason is the line under it,
@@ -1513,13 +1545,15 @@ and the render 35 s, plus 73 s for the details.
 
 ### Privacy levels, place by place
 
-The top bar has three levels. The notebook only ever marks what is *not* public (`[personal]`, `[sensitive]`), so
-the levels are defined by those marks and, for 只看公开, by one rule for the places nobody labels row by row.
+The top bar names the current privacy scope. Open it to change scope. On a phone
+the same menu holds interface language. The scopes use the notebook's
+`[personal]` and `[sensitive]` labels and a place rule for **Public only**.
 
 | Level | Labelled passages | Places about you |
 |---|---|---|
 | 全部显示 | shown | shown |
 | 遮住敏感 (this computer's default) | `[personal]` shown; each `[sensitive]` passage covered until tapped | shown |
+| 隐藏标注内容 (remote default) | taken out; the page says how many | shown |
 | 只看公开 (for sharing your screen) | taken out; the page says how many | closed, see below |
 
 A session turn is a labelled passage when its heading carries a level (`### 09:12 [sensitive]`) or the mark is
@@ -1541,13 +1575,23 @@ and a button back to 遮住敏感.
 | Organisations, Projects, Agents, Skills, Knowledge, Decisions, Principles, Memory changes | drawn, with labelled passages taken out |
 | Search and the knowledge graph | leave out pages of the closed places |
 
-A place is closed when 只看公开 was chosen, in the menu, in the command palette or as this device's saved level.
-A reader that only *starts* at 只看公开 because it is not on this computer keeps its places until someone chooses
-the level, and a shared snapshot is never closed: its content was already chosen for its reader. A sentence on an
-open page can still name a person; the rule closes places, it does not rewrite sentences.
+A place is closed when you choose **Public only**, in the menu or command palette,
+or when this device restores that choice. Remote readers begin at **Hide labelled
+passages**. A prepared shared snapshot keeps the sections already chosen for its
+reader. Open sections can still mention people in their unlabelled text.
 
-One item is one curtain: when a row has several covered passages (its sentence, its hand-off line, its snippet),
-the first is drawn as the bar and one tap shows all of them. The words between covered passages stay readable.
+**How a covered passage is drawn.** At 遮住敏感 a sensitive passage is frosted glass, the way a chat app hides a
+spoiler: it keeps its length, its line breaks and its place, so clearing it moves nothing. What is blurred is a
+stand-in, the same shape with every letter and digit swapped for another, and the passage's own words are taken out
+of the page until you clear it. So selecting across it copies nothing, the browser's find does not land on it, a
+screen reader hears "sensitive, tap to show" and not the words, a print stays covered, and a screenshot has nothing
+to sharpen. One tap, or Enter on it, clears it; the small lock after a cleared passage covers it again. The owner's
+own reader still holds his notebook as its data (that is what it draws from), so this protects the screen, not the
+file: for a reader someone else opens, the passages are taken out on the server.
+
+One item is one cover: when a row has several covered passages (its sentence, its hand-off line, its snippet), each
+is frosted where it stands, the first is the one control, and one tap clears all of them. The words between covered
+passages stay readable.
 The rail badge, the tab and the "hidden" line count the same items: at 只看公开 a labelled item leaves the list and
 the badge together, and the page's hidden line counts the rows left out as well as the passages.
 
@@ -1685,6 +1729,28 @@ pinned to that edge: it comes into view with the draft.
   6. **To-dos** (your Microsoft To Do tasks, which have no buttons here);
   7. **Your day** (calendar events and the proposed half hours);
   8. the folds (overnight changes, pages rewritten, how the last pass ran).
+
+  **Today's lines are Waiting on you's rows** (#3603). The four lines at the top of Today are drawn by the same row
+  as the **Waiting on you** list, in the same raised list: the round mark that closes the item, the sentence, who it
+  is from, how long it has waited, and **Snooze** and **Details** in a place the row keeps for them. Today adds one
+  grey line under the sentence that says why the line is up here, and a small word when the item is a task or a
+  decision rather than a reply. A click on the sentence, or **Details**, opens the item's thread beside the list; a
+  reply that is ready opens on its draft.
+
+  **The calendar is part of Today** (#3603, restoring #3152). Under the cards is **Schedule**: the coming seven days
+  as a strip, each with how much is on and the day's high from the forecast the night saved, over the chosen day's
+  timeline. The side card **Next** says today's weather in one line (the picture, the words, high and low, the
+  place), the next events, and the same seven days with each day's high; choosing a day there shows that day in
+  **Schedule**. A phone has the one **Next** line above the cards and **Schedule** below them. A shared snapshot
+  carries no calendar and no weather. `#view=agenda` still opens **Schedule** expanded to the week.
+
+  **The night's curve sleeps only while it works** (#3603). The top line is awake, and the line is on it whenever
+  nothing ran. Each run sinks to the depth of its own work (translation and tagging to light sleep, upkeep to sound
+  sleep, investigation to deep sleep) and the line comes back up across any idle gap wide enough to draw. Runs a
+  few minutes apart join into one step only when they are the same depth: a single investigation among lighter runs
+  is one short deep step, not a night of deep sleep. A run that failed, got stuck, or was queued and never started
+  stays awake. The line above the curve counts the runs the curve draws; when their runner kept no token count it
+  says "N runs · tokens not recorded", never "No model calls recorded".
 
   **Every action on a card moves on.** Mark done, Not now, Ignore, Send and
   Hand to Codex / Claude all take the item off the deck at the click, and the
@@ -2015,32 +2081,29 @@ pinned to that edge: it comes into view with the draft.
 - **The reader's pictures are two published sets, never drawn by hand**: interface icons are Lucide
   0.468.0 (ISC) and service marks are Simple Icons 16.34.0 (CC0), copied from the published files;
   `connectonion/_licenses/rem-reader-icons.txt` names every key, its source and both notices.
-- **The rail** (D-132, #3091) is a 72px column of places, each a picture with
-  its word under it, in ONE order that reads from what you act on, to who and
-  what it is about, to what the notebook concluded, to the raw material it was
-  built from. A short hairline parts the four groups:
+- **The rail** (D-132, #3091, #3604) is a 72px column of places, each a picture
+  with its word under it, in ONE order that follows use: what you act on, who
+  and what it is about, what the notebook concluded, the machinery, and last
+  the raw material it was all built from. A short hairline parts the five groups:
   **Today**, **Waiting on you** (*Waiting*) | **People**,
   **Organisations** (*Orgs*), **Projects** | **Knowledge**, **Decisions**,
-  **Principles**, **Skills** | **Agent sessions** (*Sessions*),
-  **Opportunities** (*Opps*), **Works**, **Memory changes** (*Changes*). At
-  the foot are **Settings** and your face.
-  **The rail shows as many places as its height holds, in that order, and only
-  what does not fit goes under More**: at 1440×900 twelve cells fit (eleven
-  places and More, or all twelve places of a notebook with no Opportunities or
-  Works yet), at 720 the first eight and More, and from about 1000 px every
-  place is in the rail and **More is not there at all**. The rail never scrolls
-  and never clips a cell; it refits when the window changes height. **More**
-  opens beside its button and lists the folded places in the same order.
+  **Principles**, **Opportunities** (*Opps*), **Works** | **Agents**,
+  **Devices**, **Keys**, **Skills** | **Memory changes** (*Changes*),
+  **Agent sessions** (*Sessions*). Agent sessions are the rawest material, so
+  they are the last place of all. At the foot are **Settings** and your face.
+  **On a computer every place is in the rail; nothing is behind More.** When
+  the window is too low for all of them the places scroll, the place you are on
+  is brought into view, and Settings and your face stay pinned at the foot.
   **Which places show**: the first eight every notebook has (Today to
   Projects, Knowledge, Skills) and Memory changes always show, and their pages
   have an empty state; Decisions, Principles, Agent sessions, Opportunities and
-  Works show once they hold a page (or while you are on one), as they did
-  under More.
+  Works, Agents and Devices show once they hold a page (or while you are on
+  one).
   A short word is the start of the place's accessible name (*Orgs* is named
   "Orgs · Organisations"), so saying the word you see finds it. Tab moves
-  through the places in the order you see them, then More, Settings and you;
+  through the places in the order you see them, then Settings and you;
   the current place is in ink, in bold, on a raised cell and is announced as
-  the current page (`aria-current`), also when it sits under More. Your face
+  the current page (`aria-current`). Your face
   opens your own page and shows **You · name** beside it on hover and on
   keyboard focus. Only **Waiting on you** carries a number; a category's size
   is not something to do. On a phone the rail gives way to the tab bar (Today,
@@ -4461,6 +4524,14 @@ each repair) is a thread of its own, and the record kept only the last one's
 tokens (0.91M input tokens recorded of 9.2M used on 2026-11-17). A turn closed
 at its deadline adds what the adapter reported before the task is parked. A
 `--usage-json` given by hand still replaces the task's usage.
+
+### When WeChat onboarding passes the preparation deadline
+
+The next call skips WeChat onboarding for this round and resumes from the saved
+upkeep steps. Mail and later stages can continue. REM retries onboarding in the
+next round and records the reason and the elapsed time when available. A round
+that finishes with onboarding deferred is recorded as `partial`. A background
+turn that did no work because it was held is recorded as `held`.
 
 ### When a mailbox fails on one page
 

@@ -11,7 +11,7 @@ Experimental: its commands may still change between 1.9.x releases.
 
 Build
   init          Build the notebook from mail, chats and coding sessions, then offer daily updates.
-  map           Make pages for what one source holds, any time: people, orgs, projects. No model.
+  map           Make pages for what one source holds, any time: people, orgs, projects, or local devices. No model.
 Collect — read new mail and sessions
   collect       Read one batch of new material into the notebook.
 Investigate — fill pages from originals
@@ -52,6 +52,8 @@ Settings
   morning       Preview or send one quiet morning note.
   doctor        Check that everything the notebook needs is installed.
   history       Check or archive old background investigation chats for this notebook.
+Exchange Markdown
+  fleet         Exchange reviewed Markdown revisions with one paired device.
 
 Options (before the command):
   --root DIR    The notebook folder (default ~/.co/rem).
@@ -657,6 +659,7 @@ source gets the new handle added to that page.
 
 Usage:    co rem map [people|orgs|projects|knowledge] --source NAME [--dry-run]
           co rem map people          people from every enabled source
+          co rem map devices [--dry-run]  this machine and devices named in local SSH files (#3506, #3542)
 Example:  co rem map people --source wechat --dry-run
           --source    a source from co rem sources (enabled and approved)
           --dry-run   print what it would create and merge; writes nothing
@@ -664,6 +667,10 @@ Example:  co rem map people --source wechat --dry-run
 
 Writes:   new pages under people/, orgs/ or projects/, and handles on existing
           people pages. Read-only with --dry-run.
+          devices: private pages and their matching policies from local facts,
+          literal Host aliases and named entries in ~/.ssh/known_hosts.
+          No SSH connection or keys recorded. Review the device's Policy section;
+          personal context to an unclaimed device asks first. co rem init maps these too.
 Next:     co rem investigate people --source NAME --new
           If the nightly schedule is on, new pages are investigated automatically,
           first in the queue; check progress with co rem status
@@ -1856,6 +1863,7 @@ Commands:
   run           Start a prepared task by ID; repeated calls return its receipt.
   status        Read a receipt by ID, or list ready tasks and IDs. No model calls.
   stop          Stop a task by ID and its children; keep all files.
+  migrate       Give every task its own file under tasks/; --write to write.
 
 Codex runs on models.level4, Claude Code on its own model; both with full
 access, as co ai --harness runs them: the web and your accounts. The prompt keeps pushing, merging,
@@ -1943,6 +1951,31 @@ Back: co rem task --help
 ```
 
 
+## co rem task migrate
+
+```
+Give every task its own file: tasks/<id>.md, with its history. No model calls.
+
+Usage: co rem [--root DIR] [--json] task migrate [--write]
+
+Options:
+  --write       Write the files. Without it nothing is written: the counts say
+                what would be created.
+
+Each line under a page's Open threads becomes a task. The marks on those lines
+(done, ignored), approved replies and task receipts become lines in each task's
+history. Open questions and unanswered "ask me first" flows become questions in
+a task, stored there once. Pages and flows.jsonl are not edited. Running it
+again creates nothing twice. See docs/rem-task-records.md.
+
+Effects:  With --write, creates and appends to files under tasks/ only.
+Undo:     Delete the notebook's tasks/ folder; nothing else was written.
+Example:  co rem task migrate
+          co rem task migrate --write
+Back: co rem task --help
+```
+
+
 ## co rem morning
 
 ```
@@ -1998,4 +2031,149 @@ Example: co rem morning --dry-run
          co rem --root /tmp/fern-rem morning
 Next: co rem open
 Back: co rem --help
+```
+
+## co rem fleet
+
+```
+Exchange reviewed Markdown revisions with one paired device. Experimental.
+Both devices need active device pages, verified policies and the same project ID and publisher.
+Run from the project with the paired ConnectOnion identity.
+Usage:    co rem fleet [COMMAND]
+
+Commands
+  pair       Pair the notebook for one project.
+  add        Keep a reviewed contribution or owner correction.
+  status     See history, provenance, and whether the publisher has new evidence.
+  publish    Save a reviewed synthesis against the current input set.
+  export     Write eligible revisions awaiting acknowledgment.
+  send       Export with current policy and send to the paired device.
+  apply      Apply one signed bundle and write its ACK.
+  ack        Record acknowledgment for exact revisions.
+  show       Print exact Markdown bytes for the current synthesis or a revision.
+
+Use fleet send to deliver a fresh bundle to the paired device and co receive
+to find its path. Apply that explicit path and return its ACK with co send.
+This preview uses synthetic Markdown and standalone project history. It runs
+on explicit commands and does no model work. See docs/cli/rem-fleet-preview.md.
+Example:  co rem fleet status
+Back:     co rem --help
+```
+
+## co rem fleet pair
+
+```
+Pair this notebook with one device for one project.
+Usage:    co rem fleet pair PEER --page projects/ID --publisher ADDRESS
+Use the full peer and publisher addresses. Publisher is one of the two paired
+addresses. Both notebooks need active pages and verified policies for both
+devices. Choose the shared project ID from established project identity or
+supporting citations.
+Example:  co rem fleet pair "$DESKTOP" --page projects/aurora --publisher "$LAPTOP"
+Back:     co rem fleet
+```
+
+## co rem fleet add
+
+```
+Preserve exact Markdown as a source contribution or owner correction.
+Usage:    co rem fleet add FILE --source NAME --ref REF --source-revision REV --version VERSION
+Options:  --ref may repeat. Use stable, scoped evidence refs and a source revision.
+          --version identifies the summarizer or authoring method.
+          --level public|personal|sensitive applies to the entire revision,
+          including citations and metadata. Default sensitive withholds export.
+          --correction records an owner correction as a separate input.
+Use a stable source name per device. To retain divergent legacy Markdown, each
+device adds its own original under the same paired project only where identity
+or citations support the match. Originals remain in their original locations.
+Example:  co rem fleet add mail.md --source mail --ref mail:demo:42 --source-revision v1 --version manual-v1 --level personal
+Back:     co rem fleet
+```
+
+## co rem fleet status
+
+```
+List the project's revisions and provenance, the current synthesis, and whether
+the designated publisher has changed evidence. Reviewed is the token for the
+exact inputs in this view. This command does no model work.
+Usage:    co rem fleet status
+Example:  co rem fleet status
+Back:     co rem fleet
+```
+
+## co rem fleet publish
+
+```
+Save reviewed synthesis Markdown on the designated publisher.
+Usage:    co rem fleet publish FILE --reviewed TOKEN --version VERSION
+Options:  --level public|personal|sensitive applies to the entire revision and
+          must be at least as restrictive as every input. Default sensitive.
+          --rebuild explicitly revises a synthesis against unchanged evidence.
+          --no-change REASON records a successful local assessment for reviewed
+          evidence if FILE is byte-identical to current Markdown. No revision.
+Read the current contributions with fleet show and use the Reviewed token from
+fleet status. Publish skips unchanged evidence and corrections by default.
+Example:  co rem fleet publish synthesis.md --reviewed "$REVIEWED" --version manual-v1 --level personal
+Back:     co rem fleet
+```
+
+## co rem fleet export
+
+```
+Write a signed, recipient-encrypted bundle of reviewed revisions that policy
+allows to the paired device. Only locally authored, unacknowledged revisions are eligible.
+Usage:    co rem fleet export NEW_FILE [--revision REVISION ...]
+If no revisions are eligible, no file is written. Transfer only the bundle
+produced by a fresh export immediately before transfer. After a policy change,
+discard older exports and check policy again.
+Example:  co rem fleet export aurora.bundle
+Back:     co rem fleet
+```
+
+## co rem fleet send
+
+```
+Recheck policy, export a fresh encrypted bundle and deliver it to the paired
+device using co send. For delivery retries run this command again. Revisions
+already acknowledged are omitted. If none are eligible, sends nothing.
+Usage:    co rem fleet send [--revision REVISION ...]
+Example:  co rem fleet send
+Back:     co rem fleet
+```
+
+## co rem fleet apply
+
+```
+Apply one explicitly named encrypted, signed bundle without calling a model.
+Write an encrypted, signed ACK for accepted revisions, including revisions
+already present. Replay the bundle with a new ACK path after a lost ACK. If
+synthesis inputs are missing, replay the bundle once those inputs arrive.
+Usage:    co rem fleet apply FILE --ack NEW_FILE [--local-file]
+By default FILE needs an authenticated receipt for the paired sender at that
+path with that checksum. --local-file accepts an explicitly copied file outside
+the co receive inbox and still verifies its signature, pairing and policy.
+Example:  co rem fleet apply .co/inbox/files/2026-12-06/rem-fleet.bundle --ack aurora-ack.bundle
+Back:     co rem fleet
+```
+
+## co rem fleet ack
+
+```
+Record an encrypted, signed acknowledgment from the paired device for exact exported
+revisions. Further exports omit those revisions.
+Usage:    co rem fleet ack FILE [--local-file]
+By default FILE needs a matching co receive receipt. Use --local-file for a
+manually copied ACK, which must still be signed by the paired device.
+Example:  co rem fleet ack .co/inbox/files/2026-12-06/aurora-ack.bundle
+Back:     co rem fleet
+```
+
+## co rem fleet show
+
+```
+Print exact Markdown bytes for the current synthesis or for a revision from
+fleet status. With REM's --json, return the Markdown string in the JSON result.
+Usage:    co rem fleet show [REVISION]
+Example:  co rem fleet show
+Back:     co rem fleet
 ```
