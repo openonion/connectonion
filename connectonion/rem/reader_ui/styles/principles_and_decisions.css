@@ -95,8 +95,8 @@
     padding: var(--u3) var(--u4); gap: var(--u2); background: var(--paper);
     border-bottom: var(--hair) solid var(--rule); border-radius: 0; box-shadow: none; transform: none;
   }
-  :root:not([data-skin]) .place-cards > :first-child { border-radius: var(--r-card) var(--r-card) 0 0; }
-  :root:not([data-skin]) .place-cards > :last-child { border-radius: 0 0 var(--r-card) var(--r-card); }
+  :root:not([data-skin]) .place-cards > :first-child { border-start-start-radius: var(--r-card); border-start-end-radius: var(--r-card); }
+  :root:not([data-skin]) .place-cards > :last-child { border-end-start-radius: var(--r-card); border-end-end-radius: var(--r-card); }
   :root:not([data-skin]) .place-card .place-reason {
     max-width: var(--measure-read); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
