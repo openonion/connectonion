@@ -21,7 +21,7 @@ runner = CliRunner()
 REM = get_command(app).commands["rem"]
 ROOT_COMMANDS = ["init", "map", "collect", "investigate", "deepen", "enrich", "muse", "abstract", "decisions", "translate", "tag", "catchup",
                  "open", "list", "show", "search", "start", "stop", "status", "task", "exec", "next", "submit",
-                 "sources", "config", "upgrade", "logs", "morning", "doctor", "history", "fleet"]
+                 "sources", "config", "models", "upgrade", "logs", "morning", "doctor", "history", "fleet"]
 ADVANCED = ["scan", "backfill", "map-skills", "import", "stub", "merge", "person", "policy", "reflect", "reflections", "propose", "review", "capture",
             "projects"]
 OLD_NAMES = {"unfinished": "investigate", "people": "list people --aliases", "daily": "sync",

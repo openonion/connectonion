@@ -722,6 +722,7 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem start` | Print the source/model/schedule summary (a diff after changes), then proceed in a terminal. First approval runs a bounded sync and installs upkeep; after `stop`, resume without a batch. Use `co rem sync` for an update now. Noninteractive runs ask nothing; new consent needs `--yes`. |
 | `co rem start --yes` | Explicit noninteractive consent for start. |
 | `co rem stop` | Remove that notebook's background job; preserve pages and progress. |
+| `co rem models` | Which model providers REM can reach — Ollama, the managed `co/` models, OpenAI, Anthropic, Gemini, Groq, OpenRouter, xAI, Mistral — the endpoint each answers on, the models each holds (Ollama with parameter count, quantisation and context), and the one command that connects one that does not. Reads only. `co rem config set models.levelN ollama/<model>` then saves under runner `coai` and is refused, with the fix, under `codex` or `claude-code`. |
 | `co rem sync` | The whole update: one batch of new material; then the day's first run investigates unfinished pages, most recent first, and every later run updates only the people and projects with something new. What the schedule runs (`sync --scheduled`). |
 | `co rem collect [--source NAME] [--with ADDRESS] [--dry-run]` | Read one batch of approved new material only, using the existing extraction/page updates. No investigation, deepen, abstract or translation. Dry run reads metadata only. |
 | `co rem map [people\|orgs\|projects\|knowledge] --source NAME [--dry-run]` | Make pages for what one source holds, without a model (#3331). Each source yields its own kinds of page: gmail/outlook people and orgs, wechat people, codex/claude-code projects; `co rem sources` lists them. A person already on a page from another source gets the new handle on that page; nothing is removed or rewritten. A kind the source doesn't yield is refused (exit 2, nothing written). `co rem map people` maps people from every enabled source. Next: `co rem investigate people --source NAME --new`. |
@@ -2798,6 +2799,68 @@ default. Old coai configs which retained the unused Codex default migrate to
 their previous effective behavior (COAI's default). No credential belongs in
 co rem configuration.
 
+### Which providers REM can reach
+
+`co rem models` asks every provider once — Ollama's `/api/tags`, `/models` for
+the OpenAI-compatible ones — and prints the endpoint each answers on, the models
+it holds, and, for one that does not answer, the single command that connects
+it:
+
+```
+Provider         endpoint
+  ✓ ollama       http://localhost:11434/v1 · 10 models
+                 deepseek-v4.1-flash:cloud  763B · FP8 · 1M ctx
+  ✗ openai       https://api.openai.com/v1 · not connected
+                 → co env set OPENAI_API_KEY <key>
+```
+
+The provider list is the one `co ai` routes with, so a name means the same thing
+in both: `ollama/<model>`, `co/<model>`, `groq/<model>`, `openrouter/<model>`,
+`grok/<model>`, `mistral/<model>`, plus the bare families (`gpt-*`,
+`claude-*`, `gemini-*`) that `co ai` infers. `OLLAMA_BASE_URL` moves Ollama's
+endpoint, and the command shows the one in force, not the default.
+
+`--json` prints the same rows as a document the reader's Models sheet draws
+without parsing prose; every provider carries the same keys whether or not it
+answered:
+
+```json
+{"provider": "ollama", "endpoint": "http://localhost:11434/v1",
+ "reachable": true, "connected": true, "reason": "", "detail": "",
+ "models": [{"id": "deepseek-v4.1-flash:cloud", "params": "763B",
+             "quantization": "FP8", "context": 1048576}],
+ "connect_command": ""}
+```
+
+`connect_command` is empty when there is nothing to fix, and otherwise the one
+command that connects the provider (`ollama serve`, `co auth`,
+`co env set OPENAI_API_KEY <key>`). There is no cost or quota field: a local
+model has no plan window, so what a level may spend is a REM setting, not a
+provider property.
+
+**A provider-qualified model runs on runner `coai` only.** `codex` and
+`claude-code` run on their own catalogue and cannot be handed an `ollama/`
+name; the save is refused before anything is written, naming the command that
+fixes it:
+
+```bash
+co rem config set runner coai models.level1 ollama/deepseek-v4.1-flash:cloud
+```
+
+Saving a `models.level*`/`models.investigate` value checks three things, and
+every refusal names the fix: the provider is known, it answers (a dead
+`OLLAMA_BASE_URL` is refused with the variable's name and `ollama serve`), and
+the model is in its list (`ollama pull <model>` when it is not). `--no-check`
+saves without asking the provider, and without the tier check.
+
+Each level may use a different provider, so a local model can take `tag` and
+`translate` while a cloud model does `abstract` and investigation:
+
+```bash
+co rem config set models.level1 ollama/deepseek-v4.1-flash:cloud
+co rem config set models.investigate co/gemini-3.8-flash
+```
+
 ### Models and reasoning effort by stage
 
 Codex routes each stage through its model level. Defaults are:
@@ -2814,7 +2877,9 @@ Set `models.level1` through `models.level4` and the matching `efforts.level1`
 through `efforts.level4` separately. `models.investigate` and
 `efforts.investigate` control the independent investigation group. `route.<stage>`
 overrides a stage's model; `default` clears that override. `co rem status`
-lists the model, effort and stages for each level.
+lists the provider, model, effort and stages for each level — `codex ·
+gpt-6-luna` for the harness's own catalogue, `ollama/deepseek-v4.1-flash:cloud`
+for a provider-qualified one.
 
 ```bash
 co rem config set models.level1 gpt-6-luna efforts.level1 medium
