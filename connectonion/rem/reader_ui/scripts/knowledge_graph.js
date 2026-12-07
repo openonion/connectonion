@@ -7,7 +7,7 @@ const GRAPH_UI_ZH = {
   "Skills · decisions": "技能 · 决定", "Sessions": "会话", "All": "全部", "People and orgs": "人和组织",
   "Tags": "标签", "Tag": "标签", "1 tag": "1 个标签", "{n} tags": "{n} 个标签",
 
-  "Search people, organisations, knowledge": "搜索人、组织、知识，看它连着谁", "Search the graph": "搜索图谱", "Clear focus": "清除聚焦",
+  "Search people, organisations, knowledge": "搜索人、组织、知识，看它连着谁", "Search knowledge graph": "搜索知识图谱", "Clear focus": "清除聚焦",
   "A bigger mark has more links": "记号越大，连接越多", "{n} sessions folded into their projects": "{n} 个会话折进了项目",
   "{n} records link to nothing yet": "{n} 条还没连上任何记录", "Show the {n} unlinked records": "查看这 {n} 条", "Not linked yet": "还没连上的记录",
 
@@ -294,7 +294,7 @@ function graphView() {
   if (graphState.dim === "2d") graphLive();
 }
 function graphHead(model) {
-  const search = el("input", { type: "search", class: "gx-search control-field", placeholder: graphT("Search the graph"), "aria-label": graphT("Search the graph"), autocomplete: "off" });
+  const search = el("input", { type: "search", class: "gx-search control-field", placeholder: graphT("Search knowledge graph"), "aria-label": graphT("Search knowledge graph"), autocomplete: "off" });
   const tabs = el("div", { class: "gx-tabs", role: "tablist" }, GRAPH_TABS.map(([key, name]) =>
     el("button", { type: "button", role: "tab", class: "control-tab", "data-tab": key, "aria-selected": String(key === "all"), text: graphT(name) })));
   return el("header", { class: "gx-head" }, [el("div", { class: "gx-top" }, [knowledgeHead("graph"),
