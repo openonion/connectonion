@@ -5,61 +5,22 @@
   /* Before the first pass the page is about the map ("N records mapped"), not a count: the headline steps down so the next step stays on the first screen. */
   .brief-header .late, .qage.late { color: var(--red); font-weight: var(--w-bold); }
   .today-brief .today-threads { display: block; border-top: 1.5px solid var(--ink); }
-  /* Today's top is a list, not an opened thread (owner, 2026-11-29, sprint review). One line per item, read left
-     to right like a Waiting row: the source's mark, who, the ask, then what it is and how many days. The reason it
-     is here sits under it in grey. Hairline rules, no radius, no shadow; 64px with a reason, 48px without. */
-  .today-brief .today-rows { display: block; list-style: none; margin: 0; padding: 0; border-top: 1.5px solid var(--ink); }
-  .today-brief .today-row { position: relative; display: block; padding: 0; border: 0; border-bottom: 1px solid var(--rule);
-    border-radius: 0; background: none; box-shadow: none; }
-  .today-brief .today-row.on { background: var(--paper); }
-  .today-brief .today-row-open { display: grid; grid-template-columns: 24px auto minmax(0, 1fr) auto;
-    grid-template-areas: "src who ask end"; align-items: center; column-gap: 10px; row-gap: 0; width: 100%; min-height: 48px;
-    padding: 8px 0 4px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-  .today-brief .src-box { grid-area: src; } .today-brief .row-who { grid-area: who; }
-  .today-brief .row-ask { grid-area: ask; } .today-brief .row-end { grid-area: end; }
-  .today-brief .today-row:has(.row-reason) .today-row-open { padding-top: 10px; }
-  .today-brief .today-row-open:hover .row-ask, .today-brief .today-row-open:focus-visible .row-ask {
-    text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
-  /* One optical size for every source mark: 14px inside a 24px neutral square, whatever the glyph's own viewBox. */
-  .today-brief .src-box { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius); background: var(--rule); }
-  .today-brief .src-box > [role="img"] { width: 14px; height: 14px; min-width: 14px; background-size: 14px 14px; margin: 0; }
-  .today-brief .src-box .kind-badge { font-size: 0; padding: 0; margin: 0; border: 0; background: none; }
-  .today-brief .src-box .kind-badge::before { content: "·"; font-size: var(--s-ui); color: var(--grey); }
-  .today-brief .row-who { flex: none; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font: var(--w-bold) var(--s-body)/var(--lh-ui) var(--font); color: var(--ink); }
-  .today-brief .row-ask { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font: var(--w-regular) var(--s-body)/var(--lh-ui) var(--font); color: var(--ink); }
-  .today-brief .row-end { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
-  .today-brief .row-state, .today-brief .row-type { padding: 0 6px; border: 1px solid var(--rule); border-radius: var(--radius);
-    font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); color: var(--grey); }
-  .today-brief .row-state { border-color: var(--ink); color: var(--ink); }
-  .today-brief .row-when { font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); font-variant-numeric: tabular-nums; color: var(--grey); }
-  .today-brief .row-when.late { color: var(--red); font-weight: var(--w-bold); }
-  .today-brief .row-reason { margin: 0 0 8px 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); color: var(--grey); }
-  .today-brief .row-let-go .row-ask, .today-brief .row-let-go .row-who { color: var(--grey); }
-  /* One verb, and the rest behind ⋯, on hover or focus only. It is laid over the row's right end, so the ask
-     keeps clear of it (the padding below) and a click on the words still opens the row. A phone has no hover: it
-     shows the one verb and ⋯ always, in flow. */
-  .today-brief .row-acts { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: flex; align-items: center;
-    gap: 4px; padding-left: 12px; background: var(--paper); opacity: 0; pointer-events: none; }
-  .today-brief .today-row:hover .row-acts, .today-brief .today-row:focus-within .row-acts { opacity: 1; pointer-events: auto; }
-  .today-brief .row-ask { padding-right: 252px; }
-  @media (hover: none) {
-    .today-brief .row-acts { position: static; transform: none; opacity: 1; pointer-events: auto; padding: 0 0 8px 34px; background: none; }
-    .today-brief .row-ask { padding-right: 0; }
+  /* Today's top lines are the Waiting-for-you row in the Waiting-for-you list (#3603; owner, 2026-12-01: one UI for
+     both). Every rule of the row lives with .bau-row; here is only what the place adds: the open line's mark, the
+     grey reason under the sentence, and the last line that leads to the rest. */
+  .today-brief .today-list { margin: 0; }
+  .today-brief .today-row.on { background: var(--viridian-wash); }
+  .today-brief .today-row-open:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--r-cell); }
+  .today-brief .row-let-go .what { color: var(--grey); }
+  /* Keep both the timing and the hover actions while leaving the task text room beside an open drawer. */
+  @media (min-width: 881px) and (hover: hover) {
+    .today-brief .bau-right { flex-direction: column; align-items: flex-end; gap: 4px; }
+    .today-brief .bau-hover-acts { order: 0; }
   }
-  .today-brief .row-act { min-height: 32px; padding: 0 12px; border-radius: var(--radius); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); text-decoration: none; white-space: nowrap; }
-  .today-brief .row-act.btn-quiet { padding: 0; font-weight: var(--w-regular); }
-  .today-brief .row-more { width: 32px; min-height: 32px; border: 1px solid var(--rule); border-radius: var(--radius); background: none; color: var(--grey); font: inherit; cursor: pointer; }
-  .today-brief .row-more::before { content: "⋯"; }
-  .today-brief .row-menu { position: absolute; z-index: 3; right: 0; top: 40px; min-width: 220px; padding: 4px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); box-shadow: none; }
-  .today-brief .row-menu[hidden] { display: none; }
-  .today-brief .row-menu-item { display: block; width: 100%; padding: 8px 10px; border: 0; background: none; color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-align: left; text-decoration: none; cursor: pointer; }
-  .today-brief .row-menu-item:hover, .today-brief .row-menu-item:focus-visible { background: var(--rule); }
+
   /* The rest of the queue is a row of its own, never a footnote: 7 more items are 7 more things to do. */
-  .today-brief .today-more { display: block; }
-  .today-brief .today-more-open { display: flex; align-items: center; min-height: 48px; padding: 0 0 0 34px; color: var(--grey);
+  .today-brief .today-more { display: block; border-top: var(--hair) solid var(--rule); }
+  .today-brief .today-more-open { display: flex; align-items: center; min-height: 46px; padding: 0 18px 0 52px; color: var(--grey);
     font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-decoration: none; }
   .today-brief .today-more-open:hover { color: var(--ink); }
   /* The detail is a drawer beside the list, opened in place, one at a time; the page under it is never replaced. */
@@ -73,8 +34,6 @@
   @keyframes today-drawer { from { transform: translateX(24px); opacity: 0; } }
   @media (max-width: 720px) {
     .today-detail { width: 100vw; border-left: 0; padding: 16px 16px 40px; }
-    .today-brief .today-row-open { grid-template-columns: 24px minmax(0, 1fr) auto; grid-template-areas: "src who end" ". ask ask"; }
-    .today-brief .row-ask { padding-bottom: 4px; }
   }
   .today-brief .qcard { display: block; position: relative; padding: 16px 8px 16px 0; border: 0; border-bottom: 1px solid var(--rule); border-radius: var(--radius); background: none; cursor: pointer;
     animation: today-rise var(--t-state) var(--ease-out) backwards; transition: transform var(--t-state) var(--ease-out), opacity var(--t-state) var(--ease-out); }
@@ -310,22 +269,25 @@
   main:has(> .agenda) { padding-bottom: 16px; }
   .agenda-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
   .agenda-bar button { font: var(--s-ui) var(--font); color: var(--ink); background: var(--paper); border: var(--hair) solid var(--rule); border-radius: var(--radius); min-height: 32px; padding: 4px 12px; cursor: pointer; }
-  .agenda-bar .ag-step { min-width: 32px; padding: 4px 8px; }
+  .agenda-bar .ag-step { min-inline-size: var(--control-size); padding-inline: var(--u2); }
   .agenda-bar .ag-views button { display: inline-flex; align-items: center; justify-content: center; }
-  .agenda-bar .ag-views button[aria-pressed="true"] { box-shadow: var(--e-ink); }
+  .agenda-bar .ag-views button[aria-pressed="true"] { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .agenda-bar .ag-views { margin-left: auto; }
   .ag-range { font: var(--w-bold) var(--s-body)/22px var(--font); margin-left: 6px; }
-  .ag-source { font-size: var(--s-meta); color: var(--grey); margin-left: 12px; }
-  .agenda-note { margin: 0 0 10px; font-size: var(--s-meta); line-height: 16px; color: var(--grey); }
+  .ag-source { font-size: var(--s-ui); color: var(--grey); margin-left: 12px; }
+  .agenda-note { margin: 0 0 10px; font-size: var(--s-ui); line-height: var(--lh-ui); color: var(--grey); }
   .agenda button { font: inherit; color: inherit; }
 
   /* the week: heads, the all-day strip, then the hours scrolling under them; one grid of an axis and seven days */
   .cal-week { border: var(--hair) solid var(--rule); border-radius: var(--r-inner); overflow: hidden; }
   .cal-heads, .cal-allday, .cal-grid { display: grid; grid-template-columns: 72px repeat(7, minmax(0, 1fr)); }
-  .cal-head { display: flex; align-items: baseline; gap: 6px; padding: 8px 8px 6px; border-left: var(--hair) solid var(--rule); min-width: 0; white-space: nowrap; }
-  .cal-wd { color: var(--grey); font-size: var(--s-meta); }
+  .cal-head { display: grid; align-content: start; gap: var(--u1); padding: var(--u2) var(--u1); border-left: var(--hair) solid var(--rule); min-width: 0; }
+  .cal-head-date { display: flex; align-items: center; flex-wrap: wrap; gap: var(--u1); }
+  .cal-head .cal-wx { justify-self: start; order: 0; margin-inline: 0; white-space: normal; }
+  .cal-head .cal-wx-ic { width: 12px; height: 12px; }
+  .cal-wd { color: var(--grey); font-size: var(--s-ui); }
   .cal-num { font: var(--w-bold) var(--s-body)/24px var(--font); min-width: 24px; text-align: center; }
-  .today > .cal-num { background: var(--ink); color: var(--paper); border-radius: var(--r-pill); padding: 0 6px; }
+  :is(.today, [aria-current="date"]) > .cal-num { background: var(--ink); color: var(--paper); border-radius: var(--r-pill); padding: 0 6px; }
   .cal-today-word { order: 3; font: var(--w-bold) var(--s-ui)/var(--lh-head) var(--font); }
   .cal-head.sel { background: var(--viridian-wash); border-top: 2px solid var(--viridian); }
   .cal-cell.sel { box-shadow: var(--e-ring); }
@@ -337,7 +299,7 @@
   .cal-axis-word { grid-column: 1; grid-row: 1; align-self: center; padding-right: 8px; text-align: right; color: var(--grey); font-size: var(--s-meta); }
   .cal-allday-col { border-left: var(--hair) solid var(--rule); margin: -3px 0; }
   .weekend.cal-allday-col, .weekend.cal-day, .weekend.cal-cell { background: var(--well); }
-  .cal-bar { display: flex; align-items: center; min-width: 0; height: 22px; margin: 0 3px 0 4px; padding: 0 8px; border: 0; border-radius: var(--r-cell); background: var(--ink); color: var(--paper) !important; font: var(--w-bold) var(--s-meta)/22px var(--font) !important; cursor: pointer; text-align: left; position: relative; z-index: 1; }
+  .cal-bar { display: flex; align-items: center; min-width: 0; height: 22px; margin: 0 3px 0 4px; padding: 0 8px; border: 0; border-radius: var(--r-cell); background: var(--ink); color: var(--paper) !important; font: var(--w-bold) var(--s-ui)/22px var(--font) !important; cursor: pointer; text-align: left; position: relative; z-index: 1; }
   /* A day's notebook dates, counted in words; the items themselves are Today's cards (#3188). */
   .cal-due-count { align-self: center; min-width: 0; margin: 0 4px; overflow: hidden; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font);
     white-space: nowrap; text-overflow: ellipsis; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; position: relative; z-index: 1; }
@@ -401,7 +363,7 @@
   .cal-cell.today > .cal-num { text-align: center; min-width: 24px; }
   .cal-count { display: none; }
   .cal-line { display: flex; gap: 6px; min-width: 0; height: 22px; margin: 0 4px; padding: 0 6px; border: 0; border-radius: var(--r-cell); background: none; cursor: pointer; text-align: left; font: var(--w-regular) var(--s-meta)/22px var(--font) !important; position: relative; z-index: 1; }
-  .cal-line:hover, .cal-more:hover { background: var(--rule); }
+  .cal-line:hover, .cal-more:hover { background: var(--well); }
   .cal-line-time { color: var(--grey); flex: none; }
   .cal-line-title { font-weight: var(--w-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cal-more { grid-row: 5; justify-self: start; margin: 0 4px; padding: 0 6px; border: 0; border-radius: var(--r-cell); background: none; color: var(--grey) !important; cursor: pointer; font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font) !important; position: relative; z-index: 1; }
@@ -412,6 +374,7 @@
   .tcal-head h2 { margin: 0; font: var(--w-bold) var(--s-body)/var(--lh-head) var(--font); }
   .tcal-controls { display: flex; gap: 8px; margin-left: auto; }
   /* #3163: 本月 is two characters, so on a phone its chip fell under the 44px target the rest of the page keeps. */
+  .today-cal .tcal-toggle { font-size: var(--s-ui); }
   @media (max-width: 820px), (pointer: coarse) { .tcal-toggle { min-height: 44px; min-width: 44px; } }
   .tcal-frame { border: var(--hair) solid var(--rule); border-radius: var(--r-inner); overflow: hidden; }
   .tcal-frame .cal-week { border: 0; border-top: var(--hair) solid var(--rule); border-radius: 0; }
@@ -420,7 +383,8 @@
   .tcal-strip { display: grid; grid-template-columns: 72px repeat(7, minmax(56px, 1fr)); }
   .today-cal .cal-jump { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 64px; padding: 6px 0; border: 0; border-left: var(--hair) solid var(--rule); background: none; color: var(--ink); cursor: pointer; font: inherit; }
   .today-cal .cal-jump.weekend { background: var(--well); }
-  .today-cal .cal-jump.on { box-shadow: var(--e-ink); }
+  .today-cal .cal-jump.on { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
+  .today-cal .cal-jump.on :is(.cal-wd, .cal-wx, .tcal-dots) { color: inherit; }
   .today-cal .cal-jump .cal-wx { margin: 0; order: 0; }
   .tcal-dots { min-height: 13px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-tight) var(--font); letter-spacing: 2px; }
   .tcal-week .cal-allday { grid-template-columns: 72px repeat(7, minmax(56px, 1fr)); border-bottom: 0; }

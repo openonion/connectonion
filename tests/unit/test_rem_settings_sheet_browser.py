@@ -86,10 +86,11 @@ def test_every_skin_reaches_the_document(page_file, tmp_path):
         browser = pw.chromium.launch()
         page, _ = _open(browser, page_file)
         try:
-            names = [text.strip() for text in page.eval_on_selector_all("#foot .skin-switch .theme-btn", "els => els.map(e => e.textContent)")]
+            # The selected skin's button also says "Selected", so a button is known by its accessible name.
+            names = page.eval_on_selector_all("#foot .skin-switch .theme-btn", "els => els.map(e => e.getAttribute('aria-label'))")
             assert len(names) >= 4, names
             for name in names:
-                page.click(f"#foot .skin-switch .theme-btn:has-text('{name}')")
+                page.click(f"#foot .skin-switch .theme-btn[aria-label='{name}']")
                 # Porcelain is the default and lives as the absence of data-skin, not as its value.
                 applied = page.evaluate("() => document.documentElement.dataset.skin || 'porcelain'")
                 assert applied == name.lower(), (name, applied)

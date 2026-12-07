@@ -12,6 +12,7 @@ import pytest
 from connectonion.rem.config import prepare
 from connectonion.rem.files import Notebook
 from connectonion.rem.reader import TEMPLATE, contact_candidates, open_reader, reader_path, render, write_reader
+from connectonion.rem.reader_template import read_part
 
 HOSTILE = "# Alice\n\nSaid: <script>alert(1)</script> and </script><img src=x onerror=alert(2)>\n"
 
@@ -117,7 +118,7 @@ def test_round_nine_browser_fixture_retains_all_four_context_disclosures(tmp_pat
 ])
 def test_numbered_card_source_keeps_its_label_and_popup_text(card):
     page = TEMPLATE.read_text()
-    names = ['sourceList', 'sourceId', 'rawSection', 'listItems', 'openEvidence', 'isWebSource', 'webSource', 'webLink']
+    names = ['sourceList', 'sourceId', 'rawSection', 'listItems', 'openEvidence', 'isWebSource', 'webSource', 'webLink', 'dismissControl']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
     result = _run_reader_js(functions + 'const card = ' + json.dumps(card) + ';' + r'''
       const COMMENT = /<!--[\s\S]*?-->/g, UNKNOWN_TEXT = /^Unknown$/;
@@ -125,7 +126,7 @@ def test_numbered_card_source_keeps_its_label_and_popup_text(card):
         + '- [3] gmail:followup — 2026-11-02\n\n## Notes\n9. Not a source\n'};
       const sources = sourceList(r), REM = {}, evidenceLayout = () => {}, scrollEvidenceSpan = () => {};
       const evidenceLine = () => ({numbers: [], text: 'elara@example.com [1]'});
-      const supportingSpan = () => null, markedSpan = text => text, chipLabel = () => 'source 1';
+      const supportingSpan = () => null, markedSpan = text => text, chipLabel = () => 'source 1', icon = () => ({});
       const tidyText = node => node;
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children, focus() {}});
       const panel = {children: [], parentElement: {}, replaceChildren(...nodes) {this.children = nodes;},
@@ -1637,7 +1638,7 @@ def test_thread_actions_show_drafts_and_discarded_state_without_copy_prompt():
 def test_person_card_prepared_draft_replaces_primary_action_with_mailcard():
     page = TEMPLATE.read_text()
     functions = re.search(r'const STEPS = .*?;', page).group(0) + '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['personCard', 'snapshotCloseLine', 'cardHead', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep', 'mailboxLink', 'threadUrl',
+                          for name in ['personCard', 'snapshotCloseLine', 'cardHead', 'dismissControl', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep', 'mailboxLink', 'threadUrl',
                                        'taskResult', 'threadDraft', 'draftNote', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName', 'draftNowButton', 'mailtoLink'])
     result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const momentClass = () => '', momentData = () => ({}), ageNodes = text => [text], qageNode = (late, thread, r) => el(`span`, { class: `qage` + (late ? ` late` : ``), text: late ? t(late === 1 ? `1 day overdue` : `{n} days overdue`, { n: late }) : threadAge(thread, r) }); const kindBadge = () => null, threadKind = () => ({kind: 'gmail', channel: 'Gmail', thread: 'mail:gmail:pilot', mail: true});\n" + r'''
       const draft = {id: 'pilot-reply', thread: 'mail:gmail:pilot', provider: 'gmail', status: 'prepared',
@@ -2529,12 +2530,11 @@ def test_reader_languages_setting_is_visible_inside_disclosure_and_read_only(ori
         const remCommand = args => 'co rem ' + args, copyToClipboard = () => {};
         console.log(JSON.stringify(notebookLanguages()));
     ''')
-    # The sheet's row grammar (#3496): the label on the left, the languages and where they came from on the right.
-    assert [child['text'] for child in result['children']] == ['Notebook languages', '中文 · English · ' + origin]
+    assert result['children'][0]['text'] == 'Notebook languages: 中文 · English — ' + origin
     # D-60/D-103 (build 3b review): REM detects the languages; there is no command to copy beside them.
-    assert 'co rem' not in json.dumps(result)
+    assert len(result['children']) == 1 and 'co rem' not in json.dumps(result)
     settings = re.search(r'function renderSettings\(.*?\n\}', page, re.S).group(0)
-    assert 'notebookLanguages()' in settings  # one row of the settings sheet
+    assert 'notebookLanguages(),' in settings  # one row of the settings sheet
 
 
 def test_translation_notice_is_one_quiet_line_for_missing_written_pages():
@@ -2732,13 +2732,14 @@ def test_project_mobile_row_omits_the_redundant_investigated_label():
 
 
 def test_conversation_reopens_at_the_cited_message_instead_of_old_scroll_position():
-    function = re.search(r'function openConversation\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    function = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+                         for name in ('openConversation', 'dismissControl'))
     result = _run_reader_js(function + r'''
       const scrolls = [], cited = {scrollIntoView: options => scrolls.push(options)};
       const dialog = {scrollTop: 999, append() {}, appendChild() {}, addEventListener() {}, showModal() {}, querySelector: () => cited};
       const document = {getElementById: () => dialog};
       const el = (tag, attrs, children) => ({tag, ...attrs, children, focus() {}});
-      const byPath = () => null, sourceSender = () => 'You', pageName = page => page?.title;
+      const byPath = () => null, sourceSender = () => 'You', pageName = page => page?.title, icon = () => ({});
       const conversationFor = () => ({subject: 'Example', cited_ids: ['example:3'], messages: [{id: 'example:3', sender: 'You', excerpt: 'Cited example.'}]});
       openConversation({}, 'example', {focus() {}});
       console.log(JSON.stringify({scrollTop: dialog.scrollTop, scrolls}));
@@ -3163,10 +3164,11 @@ def test_writer_refuses_slots_and_allows_send_after_owner_fills_them():
     did = re.search(r'function remDid\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
     channel = re.search(r'function replyChannel\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
     evidence = re.search(r'function writerMail\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
-    result = _run_reader_js(split + what + did + channel + evidence + function + r'''
+    result = _run_reader_js(split + what + did + channel + evidence + read_part("scripts/dismiss_control.js") + function + r'''
       const nodes = [], sent = [], REM = {}, innerWidth = 1440;
       const el = (tag, attrs = {}, children = []) => {const node = {tag, ...attrs, children, get childNodes() { return this.children; },
-        append(child) { this.children.push(child); }, addEventListener() {}, showModal() {}, focus() {}, close() {this.closed = true;}, remove() {}};
+        append(child) { this.children.push(child); }, setAttribute(k,v) { this[k] = v; }, removeAttribute(k) { delete this[k]; },
+        addEventListener() {}, showModal() {}, focus() {}, close() {this.closed = true;}, remove() {}};
         nodes.push(node); return node;};
       const icon = () => ({}), motionStilled = () => true, setTimeout = f => f();
       let answer = null;
@@ -3186,7 +3188,7 @@ def test_writer_refuses_slots_and_allows_send_after_owner_fills_them():
         console.log(JSON.stringify({blocked, sent, closed: !!dialog.closed, label: send.textContent, chip: chip.textContent}));
       })();
     ''')
-    assert result['blocked'] == {'sent': 0, 'closed': False, 'notice': "Answer REM's question on the right first: 意见", 'chip': '意见'}
+    assert result['blocked'] == {'sent': 0, 'closed': False, 'notice': "Answer in Reply assistance first: 意见", 'chip': '意见'}
     assert result['sent'] == ['Feedback: looks good'] and result['chip'] == 'looks good'
     assert result['closed'] and result['label'] == 'Reply sent'
 
@@ -3238,7 +3240,7 @@ def test_unresolved_mail_alias_opens_recorded_source_instead_of_a_guessed_provid
     assert result['href'] == '#r=fern&h=src-3'
 
 
-APPROVAL_DOM = r'''
+APPROVAL_DOM = read_part('scripts/dismiss_control.js') + r'''
 let todaySent = null;  // the reply Today just sent; approvalUndoBar leaves its undo to Today's row
 class ApprovalNode {
   constructor(tag, attrs = {}, children = []) {
@@ -3264,6 +3266,7 @@ class ApprovalNode {
   querySelector(selector) { return this.querySelectorAll(selector)[0]; }
 }
 const el = (tag, attrs, children) => new ApprovalNode(tag, attrs, children);
+const icon = name => el('span', {'aria-hidden': 'true'});
 const document = {body: el('body'), documentElement: {classList: {contains: () => true}},
   getElementById(id) {return this.body.querySelector('#' + id);}};
 const remCommand = command => 'co rem ' + command, render = () => {}, threadStates = {}, notebookThreads = {};
@@ -3369,7 +3372,7 @@ def test_approval_request_freezes_all_controls_until_response():
   const sheet = document.getElementById('approval-sheet');
   const pending = document.getElementById('approval-confirm').onclick();
   const controls = sheet.querySelectorAll('.approval-row').flatMap(row => row.querySelectorAll('input, textarea, button'));
-  const frozen = [...controls, document.getElementById('approval-confirm'), sheet.querySelectorAll('button').find(b => b.textContent === 'Close')].every(n => n.disabled);
+  const frozen = [...controls, document.getElementById('approval-confirm'), sheet.querySelectorAll('button').find(b => b['aria-label'] === 'Close')].every(n => n.disabled);
   settle({results: []}); await pending;
   console.log(JSON.stringify({frozen, restored: !sheet.querySelector('input').disabled}));
 })();
@@ -3615,20 +3618,20 @@ def test_the_graph_and_the_old_all_records_address_land_on_knowledge():
 
 # The drawings the owner could not read (#2953): a rounded square, a triangle, three linked dots, two sliders.
 RETIRED_RAIL_DRAWINGS = ['M8.5 4h7A4.5 4.5 0 0 1 20 8.5v7', 'M12 4.5 20.5 19h-17z', 'M8.2 7.2l7.5 0.6', '<circle cx="9" cy="8" r="2.2"/>']
-# One ordered list (#3091): act | who and what | what the notebook concluded | raw material, then Settings.
-# #3152: the calendar is part of Today, so it has no place of its own in the rail. #3137 adds Keys after Projects.
-RAIL_LINKS = ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=keys', '#c=knowledge', '#c=decisions', '#c=principles',
-              '#c=skills', '#c=sessions', '#c=opportunities', '#c=works', '#view=changes']
-RAIL_PICTURES = ['sun', 'message-square-reply', 'users', 'building-2', 'folder', 'key', 'book', 'scale', 'quote', 'zap',
-                 'terminal', 'activity', 'doc', 'activity', 'settings']
+# One ordered list by use (#3091, #3604): act | who and what | what the notebook concluded | the machinery (keys,
+# skills) | raw material, then Settings. #3152: the calendar is part of Today, so it has no place of its own.
+RAIL_LINKS = ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=knowledge', '#c=decisions', '#c=principles',
+              '#c=opportunities', '#c=works', '#c=keys', '#c=skills', '#view=changes', '#c=sessions']
+RAIL_PICTURES = ['sun', 'message-square-reply', 'users', 'building-2', 'folder', 'book', 'scale', 'quote',
+                 'activity', 'doc', 'key', 'zap', 'activity', 'terminal', 'settings']
 RAIL = {
-    'en': {'names': ['Today', 'Waiting on you', 'People', 'Organisations', 'Projects', 'Keys', 'Knowledge', 'Decisions', 'Principles',
-                     'Skills', 'Agent sessions', 'Opportunities', 'Works', 'Memory changes', 'Settings'],
-           'words': ['Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Keys', 'Knowledge', 'Decisions', 'Principles',
-                     'Skills', 'Sessions', 'Opps', 'Works', 'Changes', 'Settings'],
+    'en': {'names': ['Today', 'Waiting on you', 'People', 'Organisations', 'Projects', 'Knowledge', 'Decisions', 'Principles',
+                     'Opportunities', 'Works', 'Keys', 'Skills', 'Memory changes', 'Agent sessions', 'Settings'],
+           'words': ['Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Knowledge', 'Decisions', 'Principles',
+                     'Opps', 'Works', 'Keys', 'Skills', 'Changes', 'Sessions', 'Settings'],
            'you': 'You · Ada Example', 'tabs': ['Today', 'Waiting', 'People', 'Search', 'More']},
-    'zh': {'names': ['今天', '等你处理', '人物', '组织', '项目', '钥匙', '知识', '决定', '原则', '技能', '智能体会话', '机会', '作品', '记忆变化', '设置'],
-           'words': ['今天', '等你处理', '人物', '组织', '项目', '钥匙', '知识', '决定', '原则', '技能', '会话', '机会', '作品', '记忆变化', '设置'],
+    'zh': {'names': ['今天', '等你处理', '人物', '组织', '项目', '知识', '决定', '原则', '机会', '作品', '钥匙', '技能', '记忆变化', '智能体会话', '设置'],
+           'words': ['今天', '等你处理', '人物', '组织', '项目', '知识', '决定', '原则', '机会', '作品', '钥匙', '技能', '记忆变化', '会话', '设置'],
            'you': '你 · Ada Example', 'tabs': ['今天', '等你', '人物', '搜索', '更多']},
 }
 
@@ -3645,19 +3648,21 @@ def _rail(language, room=2000, active='skills', filled=True):
     drawn = page[page.index('const ICONS = {'):page.index('function openSettings() {')]
     return _run_reader_js('\n'.join([
         'Object.assign(UI, {en: ' + english + ', zh: ' + chinese + '}); uiLanguage = ' + json.dumps(language) + ';',
-        labels, re.search(r'function label\(.*', page)[0], re.search(r'function memoryCategories\(.*', page)[0],
+        read_part('scripts/dismiss_control.js'), labels, re.search(r'function label\(.*', page)[0], re.search(r'function memoryCategories\(.*', page)[0],
         # renderRail names the header's language button too: the page's own function, not a stand-in.
         re.search(r'function renderLangToggle\(.*?\n\}', page, re.S)[0],
         f'const STAND_ROOM = {room}, STAND_ACTIVE = {json.dumps(active)}, STAND_FILLED = {json.dumps(filled)};', r"""
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: (children || []).filter(Boolean)});
       const node = () => ({children: [], replaceChildren(...kids) { this.children = kids.filter(Boolean); },
-        querySelectorAll: () => [], setAttribute() {}, classList: {add() {}}});
+        querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, removeAttribute() {}, classList: {add() {}}});
       const shown = n => (n.class || '').split(' ').includes('nav') && (n.hidden === undefined || n.hidden === false);
       const nodes = {nav: {...node(), parentNode: {clientHeight: STAND_ROOM}, get offsetHeight() { return this.children.filter(shown).length * 56 - 4; }},
         'rail-end': {...node(), offsetHeight: 0}, tabbar: node(), 'brand-sub': node(), q: node(),
         'lang-toggle': {...node(), setAttribute(name, value) { this[name] = value; }, getAttribute(name) { return this[name]; }}}, toggle = node();
+      nodes.nav.querySelector = selector => selector === '[aria-current="page"]'
+        ? nodes.nav.children.find(child => child['aria-current'] === 'page') || null : null;
       nodes.tabbar.querySelector = () => toggle;
-      const document = {getElementById: id => nodes[id], body: {classList: {add() {}}}};
+      const document = {getElementById: id => nodes[id], querySelector: () => node(), body: {classList: {add() {}}}};
       const ACTIVITY = new Set(['notes', 'logs']), detailReady = true, matchMedia = () => ({matches: false});
       const REM = {owner: 'people/ada.md', categories: ['people', 'orgs', 'projects', 'skills', 'agenda', 'knowledge', 'notes',
         'decisions', 'principles', 'sessions', 'opportunities', 'works']};
@@ -3704,38 +3709,36 @@ def test_every_rail_entry_is_a_picture_with_its_word_under_it(language):
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
-def test_a_rail_with_room_shows_every_place_in_one_order_and_has_no_more(language):
-    """#3091: "Why isn't the left rail filled? You put a lot of things into More." Raw data (sessions) comes after
-    what the notebook knows; three hairlines part the four groups."""
+def test_the_rail_shows_every_place_in_the_order_he_uses_them_and_has_no_more(language):
+    """#3091, #3604: "Why isn't the left rail filled? You put a lot of things into More." What he acts on first, then
+    who and what, what the notebook knows, the machinery, and the raw material last; four hairlines part the groups."""
     rail = _rail(language)
     places = rail['cells'][:-2]  # then Settings and you
     assert [cell['href'] for cell in places] == RAIL_LINKS
     assert rail['menu'] == []  # nothing folded, so More is not drawn
-    assert [cell['href'] for cell in places if cell['group']] == ['#c=people', '#c=knowledge', '#c=sessions']
+    assert [cell['href'] for cell in places if cell['group']] == ['#c=people', '#c=knowledge', '#c=keys', '#view=changes']
     # The active place is marked and named.
     assert [(cell['href'], cell['current']) for cell in places if cell['active'] or cell['current']] == [('#c=skills', 'page')]
 
 
-@pytest.mark.parametrize('room, shown', [(56 * 12, 11), (56 * 9, 8), (56 * 2, 1), (40, 0)])
-def test_a_rail_without_room_folds_its_last_places_under_more(room, shown):
-    """The height rule: as many places as fit, in order, leaving room for More; only the overflow is under it."""
+@pytest.mark.parametrize('room', [56 * 12, 56 * 9, 56 * 2, 40])
+def test_no_place_is_hidden_on_a_desktop_however_low_the_window(room):
+    """#3604 (owner, 2026-12-01): on a computer every category is in the rail; a low window scrolls it. Nothing is
+    folded under More at any height, and More itself is not drawn."""
     rail = _rail('en', room=room)
     column = rail['cells'][:-2]
-    assert [cell['href'] for cell in column[:-1]] == RAIL_LINKS[:shown] and column[-1]['word'] == 'More'
-    assert rail['menu'] == RAIL_LINKS[shown:]
-    # Skills is the current place wherever it sits: its own cell, or More with its row named current.
-    folded = '#c=skills' in rail['menu']
-    assert column[-1]['active'] is folded and rail['menuCurrent'] == (['#c=skills'] if folded else [])
-    assert [cell['href'] for cell in column if cell['current']] == ([] if folded else ['#c=skills'])
+    assert [cell['href'] for cell in column] == RAIL_LINKS and rail['menu'] == []
+    assert not [cell for cell in column if cell['word'] == 'More']
+    assert [cell['href'] for cell in column if cell['current']] == ['#c=skills']
 
 
 def test_a_later_category_is_a_place_only_once_it_holds_a_page():
     """One rule (docs/cli/rem.md): the first eight and Memory changes always show, each with its own empty state;
     Decisions, Principles, Agent sessions, Opportunities and Works show once they hold a page, or while you are on one."""
     empty = [cell['href'] for cell in _rail('en', filled=False)['cells'][:-2]]
-    assert empty == ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=keys', '#c=knowledge', '#c=skills', '#view=changes']
+    assert empty == ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=knowledge', '#c=keys', '#c=skills', '#view=changes']
     on_it = [cell['href'] for cell in _rail('en', filled=False, active='decisions')['cells'][:-2]]
-    assert on_it == empty[:7] + ['#c=decisions'] + empty[7:]
+    assert on_it == empty[:6] + ['#c=decisions'] + empty[6:]
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
@@ -4362,6 +4365,55 @@ def test_a_build_rendered_after_its_partner_still_names_the_same_time(tmp_path, 
     assert reader.page_path(root, "file.html") is None
 
 
+@pytest.mark.parametrize("gone", ["before-open", "during-copy", "both-pages"])
+def test_open_recovers_when_the_manifest_names_a_missing_snapshot(tmp_path, monkeypatch, gone):
+    from pathlib import Path
+
+    reader = _cached_reader(tmp_path, monkeypatch)
+    monkeypatch.setenv("CONNECTONION_REM_CACHE", str(tmp_path / "cache"))
+    root = tmp_path / "rem"
+    prepare(root)
+    notebook = Notebook(root)
+    notebook.write("people/alice.md", "# Alice Example\n")
+    first = reader.open_snapshot(root, launch=False)
+    stable = Path(first["page"])
+    generation = reader._cache_dir() / reader._manifest(root)["files"]["file.html"]
+    queued = []
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: queued.extend(builds) or True)
+
+    if gone == "during-copy":
+        os.utime(stable, ns=(0, 0))  # force a copy from the generation
+        read_text = Path.read_text
+
+        def prune_before_read(path, *args, **kwargs):
+            if path == generation:
+                generation.unlink()
+            return read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", prune_before_read)
+    else:
+        generation.unlink()
+        if gone == "both-pages":
+            stable.unlink()
+            notebook.write("people/bruno.md", "# Bruno Example\n")
+
+    opened = reader.open_snapshot(root, launch=False)
+    assert opened["link"] == first["link"]
+    text = stable.read_text(encoding="utf-8")
+    assert "Alice Example" in text
+    if gone == "both-pages":
+        assert "Bruno Example" in text
+        assert queued == []
+    else:
+        assert queued == ["file"]
+        assert "being built" in opened["note"]
+        assert not generation.exists()
+        reader.refresh(root, ["file"])
+        rebuilt = reader._cache_dir() / reader._manifest(root)["files"]["file.html"]
+        assert rebuilt.is_file() and rebuilt != generation
+        assert stable.read_text(encoding="utf-8") == rebuilt.read_text(encoding="utf-8")
+
+
 def test_a_stop_between_the_manifest_and_the_stable_link_is_repaired_on_read(tmp_path, monkeypatch):
     import json as _json
     reader = _cached_reader(tmp_path, monkeypatch)
@@ -4951,9 +5003,11 @@ def test_the_day_plans_timed_proposals_are_todays_suggested_blocks():
       console.log(JSON.stringify({shown, dismissed: tcalSuggestions('2026-11-16').map(item => item.key), other: tcalSuggestions('2026-11-17')}));
     ''')
     assert result == {'shown': ['a'], 'dismissed': [], 'other': []}
-    # De-newspapered Today (#3470): the cards first, calendar gated to #view=agenda, then what is only read.
+    # The cards first, then the calendar, then what is only read. #3470 gated the calendar to #view=agenda and the
+    # owner read that as the calendar deleted (#3603, 2026-12-01: «日历的 UI 为什么没有了呢»): it is always on Today.
     overview = page[page.index('function overview()'):page.index('function scheduleFailure()')]
-    assert overview.index('class: "tgrid"') < overview.index('showCalendar ? todayCalendar() : null') < overview.index('todoSection()')
+    assert 'showCalendar' not in overview
+    assert overview.index('class: "tgrid"') < overview.index('todayCalendar(), staleWidget(') < overview.index('todoSection()')
     assert 'yourDay()' not in page
 
 

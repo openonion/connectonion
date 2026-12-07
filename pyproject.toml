@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "connectonion"
-version = "1.9.7rc37"
+version = "1.9.8a4"
 description = "Connect your AI agent to Gmail, a real browser and your files, one command each. The agent CLI harness."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -25,7 +25,7 @@ keywords = [
     "xray",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
@@ -201,6 +201,7 @@ exclude = [
     "docs/testing",
     "docs/acceptance",
     "docs/releases/assets",
+    "docs/cli/rem-visual-atlas",
     "docs/superpowers",
     "docs/1.8-development-plan.md",
     "docs/SELLING_POINTS.md",
@@ -235,6 +236,7 @@ exclude = [
     "docs/testing",
     "docs/acceptance",
     "docs/releases/assets",
+    "docs/cli/rem-visual-atlas",
     "docs/superpowers",
     "docs/1.8-development-plan.md",
     "docs/SELLING_POINTS.md",

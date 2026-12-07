@@ -21,7 +21,7 @@ runner = CliRunner()
 REM = get_command(app).commands["rem"]
 ROOT_COMMANDS = ["init", "map", "collect", "investigate", "deepen", "enrich", "muse", "abstract", "decisions", "translate", "tag", "catchup",
                  "open", "list", "show", "search", "start", "stop", "status", "task", "exec", "next", "submit",
-                 "sources", "config", "models", "upgrade", "logs", "morning", "doctor", "history"]
+                 "sources", "config", "models", "upgrade", "logs", "morning", "doctor", "history", "fleet"]
 ADVANCED = ["scan", "backfill", "map-skills", "import", "stub", "merge", "person", "policy", "reflect", "reflections", "propose", "review", "capture",
             "projects"]
 OLD_NAMES = {"unfinished": "investigate", "people": "list people --aliases", "daily": "sync",
@@ -66,7 +66,7 @@ def test_every_command_and_subcommand_has_a_page():
     names = set(pages())
     for command in [*ROOT_COMMANDS, *ADVANCED, "advanced"]:
         assert f"co rem {command}" in names, command
-    for group in ("sources", "config", "projects", "decisions", "import", "policy"):
+    for group in ("sources", "config", "projects", "decisions", "import", "policy", "fleet"):
         for sub in REM.commands[group].commands:
             assert f"co rem {group} {sub}" in names, (group, sub)
 
@@ -170,3 +170,14 @@ def test_stage_verbs_are_real_commands_and_decisions_has_no_write():
     assert 'alias' not in help_of(['abstract'])
     assert 'one batch, not until caught up' in help_of(['collect'])
     assert 'Those reads are outside the extraction batch; --source scopes only that batch.' in help_of(['collect'])
+
+
+def test_fleet_is_reachable_and_passes_the_cli_audit():
+    from connectonion.cli.audit import Page, check, listed_commands, pages as walk
+
+    help_pages = pages()
+    assert "fleet" in listed_commands(help_pages["co rem"])
+    found = walk(["co", "rem", "fleet"], runner=lambda path: Page(0, help_pages[" ".join(path)]))
+    expected = {"co rem fleet", *(f"co rem fleet {name}" for name in REM.commands["fleet"].commands)}
+    assert set(found) == expected
+    assert not [finding for path, page in found.items() for finding in check(path, page, found)]

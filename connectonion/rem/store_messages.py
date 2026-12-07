@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .files import read_json, state_path
-from .store_build import dumps, insert, map_state, thread_key, utc
+from .store_build import dumps, insert, map_state, reconcile, thread_key, utc
 
 PREFIX = re.compile(r"^\s*(?:re|fw|fwd|aw|sv|回复|答复|转发)\s*[:：]\s*", re.I)
 
@@ -68,8 +68,8 @@ def _mail_row(root: Path, row: dict, owner: set) -> dict:
 def build_mail(db, root: Path) -> None:
     from .mail_archive import mail_metadata
     owner = owner_addresses(root)
-    db.execute("delete from messages where thread like 'mail:%'")
-    insert(db, "messages", [_mail_row(root, row, owner) for row in mail_metadata(root)])
+    rows = [_mail_row(root, row, owner) for row in mail_metadata(root)]
+    reconcile(db, "messages", rows, ("id",), scope="thread like 'mail:%'")
 
 
 def build_sessions(db, root: Path) -> None:

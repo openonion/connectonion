@@ -84,3 +84,13 @@ def test_night_card_renders_on_obsidian_with_viridian_curve_and_rose_dawn():
     assert rem_stroke and "stroke: var(--viridian-bright)" in rem_stroke.group(1)
     dawn = re.search(r"\.night-card \.hypno \.dawn\s*\{([^}]+)\}", css)
     assert dawn and "background: var(--rose-bright)" in dawn.group(1)
+
+
+def test_every_shared_skin_token_has_a_role_in_the_design_guide():
+    from connectonion.rem.reader_template import read_part
+
+    css = re.sub(r"/\*.*?\*/", "", read_part("styles/tokens.css"), flags=re.S)
+    definitions = set(re.findall(r"(--[\w-]+)\s*:", css))
+    catalog = read_part("scripts/skin_guide_export.js")
+    roles = set(re.findall(r'"(--[\w-]+)"\s*:\s*"[^"]+"', catalog))
+    assert roles == definitions

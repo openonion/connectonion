@@ -272,7 +272,9 @@ def test_open_items_follow_today_and_the_footer_counts_who_is_left_out(tmp_path,
 def test_people_without_pages_say_so(tmp_path, monkeypatch, browser):
     page, errors = _open(browser, _reader_html(tmp_path, monkeypatch), 1440)
     page.evaluate("() => { REM.records = REM.records.filter(r => r.category !== 'people' || r.path === REM.owner); REM.contact_candidates = []; render(); }", isolated_context=False)
-    assert page.locator(".r4-people .empty .lead").inner_text() == "No contacts yet"
+    # #3095: an empty place says what it will hold and names the command that fills it
+    assert page.locator(".r4-people .place-empty-lead").inner_text().startswith("People will hold a page for everyone you write to")
+    assert page.locator(".r4-people .place-empty code.place-command").inner_text() == "co rem investigate"
     assert page.locator(".people-table tbody tr").count() == 0
     assert not errors, errors
 

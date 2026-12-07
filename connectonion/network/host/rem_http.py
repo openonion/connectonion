@@ -225,7 +225,7 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/models", "/rem/policy"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models"):
         await _action(scope, receive, send, root, headers)
     else:
         await _reply(send, 404, "not found")
@@ -434,14 +434,6 @@ async def _action(scope, receive, send, root, headers):
             await _reply(send, 400, json.dumps({"error": "Expected a person's page and tier partner, close, none or never"}), "application/json")
             return
         operation = lambda: direct_send.set_tier(root, body["page"], body["tier"], body.get("reason", ""))
-    elif scope["path"] == "/rem/models":
-        # Settings → Models, the save (#3496 PR 2): {"action": save|runner|preset|undo, ...}.
-        # Every value is re-validated by rem.models.apply, which writes through set_config(check=True).
-        from ...rem import models
-        if body.get("action") not in ("save", "runner", "preset", "undo"):
-            await _reply(send, 400, json.dumps({"error": "Expected action save, runner, preset or undo"}), "application/json")
-            return
-        operation = lambda: models.apply(root, body)
     elif scope["path"] == "/rem/policy":
         # 自动 / 先问我 / 不提 (#3542): the owner's choice for one topic and one counterpart. Trust levels are
         # not set from the page.
@@ -451,6 +443,14 @@ async def _action(scope, receive, send, root, headers):
             await _reply(send, 400, json.dumps({"error": "Expected a person, organisation, agent or device page, a short sentence, and a choice: auto, ask or never"}), "application/json")
             return
         operation = lambda: policy_view.edit(root, body["page"], body["action"], body.get("words") or "", body.get("mode"), body.get("tags"))
+    elif scope["path"] == "/rem/models":
+        # Settings → Models, the save (#3496 PR 2): {"action": save|runner|preset|undo, ...}.
+        # Every value is re-validated by rem.models.apply, which writes through set_config(check=True).
+        from ...rem import models
+        if body.get("action") not in ("save", "runner", "preset", "undo"):
+            await _reply(send, 400, json.dumps({"error": "Expected action save, runner, preset or undo"}), "application/json")
+            return
+        operation = lambda: models.apply(root, body)
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
         operation = lambda: request_language(root, body.get("language"))

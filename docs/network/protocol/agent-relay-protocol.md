@@ -398,11 +398,11 @@ All ANNOUNCE messages must be signed:
 
 ### WebSocket Configuration
 
-- ANNOUNCE heartbeat: 60 seconds
-- Protocol-level PING: disabled (Cloudflare incompatible)
+- ANNOUNCE heartbeat: 60 seconds, independent of incoming traffic.
+- WebSocket PING: every 20 seconds with a 20-second PONG timeout.
 - Message size limit: 64KB
 - Stale agent cleanup: 120 seconds without ANNOUNCE
-- Automatic reconnection: when the relay WS closes cleanly, the agent reconnects with a 1s linear backoff and re-sends ANNOUNCE with a fresh timestamp. Connection-establishment errors (DNS, TLS, OSError) are not caught — they crash the host process so a supervisor can restart it.
+- Automatic reconnection: the Host retries after a closed relay socket and backs off after connection failures. It discovers the current endpoints and signs a fresh ANNOUNCE for each connection.
 
 ### Recommended Client Behavior
 

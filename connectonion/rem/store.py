@@ -35,7 +35,7 @@ from .store_build import (
     sync_pages,
     title as parse_title,
 )
-from .store_messages import body, build_mail, build_runs, build_sessions, sync_caches
+from .store_messages import body, build_mail, build_runs, build_sessions, owner_addresses, sync_caches
 
 BUILDERS = {"pages": build_pages, "mail": build_mail, "sessions": build_sessions, "runs": build_runs}
 TABLES = ("people", "orgs", "projects", "records", "messages", "edges", "runs",
@@ -91,13 +91,15 @@ def _open_for_build(file: Path):
     return db, True
 
 
-def _rebuild(db, root: Path, group: str, found: dict, *, known_group: dict | None = None, fresh: bool = False) -> None:
+def _rebuild(db, root: Path, group: str, found: dict, *, known_group: dict | None = None, fresh: bool = False, mail_identity: str = "") -> None:
     with db:
         db.execute("begin immediate")
         if group == "pages" and known_group is not None:
             sync_pages(db, root, known_group, found, fresh=fresh)
         else:
             BUILDERS[group](db, root)
+        if group == "mail":
+            db.execute("insert or replace into meta values ('mail_identity', ?)", (mail_identity,))
         db.execute("delete from sources where grp = ?", (group,))
         db.executemany("insert into sources values (?, ?, ?, ?)", [(path, *value) for path, value in found.items()])
 
@@ -130,8 +132,12 @@ def refresh(root: Path, groups=GROUPS) -> dict:
                 continue
             found = fingerprints(root, group, paths)
             known_group = {path: value for path, value in known.items() if value[2] == group}
-            if fresh or found != known_group:
-                _rebuild(db, root, group, found, known_group=known_group, fresh=fresh)
+            mail_identity = json.dumps(sorted(owner_addresses(root))) if group == "mail" else ""
+            saved_identity = db.execute("select value from meta where key = 'mail_identity'").fetchone() if group == "mail" else None
+            identity_changed = group == "mail" and saved_identity != (mail_identity,)
+            if fresh or found != known_group or identity_changed:
+                _rebuild(db, root, group, found, known_group=known_group, fresh=fresh,
+                         mail_identity=mail_identity)
                 rebuilt.append(group)
         cached = sync_caches(db, root)
         if rebuilt or cached:

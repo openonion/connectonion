@@ -302,7 +302,16 @@ def automated(row: dict) -> bool:
     schedule it on projects/layeredvisions (2026-10-14). On this machine 1,437
     of 1,454 sessions opened that way were schedulers, harnesses and REM's own
     turns; the user types into `entrypoint: cli`."""
-    return str(row.get("entrypoint") or "").startswith("sdk") or row.get("promptSource") in ("sdk", "system")
+    if not (str(row.get("entrypoint") or "").startswith("sdk") or row.get("promptSource") in ("sdk", "system")):
+        return False
+    # The desktop and phone apps send what a person types through the SDK as well (#3604): on the owner's Mac 300
+    # such rows, six whole conversations among them, were dropped as a program's. The client says who sent it:
+    # `origin.kind` is "human" and `clientPlatform` names the app (desktop_app, ios, android). A script's
+    # `claude -p` has neither (turnOrigin "sdk"); a task notification has another origin.
+    origin = row.get("origin")
+    typed_in_a_client = (isinstance(origin, dict) and origin.get("kind") == "human"
+                         and isinstance(row.get("clientPlatform"), str) and bool(row["clientPlatform"]))
+    return not typed_in_a_client
 
 
 def _claude_message(row: dict, since: datetime, meta: dict | None = None) -> dict | None:
@@ -318,7 +327,10 @@ def _claude_message(row: dict, since: datetime, meta: dict | None = None) -> dic
     # is: a meta row (a skill body, a caveat, a system reminder), a sidechain row (a
     # prompt the assistant wrote for its own subagent -- "You are one finder angle in
     # a code review…"), and the shape of the content.
-    if row.get("isMeta") or row.get("isSidechain") or rem_task(row.get("cwd")) or automated(row):
+    # A compaction summary sits in the user slot and is the client's own text: eight of them, up to 17,000
+    # characters each, were filed as what the owner typed (#3604).
+    if (row.get("isMeta") or row.get("isSidechain") or row.get("isCompactSummary") or rem_task(row.get("cwd"))
+            or automated(row)):
         return SKIPPED
     content = message.get("content")
     if isinstance(content, str):

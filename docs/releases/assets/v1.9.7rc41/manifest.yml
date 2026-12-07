@@ -1,0 +1,40 @@
+version: v1.9.7rc41
+images:
+- file: devices-desktop.webp
+  alt: Devices list with a configured SSH alias and a known host
+  caption: The Devices list names the local SSH source and shows that ownership is
+    unclaimed.
+  scenario: Open Devices after mapping a synthetic SSH config and known-hosts file.
+  viewport: 1440x900, light
+  commit: 38f73b46449d55681d0d1514dc1df81537ee6626
+  source_run: https://github.com/openonion/connectonion/commit/38f73b46449d55681d0d1514dc1df81537ee6626
+- file: devices-mobile.webp
+  alt: Discovered devices and their source labels on a phone
+  caption: The phone list shows the same discovered devices and ownership state.
+  scenario: Open Devices at phone width after mapping the same synthetic SSH files.
+  viewport: 390x900, light
+  commit: 38f73b46449d55681d0d1514dc1df81537ee6626
+  source_run: https://github.com/openonion/connectonion/commit/38f73b46449d55681d0d1514dc1df81537ee6626
+- file: policy-desktop.webp
+  alt: Policy section for an unclaimed SSH device on desktop
+  caption: The Policy section explains the approval default and offers the ownership
+    choices.
+  scenario: Open the configured SSH device from the desktop Devices list.
+  viewport: 1440x900, light
+  commit: 38f73b46449d55681d0d1514dc1df81537ee6626
+  source_run: https://github.com/openonion/connectonion/commit/38f73b46449d55681d0d1514dc1df81537ee6626
+- file: policy-mobile.webp
+  alt: Policy section for an unclaimed SSH device on a phone
+  caption: The SSH source and ownership choices are visible on a phone.
+  scenario: Open the configured SSH device from the phone Devices list.
+  viewport: 390x900, light
+  commit: 38f73b46449d55681d0d1514dc1df81537ee6626
+  source_run: https://github.com/openonion/connectonion/commit/38f73b46449d55681d0d1514dc1df81537ee6626
+- file: map-terminal.webp
+  alt: Terminal output previewing and writing two synthetic SSH devices
+  caption: The dry run previews two device pages before the write reports their creation.
+  scenario: Run co rem map devices with and without --dry-run against a synthetic
+    notebook.
+  viewport: 1050x402, dark
+  commit: 38f73b46449d55681d0d1514dc1df81537ee6626
+  source_run: https://github.com/openonion/connectonion/commit/38f73b46449d55681d0d1514dc1df81537ee6626

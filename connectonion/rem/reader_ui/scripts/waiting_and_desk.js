@@ -124,6 +124,89 @@ function bauCloseEntry(entry, done, state = "done", until = null) {
   }
   redrawKeepingScroll();
 }
+// One waiting item as a row, wherever it is listed (#3603; owner, 2026-12-01: Today's lines «跟 to-do list 里面的一样
+// 的 UI»): the round done mark, the sentence, who it is from, its pills and age, and Snooze / Details in a place the
+// row keeps for them (#3589). Waiting for you and Today both draw it; a place says only what differs:
+//   select: false   no batch box (Today lists four lines, there is nothing to batch)
+//   multi           the list is in batch mode: a click on the sentence ticks the box
+//   open            what a click on the sentence and Details do
+//   close           how the item is closed, when the place has its own way (Today's one Undo)
+//   sub, pills      a grey second line, and extra pills before the age
+//   attrs, mainAttrs  what the place hangs on the row and on its sentence
+function bauRow(entry, { select = true, multi = false, open, close = null, sub = "", pills = [], attrs = {}, mainAttrs = {} } = {}) {
+  const key = doneKey(entry), done = openSessionDone.has(key), checked = select && openSelected.has(key);
+  const who = openCounterpart(entry), { title, quote, level: quoteLevel } = openDisplayTitle(entry);
+  const draft = threadDraft(entry), late = entry.t.due && entry.t.due < calendarDay(REM.as_of) && !staleEntry(entry);
+  const task = rowTask(entry), taskNode = !done && task ? taskStatusNode(task, entry) : null;
+  let row = null;
+  const shut = close || ((isDone, state, until) => bauCloseEntry(entry, isDone, state, until));
+
+  const selBox = select ? el("button", { type: "button", class: "bau-selbox bau-edge-col", role: "checkbox", "aria-checked": String(checked),
+    "aria-label": t("Batch select"), text: checked ? "✓" : "" }) : null;
+  if (selBox) selBox.onclick = ev => {
+    ev.stopPropagation();
+    if (checked) openSelected.delete(key); else { openMultiMode = true; openSelected.add(key); }
+    redrawKeepingScroll();
+  };
+
+  const circle = el("button", { type: "button", class: "bau-circle", "aria-label": t(done ? "Undo" : "Mark done"),
+    title: t(done ? "Undo" : "Mark done"), text: done ? "✓" : "" });
+  circle.onclick = ev => { ev.stopPropagation(); shut(!done, "done", null, row); };
+
+  const whatNode = el("div", { class: "what", html: inline(title, entry.r.path) });
+  const whatPublic = whatNode.cloneNode(true);
+  whatPublic.querySelectorAll(".private").forEach(n => n.remove());
+  const allPrivate = (whatNode.querySelector(".private") && !/[\p{L}\p{N}]/u.test(whatPublic.textContent || ""))
+    || hasPrivacy(entry.t.originalText || entry.t.text || "");
+  const snipNode = quote && !(quoteLevel && privacyLevel === "public")
+    ? el("span", { class: "bau-snip" + (quoteLevel ? " private" : ""), ...(quoteLevel ? { "data-level": quoteLevel } : {}), text: "— " + quote.replace(RAW_MARK, "") }) : null;
+  if (snipNode && quoteLevel) applyPrivacy(snipNode);
+  const mainCell = el("div", { ...mainAttrs, class: "bau-main" + (mainAttrs.class ? " " + mainAttrs.class : "") }, [
+    whatNode,
+    taskNode,
+    // An agent's own status line already says why the row is here; the grey line never repeats it under it.
+    !done && sub && !taskNode ? el("p", { class: "bau-sub row-reason", text: sub }) : null,
+    snipNode
+  ]);
+  mainCell.onclick = () => {
+    if (multi && selBox) { selBox.click(); return; }
+    open();
+  };
+  // A sentence that opens something is a button to the keyboard too, where the place says it is one.
+  if (mainAttrs.role === "button") mainCell.onkeydown = ev => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    ev.preventDefault();
+    mainCell.onclick();
+  };
+
+  const whoCell = el("div", { class: "bau-who" }, [
+    el("a", { href: href(who), text: threadWho(who) })
+  ]);
+
+  const closedState = openSessionStates.get(key) || "done";
+  const closedWord = closedState === "skipped" ? (uiLanguage === "zh" ? "已推迟 · 撤销" : "Snoozed · Undo")
+    : closedState === "ignored" ? (uiLanguage === "zh" ? "已忽略 · 撤销" : "Ignored · Undo") : t("Done · Undo");
+  const rest = el("div", { class: "bau-rest" }, [
+    done ? el("button", { type: "button", class: "bau-undo-btn", text: closedWord }) : null,
+    ...(done ? [] : pills.map(word => el("span", { class: "bau-pill kind reader-tag", text: word }))),
+    !done && draft ? el("span", { class: "bau-pill reader-status", text: t("Draft") }) : null,
+    !done && (entry.mergedCount || 1) > 1 ? el("span", { class: "bau-pill merge reader-tag", text: t("Merged {n}", { n: entry.mergedCount }) }) : null,
+    !done ? el("span", { class: "when reader-status" + (late ? " overdue reader-warning" : ""), text: threadAge(entry.t) }) : null
+  ]);
+  if (done) rest.querySelector(".bau-undo-btn").onclick = ev => { ev.stopPropagation(); shut(false, "done", null, row); };
+
+  const snoozeBtn = el("button", { type: "button", class: "bau-hbtn", text: t("Snooze") });
+  snoozeBtn.onclick = ev => { ev.stopPropagation(); laterChooser(snoozeBtn.parentElement, until => () => shut(true, "skipped", until, row)); };
+  const openBtn = el("button", { type: "button", class: "bau-hbtn g", text: t("Details →") });
+  openBtn.onclick = ev => { ev.stopPropagation(); open(); };
+  const hoverActs = el("div", { class: "bau-hover-acts" }, [snoozeBtn, openBtn]);
+
+  row = el("li", { ...attrs, class: "thread bau-row " + entry.t.dir + (select ? "" : " bau-solo") + (checked ? " sel" : "") + (done ? " done-inline" : "")
+    + (allPrivate ? " private-item" : "") + (attrs.class ? " " + attrs.class : "") }, [
+    selBox, circle, mainCell, whoCell, el("div", { class: "bau-right" }, [rest, hoverActs])
+  ]);
+  return row;
+}
 function bauRenderDetail(main, current, visibleList, dir, tag) {
   const key = doneKey(current), idx = Math.max(0, visibleList.findIndex(e => doneKey(e) === key));
   const who = openCounterpart(current), { title, quote, level: quoteLevel } = openDisplayTitle(current);
@@ -147,7 +230,7 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   wrap.appendChild(el("div", { class: "bau-dtop" }, [
     back,
     el("div", { class: "bau-dpos" }, [
-      el("span", { class: "bau-pill", text: group.label }),
+      el("span", { class: "bau-pill reader-tag", text: group.label }),
       el("span", { text: `${String(idx + 1).padStart(2, "0")} / ${String(visibleList.length).padStart(2, "0")} · ${t("Auto-advances after action")}` })
     ]),
     el("div", { class: "bau-dnav" }, [prevBtn, nextBtn])
@@ -158,7 +241,7 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   paper.appendChild(el("div", { class: "bau-phead" }, [
     el("div", {}, [el("a", { class: "bau-pwho", href: href(who), text: threadWho(who) }),
       whoOrg ? el("span", { class: "bau-porg", text: "· " + whoOrg }) : null]),
-    el("span", { class: "when" + (late ? " overdue" : ""), text: threadAge(current.t) })
+    el("span", { class: "when reader-status" + (late ? " overdue reader-warning" : ""), text: threadAge(current.t) })
   ]));
   paper.appendChild(el("h2", { class: "bau-ptitle", html: inline(title, current.r.path) }));
 
@@ -185,7 +268,7 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   if (mergedPages.length) {
     paper.appendChild(el("div", { class: "bau-rel-foot" }, [
       el("span", { class: "bau-rel-k", text: t("Related pages") }),
-      ...mergedPages.map(p => el("a", { class: "bau-rel-chip", href: href(p), text: pageName(p) + " · " + singular(p.category) }))
+      ...mergedPages.map(p => el("a", { class: "bau-rel-chip reader-tag", href: href(p), text: pageName(p) + " · " + singular(p.category) }))
     ]));
   }
 
@@ -268,7 +351,7 @@ function taskView(kind) {
     // #3438: show the "no changes last night" empty state ONLY when neither claims nor rewritten pages exist.
     else if (!hasRewrites) main.appendChild(emptyState(firstBuild() ? "No changes yet — this is the first build." : "No page content changed last night"));
     if (hasRewrites) main.appendChild(localDatesIn(el("div", { class: "changed-pages" }, [sectionHead("Pages rewritten", "Current context"),
-      el("ul", { class: "hits" }, pass.changed.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
+      el("ul", { class: "hits reader-sheet" }, pass.changed.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
     // REM's own run history stays out of the sidebar (D-03); this is its only door.
     main.appendChild(el("a", { class: "rem-activity", href: "#view=activity", text: t("REM activity →") }));
     // Questions & connections left the sidebar too (2026-11-09); its route stays and this is its door.
@@ -369,11 +452,11 @@ function taskView(kind) {
   } else {
     const dirbar = el("div", { class: "bau-dirbar" });
     const dirs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
-      el("a", { class: "bau-dir" + (d.id === activeDir ? " on" : ""), role: "tab", "aria-selected": String(d.id === activeDir),
+      el("a", { class: "bau-dir control-tab" + (d.id === activeDir ? " on" : ""), role: "tab", "aria-selected": String(d.id === activeDir),
         href: openHref({ dir: d.id, tag: "", item: "" }) }, [
         t(d.title), el("span", { class: "bau-dir-n", text: String(d.items.filter(e => !openSessionDone.has(doneKey(e))).length) })
       ])));
-    const multiBtn = el("button", { type: "button", class: "bau-mode-btn", "aria-pressed": "false", text: "□ " + t("Batch select") });
+    const multiBtn = el("button", { type: "button", class: "bau-mode-btn control-choice", "aria-pressed": "false", text: "□ " + t("Batch select") });
     multiBtn.onclick = () => { openMultiMode = true; redrawKeepingScroll(); };
     dirbar.append(dirs, el("div", { class: "bau-dir-r" }, [multiBtn]));
     shell.appendChild(dirbar);
@@ -401,10 +484,10 @@ function taskView(kind) {
   ]) : null;
   const tagbar = el("nav", { class: "bau-tagbar open-chips", "aria-label": t("Filter the open items") }, [
     el("div", { class: "bau-tags" }, [
-      el("a", { class: "bau-tag chip" + (tag ? "" : " on"), href: openHref({ dir: activeDir, tag: "", item: "" }) }, [
+      el("a", { class: "bau-tag chip control-choice" + (tag ? "" : " on"), "aria-current": tag ? null : "true", href: openHref({ dir: activeDir, tag: "", item: "" }) }, [
         t("All"), el("span", { class: "chip-n", text: String(dirBucket.items.filter(e => !openSessionDone.has(doneKey(e))).length) })
       ]),
-      ...inlineTags.map(c => el("a", { class: "bau-tag chip" + (c.id === tag ? " on" : ""),
+      ...inlineTags.map(c => el("a", { class: "bau-tag chip control-choice" + (c.id === tag ? " on" : ""), "aria-current": c.id === tag ? "true" : null,
         href: openHref({ dir: activeDir, tag: c.id === tag ? "" : c.id, item: "" }) }, [
         c.label, el("span", { class: "chip-n", text: String(c.n) })
       ]))
@@ -416,7 +499,7 @@ function taskView(kind) {
   for (const sec of sections) {
     const secKeys = sec.items.map(doneKey);
     const allSecSelected = secKeys.length > 0 && secKeys.every(k => openSelected.has(k));
-    const secEl = el("section", { class: "task-band bau-group" });
+    const secEl = el("section", { class: "task-band bau-group reader-sheet" });
     const ghead = el("div", { class: "bau-ghead" + (allSecSelected ? " sel" : "") });
     const selGroupBtn = el("button", { type: "button", class: "bau-gh-sel", text: (allSecSelected ? "☑ " + t("Clear group") : "□ " + t("Select group")) });
     selGroupBtn.onclick = () => {
@@ -436,66 +519,8 @@ function taskView(kind) {
 
     const ul = el("ul", { class: "threads bau-list" });
     for (const entry of sec.items) {
-      const key = doneKey(entry), done = openSessionDone.has(key), checked = openSelected.has(key);
-      const who = openCounterpart(entry), { title, quote, level: quoteLevel } = openDisplayTitle(entry);
-      const draft = threadDraft(entry), late = entry.t.due && entry.t.due < calendarDay(REM.as_of) && !staleEntry(entry);
-      const task = rowTask(entry), taskNode = !done && task ? taskStatusNode(task, entry) : null;
-
-      const selBox = el("button", { type: "button", class: "bau-selbox bau-edge-col", role: "checkbox", "aria-checked": String(checked),
-        "aria-label": t("Batch select"), text: checked ? "✓" : "" });
-      selBox.onclick = ev => {
-        ev.stopPropagation();
-        if (checked) openSelected.delete(key); else { openMultiMode = true; openSelected.add(key); }
-        redrawKeepingScroll();
-      };
-
-      const circle = el("button", { type: "button", class: "bau-circle", "aria-label": t(done ? "Undo" : "Mark done"),
-        title: t(done ? "Undo" : "Mark done"), text: done ? "✓" : "" });
-      circle.onclick = ev => { ev.stopPropagation(); bauCloseEntry(entry, !done); };
-
-      const whatNode = el("div", { class: "what", html: inline(title, entry.r.path) });
-      const whatPublic = whatNode.cloneNode(true);
-      whatPublic.querySelectorAll(".private").forEach(n => n.remove());
-      const allPrivate = (whatNode.querySelector(".private") && !/[\p{L}\p{N}]/u.test(whatPublic.textContent || ""))
-        || hasPrivacy(entry.t.originalText || entry.t.text || "");
-      const snipNode = quote && !(quoteLevel && privacyLevel === "public")
-        ? el("span", { class: "bau-snip" + (quoteLevel ? " private" : ""), ...(quoteLevel ? { "data-level": quoteLevel } : {}), text: "— " + quote.replace(RAW_MARK, "") }) : null;
-      if (snipNode && quoteLevel) applyPrivacy(snipNode);
-      const mainCell = el("div", { class: "bau-main" }, [
-        whatNode,
-        taskNode,
-        snipNode
-      ]);
-      mainCell.onclick = () => {
-        if (isMulti) { selBox.click(); return; }
-        openBatchQueue = null;
-        location.hash = openHref({ dir: activeDir, tag, item: openItemId(entry) });
-      };
-
-      const whoCell = el("div", { class: "bau-who" }, [
-        el("a", { href: href(who), text: threadWho(who) })
-      ]);
-
-      const closedState = openSessionStates.get(key) || "done";
-      const closedWord = closedState === "skipped" ? (uiLanguage === "zh" ? "已推迟 · 撤销" : "Snoozed · Undo")
-        : closedState === "ignored" ? (uiLanguage === "zh" ? "已忽略 · 撤销" : "Ignored · Undo") : t("Done · Undo");
-      const rest = el("div", { class: "bau-rest" }, [
-        done ? el("button", { type: "button", class: "bau-undo-btn", text: closedWord }) : null,
-        !done && draft ? el("span", { class: "bau-pill", text: t("Draft") }) : null,
-        !done && (entry.mergedCount || 1) > 1 ? el("span", { class: "bau-pill merge", text: t("Merged {n}", { n: entry.mergedCount }) }) : null,
-        !done ? el("span", { class: "when" + (late ? " overdue" : ""), text: threadAge(entry.t) }) : null
-      ]);
-      if (done) rest.querySelector(".bau-undo-btn").onclick = ev => { ev.stopPropagation(); bauCloseEntry(entry, false); };
-
-      const snoozeBtn = el("button", { type: "button", class: "bau-hbtn", text: t("Snooze") });
-      snoozeBtn.onclick = ev => { ev.stopPropagation(); laterChooser(snoozeBtn.parentElement, until => () => bauCloseEntry(entry, true, "skipped", until)); };
-      const openBtn = el("button", { type: "button", class: "bau-hbtn g", text: t("Details →") });
-      openBtn.onclick = ev => { ev.stopPropagation(); openBatchQueue = null; location.hash = openHref({ dir: activeDir, tag, item: openItemId(entry) }); };
-      const hoverActs = el("div", { class: "bau-hover-acts" }, [snoozeBtn, openBtn]);
-
-      ul.appendChild(el("li", { class: "thread bau-row " + entry.t.dir + (checked ? " sel" : "") + (done ? " done-inline" : "") + (allPrivate ? " private-item" : "") }, [
-        selBox, circle, mainCell, whoCell, el("div", { class: "bau-right" }, [rest, hoverActs])
-      ]));
+      ul.appendChild(bauRow(entry, { multi: isMulti,
+        open: () => { openBatchQueue = null; location.hash = openHref({ dir: activeDir, tag, item: openItemId(entry) }); } }));
     }
     secEl.appendChild(ul);
     shell.appendChild(secEl);
@@ -568,9 +593,9 @@ function openChips(entries, active) {
   // The two states first, then places by how many rows they hold; a place with one row filters nothing worth a chip.
   const chips = [...found.values()].filter(chip => chip.id.startsWith("state:") || chip.n > 1 || chip.id === active)
     .sort((a, b) => Number(b.id.startsWith("state:")) - Number(a.id.startsWith("state:")) || b.n - a.n).slice(0, 12);
-  const all = el("a", { class: "chip" + (active ? "" : " on"), href: "#view=open", "aria-current": active ? null : "true", text: t("All") });
+  const all = el("a", { class: "chip control-choice" + (active ? "" : " on"), href: "#view=open", "aria-current": active ? null : "true", text: t("All") });
   return el("nav", { class: "open-chips", "aria-label": t("Filter the open items") }, [all, ...chips.map(({ id, label, n }) =>
-    el("a", { class: "chip" + (id === active ? " on" : ""), href: "#view=open" + (id === active ? "" : "&tag=" + encodeURIComponent(id)),
+    el("a", { class: "chip control-choice" + (id === active ? " on" : ""), href: "#view=open" + (id === active ? "" : "&tag=" + encodeURIComponent(id)),
       "aria-current": id === active ? "true" : null, title: id === active ? t("Clear this filter") : null }, [label, " ", el("span", { class: "chip-n", text: String(n) })]))]);
 }
 // With a filter on, one action for every row it shows, in words with the number: it asks nothing more, each row is
@@ -579,9 +604,9 @@ function bulkBar(entries) {
   if (!entries.length) return emptyState("Nothing open under this filter", "Show everything open →", "#view=open");
   if (!liveHere()) return snapshotCloseLine();
   const n = entries.length, bar = el("div", { class: "bulk-bar handoff-line" });
-  const done = el("button", { type: "button", class: "btn-line bulk-done", text: t("Mark all {n} done", { n }) });
+  const done = el("button", { type: "button", class: "btn-line bulk-done", "data-action": "", text: t("Mark all {n} done", { n }) });
   done.onclick = () => closeAll(entries);
-  const later = el("button", { type: "button", class: "btn-quiet strip-later bulk-later", text: t("Put all {n} off until…", { n }) });
+  const later = el("button", { type: "button", class: "btn-quiet strip-later bulk-later", "data-action": "", text: t("Put all {n} off until…", { n }) });
   later.onclick = () => laterChooser(bar, until => () => closeAll(entries, "skipped", until));
   bar.append(done, later);
   return bar;
@@ -645,9 +670,12 @@ function todayCards(list, groups, counts = null) {
   const covering = rows.reduce((n, row) => n + row.group.entries.length + row.also.reduce((sum, item) => sum + item.group.entries.length, 0), 0);
   const total = Math.max(counts?.mine || 0, covering);
   return el("section", { class: "today-brief", "aria-label": t("Needs you") }, [
-    el("ol", { class: "today-rows" }, [sent, ...rows.map((row, i) => compactRow(row, i, rows.length)),
-      total > covering ? el("li", { class: "today-row today-more" }, [
-        el("a", { class: "today-more-open", href: "#view=open", text: t("+{n} more · all {total}", { n: total - covering, total }) })]) : null]),
+    sent,
+    // The same elevated list Waiting for you draws, with the same rows in it (#3603).
+    el("div", { class: "task-band bau-group today-list reader-sheet" }, [
+      el("ul", { class: "threads bau-list today-rows" }, [...rows.map((row, i) => todayLine(row, i, rows.length)),
+        total > covering ? el("li", { class: "today-more" }, [
+          el("a", { class: "today-more-open", href: "#view=open", text: t("+{n} more · all {total}", { n: total - covering, total }) })]) : null])]),
     open ? el("aside", { id: "today-detail", class: "today-detail", role: "dialog", "aria-label": t("{name}: what is being asked", { name: threadWho(open.r) }) },
       [personCard(open, true, groups.length, groups.indexOf(open)),
        // flatMap, not map: a map of [separator, link] pairs is a list of lists, and a list handed to el() as one child
@@ -678,7 +706,7 @@ function approvalHeader() {
   // an item waiting for the owner to fill a gap is not approved by it. With none that can go there is no button,
   // never a greyed one or a "0" (TOP10 #9); an Undo that brings items back draws the widget again, button and all.
   const ready = readyCount(items);
-  const button = ready || askCount(items) ? el("button", {id: "approve-all", class: "btn-line approve-all", type: "button", text: approvalTitle(items)}) : null;
+  const button = ready || askCount(items) ? el("button", {id: "approve-all", class: "btn-line approve-all", "data-action": "", type: "button", text: approvalTitle(items)}) : null;
   if (button) {
     button.disabled = !REM.live;
     button.onclick = () => openApprovalSheet(REM.approval_outcomes || []);
@@ -718,8 +746,8 @@ function flowApprovalRow(item) {
   const join = uiLanguage === "zh" ? "、" : ", ";
   const to = (item.to_names || []).join(join), what = (item.what || []).filter(Boolean).join(uiLanguage === "zh" ? "；" : "; ");
   const result = el("p", {class: "approval-result quiet-line", role: "status"});
-  const yes = el("button", {type: "button", class: "btn-act flow-yes", text: t(item.waiting ? "They agreed" : "Approve")});
-  const no = el("button", {type: "button", class: "btn-quiet flow-no", text: t(item.waiting ? "They did not agree" : "Don't send")});
+  const yes = el("button", {type: "button", class: "btn-act flow-yes", "data-action": "", text: t(item.waiting ? "They agreed" : "Approve")});
+  const no = el("button", {type: "button", class: "btn-quiet flow-no", "data-action": "", text: t(item.waiting ? "They did not agree" : "Don't send")});
   const when = new Date(item.expires).toLocaleString(uiLanguage === "zh" ? "zh-CN" : "en-GB", {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
   let request = null;
   if (item.waiting) {
@@ -731,7 +759,7 @@ function flowApprovalRow(item) {
   }
   const row = el("section", {class: "approval-row flow-row", "data-flow": item.flow_id}, [el("div", {class: "approval-content"}, [
     el("strong", {text: to}),
-    el("span", {class: "kind-badge", text: t(item.waiting ? "Waiting for {name} to agree" : "Before it goes", {name: item.approver_name})}),
+    el("span", {class: "kind-badge reader-status", text: t(item.waiting ? "Waiting for {name} to agree" : "Before it goes", {name: item.approver_name})}),
     el("p", {class: "approval-subject", text: t("“{what}” would go to {to}.", {what, to})}),
     el("p", {class: "flow-why", title: item.rule || null, text: flowWhy(item)}),
     request,
@@ -760,8 +788,8 @@ function approvalStatus(value) {
 function openApprovalSheet(items) {
   const bodies = {}, rows = [];
   let busy = false;
-  const confirm = el("button", {id: "approval-confirm", type: "button", class: "btn-act", text: t("Confirm")});
-  const close = el("button", {type: "button", class: "btn-quiet", text: t("Close")});
+  const confirm = el("button", {id: "approval-confirm", type: "button", class: "btn-act", "data-action": "", text: t("Confirm")});
+  const close = dismissControl("btn-quiet", { legacyText: t("Close") });
   const notice = el("p", {class: "quiet-line", role: "status"});
   const list = el("div", {class: "approval-list"});
   const dialog = el("dialog", {id: "approval-sheet", "aria-labelledby": "approval-title"}, [
@@ -778,14 +806,14 @@ function openApprovalSheet(items) {
     const result = el("p", {class: "approval-result quiet-line", role: "status"});
     const content = el("div", {class: "approval-content"}, [
       el("strong", {text: item.to || item.title}),
-      el("span", {class: "kind-badge", text: t({reply: "Reply", handled: "Already handled", task: "Task"}[item.kind] || item.kind)}),
+      el("span", {class: "kind-badge reader-tag", text: t({reply: "Reply", handled: "Already handled", task: "Task"}[item.kind] || item.kind)}),
       item.subject ? el("p", {class: "approval-subject", text: item.subject}) : null,
       el("p", {class: "approval-preview", text: (item.body || item.text || "").split("\n").find(line => line.trim()) || ""})]);
     const row = el("section", {class: "approval-row"}, [el("label", {}, [check, content]), result]);
     if (item.kind === "reply") {
-      const text = el("textarea", {"aria-label": t("Reply body"), "data-keep": "approval:" + item.id});
+      const text = el("textarea", {class: "control-field", "aria-label": t("Reply body"), "data-keep": "approval:" + item.id});
       text.value = item.body || "";
-      const save = el("button", {type: "button", class: "btn-quiet", text: t("Save reply")});
+      const save = el("button", {type: "button", class: "btn-quiet", "data-action": "", text: t("Save reply")});
       const warning = el("p", {class: "quiet-line", role: "status", text: item.blocked ? t("Fill the marked part first") : ""});
       const details = el("details", {open: !!item.blocked}, [el("summary", {text: t("Review reply")}), text, save, warning]);
       // Boolean HTML attributes must be absent when false.
@@ -953,10 +981,8 @@ function passSummary() {
 function notebookLanguages() {
   const languages = REM.your_languages || [];
   // REM detects the languages you write (D-103); settings shows them, with no command to change them (D-60).
-  // The sheet's own row grammar: a label on the left, its answer on the right, no sentence to parse.
-  return el("div", { class: "set-row notebook-languages" }, [
-    el("div", { class: "set-k", text: t("Notebook languages") }),
-    el("div", { class: "set-value", text: (languages.map(nativeName).join(" · ") || t("Unknown")) + " · " + t(REM.languages_from || "detected") })]);
+  return el("div", { class: "notebook-languages" }, [
+    el("div", { text: t("Notebook languages") + (uiLanguage === "zh" ? "：" : ": ") + (languages.map(nativeName).join(" · ") || t("Unknown")) + " — " + t(REM.languages_from || "detected") })]);
 }
 // A page without a Chinese version keeps its original words everywhere; opening
 // it in the live reader queues the translation once and says so under the title.
@@ -1159,7 +1185,7 @@ function todoSection() {
   const empty = tasks.length ? null : !notes.length ? t("No open to-dos.")
     : [todos.read_at && !todos.error ? t("Microsoft To Do has no open to-dos.") : null, ...notes].filter(Boolean).join(" ");
   return el("section", {class: "day-plan todos", "aria-label": t("To-dos")}, [el("h2", {text: t("To-dos")}),
-    tasks.length ? el("ul", {class: "day-plan-list"}, tasks.slice(0, limit).map(task => todoRow(task, today))) : el("p", {class: "todo-empty", text: empty}),
+    tasks.length ? el("ul", {class: "day-plan-list"}, tasks.slice(0, limit).map(task => todoRow(task, today))) : el("p", {class: "todo-empty reader-empty", text: empty}),
     tasks.length > limit ? el("p", {text: t("{n} more to-dos in Microsoft To Do.", {n: tasks.length - limit})}) : null,
     ...(tasks.length ? notes.map(text => el("p", {class: "todo-note", text})) : [])]);
 }
@@ -1228,7 +1254,11 @@ function putOffNote(entry) {
 function overview() {
   document.querySelector(".bau-toast")?.remove();
   const cur = typeof route === "function" ? route() : {};
-  const showCalendar = cur.view === "agenda" || cur.category === "agenda";
+  // The calendar is a part of Today, under the cards (owner, 2026-11-19: «把我的日程放在 today 里面的一个 component»).
+  // #3476 drew it only at the agenda address, so from Today it read as deleted (#3603, owner 2026-12-01: «日历的
+  // UI 为什么没有了呢»), and the week's weather, which lives in its strip, went with it. The agenda address still
+  // opens it expanded and scrolls to it.
+  const atCalendar = cur.view === "agenda" || cur.category === "agenda";
   const main = document.getElementById("main"), inDeck = !!document.activeElement?.closest("#main .qcard");
   // Draw into a list, then swap it in (2026-11-30): a builder that throws half-way used to leave #main emptied, so one
   // bad node in the drawer's "also on this" line turned a click into a blank page. Now the page a moment ago stays.
@@ -1248,13 +1278,13 @@ function overview() {
     parts = [...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, first, ticked), workStrip(),
       todayNextLine(),
       el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || first, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
-      showCalendar ? todayCalendar() : null, staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean)];
+      todayCalendar(), staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean)];
   } catch (error) {
     main.replaceChildren(...previous);   // a draw that fails puts back what was there, never a blank page
     throw error;
   }
   main.append(...parts);
-  if (showCalendar) tcalScroll();
+  if (atCalendar || document.querySelector("#main .today-cal .cal-scroll")) tcalScroll();
   if (inDeck) focusRaisedCard();  // a redraw (a save confirmed, new mail) never takes the keyboard out of the deck
 }
 function scheduleFailure() {
@@ -1369,7 +1399,12 @@ function nightUsage(asOf) {
     return [estimates.length === usage.length ? estimate : t("{estimate} (recorded runs only)", { estimate })];
   });
   const compact = new Intl.NumberFormat(uiLocale(), { notation: "compact", maximumFractionDigits: 1 });
-  const status = !rows.length ? t("No model calls recorded") : total == null ? t("Token count unavailable")
+  // A night of runs whose runner kept no token count is not a night with no model calls (#3603: «没有记录到模型调用»
+  // sat over a curve of ninety runs). The line counts the runs the curve under it draws, whatever their age, and
+  // says that their tokens were not recorded.
+  const ran = hypnoScale(asOf).segments.reduce((n, segment) => n + segment.list.filter(run => runBand(run) !== "awake").length, 0);
+  const status = !rows.length ? (ran ? t(ran === 1 ? "{n} run · tokens not recorded" : "{n} runs · tokens not recorded", { n: ran }) : t("No model calls recorded"))
+    : total == null ? t("Token count unavailable")
     : t(partial ? "{n} tokens recorded · partial" : "{n} tokens", { n: compact.format(total) });
   return { summary: [status, ...allowance], tokens, partial };
 }
@@ -1720,11 +1755,19 @@ function todayNext() {
       "aria-label": (day === today ? agT("Today") + agT(", ") : "") + agDate(day) + agT(", ") + (n ? agCount(n) : agT("nothing")) }, [
       el("span", { class: "tnext-wd", text: agFormat(day, { weekday: "narrow" }) }), el("span", { class: "tnext-num", text: String(Number(day.slice(8))) }),
       el("span", { class: "tnext-dots", "aria-hidden": "true", text: "•".repeat(Math.min(3, n)) })]);
-    b.onclick = () => { todayCal.day = day; location.hash = "#view=agenda"; };
+    b.onclick = () => { todayCal.day = day; overview(); document.getElementById("today-calendar")?.scrollIntoView({ block: "start", behavior: "smooth" }); };
+    b.append(...[agWeatherMark(day, true)].filter(Boolean));
     return b;
   }));
-  const all = el("a", { class: "tnext-all", href: "#view=agenda", text: agT("Full schedule ↓") });
+  const all = el("a", { class: "tnext-all", href: "#today-calendar", text: agT("Full schedule ↓") });
+  all.onclick = event => { event.preventDefault(); document.getElementById("today-calendar")?.scrollIntoView({ block: "start", behavior: "smooth" }); };
+  // Today's weather, said once in the card's own first line (#3449: compact, beside the calendar): the picture, the
+  // words and the two temperatures the night saved. No forecast for today says nothing.
+  const sky = agWeather(today);
+  const weather = sky ? el("p", { class: "tnext-wx" }, [agWeatherMark(today), el("span", { class: "tnext-wx-words", text: agWeatherSaid(sky).replace(agT(", ") + agDegrees(sky), "") }),
+    REM.weather?.place ? el("span", { class: "tnext-wx-place", text: REM.weather.place }) : null]) : null;
   return el("section", { class: "widget tnext", "aria-label": agT("Next") }, [el("div", { class: "wt" }, [icon("calendar"), el("span", { text: agT("Next") }), el("span", { class: "end" }, [all])]),
+    weather,
     under.length ? el("ul", { class: "tnext-list tnext-now" }, under.map(e => nextRow(e, nowWhen(e)))) : null,
     rows.length ? el("ul", { class: "tnext-list" }, rows) : el("p", { class: "tnext-none", text: agT("Nothing else today") }), strip]);
 }
@@ -1820,7 +1863,7 @@ function othersWidget(counts) {
   if (!counts.theirs && !counts.mine && !outcomes && !problems)
     return el("p", { id: "today-others", class: "quiet-line nothing-open", text: t("Nothing is open between you and anyone right now.") });
   // What others owe is a list to read, so it is a worded link to that list, not a big number to stare at.
-  const cell = counts.theirs ? el("a", { class: "pair-cell waiting-more", href: "#view=open", text: t("See the {n} you are waiting on others for →", { n: counts.theirs }) })
+  const cell = counts.theirs ? el("a", { class: "pair-cell waiting-more", href: openHref({ dir: "theirs", tag: "" }), text: t("See the {n} you are waiting on others for →", { n: counts.theirs }) })
     : counts.mine ? el("a", { class: "pair-cell waiting-more", href: "#view=open" }, [el("span", { text: t("Everything open") + " →" })]) : null;
   // A batch that can go names itself; a heading of "Waiting on others" over it read as if the batch were theirs.
   const ready = outcomes && (REM.approval_outcomes || []).some(item => !item.blocked);
@@ -1837,7 +1880,7 @@ function nightLine() {
   return el("div", { class: "closed" }, [n ? icon("check") : null, el("span", { text: n ? t(n === 1 ? "REM handled 1 thing overnight" : "REM handled {n} things overnight", { n }) : t("What REM did overnight") }), look]);
 }
 function openNightSheet(done) {
-  const close = el("button", { type: "button", class: "ibtn", "aria-label": t("Close") }, [icon("x")]);
+  const close = dismissControl();
   const dialog = el("dialog", { id: "night-sheet", class: "n3-sheet", "aria-labelledby": "night-title" }, [
     el("div", { class: "sheet-head" }, [el("h2", { id: "night-title", text: t("What REM did overnight") }), close]), done]);
   close.onclick = () => dialog.close();
@@ -1885,7 +1928,7 @@ function maintenance(s) {
     const line = el("p", { class: "state" }, [t("Sources: ")]);
     subs.forEach(([name, sub]) => {
       const state = !sub.enabled ? "off" : sub.adapter === "available" ? (sub.consented ? "reading" : "waiting for start") : (sub.adapter || "");
-      line.append(el("span", { class: "pill" + (state === "reading" ? "" : " quiet"), text: name + " · " + t(state) }), " ");
+      line.append(el("span", { class: "pill reader-status" + (state === "reading" ? "" : " quiet"), text: name + " · " + t(state) }), " ");
     });
     maint.appendChild(line);
   }

@@ -20,7 +20,7 @@ const UI = {
   // names do not fit under a picture at 11px, so the rail has a short word for each (the names stay in aria-label).
   en: { "Never mention": "Never", "More of this card": "More", "Waiting on you, in the rail": "Waiting", "Organisations, in the rail": "Orgs", "Agent sessions, in the rail": "Sessions", "Opportunities, in the rail": "Opps", "Memory changes, in the rail": "Changes" },
   zh: {
-    "No model calls recorded": "没有记录到模型调用",
+    "No model calls recorded": "没有记录到模型调用", "{n} run · tokens not recorded": "跑了 {n} 次 · 没有记录用量", "{n} runs · tokens not recorded": "跑了 {n} 次 · 没有记录用量", "not started yet": "还没开始",
     "Token count unavailable": "暂无 token 用量",
     "{n} tokens recorded · partial": "已记录 {n} tokens（部分）",
     "{n} tokens": "{n} tokens",
@@ -167,7 +167,6 @@ const UI = {
     "Pages are translated when you open them.": "打开页面时会翻译成中文。",
     "Getting to know them": "待了解",
     "More to learn": "还有待了解",
-    "No contacts yet": "还没有联系人",
     "No memory yet": "还没有记忆",
     "Contact · 52 weeks": "联系频率 · 52周",
     "Mail contact": "邮件往来",
@@ -195,7 +194,7 @@ const UI = {
     "At least {duration}": "至少 {duration}",
     "Outcome not recorded": "结果未记录",
     "Assistant activity · not archived": "助手活动 · 未归档",
-    "This archive keeps your turns and the final reply. Intermediate replies and tool results were not retained.": "本档案保留了你的发言和最终回复，中间回复及工具结果未被保留。",
+    "This archive keeps your turns and the agent's reply to each. This turn has no reply here, and tool results are not kept.": "本档案保留了你的每句话和智能体对它的回复。这一句在这里没有回复，工具结果不保留。",
     "Archived commands · execution order not retained": "已归档命令 · 执行顺序未保留",
     "Terminal": "终端",
     "Tool output not archived": "工具输出未归档",
@@ -238,7 +237,8 @@ const UI = {
     "Meeting location (required)": "见面地点（必填）",
     "Type your answer": "写下你的回答",
     "Your call": "我这边",
-    "1 choice left: ": "还有 1 处要选：", "{n} choices left: ": "还有 {n} 处要选：",
+    "1 choice left": "还有 1 处要选", "{n} choices left": "还有 {n} 处要选", "to choose": "待选",
+    "As proposed: {time}": "就按原定：{time}", "Choose {n} times, or enter your own.": "选 {n} 个时段，也可以手动填写。",
     "1 more person": "还有 1 人", "{n} more people": "还有 {n} 人",
     "Sent to {name}.": "已发给 {name}。",
     "Sending to {name} at {time}.": "{time} 发给 {name}。",
@@ -446,7 +446,7 @@ const UI = {
     "Show the whole letter": "展开全文",
     "REM drafted this reply from the thread.": "REM 根据这段往来起草了这封回复。",
     "Discard your changes to this reply?": "放弃对这封回复的修改？",
-    "Answer REM's question on the right first: {what}": "先在右边回答 REM 的问题：{what}",
+    "Answer in Reply assistance first: {what}": "请先在「回复辅助」中回答：{what}",
     "Reply body": "回信正文",
     "The thread": "往来邮件",
     "Skip": "跳过",
@@ -542,7 +542,7 @@ const UI = {
     "No reply needed": "无需回复", "FYI": "知会", "1d": "1 天", "{n}d": "{n} 天",
     "You can let this go today.": "今天可以不管。", "Handed over — you can let this go today.": "已交给智能体 — 今天可以不管。",
     "{n} asks on the same thing.": "{n} 条是同一件事。", "Promised, and {n} days late.": "承诺过，已经拖了 {n} 天。",
-    "Waiting {n} days for an answer.": "已经等了 {n} 天没回。", "· {name} on the same thing": "· 同一件事还有 {name}",
+    "Waiting {n} days for an answer.": "已经等了 {n} 天没回。", "On your list today.": "今天要处理。", "· {name} on the same thing": "· 同一件事还有 {name}",
     "Open {name}'s page": "打开 {name} 的页面", "+{n} more · all {total}": "还有 {n} 件 · 全部 {total} 件",
     "Also on this:": "同一件事还有：", "{channel} thread": "{channel} 会话",
     "Handing 1 thing to {agent}…": "正在把 1 件事交给 {agent}…", "Handing {n} things to {agent}…": "正在把 {n} 件事交给 {agent}…",
@@ -738,7 +738,7 @@ const UI = {
     "No agent sessions yet.": "还没有智能体会话。",
     "See what you worked on with your coding agents, including decisions and follow-ups.": "在这里回顾你与编程智能体的工作、决定和后续事项。",
     "Search sessions": "搜索会话",
-    "Search what you typed and what the agent replied": "搜你说过的话和 agent 的回复",
+    "Search messages and replies": "搜索消息和回复",
     "Agent": "智能体",
     "Agent request": "给智能体的请求",
     "Owner unconfirmed": "待确认负责人",
@@ -796,7 +796,10 @@ const UI = {
     "Write the topic first, then choose.": "先写话题，再选。",
     "How this topic flows": "这个话题怎么流动",
     "This line was not counted: {what}": "这一条没有生效：{what}",
-    "Nobody has said whose machine this is, so anything stored here asks you first. Whose is it?": "还没人说过这台机器是谁的，所以往这里存东西都会先问你。它是谁的？",
+    "Personal context asks first by default. Whose device is this?": "个人信息默认先问你。这台设备是谁的？",
+    "Marking this as yours lets personal context stay on this device by default.": "标记为你的设备后，个人信息默认可以保存在这台设备上。",
+    "Discovery source": "发现来源", "SSH endpoint": "连接地址",
+    "SSH config": "SSH 配置", "Known host": "SSH 已知主机", "SSH config · Known host": "SSH 配置 · SSH 已知主机",
     "Blocked": "已拉黑", "Stranger": "陌生人", "Contact": "联系人", "Whitelisted": "白名单", "Admin": "管理员",
     "{n} flow by themselves": "{n} 个自动", "{n} ask first": "{n} 个先问", "{n} never": "{n} 个不提",
     "You already discuss this with them": "你和对方聊过这个", "Already discussed:": "聊过：",
@@ -990,6 +993,7 @@ const UI = {
     "Best match": "最相关的结果",
     "Session id": "会话 ID",
     "{n} turn": "{n} 轮",
+    "ran {n} times": "跑了 {n} 次",
     "{n} turns": "{n} 轮",
     "{n} sessions with this title": "同标题会话 {n} 个",
     "{n} turns in all": "共 {n} 轮",
@@ -1542,8 +1546,10 @@ function toggleLangMenu(open) {
 function renderDisplayMenu() {
   const button = document.getElementById("display-menu");
   if (!button) return;
-  button.textContent = t("Display");
-  button.setAttribute("aria-label", t("Display") + ": " + t(PRIVACY_WORDS[privacyLevel][0]));
+  const [word, description, short] = PRIVACY_WORDS[privacyScope()];
+  button.textContent = t(short);
+  button.title = t(description);
+  button.setAttribute("aria-label", t(short) + " · " + t("Display") + " · " + t(word));
   button.onclick = event => { event.stopPropagation(); toggleDisplayMenu(); };
 }
 function toggleDisplayMenu(open) {
@@ -1556,12 +1562,7 @@ function toggleDisplayMenu(open) {
     item.onclick = () => { toggleDisplayMenu(false); button.focus(); if (uiLanguage !== code) document.getElementById("lang-toggle").click(); };
     return item;
   });
-  const levels = PRIVACY_LEVELS.map(level => {
-    const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyLevel), "data-level": level },
-      [el("span", { text: t(PRIVACY_WORDS[level][0]) }), el("small", { text: t(PRIVACY_WORDS[level][1]) })]);
-    item.onclick = () => { toggleDisplayMenu(false); button.focus(); setPrivacy(level); };
-    return item;
-  });
+  const levels = privacyMenuItems(toggleDisplayMenu, button);
   const { parts } = langParts();
   const cmdBtn = el("button", { type: "button", role: "menuitem", class: "dp-cmd", style: "display:block;width:100%;min-height:44px;margin-top:6px;padding:8px 12px;border:0;border-radius:var(--radius);background:var(--well);color:var(--ink);font:inherit;text-align:left;cursor:pointer", text: "⌘K · " + t("Command palette") });
   cmdBtn.onclick = () => { toggleDisplayMenu(false); openPalette(); };

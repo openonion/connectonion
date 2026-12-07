@@ -1,0 +1,2 @@
+version: v1.9.8a2
+no_visual_change: "Backend only: task records and a migration command. The reader still reads Open threads, threads.json and approvals; its visuals are those captured for 1.9.8a1."

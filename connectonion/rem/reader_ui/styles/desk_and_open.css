@@ -17,8 +17,13 @@
   .brand .name, .brand .sub { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .rail-menu { display: flex; flex-direction: column; align-items: center; flex: 1; min-height: 0; gap: 4px; }
   #nav { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  /* Every place is in the rail (#3604); a window too low for them scrolls the places, never Settings and you. */
+  @media (min-width: 641px) {
+    #nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 2px 3px; }
+    .rail-end { flex: none; padding-top: 6px; }
+  }
   .rail-end { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .nav { position: relative; flex: none; width: 56px; height: 52px; border-radius: var(--radius); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--grey); background: none; border: 0; border-left: 2px solid transparent; padding: 0; cursor: pointer;
+  .nav { position: relative; flex: none; width: 64px; height: 52px; border-radius: var(--radius); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--grey); background: none; border: 0; border-left: 2px solid transparent; padding: 0; cursor: pointer;
     text-decoration: none !important; transition: background var(--t-press) var(--ease-out), color var(--t-press) var(--ease-out), border-color var(--t-press) var(--ease-out); }
   .nav[hidden] { display: none; }
   /* A group's first place stands a little apart, a short hairline in the gap: the rail reads as a map, not a list. */
@@ -27,10 +32,11 @@
   .nav:hover { background: var(--raised); color: var(--ink); }
   .nav.active { color: var(--ink); background: var(--raised); box-shadow: var(--e1); border-left-color: var(--viridian); }
   .nav .ic, .tab .ic { width: 20px; height: 20px; }
-  .nav .w { font: var(--w-regular) var(--s-meta)/14px var(--font); white-space: nowrap; }
+  .nav .w { font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); white-space: nowrap; }
   .nav.active .w { font-weight: var(--w-bold); }
-  /* Knowledge is wider than its 56px cell at 11px (also when active). Keep the full word under its picture. */
+  /* Keep the full Knowledge label within the rail, including when selected. */
   .nav[href="#c=knowledge"] .w { letter-spacing: -.06em; }
+  .nav[href="#c=knowledge"].active .w { letter-spacing: -.09em; }
   .nav .n { position: absolute; top: 1px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--ink); color: var(--paper);
     font: var(--w-bold) var(--s-meta)/16px var(--font); text-align: center; pointer-events: none; }
   .nav .n.open { background: var(--viridian); color: var(--on-green); }
@@ -51,8 +57,6 @@
     background: var(--ink); color: var(--paper); font: var(--w-regular) var(--s-meta)/1.6 var(--font); padding: 3px 8px; border-radius: var(--radius);
     transition: opacity var(--t-press) var(--ease-out), transform var(--t-press) var(--ease-out); }
   .nav.you:hover .you-name, .nav.you:focus-visible .you-name { opacity: 1; transform: translate(0, -50%); }
-  /* A window too low for even 更多, Settings and you: only then does the rail scroll. */
-  @media (max-height: 279px) and (min-width: 641px) { .rail { overflow-y: auto; scrollbar-width: none; } }
 
   /* the top bar: where you are, the ⌘K bar (search; ⌘K opens the palette), REM's state */
   .top { display: flex; align-items: center; gap: var(--u3); height: 76px; padding: 0 40px; }
@@ -118,31 +122,34 @@
   .privacy-legend i { display: inline-block; width: 8px; height: 8px; border-radius: var(--r-cell); }
   .privacy-legend i.personal { background: var(--tint-amber); border: var(--hair) solid var(--amber); }
   .privacy-legend i.sensitive { background: var(--tint-red); border: var(--hair) solid var(--red); }
-  /* Cover sensitive: the passage is a curtain until it is lifted, one at a time. Its words are transparent on a
-     solid bar (a redaction, not a blur a screenshot could sharpen), unselectable, and its name to a screen reader is
-     the curtain's own words, not the passage. */
-  :root.privacy-cover .curtain:not(.lifted) { color: transparent !important; background: var(--tint-red); outline: var(--hair) solid var(--red); outline-offset: calc(-1 * var(--hair)); cursor: pointer; user-select: none; -webkit-user-select: none;
-    border-radius: var(--r-cell); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-  :root.privacy-cover .curtain:not(.lifted) * { color: transparent !important; background: none; border-color: transparent !important; pointer-events: none; }
-  :root.privacy-cover .curtain:not(.lifted)::before { content: attr(data-curtain); padding: 0 6px; color: var(--red); font-size: var(--s-ui); font-weight: var(--w-bold); white-space: nowrap; }
+  /* Cover sensitive (#3604): a covered passage is frosted glass, the way a chat app hides a spoiler, not a red bar.
+     What is blurred is a stand-in of the same length (privacy_and_theme.js frostCover); the passage's own words are
+     out of the document until it is cleared, so a selection, the browser's find, a screen reader, a print and a
+     sharpened screenshot all get nothing. It keeps its place and its line breaks, so clearing it moves nothing.
+     Neutral on purpose: porcelain in light, Obsidian in dark; the level is said by its name, not by a colour. */
+  :root.privacy-cover .curtain:not(.lifted) { cursor: pointer; user-select: none; -webkit-user-select: none; border-radius: var(--r-cell);
+    background: var(--frost-grain), var(--frost); background-size: var(--frost-grain-size), auto;
+    -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  :root.privacy-cover .curtain:not(.lifted) > .frost { filter: blur(var(--frost-blur)); color: var(--ink); opacity: .72; pointer-events: none; user-select: none; -webkit-user-select: none; }
+  /* Under the glass nothing keeps a colour of its own: a level chip or a link is the same grey smear as the words. */
+  .frost * { color: inherit !important; background: none !important; border-color: transparent !important; box-shadow: none !important; text-decoration: none !important; }
+  /* A covered block (a row's second line, a quoted turn) is glass as wide as its words, not as wide as its column. */
+  .frost.frost-block { display: block; width: fit-content; max-width: 100%; border-radius: var(--r-cell); background: var(--frost); }
+  :root.privacy-cover .curtain:not(.lifted):has(> .frost-block) { background: none; }
+  :root.privacy-cover .curtain:not(.lifted):hover { background-color: var(--fill-press); }
   :root.privacy-cover .curtain:not(.lifted):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-  /* A curtain inside a sentence is one word-sized bar on the sentence's own line (rc35 hunt: the label rode in front of
-     the hidden words, the bar outgrew the passage and could not wrap, and the word before it hung at a line end). The
-     bar is as long as the passage up to a cap, so a long secret does not announce its length; it wraps like a word;
-     its label sits inside it instead of adding width.
-     The cap is a length, not min(12em, 100%) (#3404): a percentage cannot resolve while a flex row measures its items,
-     so Chrome sized the bar by its whole unwrapped passage (2,000 px for a quoted sentence) and the 等你处理 line of a
-     tag or search result could not shrink below it; the page scrolled sideways. 12em fits every column the reader
-     draws, down to a 390 px phone, and the min-width: 0 below lets any row holding a bar shrink to its column. */
-  :root.privacy-cover span.curtain:not(.lifted) { display: inline-block; position: relative; max-width: 12em; overflow: hidden;
-    white-space: nowrap; vertical-align: bottom; line-height: inherit; }
   .hits .open > :not(.k) { min-width: 0; overflow-wrap: anywhere; }
-  :root.privacy-cover span.curtain:not(.lifted)::before { position: absolute; inset: 0 auto 0 0; display: flex; align-items: center;
-    max-width: 100%; overflow: hidden; content: attr(data-curtain-short); }
+  /* Cleared is not for good: a small lock after the passage covers it again. */
+  .frost-again { display: inline-flex; align-items: center; justify-content: center; width: 1.2em; height: 1.2em; margin-left: 4px; padding: 0; border: 0; border-radius: var(--r-cell);
+    background: none; color: var(--grey); line-height: 1; vertical-align: middle; cursor: pointer; }
+  .frost-again .ov-i { width: 1em; height: 1em; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .frost-again:hover { background: var(--fill-press); color: var(--ink); }
+  .frost-again:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  @media print { .frost-again { display: none; } }
   .privacy-count { margin: 8px 0 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
-  /* One item, one curtain (#3586): the other covered passages of the same row are drawn with the first bar. */
-  :root.privacy-cover .curtain.curtain-more:not(.lifted) { display: none !important; }
   /* A place closed at Public only (#3586): its name, why, how many, and the way back. */
+  /* In the middle of the page, with no rule over it: it is the whole page, not the foot of a list. */
+  .empty.public-gate { max-width: 34em; margin: 12vh auto 0; border-top: 0; text-align: center; }
   .public-gate p { margin: 8px 0 0; }
   .public-gate-n { color: var(--ink); }
   .public-gate-back { margin-top: 16px; min-height: 36px; padding: 0 16px; border: var(--hair) solid var(--rule); border-radius: var(--r-pill); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
@@ -169,18 +176,13 @@
   .ibtn { width: 38px; height: 38px; border-radius: var(--radius); display: inline-grid; place-items: center; color: var(--grey); background: none; border: 0; padding: 0; cursor: pointer; flex: none;
     transition: background var(--t-press) var(--ease-out), color var(--t-press) var(--ease-out); }
   .ibtn:hover { background: var(--well); color: var(--ink); }
-  .reader-settings .foot { display: flex; flex-direction: column; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
-  /* Three named bands instead of eleven equal rows: what the reader looks like, what it reads, what runs it.
-     A heading opens a band; the hairline belongs between rows, never directly under a heading. */
-  .set-group { display: block; padding: 2px 0 6px; }
-  .set-group + .set-group { margin-top: var(--u2); border-top: var(--hair) solid var(--rule); padding-top: var(--u2); }
-  .set-group-title { margin: 0 0 var(--u1); color: var(--grey); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); letter-spacing: 0.08em; text-transform: uppercase; }
-  .set-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--u1) var(--u3); min-height: 44px; padding: var(--u1) 0; border-top: var(--hair) solid var(--rule); }
-  /* A label is one word on a phone: it never hyphenates to two lines while a four-way segment takes the row. */
-  .set-k, .set-model-level { white-space: nowrap; }
-  .set-group-title + .set-row, .set-group-title + .set-models-runner { border-top: 0; }
-  .set-k { color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-ui) var(--font); }
-  .set-value { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-align: right; }
+  .reader-settings .foot { display: flex; flex-direction: column; color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
+  .set-row { display: flex; align-items: center; justify-content: space-between; gap: var(--u3); padding: 12px 0; border-top: var(--hair) solid var(--rule); }
+  .skin-settings-row { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 0; }
+  .skin-settings-row .skin-switch { justify-self: end; max-width: 100%; flex-wrap: wrap; }
+  .settings-skin-guide { grid-column: 1 / -1; justify-self: end; display: inline-flex; align-items: center; gap: var(--u1); min-height: var(--control-size); color: var(--ink); }
+  .settings-skin-guide svg { width: 1em; height: 1em; }
+  .set-k { color: var(--ink); font: var(--w-regular) var(--s-body)/1.4 var(--font); }
   .set-ignored { padding: 12px 0; border-top: var(--hair) solid var(--rule); }
   .set-ignored ul { list-style: none; margin: 8px 0 0; padding: 0; }
   .set-ignored li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--u3); padding: 4px 0; overflow-wrap: anywhere; }
@@ -201,16 +203,14 @@
   @media (hover: none) { .people-table .not-person.compact { position: static; transform: none; visibility: visible; min-height: 44px; background: transparent; } }
   /* Models (#3496 PR 2): a level's words and its picker stack, because a model id is long; the provider list
      under them shows an unreachable one with the command that connects it, never hiding it. */
-  .set-models { display: flex; flex-direction: column; gap: var(--u1); }
-  /* A level reads down two columns: its name in grey, its model in mono on the right, so five rows compare. */
-  .set-model-row { display: flex; flex-direction: column; gap: var(--u1); padding: var(--u1) 0; border-top: var(--hair) solid var(--rule); }
-  .set-model-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u2); min-height: 32px; }
-  .set-model-level { flex: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
-  .set-model-words { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; min-width: 0; margin-left: auto; }
-  .set-model-id { color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--mono); overflow-wrap: anywhere; }
-  .set-model-effort, .set-model-run { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
-  .set-model-run::after, .set-model-effort::before { content: "·"; margin: 0 2px; color: var(--rule); }
-  .set-model-override { min-width: 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); overflow-wrap: anywhere; }
+  .set-models { display: flex; flex-direction: column; gap: var(--u1); padding: 12px 0; border-top: var(--hair) solid var(--rule); }
+  .set-models .set-k { font-weight: var(--w-bold); }
+  .set-model-row { display: flex; flex-direction: column; gap: var(--u1); padding: 8px 0; border-top: var(--hair) solid var(--rule); }
+  .set-model-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u2); flex-wrap: wrap; }
+  /* On a phone a level's label stays one word, and its model keeps to the right when the row wraps. */
+  .set-model-level { color: var(--ink); font: var(--w-regular) var(--s-body)/1.4 var(--font); white-space: nowrap; }
+  .set-model-words, .set-model-override { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); overflow-wrap: anywhere; min-width: 0; }
+  .set-model-head .set-model-words { margin-left: auto; text-align: right; }
   .model-select, .model-stage-select { max-width: 100%; min-height: 44px; padding: 0 var(--u2); border: var(--hair) solid var(--rule);
     border-radius: var(--radius); background: var(--raised); color: var(--ink); font: var(--s-ui) var(--font); }
   .set-model-stages { color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
@@ -243,7 +243,10 @@
   .n3-seg { display: inline-flex; padding: 3px; border-radius: var(--r-pill); background: var(--well); gap: 2px; flex: none; }
   .theme-btn { height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: 0; background: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/1 var(--font); cursor: pointer; }
   .theme-btn:hover { color: var(--ink); }
-  .theme-btn.active { background: var(--raised); color: var(--ink); box-shadow: var(--e1); font-weight: var(--w-bold); }
+  /* One chosen state for every set of options: an Obsidian keycap (the Today mode switch had it first). It is the
+     primary keycap's ink, so it turns porcelain at night as that does. A view switch that changes the whole page
+     stays an ink underline; a menu row stays a tick. */
+  .theme-btn.active { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   /* A switch is a 44px target; its track and knob are drawn inside it. */
   .switch { position: relative; width: 44px; height: 44px; border: 0; padding: 0; background: none; cursor: pointer; flex: none; }
   .switch::before { content: ""; position: absolute; left: 2px; top: 10px; width: 40px; height: 24px; border-radius: var(--r-pill); background: var(--rule);
@@ -295,7 +298,7 @@
        native sheet covers the tab bar (rc35 check: the bar hid the sheet's last lines). */
     body:has(#evidence-layer:not([hidden])) .tabbar { display: none; }
     .tab { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 60px; min-height: 48px; justify-content: center; color: var(--grey);
-      font: var(--w-regular) var(--s-meta)/1.3 var(--font); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: none !important; }
+      font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: none !important; }
     .tab.active, .tab[aria-expanded="true"] { color: var(--ink); font-weight: var(--w-bold); }
     .tab .n { position: absolute; top: 0; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--ink); color: var(--paper);
       font: var(--w-bold) var(--s-meta)/16px var(--font); text-align: center; pointer-events: none; }
@@ -319,7 +322,7 @@
     font: var(--w-bold) var(--s-meta)/1 var(--font); color: var(--ink); }
   .org-mark.l { width: 46px; height: 46px; font: var(--w-bold) var(--s-ui)/1 var(--font); }
   .widget { background: var(--raised); border-radius: var(--r-card); box-shadow: var(--e1); padding: 18px 20px; animation: n3-rise var(--t-draw) var(--spring-soft) both; }
-  .wt { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--grey); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
+  .wt { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .wt .ic { width: 15px; height: 15px; }
   .big { font: var(--w-bold) var(--s-head)/1.15 var(--font); letter-spacing: -0.02em; color: var(--ink); }
   .btn-act { min-height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius); background: var(--green); color: var(--on-green) !important; box-shadow: var(--e-green);
@@ -327,7 +330,7 @@
   .btn-act:hover { background: var(--green); color: var(--on-green) !important; transform: translateY(-1px); }
   /* Green means the action is available: a disabled primary (a snapshot, an unanswered question) is a well. */
   /* aria-disabled: a Send waiting for a filled part looks unready but still answers a click with what is missing. */
-  .btn-act:disabled, .btn-act:disabled:hover, .btn-act[aria-disabled="true"], .btn-act[aria-disabled="true"]:hover { background: var(--well); color: var(--grey) !important; box-shadow: none; transform: none; }
+  .btn-act:disabled, .btn-act:disabled:hover, .btn-act[aria-disabled="true"], .btn-act[aria-disabled="true"]:hover { background: var(--rule); color: var(--grey) !important; box-shadow: none; transform: none; }
   .btn-quiet { min-height: 32px; padding: 0 10px; border-radius: var(--radius); color: var(--grey); font: var(--w-regular) var(--s-ui)/1.3 var(--font); }
   .btn-quiet:hover { color: var(--ink); background: var(--well); }
   @media (max-width: 820px), (pointer: coarse) { .btn-act, .card-acts .btn-act { min-height: 44px; } }
@@ -337,7 +340,7 @@
   /* ---- Today: Pure Obsidian REM Sleep Slab (--night) + Lucid Viridian curve + <=1% Rose-Pink dawn ---- */
   .schedule-failure, .snapshot-line { margin: 0 0 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
   .night-card .schedule-failure, .night-card .snapshot-line { color: var(--night-sub); border-left-color: var(--viridian-bright); }
-  .night-card { position: relative; z-index: 20; overflow: visible; padding: 16px 24px 12px; border-radius: var(--r-card); background: var(--night); color: var(--night-ink); box-shadow: var(--e2); animation: n3-rise var(--t-draw) var(--spring-soft) both; }
+  .night-card { position: relative; z-index: 20; overflow: visible; padding: 16px 24px 12px; border-radius: var(--r-card); background: var(--night); color: var(--night-ink); outline: var(--hair) solid var(--night-rule); box-shadow: var(--e2); animation: n3-rise var(--t-draw) var(--spring-soft) both; }
   .nh { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; color: var(--night-ink); font: var(--w-bold) var(--s-ui)/1.4 var(--font); }
   .nh-end { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
   .nh-log { position: relative; flex: none; }
@@ -401,8 +404,8 @@
   .count-line .count-scope { font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); color: var(--grey); margin-left: 6px; }
   .desk-head .nb.solo .faces { flex-direction: row; align-items: center; }
   :is(.night-card, .desk-head) .nb.solo .faces { padding: 2px 0 0; gap: 16px; }
-  :is(.night-card, .desk-head) .count-line .count { font-size: var(--s-head); }
-  :is(.night-card, .desk-head) .count-line .count-words { font-size: var(--s-ui); }
+  .desk-head .count-line .count { font-size: var(--s-display); line-height: var(--lh-tight); }
+  .desk-head .count-line .count-words { font-size: var(--s-body); }
   :is(.night-card, .desk-head) .frow { align-items: center; }
   :is(.night-card, .desk-head) .deal { flex-direction: row; gap: 6px; padding: 4px 8px 4px 4px; border-radius: var(--r-pill); }
   :is(.night-card, .desk-head) .deal .face.l { width: 30px; height: 30px; }
@@ -455,7 +458,7 @@
   }
   /* A sparse three nights (nightSparse): one grey line under the title, and the people waiting take the row. */
   .nh .nt { flex: none; white-space: nowrap; }
-  .nh .night-sum { margin-left: 8px; min-width: 0; color: var(--night-sub); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
+  .nh .night-sum { margin-left: 8px; min-width: 0; color: var(--night-sub); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .night-usage, .night-usage-caption, .night-usage-detail {
     font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .night-usage { margin: 4px 0 6px 23px; color: var(--night-ink); }
@@ -534,6 +537,13 @@
   .tnext-dots { min-height: 1em; color: var(--grey); letter-spacing: 1px; }
   .tnext .wt .end { margin-left: auto; }
   .tnext-day.today .tnext-num { font-weight: var(--w-bold); }
+  /* Today's weather in the card's first line, and each day's high under its dots (#3603, #3449): the night's saved
+     forecast, said once here and day by day in the strip. */
+  .tnext-wx { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 12px; color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .tnext-wx .cal-wx { order: 0; margin: 0; color: var(--ink); font-weight: var(--w-bold); }
+  .tnext-wx-words { color: var(--grey); font-size: var(--s-body); }
+  .tnext-wx-place { margin-left: auto; color: var(--grey); }
+  .tnext-day .cal-wx { order: 0; margin: 0; }
   .tnext-all { flex: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-decoration: none; white-space: nowrap; }
   /* rc35 hunt: a long event title made the Next widget 494px inside the 300px side column and the whole page scrolled
      sideways. A side widget is never wider than its column; a title ends in an ellipsis. */
@@ -580,7 +590,7 @@
   .bau-dir-r { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
   .bau-mode-btn { appearance: none; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--raised); color: var(--ink); padding: 6px 12px; font-size: var(--s-ui); font-weight: var(--w-bold); line-height: var(--lh-ui); font-family: var(--font); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: var(--e1); white-space: nowrap; }
   .bau-mode-btn:hover { background: var(--well); }
-  .bau-mode-btn[aria-pressed="true"] { background: var(--night); border-color: var(--night); color: var(--night-ink); box-shadow: none; }
+  .bau-mode-btn[aria-pressed="true"] { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); border-color: var(--green); }
 
   /* Top Batch Action Bar: Pure Obsidian slab, ONLY visible during multi-select */
   .bau-batchbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; background: var(--night); color: var(--night-ink); border-left: 3px solid var(--viridian-bright); border-radius: var(--radius); padding: 10px 16px; margin: 8px 0 14px; box-shadow: var(--e2); }
@@ -602,11 +612,11 @@
   .bau-tags { display: inline-flex; align-items: center; flex-wrap: nowrap; gap: 2px; padding: 3px; background: var(--well); border: var(--hair) solid var(--rule); border-radius: var(--radius); min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .bau-tags::-webkit-scrollbar { display: none; }
   .bau-tag-k { display: none; }
-  .bau-tagbar .bau-tag.chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 0; border-radius: var(--radius); background: transparent; color: var(--grey); font-size: var(--s-ui); font-weight: var(--w-regular); line-height: var(--lh-ui); font-family: var(--font); text-decoration: none; cursor: pointer; white-space: nowrap; flex: none; }
+  .bau-tags .bau-tag { flex: none; }
   .bau-tagbar .bau-tag.chip:hover { color: var(--ink); }
-  .bau-tagbar .bau-tag.chip.on { background: var(--raised); color: var(--ink); font-weight: var(--w-bold); box-shadow: var(--e1); }
+  .bau-tagbar .bau-tag.chip.on { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .bau-tagbar .bau-tag.chip .chip-n { font-family: var(--mono); font-size: var(--s-ui); color: var(--grey); }
-  .bau-tagbar .bau-tag.chip.on .chip-n { color: var(--viridian); font-weight: var(--w-bold); }
+  .bau-tagbar .bau-tag.chip.on .chip-n { color: inherit; font-weight: var(--w-bold); }
   .bau-tag-dd { position: relative; flex: none; }
   .bau-tag-dd > summary { list-style: none; height: 36px; padding: 0 12px; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--raised); box-shadow: var(--e1); color: var(--ink); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; white-space: nowrap; }
   .bau-tag-dd > summary::-webkit-details-marker { display: none; }
@@ -634,6 +644,8 @@
   .bau-list.threads { list-style: none; margin: 0; padding: 0; }
   .bau-row.thread { display: grid; grid-template-columns: 20px 24px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 54px; padding: 8px 18px 8px 10px; border-bottom: var(--hair) solid var(--rule); background: var(--raised); transition: background var(--t-press) var(--ease-out); position: relative; }
   .bau-row.thread:last-child { border-bottom: 0; }
+  /* A list with nothing to batch (Today's four lines) has no box column; the row is otherwise the same row. */
+  .bau-row.thread.bau-solo { grid-template-columns: 24px minmax(0, 1fr) auto auto; padding-left: 18px; }
   .bau-row.thread:hover { background: var(--viridian-wash); }
   .bau-row.thread.sel { background: var(--viridian-wash); }
   .bau-row.thread.done-inline { background: var(--well); }
@@ -656,6 +668,9 @@
   .bau-main .what { font-size: var(--s-body); font-weight: var(--w-regular); line-height: var(--lh-ui); color: var(--ink); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; }
   .bau-row.done-inline .bau-main .what { color: var(--grey); text-decoration: line-through; font-weight: var(--w-regular); }
   /* The quote is read in the detail (#3589): shown on hover it made the row taller and pushed the rows below. */
+  /* A grey second line under the sentence, where a place has one to say (Today: why the line is up here). */
+  .bau-sub { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
+  .bau-pill.kind { color: var(--grey); border-color: var(--rule); background: var(--well); }
   .bau-snip { display: none; font-size: var(--s-ui); line-height: var(--lh-ui); color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bau-who { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: var(--r-pill); background: var(--well); font-size: var(--s-ui); color: var(--grey); font-weight: var(--w-regular); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 158px; }
   .bau-who a { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -734,9 +749,9 @@
   @media (max-width: 880px) {
     .bau-dgrid { grid-template-columns: 1fr; }
     .bau-dirbar { flex-wrap: wrap; gap: 8px 12px; }
-    .bau-dirs { flex: 1 1 auto; min-width: 0; overflow-x: auto; gap: 14px; }
+    .bau-dirs { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; column-gap: 14px; row-gap: 0; }
     .bau-dir, .bau-dir-n, .bau-gh-sel { white-space: nowrap; }
-    .bau-row.thread, .bau-open.multi .bau-row.thread { grid-template-columns: 44px minmax(0, 1fr); gap: 6px 8px; padding: 12px 12px 12px 6px; }
+    .bau-row.thread, .bau-row.thread.bau-solo, .bau-open.multi .bau-row.thread { grid-template-columns: 44px minmax(0, 1fr); gap: 6px 8px; padding: 12px 12px 12px 6px; }
     .bau-edge-col, .bau-snip { display: none; }
     .bau-open.multi .bau-selbox { display: grid; place-items: center; opacity: 1; width: 44px; height: 44px; background: transparent; border: 0; color: transparent; }
     .bau-open.multi .bau-selbox::before { content: ""; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--grey); border-radius: var(--r-cell); background: var(--raised); color: var(--on-green); grid-area: 1 / 1; }
@@ -801,7 +816,7 @@
   .qdraft .mail-row .k { color: var(--grey); }
   .qdraft .mail-channels { padding: 3px; border-radius: var(--r-pill); background: var(--well); }
   .qdraft .mail-channels .channel { border-radius: var(--r-pill); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
-  .qdraft .mail-channels .channel.active { background: var(--raised); color: var(--ink); box-shadow: var(--e1); }
+  .qdraft .mail-channels .channel.active { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .qdraft .mail-text { color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
   .qdraft .mail-actions { border: 0; background: none; padding: 12px 18px 14px; }
   .qdraft .mail-choices { border: 0; }
@@ -829,7 +844,7 @@
   /* Two things to act on, each in words: the batch button, then the link to what others owe. */
   .pair { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
   .approval-header { display: contents; }
-  .pair-cell.waiting-more { order: 1; display: flex; align-items: center; min-height: 32px; color: var(--ink); font: var(--w-regular) var(--s-ui)/1.4 var(--font);
+  .pair-cell.waiting-more { order: 1; display: flex; align-items: center; min-height: var(--control-size); color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font);
     text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 4px; }
   .pair-cell.waiting-more:hover { text-decoration-color: var(--ink); }
   /* A batch approval is never the darkest thing on Today (#3312): a hairline outline in regular weight; the card's 发送 leads. */
@@ -910,7 +925,7 @@
   ul.threads .thread:not(:hover):not(:focus-within) .what .cite { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
   .open-chips .chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); box-shadow: var(--e-ring);
     color: var(--ink); background: var(--raised); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); text-decoration: none; }
-  .open-chips .chip.on { background: var(--ink); color: var(--paper); }
+  .open-chips .chip.on { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .open-chips .chip-n { color: var(--grey); }
   /* Each chip row says what it filters (#3157): 来源 / 标签. */
   .open-chips .bar-label { align-self: center; margin-right: 4px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
@@ -973,6 +988,10 @@
 
   @media (max-width: 640px) {
     .night-card { padding: 10px 14px 6px; }
+    .night-card .nh { flex-wrap: wrap; }
+    .night-card .nh .night-sum { display: none; }
+    .night-card .nh-end { flex: 1 0 100%; flex-wrap: wrap; }
+    .night-card .nh-end .nh-log { margin-left: auto; }
     .deal { padding: 4px 6px 2px; gap: 4px; }
     .nh .legend { display: none; }
     .nb { flex-direction: column; align-items: stretch; gap: 6px; }
@@ -1159,7 +1178,7 @@
   /* Keys (#3137): the add form and import under one disclosure; a key page's facts read like a profile card. */
   .key-adder { margin: 8px 0 20px; }
   .key-importers { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-  .key-import-lead { color: var(--grey); font: var(--s-ui) var(--font); margin: 6px 0 0; }
+  .key-import-lead { color: var(--grey); font: var(--s-body)/var(--lh-body) var(--font); margin: 6px 0 0; }
   .key-import-primary { color: var(--ink); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); margin: 6px 0 10px; }
   .key-adder > summary { cursor: pointer; color: var(--ink); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
   .key-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -1185,7 +1204,7 @@
   @keyframes key-spin { to { transform: rotate(360deg); } }
   .key-import-result.error { border-color: var(--red); border-width: var(--rule-heavy); }
   .key-import-head { margin: 0; color: var(--ink); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
-  .key-import-note, .key-import-sites { margin: 4px 0 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); overflow-wrap: anywhere; }
+  .key-import-note, .key-import-sites { margin: 4px 0 0; color: var(--grey); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); overflow-wrap: anywhere; }
   .key-import-fix { display: inline-block; margin-top: 8px; padding: 4px 8px; border: var(--hair) solid var(--rule); border-radius: var(--r-cell); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--mono); }
   .key-import-csv input { margin-top: 8px; }
   .keys-env { margin-top: 28px; max-width: 720px; }
@@ -1198,6 +1217,9 @@
   .key-summary { margin: 4px 0 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   /* Two short columns read as one line at a reading width (#3589); at the full page the second sat a screen away. */
   .keys-list { max-width: 760px; }
+  /* One scroll bar (#3451): hundreds of sign-ins scroll with the page, not in a box whose last row is cut in half. */
+  .keys-sheet { max-height: none; overflow: visible; }
+  .key-none { margin: 12px 0; }
   .key-search { width: 100%; max-width: 360px; margin: 8px 0 12px; padding: 6px 10px; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .key-group td { padding: 10px 8px 4px; border-bottom: 0; }
   .key-group-toggle { display: inline-flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
@@ -1226,12 +1248,12 @@
   /* Each fact one row, label column then value; the rows flow into two balanced columns. */
   .pc-list { columns: 2 300px; column-gap: 48px; margin: 0; }
   .pc-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding: 6px 0; break-inside: avoid; min-width: 0; }
-  .pc-k { margin: 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pc-v { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0; min-width: 0; color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .pc-k { margin: 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .pc-v { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0; min-width: 0; color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
   .pc-v > * { max-width: 100%; }
   .pc-v .val, .pc-v .val.mono > span:first-child, .pc-v .val.mono > .fact-tail { font: inherit; color: inherit; }
   /* Prose (how you know them) stops at two lines; the whole of it is one hover away. */
-  .pc-v > .val:not(.mono) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pc-v > .val:not(.mono) { overflow-wrap: anywhere; }
   .pc-v a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
   .pc-v .qual { margin-left: 6px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-tight) var(--font); white-space: nowrap; }
   .pc-inline { display: flex; flex-wrap: wrap; gap: 0 4px; }
@@ -1245,19 +1267,6 @@
   /* The switch keeps its width when its bold tab changes (#3140's longer names moved it 3 px). */
   .knowledge-switch .theme-btn { flex-direction: column; justify-content: center; }
   .knowledge-switch .theme-btn::after { content: attr(data-text); height: 0; overflow: hidden; visibility: hidden; font-weight: var(--w-bold); }
-  /* A tag row is a <p>, and the prose rule `:is(p, .thread .who, …) a` underlines every link in a paragraph at (0,2,1):
-     :is() takes its most specific argument. A bare .tag-link (0,1,0) lost and still read as an underlined word, so the
-     chip is `.tag-links a.tag-link[href]` (0,3,1), which wins wherever the two rules sit in the sheet. */
-  /* Art director, #3313: a solid --well pill in body ink was the 调查 button's exact material, and at 390 two rows of tags
-     above 调查 read as one button group. A tag is quieter than any action: second ink, a fill lighter than --well, a
-     hairline edge, 24 px tall against the button's 40. */
-  .tag-links a.tag-link[href], .session-tags a.tag-link[href] { display: inline-flex; align-items: center; box-sizing: border-box;
-    min-height: 24px; padding: 0 10px; border-radius: var(--r-pill); border: var(--hair) solid var(--rule);
-    background: var(--fill-chip); color: var(--grey); text-decoration: none;
-    overflow-wrap: anywhere; font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
-  .tag-links a.tag-link[href]:hover, .tag-links a.tag-link[href]:focus-visible,
-  .session-tags a.tag-link[href]:hover, .session-tags a.tag-link[href]:focus-visible { background: var(--well); color: var(--ink); }
-  .tag-links a.tag-link[href]:focus-visible, .session-tags a.tag-link[href]:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
   .tag-bar { margin: 0 0 16px; }
   .tag-hit { margin: 0 0 16px; }
   .tag-written { max-width: 720px; margin: 8px 0 24px; padding-bottom: 16px; border-bottom: var(--hair) solid var(--rule); }
@@ -1337,10 +1346,11 @@
   .n3-person .said-q { order: -1; color: var(--ink); quotes: none; font: var(--w-regular) var(--s-ui)/1.6 var(--font); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
   .n3-person .said-src { display: flex; gap: 6px; color: var(--grey); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
   .n3-person .tl .tl-e { display: grid; grid-template-columns: 60px 12px minmax(0, 1fr); gap: 10px; align-items: start; padding: 6px 0; border: 0; }
-  .n3-person .tl .tl-e .d { text-align: right; color: var(--grey); font: var(--w-regular) var(--s-meta)/20px var(--font); }
+  .n3-person .tl .tl-e .d { text-align: right; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .n3-person .tl .tl-e.tl-open { min-block-size: var(--control-size); }
   .n3-person .tl .tl-e .w i { display: block; width: 9px; height: 9px; margin-top: 6px; border-radius: var(--round); border: 1.6px solid var(--ink); background: none; }
   .n3-person .tl .tl-e .w i.me { background: var(--ink); }
-  .n3-person .tl .tl-e .x, .n3-person .r4-topics li .x, .n3-person .r4-told li .x { color: var(--ink); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
+  .n3-person .tl .tl-e .x, .n3-person .r4-topics li .x, .n3-person .r4-told li .x { color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
   /* Three lines a row at rest; 显示全部 shows every row whole. */
   .n3-person :is(.tl, .r4-topics ul):not(.all) .x { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .n3-person :is(.tl, .r4-topics ul):not(.all) > .later { display: none; }
@@ -1353,8 +1363,8 @@
      Flat like 往来: no card, the reading width. The same block on a person, an organisation, an agent and a device. */
   .r4-policy { max-width: 760px; margin: 24px 0 8px; padding: 0 4px; background: none; box-shadow: none; border-radius: 0; animation: none; }
   .r4-policy .wt { margin-bottom: 8px; }
-  .r4-policy .wt h2 { margin: 0; color: inherit; font: inherit; }
-  .r4-policy p { margin: 0 0 8px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .r4-policy .wt h2 { margin: 0; color: var(--ink); font: var(--w-bold) var(--s-body)/var(--lh-head) var(--font); }
+  .r4-policy p { margin: 0 0 8px; color: var(--grey); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
   .r4-policy .pol-facts { color: var(--ink); }
   .r4-policy .pol-waiting a { color: var(--ink); }
   /* What the night wrote: two lines at rest, the whole paragraph when asked. */
@@ -1370,6 +1380,7 @@
   .pol-all-b { min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
   .n3-person .r4-told .told-count { color: var(--grey); }
   .r4-policy .pol-claim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--ink); }
+  .r4-policy .pol-claim-note { flex-basis: 100%; color: var(--grey); }
   .pol-claim-b { min-height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: var(--hair) solid var(--rule); background: var(--paper); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); cursor: pointer; }
   .pol-topics, .pol-services ul { list-style: none; margin: 0 0 8px; padding: 0; }
   .pol-topics li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 6px 0; border-top: var(--hair) solid var(--rule); }
@@ -1382,8 +1393,8 @@
   .pol-choice button:hover { color: var(--ink); }
   /* The chosen answer is an Obsidian keycap, as the Today mode switch is; "by itself" alone takes the green signal,
      because it is the one answer that lets something leave without him. */
-  .pol-choice button[aria-checked="true"] { background: var(--night); color: var(--night-ink); font-weight: var(--w-bold); cursor: default; }
-  .pol-choice button[data-mode="auto"][aria-checked="true"] { color: var(--viridian-bright); }
+  .pol-choice button[aria-checked="true"] { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); cursor: default; }
+  .pol-choice button[data-mode="auto"][aria-checked="true"] { box-shadow: var(--e-signal); }
   .pol-group[data-group="auto"] .pol-group-k { color: var(--viridian); }
   .r4-policy[aria-busy="true"] .pol-choice { opacity: .5; pointer-events: none; }
   .pol-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 8px; padding-top: 8px; border-top: var(--hair) solid var(--rule); }
@@ -1393,7 +1404,7 @@
   .pol-services li { padding: 6px 0; border-top: var(--hair) solid var(--rule); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
   .pol-changes { list-style: none; margin: 0; padding: 0; }
   .pol-changes li { padding: 8px 0; border-top: var(--hair) solid var(--rule); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
-  .pol-changes p { margin: 2px 0 0; color: var(--grey); }
+  .pol-changes p { margin: 2px 0 0; color: var(--grey); font-size: var(--s-body); }
   .ov-page > .r4-policy { margin-inline: auto; }
   .rel-slot:empty { display: none; }
   /* Open topics lead the page under the header (sprint 15); the widgets follow. */

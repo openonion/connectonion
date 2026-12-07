@@ -197,7 +197,7 @@ def _reap_orphan_maintenance(root):
     if not turn_id or not pid or owner.get('operation') not in ('next', 'submit'):
         return []
     turn = read_json(state_path(root, f'turns/{turn_id}.json'), {})
-    if not turn.get('finished_at') or turn.get('result') not in ('completed', 'failed', 'timed-out'):
+    if not turn.get('finished_at') or turn.get('result') not in ('completed', 'partial', 'held', 'failed', 'timed-out'):
         return []
     import fcntl
     with state_path(root, 'maintenance.lock').open('a', encoding='utf-8') as held:
@@ -290,6 +290,13 @@ def _run_locked(root, run, lock_fd):
                 receipt['error_class'] = events[-1]['error_class']
         # Kept on the receipt so status can tell a capped turn that did work from one that did none.
         receipt['accepted'] = sum(1 for event in events if event['type'] == 'rem.submitted' and event.get('outcome') == 'accepted')
+        terminal = next((event for event in reversed(events) if event["type"] == "rem.prepared"), {})
+        if outcome == "completed" and terminal.get("held"):
+            outcome = "partial" if receipt["accepted"] else "held"
+            receipt["reason"] = terminal["reason"]
+        elif outcome == "completed" and terminal.get("partial_reason"):
+            outcome = "partial"
+            receipt["reason"] = terminal["partial_reason"]
         nothing = _produced_nothing(events) if outcome == 'completed' else ''
         if nothing:
             # Exit 0 says Codex ended cleanly, not that the turn did anything (11-16:
@@ -347,7 +354,7 @@ def record_preparation(root, error=None, result=None):
         _record(root, {'type': 'rem.preparation_failed', 'error': str(error) or type(error).__name__,
                        'error_class': type(error).__name__, 'traceback': ''.join(traceback.format_exception(error))})
         return
-    said = {key: result[key] for key in ('outcome', 'reason') if result and result.get(key)}
+    said = {key: result[key] for key in ('outcome', 'reason', 'held', 'partial_reason') if result and result.get(key)}
     _record(root, {'type': 'rem.prepared', **said})
 
 

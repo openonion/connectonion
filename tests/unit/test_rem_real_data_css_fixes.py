@@ -564,7 +564,7 @@ def test_p1_bug12_15_28_specificity_dark_slab_contrast_and_micro_polish(browser_
     ctx_m, page_m = _new_page(browser, html_path, 390, 844)
     try:
         mobile_ui = page_m.evaluate(
-            """() => {
+            """async () => {
               // 1. openWriter with channel_defect: true
               const who = REM.records.find(r => r.path === 'people/mara-ostrowski.md');
               openWriter({
@@ -600,6 +600,8 @@ def test_p1_bug12_15_28_specificity_dark_slab_contrast_and_micro_polish(browser_
               const dispMenu = document.getElementById('display-menu').getBoundingClientRect();
               const settingsDlg = document.getElementById('settings');
               settingsDlg.showModal();
+              // The opening animation scales the entire sheet. Measure its settled touch targets.
+              await Promise.all(settingsDlg.getAnimations().map(animation => animation.finished));
               const setClose = settingsDlg.querySelector('.settings-close').getBoundingClientRect();
               settingsDlg.close();
 

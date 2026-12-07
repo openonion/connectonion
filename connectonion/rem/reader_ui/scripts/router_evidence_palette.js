@@ -15,29 +15,48 @@ function localiseTitles() {
     r.title = title.replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "").trim();
   }
 }
+// Route-owned page width. A missing record still gets a reading frame, and
+// choosing a skin does not change which view a link opens.
+function readerPageLayout(state, closed) {
+  if (closed) return "reading";
+  if (state.reviews || state.query) return "directory";
+  if (state.record === "skills/catalog/index.md") return "directory";
+  if (state.record) return state.record.startsWith("sessions/") ? "workspace" : "reading";
+  if (state.view === "changes" || state.view === "activity") return "directory";
+  if (state.view === "open" || state.view === "agenda" || knowledgeShowsGraph(state)) return "workspace";
+  if (!state.category || ["agenda", "projects"].includes(state.category)) return "workspace";
+  return "directory";
+}
 function render() {
   if (!REM) return;
-  const cur = route();
-  if (cur.view !== "open" || cur.item) document.querySelector(".bau-toast")?.remove();
+  const state = route();
+  const main = document.getElementById("main");
+  const closed = publicClosedPlace(state);
+  main.dataset.layout = readerPageLayout(state, closed);
+  main.toggleAttribute("data-wide-directory", !state.record && !state.query && !state.reviews &&
+    ["people", "orgs", "skills", "keys", "principles", "knowledge"].includes(state.category));
+  if (state.view !== "open" || state.item) document.querySelector(".bau-toast")?.remove();
   localiseTitles();
   listedRecords._c = null;
   renderLangProgress();
   threadEntries.cacheEnabled = true;
-  const state = route();
   // An opened page with no Chinese version is asked for at once (live reader); its state is the top bar's (#3143).
   if (state.record && byPath(state.record)) translationQueued(byPath(state.record));
   if (!detailReady && needsDetails(state)) {
+    main.classList.remove("reading", "wide");
     renderRail(railActive());
-    document.getElementById("main").replaceChildren(el("p", { role: "status", text: t("Loading…") }));
+    main.replaceChildren(el("p", { role: "status", text: t("Loading…") }));
     loadDetails().then(render, error => {
       detailLoad = null;
       if (!needsDetails(route())) return;
       const retry = el("button", { type: "button", text: t("Try again") });
       retry.onclick = render;
-      document.getElementById("main").replaceChildren(el("p", { role: "alert", text: error.message }), retry);
+      main.replaceChildren(el("p", { role: "alert", text: error.message }), retry);
     });
     return;
   }
+  const curHash = location.hash;
+  beginListRender(curHash, state);
   cacheChineseInterface();
   for (const r of REM.records) swapLanguage(r, r.readLanguage ?? (uiLanguage === "en" ? "" : uiLanguage));
   // A session whose title came from a labelled turn is named in the reader's own words, in its current language.
@@ -49,21 +68,19 @@ function render() {
   document.getElementById("q").setAttribute("aria-label", t("Search the notebook"));
   document.querySelector(".skip").textContent = t("Skip to content");
   document.querySelector(".search .kbd").setAttribute("aria-label", t("Command palette"));
-  const { record: r, category: c, query, related, heading, view, reviews } = route();
+  const { record: r, category: c, query, related, heading, view, reviews } = state;
   renderRail(railActive());
-  renderCrumb(route());
+  renderCrumb(state);
   const box = document.getElementById("q");
   if (!(document.activeElement === box && box.value.trim() === (query || "")) && box.value !== (query || "")) box.value = query || "";
-  const curHash = typeof location !== "undefined" ? location.hash : "";
-  if (curHash !== "#today-calendar") window.scrollTo(0, 0);
   document.getElementById("main").classList.toggle("wide", !!(c && !r && !query && !reviews && ((COLUMNS[c] || c === "people" || c === "skills") && inCategory(c).length)));
   const reading = r && byPath(r);
   document.getElementById("main").classList.toggle("reading", !query && !reviews && !!reading && ["people", "orgs", "projects", "skills", "agents", "devices", "keys", "notes", "agenda", ...ENTRY_KINDS].includes(reading.category) && reading.path !== "skills/catalog/index.md");
-  const closed = publicClosedPlace(route());
-  if (closed) document.getElementById("main").replaceChildren(publicGate(closed, !!r));
+  if (closed) main.replaceChildren(publicGate(closed, !!r));
   else if (reviews) reviewPage();
   else if (query) search(query, related);
   else if (r) record(r, heading);
+  else if (view === "skin-guide") renderSkinGuide(main);
   else if (view === "open" || view === "changes") taskView(view);
   else if (view === "activity" || c === "logs" || c === "notes") activityView();
   else if (knowledgeShowsGraph({ category: c, view })) knowledgeGraph();
@@ -73,12 +90,13 @@ function render() {
   quietLaterPrimaries(document.getElementById("main"));
   tidyText(document.getElementById("main"));
   document.title = (reviews ? t("Questions & connections") : closed && r ? label(closed) : r ? (privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
-    view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
+    view === "skin-guide" ? t("Skin design guide") : view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
   for (const link of document.querySelectorAll("#nav a.active")) link.setAttribute("aria-current", "page");
   const viewKey = r || c || view || (reviews ? "reviews" : query ? "search" : "today");
   if (viewKey !== entranceView) document.querySelectorAll("#main .fresh-label, #main .updated-label, #main .changed-value").forEach(node => node.classList.add("memory-enter"));
   entranceView = viewKey;
   refreshFocusExpansion();
+  finishListRender();
   restoreAfterReload();
 }
 
@@ -86,9 +104,9 @@ function render() {
 function renderCrumb({ record: r, category: c, query, view, reviews }) {
   const page = r && byPath(r);
   const rCat = !page && r ? r.split("/")[0] : "";
-  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "open" ? t("Waiting on you") : view === "changes" ? t("Memory changes")
+  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "skin-guide" ? t("Skin design guide") : view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes")
     : view === "activity" || c === "logs" || c === "notes" ? t("Activity") : view === "agenda" ? label("agenda") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : rCat && CATEGORY_LABEL[rCat] ? label(rCat) : todayCrumb();
-  document.getElementById("crumb").replaceChildren(page ? el("a", { href: categoryHref(page.category), text: page.category === "notes" ? label("notes") : categoryName(page.category) }) : name);
+  document.getElementById("crumb").replaceChildren(page ? el("a", { "data-list-back": "", href: categoryHref(page.category), text: page.category === "notes" ? label("notes") : categoryName(page.category) }) : name);
 }
 function sourceFind(excerpt, quote) {
   const input = el("input", { type: "search", id: "evidence-find-input", "aria-label": t("Find in archived source") });
@@ -172,7 +190,7 @@ function mailMessage(context, quote) {
     ...(subject ? [el("p", { class: "msg-subject evidence-subject", text: subject })] : [])]),
     ...(rows.length ? [el("div", { class: "msg-people evidence-participants" }, rows.map(([label, people]) =>
       el("div", { class: "msg-row" }, [el("span", { class: "msg-label", text: t(label) }), ...people.map(personChip)])))] : []),
-    context.body_empty ? el("p", { class: "evidence-empty-body", text: t(context.header_only ? "REM kept who wrote this and when, not the message itself."
+    context.body_empty ? el("p", { class: "evidence-empty-body reader-empty", text: t(context.header_only ? "REM kept who wrote this and when, not the message itself."
       : "The retained message has no body text. Its headers are available.") })
       : el("div", { class: "msg-body" }, [quote])]);
 }
@@ -291,7 +309,10 @@ function closeEvidence() {
   document.querySelectorAll(".tl-e.on").forEach(row => row.classList.remove("on"));
   document.body.classList.remove("evidence-open");
   evidenceLayout();
-  evidenceTrigger?.focus({ preventScroll: true });
+  const href = evidenceTrigger?.getAttribute("href");
+  const trigger = evidenceTrigger?.isConnected ? evidenceTrigger
+    : (href ? document.querySelector(`a.cite[href="${CSS.escape(href)}"]`) : null);
+  trigger?.focus({ preventScroll: true });
 }
 function evidencePanel() {
   let panel = document.getElementById("evidence-panel");
@@ -345,7 +366,7 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   const context = (REM.source_context || {})[sourceId(source.text, source.plain)], line = fromList ? { text: "", numbers: [] } : evidenceLine(trigger);
   const numbers = line.numbers.length ? line.numbers : [source.n];
   const excerpt = context?.excerpt || "", span = supportingSpan(line.text, excerpt);
-  const panel = evidencePanel(), close = el("button", { type: "button", class: "evidence-close", text: t("Close ×"), "aria-label": t("Close source context") });
+  const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
   close.onclick = closeEvidence;
   panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
     el("div", { class: "evidence-top" }, [el("span", { text: fromList ? t("Source {n}", { n: source.n }) : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length }) }), close]),
@@ -437,7 +458,7 @@ function evidenceControls(panel) {
 }
 document.addEventListener("keydown", event => {
   const panel = document.getElementById("evidence-panel");
-  if (!panel || panel.parentElement.hidden) return;
+  if (!panel || panel.parentElement.hidden || document.querySelector("dialog:modal")) return;
   if (event.key === "Escape") { event.preventDefault(); closeEvidence(); }
   if (event.key !== "Tab" || innerWidth >= 1100) return;
   const controls = evidenceControls(panel);
@@ -501,7 +522,7 @@ document.addEventListener("click", e => {
 });
 // The source card for a chip whose page is not in this snapshot (a private or unlisted page): it says so, no jump.
 function openMissingSource(number, trigger) {
-  const panel = evidencePanel(), close = el("button", { type: "button", class: "evidence-close", text: t("Close ×"), "aria-label": t("Close source context") });
+  const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
   close.onclick = closeEvidence;
   panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
     el("div", { class: "evidence-top" }, [el("span", { text: t("Source {n}", { n: number.toUpperCase() }) }), close]),
@@ -567,12 +588,16 @@ document.addEventListener("click", e => {
 qInput.addEventListener("blur", () => { setTimeout(() => { if (document.activeElement !== qInput && document.activeElement !== qClear) document.body.classList.remove("searching"); }, 120); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
+    if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
     if (document.activeElement === qInput) {
       if (qInput.value) { clearTimeout(qTimer); qInput.value = ""; history.replaceState(null, "", preSearchHash || "#"); render(); } else qInput.blur();
       return;
     }
-    closeNav();
-    if (document.activeElement.closest("#rail-menu")) toggle.focus();
+    if (rail.dataset.open === "true") {
+      e.preventDefault();
+      closeNav();
+      toggle.focus();
+    }
   }
   if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
     e.preventDefault(); qInput.focus();
@@ -624,12 +649,15 @@ function paletteItems() {
   const pages = [["Today", "#"], ["Waiting on you", "#view=open"], ["Memory changes", "#view=changes"]]
     .map(([title, link]) => [t(title), link]).concat(memoryCategories().map(c => [label(c), "#c=" + c]), [[graphT("Knowledge graph"), "#view=graph"]])
     .map(([title, link]) => ({ id: "page:" + link, label: t("Open {page}", { page: title }), hint: t("Page"), run: go(link) }));
-  const skins = REM_SKINS.map(([key, name]) => ({ id: "skin:" + key, label: t("Skin: {skin}", { skin: t(name) }), hint: t("Skin"), run: () => setSkin(key) }));
+  const skinSettings = { id: "skin:settings", label: t("Choose a skin"), hint: t("Settings"), run: () => {
+    openSettings();
+    document.querySelector('#settings .skin-switch [aria-checked="true"]').focus();
+  } };
   const themes = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]].map(([m, n]) => ({ id: "theme:" + m, label: t("Theme") + ": " + t(n), hint: t("Theme"), run: () => setTheme(m) }));
-  const privs = PRIVACY_LEVELS.map(lv => ({ id: "privacy:" + lv, label: t("Privacy") + ": " + t(PRIVACY_WORDS[lv][0]), hint: t("Privacy"), run: () => setPrivacy(lv) }));
+  const privs = privacyLevels().map(lv => ({ id: "privacy:" + lv, label: t("Privacy") + ": " + t(PRIVACY_WORDS[lv][0]), hint: t("Privacy"), run: () => setPrivacy(lv) }));
   const records = listedRecords().filter(r => ["people", "orgs", "agents", "devices", "projects", "knowledge", "keys", "skills", "decisions", "principles", "sessions"].includes(r.category))
     .map(r => ({ id: "r:" + r.path, label: r.title, hint: singular(r.category), run: go(href(r)) }));
-  return [...todayActions(), ...pages, ...skins, ...themes, ...privs, ...records];
+  return [...todayActions(), ...pages, skinSettings, ...themes, ...privs, ...records];
 }
 function paletteResults(query, items) {
   if (!query.trim()) {
@@ -664,8 +692,10 @@ function openPalette() {
   const input = el("input", { type: "text", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list", autocomplete: "off", spellcheck: "false",
     "aria-label": t("Search or run a command"), placeholder: t("Search people, projects, pages — or type an action") });
   const list = el("ul", { id: "palette-list", role: "listbox" });
-  const dialog = el("dialog", { id: "palette", class: "palette", "aria-label": t("Command palette") }, [input, list,
+  const close = dismissControl("ibtn palette-dismiss");
+  const dialog = el("dialog", { id: "palette", class: "palette", "aria-label": t("Command palette") }, [input, close, list,
     el("p", { class: "palette-foot", text: t("↑↓ move · Enter open · Esc close") })]);
+  close.onclick = () => dialog.close();
   let shown = [], active = 0;
   const mark = () => {
     [...list.children].forEach((node, i) => node.setAttribute("aria-selected", String(i === active)));
@@ -685,7 +715,7 @@ function openPalette() {
     mark();
   };
   input.oninput = () => { active = 0; draw(); };
-  dialog.addEventListener("keydown", event => {
+  input.addEventListener("keydown", event => {
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && shown.length) {
       event.preventDefault();
       active = (active + (event.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length;
@@ -708,7 +738,7 @@ function openPalette() {
 const SHORTCUTS = [["J / K", "Next or previous card"], ["S", "Skip to the next card"], ["E", "Mark done (the card in focus)"], ["R", "Reply"], ["⌘K", "Search or run a command"], ["/", "Search"], ["?", "These shortcuts"], ["Esc", "Close"]];
 function openShortcuts() {
   if (!dropClosed("shortcuts")) return;
-  const close = el("button", { type: "button", class: "btn-quiet", text: t("Close") });
+  const close = dismissControl("btn-quiet", { legacyText: t("Close") });
   const dialog = el("dialog", { id: "shortcuts", class: "palette shortcuts", "aria-labelledby": "shortcuts-title" }, [
     el("h2", { id: "shortcuts-title", text: t("Keyboard shortcuts") }),
     el("dl", {}, SHORTCUTS.flatMap(([keys, what]) => [el("dt", {}, [el("kbd", { text: keys })]), el("dd", { text: t(what) })])), close]);
@@ -739,7 +769,7 @@ document.addEventListener("keydown", event => {
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") { event.preventDefault(); openPalette(); return; }
   if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || typingIn(event.target) || document.querySelector("dialog[open]")) return;
   if (event.key === "?") { event.preventDefault(); openShortcuts(); return; }
-  if (event.key === "Escape" && typeof todayOpen !== "undefined" && todayOpen) { todayOpen = null; redrawKeepingScroll(); return; }
+  if (event.key === "Escape" && typeof todayOpen !== "undefined" && todayOpen) { openToday(todayOpen); return; }
   const key = event.key.toLowerCase();
   if (key === "e" && event.repeat) return;  // a held E is one press: Undo brings back one card, not a deck
   if (railActive() === "today" && ["j", "k", "e", "r", "s"].includes(key) && todayKey(key)) event.preventDefault();
@@ -952,7 +982,7 @@ function waitForNewBuild(again = false) {
   waitForNewBuild.active = true;
   waitForNewBuild.tries = (waitForNewBuild.tries || 0) + 1;
   if (!document.getElementById("upgrading")) {
-    const dismiss = el("button", { type: "button", class: "lang-act", "aria-label": t("Close"), text: "×" });
+    const dismiss = dismissControl("lang-act", { legacyText: "×" });
     dismiss.onclick = () => { waitForNewBuild.dismissed = true; waitForNewBuild.active = false; document.getElementById("upgrading")?.remove(); };
     document.body.appendChild(el("div", { id: "upgrading", class: "host-lost", role: "status" },
       [el("span", { id: "upgrading-words", text: t("Switching to the new version…") }), dismiss]));
@@ -1034,7 +1064,20 @@ document.addEventListener("keydown", ev => {
   }
 });
 
+document.addEventListener("click", followListLink);
 window.addEventListener("hashchange", render);
+// CSS changes automatically with the skin. Keep the printed spec values in sync as well.
+new MutationObserver(refreshSkinGuide).observe(document.documentElement, {
+  attributes: true, attributeFilter: ["data-skin", "data-theme", "class"]
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", refreshSkinGuide);
+matchMedia("(pointer: coarse)").addEventListener("change", refreshSkinGuide);
+matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", refreshSkinGuide);
+let guideFrame = 0;
+window.addEventListener("resize", () => {
+  if (route().view !== "skin-guide" || guideFrame) return;
+  guideFrame = requestAnimationFrame(() => { guideFrame = 0; refreshSkinGuide(); });
+});
 // The privacy levels' page-wide wiring (#2840): close the menu, curtain whatever is drawn, lift a curtain.
 document.addEventListener("click", event => { if (!event.target.closest?.(".privacy-level-host")) document.querySelector(".privacy-menu") && togglePrivacyMenu(false); });
 document.addEventListener("click", event => {
@@ -1047,8 +1090,14 @@ window.addEventListener("keydown", event => {
   if (document.querySelector(".display-pop")) toggleDisplayMenu(false);
 });
 window.addEventListener("keydown", event => { if (event.key === "Escape" && document.querySelector(".privacy-menu")) togglePrivacyMenu(false); });
-new MutationObserver(records => { for (const record of records) for (const node of record.addedNodes) applyPrivacy(node); })
-  .observe(document.documentElement, { childList: true, subtree: true });
+new MutationObserver(records => {
+  for (const record of records) {
+    // Words written into a passage that is covered (a translation arriving, a row refreshed in place) are covered too.
+    const covered = privacyLevel === "cover" && record.addedNodes.length ? record.target.closest?.(".curtain:not(.lifted)") : null;
+    if (covered && !record.target.closest(".frost") && !frostDrawn(covered)) coverCurtain(covered, !covered.classList.contains("curtain-more"));
+    for (const node of record.addedNodes) applyPrivacy(node);
+  }
+}).observe(document.documentElement, { childList: true, subtree: true });
 document.addEventListener("click", event => {
   const curtain = event.target.closest?.(".curtain:not(.lifted)");
   if (!curtain || privacyLevel !== "cover") return;
@@ -1081,7 +1130,7 @@ Promise.all([readerStorage("co-rem-ui-language"), readerStorage("co-rem-theme"),
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
   // The level this device chose, else this computer's default (cover) or a shared or remote reader's (public).
   // A shared snapshot always starts at Public only, whatever this device chose before.
-  setPrivacy(!REM?.shared && PRIVACY_LEVELS.includes(privacy) ? privacy : privacyDefault(), { save: false, redraw: false, started: REM?.shared || !PRIVACY_LEVELS.includes(privacy) });
+  setPrivacy(!REM?.shared && PRIVACY_LEVELS.includes(privacy) ? privacy : privacyDefault(), { save: false, redraw: false });
   render();
   // Offline snapshots finish loading after the shell without navigation.
   if (!detailReady && !REM.detail_url) await loadDetails().then(render, () => {});

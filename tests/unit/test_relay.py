@@ -44,10 +44,9 @@ class TestRelayConnection:
 
             result = await relay.connect()
 
-            # ping_interval is disabled
-            # because Cloudflare drops WS control frames; see relay.py.
+            # A transport ping detects silent peers independently of ANNOUNCE.
             mock_connect.assert_called_once_with(
-                "ws://127.0.0.1:9000/ws/announce", ping_interval=None, max_size=256 * 1024 * 1024
+                "ws://127.0.0.1:9000/ws/announce", ping_interval=20, ping_timeout=20, max_size=256 * 1024 * 1024
             )
             assert result == mock_ws
 
@@ -61,10 +60,9 @@ class TestRelayConnection:
 
             result = await relay.connect(custom_url)
 
-            # Base URL should have /ws/announce appended; ping_interval
-            # disabled for CDN compatibility (see relay.py).
+            # Base URL should have /ws/announce appended.
             mock_connect.assert_called_once_with(
-                "ws://localhost:8000/ws/announce", ping_interval=None, max_size=256 * 1024 * 1024
+                "ws://localhost:8000/ws/announce", ping_interval=20, ping_timeout=20, max_size=256 * 1024 * 1024
             )
             assert result == mock_ws
 
@@ -502,3 +500,84 @@ class TestRelaySupervisorResilience:
         assert calls["connect"] >= 2, (
             "supervisor died after the first error instead of reconnecting"
         )
+
+
+@pytest.mark.asyncio
+async def test_busy_relay_still_renews_registration(monkeypatch):
+    ws = AsyncMock()
+
+    async def busy_receive(websocket, timeout):
+        await asyncio.sleep(min(timeout / 2, 0.005))
+        return {"type": "ANNOUNCE_OK"}
+
+    monkeypatch.setattr(relay, "recv_relay_msg", busy_receive)
+    frame = {"type": "ANNOUNCE"}
+    with patch("connectonion.network.announce.create_announce_message", return_value=frame):
+        task = asyncio.create_task(relay.serve_loop(ws, frame, heartbeat_interval=0.04,
+                                                   addr_data={"key": "fixture"}))
+        try:
+            await asyncio.sleep(0.14)
+            assert ws.send.await_count >= 2
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_supervisor_republishes_current_endpoints(monkeypatch):
+    from connectonion.network.host import server
+
+    endpoints = iter([["ws://192.0.2.1:8000/ws"], ["ws://192.0.2.2:8000/ws"]])
+    announcements = []
+    connected_again = asyncio.Event()
+
+    async def serve(url, make_announce, **kwargs):
+        announcements.append(make_announce()["endpoints"])
+        if len(announcements) == 2:
+            connected_again.set()
+            await asyncio.Future()
+
+    monkeypatch.setattr(server.announce, "get_endpoints", lambda port: next(endpoints))
+    monkeypatch.setattr(server.announce, "create_announce_message",
+                        lambda addr, summary, **kw: kw)
+    monkeypatch.setattr(relay, "serve_once", serve)
+
+    start, stop = server._create_relay_lifespan("ws://relay.test", {}, "fixture", 8000, None)
+    await start()
+    try:
+        await asyncio.wait_for(connected_again.wait(), 5)
+        assert announcements == [["ws://192.0.2.1:8000/ws"], ["ws://192.0.2.2:8000/ws"]]
+    finally:
+        await stop()
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_send_failure_releases_client_reader(monkeypatch):
+    started = asyncio.Event()
+    closed = asyncio.Event()
+    ws = AsyncMock()
+    first = {"type": "CONNECT", "session_id": "session"}
+
+    async def session_handler(send_msg, recv_msg):
+        assert await recv_msg() == first
+        started.set()
+        assert await recv_msg() is None
+        closed.set()
+
+    frames = iter([first])
+
+    async def receive(websocket, timeout):
+        frame = next(frames, None)
+        if frame is not None:
+            return frame
+        await started.wait()
+        raise asyncio.TimeoutError
+
+    monkeypatch.setattr(relay, "recv_relay_msg", receive)
+    # Use a local transport fixture; no key generation or sealing is needed.
+    monkeypatch.setattr("connectonion.network.sealed.host_seal_or_pass",
+                        AsyncMock(side_effect=lambda send, recv, *a, **kw: (send, recv, None)))
+    monkeypatch.setattr("connectonion.network.announce.create_announce_message", lambda *a, **kw: {})
+    ws.send.side_effect = [None, websockets.exceptions.ConnectionClosedError(None, None)]
+    await relay.serve_loop(ws, {}, addr_data={"key": "fixture"}, session_handler=session_handler)
+    await asyncio.wait_for(closed.wait(), 2)

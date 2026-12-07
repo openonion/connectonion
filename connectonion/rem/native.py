@@ -453,6 +453,13 @@ def _skip_stalled(root):
     stall = read_json(state_path(root, STALLED), {})
     if not stall:
         return []
+    from .native_round import ONBOARDING_STEPS, defer_onboarding
+    step = stall.get("step")
+    if step in ONBOARDING_STEPS:
+        defer_onboarding(root, at=stall.get("at") or service.now().isoformat(),
+                         seconds=stall.get("timings", {}).get(step))
+        state_path(root, STALLED).unlink()
+        return []
     state_path(root, STALLED).unlink()
     cursor = read_json(state_path(root, "round.json"), {})
     if not stall.get("record") and cursor:
@@ -481,7 +488,14 @@ def _stall_hold(root):
     count = cursor.get("unnamed_stalls", 0)
     if count < STALL_HOLD_AFTER:
         return ""
-    if service.now() - datetime.fromisoformat(cursor["unnamed_stall_at"]) >= timedelta(hours=STALL_HOLD_HOURS):
+    from .native_round import ONBOARDING_STEPS, UPKEEP, defer_onboarding
+    expired = service.now() - datetime.fromisoformat(cursor["unnamed_stall_at"]) >= timedelta(hours=STALL_HOLD_HOURS)
+    onboarding = cursor.get("unnamed_stall_step") in ONBOARDING_STEPS
+    if onboarding and not expired and "onboarding" not in read_json(state_path(root, UPKEEP), {}):
+        defer_onboarding(root, at=cursor["unnamed_stall_at"])
+    if expired or onboarding:
+        if onboarding:
+            _held(root, "")
         for key in ("unnamed_stalls", "unnamed_stall_step", "unnamed_stall_at"):
             cursor.pop(key, None)
         write_json(state_path(root, "round.json"), cursor)
@@ -546,7 +560,7 @@ def _next_task(root, *, scheduled, discard, own=False, in_round=False):
         stall_notices = _skip_stalled(root)
         if hold := _stall_hold(root):
             _held(root, hold)
-            return {"outcome": "done", "reason": hold, "notices": stall_notices}
+            return {"outcome": "done", "reason": hold, "notices": stall_notices, "held": True}
         cursor = read_json(state_path(root, "round.json"), {})
         previous = read_json(state_path(root, f"tasks/{cursor['pending']}/task.json"), {}) if cursor.get("pending") else {}
         notices = stall_notices
@@ -665,7 +679,8 @@ def _next_round(root, cursor, *, scheduled, notices, driven=False):
                 return {"outcome": "done", "reason": "round done", "notices": notices}
             return {"outcome": "done", "reason": reason, "notices": notices}
     if not cursor or cursor.get("done"):
-        progress_step("starting a new round")
+        if translation_only:
+            progress_step(native_round.ROUND_START)
         cursor = (native_round.prepare_translation_round(root, config, scheduled=scheduled) if translation_only
                   else native_round.prepare(root, config, scheduled=scheduled))
         if cursor.get("reason"):
@@ -760,7 +775,10 @@ def _new_task(root, cursor, config, meter, notices, *, translation_only=False, m
         shutil.rmtree(directory)
         write_json(state_path(root, "round.json"), cursor)
         runner.scrub_finished_tasks(directory.parent)
-        return {"outcome": "done", "reason": prepared["stop"] if prepared else stop_reason or "round done", "notices": notices}
+        reason = prepared["stop"] if prepared else stop_reason or "round done"
+        partial = cursor.get("run", {}).get("upkeep_deferred") if cursor.get("done") else None
+        return {"outcome": "done", "reason": reason, "notices": notices,
+                **({"partial_reason": partial} if partial else {})}
     if prepared["phase"] in ("daily-investigation", "daily-update") and "investigation_left" in cursor:
         cursor["investigation_left"] -= 1
     run, _ = _reserve(root, prepared["phase"], 1, meter, moment=service.now())
