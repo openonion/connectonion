@@ -58,10 +58,10 @@ def sqlite_migrate(ctx, handle, write):
 
 
 def add_task_db_commands(app, handle):
-    from ...rem import task_db, task_events, task_records
-
     @app.command("get", cls=verbatim("co rem task get"))
     def get(ctx: typer.Context, task_id: str):
+        from ...rem import task_db, task_records
+
         def draw(task):
             return escape(task_records.render(task["id"], task["history"], task["context"]).rstrip())
         handle(ctx, lambda root: (task_records.read(root, task_id), VERIFY if task_db.active(root) else MIGRATE),
@@ -69,10 +69,14 @@ def add_task_db_commands(app, handle):
 
     @app.command("schema", cls=verbatim("co rem task schema"))
     def schema(ctx: typer.Context):
+        from ...rem import task_events
+
         handle(ctx, lambda root: (task_events.schema(), ["task", "put", "--help"]), ["task", "--help"], draw=_pretty)
 
     @app.command("put", cls=verbatim("co rem task put"))
     def put(ctx: typer.Context):
+        from ...rem import task_events
+
         def operation(root):
             task = task_events.put(root, _input())
             return task, ["task", "get", task["id"]]
@@ -80,15 +84,21 @@ def add_task_db_commands(app, handle):
 
     @app.command("verify", cls=verbatim("co rem task verify"))
     def verify(ctx: typer.Context):
+        from ...rem import task_db
+
         handle(ctx, lambda root: (task_db.verify(root), ["task", "export", "--help"]), MIGRATE,
                draw=lambda info: f"Verified Task records: {info['tasks']}. Changes replayed: {info['changes']}.")
 
     @app.command("export", cls=verbatim("co rem task export"))
     def export(ctx: typer.Context, directory: Path):
+        from ...rem import task_db
+
         handle(ctx, lambda root: (task_db.export(root, directory), VERIFY), VERIFY,
                draw=lambda report: escape(f"Exported {report['tasks']} Tasks to {report['directory']}."))
 
     @app.command("backup", cls=verbatim("co rem task backup"))
     def backup(ctx: typer.Context, file: Path):
+        from ...rem import task_db
+
         handle(ctx, lambda root: (task_db.backup(root, file), VERIFY), VERIFY,
                draw=lambda report: escape(f"Wrote a checked SQLite snapshot to {report['backup']}."))
