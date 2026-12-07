@@ -54,6 +54,7 @@ Settings
   history       Check or archive old background investigation chats for this notebook.
 Exchange Markdown
   fleet         Exchange reviewed Markdown revisions with one paired device.
+  devices       Find candidate devices through your connected Gmail account.
 
 Options (before the command):
   --root DIR    The notebook folder (default ~/.co/rem).
@@ -2176,4 +2177,35 @@ fleet status. With REM's --json, return the Markdown string in the JSON result.
 Usage:    co rem fleet show [REVISION]
 Example:  co rem fleet show
 Back:     co rem fleet
+```
+
+
+## co rem devices
+
+```
+Find candidate devices through your connected Gmail account.
+Usage:    co rem devices scan
+Example:  co rem devices scan
+Next:     co rem devices scan --help
+Back:     co rem --help
+```
+
+## co rem devices scan
+
+```
+Publish this device's card and look for other devices in your Gmail drafts.
+Usage:    co rem devices scan
+Example:  co rem devices scan
+          co rem --json devices scan
+Run it on two distinct devices after connecting the same Gmail account with co auth google.
+Run it again on the first device to see the second device's card.
+Output:   Card created, updated, or unchanged. Each candidate shows its full address
+          and local Task ID under the notebook’s tasks/ folder. Invalid cards are counted.
+Effects:  Writes one signed card without recipients into Gmail Drafts and one
+          pending local Task per device. No email is sent. Discovery grants no access.
+Undo:     Delete this device's “ConnectOnion REM device card (do not send)” draft
+          in Gmail. Match the address in its body to “Your Gmail device card” above.
+          The preview runs only when you invoke it. Local Tasks remain.
+Next:     co rem devices scan
+Back:     co rem devices --help
 ```

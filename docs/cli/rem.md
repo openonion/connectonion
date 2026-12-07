@@ -13,6 +13,24 @@ also available through `co rem --help` and each subcommand's `--help` page.
 Old command names (`unfinished`, `people`, `daily`, `subscribe`, `subscriptions`,
 `unsubscribe`, `route`, `usage`) remain compatibility aliases and print their new name.
 
+## Find your other device through Gmail
+
+On each device, connect the same Google account with `co auth google` and
+keep a distinct ConnectOnion identity. Run `co rem devices scan` on both
+devices, then repeat it on the first device. The command prints the other
+device's full address and the ID of its pending question in the notebook's
+`tasks/<id>.md`. Add `--json` before `devices` for machine-readable output.
+
+The command creates or refreshes an unsent, recipient-free Gmail draft. It
+holds the device name, public key, Google account ID, and last published
+time. A new name or a scan after 24 hours refreshes your own card. This
+preview discovers candidates and records pending questions. Today approval,
+ownership and notebook storage permissions are separate steps.
+
+To remove your announcement, delete the “ConnectOnion REM device card
+(do not send)” draft whose body contains the address printed for your
+own card. Only explicit scans publish it. Pending Task records stay local.
+
 ## Paired project Markdown preview
 
 Use `co rem fleet` to exchange reviewed Markdown for one agreed project
