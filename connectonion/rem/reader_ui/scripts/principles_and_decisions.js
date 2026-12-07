@@ -108,13 +108,22 @@ function principleCards(items) {
   cards.sort((a, b) => b.from.length - a.from.length || a.r.title.localeCompare(b.r.title));
   return el("ol", { class: "place-cards" }, cards.map(principleCard));
 }
+function principleAttribution(r, disclosure) {
+  const [count, ...dates] = principleStandingParts(r);
+  const standing = el("span", { class: "place-from-n", text: count });
+  if (!dates.length) return standing;
+  if (!disclosure) standing.append(" · " + dates.join(" · "));
+  else standing.append(el("span", { class: "place-evidence-dates" }, dates.flatMap((date, i) => [
+    el("span", { class: i ? "" : "place-date-separator", text: " · " }), el("span", { class: "place-date", text: date })])));
+  return standing;
+}
 function principleCard({ r, from }, i) {
   const compact = !document.documentElement.dataset.skin;
   const parts = entryOf(r).sections, reason = principleLead(parts[0]?.text.split(/\n\s*\n/)[0] || "");
   const reach = parts.find(s => s.reach)?.reach;
   const use = reach ? rowLine("place-reach", reach, summaryLine(reach), r.path, "p") : null;
   const sources = from.length ? el("ul", {}, from.map(d => el("li", {}, [d.r ? el("a", { href: href(d.r), text: d.name }) : rowLine("", d.name, d.name, r.path, "span")]))) : null;
-  const standing = el("span", { class: "place-from-n", text: principleStanding(r) });
+  const standing = principleAttribution(r, compact && from.length);
   const evidence = compact && sources
     ? el("details", { class: "place-from", id: "principle-evidence-" + r.path }, [el("summary", {}, [standing]), sources, use])
     : el("div", { class: "place-from" }, [standing, sources]);

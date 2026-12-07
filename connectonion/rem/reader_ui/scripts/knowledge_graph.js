@@ -1432,12 +1432,15 @@ function principleFacts(r) {
   const days = (decisions.length ? cited : [r]).flatMap(entryDays).sort();
   return { inferred: decisions.length > 0, count: decisions.length, first: days[0] || "", last: days.at(-1) || "" };
 }
-function principleStanding(r) {
+function principleStandingParts(r) {
   const facts = principleFacts(r);
-  if (!facts.inferred) return [entryT("You said this yourself"), fmtDate(facts.last)].filter(Boolean).join(" · ");
+  if (!facts.inferred) return [entryT("You said this yourself"), fmtDate(facts.last)].filter(Boolean);
   const seen = !facts.first ? [] : facts.first === facts.last ? [entryT("seen {date}", { date: fmtDate(facts.first) })]
     : [entryT("first seen {date}", { date: fmtDate(facts.first) }), entryT("last seen {date}", { date: fmtDate(facts.last) })];
-  return [entryT(facts.count === 1 ? "From 1 decision" : "From {n} decisions", { n: facts.count }), ...seen].join(" · ");
+  return [entryT(facts.count === 1 ? "From 1 decision" : "From {n} decisions", { n: facts.count }), ...seen];
+}
+function principleStanding(r) {
+  return principleStandingParts(r).join(" · ");
 }
 // The reason reads as a sentence: a label in front of it ("Pattern:") is the writer's scaffolding, not the owner's words.
 function principleLead(text) {

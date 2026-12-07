@@ -37,7 +37,7 @@ def run(expression, language="en"):
     page = TEMPLATE.read_text()
     functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0) for name in [
         "entryParse", "entryNumbers", "entryModel", "sourceId", "resolve", "entryDays", "principleFacts", "principleLead",
-        "pageLinks", "principleDecisions", "principleStanding", "principlesNote", "linkWords", "entryT"])
+        "pageLinks", "principleDecisions", "principleStandingParts", "principleStanding", "principlesNote", "linkWords", "entryT"])
     setup = f"""
 const REM = {{ records: {json.dumps(RECORDS)}, source_context: {json.dumps(CONTEXT)}, as_of: "2026-06-01T00:00:00Z" }};
 const ENTRY_ZH = {{}};

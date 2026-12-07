@@ -105,11 +105,14 @@
     position: relative; z-index: 1; width: fit-content; max-width: 100%; cursor: pointer;
     padding-block: var(--u1); color: var(--grey); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font);
   }
+  .place-evidence-dates .place-date { white-space: nowrap; }
   details.place-from > summary:hover { color: var(--ink); }
   details.place-from > summary:focus-visible { outline: var(--rule-heavy) solid var(--ink); outline-offset: 2px; }
   details.place-from[open] > ul { margin-block: var(--u2); }
   details.place-from .place-reach { max-width: var(--measure-read); }
   @media (max-width: 719px) {
     :root:not([data-skin]) .place-cards > .place-card { padding: var(--u3); }
+    .place-evidence-dates { display: block; margin-inline-start: var(--u3); font-weight: var(--w-regular); }
+    .place-evidence-dates .place-date-separator { display: none; }
     details.place-from > summary { box-sizing: border-box; min-height: 44px; padding-block: 12px; }
   }
