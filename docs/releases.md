@@ -37,6 +37,8 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
+Preview **1.9.8a3** keeps `co browser` working after `co rem upgrade`. [Preview notes](releases/1.9.8a3.md).
+
 Preview **1.9.8a2** gives each REM task a file of its own and adds `co rem task migrate`, which shows what it would move before it writes anything. [Preview notes](releases/1.9.8a2.md).
 
 Preview **1.9.8a1** adds REM's four skin guides to Settings. It makes privacy scope visible and improves mobile replies, calendar layout and directory alignment. [Preview notes](releases/1.9.8a1.md).
