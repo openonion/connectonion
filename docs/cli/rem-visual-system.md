@@ -44,13 +44,16 @@ In a source checkout, [open the component screenshot atlas](rem-visual-atlas/ove
 | Layout | Desktop | Narrow screen | Examples |
 | --- | --- | --- | --- |
 | Reading | `--measure` (720 px) content column, prose capped at `--measure-read` (34 em) | One column, 16 px gutters | Knowledge, project or person record, password detail |
-| Directory | Shared content edge and title position. Start at 720 px and allow up to 1120 px for tables whose columns need the space | One-column rows. Preserve the name, useful metadata, and row action | Password list, People, Organisations |
+| Directory | Anchor the title to the leading edge of the shared 1120px frame. Narrow results occupy its first 720px. Tables and multi-column work can use the full frame. Loading, empty and populated states keep the same anchor. | One-column rows. Preserve the name, useful metadata, and row action | Password list, People, Organisations |
 | Workspace | Up to 1120 px for the primary surface and supporting column combined | Primary activity first, supporting information below or in a drawer | Today, project board |
 
 The desktop rail and phone bottom navigation belong to one shell, with shared names, icons, order, and selection state.
 Desktop uses a left rail. Phone uses the bottom bar and More. Preserve the page title and a labeled route back from
 detail views. A record opened from a list returns to its filter, expanded results and scroll position. A record opened by a direct link points back to its own directory. Tabs change the current view
 and use the existing ink underline. The rail’s active item uses the current skin’s accent and an active label.
+Align reading titles with the leading edge of the record's main column. An avatar
+can sit with the title in a person header. The section index and local graph
+belong beside the main column or below it on a phone.
 
 ### Component rules
 
@@ -61,7 +64,7 @@ and use the existing ink underline. The rail’s active item uses the current sk
 | Close, Back, Cancel | Close uses the shared X icon button at the top trailing edge of an overlay, with an accessible name, Escape support, and focus returned to its opener. Back is a labeled navigation action. Cancel names a real cancellation and reports the outcome if work is in flight. |
 | Tags, filters, status | A tag is neutral metadata. A filter uses the shared selected keycap and an accessible pressed or selected state. A status uses a word and may add an icon or colour. A tag that opens a page uses link semantics. |
 | Page, card, inset | `--canvas` for the page, `--paper` for sheets, `--well` for insets, and `--rule` for dividers. Use existing elevation levels for sheets, panels, and dialogs. Use the skin’s control and card radius tokens. |
-| Emphasis and feedback | Use the 1 px hairline for separation. Use a 2 px mark for selected navigation or strong focus, with focus visible independently of selection. Use the active skin’s accent for navigation and activity. Pair the warning colour with text for overdue items and errors. |
+| Emphasis and feedback | Use the 1 px hairline for separation. Mark the current place with an edge and active label, and show focus with its own outline. Use the active skin’s accent for navigation and activity. Pair the warning colour with text. Delegated authority uses the selected answer's wording and a separate rim. |
 | Fields and feedback | Place visible labels above inputs and validation beside the relevant field. The action owns its working, success and failure messages. A retry is offered when the action can safely be repeated. |
 
 ### Using the components in a new page
@@ -101,8 +104,8 @@ Exercise the keyboard and the return path with the actual component on its page.
    or a tint.
 3. Colour carries meaning. Ink and its greys are the page. Green and red each mean one thing (below) and are
    never decoration.
-4. Nothing a person reads is smaller than 13px, and nothing they read as a sentence or in a table is smaller
-   than 15px.
+4. Use at least 13px for labels, states, dates and navigation. Use at least 15px
+   for sentences and table cells. Reserve 11px for axis ticks and icon-attached counts.
 
 ## Type
 
@@ -123,7 +126,7 @@ Seven sizes:
 | `--s-lead` | 17px | the one sentence a page opens with | `--lh-read` |
 | `--s-body` | 15px | sentences, table cells, a row's name. **The smallest size for a sentence or a cell** | `--lh-body`, `--lh-read` for a paragraph |
 | `--s-ui` | 13px | labels, chips, column heads, a date beside a row. **The smallest size for anything read** | `--lh-ui` |
-| `--s-meta` | 11px | captions only: an axis tick, a badge on an icon. Never a sentence, never a table cell | `--lh-ui` |
+| `--s-meta` | 11px | axis ticks and icon-attached counts | `--lh-ui` |
 
 Five steps of leading, as unitless ratios so they scale with the size:
 
@@ -182,6 +185,24 @@ about dimensions there.
 Weekly activity uses five steps on one scale. `--heat-0` is the empty well. The next three steps (`--heat-1`, `--heat-2`, `--heat-3`) mix Viridian with paper at 18%, 42% and 70%. `--heat-4` is solid Viridian. The strip names what was counted and the period each cell represents.
 
 Dark is the same names under the two theme selectors; a page never writes a dark value of its own.
+Check the dark page and its night card together. The night surface and its edge
+carry the instrument's shape, while the curve carries activity. On dark
+Porcelain the night card uses `#10191d` against the `#080c0e` canvas,
+with a visible edge and a separate panel surface.
+
+### Privacy and reply states
+
+The display control names its current privacy scope on desktop and phone.
+**Hide labelled passages** preserves the notebook's sections. **Public only**
+also closes private sections on owner views. A prepared shared view preserves
+the sections chosen for it. The scope belongs in the text as well as the menu
+selection, so it stays readable in all four skins.
+
+At 320 and 390px, open the full-screen writer, try Send before answering, answer
+from Reply assistance and simulate a conflict. Standalone options and
+expandable controls have 44px touch targets. Check the week calendar with and
+without weather at 768px and 1440px, the mobile sessions filters, and the same
+directory with and without records. [Release evidence](../releases/1.9.7rc45.md).
 
 ### White on white, told apart by depth (#3589)
 

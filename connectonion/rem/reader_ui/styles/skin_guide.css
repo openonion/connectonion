@@ -13,12 +13,13 @@
 }
 #settings .skin-selected { display: block; font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
 #settings .settings-skin-swatch {
-  display: inline-grid; place-items: center; flex: none; width: 2.5em; height: 1.9em;
+  display: inline-grid; place-items: center; flex: none; width: var(--u5); height: calc(var(--u3) + var(--u4));
   box-sizing: border-box; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--canvas);
 }
 #settings .settings-skin-swatch::before {
   content: ""; box-sizing: border-box; width: 72%; height: 64%;
-  background: var(--paper); border-inline-start: 0.45em solid var(--viridian); box-shadow: var(--e-ring);
+  background: var(--paper); border-inline-start: var(--u1) solid var(--viridian);
+  border-radius: var(--r-card); box-shadow: var(--e1);
 }
 #settings .settings-skin-guide { justify-self: stretch; justify-content: space-between; gap: var(--u2); }
 #settings .settings-skin-guide:focus-visible { outline: var(--rule-heavy) solid var(--ink); outline-offset: 2px; }

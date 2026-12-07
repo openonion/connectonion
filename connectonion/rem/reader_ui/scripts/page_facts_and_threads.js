@@ -677,7 +677,7 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
   const channel = draft.channel || "mail";
   const channelWord = channel === "mail" ? (draft.provider === "gmail" ? "Gmail" : "Outlook") : t({ lark: "Lark", whatsapp: "WhatsApp" }[channel] || channel);
   // On a phone Cancel and Send stay in the title bar. Cancel and Close share the dirty check.
-  const cancel = el("button", { type: "button", class: "btn-quiet writer-cancel", text: t("Cancel") });
+  const cancel = el("button", { type: "button", class: "btn-quiet writer-cancel", "data-action": "quiet", text: t("Cancel") });
   const sendTop = el("button", { type: "button", class: "btn-act writer-send-top", "data-action": "", text: t("Send") });
   const title = el("header", { class: "writer-title" }, [cancel,
     el("h2", { text: t("Reply to {name}", { name: who?.title || to.name }) + " · " + channelWord }), sendTop, close]);
@@ -718,7 +718,7 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
     if (reach.defect) { notice.textContent = reach.defectWords; fix.focus(); return; }
     const left = unanswered();
     if (left.length) {
-      notice.textContent = t("Answer REM's question on the right first: {what}", { what: slotWhat(left[0][0]) });
+      notice.textContent = t("Answer in Reply assistance first: {what}", { what: slotWhat(left[0][0]) });
       const row = rows[slots.indexOf(left[0])];
       (row.querySelector("input:invalid") || row.querySelector("button, input"))?.focus();
       return;

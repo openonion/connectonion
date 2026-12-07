@@ -33,6 +33,8 @@ function render() {
   const main = document.getElementById("main");
   const closed = publicClosedPlace(state);
   main.dataset.layout = readerPageLayout(state, closed);
+  main.toggleAttribute("data-wide-directory", !state.record && !state.query && !state.reviews &&
+    ["people", "orgs", "skills", "keys", "principles", "knowledge"].includes(state.category));
   if (state.view !== "open" || state.item) document.querySelector(".bau-toast")?.remove();
   localiseTitles();
   listedRecords._c = null;
@@ -652,7 +654,7 @@ function paletteItems() {
     document.querySelector('#settings .skin-switch [aria-checked="true"]').focus();
   } };
   const themes = [["light", "Light"], ["dark", "Dark"], ["auto", "Auto"]].map(([m, n]) => ({ id: "theme:" + m, label: t("Theme") + ": " + t(n), hint: t("Theme"), run: () => setTheme(m) }));
-  const privs = PRIVACY_LEVELS.map(lv => ({ id: "privacy:" + lv, label: t("Privacy") + ": " + t(PRIVACY_WORDS[lv][0]), hint: t("Privacy"), run: () => setPrivacy(lv) }));
+  const privs = privacyLevels().map(lv => ({ id: "privacy:" + lv, label: t("Privacy") + ": " + t(PRIVACY_WORDS[lv][0]), hint: t("Privacy"), run: () => setPrivacy(lv) }));
   const records = listedRecords().filter(r => ["people", "orgs", "agents", "devices", "projects", "knowledge", "keys", "skills", "decisions", "principles", "sessions"].includes(r.category))
     .map(r => ({ id: "r:" + r.path, label: r.title, hint: singular(r.category), run: go(href(r)) }));
   return [...todayActions(), ...pages, skinSettings, ...themes, ...privs, ...records];
@@ -1128,7 +1130,7 @@ Promise.all([readerStorage("co-rem-ui-language"), readerStorage("co-rem-theme"),
   if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
   // The level this device chose, else this computer's default (cover) or a shared or remote reader's (public).
   // A shared snapshot always starts at Public only, whatever this device chose before.
-  setPrivacy(!REM?.shared && PRIVACY_LEVELS.includes(privacy) ? privacy : privacyDefault(), { save: false, redraw: false, started: REM?.shared || !PRIVACY_LEVELS.includes(privacy) });
+  setPrivacy(!REM?.shared && PRIVACY_LEVELS.includes(privacy) ? privacy : privacyDefault(), { save: false, redraw: false });
   render();
   // Offline snapshots finish loading after the shell without navigation.
   if (!detailReady && !REM.detail_url) await loadDetails().then(render, () => {});

@@ -60,7 +60,7 @@ def agenda(tmp_path, monkeypatch):
     def fixed_snapshot(root, local=False, today=False):
         data = snapshot(root, local, today=today)
         data["as_of"] = FROZEN.isoformat()
-        data["status"]["timezone"] = "UTC"
+        data["timezone"] = data["status"]["timezone"] = "UTC"
         data["today_queue"] = queue(root, records=data["records"], contexts=data["source_context"],
                                     states=data["threads"], as_of=FROZEN.date())
         return data
@@ -467,7 +467,7 @@ def test_a_calendar_that_failed_says_when_and_why_and_how_old_its_events_are(age
     assert "Google Calendar has more than 1000 events in these weeks; REM kept the first 1000 and skipped the rest." in note
 
 
-@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("width", [1440, 768, 390])
 def test_each_day_with_a_forecast_says_its_weather_and_the_page_says_where_it_is_for_and_from_whom(agenda, width):
     """Owner, 2026-11-17: «Why isn't the weather for these days shown on the calendar?»"""
     page = agenda
@@ -478,6 +478,10 @@ def test_each_day_with_a_forecast_says_its_weather_and_the_page_says_where_it_is
         marks = page.locator(".cal-heads .cal-head .cal-wx")
         assert marks.count() == 5, "the two days with no forecast show nothing"
         assert marks.first.inner_text() == "22° / 14°" and marks.first.locator("svg").count() == 1
+        assert marks.evaluate_all("""nodes => nodes.every(n => {
+          const cell = n.closest('.cal-head').getBoundingClientRect(), mark = n.getBoundingClientRect();
+          return mark.left >= cell.left && mark.right <= cell.right;
+        })""")
         # The condition and the chance of rain are words on hover, never the picture alone.
         assert marks.nth(1).get_attribute("title") == "Showers, 70% chance of rain, 20° / 12°"
         assert marks.nth(2).get_attribute("title").startswith("Storm, 90% chance of rain")
@@ -491,6 +495,11 @@ def test_each_day_with_a_forecast_says_its_weather_and_the_page_says_where_it_is
         strip = page.locator(".cal-strip .cal-jump")
         assert strip.first.locator(".cal-wx").inner_text() == "22°" and strip.nth(6).locator(".cal-wx").count() == 0
         assert "Showers, 70% chance of rain, 20° / 12°" in page.locator("#cal-day-2026-10-02 .ag-dayhead").inner_text()
+        for view in ("Week", "Month"):
+            page.get_by_role("button", name=view, exact=True).click()
+            for control in page.locator(".agenda-bar .ag-step").all():
+                box = control.bounding_box()
+                assert min(box["width"], box["height"]) >= 44
     # A failed read keeps the earlier forecast and says when it failed, why, and how old the forecast is.
     page.evaluate("""() => { REM.weather = { ...REM.weather, error: { at: '2026-10-01T06:10:00+00:00', reason: 'timed out', error: '' }, read_at: '2026-09-30T06:10:00+00:00' }; render(); }""", isolated_context=False)
     note = page.locator(".agenda-read .agenda-weather").inner_text()

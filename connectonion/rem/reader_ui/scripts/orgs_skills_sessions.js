@@ -10,7 +10,7 @@ const ORG_UI_ZH = {
   "Community and events": "社区与活动", "Your company": "你的公司", "Personal": "个人",
   "Your side": "你这边对接的人",
   "Not sure what this is yet": "还不清楚是什么机构",
-  "{n} organisations": "{n} 个组织",
+  "1 organisation": "1 个组织", "{n} organisations": "{n} 个组织",
   "{org} has {n} waiting on you; most urgent: {who}, {thing}": "{org} 有 {n} 件在等你，最急的是 {who}：{thing}",
   "{org} is waiting on one thing: {who}, {thing}": "{org} 有 1 件在等你：{who}，{thing}",
   "{n} people you know": "{n} 位你认识的人", "1 person you know": "1 位你认识的人",
@@ -411,7 +411,7 @@ function orgsView() {
     chosen: () => orgTableColumns, choose: keys => { orgTableColumns = keys; }, storage: "co-rem-org-columns",
     clear: () => { ORG_SORT.text = ""; orgFilter.tab = "all"; orgsView(); },
     className: "ov-list org-directory", tableClass: "org-table", rowClass: "org-table-row",
-    title: orgTableT("{n} organisations", {n: orgPagesShown()}), total: orgsTopLevel(rows.length), placeholder: "Filter organisations, people, domains",
+    title: orgTableT(orgPagesShown() === 1 ? "1 organisation" : "{n} organisations", {n: orgPagesShown()}), total: orgsTopLevel(rows.length), placeholder: "Filter organisations, people, domains",
     matches: (d, needle) => orgFilterRows([d], orgFilter.tab, needle).length > 0,
     visible: orgListRows, filters: draw => orgListControls(rows, draw)});
   const directory = document.querySelector(".org-directory");
@@ -978,7 +978,7 @@ function skillsView() {
   skillColumns ??= peopleColumnKeys(null, SKILL_COLUMNS);
   peopleView([], { category: "skills", columns: SKILL_COLUMNS, state: SKILL_SORT, rows, tie: (a, b) => bySkillUse(a.r, b.r),
     chosen: () => skillColumns, choose: keys => { skillColumns = keys; }, storage: "co-rem-skill-columns",
-    widths: { name: 22, what: 42, family: 11, last: 12, uses: 13 }, className: "skills-view", tableClass: "skill-table", findClass: "skills-find",
+    widths: { name: 21, what: 36, family: 11, last: 14, uses: 18 }, className: "skills-view", tableClass: "skill-table", findClass: "skills-find",
     translate: key => t(key, { n: items.length, days }), placeholder: "Find among {n} skills…",
     matches: (d, needle) => (!state.family || d.family === state.family) && (!needle || d.text.includes(needle)),
     visible: shown => state.view === "family" && !state.family ? skillGroups(shown) : shown,
@@ -1385,7 +1385,7 @@ function sessionsView() {
   const state = Object.fromEntries(SESSION_KEYS.map(key => [key, route()[key] || ""]));
   if (state.from || state.to) state.when = "";
   const view = el("section", { class: "sessions-view r4" }), results = el("div", { id: "session-results" }), tabs = sessionTabs(records, change);
-  const search = el("input", { id: "session-search", class: "control-field", type: "search", "aria-label": t("Search sessions"), placeholder: t("Search what you typed and what the agent replied"), value: state.find });
+  const search = el("input", { id: "session-search", class: "control-field", type: "search", "aria-label": t("Search sessions"), placeholder: t("Search messages and replies"), value: state.find });
   let timer;
   search.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { if (view.isConnected) change("find", search.value); }, 120); };
   view.append(el("p", { class: "page-kicker", text: label("sessions") }),

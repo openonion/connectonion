@@ -118,7 +118,7 @@ def test_round_nine_browser_fixture_retains_all_four_context_disclosures(tmp_pat
 ])
 def test_numbered_card_source_keeps_its_label_and_popup_text(card):
     page = TEMPLATE.read_text()
-    names = ['sourceList', 'sourceId', 'rawSection', 'listItems', 'openEvidence', 'isWebSource', 'webSource', 'webLink']
+    names = ['sourceList', 'sourceId', 'rawSection', 'listItems', 'openEvidence', 'isWebSource', 'webSource', 'webLink', 'dismissControl']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
     result = _run_reader_js(functions + 'const card = ' + json.dumps(card) + ';' + r'''
       const COMMENT = /<!--[\s\S]*?-->/g, UNKNOWN_TEXT = /^Unknown$/;
@@ -126,7 +126,7 @@ def test_numbered_card_source_keeps_its_label_and_popup_text(card):
         + '- [3] gmail:followup — 2026-11-02\n\n## Notes\n9. Not a source\n'};
       const sources = sourceList(r), REM = {}, evidenceLayout = () => {}, scrollEvidenceSpan = () => {};
       const evidenceLine = () => ({numbers: [], text: 'elara@example.com [1]'});
-      const supportingSpan = () => null, markedSpan = text => text, chipLabel = () => 'source 1';
+      const supportingSpan = () => null, markedSpan = text => text, chipLabel = () => 'source 1', icon = () => ({});
       const tidyText = node => node;
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children, focus() {}});
       const panel = {children: [], parentElement: {}, replaceChildren(...nodes) {this.children = nodes;},
@@ -2732,13 +2732,14 @@ def test_project_mobile_row_omits_the_redundant_investigated_label():
 
 
 def test_conversation_reopens_at_the_cited_message_instead_of_old_scroll_position():
-    function = re.search(r'function openConversation\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    function = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+                         for name in ('openConversation', 'dismissControl'))
     result = _run_reader_js(function + r'''
       const scrolls = [], cited = {scrollIntoView: options => scrolls.push(options)};
       const dialog = {scrollTop: 999, append() {}, appendChild() {}, addEventListener() {}, showModal() {}, querySelector: () => cited};
       const document = {getElementById: () => dialog};
       const el = (tag, attrs, children) => ({tag, ...attrs, children, focus() {}});
-      const byPath = () => null, sourceSender = () => 'You', pageName = page => page?.title;
+      const byPath = () => null, sourceSender = () => 'You', pageName = page => page?.title, icon = () => ({});
       const conversationFor = () => ({subject: 'Example', cited_ids: ['example:3'], messages: [{id: 'example:3', sender: 'You', excerpt: 'Cited example.'}]});
       openConversation({}, 'example', {focus() {}});
       console.log(JSON.stringify({scrollTop: dialog.scrollTop, scrolls}));
@@ -3187,7 +3188,7 @@ def test_writer_refuses_slots_and_allows_send_after_owner_fills_them():
         console.log(JSON.stringify({blocked, sent, closed: !!dialog.closed, label: send.textContent, chip: chip.textContent}));
       })();
     ''')
-    assert result['blocked'] == {'sent': 0, 'closed': False, 'notice': "Answer REM's question on the right first: 意见", 'chip': '意见'}
+    assert result['blocked'] == {'sent': 0, 'closed': False, 'notice': "Answer in Reply assistance first: 意见", 'chip': '意见'}
     assert result['sent'] == ['Feedback: looks good'] and result['chip'] == 'looks good'
     assert result['closed'] and result['label'] == 'Reply sent'
 

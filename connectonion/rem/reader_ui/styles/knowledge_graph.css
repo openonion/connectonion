@@ -253,7 +253,7 @@
   .gx-rail > :first-child h4, .gx-attach > :first-child h4 { margin-top: 0; }
   .gx-rail-list li { display: flex; flex-direction: column; padding: 6px 0; border-bottom: 1px solid var(--rule); }
   .gx-rail-list a { display: flex; align-items: center; gap: 8px; }
-  .gx-rail-list small { color: var(--grey); font-size: var(--s-meta); line-height: 18px; padding-left: 20px; }
+  .gx-rail-list small { color: var(--grey); font-size: var(--s-ui); line-height: var(--lh-ui); padding-left: 20px; }
   .gx-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; font-size: var(--s-meta); line-height: 18px; }
   .gx-kv dt { color: var(--grey); }
   .gx-kv dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }

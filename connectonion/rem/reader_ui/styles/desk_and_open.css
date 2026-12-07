@@ -19,11 +19,11 @@
   #nav { display: flex; flex-direction: column; align-items: center; gap: 4px; }
   /* Every place is in the rail (#3604); a window too low for them scrolls the places, never Settings and you. */
   @media (min-width: 641px) {
-    #nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 2px 6px 2px 7px; }
+    #nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 2px 3px; }
     .rail-end { flex: none; padding-top: 6px; }
   }
   .rail-end { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .nav { position: relative; flex: none; width: 56px; height: 52px; border-radius: var(--radius); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--grey); background: none; border: 0; border-left: 2px solid transparent; padding: 0; cursor: pointer;
+  .nav { position: relative; flex: none; width: 64px; height: 52px; border-radius: var(--radius); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--grey); background: none; border: 0; border-left: 2px solid transparent; padding: 0; cursor: pointer;
     text-decoration: none !important; transition: background var(--t-press) var(--ease-out), color var(--t-press) var(--ease-out), border-color var(--t-press) var(--ease-out); }
   .nav[hidden] { display: none; }
   /* A group's first place stands a little apart, a short hairline in the gap: the rail reads as a map, not a list. */
@@ -32,9 +32,9 @@
   .nav:hover { background: var(--raised); color: var(--ink); }
   .nav.active { color: var(--ink); background: var(--raised); box-shadow: var(--e1); border-left-color: var(--viridian); }
   .nav .ic, .tab .ic { width: 20px; height: 20px; }
-  .nav .w { font: var(--w-regular) var(--s-meta)/14px var(--font); white-space: nowrap; }
+  .nav .w { font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); white-space: nowrap; }
   .nav.active .w { font-weight: var(--w-bold); }
-  /* Knowledge is wider than its 56px cell at 11px (also when active). Keep the full word under its picture. */
+  /* Keep the full Knowledge label within the rail, including when selected. */
   .nav[href="#c=knowledge"] .w { letter-spacing: -.06em; }
   .nav[href="#c=knowledge"].active .w { letter-spacing: -.09em; }
   .nav .n { position: absolute; top: 1px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--ink); color: var(--paper);
@@ -266,7 +266,7 @@
        native sheet covers the tab bar (rc35 check: the bar hid the sheet's last lines). */
     body:has(#evidence-layer:not([hidden])) .tabbar { display: none; }
     .tab { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 60px; min-height: 48px; justify-content: center; color: var(--grey);
-      font: var(--w-regular) var(--s-meta)/1.3 var(--font); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: none !important; }
+      font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: none !important; }
     .tab.active, .tab[aria-expanded="true"] { color: var(--ink); font-weight: var(--w-bold); }
     .tab .n { position: absolute; top: 0; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--ink); color: var(--paper);
       font: var(--w-bold) var(--s-meta)/16px var(--font); text-align: center; pointer-events: none; }
@@ -290,7 +290,7 @@
     font: var(--w-bold) var(--s-meta)/1 var(--font); color: var(--ink); }
   .org-mark.l { width: 46px; height: 46px; font: var(--w-bold) var(--s-ui)/1 var(--font); }
   .widget { background: var(--raised); border-radius: var(--r-card); box-shadow: var(--e1); padding: 18px 20px; animation: n3-rise var(--t-draw) var(--spring-soft) both; }
-  .wt { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--grey); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
+  .wt { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .wt .ic { width: 15px; height: 15px; }
   .big { font: var(--w-bold) var(--s-head)/1.15 var(--font); letter-spacing: -0.02em; color: var(--ink); }
   .btn-act { min-height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius); background: var(--green); color: var(--on-green) !important; box-shadow: var(--e-green);
@@ -308,7 +308,7 @@
   /* ---- Today: Pure Obsidian REM Sleep Slab (--night) + Lucid Viridian curve + <=1% Rose-Pink dawn ---- */
   .schedule-failure, .snapshot-line { margin: 0 0 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
   .night-card .schedule-failure, .night-card .snapshot-line { color: var(--night-sub); border-left-color: var(--viridian-bright); }
-  .night-card { position: relative; z-index: 20; overflow: visible; padding: 16px 24px 12px; border-radius: var(--r-card); background: var(--night); color: var(--night-ink); box-shadow: var(--e2); animation: n3-rise var(--t-draw) var(--spring-soft) both; }
+  .night-card { position: relative; z-index: 20; overflow: visible; padding: 16px 24px 12px; border-radius: var(--r-card); background: var(--night); color: var(--night-ink); outline: var(--hair) solid var(--night-rule); box-shadow: var(--e2); animation: n3-rise var(--t-draw) var(--spring-soft) both; }
   .nh { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; color: var(--night-ink); font: var(--w-bold) var(--s-ui)/1.4 var(--font); }
   .nh-end { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
   .nh-log { position: relative; flex: none; }
@@ -372,8 +372,8 @@
   .count-line .count-scope { font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); color: var(--grey); margin-left: 6px; }
   .desk-head .nb.solo .faces { flex-direction: row; align-items: center; }
   :is(.night-card, .desk-head) .nb.solo .faces { padding: 2px 0 0; gap: 16px; }
-  :is(.night-card, .desk-head) .count-line .count { font-size: var(--s-head); }
-  :is(.night-card, .desk-head) .count-line .count-words { font-size: var(--s-ui); }
+  .desk-head .count-line .count { font-size: var(--s-display); line-height: var(--lh-tight); }
+  .desk-head .count-line .count-words { font-size: var(--s-body); }
   :is(.night-card, .desk-head) .frow { align-items: center; }
   :is(.night-card, .desk-head) .deal { flex-direction: row; gap: 6px; padding: 4px 8px 4px 4px; border-radius: var(--r-pill); }
   :is(.night-card, .desk-head) .deal .face.l { width: 30px; height: 30px; }
@@ -426,7 +426,7 @@
   }
   /* A sparse three nights (nightSparse): one grey line under the title, and the people waiting take the row. */
   .nh .nt { flex: none; white-space: nowrap; }
-  .nh .night-sum { margin-left: 8px; min-width: 0; color: var(--night-sub); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
+  .nh .night-sum { margin-left: 8px; min-width: 0; color: var(--night-sub); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .night-usage, .night-usage-caption, .night-usage-detail {
     font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .night-usage { margin: 4px 0 6px 23px; color: var(--night-ink); }
@@ -509,7 +509,7 @@
      forecast, said once here and day by day in the strip. */
   .tnext-wx { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 12px; color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .tnext-wx .cal-wx { order: 0; margin: 0; color: var(--ink); font-weight: var(--w-bold); }
-  .tnext-wx-words { color: var(--grey); }
+  .tnext-wx-words { color: var(--grey); font-size: var(--s-body); }
   .tnext-wx-place { margin-left: auto; color: var(--grey); }
   .tnext-day .cal-wx { order: 0; margin: 0; }
   .tnext-all { flex: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); text-decoration: none; white-space: nowrap; }
@@ -637,7 +637,7 @@
   .bau-row.done-inline .bau-main .what { color: var(--grey); text-decoration: line-through; font-weight: var(--w-regular); }
   /* The quote is read in the detail (#3589): shown on hover it made the row taller and pushed the rows below. */
   /* A grey second line under the sentence, where a place has one to say (Today: why the line is up here). */
-  .bau-sub { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .bau-sub { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
   .bau-pill.kind { color: var(--grey); border-color: var(--rule); background: var(--well); }
   .bau-snip { display: none; font-size: var(--s-ui); line-height: var(--lh-ui); color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bau-who { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: var(--r-pill); background: var(--well); font-size: var(--s-ui); color: var(--grey); font-weight: var(--w-regular); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 158px; }
@@ -812,7 +812,7 @@
   /* Two things to act on, each in words: the batch button, then the link to what others owe. */
   .pair { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
   .approval-header { display: contents; }
-  .pair-cell.waiting-more { order: 1; display: flex; align-items: center; min-height: 32px; color: var(--ink); font: var(--w-regular) var(--s-ui)/1.4 var(--font);
+  .pair-cell.waiting-more { order: 1; display: flex; align-items: center; min-height: var(--control-size); color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font);
     text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 4px; }
   .pair-cell.waiting-more:hover { text-decoration-color: var(--ink); }
   /* A batch approval is never the darkest thing on Today (#3312): a hairline outline in regular weight; the card's 发送 leads. */
@@ -1142,7 +1142,7 @@
   /* Keys (#3137): the add form and import under one disclosure; a key page's facts read like a profile card. */
   .key-adder { margin: 8px 0 20px; }
   .key-importers { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-  .key-import-lead { color: var(--grey); font: var(--s-ui) var(--font); margin: 6px 0 0; }
+  .key-import-lead { color: var(--grey); font: var(--s-body)/var(--lh-body) var(--font); margin: 6px 0 0; }
   .key-import-primary { color: var(--ink); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); margin: 6px 0 10px; }
   .key-adder > summary { cursor: pointer; color: var(--ink); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
   .key-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -1168,7 +1168,7 @@
   @keyframes key-spin { to { transform: rotate(360deg); } }
   .key-import-result.error { border-color: var(--red); border-width: var(--rule-heavy); }
   .key-import-head { margin: 0; color: var(--ink); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
-  .key-import-note, .key-import-sites { margin: 4px 0 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); overflow-wrap: anywhere; }
+  .key-import-note, .key-import-sites { margin: 4px 0 0; color: var(--grey); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); overflow-wrap: anywhere; }
   .key-import-fix { display: inline-block; margin-top: 8px; padding: 4px 8px; border: var(--hair) solid var(--rule); border-radius: var(--r-cell); color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--mono); }
   .key-import-csv input { margin-top: 8px; }
   .keys-env { margin-top: 28px; max-width: 720px; }
@@ -1212,12 +1212,12 @@
   /* Each fact one row, label column then value; the rows flow into two balanced columns. */
   .pc-list { columns: 2 300px; column-gap: 48px; margin: 0; }
   .pc-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding: 6px 0; break-inside: avoid; min-width: 0; }
-  .pc-k { margin: 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pc-v { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0; min-width: 0; color: var(--ink); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .pc-k { margin: 0; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+  .pc-v { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0; min-width: 0; color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
   .pc-v > * { max-width: 100%; }
   .pc-v .val, .pc-v .val.mono > span:first-child, .pc-v .val.mono > .fact-tail { font: inherit; color: inherit; }
   /* Prose (how you know them) stops at two lines; the whole of it is one hover away. */
-  .pc-v > .val:not(.mono) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pc-v > .val:not(.mono) { overflow-wrap: anywhere; }
   .pc-v a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
   .pc-v .qual { margin-left: 6px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-tight) var(--font); white-space: nowrap; }
   .pc-inline { display: flex; flex-wrap: wrap; gap: 0 4px; }
@@ -1310,10 +1310,11 @@
   .n3-person .said-q { order: -1; color: var(--ink); quotes: none; font: var(--w-regular) var(--s-ui)/1.6 var(--font); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
   .n3-person .said-src { display: flex; gap: 6px; color: var(--grey); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
   .n3-person .tl .tl-e { display: grid; grid-template-columns: 60px 12px minmax(0, 1fr); gap: 10px; align-items: start; padding: 6px 0; border: 0; }
-  .n3-person .tl .tl-e .d { text-align: right; color: var(--grey); font: var(--w-regular) var(--s-meta)/20px var(--font); }
+  .n3-person .tl .tl-e .d { text-align: right; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .n3-person .tl .tl-e.tl-open { min-block-size: var(--control-size); }
   .n3-person .tl .tl-e .w i { display: block; width: 9px; height: 9px; margin-top: 6px; border-radius: var(--round); border: 1.6px solid var(--ink); background: none; }
   .n3-person .tl .tl-e .w i.me { background: var(--ink); }
-  .n3-person .tl .tl-e .x, .n3-person .r4-topics li .x, .n3-person .r4-told li .x { color: var(--ink); font: var(--w-regular) var(--s-ui)/1.5 var(--font); }
+  .n3-person .tl .tl-e .x, .n3-person .r4-topics li .x, .n3-person .r4-told li .x { color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
   /* Three lines a row at rest; 显示全部 shows every row whole. */
   .n3-person :is(.tl, .r4-topics ul):not(.all) .x { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .n3-person :is(.tl, .r4-topics ul):not(.all) > .later { display: none; }
@@ -1326,8 +1327,8 @@
      Flat like 往来: no card, the reading width. The same block on a person, an organisation, an agent and a device. */
   .r4-policy { max-width: 760px; margin: 24px 0 8px; padding: 0 4px; background: none; box-shadow: none; border-radius: 0; animation: none; }
   .r4-policy .wt { margin-bottom: 8px; }
-  .r4-policy .wt h2 { margin: 0; color: inherit; font: inherit; }
-  .r4-policy p { margin: 0 0 8px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
+  .r4-policy .wt h2 { margin: 0; color: var(--ink); font: var(--w-bold) var(--s-body)/var(--lh-head) var(--font); }
+  .r4-policy p { margin: 0 0 8px; color: var(--grey); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
   .r4-policy .pol-facts { color: var(--ink); }
   .r4-policy .pol-waiting a { color: var(--ink); }
   /* What the night wrote: two lines at rest, the whole paragraph when asked. */
@@ -1367,7 +1368,7 @@
   .pol-services li { padding: 6px 0; border-top: var(--hair) solid var(--rule); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
   .pol-changes { list-style: none; margin: 0; padding: 0; }
   .pol-changes li { padding: 8px 0; border-top: var(--hair) solid var(--rule); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); }
-  .pol-changes p { margin: 2px 0 0; color: var(--grey); }
+  .pol-changes p { margin: 2px 0 0; color: var(--grey); font-size: var(--s-body); }
   .ov-page > .r4-policy { margin-inline: auto; }
   .rel-slot:empty { display: none; }
   /* Open topics lead the page under the header (sprint 15); the widgets follow. */

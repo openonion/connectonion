@@ -128,6 +128,22 @@ def test_a_family_tab_filters_the_table_and_is_in_the_address(browser, tmp_path,
     assert opened.locator(".skill-views [aria-current]").inner_text() == "Recently used"
 
 
+@pytest.mark.parametrize("width", [768, 1440])
+def test_skill_table_sort_controls_stay_in_their_columns(browser, tmp_path, monkeypatch, width):
+    page = _page(browser, _open(tmp_path, monkeypatch), width, 900, "#c=skills")
+    for language in ("en", "zh"):
+        page.evaluate("language => setInterfaceLanguage(language)", language, isolated_context=False)
+        assert page.locator(".skill-table th button").evaluate_all("""buttons => buttons.every(button => {
+          const column = button.parentElement.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          return [...range.getClientRects()].every(part => part.left >= column.left - 1 && part.right <= column.right + 1);
+        })""")
+        assert page.locator(".skills-view .people-head h1").evaluate(
+            "title => title.getBoundingClientRect().height < parseFloat(getComputedStyle(title).lineHeight) * 1.5")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def test_the_views_reorder_the_table(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900, "#c=skills&family=Lark")
     page.locator(".skill-views a", has_text="Recently used").click()

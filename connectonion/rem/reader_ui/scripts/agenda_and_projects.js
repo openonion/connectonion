@@ -218,8 +218,11 @@ function agDayClass(day, today) {
 }
 // A column's head: the weekday and the date; today is marked and says so.
 function agHead(day, today) {
-  return el("header", { class: "cal-head" + agDayClass(day, today), "data-day": day }, [day === today ? el("span", { class: "cal-today-word", text: agT("Today") }) : null,
-    el("span", { class: "cal-wd", text: agFormat(day, { weekday: "short" }) }), el("span", { class: "cal-num", text: String(Number(day.slice(8))) }), agWeatherMark(day)]);
+  const date = el("div", { class: "cal-head-date", "aria-current": day === today ? "date" : null }, [
+    el("span", { class: "cal-wd", text: agFormat(day, { weekday: "short" }) }),
+    el("span", { class: "cal-num", text: String(Number(day.slice(8))) }),
+    day === today ? el("span", { class: "cal-today-word", text: agT("Today") }) : null]);
+  return el("header", { class: "cal-head" + agDayClass(day, today), "data-day": day }, [date, agWeatherMark(day)]);
 }
 function agBar(bar, column) {
   const e = bar.entry, word = e.kind === "event" ? "" : agWhen(e) + " · ";
@@ -427,9 +430,9 @@ function agendaBar(range) {
   const read = REM.calendar?.read?.length ? el("span", { class: "ag-source", text: REM.calendar.read.map(c =>
     agT("{name} · read {when}", { name: c.name, when: fmtTime(c.at) })).join(" · ") }) : null;
   return el("div", { class: "agenda-bar" }, [
-    button("‹", { class: "ag-step", "aria-label": agT(week ? "Previous week" : "Previous month") }, () => agStep(-1)),
+    button("‹", { class: "ag-step", "data-action": "secondary", "aria-label": agT(week ? "Previous week" : "Previous month") }, () => agStep(-1)),
     button(agT("Today"), { class: "ag-today", "data-action": "secondary" }, () => { Object.assign(agendaState, { start: "", month: "", sel: "" }); agendaView(); }),
-    button("›", { class: "ag-step", "aria-label": agT(week ? "Next week" : "Next month") }, () => agStep(1)),
+    button("›", { class: "ag-step", "data-action": "secondary", "aria-label": agT(week ? "Next week" : "Next month") }, () => agStep(1)),
     el("span", { class: "ag-range", text: range }), read, views]);
 }
 // Arrows move the chosen day (left and right a day, up and down a week) and the view follows it; T is today;
@@ -1016,27 +1019,29 @@ function projectTimeline(all) {
   return el("section", { class: "pa" }, [paKey(today), el("div", { class: "pa-grid" }, [el("div", { class: "pa-names" }, names), time])]);
 }
 function paStep(time) {
-  const cells = time.querySelector(".pa-strip").children;
-  return cells[1].offsetLeft - cells[0].offsetLeft;
+  const cells = time.querySelector(".pa-strip")?.children;
+  return cells?.length > 1 ? cells[1].offsetLeft - cells[0].offsetLeft : 0;
 }
 // The corner over the names says which year the weeks in view belong to; a month alone does not.
-function paYear(time) {
-  const cells = time.querySelector(".pa-strip").children, step = paStep(time);
+function paYear(time, step) {
+  const cells = time.querySelector(".pa-strip").children;
   const at = x => cells[Math.max(0, Math.min(cells.length - 1, Math.floor(x / step)))].dataset.w.slice(0, 4);
   const from = at(time.scrollLeft), to = at(time.scrollLeft + time.clientWidth - 1);
   time.parentNode.querySelector(".pa-corner").textContent = from === to ? from : from + " – " + to;
 }
 // This week sits two columns in from the right edge, so what comes next is visibly empty rather than cut off.
 function paToday(time) {
-  const upTo = paWeeks(paWin.from, paMeta().this_week).length;
   const step = paStep(time);
+  if (!step) return;
+  const upTo = paWeeks(paWin.from, paMeta().this_week).length;
   time.scrollLeft = Math.max(0, Math.ceil(((upTo + 2) * step - time.clientWidth) / step) * step);  // whole columns: no square is cut at the left
-  paYear(time);
+  paYear(time, step);
 }
 // Near either edge the window grows by half a year. Going back, the view is held where it was.
 function paEdge(time, rows) {
-  const step = paStep(time);
-  paYear(time);
+  const step = time.isConnected && paStep(time);
+  if (!step) return;  // A queued scroll can arrive while the timeline is hidden or being replaced.
+  paYear(time, step);
   if (time.scrollLeft < 8 * step) paExtend(time, rows, true);
   else if (time.scrollLeft + time.clientWidth > time.scrollWidth - 8 * step) paExtend(time, rows, false);
 }
@@ -1055,6 +1060,7 @@ function paKeyDown(event, time) {
   if (!dir) return;
   event.preventDefault();
   const step = paStep(time), weeks = paWeeks(paWin.from, paWin.to);
+  if (!step) return;
   let i = Math.round(time.scrollLeft / step) + dir;
   while (i > 0 && i < weeks.length - 1 && weeks[i].slice(0, 7) === weeks[i - 1].slice(0, 7)) i += dir;
   time.scrollLeft = Math.max(0, i) * step;
@@ -1190,7 +1196,7 @@ function projectStateColumn(state, name, rows) {
   more.onclick = () => { pdStateOpen.add(state); projectsView(); };
   return el("section", { class: "pd-colm pd-state-col" + (rows.length ? "" : " is-empty"), "data-state": state }, [
     el("h2", {}, [el("i", { class: "pd-state-dot " + state, "aria-hidden": "true" }), el("span", { text: pdT(name) }), el("small", { text: String(rows.length) })]),
-    ...shown.map(projectStateCard), shown.length < rows.length ? more : null, rows.length ? null : el("p", { class: "pd-empty", text: "—" })]);
+    ...shown.map(projectStateCard), shown.length < rows.length ? more : null, rows.length ? null : el("p", { class: "pd-empty", text: pdT("Nothing here") })]);
 }
 function projectBoardState(all) {
   const rows = paOrder(all);  // the one order of the page, in every column

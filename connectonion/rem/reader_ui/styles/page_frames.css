@@ -4,15 +4,34 @@
   padding-inline: var(--page-gutter);
   max-width: calc(var(--measure) + 2 * var(--page-gutter));
 }
-:root #main[data-layout="workspace"],
-:root #main[data-layout="directory"]:is(.wide, :has(table, .place-principles, .gx-topics)) {
+:root #main:is([data-layout="workspace"], [data-layout="directory"]) {
   max-width: calc(var(--measure-wide) + 2 * var(--page-gutter));
+}
+:root #main[data-layout="directory"] > * {
+  margin-inline: 0;
+}
+:root #main[data-layout="directory"]:not([data-wide-directory]) > * {
+  max-width: var(--measure);
 }
 /* The map and its entries list keep their common title edge and full-bleed canvas.
    These two surfaces apply the page gutter inside their viewport. */
 :root #main:has(> :is(.gx-map, .gx-topics)) { padding-inline: 0; }
 :root #main > :is(.gx-map, .gx-topics) { padding-inline: var(--page-gutter); }
 :root .gx-map .gx-stage { margin-inline: calc(-1 * var(--page-gutter)); }
+
+:root #main[data-layout="reading"] :is(.page-head, .entry-head, .ov-say) h1,
+:root #main[data-layout="directory"] .page-head h1,
+:root #main .session-page > .page-head h1 {
+  font-size: var(--s-head);
+  line-height: var(--lh-head);
+}
+@media (max-width: 719px) {
+  :root #main[data-layout="reading"] :is(.page-head, .entry-head, .ov-say) h1,
+  :root #main[data-layout="directory"] .page-head h1,
+  :root #main .session-page > .page-head h1 {
+    font-size: var(--s-title);
+  }
+}
 
 :root :is(p.reader-prose, .reader-prose p, .reader-prose blockquote) {
   max-inline-size: var(--measure-read);

@@ -154,15 +154,15 @@
       --ink: #edf3f5;
       --grey: #95a5ad;
       --pencil: #65757d;
-      --rule: #232e33;
+      --rule: #35434b;
       --well: #171f23;
       --red: #ff5c97;
       --amber: #f5b841;
-      --night: #06090b;
-      --night-2: #11181c;
+      --night: #10191d;
+      --night-2: #1b282f;
       --night-ink: #eef4f6;
       --night-sub: #95a5ad;
-      --night-rule: #1f2b30;
+      --night-rule: #35464f;
       --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
       --viridian: #00ff85;
       --viridian-bright: #00ff85;
@@ -193,15 +193,15 @@
     --ink: #edf3f5;
     --grey: #95a5ad;
     --pencil: #65757d;
-    --rule: #232e33;
+    --rule: #35434b;
     --well: #171f23;
     --red: #ff5c97;
     --amber: #f5b841;
-    --night: #06090b;
-    --night-2: #11181c;
+    --night: #10191d;
+    --night-2: #1b282f;
     --night-ink: #eef4f6;
     --night-sub: #95a5ad;
-    --night-rule: #1f2b30;
+    --night-rule: #35464f;
     --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     --viridian: #00ff85;
     --viridian-bright: #00ff85;

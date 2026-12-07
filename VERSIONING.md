@@ -400,7 +400,14 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.7rc44
+## Current Version: 1.9.7rc45
+Release candidate 1.9.7rc45 brings REM's four skin guides into Settings and improves
+privacy scope, mobile replies and shared reader layout. Stable remains 1.9.6.
+See the [candidate notes](docs/releases/1.9.7rc45.md).
+
+- 1.9.7rc45 (REM skin settings and reader audit fixes, #3643 and #3646).
+
+### Previous candidate: 1.9.7rc44
 Release candidate 1.9.7rc44 defers a timed-out WeChat onboarding step while other REM work continues.
 Stable remains 1.9.6. See the [candidate notes](docs/releases/1.9.7rc44.md).
 

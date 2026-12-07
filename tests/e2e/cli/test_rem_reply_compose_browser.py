@@ -109,9 +109,10 @@ def test_a_changed_letter_asks_once_before_esc_closes_it(today):
     page.locator("dialog.writer").wait_for(state="detached")
 
 
-def test_rems_question_is_answered_on_the_right_and_lands_in_the_letter(today):
+@pytest.mark.parametrize("width", [1440, 390, 320])
+def test_rems_question_is_answered_in_reply_assistance_and_lands_in_the_letter(today, width):
     page, calls, _ = today
-    dialog = _writer(page)
+    dialog = _writer(page, width)
     side = dialog.locator(".writer-side .writer-choices")
     assert side.is_visible()
     dialog.locator(".writer-context summary").click()
@@ -122,7 +123,11 @@ def test_rems_question_is_answered_on_the_right_and_lands_in_the_letter(today):
     assert letter.locator(".slot-chip").inner_text() == "邮件附件 / 共享文件夹"
     # Send before answering: the writer says what is missing and takes the focus to it; nothing is sent.
     dialog.get_by_role("button", name="Send", exact=True).click()
-    assert "邮件附件 / 共享文件夹" in dialog.locator(".writer-notice").inner_text()
+    assert "Answer in Reply assistance first: 邮件附件 / 共享文件夹" in dialog.locator(".writer-notice").inner_text()
+    if width <= 390:
+        for target in dialog.locator(".writer-choices button, .writer-original summary, .writer-context summary").all():
+            box = target.bounding_box()
+            assert box and min(box["height"], box["width"]) >= 44
     assert page.evaluate("!!document.activeElement.closest('.writer-choices')", isolated_context=False)
     assert not [path for path, _ in calls if path in ("/rem/approve", "/rem/draft")]
     side.get_by_role("button", name="共享文件夹").click()

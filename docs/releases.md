@@ -21,7 +21,9 @@ no `AsyncClient`, and every remote agent call crashed.
 
 ## Current preview
 
-Release candidate **1.9.7rc44** lets REM continue when WeChat onboarding times out and records the resulting round as partial. [Candidate notes](releases/1.9.7rc44.md).
+Release candidate **1.9.7rc45** adds REM's four skin guides to Settings. It makes privacy scope visible and improves mobile replies, calendar layout and directory alignment. [Candidate notes](releases/1.9.7rc45.md).
+
+Before it, release candidate **1.9.7rc44** lets REM continue when WeChat onboarding times out and records the resulting round as partial. [Candidate notes](releases/1.9.7rc44.md).
 
 Before it, release candidate **1.9.7rc43** fixes interrupted REM rounds, incremental mail indexing, Host relay reconnection and session writes, and keyboard focus in the REM reader. [Candidate notes](releases/1.9.7rc43.md).
 

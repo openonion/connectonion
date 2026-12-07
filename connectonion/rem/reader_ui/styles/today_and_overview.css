@@ -269,22 +269,25 @@
   main:has(> .agenda) { padding-bottom: 16px; }
   .agenda-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
   .agenda-bar button { font: var(--s-ui) var(--font); color: var(--ink); background: var(--paper); border: var(--hair) solid var(--rule); border-radius: var(--radius); min-height: 32px; padding: 4px 12px; cursor: pointer; }
-  .agenda-bar .ag-step { min-width: 32px; padding: 4px 8px; }
+  .agenda-bar .ag-step { min-inline-size: var(--control-size); padding-inline: var(--u2); }
   .agenda-bar .ag-views button { display: inline-flex; align-items: center; justify-content: center; }
   .agenda-bar .ag-views button[aria-pressed="true"] { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .agenda-bar .ag-views { margin-left: auto; }
   .ag-range { font: var(--w-bold) var(--s-body)/22px var(--font); margin-left: 6px; }
-  .ag-source { font-size: var(--s-meta); color: var(--grey); margin-left: 12px; }
-  .agenda-note { margin: 0 0 10px; font-size: var(--s-meta); line-height: 16px; color: var(--grey); }
+  .ag-source { font-size: var(--s-ui); color: var(--grey); margin-left: 12px; }
+  .agenda-note { margin: 0 0 10px; font-size: var(--s-ui); line-height: var(--lh-ui); color: var(--grey); }
   .agenda button { font: inherit; color: inherit; }
 
   /* the week: heads, the all-day strip, then the hours scrolling under them; one grid of an axis and seven days */
   .cal-week { border: var(--hair) solid var(--rule); border-radius: var(--r-inner); overflow: hidden; }
   .cal-heads, .cal-allday, .cal-grid { display: grid; grid-template-columns: 72px repeat(7, minmax(0, 1fr)); }
-  .cal-head { display: flex; align-items: baseline; gap: 6px; padding: 8px 8px 6px; border-left: var(--hair) solid var(--rule); min-width: 0; white-space: nowrap; }
-  .cal-wd { color: var(--grey); font-size: var(--s-meta); }
+  .cal-head { display: grid; align-content: start; gap: var(--u1); padding: var(--u2) var(--u1); border-left: var(--hair) solid var(--rule); min-width: 0; }
+  .cal-head-date { display: flex; align-items: center; flex-wrap: wrap; gap: var(--u1); }
+  .cal-head .cal-wx { justify-self: start; order: 0; margin-inline: 0; white-space: normal; }
+  .cal-head .cal-wx-ic { width: 12px; height: 12px; }
+  .cal-wd { color: var(--grey); font-size: var(--s-ui); }
   .cal-num { font: var(--w-bold) var(--s-body)/24px var(--font); min-width: 24px; text-align: center; }
-  .today > .cal-num { background: var(--ink); color: var(--paper); border-radius: var(--r-pill); padding: 0 6px; }
+  :is(.today, [aria-current="date"]) > .cal-num { background: var(--ink); color: var(--paper); border-radius: var(--r-pill); padding: 0 6px; }
   .cal-today-word { order: 3; font: var(--w-bold) var(--s-ui)/var(--lh-head) var(--font); }
   .cal-head.sel { background: var(--viridian-wash); border-top: 2px solid var(--viridian); }
   .cal-cell.sel { box-shadow: var(--e-ring); }
@@ -296,7 +299,7 @@
   .cal-axis-word { grid-column: 1; grid-row: 1; align-self: center; padding-right: 8px; text-align: right; color: var(--grey); font-size: var(--s-meta); }
   .cal-allday-col { border-left: var(--hair) solid var(--rule); margin: -3px 0; }
   .weekend.cal-allday-col, .weekend.cal-day, .weekend.cal-cell { background: var(--well); }
-  .cal-bar { display: flex; align-items: center; min-width: 0; height: 22px; margin: 0 3px 0 4px; padding: 0 8px; border: 0; border-radius: var(--r-cell); background: var(--ink); color: var(--paper) !important; font: var(--w-bold) var(--s-meta)/22px var(--font) !important; cursor: pointer; text-align: left; position: relative; z-index: 1; }
+  .cal-bar { display: flex; align-items: center; min-width: 0; height: 22px; margin: 0 3px 0 4px; padding: 0 8px; border: 0; border-radius: var(--r-cell); background: var(--ink); color: var(--paper) !important; font: var(--w-bold) var(--s-ui)/22px var(--font) !important; cursor: pointer; text-align: left; position: relative; z-index: 1; }
   /* A day's notebook dates, counted in words; the items themselves are Today's cards (#3188). */
   .cal-due-count { align-self: center; min-width: 0; margin: 0 4px; overflow: hidden; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font);
     white-space: nowrap; text-overflow: ellipsis; text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; position: relative; z-index: 1; }
@@ -371,6 +374,7 @@
   .tcal-head h2 { margin: 0; font: var(--w-bold) var(--s-body)/var(--lh-head) var(--font); }
   .tcal-controls { display: flex; gap: 8px; margin-left: auto; }
   /* #3163: 本月 is two characters, so on a phone its chip fell under the 44px target the rest of the page keeps. */
+  .today-cal .tcal-toggle { font-size: var(--s-ui); }
   @media (max-width: 820px), (pointer: coarse) { .tcal-toggle { min-height: 44px; min-width: 44px; } }
   .tcal-frame { border: var(--hair) solid var(--rule); border-radius: var(--r-inner); overflow: hidden; }
   .tcal-frame .cal-week { border: 0; border-top: var(--hair) solid var(--rule); border-radius: 0; }

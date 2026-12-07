@@ -130,7 +130,7 @@ def test_the_chosen_level_is_kept_on_this_device_after_a_reload(tmp_path, monkey
         browser.close()
 
 
-def test_a_remote_reader_starts_at_public_only(tmp_path, monkeypatch):
+def test_the_remote_default_hides_passages_and_public_only_closes_places(tmp_path, monkeypatch):
     from patchright.sync_api import sync_playwright
     path = _reader(tmp_path, monkeypatch)
     html = path.read_text()
@@ -141,8 +141,18 @@ def test_a_remote_reader_starts_at_public_only(tmp_path, monkeypatch):
         page.route("https://relay.example/**", lambda route: route.fulfill(body=html, content_type="text/html"))
         page.goto("https://relay.example/rem#r=people%2Fwren-hale.md")
         page.locator("#main h1").first.wait_for()
-        assert page.evaluate("privacyLevel", isolated_context=False) == "public"
+        control = page.locator("#display-menu")
+        assert control.inner_text() == "已隐藏标注"
         assert SECRET_SAYS not in page.evaluate("document.getElementById('main').innerHTML", isolated_context=False)
+        control.click()
+        selected = page.locator('.display-pop [data-level="passages"]')
+        assert selected.get_attribute("aria-checked") == "true"
+        page.locator('.display-pop [data-level="public"]').click()
+        page.locator("#main .public-gate").wait_for()
+        assert control.inner_text() == "只看公开"
+        page.reload()
+        page.locator("#main .public-gate").wait_for()
+        assert control.inner_text() == "只看公开"
         browser.close()
 
 
@@ -157,7 +167,7 @@ def test_the_control_sits_in_the_top_bar_reachable_on_a_phone_and_its_menu_is_on
         assert box["height"] >= 44 and box["x"] + box["width"] <= 390
         assert control.evaluate("n => !!n.closest('.top-end')")
         control.click()
-        assert page.locator(".display-pop [data-level]").count() == 3
+        assert page.locator(".display-pop [data-level]").count() == 4
         assert _topmost(page, ".display-pop")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         if SHOTS:
