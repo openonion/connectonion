@@ -31,7 +31,12 @@ def _card(task):
 
 
 def pending(root):
-    return [card for task in task_records.listing(root) if (card := _card(task))]
+    def order(task):
+        return next((source.removeprefix("today-order:") for source in task["source"]
+                     if source.startswith("today-order:")), task["history"][0]["at"] if task["history"] else "")
+
+    tasks = sorted(task_records.listing(root), key=order)
+    return [card for task in tasks if (card := _card(task))]
 
 
 def answer(root, task_id, revision, option):

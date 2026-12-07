@@ -2926,6 +2926,28 @@ def make_rem_app(factory):
         _policy(ctx, "topic", lambda policy, root: policy.topic(root, node, topic, tag, mode, by),
                 ["policy", "show", _named(node)])
 
+    @policy_app.command("review-push", cls=V("co rem policy review-push"))
+    def policy_review_push(ctx: typer.Context, proposals: Path, night: str = typer.Option(..., "--night")):
+        from ...rem import push_review
+        from ...rem.files import RemError
+        from ...rem.languages import owner_language
+
+        def operation(root):
+            try:
+                with proposals.open(encoding="utf-8") as stream:
+                    text = stream.read(1_000_001)
+                if len(text) > 1_000_000:
+                    raise RemError("Relationship proposal JSON is limited to 1,000,000 characters.")
+                value = json.loads(text)
+            except (OSError, ValueError, RecursionError):
+                raise RemError("Expected a readable JSON array of relationship proposals.") from None
+            language = owner_language(root) or ""
+            report = push_review.stage(root, value, night=night, chinese=language.split("-")[0] == "zh")
+            return report, ["open"]
+
+        _handle(ctx, operation, ["policy", "review-push", "--help"],
+                draw=lambda result: f"Added {len(result['created'])} questions. {result['pending']} wait in Today.")
+
     @policy_app.command("compile", cls=V("co rem policy compile"))
     def policy_compile(ctx: typer.Context):
         _policy(ctx, "compile", lambda policy, root: policy.compile(root), ["policy", "list"])

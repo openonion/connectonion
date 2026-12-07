@@ -1254,6 +1254,7 @@ The night's verbs
   open          Open a topic to a node, citing a flow to it that the owner decided; without evidence, suggest it.
   ask           Mark a topic ask-first for a node, and whose call it is.
   compile       Read every policy file into .state/subjects.json and report what was refused.
+  review-push   Stage ranked relationship questions in Today from a proposal file.
 The owner's verbs (an agent never runs these)
   topic         Choose for one topic and node: it flows by itself, it asks first, or never.
   never         Add a never line in the owner's words, or lift one with --lift.
@@ -1464,6 +1465,24 @@ Undo:     Choose again: co rem policy topic NODE TOPIC --mode ask
 
 Example: co rem policy topic people/mira-osei "project finances" --tag finance --mode auto
          co rem policy topic people/mira-osei "the Harbour contract" --tag contract --mode ask --by orgs/harbour-university
+Back: co rem policy --help
+```
+
+
+## co rem policy review-push
+
+```
+co rem policy review-push — Stage relationship questions for one night in Today.
+
+Usage:   co rem policy review-push PROPOSALS --night YYYY-MM-DD
+Example: co rem policy review-push candidates.json --night 2026-12-07
+
+  PROPOSALS      A JSON array with person, name, role, projects, interactions,
+                 last_contact and topics for each candidate.
+  --night        The notebook's scheduled local night date. Use the same date on retries.
+
+Writes: up to 3 new local Tasks; at most 3 unanswered at a time.
+Today saves the owner's choice in Task history. Delivery is outside this command.
 Back: co rem policy --help
 ```
 

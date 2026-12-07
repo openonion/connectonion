@@ -16,6 +16,32 @@ goes out, one row says what, to whom, who decided and why. Three things hold tha
 A counterpart ("node") is a person, an organisation, an agent, a device or a service:
 `people/…`, `orgs/…`, `agents/…`, `devices/…`, `services/…`.
 
+## Reviewing push proposals in Today
+
+A local trial can pass a candidate array to `co rem policy review-push
+candidates.json --night 2026-12-07`. For example:
+
+```json
+[
+  {
+    "person": "people/mira",
+    "name": "Mira",
+    "role": "partner",
+    "projects": ["projects/connectonion"],
+    "interactions": 8,
+    "last_contact": "2026-12-06",
+    "topics": {"Product progress": "auto", "Fundraising": "ask", "Family": "never"}
+  }
+]
+```
+
+Candidate references and relationship evidence come from the caller. Keep the
+same local night date on retries. Partners and cofounders precede clients,
+then acquaintances. Within a role tier, shared projects, conversation count,
+and latest contact break ties in that order. A change in role or in the set of
+shared projects allows another question after the earlier one is answered.
+The command preserves answers in Task history and has no delivery step.
+
 ## Review a discovered device
 
 Run `co rem map devices --dry-run` to see which device pages and policies would be written,
