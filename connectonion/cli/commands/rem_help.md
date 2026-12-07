@@ -1932,7 +1932,7 @@ again creates nothing twice. See docs/rem-task-records.md.
 Effects:  With --write, creates and appends to files under tasks/ only.
 Undo:     Delete the notebook's tasks/ folder; nothing else was written.
 Example:  co rem task migrate
-          co rem --root /tmp/mara-rem task migrate --write
+          co rem task migrate --write
 Back: co rem task --help
 ```
 
