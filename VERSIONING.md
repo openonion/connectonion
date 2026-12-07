@@ -400,11 +400,11 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a3
-Preview 1.9.8a3 keeps `co browser` working after `co rem upgrade`: the upgrade
-carries Onionwright into the new environment, and its installer uses uv where
-the Python has no pip. See the [preview notes](docs/releases/1.9.8a3.md).
+## Current Version: 1.9.8a4
+Preview 1.9.8a4 gives each Porcelain principle a full row and lets readers follow
+the supporting decisions in either direction. See the [preview notes](docs/releases/1.9.8a4.md).
 
+- 1.9.8a4 (Porcelain principle rows, consistent decision evidence and compact expanded decisions, #3652).
 - 1.9.8a3 (co browser after co rem upgrade, #3654 and #3655).
 - 1.9.8a2 (REM task records and migration, #3636 and #3651).
 - 1.9.8a1 (REM skin settings and reader audit fixes, #3643 and #3646).

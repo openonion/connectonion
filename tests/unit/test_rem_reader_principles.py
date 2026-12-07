@@ -37,11 +37,12 @@ def run(expression, language="en"):
     page = TEMPLATE.read_text()
     functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0) for name in [
         "entryParse", "entryNumbers", "entryModel", "sourceId", "resolve", "entryDays", "principleFacts", "principleLead",
-        "principleStanding", "principlesNote", "linkWords", "entryT"])
+        "pageLinks", "principleDecisions", "principleStandingParts", "principleStanding", "principlesNote", "linkWords", "entryT"])
     setup = f"""
 const REM = {{ records: {json.dumps(RECORDS)}, source_context: {json.dumps(CONTEXT)}, as_of: "2026-06-01T00:00:00Z" }};
 const ENTRY_ZH = {{}};
 const STATEMENT_CATEGORIES = ["decisions", "knowledge", "principles"];
+const pageName = r => r.title || r.path;
 const byPath = path => REM.records.find(r => r.path === path);
 const entryOf = r => entryModel(r.body);
 const splitTrailers = text => ({{ sources: "" }});
@@ -94,7 +95,7 @@ def test_a_link_to_a_statement_page_reads_in_the_readers_language_when_its_text_
 def test_a_translated_page_still_names_its_decisions_so_it_is_not_called_the_owners_own_words():
     """Real notebook, 2026-12-01: under a Chinese UI every inferred principle read "你自己说过的" and the place said
     "另有 4 条是你自己说过的", because the translation writes the label as 依据： and only "Drawn from:" was known."""
-    for label in ("依据：", "出自：", "**依据：**", "Drawn from:"):
+    for label in ("依据：", "出自：", "**依据：**", "## 依据", "### 依据：", "## Drawn from", "Drawn from:"):
         body = INFERRED.replace("Drawn from:", label)
         facts = run(f'principleFacts({{path: "principles/measure.md", category: "principles", body: {json.dumps(body)}}})')
         assert facts["inferred"] is True and facts["count"] == 3, label

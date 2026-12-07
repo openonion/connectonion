@@ -81,6 +81,7 @@ def test_a_principle_is_a_card_that_says_which_decisions_it_came_from(tmp_path, 
     assert len(_texts(page, ".principles-note")) == 1  # the caveat is said once, on the place
     first = cards.nth(0)
     assert first.locator(".place-reason").inner_text().startswith("Work stalled whenever a step needed a meeting")
+    first.locator(".place-from summary").click()
     assert first.locator(".place-reach").inner_text() == "Reach for it when a proposal has more than one approver."
     assert _texts(first, ".place-from a") == ["What the Harbour pilot costs", "When the night run starts",
                                              "The reader ships as one HTML file", "Scheduling rides a tick, not a calendar"]
@@ -89,9 +90,19 @@ def test_a_principle_is_a_card_that_says_which_decisions_it_came_from(tmp_path, 
     # every "from" link is a real decision page, also when the principle wrote it as ./name.md
     links = page.locator(".place-from a").evaluate_all("links => links.map(a => a.getAttribute('href'))")
     assert len(links) == 10 and all(link.startswith("#r=decisions%2F") for link in links)
-    cards.nth(1).locator(".place-from a").first.click()
+    cards.nth(1).locator(".place-from summary").click()
+    evidence_link = cards.nth(1).locator(".place-from a").first
+    assert first.locator(f'a[href="{evidence_link.get_attribute("href")}"]').is_visible()
+    evidence_link.press("Enter")
     page.wait_for_selector(".place", state="detached")
     assert "Scheduling rides a tick, not a calendar" in page.locator("#main h1").first.inner_text()
+    page.go_back()
+    page.locator(".place-cards").wait_for()
+    assert page.locator(".place-from[open]").count() == 2
+    assert evidence_link.evaluate("link => document.activeElement === link")
+    cards.nth(1).locator(".place-sentence a").click()
+    page.locator(".entry-drawn").wait_for()
+    assert page.locator(".entry-drawn a").count() == 3  # legacy ./decision.md links
     assert page.broken == []
     page.close()
 

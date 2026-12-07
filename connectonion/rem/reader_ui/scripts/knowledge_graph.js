@@ -1341,11 +1341,12 @@ function entryParse(body) {
     const head = /^(#{2,3})\s+(.*?)\s*$/.exec(line), name = (head ? head[2] : line).trim().toLowerCase();
     const item = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
     const alias = !head && sections.length === 1 && /^\s*-?\s*(?:also known as|aka|别名)[:：]\s*(.*)$/i.exec(line);
-    const next = head && /^(?:sources?|来源)$/.test(name) ? "sources" : (head ? drawnLabel.test(name) : drawnLabel.test(name.replace(/\*/g, "").replace(/[:：]$/, "")) && /[:：]\**$/.test(name)) ? "drawn"
+    const next = head && /^(?:sources?|来源)$/.test(name) ? "sources" : (drawnLabel.test(name.replace(/\*/g, "").replace(/[:：]$/, "")) && (head || /[:：]\**$/.test(name))) ? "drawn"
       : head?.[1].length === 2 ? "section" : alias ? "alias" : !line.trim() && mode !== "text" ? mode
       : mode === "sources" && !head ? "source" : mode === "drawn" && item ? "link" : "text";
     // Text after a Sources block starts a new stretch: its marks belong to the next block.
     if (mode === "sources" && !["sources", "source"].includes(next) && scopes.at(-1).length) scopes.push([]);
+    if (next === "drawn") sections.at(-1).drawnAt ??= sections.at(-1).lines.length;
     if (next === "section") sections.push({ title: head[2], lines: [], drawn: [] });
     else if (next === "alias") aka.push(...alias[1].split(/\s*[;；]\s*/).filter(Boolean));
     else if (next === "source") scopes.at(-1).push(line.trim());
@@ -1385,7 +1386,11 @@ function entryModel(body) {
     // A line that is wholly the owner's quoted words (and its marks) is set as a quote.
     return /^\s*[“「][^\n]*[”」]\s*(?:\[[^\]]+\]\s*)*$/.test(marked) ? "\n> " + marked.trim() + "\n" : marked;
   };
-  const read = sections.map(s => ({ title: s.title, text: s.lines.map(line).join("\n").trim(), drawn: s.drawn }));
+  const read = sections.map(s => {
+    const lines = s.lines.map(line);
+    return { title: s.title, text: lines.join("\n").trim(), drawn: s.drawn,
+      reach: s.drawnAt == null ? "" : lines.slice(s.drawnAt).join("\n").trim() };
+  });
   return { aka, sections: read.filter(s => s.text || s.drawn.length), sources, notes };
 }
 // What the reader shows of a page: unknown lines, the stamp and tool markers are already out (known()).
@@ -1398,6 +1403,13 @@ function entryOf(r) {
   const held = ENTRY.get(r);
   if (held?.text === r.text) return held.model;
   const model = entryModel(entryBody(r));
+  if (r.category === "principles") {
+    // Early writers saved sibling decision links as ./name.md. Resolve those in
+    // the parsed evidence so the directory, dates and record share the target.
+    for (const section of model.sections) section.drawn = section.drawn.map(item => item.replace(
+      /\]\(\.\/([^/)#\s]+\.md)(?=[)#])/g, (original, file) =>
+        !byPath(resolve(r.path, "./" + file)) && byPath("decisions/" + file) ? "](../decisions/" + file : original));
+  }
   ENTRY.set(r, { text: r.text, model });
   return model;
 }
@@ -1415,17 +1427,20 @@ function entryDays(r) {
 // Inferred means it names decisions (rem-abstract's lift); one with none was said by the owner (rem-maintain) and is
 // dated by its own source. A decision that is named and no longer in the notebook still counts as named.
 function principleFacts(r) {
-  const drawn = entryOf(r).sections.flatMap(s => s.drawn);
-  const cited = drawn.map(item => /\]\(([^)\s]+\.md)/.exec(item)?.[1]).filter(Boolean).map(link => byPath(resolve(r.path, link))).filter(Boolean);
-  const days = (drawn.length ? cited : [r]).flatMap(entryDays).sort();
-  return { inferred: drawn.length > 0, count: drawn.length, first: days[0] || "", last: days.at(-1) || "" };
+  const decisions = principleDecisions(r);
+  const cited = decisions.map(d => d.r).filter(Boolean);
+  const days = (decisions.length ? cited : [r]).flatMap(entryDays).sort();
+  return { inferred: decisions.length > 0, count: decisions.length, first: days[0] || "", last: days.at(-1) || "" };
 }
-function principleStanding(r) {
+function principleStandingParts(r) {
   const facts = principleFacts(r);
-  if (!facts.inferred) return [entryT("You said this yourself"), fmtDate(facts.last)].filter(Boolean).join(" · ");
+  if (!facts.inferred) return [entryT("You said this yourself"), fmtDate(facts.last)].filter(Boolean);
   const seen = !facts.first ? [] : facts.first === facts.last ? [entryT("seen {date}", { date: fmtDate(facts.first) })]
     : [entryT("first seen {date}", { date: fmtDate(facts.first) }), entryT("last seen {date}", { date: fmtDate(facts.last) })];
-  return [entryT(facts.count === 1 ? "From 1 decision" : "From {n} decisions", { n: facts.count }), ...seen].join(" · ");
+  return [entryT(facts.count === 1 ? "From 1 decision" : "From {n} decisions", { n: facts.count }), ...seen];
+}
+function principleStanding(r) {
+  return principleStandingParts(r).join(" · ");
 }
 // The reason reads as a sentence: a label in front of it ("Pattern:") is the writer's scaffolding, not the owner's words.
 function principleLead(text) {

@@ -19,10 +19,10 @@ function listControl(node, name, read) {
   return restoringList?.controls[name];
 }
 
-function listPosition(opener) {
+function listPosition(opener, openerGroup) {
   const main = document.getElementById("main");
   const controls = [...main.querySelectorAll("[data-list-control]")];
-  return { hash: location.hash, y: scrollY, opener, privacy: privacyLevel,
+  return { hash: location.hash, y: scrollY, opener, openerGroup, privacy: privacyLevel,
     controls: Object.fromEntries(controls.map(node => [node.dataset.listControl, node.readListControl()])),
     panes: [...main.querySelectorAll(".sheet-scroll, .directory-scroll, .friend-list")].map(node => [node.scrollLeft, node.scrollTop]),
     open: [...main.querySelectorAll("details[open]")].map(detailsKey),
@@ -54,16 +54,17 @@ function finishListRender() {
     if (saved.panes[i]) node.scrollTo(...saved.panes[i]);
   });
   if (saved.opener) {
-    const links = document.querySelectorAll("#main a[href=" + CSS.escape(saved.opener) + "]");
+    const group = saved.openerGroup && document.getElementById(saved.openerGroup);
+    const links = (group || document.getElementById("main")).querySelectorAll("a[href=" + CSS.escape(saved.opener) + "]");
     [...links].find(link => link.getClientRects().length)?.focus({ preventScroll: true });
   }
 }
 
-function openListRecord(hash, neighbour = false) {
+function openListRecord(hash, neighbour = false, openerGroup) {
   const state = route(), title = directoryTitle(state);
   let back = history.state?.remBack;
   if (title) {
-    history.replaceState({ ...history.state, remList: listPosition(hash) }, "");
+    history.replaceState({ ...history.state, remList: listPosition(hash, openerGroup) }, "");
     back = { hash: location.hash, title, steps: 1 };
   } else if (back && (neighbour || new URLSearchParams(hash.slice(1)).get("r") === state.record)) {
     back = { ...back, steps: back.steps + 1 };
@@ -87,5 +88,5 @@ function followListLink(event) {
   }
   const link = event.target.closest?.('#main a[href^="#r="]');
   if (!link || link.target || link.hasAttribute("download") || link.matches(".cite") || link.hash === location.hash) return;
-  if (openListRecord(link.hash, !!link.closest(".session-neighbours"))) event.preventDefault();
+  if (openListRecord(link.hash, !!link.closest(".session-neighbours"), link.closest("details[id]")?.id)) event.preventDefault();
 }
