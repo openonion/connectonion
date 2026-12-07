@@ -19,7 +19,23 @@ no `AsyncClient`, and every remote agent call crashed.
   overflow the OIP frame limit. If a target read fails, the command says
   "nothing was written" and stops before loading any cookies ([#2887](https://github.com/openonion/connectonion/issues/2887)).
 
-## Current preview
+## Current release
+
+Stable **1.9.7** is the default production channel. REM's reader is redesigned (Today, a 3D knowledge graph,
+skins, privacy that holds on the server), every person, organisation, agent and device has a context-flow policy,
+and REM keeps a SQLite store and reads WeChat. A Host can answer through Claude Code with a restricted tool set.
+See [1.9.7 notes](releases/1.9.7.md) and the
+[GitHub release](https://github.com/openonion/connectonion/releases/tag/v1.9.7).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.7'
+```
+
+## Previous stable
+
+Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leaves it running; the REM desk.
+
+## Candidates for 1.9.7
 
 Release candidate **1.9.7rc44** lets REM continue when WeChat onboarding times out and records the resulting round as partial. [Candidate notes](releases/1.9.7rc44.md).
 
