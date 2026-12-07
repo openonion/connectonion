@@ -37,6 +37,8 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
+Preview **1.9.8a8** shows the owner his own Agenda, calendar and to-dos when he opens co rem from another device, with the page built when the Host starts. [Preview notes](releases/1.9.8a8.md).
+
 Preview **1.9.8a7** migrates Task records into SQLite on an explicit opt-in, with replay, snapshots and Markdown export. [Preview notes](releases/1.9.8a7.md).
 
 Preview **1.9.8a6** discovers other devices through the same connected Gmail account and adds local confirmation Tasks. [Preview notes](releases/1.9.8a6.md).
