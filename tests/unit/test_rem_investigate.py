@@ -3735,3 +3735,18 @@ def test_an_append_runs_no_whole_page_synthesis_editing_or_quote_round(tmp_path,
     assert inv.prepare_round(book, state) is None
     from connectonion.rem import native_round
     assert native_round._followup_items(book, state) is None
+
+
+def test_a_person_with_no_address_does_not_scan_the_whole_mailbox():
+    """2026-12-08: WeChat-only people ("AF", wxid_...) each spent 10 minutes listing every mail."""
+    class Mail:
+        def my_addresses(self): return {"me@example.org"}
+        def list_emails(self, *args, **kwargs):
+            raise AssertionError("the whole mailbox was listed for a name")
+        list_with = list_between = list_emails
+        get_email_body = list_emails
+
+    items, coverage = inv.gather("AF", ["af", "wxid_abc123"], days=30, clients={"gmail": Mail()},
+                                 subscriptions={}, record="people/af.md")
+    assert not [item for item in items if item["source"].startswith("gmail:")]
+    assert any(line.startswith("gmail") and "no address on the page" in line for line in coverage)
