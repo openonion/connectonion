@@ -1,0 +1,72 @@
+version: v1.9.7rc45
+images:
+- file: porcelain-today-rc44.webp
+  alt: Dark Porcelain Today in rc44
+  caption: Before the audit fixes, the nightly card and the surrounding surfaces have a similar treatment.
+  scenario: Today in Porcelain dark, released baseline.
+  viewport: 1440x900@1x
+  commit: a8a16babb9b32c69f92c834cfb0133e223b0cbcf
+  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
+- file: porcelain-today.webp
+  alt: Dark Porcelain Today with its outlined nightly card and larger action count
+  caption: The night summary has a visible edge and the work queue begins with a clearer count.
+  scenario: Today in Porcelain dark, with fictional reply and calendar records.
+  viewport: 1440x900@1x
+  commit: f7b53662c6b15dfc9885f4fd3af2a8c23141d937
+  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
+- file: phone-skin-picker.webp
+  alt: Settings showing four skin swatches and the Porcelain design guide
+  caption: The four skins expose their own swatch shape and colour.
+  scenario: Mobile Settings in Porcelain light.
+  viewport: 390x844@1x
+  commit: f7b53662c6b15dfc9885f4fd3af2a8c23141d937
+  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
+- file: phone-privacy-scope.webp
+  alt: Mobile privacy menu with Hide labelled passages selected and Public only below
+  caption: The displayed scope matches the selected option.
+  scenario: Fictional remote Keys page opened with passages hidden.
+  viewport: 390x844@1x
+  commit: f7b53662c6b15dfc9885f4fd3af2a8c23141d937
+  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
+- file: phone-public-only.webp
+  alt: Mobile Keys gate and Public only label
+  caption: The more restrictive scope closes the Keys page.
+  scenario: Fictional remote Keys page after choosing Public only.
+  viewport: 390x844@1x
+  commit: f7b53662c6b15dfc9885f4fd3af2a8c23141d937
+  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
+- file: tablet-week-calendar.webp
+  alt: Week calendar with each weather mark beneath its matching date
+  caption: The date and forecast occupy separate lines at tablet width.
+  scenario: Week layout with fictional events and weather.
+  viewport: 768x900@1x
+  commit: f7b53662c6b15dfc9885f4fd3af2a8c23141d937
+  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
+- file: phone-session-filters.webp
+  alt: Mobile Agent sessions search and four intact filter labels
+  caption: The filters use two rows at phone width.
+  scenario: Agent sessions with three fictional records.
+  viewport: 390x844@1x
+  commit: f7b53662c6b15dfc9885f4fd3af2a8c23141d937
+  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
+- file: phone-reply-required.webp
+  alt: Full-screen reply showing a required Reply assistance answer
+  caption: Send identifies the unanswered question and focuses its first choice.
+  scenario: Full-screen reply with a fictional draft and unanswered choice.
+  viewport: 390x844@1x
+  commit: f7b53662c6b15dfc9885f4fd3af2a8c23141d937
+  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
+- file: phone-reply-retry.webp
+  alt: Full-screen reply retaining its draft after a send conflict
+  caption: Retry stays available alongside the preserved draft.
+  scenario: Full-screen reply after a simulated conflict.
+  viewport: 390x844@1x
+  commit: f7b53662c6b15dfc9885f4fd3af2a8c23141d937
+  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
+- file: tablet-skills.webp
+  alt: Skills table with search on its own row and sort labels in their columns
+  caption: Search moves below the heading and sorting stays aligned.
+  scenario: Skills directory with fictional records.
+  viewport: 768x900@1x
+  commit: f7b53662c6b15dfc9885f4fd3af2a8c23141d937
+  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
