@@ -311,6 +311,12 @@ def test_same_person_gets_only_authorized_wechat_counterpart_originals(tmp_path,
     with pytest.raises(RunFailed, match="approval changed"):
         same_person.check(task, {"result": json.dumps(answer)})
     source["consented"] = True
+    source["since"] = (now + timedelta(seconds=1)).isoformat()
+    with pytest.raises(RunFailed, match="approval changed"):
+        same_person.check(task, {"result": json.dumps(answer)})
+    # The ordinary rolling default changes on every read; all supplied evidence
+    # is still inside the effective window so the decision is valid.
+    source["since"] = (now - timedelta(days=2) + timedelta(seconds=1)).isoformat()
     merged = same_person.check(task, {"result": json.dumps(answer)})
     assert merged["same"] and len(book.list("people")) == 1
 

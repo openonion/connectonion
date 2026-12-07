@@ -245,6 +245,23 @@ def _wechat_ids(pages: list[dict]) -> list[str]:
     return sorted({item["source"] for page in pages for item in page["own_wechat"]})
 
 
+def _wechat_task(pages: list[dict], scope: dict) -> dict:
+    stamps = [item["timestamp"] for page in pages for item in page["own_wechat"]]
+    return {"wechat_sources": _wechat_ids(pages), "wechat_scope": scope,
+            "wechat_oldest": min(stamps, default="")}
+
+
+def _scope_allows_packet(root: Path, task: dict) -> bool:
+    from .source import timestamp
+
+    current = _wechat_subscription(root)
+    previous = task["wechat_scope"]
+    # The default lookback moves with the clock, even without any config change.
+    # Recheck the actual messages rather than comparing two rolling timestamps.
+    return (current["enabled"] and current["consented"] and current["chats"] == previous["chats"]
+            and (not current["since"] or timestamp(task["wechat_oldest"]) >= timestamp(current["since"])))
+
+
 def packet(root: Path, pair: dict, *, directory=None, pages=None) -> str:
     """The skill, then both pages and each one's own mail and WeChat originals."""
     from ..skills_catalog import useful_skills_dir
@@ -301,8 +318,7 @@ def judge(root: Path, config: dict, *, run=None, limit: int = PAIRS_PER_RUN, say
         workspace.mkdir(parents=True, exist_ok=True)
         try:
             result = run(workspace, prompt, config, "same-person")
-            row = check({"root": str(root), "pair": pair, "wechat_sources": _wechat_ids(pages),
-                         "wechat_scope": scope}, result, say=say)
+            row = check({"root": str(root), "pair": pair, **_wechat_task(pages, scope)}, result, say=say)
         except RunFailed as error:
             # Asked again tomorrow, so a pair that keeps failing does not hold back
             # the pairs behind it every run (#2741).
@@ -318,7 +334,7 @@ def prepare(root, pair, *, directory):
     pages = _pages(root, pair, scope)
     prompt = packet(root, pair, directory=directory, pages=pages).replace("Do not edit any file.", "Read the supplied material with tools; do not edit notebook pages.", 1)
     return {"root": str(root), "pair": pair, "candidate": str(output),
-            "wechat_sources": _wechat_ids(pages), "wechat_scope": scope,
+            **_wechat_task(pages, scope),
             "before": {record: Notebook(root).read(record) for record in pair["pages"]},
             "prompt": prompt + f"\nWrite only the JSON answer to {output}."}
 
@@ -336,7 +352,7 @@ def prepare_verdict(task, result, *, say=lambda text: None):
     cited = answer.get("wechat_sources", [])
     valid_chat = (isinstance(cited, list) and bool(cited)
                   and all(isinstance(source, str) and source in allowed for source in cited))
-    if allowed and task["wechat_scope"] != _wechat_subscription(root):
+    if allowed and not _scope_allows_packet(root, task):
         raise RunFailed("WeChat approval changed; prepare a new same-person decision", result.get("usage"))
     if answer["same"] and answer["address_role"] == WECHAT_IDENTITY and not valid_chat:
         raise RunFailed("WeChat merge needs the short evidence IDs supplied in own_wechat", result.get("usage"))
