@@ -94,7 +94,8 @@ def _item(kind: str, chat: str, row: dict, role: str, when: datetime, text: str)
             "speaker": "user" if role == "user" else (row.get("sender_name") or row.get("sender") or ""),
             "correspondent": chat, "text": text, "timestamp": when.isoformat(),
             "source": f"{kind}:" + hashlib.sha256(identity.encode()).hexdigest()[:12],
-            "reference": f"{kind}:{identity}", "project": "", "subject": chat}
+            **({"reference": f"{kind}:{identity}"} if kind != "wechat" else {}),
+            "project": "", "subject": chat}
 
 
 def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: int) -> Batch:
@@ -209,7 +210,8 @@ def _wechat_by_chat() -> dict:
         return indexed
 
 
-def wechat_window(subscription: dict, start: datetime, *, handles: set[str] | None = None) -> list[dict]:
+def wechat_window(subscription: dict, start: datetime, *, handles: set[str] | None = None,
+                  counterpart_only: bool = False) -> list[dict]:
     """Read one authorized research window once. A person's DMs match exact handles."""
     if not subscription.get("enabled") or not subscription.get("consented"):
         raise RemError("Source is disabled or not yet authorized; run start to confirm access")
@@ -221,18 +223,30 @@ def wechat_window(subscription: dict, start: datetime, *, handles: set[str] | No
     for chat, rows in _wechat_by_chat().items():
         if not _chat_chosen(chat, chats, rows[0][1]):
             continue
+        if counterpart_only and (not _one_to_one(chat) or rows[0][1].get("not_person")):
+            continue
         if handles is not None and _one_to_one(chat) and chat.lower() not in handles:
             continue
         for role, row in rows:
             if not _said(row, "wechat"):
                 continue
+            if counterpart_only and (role != "other" or (row.get("sender") or "").casefold() != chat.casefold()
+                                     or row.get("kind", "text") != "text"):
+                continue
             when = timestamp(row["at"])
             if when >= since and (text := _text(row, "wechat")).strip():
-                items.append(_item("wechat", chat, row, role, when, text))
-    return sorted(items, key=lambda item: (item["timestamp"], item["reference"]))
+                items.append((when, chat, row["id"], _item("wechat", chat, row, role, when, text)))
+    return [item for _, _, _, item in sorted(items, key=lambda row: row[:3])]
 
 
 WECHAT_CITATION = re.compile(r"wechat:[0-9a-f]{12}")
+
+
+def citable_chat_item(item: dict) -> dict:
+    """Hide legacy WeChat storage references when laying out evidence."""
+    if "reference" in item and WECHAT_CITATION.fullmatch(item.get("source") or ""):
+        return {key: value for key, value in item.items() if key != "reference"}
+    return item
 
 
 def retain_wechat_originals(root: Path, items: list[dict], cited: set[str]) -> None:
