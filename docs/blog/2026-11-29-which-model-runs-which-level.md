@@ -29,3 +29,5 @@ is the honest way to report them: they were already failing before this section 
 What the exercise teaches is that a control panel is only as trustworthy as its undo. A picker that
 shows the truth but cannot put it back is a demo; a picker that can put it back byte for byte is a
 setting.
+
+It ships in preview 1.9.8a5, as its own section after Appearance in Settings.
