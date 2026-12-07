@@ -3610,6 +3610,41 @@ def _onenote_create(section: str = typer.Argument(..., help="Section number from
     handle_onenote_create(section, title, text, listing=listing)
 
 
+# OneDrive / SharePoint folders shared by link (#3679), from the `co auth microsoft` sign-in.
+onedrive_app = _typer_app(
+    help="Files in a OneDrive or SharePoint folder someone shared with you by link: ls and get read; put adds a file. "
+         "Works from a personal Microsoft account when the link grants access.",
+    epilog="Example:  co onedrive put report.pdf --to https://contoso-my.sharepoint.com/:f:/g/personal/...",
+    no_args_is_help=True,
+)
+app.add_typer(onedrive_app, name="onedrive")
+
+
+@onedrive_app.command("ls", epilog="Example:  co onedrive ls https://contoso-my.sharepoint.com/:f:/g/personal/...")
+def _onedrive_ls(link: str = typer.Argument(..., help="The share link, as the person sent it")):
+    """List what a shared folder holds (name, size, last change), or the one file a file link points at. Read-only."""
+    from .commands.onedrive_commands import handle_onedrive_ls
+    handle_onedrive_ls(link)
+
+
+@onedrive_app.command("get", epilog="Example:  co onedrive get <share-link> report.pdf --to ~/Downloads")
+def _onedrive_get(link: str = typer.Argument(..., help="The share link, as the person sent it"),
+                  name: str = typer.Argument("", help="File name inside a shared folder, as co onedrive ls shows it; omit for a link to one file"),
+                  to: str = typer.Option(".", "--to", help="Folder or file path to save to; an existing file is never overwritten")):
+    """Download a shared file to this machine. Writes one new local file; the share is only read."""
+    from .commands.onedrive_commands import handle_onedrive_get
+    handle_onedrive_get(link, name, to)
+
+
+@onedrive_app.command("put", epilog="Example:  co onedrive put signed-letter.pdf --to <share-link>  |  co onedrive put v2.pdf --to <share-link> --replace")
+def _onedrive_put(file: str = typer.Argument(..., help="Local file to upload"),
+                  to: str = typer.Option(..., "--to", help="Share link to the folder to upload into"),
+                  replace: bool = typer.Option(False, "--replace", help="Replace a file of the same name; without it, an existing file is kept and nothing is uploaded")):
+    """Upload a file into a folder shared by link. Writes to the shared folder; the link must allow editing. Undo by deleting it in OneDrive."""
+    from .commands.onedrive_commands import handle_onedrive_put
+    handle_onedrive_put(file, to, replace=replace)
+
+
 # Microsoft Teams (#1907): chats, joined teams and channels on work/school sign-ins.
 teams_app = _typer_app(
     help="Your Microsoft Teams chats and joined teams (work or school accounts). Bare 'co teams' lists recent chats (Read-only); send previews by default and Sends only with --yes.",
