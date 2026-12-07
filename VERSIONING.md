@@ -400,11 +400,11 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a5
-Preview 1.9.8a5 lets REM's models be switched from Settings and undone exactly,
-finds every model provider (Ollama included), and says whose money each one spends.
-See the [preview notes](docs/releases/1.9.8a5.md).
+## Current Version: 1.9.8a6
+Preview 1.9.8a6 lets two devices find each other through their connected Gmail
+account and creates one pending REM Task per device. See the [preview notes](docs/releases/1.9.8a6.md).
 
+- 1.9.8a6 (Gmail draft discovery and pending device Tasks, #3659).
 - 1.9.8a5 (Settings ▸ Models, provider discovery, funding and the runner hint, #3496, #3500, #3502, #3541 and #3658).
 - 1.9.8a4 (Porcelain principle rows, consistent decision evidence and compact expanded decisions, #3652).
 - 1.9.8a3 (co browser after co rem upgrade, #3654 and #3655).
