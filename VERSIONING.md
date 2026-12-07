@@ -405,6 +405,7 @@ Preview 1.9.8a4 gives each Porcelain principle a full row and lets readers follo
 the supporting decisions in either direction. See the [preview notes](docs/releases/1.9.8a4.md).
 
 - 1.9.8a4 (Porcelain principle rows, consistent decision evidence and compact expanded decisions, #3652).
+- 1.9.8a3 (co browser after co rem upgrade, #3654 and #3655).
 - 1.9.8a2 (REM task records and migration, #3636 and #3651).
 - 1.9.8a1 (REM skin settings and reader audit fixes, #3643 and #3646).
 
