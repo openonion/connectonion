@@ -23,3 +23,6 @@ Measured on a copy of a real notebook: 343 Open threads lines, 35 marks, 14 rece
 375 tasks and 433 history lines in under a second. Running it again added nothing. That second run first added two
 lines: an approved reply had no time of its own, so it took "now", and the next run's "now" was a different line.
 A record with no time now takes its file's time instead.
+
+Preview 1.9.8a2 ships the format and `co rem task migrate`, which only shows its counts unless it is given
+`--write`. Nothing reads the task files yet; the next step moves Today and the policy onto them.

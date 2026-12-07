@@ -400,11 +400,12 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a1
-Preview 1.9.8a1 brings REM's four skin guides into Settings and improves
-privacy scope, mobile replies and shared reader layout.
-See the [preview notes](docs/releases/1.9.8a1.md).
+## Current Version: 1.9.8a2
+Preview 1.9.8a2 gives each REM task a file of its own, with its history as
+the record, and adds `co rem task migrate` to move existing to-dos into them.
+See the [preview notes](docs/releases/1.9.8a2.md).
 
+- 1.9.8a2 (REM task records and migration, #3636 and #3651).
 - 1.9.8a1 (REM skin settings and reader audit fixes, #3643 and #3646).
 
 ### Stable release: 1.9.7
