@@ -956,6 +956,10 @@
 
   @media (max-width: 640px) {
     .night-card { padding: 10px 14px 6px; }
+    .night-card .nh { flex-wrap: wrap; }
+    .night-card .nh .night-sum { display: none; }
+    .night-card .nh-end { flex: 1 0 100%; flex-wrap: wrap; }
+    .night-card .nh-end .nh-log { margin-left: auto; }
     .deal { padding: 4px 6px 2px; gap: 4px; }
     .nh .legend { display: none; }
     .nb { flex-direction: column; align-items: stretch; gap: 6px; }

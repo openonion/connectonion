@@ -12,8 +12,8 @@ images:
   caption: The night summary has a visible edge and the work queue begins with a clearer count.
   scenario: Today in Porcelain dark, with fictional reply and calendar records.
   viewport: 1440x900@1x
-  commit: f7b53662c6b15dfc9885f4fd3af2a8c23141d937
-  source_run: Local Chrome with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
+  commit: 43e0cf4597c506fbde6601189e8fa7dee4958656
+  source_run: Independent Chrome contrast recheck with synthetic data, tracked in https://github.com/openonion/connectonion/issues/3646
 - file: phone-skin-picker.webp
   alt: Settings showing four skin swatches and the Porcelain design guide
   caption: The four skins expose their own swatch shape and colour.

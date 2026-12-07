@@ -394,10 +394,11 @@ def test_agenda_says_in_words_which_calendars_it_read_and_which_it_left_out(agen
     page = agenda
     _open(page, width)
     note = page.locator(".agenda-read").inner_text()
-    # Small, under the header, above the calendar on a desk and on a phone.
+    # Readable provenance under the header and above the calendar at both widths.
     body = page.locator(".cal-week" if width > 640 else ".cal-phone").bounding_box()
     read = page.locator(".agenda-read").bounding_box()
-    assert read["y"] + read["height"] <= body["y"] and page.locator(".agenda-read").evaluate("node => getComputedStyle(node).fontSize") == "11px"
+    assert read["y"] + read["height"] <= body["y"]
+    assert page.locator(".agenda-read").evaluate("node => parseFloat(getComputedStyle(node).fontSize)") >= 13
     assert "Google Calendar: 1 own calendar read; 3 left out (2 shared as free/busy, 1 shared read-only)." in note
     assert "Outlook: 2 own calendars read; none left out." in note
     page.evaluate("() => setInterfaceLanguage('zh')", isolated_context=False)
@@ -621,6 +622,7 @@ def test_the_day_plans_proposals_are_dashed_suggestions_that_lead_to_their_card(
         page.screenshot(path=os.path.join(TCAL_SHOTS, "today-cal-after-suggested-1440.png"))
     block.click()
     page.wait_for_function("() => document.querySelector('#main .today-brief .qcard.raised, #main .today-brief .qcard.focal')?.dataset.path === window.suggested")
+    page.locator("#today-detail .qclose").click()
     page.locator("#today-calendar .tcal-drop").click()
     assert page.locator("#today-calendar .cal-suggest").count() == 0
     page.evaluate("() => render()", isolated_context=False)
