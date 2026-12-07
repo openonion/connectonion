@@ -400,11 +400,10 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a5
-Preview 1.9.8a5 lets two devices find each other through their connected Gmail
-account and creates one pending REM Task per device. See the [preview notes](docs/releases/1.9.8a5.md).
+## Current Version: 1.9.8a4
+Preview 1.9.8a4 gives each Porcelain principle a full row and lets readers follow
+the supporting decisions in either direction. See the [preview notes](docs/releases/1.9.8a4.md).
 
-- 1.9.8a5 (Gmail draft discovery and pending device Tasks, #3659).
 - 1.9.8a4 (Porcelain principle rows, consistent decision evidence and compact expanded decisions, #3652).
 - 1.9.8a3 (co browser after co rem upgrade, #3654 and #3655).
 - 1.9.8a2 (REM task records and migration, #3636 and #3651).
