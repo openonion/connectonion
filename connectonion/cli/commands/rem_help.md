@@ -1824,6 +1824,7 @@ Commands:
   run           Start a prepared task by ID; repeated calls return its receipt.
   status        Read a receipt by ID, or list ready tasks and IDs. No model calls.
   stop          Stop a task by ID and its children; keep all files.
+  migrate       Give every task its own file under tasks/; --write to write.
 
 Codex runs on models.level4, Claude Code on its own model; both with full
 access, as co ai --harness runs them: the web and your accounts. The prompt keeps pushing, merging,
@@ -1907,6 +1908,31 @@ Arguments:
   ID            Task ID printed by co rem task status.
 
 Example: co rem --root /tmp/mara-rem task stop ID
+Back: co rem task --help
+```
+
+
+## co rem task migrate
+
+```
+Give every task its own file: tasks/<id>.md, with its history. No model calls.
+
+Usage: co rem [--root DIR] [--json] task migrate [--write]
+
+Options:
+  --write       Write the files. Without it nothing is written: the counts say
+                what would be created.
+
+Each line under a page's Open threads becomes a task. The marks on those lines
+(done, ignored), approved replies and task receipts become lines in each task's
+history. Open questions and unanswered "ask me first" flows become questions in
+a task, stored there once. Pages and flows.jsonl are not edited. Running it
+again creates nothing twice. See docs/rem-task-records.md.
+
+Effects:  With --write, creates and appends to files under tasks/ only.
+Undo:     Delete the notebook's tasks/ folder; nothing else was written.
+Example:  co rem task migrate
+          co rem --root /tmp/mara-rem task migrate --write
 Back: co rem task --help
 ```
 

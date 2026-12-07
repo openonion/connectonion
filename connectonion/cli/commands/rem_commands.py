@@ -2810,6 +2810,19 @@ def make_rem_app(factory):
         from ...rem.tasks import stop
         _handle(ctx, lambda root: (stop(root, task_id), ["task", "status", task_id]), ["task", "status"])
 
+    @task_app.command("migrate", cls=V("co rem task migrate"))
+    def task_migrate(ctx: typer.Context, write: bool = typer.Option(False, "--write")):
+        from ...rem.task_records import migrate
+
+        def draw(data):
+            verb = "Created" if data["write"] else "Would create"
+            counts = ", ".join(f"{value} {key.replace('_', ' ')}" for key, value in data["from"].items())
+            return (f"{verb} {data['created']} tasks, {data['existing']} already there; "
+                    f"{data['lines_added']} history lines.\nFrom: {counts}.")
+        _handle(ctx, lambda root: (migrate(root, write=write),
+                                   ["task", "status"] if write else ["task", "migrate", "--write"]),
+                ["task", "--help"], draw=draw)
+
     # ----------------------------------------------------------------- Policy
 
     policy_app = factory(help="co rem policy", no_args_is_help=False)
