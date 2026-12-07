@@ -13,6 +13,22 @@ also available through `co rem --help` and each subcommand's `--help` page.
 Old command names (`unfinished`, `people`, `daily`, `subscribe`, `subscriptions`,
 `unsubscribe`, `route`, `usage`) remain compatibility aliases and print their new name.
 
+## Try Task storage in SQLite
+
+Run these commands against a copy of the notebook:
+
+```bash
+co rem --root /path/to/notebook-copy task migrate --sqlite --dry-run
+co rem --root /path/to/notebook-copy task migrate --sqlite --write
+co rem --root /path/to/notebook-copy task verify
+```
+
+After activation, Task changes go to `notebook.db`. Use `co rem task get
+TASK_ID` to read one record, `co rem task schema` and `co rem task put` for
+explicit JSON events, and `co rem task export DIRECTORY` to recover Markdown
+in a new folder. `co rem task backup FILE` takes a checked SQLite snapshot.
+[Task storage and migration](https://github.com/openonion/connectonion/blob/main/docs/rem-task-records.md#try-the-sqlite-task-preview)
+
 ## Find your other device through Gmail
 
 On each device, connect the same Google account with `co auth google` and

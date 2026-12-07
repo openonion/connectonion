@@ -1864,7 +1864,13 @@ Commands:
   run           Start a prepared task by ID; repeated calls return its receipt.
   status        Read a receipt by ID, or list ready tasks and IDs. No model calls.
   stop          Stop a task by ID and its children; keep all files.
-  migrate       Give every task its own file under tasks/; --write to write.
+  migrate       Import legacy Tasks, or move Task records to SQLite with --sqlite.
+  get           Read one Task's history and context.
+  schema        Show the JSON schema for an explicit Task event.
+  put           Append a validated Task event from stdin to SQLite.
+  verify        Check the Task database and replay its changes.
+  export        Export SQLite Tasks to Markdown in a new folder.
+  backup        Take a checked snapshot of the Task database.
 
 Codex runs on models.level4, Claude Code on its own model; both with full
 access, as co ai --harness runs them: the web and your accounts. The prompt keeps pushing, merging,
@@ -1955,27 +1961,93 @@ Back: co rem task --help
 ## co rem task migrate
 
 ```
-Give every task its own file: tasks/<id>.md, with its history. No model calls.
+Import legacy Tasks or move existing Task records into notebook.db. No model calls.
 
-Usage: co rem [--root DIR] [--json] task migrate [--write]
+Usage: co rem [--root DIR] [--json] task migrate [--sqlite] [--write | --dry-run]
 
 Options:
-  --write       Write the files. Without it nothing is written: the counts say
-                what would be created.
+  --sqlite      Preview an import of tasks/*.md into notebook.db. With --write,
+                activates SQLite for Task readers and writers in this notebook.
+  --dry-run     Show counts without writing. This is the default.
+  --write       Apply the migration.
 
-Each line under a page's Open threads becomes a task. The marks on those lines
-(done, ignored), approved replies and task receipts become lines in each task's
-history. Open questions and unanswered "ask me first" flows become questions in
-a task, stored there once. Pages and flows.jsonl are not edited. Running it
-again creates nothing twice. See docs/rem-task-records.md.
-
-Effects:  With --write, creates and appends to files under tasks/ only.
-Undo:     Delete the notebook's tasks/ folder; nothing else was written.
-Example:  co rem task migrate
-          co rem task migrate --write
-Back: co rem task --help
+Start with a copy of the notebook. Without --sqlite, imports Open threads,
+marks, approvals and receipts into the Task store this notebook uses.
+With --sqlite, imports existing Task Markdown and keeps those files as a
+snapshot. Policy, other pages and the Today view keep their existing stores.
+Effects:  --write changes the Task store only. A second SQLite import adds no rows.
+Undo:     Keep the original notebook when trying the preview on a copy.
+          To take SQLite Task edits back to Markdown, use co rem task export DIR.
+Example:  co rem task migrate --sqlite --dry-run
+          co rem task migrate --sqlite --write
+Next:     co rem task verify
+Back:     co rem task --help
 ```
 
+## co rem task get
+
+```
+Read a Task with its history, context and current status.
+Usage:    co rem [--root DIR] [--json] task get TASK_ID
+Example:  co rem task get t-01JFF000000000000000000000
+Effects:  Read-only. Prints Markdown, or a structured record with --json before task.
+Back:     co rem task --help
+```
+
+## co rem task schema
+
+```
+Show the JSON schema for an explicit Task event.
+Usage:    co rem task schema
+Example:  co rem task schema
+Effects:  Read-only. Prints the fields and permitted event types.
+Next:     co rem task put --help
+Back:     co rem task --help
+```
+
+## co rem task put
+
+```
+Append one JSON Task event to an enabled notebook.db.
+Usage:    co rem task put < event.json
+Example:  co rem task put < event.json
+Input:    One JSON object with task, at, who, verb and data.
+          Inspect the format with co rem task schema. Retries with the same
+          event are safe. This edits the Task history independently of delivery.
+Effects:  Writes the event, summary and journal in one transaction.
+Next:     co rem task get TASK_ID
+Back:     co rem task --help
+```
+
+## co rem task verify
+
+```
+Check the Task database and replay its changes into a temporary SQLite database.
+Usage:    co rem task verify
+Example:  co rem task verify
+Effects:  Read-only. Returns an error when stored records and replay differ.
+Back:     co rem task --help
+```
+
+## co rem task export
+
+```
+Export SQLite Task records into a new directory as tasks/<id>.md.
+Usage:    co rem task export DIRECTORY
+Example:  co rem task export /tmp/rem-tasks-export
+Effects:  Creates DIRECTORY with Markdown. Existing paths stay intact.
+Back:     co rem task --help
+```
+
+## co rem task backup
+
+```
+Write a consistent, checked copy of notebook.db to a new file.
+Usage:    co rem task backup FILE
+Example:  co rem task backup /tmp/rem-tasks-snapshot.db
+Effects:  Writes FILE. Refuses to overwrite an existing path.
+Back:     co rem task --help
+```
 
 ## co rem morning
 

@@ -1677,7 +1677,8 @@ def make_rem_app(factory):
             # owner's real notebook and replaced their schedule: reading a help
             # page writes nothing.
             rest = [*getattr(ctx, "_protected_args", []), *ctx.args]
-            ctx.meta["rem_asks_help"] = "--help" in rest
+            from .rem_task_db import is_storage_command
+            ctx.meta["rem_skip_carry_over"] = "--help" in rest or is_storage_command(rest)
             return super().invoke(ctx)
 
     rem.info.cls = RemGroup
@@ -1688,7 +1689,7 @@ def make_rem_app(factory):
                  json_out: bool = typer.Option(False, "--json", help="Machine-readable output with next command")):
         ctx.obj = {"root": (root or Path.home() / ".co/rem").expanduser().resolve(),
                    "default_root": root is None, "json": json_out}
-        if not ctx.resilient_parsing and not ctx.meta.get("rem_asks_help"):
+        if not ctx.resilient_parsing and not ctx.meta.get("rem_skip_carry_over"):
             _carry_over(ctx)
         if ctx.invoked_subcommand is None:
             if ctx.obj["json"]:
@@ -2820,8 +2821,15 @@ def make_rem_app(factory):
         _handle(ctx, lambda root: (stop(root, task_id), ["task", "status", task_id]), ["task", "status"])
 
     @task_app.command("migrate", cls=V("co rem task migrate"))
-    def task_migrate(ctx: typer.Context, write: bool = typer.Option(False, "--write")):
+    def task_migrate(ctx: typer.Context, write: bool = typer.Option(False, "--write"),
+                     sqlite: bool = typer.Option(False, "--sqlite"),
+                     dry_run: bool = typer.Option(False, "--dry-run")):
         from ...rem.task_records import migrate
+
+        if write and dry_run:
+            raise typer.BadParameter("Choose --write or --dry-run.")
+        if sqlite:
+            return rem_task_db.sqlite_migrate(ctx, _handle, write)
 
         def draw(data):
             verb = "Created" if data["write"] else "Would create"
@@ -2831,6 +2839,9 @@ def make_rem_app(factory):
         _handle(ctx, lambda root: (migrate(root, write=write),
                                    ["task", "status"] if write else ["task", "migrate", "--write"]),
                 ["task", "--help"], draw=draw)
+
+    from . import rem_task_db
+    rem_task_db.add_task_db_commands(task_app, _handle)
 
     # ----------------------------------------------------------------- Policy
 
