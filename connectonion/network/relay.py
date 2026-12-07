@@ -29,6 +29,11 @@ import websockets
 # at the exact moment a connection drops.
 import websockets.exceptions
 
+# This process's relay socket, for the admin's Control Center (#3263): whether it
+# is open and since when. Set by serve_once, the one place a connection begins
+# and ends; "never" until a Host with a relay has tried.
+connection = {"state": "never", "since": None, "url": None}
+
 
 async def connect(relay_url: str | None = None):
     """
@@ -48,9 +53,9 @@ async def connect(relay_url: str | None = None):
         from ..backend import backend_ws_url
         relay_url = backend_ws_url()
     ws_url = f"{relay_url.rstrip('/')}/ws/announce"
-    # ping_interval=None: Cloudflare drops WS PING frames; ANNOUNCE heartbeat
-    # serves as keep-alive instead. See docs/network/protocol/agent-relay-protocol.md.
-    return await websockets.connect(ws_url, ping_interval=None, max_size=MAX_WEBSOCKET_MESSAGE_BYTES)
+    # Transport liveness is independent of registration: ANNOUNCE may receive no reply.
+    return await websockets.connect(ws_url, ping_interval=20, ping_timeout=20,
+                                    max_size=MAX_WEBSOCKET_MESSAGE_BYTES)
 
 
 async def send_announce(websocket, announce_message: Dict[str, Any]):
@@ -274,11 +279,15 @@ async def serve_once(
     it before connecting also means a bad key spins the supervisor without
     ever attempting a connection, which reports the wrong failure.
     """
+    import time
+
     ws = await connect(relay_url)
+    connection.update(state="connected", since=time.time(), url=relay_url)
     try:
         await serve_loop(ws, make_announce(), addr_data=addr_data,
                          session_handler=session_handler)
     finally:
+        connection.update(state="disconnected", since=time.time())
         try:
             await ws.close()
         except Exception:
@@ -319,69 +328,76 @@ async def serve_loop(
 
     sessions: Dict[str, asyncio.Queue] = {}
 
-    # Two except branches below are control-flow signals, not error swallowing.
-    # Anything else (malformed JSON, OSError, real bugs) propagates out → kills
-    # serve_loop → kills relay_loop in server.py → host process exposes the bug.
-    # That's intentional "let it crash" — we only catch the two events that ARE
-    # part of normal operation.
-    while True:
-        try:
-            msg = await recv_relay_msg(websocket, timeout=heartbeat_interval)
+    now = asyncio.get_running_loop().time
+    next_announce = now() + heartbeat_interval
+    try:
+        while True:
+            try:
+                remaining = next_announce - now()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                msg = await recv_relay_msg(websocket, timeout=remaining)
 
-            if msg.get("type") == "ERROR":
-                console.print(f"{prefix} [red]Relay error: {msg.get('error')}[/red]")
-                continue
+                if msg.get("type") == "ERROR" and msg.get("original_type") == "ANNOUNCE":
+                    # The relay keeps no registration for a refused announce, and the
+                    # heartbeat would resend the same one: unreachable while it looks
+                    # healthy (#3125). SystemExit passes host()'s reconnect loop,
+                    # which retries only Exception, and stops the process.
+                    raise SystemExit(f"[host] The relay rejected this agent's announce: {msg.get('error')}. "
+                                     f"Nobody can reach it through {relay_url or 'the relay'} until that is fixed.")
 
-            if msg.get("type") == "ANNOUNCE_OK":
-                continue
+                if msg.get("type") == "ERROR":
+                    console.print(f"{prefix} [red]Relay error: {msg.get('error')}[/red]")
+                    continue
 
-            route_key = _route_key(msg)
-            if route_key in sessions:
-                await sessions[route_key].put(msg)
-            else:
-                sessions[route_key] = asyncio.Queue()
-                asyncio.create_task(_run_session(
-                    route_key, msg, sessions, websocket, session_handler,
-                    identity=addr_data,
-                ))
+                if msg.get("type") == "ANNOUNCE_OK":
+                    continue
 
-        except asyncio.TimeoutError:
-            # heartbeat_interval (60s) elapsed with no incoming frame.
-            # Heart-beat path: refresh ANNOUNCE so relay's stale-agent cleanup
-            # (≈120s without ANNOUNCE) doesn't drop our registration. NOT an
-            # error — this is how we keep the registration alive on idle hosts.
-            # Stay in the loop.
-            if addr_data:
-                fresh_announce = announce_module.create_announce_message(
-                    addr_data, summary, endpoints=endpoints, relay=relay_url,
-                    profile=announce_message.get("profile"),
-                )
-                await send_announce(websocket, fresh_announce)
-                if heartbeat_is_worth_printing():
-                    console.print(f"{prefix} [red]♥[/red]")
-            else:
-                # Nothing is sent. The fallback used to re-stamp the original
-                # frame and send it again, which could only ever be rejected:
-                # the relay verifies the signature over every field, so a
-                # changed timestamp invalidates it — and the value written was
-                # a monotonic clock rather than epoch seconds, off by decades
-                # from what the freshness check expects.
-                #
-                # Re-signing is not possible here either: without addr_data
-                # there is no private key in this process. A frame that cannot
-                # be signed cannot be sent, so the honest move is to say the
-                # registration will lapse rather than to send something the
-                # relay is certain to refuse.
-                console.print(f"{prefix} [yellow]♥ cannot refresh — no signing "
-                              f"key in this process; registration will lapse"
-                              f"[/yellow]")
+                route_key = _route_key(msg)
+                if route_key in sessions:
+                    await sessions[route_key].put(msg)
+                else:
+                    sessions[route_key] = asyncio.Queue()
+                    asyncio.create_task(_run_session(
+                        route_key, msg, sessions, websocket, session_handler,
+                        identity=addr_data,
+                    ))
 
-        except websockets.exceptions.ConnectionClosed:
-            # Relay WS closed cleanly (relay redeployed, network blip, NAT idle
-            # cut). Wake every per-session recv_msg by putting None into its
-            # queue so children exit cleanly, then break out — server.py's
-            # relay_loop sleeps 1s and reconnects.
-            for q in sessions.values():
-                await q.put(None)
-            console.print(f"{prefix} [dim]Relay disconnected[/dim]")
-            break
+            except asyncio.TimeoutError:
+                next_announce = now() + heartbeat_interval
+                # Refresh on a deadline that does not depend on incoming traffic.
+                # Heart-beat path: refresh ANNOUNCE so relay's stale-agent cleanup
+                # (≈120s without ANNOUNCE) doesn't drop our registration. NOT an
+                # error — this is how we keep the registration alive on idle hosts.
+                # Stay in the loop.
+                if addr_data:
+                    fresh_announce = announce_module.create_announce_message(
+                        addr_data, summary, endpoints=endpoints, relay=relay_url,
+                        profile=announce_message.get("profile"),
+                    )
+                    await send_announce(websocket, fresh_announce)
+                    if heartbeat_is_worth_printing():
+                        console.print(f"{prefix} [red]♥[/red]")
+                else:
+                    # Nothing is sent. The fallback used to re-stamp the original
+                    # frame and send it again, which could only ever be rejected:
+                    # the relay verifies the signature over every field, so a
+                    # changed timestamp invalidates it — and the value written was
+                    # a monotonic clock rather than epoch seconds, off by decades
+                    # from what the freshness check expects.
+                    #
+                    # Re-signing is not possible here either: without addr_data
+                    # there is no private key in this process. A frame that cannot
+                    # be signed cannot be sent, so the honest move is to say the
+                    # registration will lapse rather than to send something the
+                    # relay is certain to refuse.
+                    console.print(f"{prefix} [yellow]♥ cannot refresh — no signing "
+                                  f"key in this process; registration will lapse"
+                                  f"[/yellow]")
+    except websockets.exceptions.ConnectionClosed:
+        console.print(f"{prefix} [dim]Relay disconnected[/dim]")
+    finally:
+        # A send can fail while refreshing registration, too. Wake every
+        # client reader whenever this transport ends.
+        for queue in sessions.values():
+            queue.put_nowait(None)

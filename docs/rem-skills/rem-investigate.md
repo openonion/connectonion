@@ -6,6 +6,43 @@ round of a co rem investigation (#1851). This file holds the reasons, incidents 
 examples behind those rules. It is not loaded at runtime. When you change a rule
 there, update its reason here in the same change.
 
+## Active research (2026-11-06)
+
+Investigations now choose 1–3 questions that change the user's next action and
+pursue them through mail and outside sources. Established identity, project
+state and capabilities belong in the cited lead/Insight; answered questions
+leave Uncertainties. Missing Facts require an attempted outside lookup, with
+its tool, query and result recorded in the reply's lead ledger.
+
+Both child investigations and native scheduled project/session tasks can use
+read-only `co search`, `co fetch`, their own `co browser` tab, connected mail,
+Feishu, GitHub and local coding sessions. Never open LinkedIn pages; a search
+result snippet may be saved and cited as that search. Queries expose only the
+subject's name, company, domain, project/repo name or public handle.
+
+The task saves raw captures under `web/` and registers URL/native ID, filename
+and read date in `web/sources.json`. Captures are text; a file that is not UTF-8
+(a screenshot, image or PDF) is refused by name so the task can save the page's
+text instead. Validation reads those files without
+network calls, checks quotes against their text, and gives the claim audit the
+same originals. Newly cited web URLs need a capture. Accepted cited captures
+are retained by source, date and content hash under `.state/research`, so task
+cleanup does not remove the reader's evidence. These are agent-saved snapshots,
+not independent proof that the remote server supplied them. Existing mail
+originals take precedence over CLI captures, and private labels retain their
+reader filtering.
+
+Labelled inference with cited reasoning is welcome; quoted words remain exact.
+A claim audit finding returns to the existing repair turn (or pending native
+writer) before final refusal. Supported existing page content stays in place;
+15k characters remains the aim, with superseded/duplicated content removed.
+The instruction budget grew to 22.5k so these rules can be added without
+compressing or removing the existing rules and examples.
+
+Earlier offline-run notes below describe historical behavior; they are
+superseded by this policy and the runtime skills. No live investigation or
+rendered notebook review was performed for this change; the owner runs the pilot.
+
 ## Group replies after a recipient is dropped
 
 A real person page still said the client owed scope approval, while another
@@ -100,7 +137,7 @@ person:
 
 Lines worth keeping: "Role: not in her signature or on fis.com; unknown." --
 "Whether the 2026-09-22 meeting happened is not in the mail." -- "Signed as
-‘Ody’ and as ‘欧弟’; assumed the same person from the shared address."
+‘Corin’ and as ‘欧弟’; assumed the same person from the shared address."
 
 **No citation on `Unknown`.** `How the user writes to them: Unknown — no message
 from the user [8]` and `Phone: Unknown [W1]` cite a source for something it does
@@ -115,13 +152,14 @@ not contain. The search belongs in `Uncertainties`.
   addresses, paths) — you do not have to work out who "odi" is. So the ordinary
   maintenance rule (search first, judge carefully, mark a possible twin) does
   not apply the same way here.
-- **Every given handle on the page, wrong spellings too:** that line is how the
+- **Every given handle on the page, wrong spellings too, unless the person said
+  it is not their name** (Corin's rejected 周泽楷 sat beside 周泽凯): that line is how the
   daily pass recognises the subject without thinking. Discovered handles let the
   next sweep reach material this one could not.
 - **A handle that produced nothing is a finding** (unless it is the page's own
   address) because it tells the next run the handle is dead.
-- **Title from the name.** The map created `# vern.chan` from an address; a
-  signature reading "Vern Chan" makes the title `# Vern Chan`. The title is what
+- **Title from the name.** The map created `# rowan.ashdown` from an address; a
+  signature reading "Rowan Ashdown" makes the title `# Rowan Ashdown`. The title is what
   the user will search for.
 - **Self-profile.** When the subject is a mailbox owner, a notice addressed to
   them (e.g. from a vendor) was being read as their own role or company, and a
@@ -406,6 +444,18 @@ into "launch must follow that review".
 
 The rule used to say "read the CLI reference first". In the 1.9.0a1 acceptance run (2026-09-30), the model obeyed it in every investigation: its first action was to `cat` the 12.6k-character reference. A 14.8k turn really carried about 27k, which undid the 15k ceiling from #1851. Offline runs, the common case, never run a `co` command, so they never need the reference.
 
+## Exact research calls instead of "run `--help` first" (#3083)
+
+The research block opened with "run `co commands` and the relevant `--help`
+first". In one audited day of real runs (2026-11-16) that was obeyed on every
+task: 145 help calls, 7–14 per investigation, each a model request that re-sent
+the whole context. The Skill now gives the calls it expects, with flags copied
+from each command's own `--help` (`co search`, `co fetch`, the `co browser` tab
+commands, `co gmail`/`co outlook` search, read, attachments and download), and
+keeps one sentence: `--help` is for a command not listed. It is the same lesson
+as #1960 below. When a flag of one of these commands changes, change the Skill
+with it; `tests/unit/test_rem_research.py` pins the calls.
+
 ## Moved out of the runtime Skill when it was split by page kind (2026-09-30)
 
 The owner asked that a turn carry only what its subject needs, that the model stay inside the material our script prepared, and that it not be handed command references it can discover with `--help`. `co rem` runs are offline, so the web-lookup procedure below was never usable at runtime; it is kept here for an online mode.
@@ -582,3 +632,22 @@ branch remains pending today.
 These trials establish narrow failures and fixes, not semantic reliability
 across all project pages. [The independent review](../design-evidence/rem-source-review-2026-10-03/REVIEW.md)
 records the actual rendered states and remaining checks.
+
+## Quote or summarise (decision 076)
+
+The section names what is quoted (a request, offer or promise; a price, number,
+date or condition; a decision, correction or instruction; how someone asks to
+be reached; who someone says they are) and what may be summarised (Facts
+fields, routine sequence, what code or files show). In the claims audit of a
+1.9.2b3 sample, 45% of sampled claims misled where the page retold instead of
+quoting. The instruction budget was raised from 15,000 to 16,500 characters to pay for it;
+the duplicated Open-threads and attribution rules it replaces were folded in.
+
+- **The speaker is the cited message's `From`.** In a thread, "X approved"
+  went to the wrong person, and a cc'd person became a party.
+- **An old open item keeps its date**, and an event whose date has passed is
+  not open: Corin's page kept 13 and 14 October events open on the 15th. Every
+  turn is now told today's date.
+- **Search before `Unknown`.** Greta's page called co-working access "not
+  established" while the mail granting it was in the page's own material. The
+  audit now fails an "unknown" claim a supplied original settles.

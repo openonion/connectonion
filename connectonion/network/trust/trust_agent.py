@@ -78,23 +78,17 @@ from .tools import (
     get_self_address as _get_self_address,
 )
 from .tools import (
-    # Admin functions
-    is_admin as _is_admin,
+    record_join as _record_join,
 )
 from .tools import (
-    is_blocked as _is_blocked,
+    # Admin functions
+    is_admin as _is_admin,
 )
 from .tools import (
     is_contact as _is_contact,
 )
 from .tools import (
-    is_stranger as _is_stranger,
-)
-from .tools import (
     is_super_admin as _is_super_admin,
-)
-from .tools import (
-    is_whitelisted as _is_whitelisted,
 )
 from .tools import (
     promote_to_contact as _promote_to_contact,
@@ -139,7 +133,7 @@ class TrustAgent:
 
     def __init__(self, trust: str = "careful", *, api_key: str = None,
                  model: str = DEFAULT_MODEL, co_dir: Path = None,
-                 invite_code: str = None):
+                 invite_code: str = None, notebook: Path = None):
         """
         Create a TrustAgent.
 
@@ -150,7 +144,11 @@ class TrustAgent:
             co_dir: Project .co directory. Bound at construction so trust state
                 does not move with, or disappear with, the process cwd.
             invite_code: Optional in-memory override for this instance.
+            notebook: A notebook whose policy files (people/, orgs/, agents/,
+                devices/, services/ *.policy.md) say who each counterpart is.
+                Without one this agent decides from its own lists alone.
         """
+        self.notebook = Path(notebook).resolve() if notebook else None
         self.trust = trust
         self.api_key = api_key
         self.model = model
@@ -212,8 +210,20 @@ class TrustAgent:
         """
         request = request or {}
 
+        # The notebook's index first, for the one answer that must not wait on
+        # anything else: blocked there is blocked here, as blocked in this
+        # project's own list is blocked whatever the index says.
+        indexed = self._indexed_level(client_id)
+        if indexed == 'blocked':
+            return Decision(allow=False, reason="Denied by fast rules")
+
         # Fast rules (no LLM)
         result = evaluate_request(self._config, client_id, request, self._co_dir)
+
+        # A level the owner's notebook gives a verified identity admits it where
+        # the policy admits that level, exactly as a line in the list would.
+        if result != 'allow' and indexed in self._config.get('allow', []) and not self.is_blocked(client_id):
+            return Decision(allow=True, reason="Allowed by fast rules")
 
         if result == 'allow':
             return Decision(allow=True, reason="Allowed by fast rules")
@@ -294,7 +304,7 @@ class TrustAgent:
 
 - client_id: {client_id}   (Ed25519 address, signature verified)
 - current_level: {level}
-
+{self._node_card(client_id)}
 You are not shown what they sent. They wrote it, so it is not evidence about
 them. Decide from the identity and the level alone; if that is not enough to
 justify admitting them, it is not enough."""
@@ -329,6 +339,7 @@ justify admitting them, it is not enough."""
         valid_codes = _resolve_codes(self._config.get('onboard', {}).get('invite_code', []))
         if invite_code in valid_codes:
             self.promote_to_contact(client_id)
+            _record_join(client_id, self._co_dir, "invite code")
             return True
         return False
 
@@ -371,6 +382,7 @@ justify admitting them, it is not enough."""
         # Call oo-api to verify transfer
         if self._verify_transfer_via_api(client_id, self_addr, min_amount):
             self.promote_to_contact(client_id)
+            _record_join(client_id, self._co_dir, "payment")
             return True
         return False
 
@@ -481,24 +493,68 @@ justify admitting them, it is not enough."""
         Get client's current trust level.
 
         Returns: "stranger", "contact", "whitelist", or "blocked"
+
+        The higher of this project's lists and the notebook's index, except
+        that blocked in either is blocked.
         """
-        return _get_level(client_id, self._co_dir)
+        listed = _get_level(client_id, self._co_dir)
+        indexed = {'whitelisted': 'whitelist'}.get(self._indexed_level(client_id), self._indexed_level(client_id))
+        if 'blocked' in (listed, indexed):
+            return 'blocked'
+        order = ('stranger', 'handoffs', 'contact', 'whitelist')
+        return max(listed, indexed if indexed in order else 'stranger', key=order.index)
 
     def is_whitelisted(self, client_id: str) -> bool:
         """Check if client is whitelisted."""
-        return _is_whitelisted(client_id, self._co_dir)
+        return self.get_level(client_id) == 'whitelist'
 
     def is_blocked(self, client_id: str) -> bool:
         """Check if client is blocked."""
-        return _is_blocked(client_id, self._co_dir)
+        return self.get_level(client_id) == 'blocked'
 
     def is_contact(self, client_id: str) -> bool:
         """Check if client is a contact."""
-        return _is_contact(client_id, self._co_dir)
+        return _is_contact(client_id, self._co_dir) or self._indexed_level(client_id) == 'contact'
+
+    # === The notebook's policy files (DD-082) ===
+
+    def _indexed_level(self, client_id: str) -> str | None:
+        """The level the notebook's index gives a verified identity. Never admin: that stays admins.txt."""
+        if self.notebook is None:
+            return None
+        from . import nodes
+        level = nodes.level_of(nodes.index(self.notebook), client_id)
+        return 'whitelisted' if level == 'admin' else level
+
+    def _node_card(self, client_id: str) -> str:
+        """What this side wrote down about the caller, for the model that judges an `ask`."""
+        if self.notebook is None:
+            return ''
+        from . import flow
+        briefing = flow.briefing_for(self.notebook, client_id)
+        if briefing['node'] is None:
+            return '- in the owner\'s notebook: nobody verified as this address\n'
+        return (f"- in the owner's notebook: {briefing['node']} ({briefing['kind']})\n"
+                f"- open to them: {', '.join(entry['topic'] for entry in briefing['open']) or 'nothing yet'}\n")
+
+    def briefing_for(self, client_id: str) -> dict:
+        """What this caller may be given: their level, what is open to them, what is never mentioned."""
+        if self.notebook is None:
+            return {'node': None, 'kind': 'stranger', 'level': self.get_level(client_id),
+                    'max': 'public', 'open': [], 'never': []}
+        from . import flow
+        return flow.briefing_for(self.notebook, client_id)
+
+    def should_flow(self, what: list, to: list, via: str, *, flow: str = 'tell', judge=None):
+        """May `what` go out to `to` by `via`? One row in the flow record, whatever the answer."""
+        if self.notebook is None:
+            raise ValueError('should_flow needs a notebook: TrustAgent(..., notebook=<path>)')
+        from . import flow as flows
+        return flows.should_flow(self.notebook, what, to, via, flow=flow, judge=judge)
 
     def is_stranger(self, client_id: str) -> bool:
         """Check if client is a stranger."""
-        return _is_stranger(client_id, self._co_dir)
+        return self.get_level(client_id) == 'stranger'
 
     # === Admin Management ===
     # Instance methods for easy subclass overloading.

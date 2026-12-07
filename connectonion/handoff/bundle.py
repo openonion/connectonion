@@ -111,7 +111,8 @@ def draft(exchanges: list[dict], what: str, model: str = None, sender: str = "",
     return top
 
 
-# The mail asks "Could you pick up “{title}”?"; a title that is itself an order repeats the verb (b26 review).
+# The subject names the title ("Handing you the context of “{title}”"); a title that is itself an order
+# reads as one more verb in front of it (b26 review), so its leading verb goes.
 ORDER = re.compile(r"^\s*(?:(?:pick up|continue(?: with)?|take over|hand off|finish)\b[\s:：-]*|(?:接着做|继续做|继续|接手)[\s:：-]*)",
                    re.I)
 
@@ -209,9 +210,15 @@ def find_credentials(bundle: dict, known_secrets: list[str] = ()) -> list[str]:
     return hits
 
 
+def _without_private_pages(text: str) -> str:
+    return re.sub(r'^# [^\n]*[\[［](?:personal|sensitive)[\]］][^\n]*\n.*?(?=^# |\Z)',
+                  '[removed: private notebook page]\n', text, flags=re.M | re.S | re.I)
+
+
 def redact(text: str, known_secrets: list[str] = ()) -> str:
     """`text` with every credential-looking string replaced: for the session copy, which no one reviews
     line by line the way a person reviews the brief's preview."""
+    text = _without_private_pages(text)
     for kind, pattern in CREDENTIAL_PATTERNS.items():
         text = re.sub(pattern, f"[removed: {kind}]", text)
     for secret in known_secrets:
@@ -227,7 +234,7 @@ _START = r"(?:(?<=\\[nrt])|(?<![A-Za-z0-9_.%+\\-]))"   # ASCII: 邮箱abc@x.com 
 EMAIL = re.compile(_START + r"[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 PHONE = re.compile(r"\+\d[\d \-]{7,}\d"                               # +61 412 000 111
                    r"|(?<!\d)04\d{2}[ -]?\d{3}[ -]?\d{3}(?!\d)"          # 0412 000 111
-                   r"|(?<![\d.])\(?0[2378]\)?[ -]?\d{4}[ -]?\d{4}(?!\d|\.\d)"  # (02) 9065 4432, 0873918410
+                   r"|(?<![\d.])\(?0[2378]\)?[ -]?\d{4}[ -]?\d{4}(?!\d|\.\d)"  # (02) 9000 0157, 0873918410
                    r"|(?<!\d)1[38]00[ -]?\d{3}[ -]?\d{3}(?!\d)"           # 1800 737 633
                    r"|(?<![\d.])(?:\+86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)")   # 138 0013 8000
 IP = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
@@ -272,8 +279,8 @@ def rem_names(keep_names=(), to: str = "") -> list[str]:
             continue   # an address, an acronym ("GIF"), or the sender or recipient
         named.add(title)
         if len(words) == 2 and all(re.fullmatch(r"[\u4e00-\u9fff]+", w) for w in words):
-            named |= {words[1], "".join(words)} if len(words[1]) >= 2 else {"".join(words)}   # 谢 红瑛: 红瑛, 谢红瑛
-        # A session says "Sasha" or "Larry" as often as the whole title: each name-like word goes too.
+            named |= {words[1], "".join(words)} if len(words[1]) >= 2 else {"".join(words)}   # 林 晓雯: 晓雯, 林晓雯
+        # A session says "Tess" or "Fenwick" as often as the whole title: each name-like word goes too.
         named |= {w for w in words if len(words) > 1 and re.fullmatch(r"[A-Z][a-z]{3,}", w)}
     return sorted(named, key=len, reverse=True)
 
@@ -292,6 +299,7 @@ def mask(text: str, keep=(), emails: set[str] = None, names=()) -> str:
     """`text` with other people's addresses, numbers and IPs removed, and what else points at them.
     `emails` names the addresses when they were found across more than this one text; `names` are
     people's names to remove (rem_names)."""
+    text = _without_private_pages(text)
     emails = others(text, keep)[0] if emails is None else emails
     text = HANDOFF_LINK.sub("[handoff link]", text)
     if names:
@@ -375,20 +383,20 @@ CLIENT_NAMES = {"claude": "Claude Code", "codex": "Codex"}
 
 WORDS = {   # the mail in the language the sender wrote in, in their own voice (Aaron, 2026-10-13:
            # "不是以我作为第一人称写的 有点好像是 AI 写的 这个不够亲切友好 不够能够取得别人的信任")
-    "en": {"subject": "Could you pick up “{title}”?",
-           "lead": "Hi, I've been working on “{title}” with {client}, and I'd love your help taking it from here.",
+    "en": {"subject": "Handing you the context of “{title}”",
+           "lead": "Hi, I've been working on “{title}” with {client}. Here's the whole context, in case you can take it from here.",
            "talked": "Where we got to: {point}.",
-           "view": "See what I'm passing you",
+           "view": "See the context I'm passing you",
            "how": "Or carry on straight away: open a new conversation in Codex or Claude Code and paste the line "
                   "below. My session continues there, with the code. Nothing runs until you paste it.",
            "select": "Triple-click the line to select it, then copy it (Cmd+C on a Mac, Ctrl+C elsewhere).",
            "sign": "Thanks,\n{name}",
            "footer": "Sent with ConnectOnion (open source).", "guide": "What's this?",
            "space": " ", "colon": " "},
-    "zh": {"subject": "能帮我接着做「{title}」吗？",
-           "lead": "你好，我最近在用 {client} 做「{title}」，想请你帮忙接着做下去。",
+    "zh": {"subject": "把「{title}」的上下文交给你",
+           "lead": "你好，我最近在用 {client} 做「{title}」。这是完整的上下文，想请你帮忙接着做下去。",
            "talked": "我们目前讨论到：{point}。",
-           "view": "看看我交给你的内容",
+           "view": "看看我交给你的上下文",
            "how": "如果想直接接着做：在 Codex 或 Claude Code 里新开一个对话，粘贴下面这一行，我的会话和代码会在那里接着进行。"
                   "粘贴之前，什么都不会运行。",
            "select": "在这一行上连点三下即可选中，然后复制（Mac 按 Cmd+C，其他电脑按 Ctrl+C）。",
@@ -450,8 +458,10 @@ def notice(bundle: dict, prompt: str, viewer: str = "", carry_bundle: bool = Fal
             f"{words['select']}\n\n{prompt.strip()}\n\n{sign}\n\n"
             f"{words['footer']}{words['space']}{words['guide']}{words['colon']}{GUIDE}\n")
     # The hidden copy is for an agent that reads this mail (co handoff inbox); a person has the page,
-    # and a plain-text reader showed it as a wall of base64.
-    carry = carry_bundle or bundle["to"].lower().endswith("@mail.openonion.ai")
+    # and a plain-text reader showed it as a wall of base64. Only the inbox copy carries it, boxed: in a
+    # mail to an agent mailbox it would be plaintext on ConnectOnion's mail service, so that agent opens
+    # the sealed page from the mail's link instead.
+    carry = carry_bundle
     encoded = base64.b64encode(json.dumps(bundle, ensure_ascii=False).encode()).decode()
     wrapped = "\n".join(encoded[i:i + 76] for i in range(0, len(encoded), 76))
     e = html.escape

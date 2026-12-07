@@ -2,8 +2,8 @@
 Purpose: Lay out one investigation's gathered material as files an agent searches, instead of chunks a model summarises
 LLM-Note:
   Dependencies: imports from [hashlib, json, pathlib, .chat.CHAT_KINDS] | imported by [rem/investigate.py] | tested by [tests/unit/test_rem_evidence.py]
-  Data flow: write_evidence(directory, items) → one file per mailbox-month (split past 40k chars), per attachment, per session or chat → index.md, one line per file → {"index", "files", "sources", "chars"}
-  State/Effects: writes under the given directory only (0700); the caller deletes it after the run
+  Data flow: write_evidence(directory, items) → searchable files, index.md and unchanged originals.json → {"index", "originals", "files", "sources", "chars"}
+  State/Effects: writes under the given directory only (0700); the caller owns retention
 
 Why files (#1850, owner 2026-09-24/30). The script has already gathered and
 sorted the material; summarising all of it before writing a word cost the
@@ -25,11 +25,12 @@ import re
 from pathlib import Path
 
 from .chat import CHAT_KINDS
+from .files import RemError, read_json, safe_path, state_path, write_json
 
 INDEX = "index.md"
 
 
-# A file the agent reads in one go. One file per mail made Ody Zhou's 98k
+# A file the agent reads in one go. One file per mail made Corin Marsh's 98k
 # characters 373 files; the agent re-sends its whole context with every file
 # it opens, and the turn cost 2.77M input tokens (#2080). A month of one
 # mailbox is one file, split when it passes this.
@@ -47,7 +48,7 @@ def _group(item: dict) -> str:
         # Mail: a month per mailbox. Each entry keeps its `### <source id>`
         # heading, so a search hit still names the one message to cite.
         return f"{kind}:{str(item.get('timestamp', ''))[:7] or 'undated'}"
-    return source.rsplit(":", 1)[0]   # a session: codex:<session>:<offset>
+    return source.rsplit(":", 1)[0]   # the session, excluding its offset and optional text hash
 
 
 def _file_name(group: str, first: str) -> str:
@@ -59,7 +60,8 @@ def _file_name(group: str, first: str) -> str:
 
 def _entry(item: dict) -> str:
     who = item.get("speaker") or item.get("role") or ""
-    head = f"### {item.get('source', '')} · {item.get('timestamp', '')} · {who}"
+    local = f" · local {item['local_time']}" if item.get("local_time") else ""
+    head = f"### {item.get('source', '')} · {item.get('timestamp', '')}{local} · {who}"
     detail = [f"{label}: {item[key]}" for key, label in (("subject", "Subject"), ("correspondent", "With"),
                                                        ("thread", "Provider thread"),
                                                        ("project", "Project"), ("reference", "Reference"),
@@ -94,6 +96,8 @@ def _split(group: str, entries: list[dict]):
 def write_evidence(directory: Path, items: list[dict]) -> dict:
     """Write every item, oldest first within each file; return the index path and every citable id."""
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    originals = directory / "originals.json"
+    write_json(originals, items)
     groups: dict[str, list[dict]] = {}
     for item in sorted(items, key=lambda i: str(i.get("timestamp", ""))):
         groups.setdefault(_group(item), []).append(item)
@@ -107,7 +111,8 @@ def write_evidence(directory: Path, items: list[dict]) -> dict:
         path.write_text(text, encoding="utf-8")
         total += len(text)
         sources += [str(item.get("source", "")) for item in entries if item.get("source")]
-        first, last = str(entries[0].get("timestamp", ""))[:10], str(entries[-1].get("timestamp", ""))[:10]
+        first, last = [(item.get("local_time") or str(item.get("timestamp", "")))[:10]
+                       for item in (entries[0], entries[-1])]
         who = next((str(i.get("speaker")) for i in entries if i.get("speaker")), "")
         subject = next((str(i.get("subject") or i.get("project")) for i in entries
                         if i.get("subject") or i.get("project")), "")
@@ -118,6 +123,178 @@ def write_evidence(directory: Path, items: list[dict]) -> dict:
     index.write_text(
         f"# Evidence index\n\n{len(items)} items in {len(groups)} files, {total:,} characters. "
         "One line per file: dates · group · who · subject · entries · file · size. Inside a file, "
-        "each entry starts with `### <source id> · <time> · <speaker>`; cite that source id.\n\n"
+        "each entry starts with `### <source id> · <timestamp> · local <local_time> · <speaker>` "
+        "(local time when available); cite that source id.\n\n"
         + "\n".join(lines) + "\n", encoding="utf-8")
-    return {"index": index, "files": len(groups), "sources": sources, "chars": total}
+    return {"index": index, "originals": originals, "files": len(groups), "sources": sources, "chars": total}
+
+
+def research_items(directory: Path) -> list[dict]:
+    """Task-local captures of pages/searches and read-only CLI results; never fetch during validation."""
+    from datetime import date
+
+    web = safe_path(directory, "web")
+    rows = read_json(safe_path(web, "sources.json"), [])
+    if not isinstance(rows, list):
+        raise RemError("web/sources.json must be a list of url/source, file and date entries")
+    items = {}
+    for number, row in enumerate(rows, 1):
+        if not isinstance(row, dict) or any(not isinstance(row.get(k), str) for k in ("file", "date")):
+            raise RemError("Each research capture needs file and date strings")
+        written = row.get("url") or row.get("source")
+        if not isinstance(written, str):
+            raise RemError("Research captures need URL or native source IDs")
+        source = _with_scheme(written)
+        _research_source(source, f"entry {number} of web/sources.json (file {row['file']}) has "
+                                 + json.dumps(written, ensure_ascii=False))
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["date"]):
+            raise RemError("Research capture date must be YYYY-MM-DD")
+        date.fromisoformat(row["date"])
+        body = _capture_text(web, row["file"])
+        if not body.strip():
+            raise RemError(f"Research capture has no saved text: {source}")
+        item = items.setdefault(source, {"texts": [], "timestamp": row["date"]})
+        if body not in item["texts"]:
+            item["texts"].append(body)
+        item["timestamp"] = max(item["timestamp"], row["date"])
+        if isinstance(row.get("title"), str) and row["title"].strip():
+            item["title"] = row["title"].strip()
+    return [{"role": "research", "source": source, "text": "\n\n".join(item["texts"]),
+             "timestamp": item["timestamp"], **({"title": item["title"]} if "title" in item else {})}
+            for source, item in items.items()]
+
+
+def _web_title(text: str) -> str:
+    """`co fetch` opens with `URL:` and `Title:` lines; a hand-saved page with its first heading."""
+    match = re.search(r"^Title:[ \t]*(\S.*)$", text[:2000], re.M) or re.search(r"^#[ \t]+(\S.*)$", text, re.M)
+    return match[1].strip()[:200] if match else ""
+
+
+def _capture_text(web: Path, name: str) -> str:
+    """A PNG listed as a capture stopped every upkeep round with a decode error (2026-11-12)."""
+    try:
+        return safe_path(web, name).read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise RemError(f"Research capture web/{name} is not saved text; save the page's text "
+                       "(co fetch <url> > web/<slug>.md), not a screenshot, image or PDF") from error
+
+
+# A host with a dot in it, then a path or query. `team.md` alone is also the name of a
+# capture file and `Atlas` a search term, so a bare word or bare host is left to the refusal.
+SCHEMELESS = re.compile(r"(?:www\.(?:[\w-]+\.)+[A-Za-z]{2,}(?::\d+)?(?:[/?#]\S*)?"
+                        r"|(?:[\w-]+\.)+[A-Za-z]{2,}(?::\d+)?[/?]\S*)")
+
+
+def _with_scheme(written: str) -> str:
+    """An address written without `https://` has one reading, so it is read, not refused.
+
+    2026-11-16 (#3083): "Research captures need an HTTP(S) URL" sent a page back for a
+    whole repair turn, 474 s and 2.98M tokens. Only what cannot be anything else is
+    changed: surrounding space and `<>`, a leading `//`, and a host followed by a path."""
+    source = written.strip().removeprefix("<").removesuffix(">").strip()
+    if source.startswith("//"):
+        return "https:" + source
+    return "https://" + source if SCHEMELESS.fullmatch(source) else source
+
+
+def _research_source(source: str, entry: str) -> None:
+    from urllib.parse import urlsplit
+
+    url = urlsplit(source)
+    if url.hostname and (url.hostname == "linkedin.com" or url.hostname.endswith(".linkedin.com")):
+        raise RemError("LinkedIn pages must not be opened; cite a saved search result instead")
+    native = re.fullmatch(r"(?:gmail|outlook|lark|github|codex|claude-code):\S+", source)
+    attachment = re.fullmatch(r"(?:gmail|outlook):[0-9a-f]{12}:[^/\\\r\n]+", source)
+    if not native and not attachment and (url.scheme not in ("http", "https") or not url.hostname):
+        # Which entry and what to write: the bare sentence left the repair to guess both.
+        raise RemError(
+            f"Research captures need an HTTP(S) URL or a native read-only source ID: {entry}; "
+            'write the page\'s exact address as "url": "https://<host>/<path>" (for a search result, '
+            'the search URL), or a CLI read as "source": "gmail:<mail id>" (also outlook:, lark:, '
+            "github:, codex: and claude-code: IDs), and cite the same text under Sources; an entry "
+            "that is neither (a local file, a `file:` id) is not a capture: remove it")
+
+
+def retain_research(root: Path, text: str, items: list[dict]) -> None:
+    """Keep cited captures outside disposable tasks so later reviews can still check their words."""
+    from .reader_model import _source_ids
+
+    cited = _source_ids([{"text": text}])
+    for item in items:
+        if item.get("role") != "research" or item["source"] not in cited:
+            continue
+        identity = hashlib.sha256(item["source"].encode()).hexdigest()
+        digest = hashlib.sha256(item["text"].encode()).hexdigest()
+        write_json(state_path(root, f"research/{identity}/{item['timestamp']}-{digest}.json"), item)
+
+
+def research_contexts(root: Path, records: list[dict], *, private: bool = False) -> dict[str, dict]:
+    """Resolve URL/native IDs to dated saved captures; no network or task-directory scans."""
+    from .reader_model import PRIVATE, SOURCE, _source_ids
+
+    if not state_path(root, "research").is_dir():
+        return {}
+    from . import store
+
+    sources = _source_ids(records)
+    cached = store.research_for_sources(root, sources, private=private) if store.cache_fresh(root, "research") else None
+    dates = {}
+    for record in records:
+        tail = record.get("text", "").partition("\n## Sources\n")[2]
+        for match in SOURCE.finditer(tail):
+            suffix = tail[match.end():].split("\n", 1)[0]
+            if date := re.search(r"\b\d{4}-\d{2}-\d{2}\b", suffix):
+                dates.setdefault(match[2], set()).add(date[0])
+    contexts = {}
+    for source in sources:
+        if cached is not None:
+            captures = cached.get(source, [])
+        else:
+            identity = hashlib.sha256(source.encode()).hexdigest()
+            captures = [read_json(path, {}) for path in sorted(state_path(root, f"research/{identity}").glob("*.json"))]
+        captures = [item for item in captures if item.get("source") == source
+                    and (private or not PRIVATE.search(item.get("text", "")))]
+        dated = [item for item in captures if any(str(item.get("timestamp", "")).startswith(d)
+                                                for d in dates.get(source, ()))]
+        captures = dated or captures
+        if captures:
+            contexts[source] = {"excerpt": "\n\n".join(dict.fromkeys(item["text"] for item in captures)),
+                                "truncated": False}
+            if source.startswith(("http://", "https://")):
+                # rc35 hunt: a web card opened with its header only; it now says which page and when REM read it.
+                title = next((item["title"] for item in captures if item.get("title")), "") or _web_title(contexts[source]["excerpt"])
+                contexts[source].update(source="web", url=source, title=title,
+                                        captured_at=max(item.get("timestamp", "") for item in captures))
+            attachment = re.fullmatch(r"(?:gmail|outlook):[0-9a-f]{12}:([^/\\\r\n]+)", source)
+            if attachment:
+                from .attachments import attachment_context
+                contexts[source].update(source="attachment", filename=attachment[1], subject=attachment[1])
+                local = attachment_context(root, source)
+                if local:
+                    contexts[source].update({key: value for key, value in local.items()
+                                             if key not in ("excerpt", "truncated")})
+    return contexts
+
+
+def additional_research(root: Path, directory: Path, items: list[dict]) -> list[dict]:
+    """A CLI capture cannot replace authoritative supplied or archived mail/session text."""
+    from .page_review import _source_item
+    from .project_claim_review import original_items
+    from .reader_model import cited_context
+
+    captures = research_items(directory)
+    if not captures:
+        return []
+    originals = original_items(items)
+    native = [item for item in captures if not item["source"].startswith(("http://", "https://"))]
+    records = [{"text": "\n## Sources\n" + "\n".join(
+        f"- [{number}] {item['source']}" for number, item in enumerate(native, 1))}]
+    retained = cited_context(root, records, private=True)
+    additions = []
+    for item in captures:
+        original = _source_item(root, item["source"], originals)
+        if original:
+            additions.append(original)
+        elif item not in native or item["source"] not in retained:
+            additions.append(item)
+    return additions

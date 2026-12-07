@@ -1,6 +1,67 @@
+import pytest
+
 from connectonion.rem.config import prepare
 from connectonion.rem.files import Notebook
 from connectonion.rem.map import build_map
+
+
+def test_map_files_projects_found_only_in_attributed_messages(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from connectonion.rem.project_material import stored
+    root = tmp_path / 'rem'
+    prepare(root)
+    code = tmp_path / 'code/acmewidget'
+    (code / '.git').mkdir(parents=True)
+    when = datetime.now(timezone.utc) - timedelta(days=30)
+    message = {'source': 'codex:workspace:100', 'tool': 'codex', 'timestamp': when.isoformat(),
+               'cwd': str(code), 'typed_in': str(code.parent), 'text': 'Reconcile the client invoices.'}
+    calls = []
+
+    def messages(subscriptions, *, since, **kwargs):
+        calls.append(since)
+        return [message], {'files': 1, 'harness': 0, 'unfamiliar': 0, 'excluded': {}}
+
+    monkeypatch.setattr('connectonion.rem.project_material.session_messages', messages)
+    monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a, **kw: [])
+    report = build_map(root, {}, {}, days=90, skill_directories=[])
+    project, = report['projects']
+    record = project['record']
+    assert project == {'name': 'acmewidget', 'paths': [str(code)], 'sessions': 1, 'worktrees': 0,
+                       'first': when.date().isoformat(), 'last': when.date().isoformat(), 'record': record}
+    assert record in report['created'] and record not in report['archived']
+    assert Notebook(root).list('projects') == [record]
+    assert stored(root, record) == [message]
+    assert any('workspace folder or after a cd; made pages' in line for line in report['coverage'])
+    second = build_map(root, {}, {}, days=90, skill_directories=[])
+    assert [row['record'] for row in second['projects']] == [record]
+    assert record not in second['archived'] and Notebook(root).path(record).is_file()
+    assert len(calls) == 2 and calls[1] < when  # a map always rereads its full window
+
+
+def test_map_keeps_an_existing_document_page_reused_by_attribution(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from connectonion.rem.project_material import stored
+    root = tmp_path / 'rem'
+    prepare(root)
+    nb = Notebook(root)
+    documents = tmp_path / 'Documents/Acmewidget'
+    documents.mkdir(parents=True)
+    record = 'projects/documents.md'
+    nb.stub_project(record, 'Acmewidget', [str(documents)])
+    code = tmp_path / 'code/acmewidget'
+    (code / '.git').mkdir(parents=True)
+    message = {'source': 'codex:workspace:100', 'tool': 'codex',
+               'timestamp': (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(),
+               'cwd': str(code), 'typed_in': str(code.parent), 'text': 'Reconcile the client invoices.'}
+    monkeypatch.setattr('connectonion.rem.project_material.session_messages',
+                        lambda *a, **kw: ([message], {'files': 1, 'harness': 0, 'unfamiliar': 0, 'excluded': {}}))
+    monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a, **kw: [])
+    report = build_map(root, {}, {}, days=90, skill_directories=[])
+    assert [row['record'] for row in report['projects']] == [record]
+    assert report['created'] == [] and record not in report['archived']
+    assert nb.list('projects') == [record]
+    assert str(code) in nb.read(record) and str(documents) in nb.read(record)
+    assert stored(root, record) == [message]
 
 
 def test_map_groups_project_worktrees_preserves_pages_and_keeps_noise(tmp_path, monkeypatch):
@@ -44,9 +105,29 @@ def test_project_scan_honors_disabled_and_project_scopes(tmp_path):
     for i, cwd in enumerate(('/allowed', '/outside')):
         (sessions / f'rollout-{i}.jsonl').write_text(json.dumps({'type': 'session_meta', 'payload': {
             'id': str(i), 'cwd': cwd, 'originator': 'codex_cli_rs'}}) + '\n')
-    sub = {'kind': 'codex', 'root': str(sessions), 'enabled': True, 'project': '/allowed'}
+    sub = {'kind': 'codex', 'root': str(sessions), 'enabled': True, 'consented': True, 'project': '/allowed'}
     assert [r['path'] for r in scan_projects({'local': sub}, 1)] == ['/allowed']
     assert scan_projects({'local': {**sub, 'enabled': False}}, 1) == []
+
+
+@pytest.mark.parametrize('kind', ['codex', 'claude-code'])
+@pytest.mark.parametrize('approval', [{}, {'consented': False}])
+def test_project_scan_does_not_walk_unconsented_sources(tmp_path, monkeypatch, kind, approval):
+    from connectonion.rem.scan import scan_projects
+    walked = []
+    monkeypatch.setattr('connectonion.rem.scan.source_files', lambda sub: walked.append(sub) or [])
+    source = {'kind': kind, 'root': str(tmp_path), 'enabled': True, **approval}
+    assert scan_projects({'local': source}, 1) == []
+    assert walked == []
+
+
+def test_map_reports_unconsented_sessions_as_not_scanned(tmp_path):
+    prepare(tmp_path)
+    skills = tmp_path / 'installed'
+    skills.mkdir()
+    source = {'kind': 'codex', 'root': str(tmp_path), 'enabled': True, 'consented': False}
+    result = build_map(tmp_path, {'codex': source}, {}, skill_directories=[skills])
+    assert f'codex: {tmp_path} — waiting for approval; not scanned' in result['coverage']
 
 
 def test_unavailable_mail_does_not_stop_other_maps(tmp_path):
@@ -143,7 +224,7 @@ def test_project_scan_excludes_sandboxes_and_removed_worktrees(tmp_path):
     for i, cwd in enumerate(paths):
         (sessions / f'rollout-{i}.jsonl').write_text(json.dumps({
             'type': 'session_meta', 'payload': {'id': str(i), 'cwd': cwd}}) + '\n')
-    rows = scan_projects({'local': {'kind': 'codex', 'root': str(sessions)}}, 1)
+    rows = scan_projects({'local': {'kind': 'codex', 'root': str(sessions), 'consented': True}}, 1)
     assert {r['path'] for r in rows} == set(paths[-3:])
 
 
@@ -163,7 +244,7 @@ def test_project_scan_does_not_turn_rem_runs_into_a_project(tmp_path, monkeypatc
             'type': 'session_meta', 'payload': {'id': str(i), 'cwd': str(cwd)}}) + '\n')
     monkeypatch.setattr('connectonion.rem.scan.project_exclusion', lambda path: '')
 
-    rows = scan_projects({'local': {'kind': 'codex', 'root': str(sessions)}}, 1, rem_root=root)
+    rows = scan_projects({'local': {'kind': 'codex', 'root': str(sessions), 'consented': True}}, 1, rem_root=root)
     assert [row['path'] for row in rows] == [str(project)]
 
 
@@ -196,30 +277,31 @@ def test_project_scan_excludes_a_multi_repository_workspace_root(tmp_path):
 
 
 def test_one_person_on_several_addresses_is_one_page_and_notices_get_none(tmp_path, monkeypatch):
-    """On a real mailbox Ody Zhou was four pages -- two Gmail addresses, an event
+    """On a real mailbox Corin Marsh was four pages -- two Gmail addresses, an event
     platform's relay, and a Drive share notice -- and notice senders were 165 of
     565 people pages. A full display name joins addresses; a sender that only ever
-    sends and looks like a system, or writes through a relay, is listed, not paged."""
+    sends and looks like a system, or writes through a relay, is listed, not paged.
+    The relay keeps its own group: joined to Corin by name it became his Email (contacts audit E2)."""
     prepare(tmp_path)
     skills = tmp_path / 'installed'
     skills.mkdir()
     people = [
-        {'name': 'Ody Zhou', 'address': 'zhouodywork@gmail.com', 'mails': 30, 'sent': 12, 'received': 18,
+        {'name': 'Corin Marsh', 'address': 'corin@example.com', 'mails': 30, 'sent': 12, 'received': 18,
          'one_way': False, 'first': '2026-07-17', 'last': '2026-09-14', 'boxes': ['gmail']},
-        {'name': 'Ody Zhou', 'address': 'zhouody@gmail.com', 'mails': 3, 'sent': 1, 'received': 2,
+        {'name': 'Corin Marsh', 'address': 'corin.marsh@example.com', 'mails': 3, 'sent': 1, 'received': 2,
          'one_way': False, 'first': '2024-08-01', 'last': '2026-09-29', 'boxes': ['gmail']},
-        {'name': 'Ody Zhou', 'address': 'usr-abc@user.luma-mail.com', 'mails': 1, 'one_way': True},
-        {'name': 'Ody Zhou (via Google Drive)', 'address': 'drive-shares-dm-noreply@google.com', 'mails': 2,
+        {'name': 'Corin Marsh', 'address': 'usr-abc@user.luma-mail.com', 'mails': 1, 'one_way': True},
+        {'name': 'Corin Marsh (via Google Drive)', 'address': 'drive-shares-dm-noreply@google.com', 'mails': 2,
          'one_way': True},
         {'name': 'Neon Changelog', 'address': 'changelog@neon.tech', 'mails': 4, 'one_way': True},
-        {'name': 'Andrew Suryanto', 'address': 'usr-xyz@user.luma-mail.com', 'mails': 1, 'one_way': True},
+        {'name': 'Simon Wirawan', 'address': 'usr-xyz@user.luma-mail.com', 'mails': 1, 'one_way': True},
         {'name': 'John', 'address': 'john@a.com', 'mails': 2, 'sent': 1, 'received': 1, 'one_way': False},
         {'name': 'John', 'address': 'john@b.com', 'mails': 2, 'sent': 1, 'received': 1, 'one_way': False},
         {'name': 'a16z speedrun', 'address': 'speedrun@substack.com', 'mails': 10, 'one_way': True},
         {'name': 'AI Tinkerers', 'address': 'post-training@mail.aitinkerers.org', 'mails': 13, 'one_way': True},
         {'name': '', 'address': '0xa633fd2e63@mail.openonion.ai', 'mails': 3, 'one_way': True},
         # Each answered at least once: a one-way correspondent gets no page at all (#2057).
-        {'name': 'Zhang, Misa', 'address': 'misa.zhang@fisglobal.com', 'mails': 3, 'sent': 1, 'received': 2,
+        {'name': 'Kato, Misa', 'address': 'misa.kato@finworks.com', 'mails': 3, 'sent': 1, 'received': 2,
          'one_way': False},
         {'name': 'Lee Chen', 'address': 'lee.chen@mail.com', 'mails': 2, 'sent': 1, 'received': 1,
          'one_way': False},
@@ -228,20 +310,21 @@ def test_one_person_on_several_addresses_is_one_page_and_notices_get_none(tmp_pa
     monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [])
     result = build_map(tmp_path, {}, {}, skill_directories=[skills])
     pages = {row['record']: row for row in result['people']}
-    ody = next(row for row in result['people'] if row['name'] == 'Ody Zhou')
-    assert ody['addresses'] == ['zhouodywork@gmail.com', 'zhouody@gmail.com', 'usr-abc@user.luma-mail.com']
-    assert ody['mails'] == 34
-    assert (ody['first'], ody['last']) == ('2024-08-01', '2026-09-29')
+    corin = next(row for row in result['people'] if row['name'] == 'Corin Marsh')
+    assert corin['addresses'] == ['corin@example.com', 'corin.marsh@example.com']
+    assert corin['mails'] == 33
+    assert (corin['first'], corin['last']) == ('2024-08-01', '2026-09-29')
     from connectonion.rem.reader import mail_facts
-    facts = mail_facts(tmp_path)[ody['record']]
+    facts = mail_facts(tmp_path)[corin['record']]
     assert (facts['first'], facts['last']) == ('2024-08-01', '2026-09-29')
-    page = Notebook(tmp_path).read(ody['record'])
+    page = Notebook(tmp_path).read(corin['record'])
     assert 'Last contact: 2026-09-29' in page
-    assert 'zhouody@gmail.com' in page and 'Confirm they are one person' in page
-    assert len(pages) == 5               # Ody, the two Johns, Misa, and a mail.com person
+    assert 'corin.marsh@example.com' in page and 'Confirm they are one person' in page
+    assert len(pages) == 5               # Corin, the two Johns, Misa, and a mail.com person
     listed = {row['address'] for row in result['automated_correspondents']}
+    assert 'luma-mail' not in page
     assert {'changelog@neon.tech', 'drive-shares-dm-noreply@google.com', 'usr-xyz@user.luma-mail.com',
-            'speedrun@substack.com', 'post-training@mail.aitinkerers.org',
+            'usr-abc@user.luma-mail.com', 'speedrun@substack.com', 'post-training@mail.aitinkerers.org',
             '0xa633fd2e63@mail.openonion.ai'} <= listed
     # listed with the notice senders, but no organisation page: nobody writes from it (#1844)
     assert 'neon.tech' not in {row['domain'] for row in result['orgs']}
@@ -256,13 +339,13 @@ def test_addresses_the_owner_writes_to_and_never_hears_from_are_asked_about_not_
     skills = tmp_path / 'installed'
     skills.mkdir()
     people = [
-        {'name': 'openonion ai', 'address': 'aaronplus1996@gmail.com', 'mails': 106, 'sent': 106,
+        {'name': 'openonion ai', 'address': 'ellis.a@example.com', 'mails': 106, 'sent': 106,
          'received': 0, 'one_way': True, 'first': '2026-06-25', 'last': '2026-09-23', 'boxes': ['gmail']},
         {'name': 'Support', 'address': 'support@vendor.example', 'mails': 4, 'sent': 4, 'received': 0,
          'one_way': True},
         {'name': 'Dana Reyes', 'address': 'dana@client.example', 'mails': 1, 'sent': 1, 'received': 0,
          'one_way': True},
-        {'name': 'Misa Zhang', 'address': 'misa@fisglobal.example', 'mails': 9, 'sent': 4, 'received': 5,
+        {'name': 'Misa Kato', 'address': 'misa@finworks.example', 'mails': 9, 'sent': 4, 'received': 5,
          'one_way': False},
     ]
     monkeypatch.setattr('connectonion.rem.map._mail_rows', lambda *a, **kw: (people, set()))
@@ -270,15 +353,15 @@ def test_addresses_the_owner_writes_to_and_never_hears_from_are_asked_about_not_
     result = build_map(tmp_path, {}, {}, skill_directories=[skills])
 
     asked = {row['address']: row for row in result['possible_own_addresses']}
-    assert list(asked) == ['aaronplus1996@gmail.com']    # one reply, or one letter, and it is a person
-    assert asked['aaronplus1996@gmail.com']['sent'] == 106
-    assert asked['aaronplus1996@gmail.com']['confirm'] == 'co rem init --mine aaronplus1996@gmail.com'
+    assert list(asked) == ['ellis.a@example.com']    # one reply, or one letter, and it is a person
+    assert asked['ellis.a@example.com']['sent'] == 106
+    assert asked['ellis.a@example.com']['confirm'] == 'co rem init --mine ellis.a@example.com'
     assert any('1 address received mail from the owner and never replied' in line for line in result['coverage'])
 
     # Nothing is merged on a guess: the page is still there, still a person page.
-    page = asked['aaronplus1996@gmail.com']['record']
+    page = asked['ellis.a@example.com']['record']
     assert page in {row['record'] for row in result['people']}
-    assert 'aaronplus1996@gmail.com' in Notebook(tmp_path).read(page)
+    assert 'ellis.a@example.com' in Notebook(tmp_path).read(page)
     assert result.get('owner') is None
 
 
@@ -289,7 +372,7 @@ def test_confirming_an_own_address_stops_the_question_and_keeps_the_page_as_the_
     prepare(tmp_path)
     skills = tmp_path / 'installed'
     skills.mkdir()
-    rows = [{'name': 'openonion ai', 'address': 'aaronplus1996@gmail.com', 'mails': 106, 'sent': 106,
+    rows = [{'name': 'openonion ai', 'address': 'ellis.a@example.com', 'mails': 106, 'sent': 106,
              'received': 0, 'one_way': True, 'first': '2026-06-25', 'last': '2026-09-23', 'boxes': ['gmail']}]
 
     def mail_rows(clients, days, mine, coverage, errors=None, progress=None, **kw):
@@ -301,7 +384,7 @@ def test_confirming_an_own_address_stops_the_question_and_keeps_the_page_as_the_
     first = build_map(tmp_path, {}, {}, skill_directories=[skills])
     page = first['possible_own_addresses'][0]['record']
 
-    second = build_map(tmp_path, {}, {}, skill_directories=[skills], mine=['aaronplus1996@gmail.com'])
+    second = build_map(tmp_path, {}, {}, skill_directories=[skills], mine=['ellis.a@example.com'])
     assert second['possible_own_addresses'] == []
     assert second['owner']['record'] == page
     assert Notebook(tmp_path).list('people') == [page]
@@ -325,7 +408,7 @@ def test_coverage_separates_scanned_empty_from_never_scanned(tmp_path):
         def list_between(self, start, end, limit):
             return []
 
-    subscriptions = {'codex': {'kind': 'codex', 'root': str(missing), 'enabled': True},
+    subscriptions = {'codex': {'kind': 'codex', 'root': str(missing), 'enabled': True, 'consented': True},
                      'claude-code': {'kind': 'claude-code', 'root': str(off), 'enabled': False}}
     result = build_map(tmp_path, subscriptions, {'gmail': Empty()}, skill_directories=[skills])
     coverage = '\n'.join(result['coverage'])
@@ -378,41 +461,41 @@ def test_the_owners_page_is_filled_from_the_map_and_named(tmp_path, monkeypatch)
     skills.mkdir()
 
     class Mail:
-        def my_addresses(self): return {'xietianle@outlook.com'}
-        def my_name(self): return 'Aaron x'
+        def my_addresses(self): return {'ellis@example.org'}
+        def my_name(self): return 'Ellis y'
 
     people = [
-        {'name': 'Ody Zhou', 'address': 'zhouodywork@gmail.com', 'mails': 30, 'sent': 20, 'received': 10,
+        {'name': 'Corin Marsh', 'address': 'corin@example.com', 'mails': 30, 'sent': 20, 'received': 10,
          'one_way': False, 'first': '2026-07-01', 'last': '2026-09-20', 'boxes': ['gmail']},
-        {'name': 'Ody Zhou', 'address': 'zhouody@gmail.com', 'mails': 4, 'sent': 2, 'received': 2,
+        {'name': 'Corin Marsh', 'address': 'corin.marsh@example.com', 'mails': 4, 'sent': 2, 'received': 2,
          'one_way': False, 'boxes': ['outlook']},
-        {'name': 'Tamara Berryman', 'address': 'tamara@unsw.example', 'mails': 12, 'sent': 5, 'received': 7,
+        {'name': 'Greta Holloway', 'address': 'greta@unsw.example', 'mails': 12, 'sent': 5, 'received': 7,
          'one_way': False, 'boxes': ['outlook']},
-        {'name': '', 'address': 'aaronplus1996@gmail.com', 'mails': 106, 'sent': 106, 'received': 0,
+        {'name': '', 'address': 'ellis.a@example.com', 'mails': 106, 'sent': 106, 'received': 0,
          'one_way': True, 'boxes': ['gmail']},
-        {'name': 'Aaron', 'address': 'notifications@github.com', 'mails': 96, 'sent': 1, 'received': 95,
+        {'name': 'Ellis', 'address': 'notifications@github.com', 'mails': 96, 'sent': 1, 'received': 95,
          'one_way': False, 'boxes': ['gmail']},
-        {'name': '', 'address': 'larryleework7@gmail.com', 'mails': 14, 'sent': 14, 'received': 0,
+        {'name': '', 'address': 'fenwick.work@example.org', 'mails': 14, 'sent': 14, 'received': 0,
          'one_way': True, 'boxes': ['gmail']},
     ]
     monkeypatch.setattr('connectonion.rem.map._mail_rows',
-                        lambda *a, **kw: (people, {'xietianle@outlook.com'}))
+                        lambda *a, **kw: (people, {'ellis@example.org'}))
     monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [
         {'origin': '', 'repo': '/w/connectonion', 'path': '/w/connectonion', 'sessions': 40,
          'first': '2026-08-01', 'last': '2026-09-20'}])
     result = build_map(tmp_path, {}, {'outlook': Mail()}, skill_directories=[skills], days=90)
     page = Notebook(tmp_path).read(result['owner']['record'])
-    assert page.startswith('# Aaron x\n')
-    assert 'Ody Zhou (34)' in page and 'Tamara Berryman (12)' in page
-    assert page.index('Ody Zhou (34)') < page.index('Tamara Berryman (12)')
-    assert 'aaronplus1996@gmail.com (106' not in page.split('## Uncertainties')[0]   # not a correspondent
-    assert 'Possibly also the owner\'s: aaronplus1996@gmail.com' in page
-    assert 'co rem init --mine aaronplus1996@gmail.com' in page
+    assert page.startswith('# Ellis y\n')
+    assert 'Corin Marsh (34)' in page and 'Greta Holloway (12)' in page
+    assert page.index('Corin Marsh (34)') < page.index('Greta Holloway (12)')
+    assert 'ellis.a@example.com (106' not in page.split('## Uncertainties')[0]   # not a correspondent
+    assert 'Possibly also the owner\'s: ellis.a@example.com' in page
+    assert 'co rem init --mine ellis.a@example.com' in page
     # A colleague who answers on another channel carries none of the owner's
     # words: not named on the page, and not offered to --mine either (#2008).
-    assert 'larryleework7@gmail.com' not in {row['address'] for row in result['possible_own_addresses']}
-    assert 'larryleework7' not in page.split('## Uncertainties')[1]
-    assert 'larryleework7@gmail.com (14)' in page     # someone the owner writes to, like anyone else
+    assert 'fenwick.work@example.org' not in {row['address'] for row in result['possible_own_addresses']}
+    assert 'fenwick.work' not in page.split('## Uncertainties')[1]
+    assert 'fenwick.work@example.org (14)' in page     # someone the owner writes to, like anyone else
     assert 'connectonion (40)' in page and '[1] Enumeration metadata' in page
     assert '- Role: Unknown' in page and '- Company: Unknown' in page
     # GitHub notifications, named after the owner, are a notice, not a person.
@@ -432,13 +515,13 @@ def test_a_name_given_at_init_wins_over_the_mailbox(tmp_path):
     from connectonion.rem.map import _owner_name
 
     class Mail:
-        def my_name(self): return 'Aaron x'
+        def my_name(self): return 'Ellis y'
 
     class Broken:
         def my_name(self): raise RuntimeError('graph down')
 
-    assert _owner_name({'outlook': Mail()}, 'Aaron Xie') == 'Aaron Xie'
-    assert _owner_name({'gmail': Broken(), 'outlook': Mail()}) == 'Aaron x'
+    assert _owner_name({'outlook': Mail()}, 'Ellis Yew') == 'Ellis Yew'
+    assert _owner_name({'gmail': Broken(), 'outlook': Mail()}) == 'Ellis y'
     assert _owner_name({}) == 'Account owner'
 
 
@@ -477,7 +560,7 @@ def test_without_a_name_or_a_mailbox_there_is_no_owner_page(tmp_path, monkeypatc
 
 
 def test_an_upgraded_notebook_turns_the_owners_old_correspondent_page_into_the_owners_page(tmp_path, monkeypatch):
-    """A notebook mapped by an older version had made aaron@… a correspondent page:
+    """A notebook mapped by an older version had made ellis@… a correspondent page:
     titled by the address, History "Observed mail count: 1", marked unassessed.
     Re-mapped once the address was known to be the owner's, that page was reused
     as the owner page and left exactly as it was."""
@@ -485,30 +568,30 @@ def test_an_upgraded_notebook_turns_the_owners_old_correspondent_page_into_the_o
     skills = tmp_path / 'installed'
     skills.mkdir()
     notebook = Notebook(tmp_path)
-    notebook.stub_person('people/aaron-mail.md', 'aaron@mail.example', ['aaron@mail.example'], email='aaron@mail.example')
-    old = notebook.read('people/aaron-mail.md').replace(
+    notebook.stub_person('people/ellis-mail.md', 'ellis.mail@example.org', ['ellis.mail@example.org'], email='ellis.mail@example.org')
+    old = notebook.read('people/ellis-mail.md').replace(
         '## History\n- Unknown — not investigated yet',
         '## History\n- Observed mail count: 1; first: 2026-09-04; last: 2026-09-04; mailboxes: outlook. [1]').replace(
         '## Uncertainties\n', '## Uncertainties\n- Correspondent classification unassessed; mapping does not '
         'establish a person or employer.\n').replace(
         '- (none yet)', '- [1] Enumeration metadata, observed 2026-09-20 — .state/map.json')
-    notebook.write('people/aaron-mail.md', old)
+    notebook.write('people/ellis-mail.md', old)
 
     class Mail:
-        def my_addresses(self): return {'aaron@mail.example'}
+        def my_addresses(self): return {'ellis.mail@example.org'}
         def my_name(self): return ''
 
-    people = [{'name': 'Ody Zhou', 'address': 'ody@x.example', 'mails': 30, 'sent': 20, 'received': 10,
+    people = [{'name': 'Corin Marsh', 'address': 'corin@x.example', 'mails': 30, 'sent': 20, 'received': 10,
                'one_way': False, 'boxes': ['gmail']}]
-    monkeypatch.setattr('connectonion.rem.map._mail_rows', lambda *a, **kw: (people, {'aaron@mail.example'}))
+    monkeypatch.setattr('connectonion.rem.map._mail_rows', lambda *a, **kw: (people, {'ellis.mail@example.org'}))
     monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [])
-    result = build_map(tmp_path, {}, {'gmail': Mail()}, skill_directories=[skills], name='Aaron Xie')
-    assert result['owner']['record'] == 'people/aaron-mail.md'
-    page = notebook.read('people/aaron-mail.md')
-    assert page.startswith('# Aaron Xie\n')
-    assert 'Observed mail count: 1' not in page and 'Most mail with: Ody Zhou (30)' in page
+    result = build_map(tmp_path, {}, {'gmail': Mail()}, skill_directories=[skills], name='Ellis Yew')
+    assert result['owner']['record'] == 'people/ellis-mail.md'
+    page = notebook.read('people/ellis-mail.md')
+    assert page.startswith('# Ellis Yew\n')
+    assert 'Observed mail count: 1' not in page and 'Most mail with: Corin Marsh (30)' in page
     assert 'Correspondent classification unassessed' not in page
-    assert '- Email: aaron@mail.example' in page
+    assert '- Email: ellis.mail@example.org' in page
 
 
 def test_pages_an_older_map_made_are_archived_when_this_map_would_not_make_them(tmp_path, monkeypatch):
@@ -532,9 +615,9 @@ def test_pages_an_older_map_made_are_archived_when_this_map_would_not_make_them(
         (path / 'package.json').write_text('{"name": "acme-project"}')
     notebook.stub_project('projects/rvc-a.md', 'acme-project', [str(scratch_a)])
     notebook.stub_project('projects/rvc-b.md', 'acme-project-2', [str(scratch_b)])
-    notebook.stub_person('people/dora-by-address.md', 'dora@example.org', ['dora@example.org'],
-                         email='dora@example.org')
-    people = [{'name': 'Dora Chen', 'address': 'dora@example.org', 'mails': 40, 'sent': 20, 'received': 20,
+    notebook.stub_person('people/briar-by-address.md', 'briar@example.org', ['briar@example.org'],
+                         email='briar@example.org')
+    people = [{'name': 'Briar Chen', 'address': 'briar@example.org', 'mails': 40, 'sent': 20, 'received': 20,
                'one_way': False, 'boxes': ['gmail']}]
     monkeypatch.setattr('connectonion.rem.map._mail_rows', lambda *a, **kw: (people, set()))
     monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [
@@ -552,8 +635,8 @@ def test_pages_an_older_map_made_are_archived_when_this_map_would_not_make_them(
     assert all((tmp_path / '.state/archived' / old).is_file() for old in merged)
     assert notebook.path('projects/notebook-2.md').is_file()                  # investigated: never moved
     assert (tmp_path / '.state/archived/projects/notebook-1.md').is_file()    # moved, not deleted
-    dora = [row['record'] for row in result['people'] if row.get('name') == 'Dora Chen'][0]
-    assert dora == 'people/dora-by-address.md' or 'people/dora-by-address.md' in result['archived']
+    briar = [row['record'] for row in result['people'] if row.get('name') == 'Briar Chen'][0]
+    assert briar == 'people/briar-by-address.md' or 'people/briar-by-address.md' in result['archived']
 
 
 def test_an_older_maps_person_page_for_a_notice_sender_is_archived(tmp_path, monkeypatch):
@@ -644,23 +727,23 @@ def test_an_older_maps_organisation_page_for_a_subdomain_is_archived(tmp_path, m
 
 def test_a_page_an_older_map_titled_with_an_address_takes_the_name_found_now(tmp_path, monkeypatch):
     """1.8.9b16 learned names, but only a new page used them: re-running init
-    kept 176 of the owner's pages titled `larryleework7@gmail.com`. A page nobody
+    kept 176 of the owner's pages titled `fenwick.work@example.org`. A page nobody
     investigated is still map output, so the map may retitle it; an investigated
     one is someone's work and keeps its title."""
     prepare(tmp_path)
     skills = tmp_path / 'installed'
     skills.mkdir()
     notebook = Notebook(tmp_path)
-    notebook.stub_person('people/larry.md', 'larry@q.com', ['larry@q.com'], email='larry@q.com')
+    notebook.stub_person('people/fenwick.md', 'fenwick@q.com', ['fenwick@q.com'], email='fenwick@q.com')
     notebook.stub_person('people/kept.md', 'kept@q.com', ['kept@q.com'], email='kept@q.com')
     notebook.write('people/kept.md', notebook.read('people/kept.md').replace(
         'not investigated yet', 'investigated 2026-09-20 (codex)'))
-    people = [{'name': 'Larry', 'address': 'larry@q.com', 'mails': 14, 'sent': 14, 'received': 0},
+    people = [{'name': 'Fenwick', 'address': 'fenwick@q.com', 'mails': 14, 'sent': 14, 'received': 0},
               {'name': 'Kept Person', 'address': 'kept@q.com', 'mails': 3, 'sent': 2, 'received': 1}]
     monkeypatch.setattr('connectonion.rem.map._mail_rows', lambda *a, **kw: (people, set()))
     monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [])
     build_map(tmp_path, {}, {}, skill_directories=[skills])
-    assert notebook.read('people/larry.md').startswith('# Larry\n')
+    assert notebook.read('people/fenwick.md').startswith('# Fenwick\n')
     assert notebook.read('people/kept.md').startswith('# kept@q.com\n')
 
 
@@ -672,14 +755,14 @@ def _map(tmp_path, monkeypatch, people):
     return build_map(tmp_path, {}, {}, skill_directories=[skills])
 
 
-def test_a_nameless_address_the_owner_never_wrote_to_waits_for_review(tmp_path, monkeypatch):
+def test_a_nameless_inbound_correspondent_qualifies_after_three_mails(tmp_path, monkeypatch):
     """After names were found for 176 pages, 43 of the owner's people pages were
     still titled by a bare address: senders the owner never wrote to. Each would
     have cost an investigation and filled the contents with addresses (#1844).
     Held back, never deleted; a nameless address the owner wrote to, and the
     agent's own address, stay people.
-    #2057: an address the owner never wrote to now gets no page at all, named or
-    not; the one nameless page still held is one the owner only writes to."""
+    Three inbound mails now qualify, named or not; the nameless page still
+    held is one the owner only writes to."""
     from connectonion.rem.queue import order
     from connectonion.rem.reader import snapshot
     prepare(tmp_path)
@@ -692,8 +775,8 @@ def test_a_nameless_address_the_owner_never_wrote_to_waits_for_review(tmp_path, 
          'one_way': True},
         {'name': '', 'address': 'desk@quiet.example', 'mails': 3, 'sent': 3, 'received': 0, 'one_way': True}])
     pages = {row['addresses'][0]: row['record'] for row in result['people']}
-    assert {row['address'] for row in result['without_page']} == {'x7@shop.example', 'ann@partner.example'}
-    assert not {'x7@shop.example', 'ann@partner.example'} & set(pages)
+    assert {row['address'] for row in result['without_page']} == {'ann@partner.example'}
+    assert 'x7@shop.example' in pages and 'ann@partner.example' not in pages
     held = pages['desk@quiet.example']
     assert result['needs_review'] == [held]
     assert Notebook(tmp_path).read(held).startswith('# desk@quiet.example\n')       # kept, not deleted
@@ -726,13 +809,13 @@ def test_a_sender_named_after_its_own_domain_is_a_service_not_a_person(tmp_path,
         {'name': 'X', 'address': 'notify@x.com', 'mails': 4, 'sent': 1, 'received': 3, 'one_way': False},
         # People stay: one whose own domain is their name, one who wrote first,
         # and a company desk the owner writes back to as often as it writes.
-        {'name': 'Aaron Wu', 'address': 'aaron@aaron.dev', 'mails': 6, 'sent': 1, 'received': 5, 'one_way': False},
+        {'name': 'Ellis Wu', 'address': 'ellis@ellis.dev', 'mails': 6, 'sent': 1, 'received': 5, 'one_way': False},
         {'name': 'Mia Tan', 'address': 'mia@acme.example', 'mails': 5, 'sent': 0, 'received': 5, 'one_way': True},
         {'name': 'Acme Sales', 'address': 'sales@acme.example', 'mails': 4, 'sent': 2, 'received': 2,
          'one_way': False}])
-    assert {row.get('name') for row in result['people']} == {'Aaron Wu', 'Acme Sales'}
-    # Mia only ever wrote: a person without a page yet, not a service (#2057).
-    assert [row['address'] for row in result['without_page']] == ['mia@acme.example']
+    assert {row.get('name') for row in result['people']} == {'Ellis Wu', 'Mia Tan', 'Acme Sales'}
+    # Three inbound mails qualify without a reply.
+    assert result['without_page'] == []
     listed = {row['address'] for row in result['automated_correspondents']}
     assert {'developer@email.apple.com', 'developer@insideapple.apple.com', 'discover@airbnb.com',
             'googlecloud@google.com', 'learn@retool.com', 'notify@x.com'} <= listed
@@ -740,19 +823,19 @@ def test_a_sender_named_after_its_own_domain_is_a_service_not_a_person(tmp_path,
 
 
 def test_an_address_titled_page_the_owner_only_ever_writes_to_is_held(tmp_path, monkeypatch):
-    """1.9.0a3 listed aaron@openonion.ai as a person: 10 sent, none received, no
+    """1.9.0a3 listed ellis.work@example.org as a person: 10 sent, none received, no
     name -- the shape of the owner's own other mailbox. It is still asked about
     with --mine, and held off the list and the queue until it is answered (#1987)."""
     from connectonion.rem.map import needs_review
     prepare(tmp_path)
     result = _map(tmp_path, monkeypatch, [
-        {'name': '', 'address': 'aaron@openonion.ai', 'mails': 10, 'sent': 10, 'received': 0, 'one_way': True},
+        {'name': '', 'address': 'ellis.work@example.org', 'mails': 10, 'sent': 10, 'received': 0, 'one_way': True},
         {'name': '', 'address': 'client@firm.example', 'mails': 2, 'sent': 1, 'received': 1, 'one_way': False},
         {'name': 'Dana Reyes', 'address': 'dana@client.example', 'mails': 4, 'sent': 4, 'received': 0,
          'one_way': True}])
     pages = {row['addresses'][0]: row['record'] for row in result['people']}
-    assert result['needs_review'] == [pages['aaron@openonion.ai']] == sorted(needs_review(tmp_path))
-    assert 'aaron@openonion.ai' in {row['address'] for row in result['possible_own_addresses']}
+    assert result['needs_review'] == [pages['ellis.work@example.org']] == sorted(needs_review(tmp_path))
+    assert 'ellis.work@example.org' in {row['address'] for row in result['possible_own_addresses']}
 
 
 def test_a_reply_or_a_name_on_a_later_map_brings_the_page_back(tmp_path, monkeypatch):
@@ -862,39 +945,39 @@ def test_a_1_8_confirm_hint_on_the_owner_s_page_is_corrected_to_co_rem(tmp_path,
 
 
 def test_the_owner_is_named_as_others_address_them_not_as_the_mailbox_is_configured(tmp_path, monkeypatch):
-    """#2008: a real account's configured name was "Aaron x" and the page was
+    """#2008: a mailbox's configured name is "Ellis y" and the page was
     people/account-owner-….md. Outlook stamps that name on every sent mail too
-    (83 times on the real 7-day map); the people writing to him put "Aaron Xie"
-    (and "Aaron xie") on his address, and "xietianle" is only the address again."""
+    (83 times on the real 7-day map); the people writing to him put "Ellis Yew"
+    (and "Ellis yew") on his address, and "ellis" is only the address again."""
     import collections
     from connectonion.rem.map import _owner_name
 
     class Mail:
-        def my_addresses(self): return {'xietianle@example.org'}
-        def my_name(self): return 'Aaron x'
+        def my_addresses(self): return {'ellis@example.org'}
+        def my_name(self): return 'Ellis y'
 
         def list_between(self, start, end, limit):
             day = start[:10]
-            return [{'id': f'{day}-1', 'date': start, 'from': 'xietianle@example.org', 'from_name': 'Aaron x',
+            return [{'id': f'{day}-1', 'date': start, 'from': 'ellis@example.org', 'from_name': 'Ellis y',
                      'to': ['Bob Stone <bob@partner.example>'], 'subject': 'Plan'},
-                    {'id': f'{day}-2', 'date': start, 'from': 'Aaron x <xietianle@example.org>',
+                    {'id': f'{day}-2', 'date': start, 'from': 'Ellis y <ellis@example.org>',
                      'to': ['bob@partner.example'], 'subject': 'Plan 2'},
                     {'id': f'{day}-3', 'date': start, 'from': 'Bob Stone <bob@partner.example>',
-                     'to': ['Aaron Xie <xietianle@example.org>'], 'subject': 'Re: Plan'},
+                     'to': ['Ellis Yew <ellis@example.org>'], 'subject': 'Re: Plan'},
                     {'id': f'{day}-4', 'date': start, 'from': 'Ann Lee <ann@partner.example>',
-                     'to': ['Bob Stone <bob@partner.example>'], 'cc': ['Aaron xie <xietianle@example.org>'],
+                     'to': ['Bob Stone <bob@partner.example>'], 'cc': ['Ellis yew <ellis@example.org>'],
                      'subject': 'Intro'},
                     {'id': f'{day}-5', 'date': start, 'from': 'Cy <cy@partner.example>',
-                     'to': ['xietianle <xietianle@example.org>'], 'subject': 'Hi'}]
+                     'to': ['ellis <ellis@example.org>'], 'subject': 'Hi'}]
 
     def names(addressed=(), sent=()):
         return {'addressed': collections.Counter(dict(addressed)), 'sent': collections.Counter(dict(sent))}
 
-    assert _owner_name({'o': Mail()}, '', names({'Aaron Xie': 2, 'Aaron xie': 1, 'Aaron x': 2},
-                                                {'Aaron x': 83})) == 'Aaron Xie'
+    assert _owner_name({'o': Mail()}, '', names({'Ellis Yew': 2, 'Ellis yew': 1, 'Ellis y': 2},
+                                                {'Ellis y': 83})) == 'Ellis Yew'
     assert _owner_name({'o': Mail()}, '', names(sent={'Ada Owner': 3})) == 'Ada Owner'
-    assert _owner_name({'o': Mail()}, 'Given Name', names({'Aaron Xie': 3})) == 'Given Name'
-    assert _owner_name({'o': Mail()}, '', names()) == 'Aaron x'
+    assert _owner_name({'o': Mail()}, 'Given Name', names({'Ellis Yew': 3})) == 'Given Name'
+    assert _owner_name({'o': Mail()}, '', names()) == 'Ellis y'
 
     prepare(tmp_path)
     skills = tmp_path / 'installed'
@@ -902,9 +985,9 @@ def test_the_owner_is_named_as_others_address_them_not_as_the_mailbox_is_configu
     monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [])
     result = build_map(tmp_path, {}, {'outlook': Mail()}, skill_directories=[skills], days=14)
     record = result['owner']['record']
-    assert record.startswith('people/aaron-xie-')
+    assert record.startswith('people/ellis-yew-')
     page = Notebook(tmp_path).read(record)
-    assert page.startswith('# Aaron Xie\n')
+    assert page.startswith('# Ellis Yew\n')
     # Your own page has no "How the user writes to them" (#2008).
     assert '## How the user writes to them' not in page and '## Cadence' in page
     # A later map keeps the file where it is, whatever the name turns out to be.
@@ -939,11 +1022,10 @@ def test_a_fresh_map_makes_no_page_for_booking_otp_and_portal_senders(tmp_path, 
     result = build_map(tmp_path, {}, {}, skill_directories=[skills])
     listed = {row['address'] for row in result['automated_correspondents']}
     assert listed >= {row['address'] for row in services}
-    # People, not services: Ann has a page, and the three who only wrote wait
-    # without one until the owner answers (#2057).
-    assert {row.get('address') for row in result['people']} >= {'ann@partner.com.au'}
+    # Ann and Mia qualify; inbound-only contacts with fewer than three wait.
+    assert {row.get('address') for row in result['people']} >= {'ann@partner.com.au', 'mia@acme.example'}
     assert {row['address'] for row in result['without_page']} == {
-        'mia@acme.example', 'john@smith.dev', 'eishi.sn@gmail.com'}
+        'john@smith.dev', 'eishi.sn@gmail.com'}
     assert not any(service_page(p['title'], p['emails'], None, set()) for p in Notebook(tmp_path).people())
     assert tidy(tmp_path) == {}
 
@@ -963,12 +1045,12 @@ def test_an_older_maps_held_page_for_a_service_is_archived_by_the_next_map(tmp_p
 
 
 def test_a_mailbox_provider_or_an_event_relay_is_never_an_organisation(tmp_path, monkeypatch):
-    """#2018: orgs/yahoo-com-hk (Ian, ischihang@yahoo.com.hk) and luma-mail.com,
+    """#2018: orgs/yahoo-com-hk (Osric, osricho@yahoo.com.hk) and luma-mail.com,
     reached through a person whose display name joined a relay address."""
     prepare(tmp_path)
     skills = tmp_path / 'installed'
     skills.mkdir()
-    people = [_row('Ian', 'ischihang@yahoo.com.hk', 22, 1), _row('Tracy Wu', 'tracy@hotmail.co.uk', 3, 1),
+    people = [_row('Osric', 'osricho@yahoo.com.hk', 22, 1), _row('Hazel Brooks', 'hazel@hotmail.co.uk', 3, 1),
               _row('Kim Park', 'kim@naver.com', 1, 1), _row('Jo Lin', 'jo@outlook.com.au', 1, 1),
               _row('Sam Lee', 'sam@acme.com.au', 2, 2), _row('Sam Lee', 'sam-lee@user.luma-mail.com', 0, 253)]
     monkeypatch.setattr('connectonion.rem.map._mail_rows', lambda *a, **kw: (people, set()))
@@ -986,15 +1068,15 @@ def test_a_remap_rewrites_the_owners_map_lines_instead_of_adding_more(tmp_path, 
     skills.mkdir()
 
     class Mail:
-        def my_addresses(self): return {'xietianle@outlook.com'}
-        def my_name(self): return 'Aaron Xie'
+        def my_addresses(self): return {'ellis@example.org'}
+        def my_name(self): return 'Ellis Yew'
 
     counts = iter([101, 108, 110])
 
     def mail_rows(*a, **kw):
         sent = next(counts)
-        rows = [_row('', 'aaronplus1996@gmail.com', sent, 0), _row('Ody Zhou', 'ody@x.example', sent, 5)]
-        return rows, {'xietianle@outlook.com'}
+        rows = [_row('', 'ellis.a@example.com', sent, 0), _row('Corin Marsh', 'corin@x.example', sent, 5)]
+        return rows, {'ellis@example.org'}
 
     monkeypatch.setattr('connectonion.rem.map._mail_rows', mail_rows)
     monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [])
@@ -1002,9 +1084,9 @@ def test_a_remap_rewrites_the_owners_map_lines_instead_of_adding_more(tmp_path, 
     # Someone investigated the address's page, so tidy leaves it and the map keeps
     # asking. A map makes no page for a possible own address (#2078); this one
     # was written before.
-    mine = 'people/aaronplus1996.md'
-    notebook.stub_person(mine, 'aaronplus1996@gmail.com', ['aaronplus1996@gmail.com'],
-                         email='aaronplus1996@gmail.com')
+    mine = 'people/ellis.a.md'
+    notebook.stub_person(mine, 'ellis.a@example.com', ['ellis.a@example.com'],
+                         email='ellis.a@example.com')
     notebook.write(mine, notebook.read(mine).replace('not investigated yet', 'investigated 2026-09-28'))
     first = build_map(tmp_path, {}, {'outlook': Mail()}, skill_directories=[skills], days=90)
     record = first['owner']['record']
@@ -1014,8 +1096,8 @@ def test_a_remap_rewrites_the_owners_map_lines_instead_of_adding_more(tmp_path, 
     last = build_map(tmp_path, {}, {'outlook': Mail()}, skill_directories=[skills], days=90)
     page = notebook.read(record)
     possibly = [line for line in page.splitlines() if line.startswith("- Possibly also the owner's:")]
-    assert possibly == ["- Possibly also the owner's: aaronplus1996@gmail.com (110 sent, none received). "
-                        "If it is yours: co rem init --mine aaronplus1996@gmail.com"]
+    assert possibly == ["- Possibly also the owner's: ellis.a@example.com (110 sent, none received). "
+                        "If it is yours: co rem init --mine ellis.a@example.com"]
     history = [line for line in page.splitlines() if line.startswith('- In the ')]
     assert history == [f"- In the 90 days to {last['started'][:10]}: wrote 110 and received 5 messages with "
                        "1 correspondents in gmail. [1]"]
@@ -1081,7 +1163,7 @@ def test_a_new_person_page_states_the_last_contact_in_its_lead_and_leaves_histor
     skills = tmp_path / 'installed'
     skills.mkdir()
     monkeypatch.setattr('connectonion.rem.map._mail_rows', lambda *a, **kw: (
-        [{'name': 'Basem Suleiman', 'address': 'b@unsw.edu.au', 'mails': 6, 'sent': 2, 'received': 4,
+        [{'name': 'Sami Haddad', 'address': 'b@unsw.edu.au', 'mails': 6, 'sent': 2, 'received': 4,
           'first': '2026-08-01', 'last': '2026-09-06', 'boxes': ['outlook']}], set()))
     monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [])
     result = build_map(tmp_path, {}, {}, skill_directories=[skills])
@@ -1113,29 +1195,29 @@ def test_a_one_off_codex_task_folder_is_not_a_project_and_manifest_work_is(tmp_p
 
 
 def test_the_owners_possible_addresses_are_asked_about_without_pages_of_their_own(tmp_path, monkeypatch):
-    """#2078: a fresh init made person pages for aaronplus1996@ (108 sent, none
-    back), aaron@openonion.ai and aaron.xie@mail.openonion.ai, while asking
+    """#2078: a fresh init made person pages for ellis.a@ (108 sent, none
+    back), ellis.work@example.org and ellis.yew@example.org, while asking
     whether the first two were the owner's."""
     prepare(tmp_path)
     skills = tmp_path / 'installed'
     skills.mkdir()
 
     class Mail:
-        def my_addresses(self): return {'xietianle@outlook.com'}
-        def my_name(self): return 'Aaron Xie'
+        def my_addresses(self): return {'ellis@example.org'}
+        def my_name(self): return 'Ellis Yew'
 
-    rows = [_row('常兴', 'aaronplus1996@gmail.com', 108, 0), _row('', 'aaron.xie@mail.openonion.ai', 5, 2),
-            _row('Ody Zhou', 'ody@x.example', 30, 25), _row('Ken', 'ken@y.example', 3, 0)]
-    monkeypatch.setattr('connectonion.rem.map._mail_rows', lambda *a, **kw: (rows, {'xietianle@outlook.com'}))
+    rows = [_row('林川', 'ellis.a@example.com', 108, 0), _row('', 'ellis.yew@example.org', 5, 2),
+            _row('Corin Marsh', 'corin@x.example', 30, 25), _row('Ken', 'ken@y.example', 3, 0)]
+    monkeypatch.setattr('connectonion.rem.map._mail_rows', lambda *a, **kw: (rows, {'ellis@example.org'}))
     monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [])
     result = build_map(tmp_path, {}, {'outlook': Mail()}, skill_directories=[skills], days=90)
     paged = {address for row in result['people'] for address in row.get('addresses', [])}
     asked = {row['address'] for row in result['possible_own_addresses']}
-    assert asked == {'aaronplus1996@gmail.com', 'aaron.xie@mail.openonion.ai'}
+    assert asked == {'ellis.a@example.com', 'ellis.yew@example.org'}
     assert not asked & paged                                        # asked about, no page of their own
-    assert {'ody@x.example', 'ken@y.example'} <= paged               # a friend written to is still a person
+    assert {'corin@x.example', 'ken@y.example'} <= paged               # a friend written to is still a person
     owner_page = Notebook(tmp_path).read(result['owner']['record'])
-    assert 'co rem init --mine aaronplus1996@gmail.com' in owner_page
+    assert 'co rem init --mine ellis.a@example.com' in owner_page
 
 
 def test_knowing_nothing_of_the_owner_a_write_only_correspondent_still_gets_a_page(tmp_path, monkeypatch):
@@ -1147,3 +1229,43 @@ def test_knowing_nothing_of_the_owner_a_write_only_correspondent_still_gets_a_pa
     monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [])
     result = build_map(tmp_path, {}, {}, skill_directories=[skills], days=90)
     assert {address for row in result['people'] for address in row.get('addresses', [])} == {'ken@y.example'}
+
+
+def test_last_seen_does_not_lag_the_last_activity_an_investigation_read(tmp_path):
+    """Claims audit C5: Facts said Last activity 2026-10-15, Paths said Last seen 2026-10-08."""
+    from connectonion.rem.map import file_project
+    prepare(tmp_path)
+    nb = Notebook(tmp_path)
+    row = {'name': 'tide', 'paths': ['/work/tide'], 'sessions': 4, 'first': '2026-09-01', 'last': '2026-10-08'}
+    record, _ = file_project(nb, 'tide', row)
+    nb.write(record, nb.read(record).replace('- Last activity: Unknown', '- Last activity: 2026-10-15 [1]'))
+    file_project(nb, 'tide', row)
+    assert '- Last seen: 2026-10-15' in nb.read(record)
+
+
+def test_the_owners_sending_domain_alone_is_not_mapped_as_their_company(tmp_path, monkeypatch):
+    """The owner's colleagues give the domain an ordinary organisation page."""
+    prepare(tmp_path)
+    skills = tmp_path / 'installed'
+    skills.mkdir()
+    people = [{'name': 'Mara', 'address': 'mara@example.ai', 'mails': 6, 'sent': 3, 'received': 3},
+              {'name': 'Mia Chen', 'address': 'mia.chen@example.com', 'mails': 4, 'sent': 2, 'received': 2}]
+    monkeypatch.setattr('connectonion.rem.map._mail_rows', lambda *a, **kw: (people, {'avery.lin@example.ai'}))
+    monkeypatch.setattr('connectonion.rem.map.scan_projects', lambda *a: [])
+    result = build_map(tmp_path, {}, {}, skill_directories=[skills])
+    assert [row['domain'] for row in result['orgs']] == ['example.ai', 'example.com']
+    assert all('own' not in row for row in result['orgs'])
+
+
+def test_a_relay_named_like_a_person_keeps_a_group_of_its_own():
+    """Contacts audit E1-E3: Luma's per-user addresses, calendar-invite@lu.ma and
+    Airbnb's message relay write under a person's name; replying reaches the platform."""
+    from connectonion.rem.map import RELAY, _people_groups
+    for relay in ('usr-abc@user.luma-mail.com', 'calendar-invite@lu.ma', 'express@airbnb.com'):
+        assert RELAY.search(relay)
+    assert not RELAY.search('host@airbnb.com') and not RELAY.search('corin@lu.ma.example.com')
+    rows = [{'name': 'Corin Marsh', 'address': 'corin.marsh@example.com', 'mails': 5},
+            {'name': 'Corin Marsh', 'address': 'calendar-invite@lu.ma', 'mails': 2},
+            {'name': 'Corin Marsh', 'address': 'express@airbnb.com', 'mails': 1}]
+    assert [[row['address'] for row in group] for group in _people_groups(rows)] == [
+        ['corin.marsh@example.com'], ['calendar-invite@lu.ma'], ['express@airbnb.com']]

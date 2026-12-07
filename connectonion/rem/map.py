@@ -7,8 +7,8 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .files import MAP_DAYS, Notebook, atomic_write, maintenance_lock, read_json, state_path
-from .scan import (scan_people, scan_projects, canonical_origin, main_checkout, not_a_project,
+from .files import MAP_DAYS, Notebook, archive_path, atomic_write, maintenance_lock, read_json, state_path
+from .scan import (scan_people, scan_projects, canonical_origin, is_repository, main_checkout, not_a_project,
                    institutional_name, AUTOMATED_HINT, SHORT_SESSION, ONE_OFF_TASK)
 from .skill_map import map_skills
 from .org_map import _domain, map_orgs, organisation
@@ -85,8 +85,10 @@ def _mail_rows(clients: dict, days: int, mine, coverage: list, errors=None, prog
     return sorted(merged.values(), key=lambda row: (-row['mails'], row['address'])), own
 
 
-# Relays: an event platform writes on someone's behalf from an address of its own.
-RELAY = re.compile(r'@(?:[\w-]+\.)*luma-mail\.com$', re.I)
+# Relays: a platform writes on someone's behalf from an address of its own --
+# Luma's per-user addresses and calendar-invite@lu.ma, Airbnb's message relay.
+# Replying reaches the platform, so a relay is never a person's Email (contacts audit E1-E3).
+RELAY = re.compile(r'@(?:[\w-]+\.)*(?:luma-mail\.com|lu\.ma)$|^express@airbnb\.com$', re.I)
 # Where bulk mail comes from: a newsletter platform, or a sending subdomain a
 # company keeps apart from its people (mail.aitinkerers.org, e.domain.com.au,
 # news.ato.gov.au). A person writes from the company domain itself. On
@@ -118,6 +120,16 @@ AGENT_ADDRESS = re.compile(r'^0x[0-9a-f]{6,}@', re.I)
 WRITE_ONLY_MIN = 2
 
 
+def _chat_people_rows(subscriptions: dict) -> list[dict]:
+    """People the map should also create from the enabled chat sources (WeChat today), in mail-row shape."""
+    from .chat import wechat_people
+    rows = []
+    for sub in (subscriptions or {}).values():
+        if sub.get("kind") == "wechat" and sub.get("enabled") and sub.get("consented"):
+            rows += wechat_people()
+    return rows
+
+
 def _write_only(row: dict) -> bool:
     """Mail the owner keeps sending to an address that has never once replied.
 
@@ -135,14 +147,15 @@ def _write_only(row: dict) -> bool:
     if row.get('received') or row.get('sent', 0) < WRITE_ONLY_MIN:
         return False
     address = row['address']
-    return not (AUTOMATED_HINT.search(address) or BULK.search(address)
+    return not (AUTOMATED_HINT.search(address) or re.match(r"^(?:hello|info|team|support|updates)@", address, re.I)
+                or BULK.search(address)
                 or RELAY.search(address) or AGENT_ADDRESS.search(address))
 
 
 def owner_tokens(addresses, name: str) -> set[str]:
     """Words of the owner's own: the local parts of addresses already theirs, and their name.
 
-    Four letters or more, so "Xie" or "Wu" alone never makes a stranger the owner.
+    Four letters or more, so "Yew" or "Wu" alone never makes a stranger the owner.
     """
     generic = {'account', 'owner', 'mail', 'gmail', 'outlook'}
     words = {part for address in addresses for part in re.split(r'[^a-z]+', address.split('@')[0].casefold())}
@@ -151,7 +164,7 @@ def owner_tokens(addresses, name: str) -> set[str]:
 
 
 def spells_owner(address: str, owner_name: str) -> bool:
-    """The address's local part is the owner's full name: aaron.xie@ for "Aaron Xie" (#2078).
+    """The address's local part is the owner's full name: ellis.yew@ for "Ellis Yew" (#2078).
 
     Replies or not: the owner's agents and aliases answer mail too. Two words at
     least, so a first name alone never makes a stranger the owner."""
@@ -181,12 +194,12 @@ def looks_own(group: list[dict], tokens: set[str]) -> list[dict]:
 
 
 def worth_a_page(sent: int, received: int) -> bool:
-    """Someone the owner corresponds with: mail both ways, or the owner wrote to them twice.
+    """Mail both ways, two sent, or three received; service and notice filters still apply.
 
-    On the owner's 367 correspondents: 41 both ways, 31 written to twice or
-    more; the other 295 were one cold mail, a newsletter, a booking (#2057).
+    One unanswered introduction waits; three inbound mails qualify even before
+    the owner replies. Service and notice senders are filtered separately.
     """
-    return bool((sent and received) or sent >= 2)
+    return bool((sent and received) or sent >= 2 or received >= 3)
 
 
 def _notice(row: dict) -> bool:
@@ -194,7 +207,7 @@ def _notice(row: dict) -> bool:
 
     "Never hears back" is nearly never for a notification address: replying to
     a GitHub notification by mail once made notifications@github.com (95 in,
-    1 out, display name "Aaron") a person page named after the owner.
+    1 out, display name "Ellis") a person page named after the owner.
     """
     address = row['address']
     if RELAY.search(address):
@@ -214,7 +227,7 @@ def _service(group: list[dict]) -> bool:
     "Airbnb" <discover@airbnb.com>, "Google Cloud" <googlecloud@google.com>,
     "X" <notify@x.com>: no address says no-reply, so 1.9.0a3 made each a people
     page. The display name's first word is the domain's own name. A person on a
-    domain named after them writes from their name (aaron@aaron.dev), and a desk
+    domain named after them writes from their name (ellis@ellis.dev), and a desk
     the owner answers as often as it writes stays a correspondent.
     """
     if any(institutional_name(str(row.get('name') or '')) for row in group):
@@ -253,7 +266,7 @@ def _named_by_domain(address: str) -> bool:
 
     A person writes from their own name; a service puts its brand on the
     mailbox. Only for an address the owner never wrote to (`_service`), and
-    never the bare name (aaron@aaron.dev is a person on a domain named after them).
+    never the bare name (ellis@ellis.dev is a person on a domain named after them).
     """
     domain = _domain(address)
     brand = organisation(domain).split('.')[0] if domain else ''
@@ -294,19 +307,24 @@ def service_page(title: str, emails: list[str], row: dict | None, automated: set
 def _people_groups(rows: list[dict]) -> list[list[dict]]:
     """Rows that are one person: the same full display name (two words or more).
 
-    A single first name ("Aaron", "John") is too common to join on, so it keeps its
+    A single first name ("Ellis", "John") is too common to join on, so it keeps its
     own page. Most mail first, so the busiest address leads its group.
+
+    A relay carries the person's name but is the platform's address: joined by
+    name, Corin's Luma relay became his Email and its host copy gave his page
+    another man's mobile (contacts audit P2, E2). It stays a group of its own.
     """
     groups = {}
     for row in rows:
         name = ' '.join(str(row.get('name') or '').split()).casefold()
-        key = name if len(name.split()) >= 2 and '@' not in name else row['address'].casefold()
+        named = len(name.split()) >= 2 and '@' not in name and not RELAY.search(row['address'])
+        key = name if named else row['address'].casefold()
         groups.setdefault(key, []).append(row)
     return sorted(groups.values(), key=lambda g: (-sum(r.get('mails', 0) for r in g), g[0]['address']))
 
 
 def _session_state(subscription: dict, projects: list) -> str:
-    """Disabled, missing, and scanned-but-empty are three different next steps.
+    """Disabled, unapproved, missing, and scanned-but-empty need different next steps.
 
     "unavailable or disabled" told the user to check the wrong thing half the
     time: a path that does not exist wants the client installed or a --root, a
@@ -320,6 +338,8 @@ def _session_state(subscription: dict, projects: list) -> str:
     """
     if not subscription.get('enabled', True):
         return 'disabled; not scanned'
+    if not subscription.get('consented'):
+        return 'waiting for approval; not scanned'
     if not Path(subscription.get('root', '')).is_dir():
         return 'no session directory at this path; nothing to scan'
     return 'scanned' if projects else 'scanned; no sessions in this window'
@@ -328,9 +348,9 @@ def _session_state(subscription: dict, projects: list) -> str:
 def _owner_name(clients: dict, given: str = '', sent_names=None) -> str:
     """What the owner is called: what they said, else what others call them, else their sent From name.
 
-    A real account's configured name was "Aaron x", and Outlook stamps it on
-    every mail sent, so the sent From name said "Aaron x" too; the people
-    writing to him put "Aaron Xie" on his address (#2008). The name others use
+    For example, a mailbox's configured name is "Ellis y", and Outlook stamps it on
+    every mail sent, so the sent From name said "Ellis y" too; the people
+    writing to him put "Ellis Yew" on his address (#2008). The name others use
     comes first (spellings that differ only in case are one name), then the
     sent From name, then a mailbox's configured name.
     """
@@ -422,7 +442,7 @@ def _fill_owner(notebook: Notebook, report: dict, name: str) -> None:
     original = page
     # A page nobody has investigated holds only what a map wrote, so the map
     # may rewrite it. That matters on an upgraded notebook: an older map, not
-    # knowing aaron@… was the owner, made it a correspondent page -- titled by
+    # knowing ellis@… was the owner, made it a correspondent page -- titled by
     # the address, History "Observed mail count: 1", marked unassessed -- and
     # when the owner was recognised that page was reused as-is, still empty.
     mapped_only = 'not investigated yet' in next(
@@ -530,6 +550,11 @@ def _scratch_identity(path: str) -> str:
 
 
 def _mapped_only(page: str) -> bool:
+    from .facts import UNIT_KINDS, parse
+    fields = parse(page, 'orgs/unit.md')
+    if any(v['citations'] for v in fields['Parent']) and any(
+            v['citations'] and v['value'] in UNIT_KINDS for v in fields['Kind']):
+        return False  # Cited inferred structure is knowledge, not a disposable domain stub.
     return 'not investigated yet' in next(
         (line for line in page.splitlines() if line.startswith('Investigation:')), '')
 
@@ -546,15 +571,16 @@ def _held(group: list[dict], page: str) -> bool:
 
     Except one the owner only ever writes to (`_write_only`), with no name:
     the shape of their own other mailbox, which 1.9.0a3 listed as a person
-    (aaron@openonion.ai, 10 sent, none received). It is still asked about with
+    (ellis.work@example.org, 10 sent, none received). It is still asked about with
     `init --mine`, and held until that is answered or it replies (#1987).
 
-    Since #2057 an address the owner never wrote to gets no page at all, so the
-    write-only case is the one that still arrives here.
+    Three inbound mails qualify even without a display name. The write-only
+    case remains held until its identity is clearer.
     """
     title = page.split('\n', 1)[0]
     return '@' in title and _mapped_only(page) and (
-        not any(row.get('sent') for row in group) or all(_write_only(row) for row in group))
+        (not any(row.get('sent') for row in group) and sum(row.get('received', 0) for row in group) < 3)
+        or all(_write_only(row) for row in group))
 
 
 def needs_review(root: Path) -> set[str]:
@@ -573,7 +599,7 @@ def _archive_stale(notebook: Notebook, report: dict) -> list[str]:
 
     Maps get better and their old output stays: a real notebook carried ten
     project pages for co rem's own task folders, six for one project's scratch
-    folders, and two pages for Dora -- one titled by her address from an older
+    folders, and two pages for Briar -- one titled by her address from an older
     map. Maintenance saw the duplicates, tried to merge them by deleting one, and
     was refused, batch after batch. Only a page that holds nothing but map output
     is moved, and it is moved, not deleted, to .state/archived/.
@@ -609,10 +635,60 @@ def _archive_stale(notebook: Notebook, report: dict) -> list[str]:
     moved += [record for record in notebook.list('orgs')
               if record not in used and _mapped_only(notebook.read(record))]
     for record in moved:
-        target = notebook.root / '.state' / 'archived' / record
+        target = archive_path(notebook.root, record, new=True)
         target.parent.mkdir(parents=True, exist_ok=True)
         notebook.path(record).replace(target)
     return sorted(moved)
+
+
+def _repository_folder(path: str) -> str:
+    """The checkout a folder belongs to, or '' for documents outside a repository.
+
+    The owner's client contracts lived outside git; only those folders should
+    join code by name. Worktrees and folders below a checkout already belong
+    to a repository, even when their own folder has no `.git`.
+    """
+    folder = Path(path)
+    return main_checkout(path) or next(
+        (str(parent) for parent in (folder, *folder.parents) if is_repository(parent)), '')
+
+
+def _same_named_project(name: str, repository: bool, other: str, other_repository: bool) -> bool:
+    """The owner's client documents and code shared a name but became two pages.
+
+    Join a plain folder to code, never two repositories or two plain folders.
+    Names shorter than four characters are too easy to share by accident.
+    """
+    return len(name) >= 4 and name.casefold() == other.casefold() and repository != other_repository
+
+
+def _join_document_groups(groups: dict, rows: list[dict]) -> None:
+    """Client contracts in Documents and code in a checkout were mapped separately.
+
+    A plain folder joins the one repository with its name. Two repositories
+    sharing that name leave the documents alone: the map cannot choose one.
+    """
+    repositories = {key: any(row['repo'] or _repository_folder(row['path'])
+                             for row in rows if row['path'] in group['members'])
+                    for key, group in groups.items()}
+    names = collections.Counter(group['name'].casefold() for key, group in groups.items() if repositories[key])
+    for group in groups.values():
+        if names[group['name'].casefold()] > 1:
+            group['ambiguous_name'] = True  # filing must not undo the grouping's refusal to choose
+    for key, group in list(groups.items()):
+        if repositories[key]:
+            continue
+        matches = [other for other, candidate in groups.items()
+                   if _same_named_project(group['name'], False, candidate['name'], repositories[other])]
+        if len(matches) != 1:
+            continue
+        target = groups[matches[0]]
+        target['paths'] = list(dict.fromkeys(target['paths'] + group['paths']))
+        target['members'] += group['members']
+        target['sessions'] += group['sessions']
+        target['first'] = min(target['first'], group['first'])
+        target['last'] = max(target['last'], group['last'])
+        del groups[key]
 
 
 def project_groups(rows: list[dict], dropped: list | None = None) -> dict:
@@ -654,6 +730,7 @@ def project_groups(rows: list[dict], dropped: list | None = None) -> dict:
         group['sessions'] += row['sessions']
         group['first'] = min(group['first'], row['first'])
         group['last'] = max(group['last'], row['last'])
+    _join_document_groups(groups, kept)
     for key, group in list(groups.items()):
         members = [row for row in kept if row['path'] in group['members']]
         if group['sessions'] <= 1 and all(row['path'] in short for row in members):
@@ -678,20 +755,32 @@ def _listed_paths(page: str) -> list[str]:
     return list(dict.fromkeys(listed))
 
 
-def _project_pages(notebook: Notebook, paths: list[str], record: str) -> list[tuple[str, bool]]:
+def _project_pages(notebook: Notebook, paths: list[str], record: str, name: str) -> list[tuple[str, bool]]:
     """Every existing page for one project, with whether it may be merged away.
 
     A page belongs when the map's identity names it or it lists one of the
     project's folders, worktrees compared as their main checkout. It may be
     merged into another only if it lists no folder of a different project that
     still exists: an older page naming two repositories stays whole.
+
+    The owner's contract folder already had a page when workspace messages
+    finally found the code. A same-titled plain-folder page belongs to that
+    repository too, in either order; its other paths are safe to merge.
     """
     wanted = set(paths)
+    repositories = {_repository_folder(path) for path in paths} - {''}
+    pages = [(page, notebook.read(page)) for page in notebook.list('projects')]
+    named = [(page, _listed_paths(body), body.split('\n', 1)[0].removeprefix('# ').strip())
+             for page, body in pages]
+    repositories |= {_repository_folder(path) for _, listed, title in named
+                     if title.casefold() == name.casefold() for path in listed} - {''}
+    repository = any(_repository_folder(path) for path in paths)
     found = {}
-    for page in notebook.list('projects'):
-        listed = _listed_paths(notebook.read(page))
-        if page == record or wanted.intersection(listed):
-            found[page] = not any(path not in wanted and Path(path).exists() for path in listed)
+    for page, listed, title in named:
+        same_name = len(repositories) == 1 and bool(listed) and _same_named_project(
+            name, repository, title, any(_repository_folder(path) for path in listed))
+        if page == record or wanted.intersection(listed) or same_name:
+            found[page] = same_name or not any(path not in wanted and Path(path).exists() for path in listed)
     return list(found.items())
 
 
@@ -711,7 +800,7 @@ def file_project(notebook: Notebook, identity: str, row: dict, *, refresh: bool 
     from .investigate import collapse_worktree_paths, project_paths
     from .merge import merge_into, resolve, weight
     record = resolve(notebook.root, _record('projects', row['name'], identity))
-    pages = _project_pages(notebook, row['paths'], record)
+    pages = _project_pages(notebook, row['paths'], record, '' if row.get('ambiguous_name') else row['name'])
     if pages:
         # Most written first; on a tie the page the map would name.
         pages.sort(key=lambda item: (weight(notebook.read(item[0])), item[0] == record), reverse=True)
@@ -728,7 +817,11 @@ def file_project(notebook: Notebook, identity: str, row: dict, *, refresh: bool 
     section = re.search(r'(?ms)^## Paths\n(.*?)(?=^## |\Z)', page)
     if section:
         body = section.group(1)
-        refreshed = (('Sessions', row['sessions']), ('First seen', row['first']), ('Last seen', row['last']))
+        # The session index can lag what an investigation read: Facts said Last
+        # activity 2026-10-15 while Paths said Last seen 2026-10-08 (claims audit C5).
+        activity = re.search(r'^- Last activity: (\d{4}-\d\d-\d\d)', page, re.M)
+        last = max(str(row['last']), activity[1] if activity else '')
+        refreshed = (('Sessions', row['sessions']), ('First seen', row['first']), ('Last seen', last))
         for label, value in refreshed if refresh else ():
             body = re.sub(r'^- ' + label + r': (?:[0-9-]+)$', '- ' + label + ': ' + str(value), body, flags=re.M)
         if refresh and worktrees:
@@ -749,6 +842,47 @@ def file_project(notebook: Notebook, identity: str, row: dict, *, refresh: bool 
     return record, created
 
 
+def _filed_projects(root: Path, rows: list[dict], material: list[dict], dropped: list[dict]) -> list[dict]:
+    """Attribution found client code after its documents were already mapped.
+
+    Filing can reuse that page or merge it into a more-written one. Keep one
+    map row under the surviving record, with both folders and their counts.
+    On later maps those messages already have a page: keep it in the map even
+    when the first-cwd scan still finds none of its workspace sessions.
+    """
+    from .merge import resolve
+    filed = {}
+    for row in rows:
+        record = resolve(root, row['record'])
+        if record not in filed:
+            filed[record] = {**row, 'record': record}
+            continue
+        target = filed[record]
+        target['paths'] = list(dict.fromkeys(target['paths'] + row['paths']))
+        target['sessions'] += row['sessions']
+        target['worktrees'] = target.get('worktrees', 0) + row.get('worktrees', 0)
+        target['first'] = min(target['first'], row['first'])
+        target['last'] = max(target['last'], row['last'])
+        target['merged'] = list(dict.fromkeys(target.get('merged', []) + row.get('merged', [])))
+    from .project_material import page_state
+    notebook = Notebook(root)
+    excluded = {row['path'] for row in dropped}
+    for page in material:
+        record = page['record']
+        if record in filed or not page['messages']:
+            continue
+        body, state = notebook.read(record), page_state(root, record)
+        paths = _listed_paths(body)
+        if paths and all(path in excluded for path in paths):
+            continue  # old one-off pages still get archived even when they have messages
+        worktrees = re.search(r'^- Worktrees: (\d+)$', body, re.M)
+        filed[record] = {'name': body.split('\n', 1)[0].removeprefix('# ').strip(),
+                         'paths': paths, 'sessions': state['sessions'],
+                         'first': state['first'][:10], 'last': state['last_activity'][:10],
+                         'worktrees': int(worktrees[1]) if worktrees else 0, 'record': record}
+    return list(filed.values())
+
+
 def build_map(root: Path, subscriptions: dict, clients: dict, *args, **options) -> dict:
     """Map under the lock every other writer holds.
 
@@ -763,15 +897,20 @@ def build_map(root: Path, subscriptions: dict, clients: dict, *args, **options) 
         return _build_map(root, subscriptions, clients, *args, **options)
 
 
+class MapReport(dict):
+    """The JSON report carries init's parsed sessions only in memory."""
+
+
 def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MAP_DAYS,
                skill_directories=None, mine=(), source_errors=None, absent=None, name: str = '',
-               progress=None, capture_sources: bool = False, all_history: bool = False) -> dict:
+               progress=None, capture_sources: bool = False, all_history: bool = False,
+               session_days: int | None = None) -> dict:
     """Map observed identities; correspondent classification remains unassessed."""
     notebook = Notebook(root)
-    report = {'phase': 'mapping', 'started': datetime.now(timezone.utc).isoformat(),
+    report = MapReport({'phase': 'mapping', 'started': datetime.now(timezone.utc).isoformat(),
               'days': days, 'coverage': [], 'people': [], 'projects': [], 'orgs': [], 'created': [],
               'errors': list(source_errors or []), 'automated_correspondents': [], 'without_page': [],
-              'possible_own_addresses': []}
+              'possible_own_addresses': []})
     if all_history:
         report['all_history'] = True
     state = root / '.state' / 'map.json'
@@ -783,10 +922,13 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     state.parent.mkdir(parents=True, exist_ok=True)
     # An upgraded notebook is tidied first, from the map before this one (#1999).
     from .tidy import tidy
+    from .org_inference import reconcile
+    report['hierarchy'] = reconcile(notebook, lock_held=True)
+    report['created'] += report['hierarchy']['created']
     report['tidied'] = tidy(root, lock_held=True)
     # The owner's page from an earlier init, so a page made from --name alone
     # is the one a mailbox connected later fills, not a second owner.
-    earlier = json.loads(state.read_text()).get('owner') if state.is_file() else None
+    earlier = json.loads(state.read_text(encoding="utf-8")).get('owner') if state.is_file() else None
     # An address confirmed once (--mine, or folded into the owner's page by
     # tidy) stays the owner's: without this the next map, run without --mine,
     # made it a correspondent page again (#2008).
@@ -795,12 +937,18 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     def save():
         atomic_write(state, json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     save()
+    from .session_pass import read_sessions
+    report.sessions = read_sessions(root, subscriptions, now=datetime.fromisoformat(report['started']),
+                                    days=days, import_days=session_days, progress=progress)
     if progress:
         progress("mapping installed skills")
     report['skills'] = map_skills(notebook, skill_directories, lock_held=True, subscriptions=subscriptions,
+                                  sessions=report.sessions,
                                   **({'progress': progress} if progress else {}))
     if progress:
         progress("mapped installed skills", len(report['skills']['created']) + len(report['skills']['preserved']))
+    from .devices import map_devices
+    report['devices'] = map_devices(notebook)
     if inventory:
         for skill in report['skills']['skills']:
             inventory.skill(skill)
@@ -813,6 +961,9 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     else:
         people, own = _mail_rows(clients, days, mine, report['coverage'], report['errors'], progress,
                                  own_names=sent_names, all_history=all_history)
+    # Chat sources seed people too: a WeChat contact who never emailed still becomes a person, and one who
+    # also emails merges by name (#3279). Only when the owner turned the source on; the id is the handle.
+    people += _chat_people_rows(subscriptions)
     roster = notebook.people()
     if own:
         aliases = sorted({address.casefold() for address in own})
@@ -871,7 +1022,7 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
             row for row in group if spells_owner(row['address'], known_name)]
         if not kept and own and len(own) == len(group):
             # The owner's own mailbox is not a person (#2078): a fresh init made
-            # pages for aaronplus1996@ (108 sent, none back) and aaron@. It is
+            # pages for ellis.a@ (108 sent, none back) and ellis@. It is
             # still asked about, on the owner's page and in init's summary; it
             # just gets no page of its own. An agent address stays a person
             # (#1844): it may be someone else's agent.
@@ -950,7 +1101,7 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     if report['without_page']:
         report['coverage'].append(f"{len(report['without_page'])} correspondents with mail one way only, and at "
                                   "most one from the owner, listed in .state/map.json without people pages; a page "
-                                  "comes when mail goes both ways or the owner writes twice")
+                                  "comes with mail both ways, two sent mails, or three inbound mails")
     # Why a mailbox is not here is the command layer's knowledge, not the map's:
     # from inside, a mailbox nobody connected, one the user unsubscribed, and one
     # that failed to open are all equally absent. It says what it was told, and
@@ -958,18 +1109,24 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     absent = dict(absent or {})
     report['coverage'] += [f'{kind}: ' + (absent.get(kind) or 'not configured or disabled; not searched')
                            for kind in ('gmail', 'outlook') if kind not in clients]
-    report['orgs'], created_orgs = map_orgs(notebook, org_rows, report['started'], days, _record)
+    report['orgs'], created_orgs = map_orgs(notebook, org_rows, report['started'], days, _record, report.get('owner'))
     if progress:
-        progress("mapped people and organizations", len(report['people']) + len(report['orgs']))
+        progress("mapped people and organisations", len(report['people']) + len(report['orgs']))
     report['created'] += created_orgs
-    report['coverage'].append('Organizations: exact observed mail domains, including single contacts and notices; '
+    from .mail_archive import mail_metadata
+    hierarchy = reconcile(notebook, inventory.records if inventory else mail_metadata(root), lock_held=True)
+    report['created'] += hierarchy['created']
+    report['hierarchy']['created'] += hierarchy['created']
+    report['hierarchy']['reviews'] += hierarchy['reviews']
+    report['coverage'].append('Organisations: exact observed mail domains, including single contacts and notices; '
                               'known public mailbox domains excluded; mailbox-provider list is not exhaustive; '
-                              'organization identity unverified; existing organization pages preserved')
+                              'organisation identity unverified; existing organisation pages preserved')
     save()
     if progress:
         progress("scanning local projects")
     # Only what is given is passed: a progress-less caller keeps the call it always made.
     project_rows = scan_projects(subscriptions, days, root, **({'on_session': inventory.session} if inventory else {}),
+                                 **({'sessions': report.sessions} if report.sessions.projects else {}),
                                  **({'progress': progress} if progress else {}))
     dropped = []
     for identity, row in project_groups(project_rows, dropped).items():
@@ -977,6 +1134,17 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
         if created:
             report['created'].append(record)
         report['projects'].append({**row, 'record': record})
+    # The owner's client repo vanished from init: its sessions began in the
+    # workspace container, or cd'd into code later. File their attributed
+    # messages before tidy and archiving decide which project pages are used.
+    from .project_material import extract
+    material = extract(root, subscriptions, full=True, create_pages=True, days=days, recent_days=days,
+                       lock_held=True, sessions=report.sessions)
+    report['created'] += material['created']
+    report['projects'] = _filed_projects(root, report['projects'] + material['filed_rows'], material['pages'], dropped)
+    if material['created']:
+        report['coverage'].append(f"{len(material['created'])} project folders found from messages typed in a "
+                                  "workspace folder or after a cd; made pages")
     report['projects_dropped'] = dropped
     if dropped:
         report['coverage'].append(f"{len(dropped)} folder{'s' if len(dropped) > 1 else ''} with sessions not made "
@@ -989,6 +1157,9 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
                            for name, sub in subscriptions.items() if sub.get('kind') in ('codex', 'claude-code')]
     if report.get('owner'):
         _fill_owner(notebook, report, owner_name)
+    from .topic_map import map_topics
+    report['topics'], created_topics = map_topics(notebook)
+    report['created'] += created_topics
     # And tidied again after (#2018): the acceptance run's map made pages that
     # tidy, run only before it, never saw. Tidy reads this map's rows. The
     # owner's own addresses wait for the next run: this map has just asked
@@ -1016,5 +1187,8 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     # Derived and rebuilt next time, so a failure is reported, never the map's.
     from .store import refresh_safely
     report['store'] = refresh_safely(root)
+    # The owner's languages, from their own mail in the index just built.
+    from .languages import refresh
+    refresh(root, report)
     save()
     return report

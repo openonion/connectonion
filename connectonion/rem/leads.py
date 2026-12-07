@@ -6,13 +6,14 @@ re-sending the whole context, and timed out at twenty minutes. The map already
 knows what a script can know: a coding session names the directory it ran in,
 which is on a project page's Paths; and a person is named in the material by a
 title or alias the roster holds. Those are handed over as the place to start.
-Judgement -- whether "Dora" here is that Dora -- stays with the model.
+Judgement -- whether "Briar" here is that Briar -- stays with the model.
 """
 
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .files import Notebook, read_json, state_path
+from .files import Notebook, read_json, split_handles, state_path, write_json
 from .investigate import project_paths
 
 MAX_LEADS = 15
@@ -59,19 +60,124 @@ def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
             if depth:
                 deepest = max(depth.values())
                 leads += [(10_000, record) for record, size in depth.items() if size == deepest]
-    for person in notebook.people():
-        if person["path"] in skip:
-            continue
-        hits = sum(_named(name, text) for name in {person.get("title", ""), *person.get("aliases", [])})
-        if hits:
-            leads.append((hits, person["path"]))
+    leads += _people_named(notebook, text, skip, items)
     for record in notebook.list("projects"):
-        title = next((line[2:].strip() for line in notebook.read(record).splitlines() if line.startswith("# ")), "")
+        page = notebook.read(record)
+        if project_paths(page):
+            # A project with folders is found by the folder a session ran in,
+            # never by its name: "browser" and "connectonion" are words in nearly
+            # every session, and projects/browser got a turn on 12 of 26 syncs,
+            # 9 of them NO CHANGE, 5.36M tokens (2026-10-10..15).
+            continue
+        title = next((line[2:].strip() for line in page.splitlines() if line.startswith("# ")), "")
         hits = _named(title, text)
         if hits and all(record != lead for _, lead in leads):
             leads.append((hits, record))
     leads.sort(key=lambda lead: (-lead[0], lead[1]))
-    return [record for _, record in leads[:MAX_LEADS]]
+    return _with_agendas(notebook, [record for _, record in leads[:MAX_LEADS]])
+
+
+def _own_ids(page: str) -> set[str]:
+    """The addresses, handles and phone a page lists: what only that person's own material carries."""
+    ids = set()
+    for line in page.splitlines()[:40]:
+        label, _, value = line.strip().lstrip("-").strip().partition(":")
+        if label.casefold() in ("email", "emails", "handles", "phone"):
+            ids |= {part.casefold() for part in split_handles(re.sub(r"\([^()]*\)", "", value)) if len(part) > 4}
+    return ids
+
+
+def _people_named(notebook: Notebook, text: str, skip: set, items: list[dict]) -> list[tuple[int, str]]:
+    """(hits, record) for each person page the text names by its title or an alias.
+
+    A never-investigated page is left out when every name it was found by is also a name of an
+    investigated page the text names, unless the batch carries the stub's own address, handle or
+    phone: then it is the stub's own chat, about someone else who shares a first name (review of
+    #3537). #3537: mail about "Mia" went to her investigated page and to a chat stub titled "Mia";
+    the stub's turn copied her facts onto it and People showed her twice. Whether the stub is her
+    as well is the same-person pass's question, not a maintenance turn's.
+    """
+    import json
+    from .merge import mapped_only
+    carried = json.dumps(items, ensure_ascii=False, default=str).casefold()
+    found = []
+    for person in notebook.people():
+        if person["path"] in skip:
+            continue
+        names = {name for name in {person.get("title", ""), *person.get("aliases", [])} if _named(name, text)}
+        if names:
+            found.append((sum(_named(name, text) for name in names), person["path"], names,
+                          mapped_only(notebook.read(person["path"]))))
+    known = {name.casefold() for _, _, names, stub in found if not stub for name in names}
+    return [(hits, record) for hits, record, names, stub in found
+            if not stub or any(name.casefold() not in known for name in names)
+            or any(own in carried for own in _own_ids(notebook.read(record)))]
+
+
+def _with_agendas(notebook: Notebook, leads: list[str]) -> list[str]:
+    """The leads, then each project lead's agenda pages after all of them.
+
+    An agenda page keeps one dated line per item of one project. It names the
+    project, never the item, so a batch about the item never names it: a moved
+    due date reached the project page and left the agenda on the old date
+    (2026-11-14). An agenda page belongs to a project when it shares the
+    project page's file name or links to it (any link the reader follows:
+    a relative Markdown link or a [[projects/name]] wikilink), whatever source
+    wrote it.
+
+    Agendas come after every page the material named, never between them: a
+    batch reads only its first PAGES_PER_BATCH leads, and an agenda placed
+    after its project pushed a named project out of the batch. They fill only
+    the room left under MAX_LEADS, and each is added once.
+    """
+    from .reader_model import notebook_links
+    projects = [lead for lead in leads if lead.startswith("projects/")]
+    if not projects:
+        return leads
+    agendas = {record: notebook_links(record, notebook.read(record)) for record in notebook.list("agenda")}
+    added = []
+    for lead in projects:
+        name = lead.removeprefix("projects/")
+        added += [record for record, links in sorted(agendas.items())
+                  if record not in leads and record not in added
+                  and (record.removeprefix("agenda/") == name or lead in links)]
+    return leads + added[:max(0, MAX_LEADS - len(leads))]
+
+
+def project_writer_pages(notebook: Notebook, leads: list[str]) -> list[str]:
+    """Leads that are project pages with folders: the project writer's, not the sync's.
+
+    Two writers rewrote projects/connectonion 16 times in 5 days, and the sync's
+    one-page turn shrank it each time the project writer grew it (2026-10-13/14).
+    Its sessions are filed under the page by folder and written by
+    `project_pages.write_page` in the daily round."""
+    return [lead for lead in leads if lead.startswith("projects/") and project_paths(notebook.read(lead))]
+
+
+# A page whose last one-page turn changed nothing is not given another for a
+# day: projects/browser ended NO CHANGE on 9 of its 12 turns, each re-sending
+# the page and the batch (2026-10-10..15).
+NO_CHANGE = "no-change.json"
+NO_CHANGE_HOURS = 24
+
+
+def remember_no_change(root: Path, record: str, unchanged: bool) -> None:
+    from .catchup import marker
+    path = marker(root, NO_CHANGE)
+    seen = read_json(path, {})
+    if unchanged:
+        seen[record] = datetime.now(timezone.utc).isoformat()
+    elif seen.pop(record, None) is None:
+        return
+    write_json(path, seen)
+
+
+def cooling(root: Path, records: list[str], *, now: datetime | None = None) -> list[str]:
+    """The records whose last turn, within NO_CHANGE_HOURS, changed nothing."""
+    cutoff = ((now or datetime.now(timezone.utc)) - timedelta(hours=NO_CHANGE_HOURS)).isoformat()
+    from .catchup import marker
+    seen = read_json(marker(root, NO_CHANGE), {})
+    return [record for record in records if seen.get(record, "") > cutoff]
 
 
 def named_projects(notes: str) -> list[str]:
@@ -122,7 +228,8 @@ def nothing_new(notebook: Notebook, record: str, items: list[dict]) -> bool:
     roots = project_paths(text) if record.startswith("projects/") else []
     person = next((p for p in notebook.people() if p["path"] == record), {})
     title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
-    names = {person.get("title", title), *person.get("aliases", [])}
+    # A project with folders is pointed at by its folders alone, as page_leads routes it.
+    names = set() if roots else {person.get("title", title), *person.get("aliases", [])}
     pointing = {source for item in items
                 if (item.get("project") and _under(str(item["project"]), roots))
                 or any(_named(name, str(item.get("text", ""))) for name in names)
@@ -131,4 +238,6 @@ def nothing_new(notebook: Notebook, record: str, items: list[dict]) -> bool:
     if roots:
         through = page_state(notebook.root, record).get("written_through") or ""
         read |= {m["source"] for m in stored(notebook.root, record) if m["timestamp"] <= through}
-    return bool(pointing) and pointing <= read
+    # A page that cites a message by its pre-hash id has read it.
+    from .source import legacy_session_source
+    return bool(pointing) and all(source in read or legacy_session_source(source) in read for source in pointing)

@@ -220,8 +220,14 @@ class SessionStorage:
         return committed
 
     def _append_locked(self, session: Session) -> None:
-        with open(self.path, "a", encoding="utf-8") as f:
-            f.write(session.model_dump_json() + "\n")
+        with self.path.open("a+b") as file:
+            file.seek(0, os.SEEK_END)
+            if file.tell():
+                file.seek(-1, os.SEEK_END)
+                if file.read(1) != b"\n":
+                    # Keep an interrupted record separate from the new revision.
+                    file.write(b"\n")
+            file.write((session.model_dump_json() + "\n").encode("utf-8"))
 
     def _latest_record(self, session_id: str) -> Session | None:
         """Newest valid record shape for an id, including expired history."""
@@ -360,7 +366,7 @@ class SessionStorage:
         list() and get() skip records past their TTL — but they stayed in the
         file and list() parsed all of them to answer. Measured on a live agent:
         17 MB for 222 sessions. One running a schedule every fifteen minutes
-        writes 96 a day, so about 7 MB a day and 2.5 GB a year, and a dashboard
+        writes 96 a day, so about 7 MB a day and 2.5 GB a year, and a Control Center
         that reparses the lot each time it is opened.
 
         Safe for one specific reason: it removes only what list() and get()
@@ -395,7 +401,7 @@ class SessionStorage:
 
         # Someone appended while we were reading and writing, and their record
         # is only in the file we are about to replace. A lost session record is
-        # a turn that happened and left no trace — absent from the dashboard,
+        # a turn that happened and left no trace — absent from the Control Center,
         # uncounted by `co status`, with nothing anywhere saying one was
         # dropped.
         #

@@ -202,45 +202,119 @@ def verify_agent(agent_id: str, agent_info: str = "") -> str:
     return f"Verifying agent: {agent_id}. Info: {agent_info}"
 
 
-def _record_change(change: str, client_id: str, list_path: Path, reason: str = None) -> None:
+# Who made a change when it was the operator at this machine's terminal (`co trust …`).
+LOCAL = "local"
+
+
+def _record_change(change: str, client_id: str, list_path: Path, reason: str = None,
+                   by: str = None) -> None:
     """A trust change goes in the record (#2408): who, which list, and why."""
-    # `subject` is whom the change is about. Who made it is not known here.
+    # `subject` is whom the change is about. `who` made it is written only when
+    # the caller said: the HTTP admin routes do not pass it yet, and a guess
+    # ("local") in a record is worse than a missing field (#3563).
     approvals.append(list_path.parent, {
         "path": "trust", "subject": approvals.identity(client_id), "tool": change,
         "decision": "done", "reason": approvals.short(reason) if reason else None,
+        **({"who": by if by == LOCAL else approvals.identity(by)} if by else {}),
     })
 
 
-def _add_to_list(list_name: str, client_id: str, co_dir: Path = None, reason: str = None) -> bool:
-    """Add client_id to a list file."""
+def _rewrite(path: Path, edit) -> list:
+    """The one way a trust list or admins.txt is written: locked, then replaced whole.
+
+    `edit(lines)` returns the new lines. Adding used to append and removing
+    used to read-then-write_text, with no lock, from the CLI, the HTTP admin
+    routes and the WS admin commands at once: two writers lost a line, and a
+    write that died halfway left half a blocklist (#3563). The lock is a file
+    beside the list, so every process that writes it meets the same one; the
+    new content lands by rename, so a reader sees the old list or the new one.
+
+    Returns the lines that were there before.
+    """
+    import os
+    import tempfile
+
+    # The session store's lock: POSIX flock, Windows msvcrt, released by the OS
+    # if its holder dies. Imported here because host imports trust.
+    from ..host.session.storage import _exclusive, _release
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = _exclusive(path.with_name(path.name + ".lock"))
+    if lock is None:
+        raise OSError(f"cannot lock {path}: another process has held its lock for 30 seconds")
+    try:
+        before = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        after = edit(list(before))
+        if after == before:
+            return before
+        handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as out:
+                out.write("".join(line + "\n" for line in after))
+            os.replace(temporary, path)
+        except BaseException:
+            os.unlink(temporary)
+            raise
+        return before
+    finally:
+        _release(lock)
+
+
+def _is_entry(line: str) -> bool:
+    return bool(line.strip()) and not line.strip().startswith("#")
+
+
+def _add_to_list(list_name: str, client_id: str, co_dir: Path = None, reason: str = None,
+                 by: str = None) -> bool:
+    """Add client_id to a list file, unless a line there already covers it."""
     list_path = list_file(list_name, co_dir)
-    list_path.parent.mkdir(parents=True, exist_ok=True)
+    wanted = client_id.strip().lower()
 
-    # Check if already in list
-    if _check_list(list_name, client_id, co_dir):
-        return True
+    def add(lines):
+        covered = any(_is_entry(line) and _matches(wanted, line.strip().lower()) for line in lines)
+        return lines if covered else lines + [client_id]
 
-    # Append to file
-    with open(list_path, 'a', encoding='utf-8') as f:
-        f.write(f"{client_id}\n")
-    _record_change(f"add to {list_name}", client_id, list_path, reason)
+    if client_id not in _rewrite(list_path, add) and _check_list(list_name, client_id, co_dir):
+        _record_change(f"add to {list_name}", client_id, list_path, reason, by)
     return True
 
 
-def _remove_from_list(list_name: str, client_id: str, co_dir: Path = None) -> bool:
-    """Remove client_id from a list file."""
+def _remove_from_list(list_name: str, client_id: str, co_dir: Path = None, by: str = None) -> list:
+    """Take client_id's own line out of a list. Returns the lines removed.
+
+    The comparison is membership's: case folded. It used to be exact, so
+    `unblock 0xABC…` against a stored `0xabc…` removed nothing and returned
+    True all the same (#3563). A wildcard line is not removed here even when
+    it covers the address -- it may cover others; see `_covering`.
+    """
     list_path = list_file(list_name, co_dir)
     if not list_path.exists():
-        return True
+        return []
+    wanted = client_id.strip().lower()
+    before = _rewrite(list_path, lambda lines: [line for line in lines if line.strip().lower() != wanted])
+    removed = [line for line in before if line.strip().lower() == wanted]
+    if removed:
+        _record_change(f"remove from {list_name}", client_id, list_path, by=by)
+    return removed
 
-    content = list_path.read_text(encoding='utf-8')
-    entries = [line for line in content.strip().split('\n') if line.strip()]
-    lines = [line for line in entries if line.strip() != client_id]
-    if len(lines) == len(entries):
-        return True
-    list_path.write_text('\n'.join(lines) + '\n' if lines else '', encoding='utf-8')
-    _record_change(f"remove from {list_name}", client_id, list_path)
-    return True
+
+def _covering(list_name: str, client_id: str, co_dir: Path = None) -> list:
+    """The lines of a list that match client_id: after a removal, the wildcards that still do."""
+    list_path = list_file(list_name, co_dir)
+    if not list_path.exists():
+        return []
+    wanted = client_id.strip().lower()
+    return [line.strip() for line in list_path.read_text(encoding="utf-8").splitlines()
+            if _is_entry(line) and _matches(wanted, line.strip().lower())]
+
+
+def _still(client_id: str, state: str, list_name: str, co_dir: Path = None) -> str | None:
+    """The sentence for a removal that left the address where it was, or None."""
+    covering = _covering(list_name, client_id, co_dir)
+    if not covering:
+        return None
+    return (f"{client_id} is still {state}: {list_name}.txt has the line `{covering[0]}`, which covers it. "
+            f"That line was kept because it may cover others; edit it in {list_file(list_name, co_dir)}.")
 
 
 # === Verification ===
@@ -283,10 +357,18 @@ def verify_payment(client_id: str, amount: float, required_amount: float) -> str
 
 # === Promotion ===
 
-def promote_to_contact(client_id: str, co_dir: Path = None, reason: str = None) -> str:
+def promote_to_contact(client_id: str, co_dir: Path = None, reason: str = None, by: str = None) -> str:
     """Stranger → Contact. `reason` goes into the record (approvals.jsonl)."""
-    _add_to_list("contacts", client_id, co_dir, reason)
+    _add_to_list("contacts", client_id, co_dir, reason, by)
     return f"{client_id} promoted to contact."
+
+
+def record_join(client_id: str, co_dir: Path = None, how: str = "") -> None:
+    """How someone got in (invite code, payment), for the Control Center's admitted list.
+
+    Separate from promote_to_contact, so its one-argument form (which tests and
+    operators' own TrustAgent subclasses replace) stays as it was."""
+    _record_change("joined", client_id, list_file("contacts", co_dir), how)
 
 
 def admit_for_handoffs(client_id: str, co_dir: Path = None, reason: str = None) -> str:
@@ -297,9 +379,9 @@ def admit_for_handoffs(client_id: str, co_dir: Path = None, reason: str = None) 
     return f"{client_id} may send you handoffs."
 
 
-def promote_to_whitelist(client_id: str, co_dir: Path = None) -> str:
+def promote_to_whitelist(client_id: str, co_dir: Path = None, by: str = None) -> str:
     """Contact → Whitelist"""
-    _add_to_list("whitelist", client_id, co_dir)
+    _add_to_list("whitelist", client_id, co_dir, by=by)
     return f"{client_id} promoted to whitelist."
 
 
@@ -308,28 +390,40 @@ def promote_to_whitelist(client_id: str, co_dir: Path = None) -> str:
 def demote_to_contact(client_id: str, co_dir: Path = None) -> str:
     """Whitelist → Contact"""
     _remove_from_list("whitelist", client_id, co_dir)
+    still = _still(client_id, "whitelisted", "whitelist", co_dir)
+    if still:
+        return still
     _add_to_list("contacts", client_id, co_dir)
     return f"{client_id} demoted to contact."
 
 
-def demote_to_stranger(client_id: str, co_dir: Path = None) -> str:
-    """Contact → Stranger"""
-    _remove_from_list("contacts", client_id, co_dir)
-    _remove_from_list("whitelist", client_id, co_dir)
+def demote_to_stranger(client_id: str, co_dir: Path = None, by: str = None) -> str:
+    """Contact → Stranger. Says so when nothing was removed, or a wildcard line still admits them."""
+    removed = _remove_from_list("contacts", client_id, co_dir, by) + _remove_from_list("whitelist", client_id, co_dir, by)
+    still = _still(client_id, "whitelisted", "whitelist", co_dir) or _still(client_id, "a contact", "contacts", co_dir)
+    if still:
+        return still
+    if not removed:
+        return f"{client_id} is not in contacts or whitelist; nothing changed."
     return f"{client_id} demoted to stranger."
 
 
 # === Blocking ===
 
-def block(client_id: str, reason: str = "", co_dir: Path = None) -> str:
+def block(client_id: str, reason: str = "", co_dir: Path = None, by: str = None) -> str:
     """Add to blocklist."""
-    _add_to_list("blocklist", client_id, co_dir, reason)
+    _add_to_list("blocklist", client_id, co_dir, reason, by)
     return f"{client_id} blocked. Reason: {reason}"
 
 
-def unblock(client_id: str, co_dir: Path = None) -> str:
-    """Remove from blocklist."""
-    _remove_from_list("blocklist", client_id, co_dir)
+def unblock(client_id: str, co_dir: Path = None, by: str = None) -> str:
+    """Remove from blocklist. Says so when nothing was removed, or a wildcard line still blocks them."""
+    removed = _remove_from_list("blocklist", client_id, co_dir, by)
+    still = _still(client_id, "blocked", "blocklist", co_dir)
+    if still:
+        return still
+    if not removed:
+        return f"{client_id} is not on the blocklist; nothing changed."
     return f"{client_id} unblocked."
 
 
@@ -405,7 +499,7 @@ def load_admins(co_dir: Path = None) -> set:
     # resolver never produces for that identity.
     self_address = get_self_address(co_dir)
     if self_address:
-        admins.add(self_address)
+        admins.add(self_address.strip().lower())
 
     # Additional admins from this agent's own admins.txt
     # Same reasoning as _check_list, and the cost is higher since #579: the
@@ -428,14 +522,14 @@ def load_admins(co_dir: Path = None) -> set:
         for line in content.splitlines():
             line = line.strip()
             if line and not line.startswith('#'):
-                admins.add(line)
+                admins.add(line.lower())
 
     return admins
 
 
 def is_admin(client_id: str, co_dir: Path = None) -> bool:
     """Check if client is an admin."""
-    return client_id in load_admins(co_dir)
+    return (client_id or "").strip().lower() in load_admins(co_dir)
 
 
 def get_self_address(co_dir: Path = None) -> str | None:
@@ -480,43 +574,30 @@ def get_self_address(co_dir: Path = None) -> str | None:
 
 def is_super_admin(client_id: str, co_dir: Path = None) -> bool:
     """Check if client is super admin (self address)."""
-    return client_id == get_self_address(co_dir)
+    self_address = get_self_address(co_dir)
+    return bool(self_address) and (client_id or "").strip().lower() == self_address.strip().lower()
 
 
-def add_admin(admin_id: str, co_dir: Path = None) -> str:
+def add_admin(admin_id: str, co_dir: Path = None, by: str = None) -> str:
     """Add an admin to this agent's .co/admins.txt. Super admin only."""
     admins_file = _admins_file(co_dir)
-    admins_file.parent.mkdir(parents=True, exist_ok=True)
-
-    # Check if already admin
-    existing = set()
-    if admins_file.exists():
-        existing = {line.strip() for line in admins_file.read_text(encoding='utf-8').splitlines()
-                    if line.strip() and not line.startswith('#')}
-
-    if admin_id in existing:
+    wanted = (admin_id or "").strip().lower()
+    before = _rewrite(admins_file, lambda lines: lines if any(
+        _is_entry(line) and line.strip().lower() == wanted for line in lines) else lines + [admin_id])
+    if any(_is_entry(line) and line.strip().lower() == wanted for line in before):
         return f"{admin_id} is already an admin."
-
-    with open(admins_file, 'a', encoding='utf-8') as f:
-        f.write(f"{admin_id}\n")
-    _record_change("add to admins", admin_id, admins_file)
-
+    _record_change("add to admins", admin_id, admins_file, by=by)
     return f"{admin_id} added as admin."
 
 
-def remove_admin(admin_id: str, co_dir: Path = None) -> str:
+def remove_admin(admin_id: str, co_dir: Path = None, by: str = None) -> str:
     """Remove an admin from this agent's .co/admins.txt. Super admin only."""
     admins_file = _admins_file(co_dir)
-
     if not admins_file.exists():
-        return f"{admin_id} is not an admin."
-
-    lines = admins_file.read_text(encoding='utf-8').splitlines()
-    new_lines = [line for line in lines if line.strip() != admin_id]
-
-    if len(new_lines) == len(lines):
-        return f"{admin_id} is not an admin."
-
-    admins_file.write_text('\n'.join(new_lines) + '\n' if new_lines else '', encoding='utf-8')
-    _record_change("remove from admins", admin_id, admins_file)
+        return f"{admin_id} is not an admin; nothing changed."
+    wanted = (admin_id or "").strip().lower()
+    before = _rewrite(admins_file, lambda lines: [line for line in lines if line.strip().lower() != wanted])
+    if not any(line.strip().lower() == wanted for line in before):
+        return f"{admin_id} is not an admin; nothing changed."
+    _record_change("remove from admins", admin_id, admins_file, by=by)
     return f"{admin_id} removed from admins."

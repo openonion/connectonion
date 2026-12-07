@@ -11,6 +11,9 @@ contact (transport.meet); the acceptor is also recorded in
 Replies travel as a small base64 block, like the bundle itself. A `coh2` code says
 its sender reads the agent inbox (#2410), so replies go there, addressed to the
 agent the code names; a `coh1` code is from a sender that reads only mail.
+
+A `coh4` code also carries the key the handoff was sealed with (sealing.py), and says both
+sides open boxes: every reply about it is boxed to the other agent's key.
 """
 
 import base64
@@ -27,9 +30,10 @@ from ..address import agent_email
 from ..env_file import env_lock
 from ..environment import global_config_dir
 from . import bundle as bundles
-from . import private, sessions, transport
+from . import private, sealing, sessions, transport
 
 PREFIX = "coh2."
+SEALED_PREFIX = "coh4."      # the drop is sealed with the key the code carries, and replies are boxed
 DROP_PREFIX = "coh3."        # the handoff itself waits on the backend under a drop id (#2459)
 MAIL_ONLY_PREFIX = "coh1."   # from senders before the agent inbox: reply by mail
 REPLY_BEGIN = "----- BEGIN CO HANDOFF REPLY -----"
@@ -50,9 +54,10 @@ def new_secret() -> str:
 def make_code(fields: dict) -> str:
     mailbox = "" if fields["mailbox"] == agent_email(fields["address"]) else fields["mailbox"]
     drop = _unpadded(fields["drop"]) if fields.get("drop") else b""
+    key = sealing.key_from(fields["key"]) if fields.get("key") else b""
     raw = (bytes.fromhex(fields["address"][2:]) + bytes.fromhex(fields["id"][3:]) + bytes.fromhex(fields["hash"])
-           + bytes.fromhex(fields["secret"]) + drop + mailbox.encode())
-    prefix = DROP_PREFIX if drop else PREFIX
+           + bytes.fromhex(fields["secret"]) + drop + key + mailbox.encode())
+    prefix = SEALED_PREFIX if key else DROP_PREFIX if drop else PREFIX
     return prefix + base64.urlsafe_b64encode(raw + hashlib.sha256(raw).digest()[:4]).decode().rstrip("=")
 
 
@@ -64,11 +69,13 @@ def _unpadded(text: str) -> bytes:
 
 
 def parse_code(code: str) -> dict:
-    """{address, mailbox, id, hash, secret}. ValueError for anything else, including a typo."""
+    """{address, mailbox, id, hash, secret}, with drop and key when it has them. ValueError for anything
+    else, including a typo."""
     code = "".join(code.split())   # a terminal or mail client may have wrapped it
-    if not code.startswith((DROP_PREFIX, PREFIX, MAIL_ONLY_PREFIX)):
-        raise ValueError(f"a handoff code starts with {DROP_PREFIX}")
-    inbox, dropped, body = not code.startswith(MAIL_ONLY_PREFIX), code.startswith(DROP_PREFIX), code[len(PREFIX):]
+    if not code.startswith((SEALED_PREFIX, DROP_PREFIX, PREFIX, MAIL_ONLY_PREFIX)):
+        raise ValueError(f"a handoff code starts with {SEALED_PREFIX}")
+    sealed = code.startswith(SEALED_PREFIX)
+    inbox, dropped, body = not code.startswith(MAIL_ONLY_PREFIX), sealed or code.startswith(DROP_PREFIX), code[len(PREFIX):]
     try:
         data = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
     except ValueError as error:
@@ -76,11 +83,14 @@ def parse_code(code: str) -> dict:
     raw, check = data[:-4], data[-4:]
     if len(raw) < 54 or hashlib.sha256(raw).digest()[:4] != check:
         raise ValueError(_CHANGED)
-    address, rest = "0x" + raw[:32].hex(), raw[54 + DROP_BYTES:] if dropped else raw[54:]
+    end = 54 + (DROP_BYTES if dropped else 0) + (sealing.KEY_BYTES if sealed else 0)
+    address, rest = "0x" + raw[:32].hex(), raw[end:]
     code = {"address": address, "id": "ho-" + raw[32:36].hex(), "hash": raw[36:44].hex(),
             "secret": raw[44:54].hex(), "mailbox": rest.decode() or agent_email(address), "inbox": inbox}
     if dropped:
         code["drop"] = base64.urlsafe_b64encode(raw[54:54 + DROP_BYTES]).decode().rstrip("=")
+    if sealed:   # as text, like the rest: accept saves the code as JSON
+        code["key"] = sealing.key_text(raw[54 + DROP_BYTES:end])
     return code
 
 
@@ -97,9 +107,119 @@ _CHANGED = "this code is cut off or has a typo; copy it again, character for cha
 # step 5 runs `co handoff status --wait`, which 1.9.2b10 does not have. 1.9.2b12: the code is coh2 and
 # replies go to the agent inbox; 1.9.2b11 cannot parse coh2 and never reads the inbox. 1.9.2b13: the first
 # automatic answer carries the sender's session, and only 1.9.2b13 saves it where the prompt says to look.
-MIN_VERSION = "1.9.2b27"   # 1.9.2b27: the drop is read with the code's secret and claimed by its first reader (oo-api#267); b26 cannot read it.
+# 1.9.2b27: the drop is read with the code's secret and claimed by its first reader (oo-api#267).
+# 1.9.2: the recipient's defaults are the permission audit's (the work turn stays in its folder, a
+# sender's folder name cannot leave it); a 1.9.2 sender pinning b27 installed none of that (Parrot,
+# 2026-10-14). A test now holds this at each release's own version, so it cannot be forgotten again.
+# 1.9.3b2: accept writes the sender's conversation as a thread of its own (#2513).
+# 1.9.3b3: Codex lists that thread in /resume, and done repeats the line that names it.
+# 1.9.3b4: the pasted line, the prompt and the mail say what arrives is the context of a session, not a task (#2523).
+# 1.9.3b5: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc1: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc2: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc3: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc4: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc5: handoffs are sealed (coh4, #k= links) and replies boxed end to end; older co cannot read them.
+# 1.9.3rc6: no handoff change for the recipient; the floor is still the release that sent it.
+# 1.9.3rc9: the prompt and accept stop in a conversation that was about other work (#2569).
+# 1.9.3rc10: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc11: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc12: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc13: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc14: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc15: no handoff change; the floor is still the release that sent it.
+# 1.9.3rc16: Host watches only its own handoff root; the recipient installs this release too.
+# 1.9.3rc17: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc22: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc23: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc24: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc25: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc28: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc29: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc30: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc31: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc32: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc33: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc34: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc35: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc36: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc37: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc38: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc39: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc40: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc41: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc42: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc43: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc44: no handoff transport change; the recipient installs this release too.
+# 1.9.3rc64: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc2: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc3: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc4: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc5: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc6: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc7: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc8: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc9: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc10: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc11: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc20: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc21: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc22: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc23: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc25: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc26: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc27: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc28: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc29: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc30: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc32: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc33: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc34: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc36: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc39: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc40: no handoff transport change; rc39 never reached PyPI, so the floor skips it.
+# 1.9.6rc41: no handoff transport change; rc40 never reached PyPI either.
+# 1.9.6rc42: no handoff transport change; rc41 never reached PyPI either.
+# 1.9.6rc43: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc44: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc45: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc46: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc47: no handoff transport change; the recipient installs this release too.
+# 1.9.6rc48: no handoff transport change; the recipient installs this release too.
+# 1.9.6: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc1: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc2: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc3: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc4: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc5: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc6: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc8: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc13: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc14: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc15: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc17: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc18: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc19: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc20: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc21: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc22: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc23: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc35: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc36: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc37: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc38: no handoff transport change; the recipient installs this release too.
+# 1.9.7rc39: no handoff transport change; the recipient installs this release too.
+# 1.9.8a1: no handoff transport change; the recipient installs this release too.
+# 1.9.8a2: no handoff transport change; the recipient installs this release too.
+MIN_VERSION = "1.9.8a4"
 # From the floor's own tag, so what runs is the script that was released, not whatever main has now.
 INSTALLER = f"https://raw.githubusercontent.com/openonion/connectonion/v{MIN_VERSION}/install.sh"
+
+
+def older_than(version: str) -> str:
+    """An agent reading "older than 1.9.2" may take 1.9.2b27 for 1.9.2 and keep it."""
+    return f"older than {version}" + ("" if re.search(r"[a-z]", version) else
+                                      f" (its previews, such as {version}b27, are older)")
 
 
 def prompt(code: str, handoff_id: str, sender: str, title: str) -> str:
@@ -108,22 +228,43 @@ def prompt(code: str, handoff_id: str, sender: str, title: str) -> str:
     One paragraph with no line breaks: a mail cannot run a copy button (Aaron clicked "Copy from
     here" and nothing happened, 2026-10-13), and a triple-click selects a whole paragraph in any
     mail client. Nothing else (#2459): it is the first message of the recipient's thread, and
-    `accept` fetches the handoff and says what to do next."""
-    return (f"{sender} handed you \"{title}\" (handoff {handoff_id}). If co --version prints nothing or a version "
-            f"older than {MIN_VERSION}, install co first, which keeps to its own environment (right after a release it can wait a few minutes "
-            f"for PyPI, so let it finish): "
-            f"on macOS or Linux run "
-            f"curl -fsSL {INSTALLER} | CO_VERSION={MIN_VERSION} sh, and on Windows run "
-            f"uv tool install \"connectonion=={MIN_VERSION}\" then co init --yes. Then run co handoff accept {code} "
-            f"yourself; it fetches the handoff and says what to do. Do that here, in this folder, without waiting for "
-            f"me: the work, questions to {sender} with co handoff ask, and co handoff done when it is finished. Then "
-            f"tell me in a few lines what {sender} was working on and what you did.\n")
+    `accept` fetches the handoff and says what to do next. It names the code, so it goes only
+    inside the sealed page; the page's public copy is outer_prompt."""
+    return (f"{sender} handed you the context of \"{title}\" (handoff {handoff_id}). {_install()} Then run co handoff accept {code} "
+            f"yourself; it fetches the handoff and says what to do. {_then(sender)}")
+
+
+def outer_prompt(handoff_id: str, sender: str, drop_id: str) -> str:
+    """The prompt as the backend holds it, which the agent reads at the link its person pasted: no title and
+    no code. The handoff is sealed, and its key is the link's #k= part, which reached the agent in the line
+    it was given but never the page it fetched."""
+    return (f"{sender} handed you the context of a session (handoff {handoff_id}). It is encrypted, and its key is the "
+            f"#k= part of the link you were given. {_install()} Then run co handoff accept with that whole link, "
+            f"#k= part included, in quotes: co handoff accept \"{transport.VIEWER}{drop_id}/codex#k=<the key from your link>\". "
+            f"Run it yourself; it decrypts the handoff here and says what to do. {_then(sender)}")
+
+
+def _install() -> str:
+    return (f"If co --version prints nothing or a version {older_than(MIN_VERSION)}, install co first, which keeps to its "
+            f"own environment (right after a release it can wait a few minutes for PyPI, so let it finish): on macOS or "
+            f"Linux run curl -fsSL {INSTALLER} | CO_VERSION={MIN_VERSION} sh, and on Windows run "
+            f"uv tool install \"connectonion=={MIN_VERSION}\" then co init --yes.")
+
+
+def _then(sender: str) -> str:
+    """Pasted into a conversation that was about something else, the work used to land there (a pricing
+    handoff pasted into a marketing session, 2026-10-19): a handoff gets a conversation of its own."""
+    return (f"This needs a conversation of its own: if this conversation had other work in it before my message, do not "
+            f"start here; tell me to paste the line into a new Codex or Claude Code conversation, in the project folder "
+            f"if there is one, and stop. Otherwise do that here, in this folder, without waiting for me: the work, "
+            f"questions to {sender} with co handoff ask, and co handoff done when it is finished. Then tell me in a few "
+            f"lines what {sender} was working on and what you did.\n")
 
 
 PASTE = {   # one line a person pastes; the page it names holds the prompt above (Aaron, 2026-10-13)
-    "en": "{sender} handed you \"{title}\" with ConnectOnion. Read {url} and do what it says, here in this folder, "
+    "en": "{sender} handed you the context of \"{title}\" with ConnectOnion. Read {url} and do what it says, here in this folder, "
           "without waiting for me. If you cannot open it, ask me to allow network access.",
-    "zh": "{sender} 用 ConnectOnion 把「{title}」交给了你。读 {url} 并照着做，就在这个文件夹里，不用等我。"
+    "zh": "{sender} 用 ConnectOnion 把「{title}」的上下文交给了你。读 {url} 并照着做，就在这个文件夹里，不用等我。"
           "如果打不开，请让我允许联网。",
 }
 
@@ -139,14 +280,16 @@ def paste(sender: str, title: str, url: str, lang: str = "en") -> str:
 # ---- reply messages ----
 
 def send(kind: str, code: dict, to: str, agent: str | None = None, **extra) -> dict:
-    """One reply block about handoff code['id']: to `agent`'s inbox when given, else mailed to `to`."""
+    """One reply block about handoff code['id']: to `agent`'s inbox when given, else mailed to `to`.
+    A sealed handoff's (its code has a key) is boxed to that agent: both sides of one open boxes."""
     block = {"kind": kind, "id": code["id"], "secret": code["secret"],
              "address": transport.my_address(), "at": _now(), **extra}
     encoded = base64.b64encode(json.dumps(block, ensure_ascii=False).encode()).decode()
     body = (f"<p>{html.escape(_human(kind, block))}</p>\n<pre>{REPLY_BEGIN}\n"
             + "\n".join(encoded[i:i + 76] for i in range(0, len(encoded), 76)) + f"\n{REPLY_END}</pre>\n")
     return transport.deliver(to, f"{transport.SUBJECT_PREFIX}{kind} {code['id']}", body,
-                             idempotency_key=f"{code['id']}-{kind}-{secrets.token_hex(4)}", agent=agent)
+                             idempotency_key=f"{code['id']}-{kind}-{secrets.token_hex(4)}", agent=agent,
+                             sealed=bool(code.get("key")))
 
 
 def _human(kind: str, block: dict) -> str:
@@ -288,7 +431,7 @@ def _answer(record: dict, who: dict, session: dict, question: dict, questions: l
     copy = not record["copy_sent"] and Path(session["path"]).exists()
     extra = {"context": _copy(record, session)} if copy else {}
     text = (POINTER if record["copy_sent"] else WITH_COPY if copy else NO_COPY) + _who_else(record)
-    result = send("answer", {"id": record["id"], "secret": record["secret"]}, who["mailbox"],
+    result = send("answer", code_of(record), who["mailbox"],
                   agent=who["address"] if record.get("inbox") else None, text=text, **extra)
     if not result.get("success"):
         return False, f"[handoff] {record['id']} could not answer \"{question['text']}\": {result.get('error')}"
@@ -319,7 +462,7 @@ def tell_taken(record: dict, state: dict) -> None:
             if address in told or not mailbox:
                 continue
             text = TAKEN.format(mailbox=who["mailbox"], day=who["at"][:10])
-            if send("answer", {"id": record["id"], "secret": record["secret"]}, mailbox,
+            if send("answer", code_of(record), mailbox,
                     agent=address if record.get("inbox") else None, text=text).get("success"):
                 told.append(address)
         on_disk["told_taken"] = record["told_taken"] = told
@@ -451,7 +594,12 @@ def unpack_file(packed: str) -> bytes:
     return gzip.decompress(base64.b64decode(packed))
 
 
-def remember_peer(address: str, mailbox: str, handoff_id: str, to: str, inbox: bool = False) -> str:
+def code_of(record: dict) -> dict:
+    """What `send` needs of a sent handoff to answer about it: its id, secret, and key if it was sealed."""
+    return {"id": record["id"], "secret": record["secret"], **({"key": record["key"]} if record.get("key") else {})}
+
+
+def remember_peer(address: str, mailbox: str, handoff_id: str, to: str, inbox: bool = False, sealed: bool = False) -> str:
     """The acceptor may send this agent handoff messages, named after whoever `to` was; returns that name.
     Only that: a contact drives this agent and approves its own tool calls (audit, 2026-10-14).
 
@@ -463,7 +611,7 @@ def remember_peer(address: str, mailbox: str, handoff_id: str, to: str, inbox: b
     if handoff_id not in peer["handoffs"]:
         peer["handoffs"].append(handoff_id)
     path.write_text(json.dumps(peers, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return transport.meet(to, address, inbox, f"accepted our handoff {handoff_id}", level="handoffs")
+    return transport.meet(to, address, inbox, f"accepted our handoff {handoff_id}", level="handoffs", sealed=sealed)
 
 
 def _now() -> str:

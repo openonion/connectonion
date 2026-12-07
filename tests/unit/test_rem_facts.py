@@ -30,6 +30,33 @@ def test_a_value_its_qualifier_and_its_citations_are_read_apart():
     assert list(parsed)[:4] == ["Email", "Phone", "Company", "Role"]
 
 
+def test_unknown_first_contact_is_restored_with_its_qualifier_even_when_last_contact_has_the_same_date():
+    from connectonion.rem.fact_extract import extract
+
+    item = {"role": "other", "speaker": "Avery Lin <avery@example.com>", "timestamp": "2025-08-04T01:00:00Z",
+            "subject": "Pilot", "text": "Hello", "source": "gmail:avery-first"}
+    rows = extract([item], ["avery@example.com", "Avery Lin"])
+    first = next(row for row in rows if row["field"] == "First contact")
+    page = ("# Avery Lin\n\n## Facts\n- First contact: Unknown\n- Last contact: 2025-08-04 [1]\n\n"
+            "## Sources\n- [1] gmail:avery-first — 2025-08-04\n")
+    kept, restored = facts.keep_extracted("people/avery.md", page, rows)
+    raw = "2025-08-04 (earliest mail found) [1]"
+    assert f"- First contact: {raw}\n" in kept
+    assert restored == [first]
+    assert facts.values(raw) == [{"value": "2025-08-04", "qualifier": "earliest mail found", "citations": ["1"]}]
+    assert facts.keep_extracted("people/avery.md", kept, rows) == (kept, [])
+
+
+@pytest.mark.parametrize("current", ["2024-03-01 [2]", "2024-03-01 (introduced) [1]",
+                                     "2025-08-03 (earliest mail found) [1]"])
+def test_an_earlier_first_contact_is_preserved(current):
+    row = {"field": "First contact", "value": "2025-08-04", "qualifier": "earliest mail found",
+           "source": "gmail:avery-first", "date": "2025-08-04"}
+    page = (f"# Avery Lin\n\n## Facts\n- First contact: {current}\n\n"
+            "## Sources\n- [1] gmail:avery-first — 2025-08-04\n- [2] gmail:introduction — 2024-03-01\n")
+    assert facts.keep_extracted("people/avery.md", page, [row]) == (page, [])
+
+
 def test_a_citation_covers_the_uncited_values_before_it():
     """A real candidate wrote `Company: UNSW Founders; [UNSW](…) [12]` and was refused for it."""
     parsed = facts.parse("## Facts\n- Company: UNSW Founders; [UNSW](../orgs/unsw.md) [12]\n", "people/t.md")
@@ -63,7 +90,7 @@ def test_a_page_written_before_facts_is_read_from_its_contact_section():
 def test_a_project_and_an_org_have_their_own_fields():
     assert facts.fields("projects/x.md")[0] == "Repository"
     assert "Last activity" in facts.fields("projects/x.md")
-    assert facts.fields("orgs/x.md")[0] == "What they do"
+    assert facts.fields("orgs/x.md")[:3] == ("Kind", "To you", "What they do")
     assert facts.fields("notes/x.md") == ()
 
 
@@ -97,6 +124,24 @@ def test_an_old_page_is_upgraded_without_losing_a_word():
     assert "- Time zone: Unknown" in new and "- Also known as: Unknown" in new
     assert new.index("- Location:") < new.index("- Time zone:") < new.index("## Who they are")
     assert facts.upgrade("people/mia.md", new) == new
+
+
+@pytest.mark.parametrize("record, label, value", [
+    ("people/bastien-leroy.md", "Company", "Unknown; email domain: student.unsw.edu.au [8]"),
+    ("people/rowan-ashdown.md", "First contact", "Unknown."),
+    ("orgs/agentmail-cc.md", "Last contact", "Unknown — supplied messages do not establish the last contact"),
+    ("projects/p.md", "Status", "Unknown (not investigated yet)"),
+    ("people/mia.md", "Company", "UNSW [1]"),
+    ("people/mia.md", "Company", "Unknown"),
+])
+def test_upgrade_normalizes_unknown_facts_only(record, label, value):
+    placeholder = "## Who they are\n- Unknown — not investigated yet\n"
+    page = f"# Subject\n\n## Facts\n- {label}: {value}\n\n" + placeholder
+    upgraded = facts.upgrade(record, page)
+    expected = "Unknown" if value.startswith("Unknown") else value
+    assert f"- {label}: {expected}\n" in upgraded
+    assert placeholder in upgraded
+    assert facts.upgrade(record, upgraded) == upgraded
 
 
 def test_normalize_puts_facts_and_insight_where_the_reader_expects_them():
@@ -179,11 +224,28 @@ def test_markdown_and_malformed_links_do_not_block_the_index():
 
 def test_also_known_as_keeps_names_not_addresses():
     # A turn copies the Email line into Also known as; the reader then shows the
-    # same address three times (Ody, 1.9.2b3 review).
+    # same address three times (Corin, 1.9.2b3 review).
     from connectonion.rem.facts import names_not_addresses
-    page = ("# Ody Zhou\n\n## Facts\n- Email: zhouody@gmail.com [1]\n"
-            "- Also known as: Ody; 周泽凯 [2]; zhouody@gmail.com; zhouodywork@gmail\n\n## Sources\n")
-    assert "- Also known as: Ody; 周泽凯 [2]\n" in names_not_addresses("people/ody.md", page)
-    only = page.replace("Ody; 周泽凯 [2]; ", "")
-    assert "- Also known as: Unknown\n" in names_not_addresses("people/ody.md", only)
+    page = ("# Corin Marsh\n\n## Facts\n- Email: corin@example.com [1]\n"
+            "- Also known as: Corin; 周泽凯 [2]; corin@example.com; corin.work@example\n\n## Sources\n")
+    assert "- Also known as: Corin; 周泽凯 [2]\n" in names_not_addresses("people/corin.md", page)
+    only = page.replace("Corin; 周泽凯 [2]; ", "")
+    assert "- Also known as: Unknown\n" in names_not_addresses("people/corin.md", only)
     assert names_not_addresses("orgs/x.md", page) == page
+
+
+def test_a_facts_label_the_shape_does_not_have_goes_unless_the_page_had_it():
+    """Emrys Brandt, 2026-10-15: "- First recorded contact" beside "- First contact: Unknown"."""
+    from connectonion.rem import facts
+    page = ("# R\n\nLead.\n\n## Facts\n- First contact: Unknown\n- First recorded contact: 2026-09-22 [3]\n"
+            "- Legacy note: kept [1]\n\n## Insight\n- Unknown\n")
+    text, dropped = facts.drop_foreign_labels("people/r.md", page, "# R\n\n## Facts\n- Legacy note: kept [1]\n")
+    assert dropped == ["First recorded contact"]
+    assert "First recorded contact" not in text and "- Legacy note: kept [1]" in text and "## Insight" in text
+
+
+def test_supplied_mail_boilerplate_is_a_hedge_the_editing_round_removes():
+    from connectonion.rem.page_review import hedged_lines
+    page = ("# R\n\nLead.\n\n## Open threads\n- Emrys owes the user: issues [1] — no completion is established "
+            "in the supplied mail.\n- The card pickup is unconfirmed [2].\n\n## Uncertainties\n- Unknown\n")
+    assert [section for section, _ in hedged_lines(page)] == ["Open threads", "Open threads"]

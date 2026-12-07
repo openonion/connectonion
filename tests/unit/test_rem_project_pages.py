@@ -17,7 +17,7 @@ import pytest
 import yaml
 
 from connectonion.rem import project_material, project_pages
-from connectonion.rem.config import prepare
+from connectonion.rem.config import LEVEL_MODELS, default_config, prepare
 from connectonion.rem.files import Notebook, RemError
 from connectonion.rem.project_material import extract, mark_written, page_state, stored
 from connectonion.rem.project_pages import PROMPT_CHARS, queue, write_page, write_pages
@@ -56,7 +56,10 @@ def claude(path: Path, cwd: str, rows, *, session="sess-1"):
 
 
 @pytest.fixture
-def world(tmp_path):
+def world(tmp_path, monkeypatch):
+    # The suite can run long after collection (or across a host sleep/clock jump).
+    # Generate relative source times against this test, not the module import.
+    monkeypatch.setitem(globals(), "NOW", datetime.now(timezone.utc))
     root = tmp_path / "rem"
     prepare(root)
     notebook = Notebook(root)
@@ -286,7 +289,7 @@ def _fake_runner(page_from):
 
     def run(workdir, prompt, config, stage):
         calls.append(prompt)
-        candidate = Path(re.search(r"NEW file (\S+candidate\.md)", prompt)[1])
+        candidate = Path(re.search(r"(?:NEW file|existing page at) (\S+candidate\.md)", prompt)[1])
         candidate.write_text(page_from(prompt))
         return {"outcome": "natural", "result": "read 1 message", "usage": {"input_tokens": 100}}
     run.calls = calls
@@ -349,10 +352,12 @@ def test_a_page_is_written_once_from_the_material_and_the_status_line_says_so(wo
     extract(world.root, world.subs)
     source = stored(world.root, "projects/tide.md")[0]["source"]
     run = _fake_runner(lambda prompt: _page_citing(source))
-    out = write_page(world.root, "projects/tide.md", config={"runner": "codex", "model": "default"}, run=run)
+    out = write_page(world.root, "projects/tide.md", config={**default_config(), "model": "default", "models": dict.fromkeys(LEVEL_MODELS, "default")}, run=run)
     page = world.notebook.read("projects/tide.md")
     assert "A swell warning tool for surfers. [1]" in page
     assert re.search(r"^Investigation: .*written \d{4}-\d\d-\d\d \(own messages: codex\)$", page, re.M)
+    metrics = json.loads(next((world.root / ".state/tasks").glob("projects-*/result.json")).read_text())
+    assert (metrics["harness"], metrics["model"], metrics["speed"]) == ("codex", "default", "standard")
     assert page_state(world.root, "projects/tide.md")["written_through"] == out["through"]
     assert page_state(world.root, "projects/tide.md")["last_page_coverage"] == {
         "inputs_read": 1, "inputs_available": 1, "scope": "queued"}
@@ -370,15 +375,255 @@ def test_a_page_is_written_once_from_the_material_and_the_status_line_says_so(wo
     assert INJECTED_BLOCK.match(prompt) and not prompt.startswith("/")
 
 
+@pytest.fixture
+def atlas(tmp_path, monkeypatch):
+    root, record = tmp_path / "rem", "projects/atlas.md"
+    prepare(root)
+    notebook = Notebook(root)
+    notebook.stub_project(record, "Atlas", ["/work/atlas"])
+    sentences = ["Atlas 让团队更快找到资料。", "Keep Atlas search local.", "Please add Atlas export.",
+                 "Show the source beside each result.", "Use example.com for the demo.",
+                 "Keep the first screen simple.", "Search titles before bodies.",
+                 "Let readers open the original.", "Keep the original language.",
+                 "Save the document date.", "Group results by project.", "Keep Atlas offline."]
+    codex_root = tmp_path / "codex"
+    codex(codex_root / "rollout-atlas.jsonl", "/work/atlas",
+          [("user", text, 1 - n / 100) for n, text in enumerate(sentences)])
+    extract(root, {"codex": {"kind": "codex", "root": str(codex_root), "enabled": True}})
+    packet = project_pages.repository_snapshots([
+        {"role": "readme", "source": "file:/work/atlas/README.md", "text": "# Atlas repository packet",
+         "timestamp": NOW.isoformat()}])
+    monkeypatch.setattr(project_pages, "_repository_evidence", lambda *a, **kw: packet)
+    return types.SimpleNamespace(root=root, record=record, notebook=notebook,
+                                 messages=stored(root, record), config={**default_config(), "model": "default"})
+
+
+def _atlas_page(messages, count=3):
+    lines = ["# Atlas", "", "## What it is", "A local document search tool. [1]"]
+    for section in Notebook.PROJECT_SECTIONS:
+        if section == "What it is":
+            continue
+        lines += ["", f"## {section}"]
+        index = {"Why it exists": 0, "Key decisions": 1, "Open threads": 2}.get(section)
+        if index is not None:
+            prefix = "- 2026-10-19 — " if section == "Key decisions" else "- "
+            lines.append(f'{prefix}“{messages[index]["text"]}” [{index + 1}]')
+        elif section == "Where it stands":
+            lines += [f'- Requested: “{messages[n]["text"]}” [{n + 1}]' for n in range(3, count)]
+            if count == 3:
+                lines.append("- Unknown")
+        elif section == "Paths":
+            lines.append("- /work/atlas")
+        else:
+            lines.append("- Unknown")
+    lines += ["", "## Sources"]
+    lines += [f'- [{n + 1}] {message["source"]} — {message["timestamp"][:10]}'
+              for n, message in enumerate(messages[:count])]
+    return "\n".join(lines) + "\n"
+
+
+@pytest.mark.parametrize("messages,quotes,unquoted,expected", [
+    (10, 3, False, None), (11, 3, False, (3, 0)), (12, 8, False, None),
+    (12, 9, True, (8, 1)),
+])
+def test_project_quote_floor(atlas, messages, quotes, unquoted, expected):
+    page = _atlas_page(atlas.messages, quotes)
+    if unquoted:
+        page = page.replace(f'“{atlas.messages[1]["text"]}”', atlas.messages[1]["text"])
+    assert project_pages.project_falls_short(page, messages) == expected
+
+
+def test_project_quote_floor_ignores_sources_and_fenced_examples(atlas):
+    page = _atlas_page(atlas.messages)
+    page = page.replace("## Where it stands\n", "## Where it stands\n```\n" + '“Example quote”\n' * 8 + "```\n")
+    page += '- [12] codex:atlas:12 — 2026-10-19, “Quoted source title”\n'
+    assert project_pages.project_falls_short(page, 12) == (3, 0)
+
+
+def test_project_quote_round_carries_saved_page_note_and_whole_first_write_material(atlas):
+    turns, directories, saved = [], [], []
+
+    def page_from(prompt):
+        candidate = Path(re.search(r"existing page at (\S+candidate\.md)", prompt)[1])
+        directory = candidate.parent
+        directories.append(directory)
+        turns.append(json.loads((directory / "material.json").read_text()))
+        if len(turns) == 2:
+            saved.append(atlas.notebook.read(atlas.record))
+            assert candidate.read_text() == saved[0]
+        return _atlas_page(atlas.messages, 3 if len(turns) == 1 else 9)
+
+    run = _fake_runner(page_from)
+    out = write_page(atlas.root, atlas.record, config=atlas.config, run=run)
+
+    assert len(run.calls) == 2 and directories[0] != directories[1]
+    assert any(item["role"] == "readme" for item in turns[0])
+    assert turns[1][0] == {**turns[0][0], "text": f"The page as it stands, at {atlas.record}:\n\n{saved[0]}"}
+    assert turns[1][1]["role"] == "round"
+    assert turns[1][1]["text"] == project_pages.PROJECT_QUOTE_NOTE.format(quotes=3, decisions=0)
+    assert turns[1][2:] == turns[0][1:]
+    assert turns[1][2]["role"] == "coverage"
+    assert any(item["role"] == "readme" for item in turns[1][2:])
+    assert len([item for item in turns[1] if item["role"] == "user"]) == 12
+    assert "Atlas repository packet" in run.calls[1]
+    assert "# A project's page" in run.calls[1]
+    assert project_pages._project_quote_counts(atlas.notebook.read(atlas.record)) == (9, 0)
+    assert out["quote_round"] == {"quotes": [3, 9], "unquoted_decisions": [0, 0]}
+    assert out["usage"]["input_tokens"] == 200
+    metrics = json.loads((directories[0] / "result.json").read_text())
+    assert metrics["quote_round"] == out["quote_round"]
+    assert page_state(atlas.root, atlas.record)["written_through"] == out["through"]
+    assert not list((atlas.root / ".state/tasks").glob("projects-*/material.*"))
+
+
+def test_project_page_with_enough_quotes_needs_no_quote_round(atlas):
+    run = _fake_runner(lambda prompt: _atlas_page(atlas.messages, 9))
+    out = write_page(atlas.root, atlas.record, config=atlas.config, run=run)
+    assert len(run.calls) == 1
+    assert out["quote_round"] is None
+    metrics = json.loads(next((atlas.root / ".state/tasks").glob("projects-*/result.json")).read_text())
+    assert metrics["quote_round"] is None
+
+
+def test_project_quote_round_can_repair_a_rejected_edit_once(atlas):
+    calls = []
+
+    def run(workdir, prompt, config, stage):
+        calls.append(prompt)
+        candidate = Path(re.search(r"(?:NEW file|existing page at) (\S+candidate\.md)", prompt)[1])
+        page = _atlas_page(atlas.messages, 3 if len(calls) == 1 else 9)
+        if len(calls) == 2:
+            page = page.replace(atlas.messages[0]["text"], "Invented Atlas purpose.")
+        candidate.write_text(page)
+        return {"usage": {"input_tokens": 7}}
+
+    out = write_page(atlas.root, atlas.record, config=atlas.config, run=run)
+
+    assert len(calls) == 3
+    assert "Review refused the page" in calls[2]
+    assert project_pages._project_quote_counts(atlas.notebook.read(atlas.record)) == (9, 0)
+    assert out["quote_round"] == {"quotes": [3, 9], "unquoted_decisions": [0, 0]}
+    assert out["usage"]["input_tokens"] == 21
+
+
+def test_project_quote_round_restores_dropped_quote_and_keeps_new_quotes(atlas):
+    saved = []
+
+    def page_from(prompt):
+        if not saved:
+            saved.append(_atlas_page(atlas.messages))
+            return saved[0]
+        saved.append(atlas.notebook.read(atlas.record))
+        return _atlas_page(atlas.messages, 9).replace(f'“{atlas.messages[2]["text"]}”', atlas.messages[2]["text"])
+
+    run = _fake_runner(page_from)
+    out = write_page(atlas.root, atlas.record, config=atlas.config, run=run)
+    assert len(run.calls) == 2
+    edited = atlas.notebook.read(atlas.record)
+    assert all(f'“{message["text"]}”' in edited for message in atlas.messages[:9])
+    assert out["quote_round"] == {"quotes": [3, 9], "unquoted_decisions": [0, 0]}
+    assert page_state(atlas.root, atlas.record)["written_through"] == out["through"]
+
+
+@pytest.mark.parametrize("failure,expected_calls,expected_tokens", [
+    ("run", 2, 107), ("run_without_usage", 2, 100), ("os", 2, 100),
+    ("promotion", 3, 114), ("repair", 3, 114),
+    ("cleanup", 2, 107), ("metrics", 2, 107),
+])
+def test_project_quote_round_failure_keeps_first_write_accepted(atlas, monkeypatch, failure,
+                                                               expected_calls, expected_tokens):
+    from connectonion.rem import runner
+    from connectonion.rem.runner import RunFailed
+    calls, saved = [], []
+    first = _fake_runner(lambda prompt: _atlas_page(atlas.messages))
+    if failure == "cleanup":
+        scrub = runner.scrub_task
+
+        def failing_scrub(directory):
+            scrub(directory)
+            if directory.name.startswith("projects-quotes-"):
+                raise OSError("Atlas cleanup failed")
+
+        monkeypatch.setattr(runner, "scrub_task", failing_scrub)
+    if failure == "metrics":
+        write_json = project_pages.write_json
+
+        def failing_metrics(path, value):
+            if path.parent.name.startswith("projects-quotes-"):
+                raise OSError("Atlas metrics failed")
+            write_json(path, value)
+
+        monkeypatch.setattr(project_pages, "write_json", failing_metrics)
+
+    def run(workdir, prompt, config, stage):
+        calls.append(prompt)
+        if len(calls) == 1:
+            return first(workdir, prompt, config, stage)
+        if len(calls) == 2:
+            saved.append(atlas.notebook.read(atlas.record))
+        if failure == "os":
+            raise OSError("Atlas runner unavailable")
+        if failure == "run":
+            raise RunFailed("Atlas quote edit failed", {"input_tokens": 7})
+        if failure == "run_without_usage":
+            raise RunFailed("Atlas quote edit failed")
+        if failure == "none" or (failure == "repair_none" and len(calls) == 3):
+            return None
+        if failure == "repair" and len(calls) == 3:
+            raise RunFailed("Atlas quote repair failed", {"input_tokens": 7})
+        candidate = Path(re.search(r"(?:NEW file|existing page at) (\S+candidate\.md)", prompt)[1])
+        page = _atlas_page(atlas.messages, 9)
+        if failure == "promotion":
+            # A misquote is salvageable; a missing title actually refuses promotion.
+            page = page.removeprefix("# Atlas\n")
+        if failure in ("repair", "repair_none"):
+            page = page.replace(atlas.messages[0]["text"], "Invented Atlas purpose.")
+        candidate.write_text(page)
+        return {"usage": {"input_tokens": 7}}
+
+    out = write_page(atlas.root, atlas.record, config=atlas.config, run=run)
+    assert len(calls) == expected_calls
+    if failure == "promotion":
+        review = json.loads(next((atlas.root / ".state/tasks").glob("projects-quotes-*/review.json")).read_text())
+        assert not review["accepted"]
+        assert "Expected exactly one page title" in review["errors"]
+    assert atlas.notebook.read(atlas.record).split("\nInvestigation:")[0].rstrip() == saved[0].split("\nInvestigation:")[0].rstrip()
+    assert out["changed"] == [atlas.record]
+    assert out["quote_round"] == {"quotes": [3, 3], "unquoted_decisions": [0, 0]}
+    assert out["usage"]["input_tokens"] == expected_tokens
+    assert page_state(atlas.root, atlas.record)["written_through"] == out["through"]
+
+
+def test_project_quote_round_that_shrinks_the_page_restores_the_first_page(atlas):
+    saved = []
+    detail = (atlas.messages[0]["text"] + " ") * 120 + "[1]\n"
+
+    def page_from(prompt):
+        if not saved:
+            saved.append(_atlas_page(atlas.messages).replace("## Why it exists\n", "## Why it exists\n" + detail))
+            return saved[0]
+        saved.append(atlas.notebook.read(atlas.record))
+        return _atlas_page(atlas.messages, 9)
+
+    run = _fake_runner(page_from)
+    out = write_page(atlas.root, atlas.record, config=atlas.config, run=run)
+    assert len(run.calls) == 2
+    assert atlas.notebook.read(atlas.record).split("\nInvestigation:")[0].rstrip() == saved[1].split("\nInvestigation:")[0].rstrip()
+    assert out["quote_round"] == {"quotes": [3, 3], "unquoted_decisions": [0, 0]}
+
+
 def test_a_refused_page_leaves_its_messages_pending(world):
     codex(world.codex / "2026/09/20/rollout-a.jsonl", "/work/tide", [("user", "Tide warns surfers.", 1)])
     extract(world.root, world.subs)
     before = world.notebook.read("projects/tide.md")
     run = _fake_runner(lambda prompt: _page_citing("codex:made-up:1"))
     with pytest.raises(RemError, match="rejected"):
-        write_page(world.root, "projects/tide.md", config={"runner": "codex", "model": "default"}, run=run)
+        write_page(world.root, "projects/tide.md", config={**default_config(), "model": "default"}, run=run)
     assert world.notebook.read("projects/tide.md") == before
     assert page_state(world.root, "projects/tide.md")["written_through"] == ""
+    # In the one refusal ledger too, which nothing else wrote for the project writer (2026-10-15 audit).
+    from connectonion.rem.refusals import refused_for
+    assert refused_for(world.root, "projects/tide.md")["stage"] == "projects"
     # #2026: refused for this material, it waits for newer messages instead of
     # being retried with the same ones on every sync (~260k tokens, 0 changes).
     assert "projects/tide.md" not in [r["record"] for r in queue(world.root)]
@@ -396,7 +641,7 @@ def test_the_page_s_size_and_the_limit_are_said_before_the_turn(tmp_path):
     small = prompt(tmp_path, [{"role": "page", "text": "# t"}], tmp_path / "candidate.md", 4_000)
     large = prompt(tmp_path, [{"role": "page", "text": "# t"}], tmp_path / "candidate.md", 24_586)
     assert "must stay under 20,000 characters" in small
-    assert "The page is 24,586 characters" in large and "fold the oldest History" in large
+    assert "The page is 24,586 characters" in large and "the program moves it to the page's archive" in large
 
 
 def test_write_pages_takes_a_portion_in_order_and_one_failure_does_not_stop_the_rest(world):
@@ -440,7 +685,8 @@ def test_projects_shows_the_order_and_the_cost_and_spends_nothing(world, monkeyp
     assert result.exit_code == 0, result.output
     assert "projects/tide.md  (last active" in result.stdout and "first write" in result.stdout
     assert "Cost: 1 model call(s)" in result.stdout and "Nothing was spent." in result.stdout
-    assert f"Next: co rem --root {world.root} projects write" in result.stdout
+    assert "Work queued for the next scheduled run." not in result.stdout
+    assert result.stdout.rstrip().endswith(f"Next: co rem --root {world.root} projects write")
 
 
 def _two_active_projects(world):
@@ -484,7 +730,8 @@ def test_ctrl_c_in_projects_write_names_what_was_written_and_the_next_command(wo
     result = CliRunner().invoke(app, ["rem", "--root", str(world.root), "projects", "write"])
     assert result.exit_code == 130
     assert f"Stopped: 1 page written before the stop ({done[0]}), and kept." in result.stdout
-    assert f"Next: co rem --root {world.root} projects write" in result.stdout
+    assert "Work queued for the next scheduled run." not in result.stdout
+    assert result.stdout.rstrip().endswith(f"Next: co rem --root {world.root} projects write")
 
 
 def test_one_new_message_is_singular(world):
@@ -533,11 +780,11 @@ def test_only_an_accepted_project_keeps_its_cited_repository_packet(world, monke
     source = project_pages.repository_snapshots([item])[0]["source"]
     run = _fake_runner(lambda prompt: _page_citing(source if accepted else "codex:made-up:1"))
     if accepted:
-        write_page(world.root, "projects/tide.md", config={"runner": "codex", "model": "default"}, run=run)
+        write_page(world.root, "projects/tide.md", config={**default_config(), "model": "default"}, run=run)
         assert project_pages.repository_context(world.root, source)["excerpt"] == item["text"]
     else:
         with pytest.raises(RemError, match="rejected"):
-            write_page(world.root, "projects/tide.md", config={"runner": "codex", "model": "default"}, run=run)
+            write_page(world.root, "projects/tide.md", config={**default_config(), "model": "default"}, run=run)
         assert not list((world.root / ".state/project-sources").glob("*.json"))
 
 
@@ -651,6 +898,43 @@ def test_initial_source_index_states_omissions_and_preserves_complete_tree(tmp_p
     assert "1 of 2 eligible" in items[0]["text"] and "omitted" in items[0]["text"]
 
 
+def test_implementation_evidence_neither_reads_nor_lists_diary_files(tmp_path):
+    repo = tmp_path / 'work'
+    (repo / 'journal').mkdir(parents=True)
+    (repo / 'journal/PEOPLE.md').write_text('Mia Chen [sensitive] diary entry.')
+    (repo / 'PEOPLE.md').write_text('Avery Lin reviews the delivery.')
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    subprocess.run(['git', '-C', str(repo), 'add', '.'], check=True)
+    subprocess.run(['git', '-C', str(repo), '-c', 'user.name=Avery Lin', '-c',
+                    'user.email=avery@example.org', 'commit', '-qm', 'Add invented notes'], check=True)
+    revision = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
+
+    items = project_pages._implementation_evidence(str(repo), revision, NOW.isoformat())
+    assert {item['subject'] for item in items} == {'tracked-files', 'PEOPLE.md'}
+    assert 'journal' not in items[0]['text'] and 'PEOPLE.md' in items[0]['text']
+    assert any('Avery Lin reviews the delivery.' in item['text'] for item in items)
+    assert all('[sensitive]' not in item['text'] for item in items)
+
+
+def test_pending_excludes_messages_typed_in_diary_subfolders(world):
+    record = 'projects/tide.md'
+    codex(world.codex / 'rollout-j.jsonl', '/work/tide/journal',
+          [('user', 'Mia Chen [sensitive] diary entry.', 1)])
+    codex(world.codex / 'rollout-a.jsonl', '/work/tide',
+          [('user', 'Avery Lin reviews the delivery.', 2)])
+    extract(world.root, world.subs)
+    messages = stored(world.root, record)
+    assert {m['cwd'] for m in messages} == {'/work/tide', '/work/tide/journal'}
+
+    messages, mode = project_pages.pending(world.root, record)
+    assert mode == 'first'
+    assert [m['text'] for m in messages] == ['Avery Lin reviews the delivery.']
+    mark_written(world.root, record, ago(3))
+    messages, mode = project_pages.pending(world.root, record)
+    assert mode == 'update'
+    assert [m['text'] for m in messages] == ['Avery Lin reviews the delivery.']
+
+
 def test_the_busiest_project_comes_first_and_recency_only_breaks_ties(world):
     """#2079: by recency alone a fresh init wrote the owner's private journal
     before LayeredVisions (28 sessions) and browser (17)."""
@@ -692,7 +976,7 @@ def test_a_project_turn_that_writes_no_candidate_gets_one_more_turn(world):
             return {"outcome": "natural", "result": "cannot write there", "usage": {"input_tokens": 100}}
         return writes(workdir, prompt, config, stage)
 
-    write_page(world.root, "projects/tide.md", config={"runner": "codex", "model": "default"}, run=run)
+    write_page(world.root, "projects/tide.md", config={**default_config(), "model": "default"}, run=run)
     assert len(calls) == 2 and "writable" in calls[1]
     assert "A swell warning tool for surfers. [1]" in world.notebook.read("projects/tide.md")
 
@@ -705,8 +989,12 @@ def test_full_file_retention_does_not_expand_packet_bound_or_ignore_private_tail
          'text': 'a' * 12000 + '\nA private plan [personal]'},
     ])
     with maintenance_lock(tmp_path):
-        assert project_pages.retain_repository_context(tmp_path, items, {i['source'] for i in items}) == 0
-    assert not list((tmp_path / '.state/project-sources').glob('*.json'))
+        assert project_pages.retain_repository_context(tmp_path, items, {i['source'] for i in items}) == 1
+    # The labelled file is kept locally, and shown only to the owner's own reader.
+    private = items[1]['source']
+    assert project_pages.repository_context(tmp_path, private) is None
+    assert 'A private plan' in project_pages.repository_context(tmp_path, private, private=True)['excerpt']
+    assert project_pages.repository_context(tmp_path, items[0]['source']) is None    # over the packet bound
 
 
 def test_a_written_page_with_one_untraceable_citation_keeps_the_rest(world):
@@ -718,7 +1006,7 @@ def test_a_written_page_with_one_untraceable_citation_keeps_the_rest(world):
     page = _page_citing(source).replace("A swell warning tool for surfers. [1]",
                                         "A swell warning tool for surfers. [1]\n\nIt pages the lifeguards. [2]")
     page = page.replace(f"- [1] {source} — 2026-09-28", f"- [1] {source} — 2026-09-28\n- [2] codex:made-up:9 — 2026-09-28")
-    write_page(world.root, "projects/tide.md", config={"runner": "codex", "model": "default"},
+    write_page(world.root, "projects/tide.md", config={**default_config(), "model": "default"},
                run=_fake_runner(lambda prompt: page))
     saved = world.notebook.read("projects/tide.md")
     assert "A swell warning tool for surfers. [1]" in saved
@@ -734,7 +1022,7 @@ def test_a_written_page_citing_a_number_it_never_listed_keeps_the_rest(world):
     source = stored(world.root, "projects/tide.md")[0]["source"]
     page = _page_citing(source).replace("A swell warning tool for surfers. [1]",
                                         "A swell warning tool for surfers. [1][2]")
-    write_page(world.root, "projects/tide.md", config={"runner": "codex", "model": "default"},
+    write_page(world.root, "projects/tide.md", config={**default_config(), "model": "default"},
                run=_fake_runner(lambda prompt: page))
     saved = world.notebook.read("projects/tide.md")
     assert "A swell warning tool for surfers. [1]" in saved and "[2]" not in saved
@@ -749,8 +1037,123 @@ def test_a_written_finding_resting_on_one_untraceable_citation_does_not_cost_the
     source = stored(world.root, "projects/tide.md")[0]["source"]
     page = _page_citing(source).replace("## Open threads\n- Unknown", "## Open threads\n- Lifeguards want an SMS alert. [2]")
     page = page.replace(f"- [1] {source} — 2026-09-28", f"- [1] {source} — 2026-09-28\n- [2] codex:made-up:9 — 2026-09-28")
-    write_page(world.root, "projects/tide.md", config={"runner": "codex", "model": "default"},
+    write_page(world.root, "projects/tide.md", config={**default_config(), "model": "default"},
                run=_fake_runner(lambda prompt: page))
     saved = world.notebook.read("projects/tide.md")
     assert "A swell warning tool for surfers. [1]" in saved
     assert "Lifeguards" not in saved and re.search(r"## Open threads\n+- Unknown", saved)
+
+
+def test_a_page_written_today_waits_for_tomorrow_unless_much_is_new(world):
+    """projects/connectonion was rewritten at 06:05, 07:10 and 08:05 on 2026-10-13,
+    for 1-3 messages each time, a full turn each."""
+    from connectonion.rem.project_pages import UPDATE_MESSAGES
+    codex(world.codex / "2026/09/20/rollout-a.jsonl", "/work/tide", [("user", "first", 0.5)])
+    extract(world.root, world.subs)
+    mark_written(world.root, "projects/tide.md", ago(0.5), now=NOW - timedelta(hours=2))
+    codex(world.codex / "2026/09/20/rollout-a.jsonl", "/work/tide", [("user", "one more", 0)])
+    extract(world.root, world.subs)
+    since = ago(1)
+    assert "projects/tide.md" not in [r["record"] for r in queue(world.root, since=since, now=NOW)]
+    assert "projects/tide.md" in [r["record"] for r in queue(world.root, since=since,
+                                                             now=NOW + timedelta(hours=19))]
+    codex(world.codex / "2026/09/20/rollout-a.jsonl", "/work/tide",
+          [("user", f"more {n}", 0) for n in range(UPDATE_MESSAGES)])
+    extract(world.root, world.subs)
+    assert "projects/tide.md" in [r["record"] for r in queue(world.root, since=since, now=NOW)]
+
+
+def test_a_cited_file_that_is_not_utf8_is_read_not_a_crash(tmp_path, monkeypatch):
+    """short-term-rental-agent (2026-10-15): a Windows-1252 file in the repository
+    ("\x93", a curly quote) raised UnicodeDecodeError and lost the page twice."""
+    import hashlib
+    from connectonion.rem.project_pages import live_file_snapshot
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    note = repo / "pitch.txt"
+    note.write_bytes(b"Fee: \x938% of net\x94 revenue\n")
+    monkeypatch.setattr("connectonion.rem.investigate.project_paths", lambda page: [str(repo)])
+    snapshot = live_file_snapshot("", f"file:{note}@{hashlib.sha256(note.read_bytes()).hexdigest()}")
+    assert "8% of net" in snapshot["text"]
+
+
+def test_a_project_under_a_diary_named_parent_is_private_until_investigated_on_purpose(world):
+    """Review of #2618: a whole-path rule dropped the sessions of ~/Personal/shop-app, but
+    `private()` read only the folder's own name, so the page could never be opted in."""
+    record = 'projects/shop-app.md'
+    world.notebook.stub_project(record, 'shop-app', ['/Users/a/Personal/shop-app'])
+    codex(world.codex / 'rollout-s.jsonl', '/Users/a/Personal/shop-app',
+          [('user', 'Ship the checkout page.', 1)])
+    extract(world.root, world.subs)
+    assert project_pages.private(record, world.notebook.read(record))
+    assert project_pages.pending(world.root, record)[0] == []
+
+    page = re.sub(r'^Investigation: .*$', 'Investigation: investigated 2026-10-20', world.notebook.read(record), flags=re.M)
+    world.notebook.write(record, page)
+    messages, mode = project_pages.pending(world.root, record)
+    assert [m['text'] for m in messages] == ['Ship the checkout page.']
+
+    world.notebook.stub_project('projects/atlas.md', 'atlas', ['/private/tmp/work/atlas'])
+    assert not project_pages.private('projects/atlas.md', world.notebook.read('projects/atlas.md'))
+
+
+def _harbour_page(tmp_path):
+    """A fictional project page whose model-written Last activity cites the commit history
+    of 1 October while a coding session of 20 October is listed (#2952)."""
+    from connectonion.rem.files import state_path, write_json
+    prepare(tmp_path)
+    book = Notebook(tmp_path)
+    book.stub_project("projects/harbour.md", "Harbour", ["/work/harbour"])
+    commits, snapshot = "project-source:" + "a" * 64, "project-source:" + "b" * 64
+    write_json(state_path(tmp_path, "project-sources/" + "a" * 64 + ".json"),
+               {"id": commits, "origin": "git:/work/harbour:ef56ab78:recent-commits", "text": "ef56ab78 2026-10-01 notes"})
+    write_json(state_path(tmp_path, "project-sources/" + "b" * 64 + ".json"),
+               {"id": snapshot, "origin": "git:/work/harbour:checkout-state", "text": "clean"})
+    page = book.read("projects/harbour.md")
+    page = page.replace("- Last activity: Unknown", "- Last activity: 2026-10-01 — deployment notes (commit ef56ab78) [4]")
+    page = page.replace("- Status: Unknown", "- Status: quiet since 2026-10-01 [4]")
+    page = page.replace("- (none yet)", f"- [3] codex:session:harbour-plan — 2026-10-20\n- [4] {commits} — 2026-10-01\n"
+                                        f"- [5] {snapshot} — 2026-11-02\n- [6] web:https://example.test/harbour — 2026-11-03")
+    book.write("projects/harbour.md", page)
+    return book
+
+
+def test_last_activity_is_the_newest_dated_activity_on_the_page(tmp_path, monkeypatch):
+    """Every dated source participates; the night round and promotion agree."""
+    from connectonion.rem import facts, native_round, service
+    from connectonion.rem.config import read_config
+    book = _harbour_page(tmp_path)
+    service.approve_sources(tmp_path)
+    monkeypatch.setattr(service, "_selected_sources", lambda *args: {})
+    monkeypatch.setattr("connectonion.rem.sessions.import_sessions", lambda *args, **kwargs: {})
+    monkeypatch.setattr("connectonion.rem.project_material.extract", lambda *args, **kwargs: {})
+    monkeypatch.setattr(native_round, "_jobs", lambda *args: [])
+    native_round.prepare(tmp_path, read_config(tmp_path), scheduled=False)
+    fact = facts.parse(book.read("projects/harbour.md"), "projects/harbour.md")["Last activity"][0]
+    assert fact["value"] == "2026-11-03" and fact["citations"] == ["6"]
+
+
+def test_a_promoted_project_page_cannot_date_its_activity_before_its_own_sources(tmp_path):
+    from connectonion.rem import facts, runner
+    book = _harbour_page(tmp_path)
+    runner._write_page(book, "projects/harbour.md", book.read("projects/harbour.md"), [])
+    page = book.read("projects/harbour.md")
+    assert facts.parse(page, "projects/harbour.md")["Last activity"][0]["value"] == "2026-11-03"
+    later = page.replace(re.search(r"(?m)^- Last activity:.*$", page)[0],
+                         "- Last activity: 2026-10-25 — release planned in a session [3]")
+    runner._write_page(book, "projects/harbour.md", later, [])
+    saved = book.read("projects/harbour.md")
+    fact = facts.parse(saved, "projects/harbour.md")["Last activity"][0]
+    assert fact["value"] == "2026-11-03"
+    assert re.search(rf"^- \[{fact['citations'][0]}\] web:https://example.test/harbour — 2026-11-03$", saved, re.M)
+
+
+@pytest.mark.parametrize("value", ["Unknown", "2026-12-01 — planned release [3]"])
+def test_project_activity_replaces_unknown_or_a_later_model_chosen_day(tmp_path, value):
+    from connectonion.rem import facts
+    book = _harbour_page(tmp_path)
+    page = re.sub(r"(?m)^- Last activity:.*$", "- Last activity: " + value, book.read("projects/harbour.md"))
+    after = project_pages.settle_last_activity(tmp_path, page)
+    assert facts.parse(after, "projects/harbour.md")["Last activity"][0]["value"] == "2026-11-03"
+    assert "quiet since 2026-10-01" not in after
+    assert project_pages.settle_last_activity(tmp_path, after) == after

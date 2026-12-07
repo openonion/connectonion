@@ -1,0 +1,13 @@
+# A count is a promise
+
+Today opens with a number: N things waiting on you. The same number sits on the rail badge and, on a phone, on the tab bar. The owner had started handing rows to an agent with a button, and the number did not move. The header still counted rows that the cards below said an agent had in hand.
+
+The screenshots in the report came from a branch that had not merged yet, with wording that main never shipped. On main the bug was quieter and, we think, worse. Say you hand off "reply to the supplier about the revised delivery date". The deck correctly stops showing it, because there is nothing for you to do while an agent drafts the reply. The count kept it anyway. In a shared snapshot, the read-only page you can send to a phone, the work strip that lists running hand-offs was not rendered at all. The row was counted in three places and shown in none. You could not click your way to it.
+
+That gave us the rule this change is built on: a count is a promise that each thing it counts can be found on the page. Hiding a row from the deck and leaving it in the total breaks the promise in one direction. Showing it with nothing to act on would break it in the other.
+
+So "waiting on you" now means it. A row whose task is queued, starting or running leaves the count, both badges and the deck. When the run finishes or stops, the row needs its owner again, so it comes back and is counted again. A stopped hand-off is the one that most needs you, so it must not vanish into a list of things an agent is handling. The work strip now renders in the snapshot too, read-only. It shows who has the row, what the row says, and when the run started, with no buttons, because a snapshot cannot send anything.
+
+We measured it on an invented notebook, because the owner's real one had no hand-off running that day. Every task had already finished or failed. The test marks one waiting row as running and another as failed, then reads the page at desktop and phone widths. The count goes from 4 to 3, never to 2, because the failed row stays. The badge matches the header. The running row is off the deck and in the strip, and the strip names the agent and says the run started 20 minutes ago. The strip has no buttons. On main this test fails at both widths. On the branch it passes at both.
+
+The bug lived in the gap between three pieces of code that each made a reasonable local choice. The deck hid busy rows, the count trusted its own definition, and the snapshot skipped a section it could not act on. Only a test that read the number and then went looking for every row it counted could see them disagree.

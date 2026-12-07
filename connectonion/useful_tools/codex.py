@@ -1,8 +1,8 @@
 """
 Purpose: Run Codex via its native app-server protocol, stream steps and permission requests to the frontend, and resume sessions
 LLM-Note:
-  Dependencies: imports from [atexit, json, os, shutil, subprocess, threading, time] | imported by [useful_tools/__init__.py] | tested by [tests/unit/test_codex_tool.py, tests/e2e/real_api/test_real_codex.py]
-  Data flow: codex(prompt, session_id, cwd, sandbox, model, timeout, approval, agent) → spawns `codex app-server` → CodexAppServer speaks newline-delimited JSON-RPC 2.0 → initialize/initialized → thread/start or thread/resume with the requested policy reapplied → turn/start → item/started+item/completed notifications converted to OIP-aligned frontend events via agent.io.log; a completed native imageView becomes a bounded PNG/JPEG provider_artifact only when it stays inside cwd → method-specific approval responses are answered by the approval gate → waits for turn/completed → returns JSON envelope: str
+  Dependencies: imports from [atexit, json, os, subprocess, threading, time] | imported by [useful_tools/__init__.py] | tested by [tests/unit/test_codex_tool.py, tests/e2e/real_api/test_real_codex.py]
+  Data flow: codex(prompt, session_id, cwd, sandbox, model, timeout, approval, agent) → spawns `codex app-server` → CodexAppServer speaks newline-delimited JSON-RPC 2.0 → initialize/initialized → thread/start or thread/resume with the requested policy reapplied → turn/start → item/started+item/completed notifications converted to OIP-aligned frontend events via agent.io.log; a completed native imageView becomes a bounded PNG/JPEG provider_artifact only when it stays inside cwd → method-specific approval responses are answered by the approval gate → waits for the active thread’s turn/completed → returns JSON envelope: str
   State/Effects: spawns `codex app-server` subprocess | reader thread parses stdout | open-only threads remain in a process-local registry for at most 15 minutes (maximum 8) until their first turn persists the rollout | streams live events to agent.io using the tool_call/tool_result/approval_needed events that @connectonion/react already renders (NO frontend changes) | Codex persists threads under ~/.codex; file writes depend on sandbox + granted approvals
   Integration: exposes codex(...) and CodexAppServer | this is the native adapter: ConnectOnion's Python client drives Codex app-server directly | lifecycle revisions/cache are owned by plugins/coding_agents.py and core/provider_events.py | agent injected by tool_executor (hidden from LLM) | codex binary overridable via $CODEX_CMD | session_id resumes via thread/resume; envelope's resumed flag reports it
   Performance: one process per active call; open-only keeps its initialized process until first follow-up/expiry | streams incrementally | requests + turn wait have timeouts so a hung server can't block forever
@@ -38,7 +38,6 @@ import base64
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import threading
@@ -53,9 +52,11 @@ from ..core.provider_events import (
     provider_artifact_for_state,
     provider_message_event,
     provider_status_summary,
+    provider_terminal_summary,
     remember_provider_activity,
     remember_provider_artifact,
 )
+from ..core.tool_result import ToolFailure
 
 SANDBOX_LEVELS = ("read-only", "workspace-write", "danger-full-access")
 APPROVAL_MODES = ("manual", "auto", "deny")
@@ -86,7 +87,7 @@ _open_threads_lock = threading.Lock()
 
 def codex(prompt: str = "", session_id: str = "", cwd: str = "",
           sandbox: str = "workspace-write", model: str = "", timeout: int = 600,
-          approval: str = "manual", agent=None) -> str:
+          approval: str = "manual", agent=None, speed: str = "standard") -> str:
     """Run Codex (via `codex app-server`) and optionally resume a session.
 
     Args:
@@ -97,19 +98,42 @@ def codex(prompt: str = "", session_id: str = "", cwd: str = "",
         sandbox: "read-only", "workspace-write" (default), or "danger-full-access"
         model: Codex model override (e.g., "gpt-5-codex"); empty uses the default
         timeout: Seconds before timeout (default: 600)
-        approval: "manual" asks the operator when Codex requests permission;
-            "auto" runs without prompts inside the selected sandbox and fails
-            closed on unexpected approval callbacks; "deny" also refuses every
-            unexpected permission request. With no frontend, or in a hosted
-            session whose requester is not an admin, manual fails closed. The
-            policy is reapplied on resume.
+        speed: "fast" selects the priority service tier; "standard" (default)
+            leaves the user's configured tier unchanged
+        approval: "manual" asks the operator before each change Codex makes;
+            with no frontend to ask, it works inside the sandbox without
+            asking and refuses only requests to leave it. "auto" runs without
+            prompts inside the selected sandbox and fails closed on unexpected
+            approval callbacks; "deny" also refuses every unexpected
+            permission request. In a hosted session whose requester is not an
+            admin, manual fails closed. The policy is reapplied on resume.
 
     Returns:
-        JSON string with provider, session_id, resumed, last_message,
-        usage, exit_code — and error when something went wrong.
+        JSON string with provider, session_id, resumed, last_message (Codex's
+        final message), usage, exit_code, approvals_denied — and status and
+        error when something went wrong.
+    """
+    return _run_codex(prompt=prompt, session_id=session_id, cwd=cwd, sandbox=sandbox, model=model,
+                      timeout=timeout, approval=approval, agent=agent, speed=speed)
+
+
+def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", model="", timeout=600,
+               approval="manual", agent=None, speed="standard", effort="", writable_roots=(),
+               cancelled=None, on_activity=None):
+    """codex() plus the operator-only thread settings an Agent must not choose.
+
+    effort: model_reasoning_effort for the thread; empty keeps the user's own.
+    writable_roots: directories beside cwd that workspace-write may also write,
+    as `codex exec --add-dir` does. Never on the Agent-facing tool: a model
+    choosing it could widen its own sandbox.
+    cancelled: an operator's stop check, used instead of the Agent's Work Room Stop.
+    on_activity: an operator's live view of the run (co rem's hand-off), given each step as
+    the same safe OIP provider_activity event the Work Room shows; never the command itself.
     """
     if sandbox not in SANDBOX_LEVELS:
         return _envelope(session_id, error=f"Invalid sandbox {sandbox!r}. Use one of: {', '.join(SANDBOX_LEVELS)}")
+    if speed not in ("fast", "standard"):
+        return _envelope(session_id, error=f"Invalid speed {speed!r}. Use fast or standard.")
     if approval not in APPROVAL_MODES:
         return _envelope(
             session_id,
@@ -122,34 +146,69 @@ def codex(prompt: str = "", session_id: str = "", cwd: str = "",
 
     command = _base_command()
     if command is None:
-        return _envelope(session_id, error="codex CLI not found. Install it (npm install -g @openai/codex) or set $CODEX_CMD.")
+        return _envelope(session_id, error=(
+            f"codex CLI not found. Looked on PATH, in the Codex and ChatGPT desktop apps, "
+            f"and at {Path.home() / '.local/bin/codex'}. "
+            "Install Codex or set $CODEX_CMD to its executable."
+        ))
 
-    chunks = []
+    messages = []
+    denied = []
+    refusals = []
+    approval_refusal_reason = ""
+    thread_config = {}
+    if effort:
+        thread_config["model_reasoning_effort"] = effort
+    if writable_roots:
+        thread_config["sandbox_workspace_write"] = {"writable_roots": [str(root) for root in writable_roots]}
 
     def on_event(event):
-        if event.get("kind") == "agent_message":
-            chunks.append(event.get("text", ""))
+        # Each completed agentMessage is a whole message; the last one is the
+        # answer, the earlier ones are commentary ("I'll add a line...").
+        if event.get("kind") == "agent_message" and event.get("text"):
+            messages.append(event["text"])
+        if event.get("declined"):
+            refusals.append("native_declined")
+        if event.get("kind") == "approval_denied":
+            reason = event.get("reason", "operator_declined")
+            refusals.append(approval_refusal_reason if reason == "operator_declined" else reason)
         _forward_ui(agent, event, workspace=working_directory)
+        if on_activity is not None:
+            _forward_activity(on_activity, event)
+
+    def last_message():
+        return messages[-1] if messages else ""
 
     def on_approval(method, params):
-        return _approval_allowed(
+        nonlocal approval_refusal_reason
+        approval_refusal_reason = _approval_unavailable_reason(approval, agent)
+        allowed = _approval_allowed(
             method,
             params,
             approval,
             agent,
             fallback_cwd=working_directory,
+            unavailable_reason=approval_refusal_reason,
         )
+        if not allowed:
+            denied.append(method)
+        if not allowed and not approval_refusal_reason:
+            presentation = _provider_approval_presentation(method, params, fallback_cwd=working_directory)
+            approval_refusal_reason = "operator_declined" if presentation["allowOnce"] else "outside_boundary"
+        return allowed
 
-    cancelled = _provider_cancellation_check(agent)
+    cancelled = cancelled or _provider_cancellation_check(agent)
     working_directory = cwd or "."
     cancellation_check = cancelled if callable(cancelled) else None
     client = None
     deadline = time.monotonic() + timeout
     force_close = False
     keep_open = False
+    sid = session_id
+    turn = {}
     try:
         has_prompt = bool(prompt.strip())
-        approval_policy = "untrusted" if approval == "manual" else "never"
+        approval_policy = _approval_policy(approval, agent)
         if session_id and has_prompt:
             client = _take_open_thread(
                 session_id,
@@ -157,6 +216,7 @@ def codex(prompt: str = "", session_id: str = "", cwd: str = "",
                 sandbox=sandbox,
                 model=model,
                 approval_policy=approval_policy,
+                speed=speed,
             )
         reused_open_thread = client is not None
         if client is not None:
@@ -180,12 +240,16 @@ def codex(prompt: str = "", session_id: str = "", cwd: str = "",
                 client.refresh_account(timeout=_remaining(deadline))
         if not reused_open_thread:
             if session_id:
+                if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
+                    client.request("thread/unarchive", {"threadId": session_id}, timeout=_remaining(deadline))
                 sid = client.resume_thread(
                     session_id,
                     sandbox=sandbox,
                     model=model,
                     approval_policy=approval_policy,
                     timeout=_remaining(deadline),
+                    speed=speed,
+                    **({"config": thread_config} if thread_config else {}),
                 )
                 resumed = True
             else:
@@ -194,6 +258,8 @@ def codex(prompt: str = "", session_id: str = "", cwd: str = "",
                     model=model,
                     approval_policy=approval_policy,
                     timeout=_remaining(deadline),
+                    speed=speed,
+                    **({"config": thread_config} if thread_config else {}),
                 )
                 resumed = False
         if not has_prompt:
@@ -205,6 +271,7 @@ def codex(prompt: str = "", session_id: str = "", cwd: str = "",
                     sandbox=sandbox,
                     model=model,
                     approval_policy=approval_policy,
+                    speed=speed,
                 )
                 keep_open = True
             return _envelope(
@@ -229,7 +296,19 @@ def codex(prompt: str = "", session_id: str = "", cwd: str = "",
                 agent,
                 prompt,
             )
-        turn = client.run_turn(sid, prompt, **turn_options)
+        try:
+            turn = client.run_turn(sid, prompt, **turn_options)
+        except TimeoutError:
+            # A turn past its deadline is still running in the app-server. Ask it to
+            # stop while it can still answer, then kill the process group without the
+            # shutdown grace: on 2026-11-17 a timed-out REM worker's thread went on
+            # editing its task folder for about 7.5 minutes, into the next task's time.
+            _interrupt_timed_out_turn(client)
+            force_close = True
+            raise
+        finally:
+            if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
+                client.request("thread/archive", {"threadId": sid}, timeout=10)
     except _ProviderCancelled as e:
         # ``turn/interrupt`` is sent before this control path exits. The
         # app-server owns the persisted native thread, but its local process
@@ -237,12 +316,18 @@ def codex(prompt: str = "", session_id: str = "", cwd: str = "",
         # execution lease could keep mutating the workspace in the background.
         force_close = True
         return _envelope(
-            session_id,
+            sid,
             status="cancelled",
             error=f"codex app-server: {e}",
+            approvals_denied=len(denied),
         )
+    except TimeoutError as e:
+        return _envelope(sid, last_message=last_message(), status="timeout",
+                         error=f"codex app-server: {e}", approvals_denied=len(denied))
     except Exception as e:
-        return _envelope(session_id, error=f"codex app-server: {e}")
+        return _envelope(sid, last_message=last_message(),
+                         usage=(turn or {}).get("usage", {}), status=(turn or {}).get("status", ""),
+                         error=f"codex app-server: {e}", approvals_denied=len(denied))
     finally:
         if client is not None and not keep_open:
             if force_close:
@@ -252,24 +337,61 @@ def codex(prompt: str = "", session_id: str = "", cwd: str = "",
 
     turn = turn or {}
     status = turn.get("status", "")
+    if refusals or status in ("declined", "blocked"):
+        reason = refusals[0] if refusals else "native_declined"
+        return _envelope(
+            sid, resumed=resumed, last_message=last_message(),
+            usage=turn.get("usage", {}), exit_code=1, status="blocked",
+            blocked_reason=reason, approvals_denied=len(denied),
+            error=provider_terminal_summary("blocked", refusal_reason=reason),
+        )
     if status in ("", "completed", "success", "ok"):
-        return _envelope(sid, resumed=resumed, last_message="".join(chunks),
-                         usage=turn.get("usage", {}), exit_code=0)
-    return _envelope(sid, resumed=resumed, last_message="".join(chunks),
-                     usage=turn.get("usage", {}), exit_code=1, error=f"turn {status}: {_turn_error(turn)}")
+        return _envelope(sid, resumed=resumed, last_message=last_message(),
+                         usage=turn.get("usage", {}), exit_code=0, approvals_denied=len(denied))
+    return _envelope(sid, resumed=resumed, last_message=last_message(),
+                     usage=turn.get("usage", {}), exit_code=1, error=f"turn {status}: {_turn_error(turn)}",
+                     approvals_denied=len(denied))
 
 
-def _thread_config(cwd, sandbox, model, approval_policy):
-    return cwd, sandbox, model, approval_policy
+# Seconds a timed-out turn's interrupt may wait for its answer. The caller's own
+# deadline has already passed, and the process is killed next whatever the answer.
+TIMEOUT_INTERRUPT_S = 5
+
+
+def _interrupt_timed_out_turn(client):
+    """Send turn/interrupt for the client's active turn, where the client can."""
+    interrupt = getattr(client, "interrupt_active_turn", None)
+    if callable(interrupt):
+        interrupt(timeout=TIMEOUT_INTERRUPT_S)
+
+
+def _approval_policy(approval, agent):
+    """Codex's approvalPolicy for our approval mode.
+
+    "manual" asks before every patch ("untrusted") only when someone can
+    answer: an agent with io. With nobody there each ask was refused and a
+    headless run changed nothing yet reported success (#2904), so it becomes
+    "on-request": edits and commands inside the sandbox go ahead, and only a
+    request to leave it is asked, refused and counted in approvals_denied.
+    """
+    if approval != "manual":
+        return "never"
+    if getattr(agent, "io", None) is None:
+        return "on-request"
+    return "untrusted"
+
+
+def _thread_config(cwd, sandbox, model, approval_policy, speed):
+    return cwd, sandbox, model, approval_policy, speed
 
 
 def _store_open_thread(
-    thread_id, client, *, cwd, sandbox, model, approval_policy
+    thread_id, client, *, cwd, sandbox, model, approval_policy, speed="standard"
 ):
     """Keep a no-turn thread alive until its first Work Room message."""
     record = {
         "client": client,
-        "config": _thread_config(cwd, sandbox, model, approval_policy),
+        "config": _thread_config(cwd, sandbox, model, approval_policy, speed),
         "opened_at": time.monotonic(),
     }
     timer = threading.Timer(
@@ -293,11 +415,11 @@ def _store_open_thread(
 
 
 def _take_open_thread(
-    thread_id, *, cwd, sandbox, model, approval_policy
+    thread_id, *, cwd, sandbox, model, approval_policy, speed="standard"
 ):
     """Claim a matching live open-only thread for its first provider turn."""
     _close_expired_open_threads()
-    expected = _thread_config(cwd, sandbox, model, approval_policy)
+    expected = _thread_config(cwd, sandbox, model, approval_policy, speed)
     with _open_threads_lock:
         record = _open_threads.get(thread_id)
         if record is None:
@@ -365,12 +487,32 @@ def _remaining(deadline):
 
 
 def _base_command():
-    """codex launch argv: $CODEX_CMD (space-split) else PATH lookup, + app-server."""
+    """Codex launch argv: CODEX_CMD override, else the shared CLI resolution
+    (PATH, the desktop app bundles, then the official installer's location)."""
     env = os.environ.get("CODEX_CMD")
     if env:
+        # A resolved executable path may contain spaces. Preserve that one
+        # argument; keep legacy command+arguments behavior for other values.
+        expanded = os.path.expanduser(env)
+        if os.path.isfile(expanded):
+            return [os.path.abspath(expanded), "app-server"]
         return env.split() + ["app-server"]
-    found = shutil.which("codex")
+    from ..codex_cli import resolve_codex
+    found = resolve_codex()
     return [found, "app-server"] if found else None
+
+
+def _forward_activity(on_activity, event):
+    """One tool start or end as an OIP provider_activity, for a caller without an Agent."""
+    kind, activity_id = event.get("kind", ""), event.get("id")
+    if kind not in ("tool_start", "tool_end") or not isinstance(activity_id, str) or not activity_id:
+        return
+    details = event.get("args")
+    on_activity(provider_activity_event(
+        provider="codex", activity_id=activity_id, sequence=0,
+        native_kind=event.get("native_kind", event.get("name", "")),
+        status="running" if kind == "tool_start" else "failed" if event.get("failed") else "completed",
+        name=event.get("name", ""), details=details if isinstance(details, dict) else {}))
 
 
 def _forward_ui(agent, event, *, workspace=None):
@@ -762,16 +904,16 @@ def _without_event_type(event):
     return {key: value for key, value in event.items() if key != "type"}
 
 
-def _approval_allowed(method, params, approval, agent, *, fallback_cwd=""):
-    """Whether one server approval request may proceed."""
+def _approval_unavailable_reason(approval, agent):
+    """Explain why a native callback cannot reach an operator."""
     if approval == "auto":
         # ``approvalPolicy=never`` already permits work inside the selected
         # sandbox without callbacks. Any callback here is therefore an
         # unexpected request to expand that boundary (including legacy command
         # or file requests), so fail closed.
-        return False
+        return "unexpected_approval"
     if approval == "deny":
-        return False
+        return "approvals_disabled"
     requester = (
         getattr(agent, "current_session", {}).get("requester")
         if agent is not None
@@ -780,10 +922,20 @@ def _approval_allowed(method, params, approval, agent, *, fallback_cwd=""):
     # Hosted approval dialogs belong to the operator. A local run has no
     # requester record and keeps the existing interactive behaviour.
     if requester and requester.get("level") != "admin":
-        return False
+        return "admin_required"
     io = getattr(agent, "io", None) if agent is not None else None
-    if io is None:
+    if not callable(getattr(io, "request_approval", None)):
+        return "approval_ui_unavailable"
+    return ""
+
+
+def _approval_allowed(method, params, approval, agent, *, fallback_cwd="", unavailable_reason=None):
+    """Whether one server approval request may proceed."""
+    if unavailable_reason is None:
+        unavailable_reason = _approval_unavailable_reason(approval, agent)
+    if unavailable_reason:
         return False
+    io = agent.io
     context = _approval_context(agent, params)
     presentation = _provider_approval_presentation(method, params, fallback_cwd=fallback_cwd)
     if context:
@@ -1045,7 +1197,8 @@ def _display_cwd(value):
 
 def _envelope(session_id: str, resumed: bool = False, last_message: str = "",
               usage: dict = None, exit_code: int = -1, error: str = "",
-              opened: bool = False, status: str = "") -> str:
+              opened: bool = False, status: str = "", approvals_denied: int = 0,
+              blocked_reason: str = "") -> str:
     """Build the JSON result envelope returned to the calling agent."""
     result = {
         "provider": "codex",
@@ -1054,6 +1207,8 @@ def _envelope(session_id: str, resumed: bool = False, last_message: str = "",
         "last_message": last_message,
         "usage": usage or {},
         "exit_code": exit_code,
+        # A refused edit still ends the turn "completed"; say it was refused.
+        "approvals_denied": approvals_denied,
     }
     if opened:
         result["opened"] = True
@@ -1061,7 +1216,10 @@ def _envelope(session_id: str, resumed: bool = False, last_message: str = "",
         result["status"] = status
     if error:
         result["error"] = error
-    return json.dumps(result)
+    if blocked_reason:
+        result["blocked_reason"] = blocked_reason
+    payload = json.dumps(result)
+    return ToolFailure(payload) if error else payload
 
 
 def _terminate_process_tree(process):
@@ -1254,11 +1412,17 @@ class CodexAppServer:
         model="",
         approval_policy="on-request",
         timeout=60,
+        speed="standard",
+        config=None,
     ):
         params = {"cwd": self.cwd or ".", "sandbox": sandbox,
                   "approvalPolicy": approval_policy, "approvalsReviewer": "user"}
         if model:
             params["model"] = model
+        if config:
+            params["config"] = config
+        if speed == "fast":
+            params["serviceTier"] = "priority"
         result = self.request("thread/start", params, timeout=timeout)
         return result["thread"]["id"]
 
@@ -1269,6 +1433,8 @@ class CodexAppServer:
         model="",
         approval_policy="on-request",
         timeout=60,
+        speed="standard",
+        config=None,
     ):
         params = {
             "threadId": thread_id,
@@ -1279,6 +1445,10 @@ class CodexAppServer:
         }
         if model:
             params["model"] = model
+        if config:
+            params["config"] = config
+        if speed == "fast":
+            params["serviceTier"] = "priority"
         result = self.request("thread/resume", params, timeout=timeout)
         returned_id = (result or {}).get("thread", {}).get("id")
         if returned_id != thread_id:
@@ -1301,13 +1471,13 @@ class CodexAppServer:
         self._turn_done.clear()
         self._turn_result = {}
         self._token_usage = {}
+        self._active_thread_id = thread_id
         started = self.request("turn/start", {
             "threadId": thread_id, "cwd": cwd or self.cwd or ".",
             "input": [{"type": "text", "text": prompt}],
         }, timeout=_remaining(deadline))
         turn = started.get("turn", {}) if isinstance(started, dict) else {}
         turn_id = turn.get("id") if isinstance(turn, dict) else None
-        self._active_thread_id = thread_id
         self._active_turn_id = turn_id if isinstance(turn_id, str) and turn_id else None
         self._interrupt_sent_for_turn = None
         if callable(on_turn_started) and self._active_turn_id:
@@ -1337,7 +1507,7 @@ class CodexAppServer:
             params["clientUserMessageId"] = client_user_message_id
         return self.request("turn/steer", params, timeout=30)
 
-    def interrupt_active_turn(self):
+    def interrupt_active_turn(self, timeout=10):
         """Ask Codex to interrupt its active turn before the Host closes it."""
         thread_id = self._active_thread_id
         turn_id = self._active_turn_id
@@ -1352,7 +1522,7 @@ class CodexAppServer:
             self.request("turn/interrupt", {
                 "threadId": thread_id,
                 "turnId": turn_id,
-            }, timeout=10)
+            }, timeout=timeout)
         except (RuntimeError, TimeoutError, _ProviderCancelled):
             # A terminal notification can race this request. The caller still
             # exits, but never fabricates a paused/resumed claim for that race.
@@ -1498,6 +1668,7 @@ class CodexAppServer:
 
     def _handle_server_request(self, req_id, method, params):
         if method in _APPROVAL_METHODS:
+            reason = "operator_declined"
             started_at = time.monotonic()
             with self._approval_lock:
                 self._approval_started_at = started_at
@@ -1505,6 +1676,7 @@ class CodexAppServer:
                 allowed = bool(self.on_approval(method, params))
             except Exception:
                 allowed = False
+                reason = "approval_handler_failed"
             finally:
                 finished_at = time.monotonic()
                 with self._approval_lock:
@@ -1516,11 +1688,19 @@ class CodexAppServer:
                     "result": _approval_response(method, params, allowed),
                 }
             )
+            if not allowed:
+                # The response is the authoritative refusal, including when
+                # the callback raised or Codex omits a declined item frame.
+                self.on_event({"kind": "approval_denied", "reason": reason})
         else:
             self._send({"id": req_id,
                         "error": {"code": -32601, "message": f"method not supported: {method}"}})
 
     def _handle_notification(self, method, params):
+        # Sub-agent threads share this connection; their completion ended the parent in the 2026-10-16 muse trial.
+        thread_id = params.get("threadId")
+        if isinstance(thread_id, str) and self._active_thread_id and thread_id != self._active_thread_id:
+            return
         if method == "thread/tokenUsage/updated":
             # turn/completed carries no token figures; this notification does.
             # `total` is the thread's running total -- the whole run for a fresh
@@ -1567,7 +1747,8 @@ class CodexAppServer:
             name = item.get("command") or item.get("title") or item.get("path") or itype
             if isinstance(name, list):
                 name = " ".join(name)
-            failed = item.get("status") in ("failed", "error") or item.get("exitCode") not in (None, 0)
+            declined = item.get("status") == "declined"
+            failed = declined or item.get("status") in ("failed", "error") or item.get("exitCode") not in (None, 0)
             args = {}
             if itype == "commandExecution" and item.get("command"):
                 command = item["command"]
@@ -1584,7 +1765,8 @@ class CodexAppServer:
                 "name": name,
                 "native_kind": itype,
                 "args": args,
-                "result": "Failed" if failed else "Completed",
+                "result": "Declined" if declined else "Failed" if failed else "Completed",
                 "failed": failed,
+                **({"declined": True} if declined else {}),
             }
         return {"kind": itype, "id": item.get("id", "")}

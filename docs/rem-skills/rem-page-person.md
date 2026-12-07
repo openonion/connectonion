@@ -37,22 +37,22 @@ already has the slot, and the validator reads it as ordinary cited text.
 
 The Skill had compressed the order above to "start with a supported current
 obligation", and the every-page review of a real 1.9.2b1 notebook found the
-result on about thirty person pages: the lead opened on Tracy's budget, an
+result on about thirty person pages: the lead opened on Hazel's budget, an
 unresolved hedge, a missed call or a signature line, and never said who the
 person was. The rule now names the order again: who they are to the user, what
 is open, last contact.
 
 ## One voice: `the user`
 
-The same notebook wrote the owner as "Aaron" on 58 person pages, "the user" on
+The same notebook wrote the owner as "Ellis" on 58 person pages, "the user" on
 9, and both on 9 more. The reader turns "the user" into "you" and leaves a
-name alone, so one page read "you" in one paragraph and "Aaron" in the next.
+name alone, so one page read "you" in one paragraph and "Ellis" in the next.
 Pages now always say `the user`; the Markdown stays unambiguous for an agent
 and reads as `you` for the owner.
 
 ## An assistant's memory is not a source
 
-Ian's page cited the owner's Claude memory file by absolute path. It sat in the
+Osric's page cited the owner's Claude memory file by absolute path. It sat in the
 folder of a supplied session transcript, so it passed the local-file check.
 Code now refuses paths in assistant memory and transcript folders as sources;
 a session is cited by its id.
@@ -66,7 +66,7 @@ exactly what dropping sections produces.
 ## `Facts` is data (#2068)
 
 A phone number inside a sentence cannot be found, and `Unknown` is the only way
-the user learns that the mailbox never carried one. Ody's real page said "no
+the user learns that the mailbox never carried one. Corin's real page said "no
 phone number appears in the material" while his signature carried one: the
 turn searched evidence files for what it thought to look for. So the section
 that was `Contact` is now `Facts`, with the fields a reader scans for
@@ -272,3 +272,63 @@ connected-context summaries.
 The [contact-freshness review](../design-evidence/rem-contact-freshness-review-2026-10-03/REVIEW.md)
 records four manual pages, bounded original-source coverage, actual privacy
 failures and remaining automatic-writer and broader page-review gaps.
+
+## Quote the ask, and the term (decision 076)
+
+`Open threads` and the terms in `Our relationship` quote the exact words with
+their date (`“<exact words>” (YYYY-MM-DD) [n]`) instead of restating them. On
+the 1.9.2b3 notebook the errors that misled were retellings: Corin "approved" a
+scope Ellis had approved, a cc'd person became a party, a February check-in
+became a current debt, and a fee changed from net to gross. A quote can be
+checked against its source, and the runner does: a `“…”` not word for word in
+a source its line cites is sent back for repair, then removed. The longer
+Open-threads rule this replaces (debtor, request date, intent versus
+attendance) is now carried by the quote and the status after it.
+
+`How they communicate` quotes how they ask to be reached ("WhatsApp me, not
+email") and lists no channel they did not offer or use.
+
+## A contact fact is the person's own, or Unknown (decision 080)
+
+The rules here match what code now enforces after the turn
+(`page_review.verify_contacts`), so a turn does not write what will be taken
+off. A relay address (Luma, Airbnb's message relay) is the platform's, not the
+person's `Email`, even when the map gave it: Corin's Luma relay joined his page by
+display name and its host copy handed his page another man's mobile. A spelling
+the person rejected leaves `Also known as` (Corin wrote "我中文名字是周泽凯 不是周泽楷",
+and 周泽楷 stayed beside it). Pronouns appear only where their own words show
+them.
+
+## Quote first, paraphrase last; First contact is the earliest found (2026-10-20)
+
+A spot check of a real notebook found 93 of 141 pages with no quote at all. The
+pages had been written before the quote rule and kept by daily upkeep, whose
+skill never carried it. The rule now lives in this page skill, so every stage
+that writes a person page (first investigation, upkeep, enrich, muse) gets it:
+the lead's live ask, each open thread, each relationship term and the
+communication sections carry the speaker's words, and a person with more than
+three messages and fewer than six quotes has been retold.
+
+`First contact` was `Unknown` on every first-run page of a five-person trial,
+although cited mail went back a year. The old rule ("the earliest retained mail
+does not establish first contact") was honest but useless; the claim audit then
+refuted any date the writer did give, because code computed only `Last
+contact`. Code now computes `First contact` from the earliest direct mail it
+read, written `YYYY-MM-DD (earliest mail found)`, and puts it back when the
+audit removes a different date. An earlier start a message states (hired,
+introduced) still wins.
+
+Also from the same trial: `Insight` rests on two or more messages and holds at
+most one `Now:` (two `Now:` bullets restated one message); it is a finding,
+never advice or a hedge. `Uncertainties` are questions. The owner is never
+`he`/`his`. A phone is labelled by kind and where it was seen, and a
+company's main line, a footer or a dial-in is not the person's. History is
+sorted newest first in code (`page_review.sort_history`): three of five pages
+put one line out of order.
+
+| 5 first-run pages, gpt-6-luna | before (rc7) | after, four reruns |
+|---|---|---|
+| quotes per page (mean) | 6.8 | 17.2, 14.2, 16.8, 9.8 |
+| First contact filled | 1/5 | 1/5, 4/5, 5/5, 5/5 (code-computed from the second rerun) |
+| Uncertainties all questions | 2/5 | 4/5, 5/5, 5/5, 5/5 |
+| History newest first | 4/5 | 2/5, 5/5, 5/5, 5/5 (sorted in code from the third) |

@@ -10,20 +10,28 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path
 
+from . import fetch_stalls
 from .config import read_config
 from ..provider_credentials import ProviderCredentialError
-from .files import WRITE_WAIT_SECONDS, SECRET_SHAPES, Notebook, RemError, is_address, maintenance_lock, read_json, state_path, write_json
-from .mail import _address, _list_all, correspondent, on_domains, participants, RELATED_ORG_SCOPE, strip_noise, strip_quoted
-from .source import KINDS, collect, timestamp
+from .files import DOMAIN_HANDLE, WRITE_WAIT_SECONDS, KEY_SHAPES, Notebook, RemError, is_address, maintenance_lock, read_json, state_path, write_json
+# A refused turn's material, by source id, per page (#2041): one ledger every refusing path writes.
+from .refusals import forget_refusal, refused_for, remember_refusal
+from .mail import _address, _list_all, correspondent, on_domains, org_mail, org_member, notice_addresses, participants, RELATED_ORG_SCOPE, strip_noise, strip_quoted
+from .mail import MissingMail, SERVER_ERRORS, error_status, read_mail
+from .source import KINDS, collect, parse_session_source, timestamp, with_local_times
+from .scan import is_repository
 
 MAIL_KINDS = ("outlook", "gmail")
+SESSION_WIDEST_DAYS = 730
 # Shared by every page in flight, one pool per mailbox: Gmail takes many
 # concurrent reads; Microsoft Graph allows four per mailbox (8 drew HTTP 429). One shared
 # 10 left half of a 10-page init waiting on mail (2026-10-08).
@@ -32,8 +40,8 @@ MAIL_FETCH_SLOTS = {"gmail": threading.BoundedSemaphore(20), "outlook": threadin
 
 def _fetch_slot(kind: str):
     return MAIL_FETCH_SLOTS.get(kind) or MAIL_FETCH_SLOTS["outlook"]
-DOMAIN_HANDLE = re.compile(r"^@?([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})$")
 DOMAIN_RESULTS = 10_000
+TOPIC_RESULTS = 500
 
 
 class NothingFound(RemError):
@@ -70,36 +78,10 @@ def _nothing_new(record: str, subject: str, coverage: list[str], last) -> Nothin
                       f"No model was called; {record} is unchanged and keeps its status line.")
 
 
-# A refused turn's material, by source id, per page (#2041). Without it the
-# page stayed first in the queue with the same window, and the next run
-# re-read the same mail: 643k tokens refused, then 933k on the same 113k chars.
-REFUSED = "refused-investigations.json"
-
-
-def refused_for(root: Path, record: str) -> dict:
-    return read_json(state_path(root, REFUSED), {}).get(record) or {}
-
-
-def _remember_refusal(root: Path, record: str, sources: list[str], why: str) -> None:
-    path = state_path(root, REFUSED)
-    refused = read_json(path, {})
-    refused[record] = {"sources": sorted(set(sources)), "at": datetime.now(timezone.utc).isoformat(),
-                       "why": why[:300]}
-    write_json(path, refused)
-
-
-def _forget_refusal(root: Path, record: str) -> None:
-    path = state_path(root, REFUSED)
-    refused = read_json(path, {})
-    if refused.pop(record, None) is not None:
-        write_json(path, refused)
-
-
 def _refused_again(record: str, subject: str, refusal: dict) -> NothingNew:
     return NothingNew(f"Nothing new since this material was refused on {refusal['at'][:10]} for {subject} "
                       f"({refusal.get('why', '')}). No model was called; {record} is unchanged and waits for "
-                      f"newer material. To try these sources again, run "
-                      f"`co rem investigate {record} --retry-refused`.")
+                      f"newer material. To try these sources again, run `co rem investigate {record}`.")
 
 
 def _nothing_found(record: str, subject: str, coverage: list[str], *, me: bool = False,
@@ -119,6 +101,130 @@ def org_domains(text: str) -> list[str]:
     section = text.partition("## Domains\n")[2].split("\n## ", 1)[0]
     values = [line[2:].split()[0].casefold() for line in section.splitlines() if line.startswith("- ") and line[2:].strip()]
     return sorted({match[1] for value in values if (match := DOMAIN_HANDLE.fullmatch(value))})
+
+
+OWN_COMPANY_NOTE = ("This is the user's own company. Write it from the user's side: what it is and does, "
+                    "its products, customers and partners, team, live deals and what is owed. The user is its "
+                    "founder or owner: name their role. Never list the user's own addresses or agents as other "
+                    "people. The main evidence is the user's outbound mail and typed coding sessions. Quote "
+                    "the user's own sent words for each product, customer and deal, with dates. Notices and "
+                    "receipts sent to the company's addresses are not the company's work. Only sent mail "
+                    "addressed to or mentioning the company, its products or projects is supplied. Notebook "
+                    "page leads below are uncited context, not evidence; verify against original sources.")
+
+
+def company_owner(notebook: Notebook, domains: list[str]) -> dict:
+    """Recognise a named company or an owned project's organisation."""
+    from .map import spells_owner
+    from .org_map import own_company
+
+    state = read_json(state_path(notebook.root, 'map.json'), {})
+    owner = state.get('owner') or {}
+    record = owner.get('record')
+    if not record or not notebook.path(record).is_file():
+        return {}  # project evidence alone cannot supply the owner's identity or sent-mail scope
+    page = notebook.read(record)
+    name = page.split('\n', 1)[0].removeprefix('# ').split(' (')[0]
+    addresses = [*owner.get('addresses', []), *[row['address'] for row in state.get('possible_own_addresses', [])
+                 if spells_owner(row['address'], name)]]
+    owner = {**owner, 'addresses': sorted({a.casefold() for a in addresses}), 'name': name}
+    projects = [notebook.read(p) for p in notebook.list('projects')]
+    return owner if any(own_company(domain, page, projects, owner['addresses']) for domain in domains) else {}
+
+
+def company_projects(notebook: Notebook, record: str, subject: str, domains: list[str]) -> list[str]:
+    """Match company/product names against repository and folder names, not project prose."""
+    page = notebook.read(record)
+    owner = (read_json(state_path(notebook.root, 'map.json'), {}).get('owner') or {}).get('record')
+    if owner and notebook.path(owner).is_file():
+        page += '\n' + notebook.read(owner)
+    products = re.findall(r'(?im)^- (?:Products?|Projects?): (.+)$', page)
+    products += re.findall(r'(?ms)^## (?:Products|Projects)[^\n]*\n(.*?)(?=^## |\Z)', page)
+    names = [subject, *(d.split('.')[0] for d in domains),
+             *re.findall(r'(?im)^- (?:Company|Signing entity): (.+)$', page)]
+    names += [part.strip(' -`').split(' — ', 1)[0] for text in products for part in re.split(r'[,;\n]', text)]
+    names = [re.sub(r'\[\d+\]', '', re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', name)) for name in names]
+    names = {re.sub(r'[^a-z0-9]', '', name.casefold()) for name in names} - {'', 'unknown'}
+    found = []
+    for project in notebook.list('projects'):
+        text = notebook.read(project)
+        paths = project_paths(text) + re.findall(r'(?im)^- Repositor(?:y|ies): (.+)$', text)
+        if any(name in re.sub(r'[^a-z0-9]', '', path.casefold()) for name in names for path in paths):
+            found.append(project)
+    return found
+
+
+def company_context(notebook: Notebook, record: str, owner: dict) -> str:
+    """Project leads and the 15 busiest contacts give the writer leads, never citations."""
+    state = read_json(state_path(notebook.root, 'map.json'), {})
+    counts = {row['record']: row.get('mails', 0) for row in state.get('people', []) if row.get('record')}
+    counts.update({row['record']: sum(counts.get(person, 0) for person in row.get('people', []))
+                   for row in state.get('orgs', []) if row.get('record')})
+    mine = {record, owner.get('record')} | {row.get('record') for row in state.get('possible_own_addresses', [])
+                                          if row['address'].casefold() in owner['addresses']}
+    contacts = sorted((path for path in counts if path not in mine), key=lambda p: -counts[p])[:15]
+    lines = []
+    for path in dict.fromkeys([*notebook.list('projects'), *contacts]):
+        if notebook.path(path).is_file():
+            lead = re.split(r'(?m)^## ', notebook.read(path).partition('\n')[2], maxsplit=1)[0].strip()
+            if lead:
+                paragraph = lead.split('\n\n', 1)[0]
+                lines.append(f'{path}: {paragraph}')
+    return '\n'.join(lines)
+
+
+def company_names(notebook: Notebook, record: str, owner: dict, projects: list[str]) -> list[str]:
+    """Company and product names are leads for sent-mail relevance, not evidence of ownership."""
+    page = notebook.read(record) + '\n' + notebook.read(owner['record'])
+    names = [page_handles(notebook, p)[0] for p in [record, *projects]]
+    names += re.findall(r'(?im)^- (?:Company|Signing entity|Products?|Projects?): (.+)$', page)
+    names += re.findall(r'(?ms)^## (?:Products|Projects)[^\n]*\n(.*?)(?=^## |\Z)', page)
+    names = [re.sub(r'\[\d+\]', '', re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', name)) for name in names]
+    names = [part.strip(' -`').split(' — ', 1)[0].strip() for name in names for part in re.split(r'[,;\n]', name)]
+    return [name for name in names if name.casefold() not in ('', 'unknown')]
+
+
+def company_mentions(names: list[str]) -> re.Pattern:
+    """Whole-word mentions of the company's names; a short name only as written and capitalised.
+
+    A two- or three-letter product name ("go") matched unrelated mail; a short
+    name counts only with a capital, as written ("REM", "Pix") (#2615 review).
+    """
+    long = [re.escape(name) for name in names if len(name) >= 4]
+    short = [re.escape(name) for name in names if 2 <= len(name) < 4 and any(c.isupper() for c in name)]
+    patterns = ([f"(?i:{'|'.join(long)})"] if long else []) + (['|'.join(short)] if short else [])
+    return re.compile(r'(?<!\w)(?:' + '|'.join(patterns) + r')(?!\w)') if patterns else re.compile(r'(?!)')
+
+
+def company_material(notebook: Notebook, owner: dict, projects: list[str], *, record: str, days: int,
+                     clients: dict, subscriptions: dict, **kwargs) -> tuple[list[dict], list[str]]:
+    """Read the owner's work about this company without supplying unrelated private mail."""
+    domains = org_domains(notebook.read(record))
+    names = company_names(notebook, record, owner, projects) + domains
+    mentions = company_mentions(names)
+    sent = kept = 0
+
+    def keep_mail(row, body):
+        nonlocal sent, kept
+        sent += 1
+        relevant = on_domains(row, domains) or bool(mentions.search(row.get('subject', '') + '\n' + body))
+        kept += relevant
+        return relevant
+
+    items, coverage = gather(owner['name'], [*owner['addresses'], owner['name']], days=days, clients=clients,
+                             subscriptions={k: v for k, v in subscriptions.items() if k in MAIL_KINDS},
+                             sent_only=True, record=owner['record'], mail_filter=keep_mail, **kwargs)
+    sessions = {k: v for k, v in subscriptions.items() if v.get('kind') in KINDS}
+    for project in projects:
+        title, handles = page_handles(notebook, project)
+        found, searched = gather(title, handles, days=days, clients={}, subscriptions=sessions,
+                                 record=project, **kwargs)
+        items.extend(found)
+        coverage.extend(searched)
+    items = list({item['source']: item for item in items}.values())
+    messages = sum(item['source'].split(':')[0] in KINDS and item.get('role') == 'user' for item in items)
+    coverage.append(f"owner's company: written from the owner's sent mail ({kept} of {sent}) and sessions ({messages})")
+    return items, coverage
 
 
 def org_pages(notebook: Notebook, record: str, handles: list[str], *, limit: int = 40) -> list[str]:
@@ -234,6 +340,31 @@ def project_paths(page: str) -> list[str]:
     return [_listed_path(line) for line in section.splitlines() if _listed_path(line)]
 
 
+def page_handles(notebook: Notebook, record: str, handle=()) -> tuple[str, list[str]]:
+    """The subject's known names and channels; projects use their mapped paths."""
+    from .files import split_handles
+
+    text = notebook.read(record)
+    title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), record)
+    if record.startswith('knowledge/'):
+        from .topic_map import topic_aliases
+        aliases = topic_aliases(text)
+        return aliases[0], list(dict.fromkeys([*handle, *aliases]))
+    if record.startswith("projects/"):
+        # A project is read from where it lives. Only explicitly named handles
+        # select its mail; its title alone matches unrelated notifications.
+        return title, list(dict.fromkeys([*handle, *project_paths(text), title]))
+    known = []
+    if record.startswith("people/"):
+        person = next((p for p in notebook.people() if p["path"] == record), {})
+        known += person.get("emails", []) + person.get("aliases", [])
+    for line in text.splitlines():
+        low = line.strip().lstrip("-").strip().casefold()
+        if low.startswith(("also known as:", "email:", "handles:")) and ":" in line:
+            known += split_handles(line.split(":", 1)[1])
+    return title, list(dict.fromkeys([*handle, *known, title.split(" (")[0]]))
+
+
 def _listed_path(line: str) -> str:
     quoted = re.match(r"^- `(/[^`]+)`(?:\s|$)", line)
     if quoted:
@@ -261,7 +392,7 @@ def collapse_worktree_paths(page: str) -> str:
     return page[:section.start(1)] + body + page[section.end(1):]
 
 
-def project_file_inventory(page: str, *, max_files: int = 60) -> list[str]:
+def project_file_inventory(page: str, *, max_files: int = 60, opted_in=frozenset()) -> list[str]:
     """Give a project investigation bounded file leads, never file contents.
 
     Session metadata can name a project with no user messages. A short inventory
@@ -269,28 +400,29 @@ def project_file_inventory(page: str, *, max_files: int = 60) -> list[str]:
     searching the user's home directory. File names alone prove no project fact.
     """
     roots = [Path(path).expanduser() for path in project_paths(collapse_worktree_paths(page))]
-    leads = []
+    leads = {}
     excluded = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", ".state"}
     suffixes = {".md", ".txt", ".toml", ".py", ".js", ".ts", ".tsx", ".html", ".css", ".swift", ".go", ".rs"}
     for root in roots[:4]:
         resolved = root.resolve()
-        if (not root.is_dir() or root.is_symlink() or resolved == Path.home()
+        if (_private_folder(str(root), opted_in) or not root.is_dir() or root.is_symlink() or resolved == Path.home()
                 or resolved in Path.home().parents or len(resolved.parts) < 3):
             continue
         seen = 0
         for current, dirs, files in os.walk(root, followlinks=False):
             depth = len(Path(current).relative_to(root).parts)
             dirs[:] = sorted(d for d in dirs if d not in excluded and not d.startswith(".")
-                             and not (Path(current) / d).is_symlink()) if depth < 4 else []
+                             and not (Path(current) / d).is_symlink()
+                             and not _private_folder(str(Path(current) / d), opted_in)) if depth < 4 else []
             for name in sorted(files):
                 if name.startswith(".") or (Path(name).suffix.lower() not in suffixes and name != "package.json"):
                     continue
                 if any(word in name.lower() for word in ("secret", "password", "credential", "private", "token")):
                     continue
                 path = Path(current) / name
-                if path.is_symlink():
+                if _private_folder(str(path), opted_in) or path.is_symlink():
                     continue
-                leads.append(str(path))
+                leads.setdefault(str(path), path.relative_to(root).as_posix())
                 seen += 1
                 if seen >= 1000:
                     break
@@ -300,8 +432,8 @@ def project_file_inventory(page: str, *, max_files: int = 60) -> list[str]:
         name = Path(path).name.lower()
         return (0 if name.startswith("readme") else
                 1 if name in ("pyproject.toml", "package.json") else
-                2 if "rem" in path.lower() else 3, len(Path(path).parts), path)
-    return sorted(set(leads), key=priority)[:max_files]
+                2 if "rem" in leads[path].lower() else 3, len(Path(path).parts), path)
+    return sorted(leads, key=priority)[:max_files]
 
 
 def project_file_texts(paths: list[str], *, max_files: int = 12, chars_per_file: int = 2000) -> list[dict]:
@@ -311,7 +443,7 @@ def project_file_texts(paths: list[str], *, max_files: int = 12, chars_per_file:
         path = Path(name)
         with path.open(encoding="utf-8", errors="replace") as handle:
             raw = handle.read(chars_per_file + 1)
-        text = SECRET_SHAPES.sub("[secret-shaped text removed by co rem]", raw[:chars_per_file])
+        text = KEY_SHAPES.sub("[secret-shaped text removed by co rem]", raw[:chars_per_file])
         truncated = len(raw) > chars_per_file or len(text) > chars_per_file
         captured = datetime.now(timezone.utc).isoformat()
         items.append({"role": "project-file", "source": "file:" + name, "file": name,
@@ -324,6 +456,181 @@ def project_file_texts(paths: list[str], *, max_files: int = 12, chars_per_file:
     return items
 
 
+# 2026-10-20: walking and reading up to 400 documents per mapped folder cost
+# ~8 s per person at one worker; 16 workers repeat that CPU work under one GIL.
+_PROJECT_DOCUMENTS = {}
+_PROJECT_TEXT = {}
+_PROJECT_MEMO_LOCK = threading.Lock()
+_PROJECT_TEXT_LOCK = threading.Lock()   # separate: a text lookup must not wait for a walk
+
+
+# 2026-11-16: macOS holds the listing of a folder under ~/Documents, ~/Desktop or
+# ~/Downloads until someone answers its privacy prompt. Two such project folders
+# held one person's page for its whole ten minutes; the other 33 folders were
+# listed and read in 1.6 s together, the slowest listing in 0.72 s.
+DOCUMENT_LIST_SECONDS = 5
+_PROJECT_WALKERS = {}   # the thread listing each folder; one still alive is a listing still held
+
+
+def _list_project_documents(root: Path) -> None:
+    _PROJECT_DOCUMENTS[root] = (time.monotonic(), tuple(_walk_project_documents(root)))
+
+
+def _project_documents(root: Path):
+    """The folder's documents, or None when its listing did not arrive within DOCUMENT_LIST_SECONDS.
+
+    The listing runs in a thread of its own, as `scan._read_promptly` reads: a
+    held listing cannot be given up from the thread that waits in it. A folder
+    whose listing is still held is not waited for or asked again; when it
+    arrives, the thread saves it for the pages after."""
+    if not root.is_dir() or root.is_symlink():
+        return ()
+    root = root.resolve()
+    # Listed under the lock: sixteen pages starting together each walked every folder.
+    with _PROJECT_MEMO_LOCK:
+        kept = _PROJECT_DOCUMENTS.get(root)
+        if kept and time.monotonic() - kept[0] < SESSION_MEMO_SECONDS:
+            return kept[1]
+        walker = _PROJECT_WALKERS.get(root)
+        if walker and walker.is_alive():
+            return None
+        began = time.monotonic()
+        walker = _PROJECT_WALKERS[root] = threading.Thread(target=_list_project_documents, args=(root,), daemon=True)
+        walker.start()
+        walker.join(DOCUMENT_LIST_SECONDS)
+        kept = _PROJECT_DOCUMENTS.get(root)
+        return kept[1] if kept and kept[0] >= began else None
+
+
+def _project_text(path: Path) -> str:
+    stat = path.stat()
+    key = (stat.st_size, stat.st_mtime_ns)
+    with _PROJECT_TEXT_LOCK:
+        kept = _PROJECT_TEXT.get(path)
+    if kept and kept[0] == key:
+        return kept[1]
+    text = path.read_text(encoding="utf-8", errors="replace")
+    with _PROJECT_TEXT_LOCK:
+        _PROJECT_TEXT[path] = (key, text)
+    return text
+
+
+def _walk_project_documents(root: Path):
+    """Bound the client-note search to documents in mapped folders, not code or secrets.
+
+    A client's people appeared in the owner's project notes, while their Feishu
+    chat was unreadable to rem (2026-10-16). This follows the inventory's limits,
+    with at most 400 documents examined per folder.
+    """
+    resolved = root.resolve()
+    if (not root.is_dir() or root.is_symlink() or resolved == Path.home()
+            or resolved in Path.home().parents or len(resolved.parts) < 3):
+        return
+    excluded = {".git", ".venv", "venv", "node_modules", "__pycache__", "dist", "build", ".state"}
+    seen = 0
+    for current, dirs, files in os.walk(root, followlinks=False):
+        depth = len(Path(current).relative_to(root).parts)
+        dirs[:] = sorted(d for d in dirs if d not in excluded and not d.startswith(".")
+                         and not (Path(current) / d).is_symlink()) if depth < 4 else []
+        for name in sorted(files):
+            if name.startswith(".") or Path(name).suffix.lower() not in (".md", ".txt"):
+                continue
+            seen += 1
+            if seen > 400:
+                return
+            if any(word in name.lower() for word in ("secret", "password", "credential", "private", "token")):
+                continue
+            path = Path(current) / name
+            if not path.is_symlink():
+                yield path
+
+
+SCRUBBED = "[secret-shaped text removed by co rem]"
+
+
+def _mention_excerpt(text: str, pattern: re.Pattern, chars: int) -> tuple[int, str]:
+    """Keep the lines around a client's name, rather than sending their whole project file."""
+    text = KEY_SHAPES.sub(SCRUBBED, text)
+    lines = text.splitlines()
+    hits = [(i, len(pattern.findall(line))) for i, line in enumerate(lines) if pattern.search(line)]
+    selected = sorted({n for i, _ in hits for n in range(max(0, i - 3), min(len(lines), i + 4))})
+    parts, previous = [], -1
+    for n in selected:
+        if previous >= 0 and n > previous + 1:
+            parts.append("...")
+        parts.append(lines[n])
+        previous = n
+    excerpt = "\n".join(parts)
+    first = pattern.search(excerpt)
+    start = max(0, first.start() - chars // 2) if first and first.end() > chars else 0
+    return sum(count for _, count in hits), excerpt[start:start + chars]
+
+
+def project_mentions(notebook: Notebook, handles: list[str], *, max_files: int = 12,
+                     chars: int = 2400) -> tuple[list[dict], str]:
+    """Read the owner's record of a subject whose messages rem cannot see.
+
+    A client lead's page found nothing in mail or typed sessions, although the
+    owner's delivery notes named them (2026-10-16). Notes are the owner's record,
+    never the subject's own messages or proof of their contact details.
+    """
+    names = [name for handle in handles if (name := handle.strip()) and not is_address(name)
+             and len(name) >= (2 if re.search(r"[\u3400-\u9fff]", name) else 4)]
+    if not names:
+        return [], "project documents: none name the subject (no identifying name supplied)"
+    pattern = re.compile("|".join(re.escape(name) for name in dict.fromkeys(names)), re.I)
+    opted_in = opted_in_folders(notebook.root)
+    roots = {Path(path).expanduser().resolve() for record in notebook.list("projects")
+             for path in project_paths(collapse_worktree_paths(notebook.read(record)))
+             if Path(path).expanduser().is_dir() and not Path(path).expanduser().is_symlink()
+             and not _private_folder(str(Path(path).expanduser().resolve()), opted_in)}
+    found, seen, real, skipped = [], set(), {}, []
+    for root in sorted(roots):
+        documents = _project_documents(root)
+        if documents is None:
+            skipped.append(str(root))
+        for path in documents or ():
+            if _private_folder(str(path), opted_in):
+                continue
+            # Cached names can be deleted or replaced by links while other pages run.
+            # A folder resolved once per call: resolving every document was most of
+            # this function at 16 workers (2026-10-20).
+            if path.parent not in real:
+                real[path.parent] = path.parent.resolve() == path.parent
+            if path in seen or not real[path.parent] or path.is_symlink() or not path.is_file():
+                continue
+            seen.add(path)
+            text = _project_text(path)
+            # One pass of the name pattern over the raw note first: the secret scrub and
+            # line split ran on all 17.7M characters of notes for every person, 11.8 s
+            # a page; skipping notes that never name them made it 2.0 s (2026-10-20).
+            if not pattern.search(text) and not pattern.search(SCRUBBED):
+                continue
+            count, text = _mention_excerpt(text, pattern, chars)
+            if count:
+                found.append((count, path, text))
+    items = []
+    for _, path, text in sorted(found, key=lambda row: (-row[0], str(row[1])))[:max_files]:
+        items.append({"role": "project-file", "source": "file:" + str(path), "file": str(path),
+                      "snapshot_kind": "local-file", "captured_at": datetime.now(timezone.utc).isoformat(),
+                      "timestamp": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(),
+                      "timestamp_scope": "File modification time, not the date anything in it happened.",
+                      "input_scope": "Excerpts of the owner's own project document around mentions of the subject; "
+                                     "written by the owner, not by the subject; a quote here is the owner's record "
+                                     "of what someone said, never their own message.",
+                      "text": text})
+    searched = len(roots) - len(skipped)
+    coverage = (f"project documents: {len(found)} file(s) name the subject in {searched} project folder(s) searched; "
+                f"excerpts read from {len(items)} file(s)")
+    if not found:
+        coverage = f"project documents: {searched} project folder(s) searched; none name the subject"
+    if skipped:
+        # Said by name: a page with no notes from a folder must not read as one the folder never mentions.
+        coverage += (f"; skipped {len(skipped)} project folder(s) not listed within "
+                     f"{DOCUMENT_LIST_SECONDS:g} seconds: {', '.join(skipped)}")
+    return items, coverage
+
+
 # Where a repository's current line is, in the order it is looked for.
 CURRENT_REFS = ("origin/HEAD", "origin/main", "origin/master", "main", "master")
 # A checkout whose HEAD is this much older than the newest session is not what is being worked on.
@@ -333,7 +640,7 @@ STALE_CHECKOUT_DAYS = 14
 def _git(path: str, *args: str) -> str:
     import subprocess
     try:
-        done = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True, timeout=10)
+        done = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
@@ -357,7 +664,7 @@ def checkout_state(path: str, newest_session: str = "") -> str:
     come from origin/main (else main, else the most recently committed branch),
     and a HEAD weeks older than the project's newest session is named as stale.
     """
-    if not (Path(path) / ".git").exists():
+    if not is_repository(path):
         return ""
     head = _git(path, "log", "-1", "--format=%cI", "HEAD")
     if not head:
@@ -366,6 +673,10 @@ def checkout_state(path: str, newest_session: str = "") -> str:
     ref = next((r for r in CURRENT_REFS if _git(path, "rev-parse", "--verify", "--quiet", r + "^{commit}")), "") \
         or _git(path, "for-each-ref", "--sort=-committerdate", "--count=1", "--format=%(refname:short)", "refs/heads")
     lines = [f"Checkout {path}: branch {branch}, HEAD committed {head[:10]}."]
+    # 2026-10-21 spot check: `Repository: Unknown` beside a repo with a GitHub remote.
+    remote = _git(path, "remote", "get-url", "origin")
+    if remote:
+        lines.append(f"Remote origin: {re.sub(r'://[^/@]+@', '://', remote)}.")
     line_date = _git(path, "log", "-1", "--format=%cI", ref) if ref else ""
     if ref and line_date:
         version = _version_at(path, ref)
@@ -404,8 +715,10 @@ def _patient(call, *args, attempts: int = 5):
             name = type(error).__name__.lower()
             # Graph's HTTP 429 lost UNSW's page on a 16-worker init (2026-10-08): throttling waits, it does not fail.
             throttled = getattr(error, "status", None) == 429 or "HTTP 429" in str(error)
-            transient = throttled or any(part in name for part in ("timeout", "connecterror", "connectionerror")) \
-                or "timed out" in str(error).lower()
+            # A Gmail 500 on 2026-10-20 cost a 41-minute whole-page retry.
+            transient = (throttled or error_status(error) in SERVER_ERRORS
+                         or any(part in name for part in ("timeout", "connecterror", "connectionerror"))
+                         or "timed out" in str(error).lower())
             if not transient or attempt == attempts - 1:
                 raise
             time.sleep(2 ** attempt * (5 if throttled else 1))
@@ -421,49 +734,7 @@ def _mail_body(client, message_id: str, kind: str = "", root: Path | None = None
             if isinstance(body, str):
                 return body
     with _fetch_slot(kind):
-        return _patient(client.get_email_body, message_id)
-
-
-def _download(client, email_id: str, folder: str):
-    """The two mailboxes save attachments through different doors.
-
-    Outlook: `download_attachments(email_id, out_dir)` -> list of paths.
-    Gmail (its mailbox mixin): `download_attachments(email_id, directory, *,
-    all_attachments=...)` -> a result dict, because it also reports partial
-    saves and budget stops. Both are asked the way they expect.
-    """
-    import inspect
-    parameters = inspect.signature(client.download_attachments).parameters
-    if "all_attachments" in parameters:
-        return client.download_attachments(email_id, folder, all_attachments=True)
-    return client.download_attachments(email_id, folder)
-
-
-def _attachment_files(client, kind: str, message_id: str, attachments_dir: Path) -> tuple[str, list[str], str]:
-    """A message's saved attachments, asking the provider only the first time."""
-    short = hashlib.sha256(message_id.encode()).hexdigest()[:12]
-    folder = attachments_dir / kind / short
-    done = folder / ".fetched"
-    if done.is_file():
-        return short, sorted(str(p) for p in folder.iterdir() if p.is_file() and p.name != ".fetched"), ""
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        with _fetch_slot(kind):
-            paths = _saved_paths(_patient(_download, client, message_id, str(folder))) or []
-    except Exception as error:  # noqa: BLE001 -- one bad attachment is not the run
-        return short, [], type(error).__name__
-    done.touch()
-    return short, paths, ""
-
-
-def _saved_paths(result) -> list[str]:
-    """Whatever a download returned, the files that are now on disk."""
-    if isinstance(result, dict):
-        # Gmail's mixin: {'items': [{'status': 'saved', 'path': ...} | {'status': 'failed', ...}],
-        # 'complete': bool}. A row without a path was not saved; it is not a file.
-        return [str(row["path"]) for row in result.get("items") or []
-                if isinstance(row, dict) and row.get("path") and row.get("status", "saved") == "saved"]
-    return [str(f) for f in (result or [])]
+        return read_mail(partial(_patient, client.get_email_body), message_id, provider=kind, root=root)
 
 
 def _matches(row: dict, handles: list[str], mine: set) -> bool:
@@ -480,14 +751,17 @@ def _server_term(kind: str, domain: str) -> str:
     investigation in 1.9.0a3 fail (#1981), while `participants:unsw` answers.
     The label is looser; `_matches` keeps only mail on the domain itself.
     """
-    return domain.split(".")[0] if kind == "outlook" else domain
+    from .org_map import organisation
+    # 2026-10-20: participants:mail returned 352 rows and gathering took 816 s
+    # for four quotes. Search the organisation, not a sending subdomain.
+    return organisation(domain).split(".")[0] if kind == "outlook" else domain
 
 
 def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscriptions: dict,
            progress=None, attachments_dir: Path | None = None,
            sent_only: bool = False, mail_skipped: str = "", stage_progress=None,
            quick: bool = False, archive_root: Path | None = None,
-           record: str = "") -> tuple[list[dict], list[str]]:
+           record: str = "", mail_filter=None, lock_held=False) -> tuple[list[dict], list[str]]:
     """Everything every source holds about the subject, oldest first, plus what was searched.
 
     `sent_only` is the owner's own page: every message in a mailbox involves
@@ -500,11 +774,15 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=days)
     items, coverage = [], []
-    own_addresses = set()
+    mailbox_addresses = {kind: {a.lower() for a in client.my_addresses()} for kind, client in clients.items()}
+    own_addresses = set().union(*mailbox_addresses.values())
     # An org is its domain: "unsw.edu.au" or "@unsw.edu.au" on the page. Only
-    # for org pages -- a person's "vern.chan" alias is shaped like a domain too.
+    # for org pages -- a person's "rowan.ashdown" alias is shaped like a domain too.
     domains = sorted({match[1] for h in handles if (match := DOMAIN_HANDLE.match(h))}) \
         if record.startswith("orgs/") else []
+    left_out, archived_left_out = set(), {}
+    notices = notice_addresses(archive_root) if domains and archive_root is not None else set()
+    known = known_addresses(archive_root) if domains and archive_root is not None else set()
     archived = None
     if archive_root is not None and record.startswith("people/"):
         from .mail_archive import person_material
@@ -512,8 +790,15 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
     elif archive_root is not None and domains:
         from .mail_archive import domain_material
         archived = domain_material(archive_root, domains, contact_addresses=[h for h in handles if is_address(h)],
-                                   include_observed=True)
+                                   include_observed=True, left_out=archived_left_out)
+    elif archive_root is not None and record.startswith('knowledge/'):
+        from .mail_archive import topic_material
+        archived = topic_material(archive_root, handles)
     cached_by_provider, cached_start, cached_end = archived if archived else ({}, None, None)
+    # Count exclusions through the same date and subscription checks as kept mail.
+    for (kind, native), when in archived_left_out.items() if archived else []:
+        cached_by_provider.setdefault(kind, []).append({
+            'timestamp': when, '_mail_id': native, '_org_excluded': True})
     # A mailbox the user unsubscribed after init stays out, archive or not.
     cached_by_provider = {kind: rows for kind, rows in cached_by_provider.items()
                           if not subscriptions.get(kind, {}).get("unsubscribed")}
@@ -535,14 +820,14 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
             share = f" ({on_disk:,} of {target:,} bodies saved so far)"
     for kind in dict.fromkeys([*clients, *cached_by_provider]):
         client = clients.get(kind)
-        mine = {a.lower() for a in client.my_addresses()} if client else set()
+        mine = mailbox_addresses.get(kind, set())
         if sent_only:
             # Each mailbox knows only its own login. The owner's other addresses
             # are the owner too, not correspondents to search the server for: a
             # first `investigate me` searched for them and found 6 of ~150 mails.
             mine |= {h for h in handles if is_address(h)}
         own_addresses.update(mine)
-        local, undated = [], 0
+        local, undated, seen = [], 0, set()
         for item in cached_by_provider.get(kind, []):
             # A saved mail with an unreadable date is that mail's gap, not the
             # run's: one naive Gmail Date stopped `investigate me` (#2013).
@@ -551,31 +836,61 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
             except RemError:
                 undated += 1
                 continue
-            if start <= when < end and (not sent_only or item["role"] == "user"):
-                local.append(item)
+            if not start <= when < end:
+                continue
+            if item.get('_org_excluded'):
+                left_out.add((kind, item['_mail_id']))
+            elif not sent_only or _address(item.get('speaker', '')) in mine or item['role'] == 'user':
+                seen.add(item['_mail_id'])
+                headers = {**item.get('participants', {'from': item.get('speaker', '')}), 'subject': item.get('subject', '')}
+                if mail_filter and not mail_filter(headers, item['text']):
+                    continue
+                local.append({**item, 'role': 'user'} if sent_only else item)
         if undated:
             coverage.append(f"{kind}: {undated} saved message(s) skipped for an unreadable date")
         items.extend(local)
-        attached = 0
+        attached, gone = 0, []
+
+        # A mail deleted or moved since it was listed is that mail's gap, never the page's: one Graph 404 ended
+        # 16 turns in a row on 2026-11-12, and parking the page "until it changes" could last for ever (#3101).
+        # A body REM saved is read from the archive first (_mail_body); otherwise the mail is left out and said.
+        def attachment_metadata(message_id: str) -> list[dict]:
+            try:
+                with _fetch_slot(kind):
+                    return read_mail(partial(_patient, client.list_attachments), message_id,
+                                     provider=kind, root=archive_root, operation='attachments')
+            except MissingMail:
+                if message_id not in gone:
+                    gone.append(message_id)
+                return []
+
+        def fetch_body(message_id: str) -> str | None:
+            try:
+                return _mail_body(client, message_id, kind=kind, root=archive_root)
+            except MissingMail:
+                if message_id not in gone:
+                    gone.append(message_id)
+                return None
 
         def add_attachments(message_id: str, sender: str, stamp: str, subject: str, scope: str = "",
-                            fetched=None) -> None:
+                            metadata=None) -> None:
             nonlocal attached
-            if attachments_dir is None or not hasattr(client, "download_attachments"):
+            if attachments_dir is None or not hasattr(client, "list_attachments"):
                 return
-            from .attachments import extract_text
-            short, paths, error = fetched or _attachment_files(client, kind, message_id, attachments_dir)
-            if error:
-                coverage.append(f"{kind}:{short}: attachments could not be saved ({error})")
-            for saved in paths:
-                attached += 1
-                items.append({"role": "attachment", "speaker": sender, "timestamp": stamp,
-                              "subject": f"{subject} — {Path(saved).name}",
-                              "text": extract_text(Path(saved), limit=None), "file": saved,
-                              "source": f"{kind}:{short}:{Path(saved).name}",
-                              **({"relationship_scope": scope} if scope else {})})
+            if metadata is None:
+                metadata = attachment_metadata(message_id)
+            if not metadata:
+                return
+            attached += len(metadata)
+            short = hashlib.sha256(message_id.encode()).hexdigest()[:12]
+            items.append({"role": "attachments-index", "speaker": sender, "timestamp": stamp,
+                          "subject": subject, "attachments": metadata,
+                          "reference": f"{kind}:{message_id}",
+                          "source": f"investigation:attachments-index:{kind}:{short}",
+                          "text": json.dumps({"mail_id": message_id, "provider": kind,
+                                              "attachments": metadata}, ensure_ascii=False),
+                          **({"relationship_scope": scope} if scope else {})})
 
-        seen = {item["_mail_id"] for item in local}
         intervals = [(start, end)]
         if archived and kind in cached_by_provider and kind in complete_kinds:
             intervals = ([(start, min(end, cached_start))] if start < cached_start else [])
@@ -590,33 +905,39 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
                 coverage.append(f"{kind}: {searched}; {len(intervals)} uncovered interval(s), provider unavailable")
             else:
                 coverage.append(f"{kind}: {searched}; requested body interval covered by local archive; "
-                                "attachments unavailable without provider")
+                                "attachment metadata unavailable without provider")
             continue
-        # One server call per archived mail, in sequence, was most of a heavy
-        # page's 15-minute gather (2026-10-08); fetched once, then read from disk.
-        if attachments_dir is not None and hasattr(client, "download_attachments") and local:
+        if attachments_dir is not None and hasattr(client, "list_attachments") and local:
+            if stage_progress:
+                stage_progress(f"listing {kind} attachments", 0, len(local))
             with ThreadPoolExecutor(max_workers=10) as pool:
-                found = pool.map(lambda item: _attachment_files(client, kind, item["_mail_id"], attachments_dir), local)
-                for item, fetched in zip(local, found):
+                metadata = pool.map(attachment_metadata, (item["_mail_id"] for item in local))
+                for item, listed in zip(local, metadata):
                     add_attachments(item["_mail_id"], item["speaker"], item["timestamp"], item.get("subject", ""),
-                                    item.get("relationship_scope", ""), fetched)
+                                    item.get("relationship_scope", ""), listed)
         # Only a whole address goes to the server: a page line with prose or a
         # citation in it made Gmail match 677 unrelated mails (#1954). A bare
         # domain is not an address; org pages search it through `domains` above.
         emails = sorted({h.strip() for h in handles if is_address(h) and h not in mine})
         unavailable = None
+        if stage_progress and intervals:
+            stage_progress(f"searching {kind} mail")
         for begin, finish in intervals:
-            if domains and hasattr(client, "list_with"):
+            if record.startswith('knowledge/') and hasattr(client, 'list_search'):
+                terms = ['"' + handle.replace('"', '') + '"' for handle in handles]
+                rows = [row for term in terms for row in (_patient(client.list_search, term, TOPIC_RESULTS) or [])
+                        if start <= timestamp(str(row['date'])) < end]
+                searched += f"; searched mail text for {', '.join(terms)}; bounded to {TOPIC_RESULTS} results per alias"
+            elif domains and hasattr(client, "list_with"):
                 # One server query per domain rather than every header in the
                 # window. The server may match loosely; the handles still decide
                 # what is kept. A university's mail runs past list_with's
                 # 1,000-row default.
-                terms = [_server_term(kind, domain) for domain in domains] + emails
+                terms = list(dict.fromkeys([_server_term(kind, domain) for domain in domains] + emails))
                 try:
                     rows = [r for term in terms
                             for r in (_patient(partial(client.list_with, max_results=DOMAIN_RESULTS),
-                                               term, begin.isoformat(), finish.isoformat()) or [])
-                            if on_domains(r, domains) or set(participants(r)).intersection(emails)]
+                                               term, begin.isoformat(), finish.isoformat()) or [])]
                 except ProviderCredentialError as error:
                     # One mailbox failing is that mailbox's gap, not the page's:
                     # a Graph 500 used to end the whole investigation before
@@ -640,10 +961,14 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
                     if progress:
                         progress(kind, stop, len(rows))
                     cursor = stop
-                rows = [r for r in rows if (on_domains(r, domains) or set(participants(r)).intersection(emails)
-                        if domains else _matches(r, handles, mine))]
-                searched += f"; scanned {len(rows)} matched mails"
+                if not domains:
+                    rows = [r for r in rows if _matches(r, handles, mine)]
+                searched += f"; scanned {len(rows)} candidate mails"
             for row in rows:
+                if domains and not org_mail(row, domains, own_addresses, notices, known, set(emails)):
+                    if on_domains(row, domains):
+                        left_out.add((kind, row['id']))
+                    continue
                 if row["id"] not in taken and (not sent_only or _address(row["from"]) in mine):
                     taken.add(row["id"])
                     hit.append(row)
@@ -655,14 +980,19 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
         if sent_only:
             searched += ", kept the owner's own sent mail"
         mail_to_read = sorted(hit, key=lambda r: str(r["date"]))
+        if stage_progress and mail_to_read:
+            # Named before the bodies are asked for: the first ten used to be counted as the search.
+            stage_progress(f"gathering {kind} mail", 0, len(mail_to_read))
         with ThreadPoolExecutor(max_workers=min(len(mail_to_read) or 1, 20)) as pool:
-            bodies = pool.map(partial(_mail_body, client, kind=kind, root=archive_root),
-                              (row["id"] for row in mail_to_read))
+            bodies = pool.map(fetch_body, (row["id"] for row in mail_to_read))
             for number, (r, body) in enumerate(zip(mail_to_read, bodies), 1):
+                if body is None:
+                    continue
                 provenance = {}
                 if archive_root is not None:
                     from .mail_archive import retain_message
-                    saved = retain_message(archive_root, kind, r, body, fetched_at=datetime.now(timezone.utc).isoformat())
+                    saved = retain_message(archive_root, kind, r, body, fetched_at=datetime.now(timezone.utc).isoformat(),
+                                           **({"lock_held": True} if lock_held else {}))
                     body = saved["body"]
                     provenance = {key: saved[key] for key in ("input_scope", "retained_at", "body_format") if saved.get(key)}
                     if saved.get("fetched_at"):
@@ -671,9 +1001,14 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
                                 for key in ("date", "from", "to", "cc", "subject")}}
                 head, _, rest = body.partition("--- Email Body ---")
                 body = head + "--- Email Body ---" + strip_noise(strip_quoted(rest)) if rest else strip_noise(strip_quoted(body))
+                if record.startswith('knowledge/') and not any(h in (body + ' ' + r.get('subject', '')).lower() for h in handles):
+                    continue
+                # Filter before creating evidence or reading attachments: unrelated owner mail stays private.
+                if mail_filter and not mail_filter(r, body):
+                    continue
                 own = _address(r["from"]) in mine or "@" not in _address(r["from"])
                 short = hashlib.sha256(r["id"].encode()).hexdigest()[:12]
-                scope = RELATED_ORG_SCOPE if domains and not on_domains(r, domains) else ""
+                scope = RELATED_ORG_SCOPE if domains and not org_member(r, domains, own_addresses) else ""
                 thread = r.get("thread_id") or r.get("thread") or ""
                 items.append({"role": "user" if own else "other", "speaker": r["from"],
                               "text": body, "timestamp": str(r["date"]),
@@ -686,10 +1021,13 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
                 add_attachments(r["id"], r["from"], str(r["date"]), r.get("subject", ""), scope)
                 if stage_progress and (number % 10 == 0 or number == len(mail_to_read)):
                     stage_progress(f"gathering {kind} mail", number, len(mail_to_read))
+        if gone:
+            coverage.append(f"{kind}: {len(gone)} message(s) skipped: {fetch_stalls.PHRASES['not_found']}")
+            coverage.append(f"{kind}: missing message IDs: {', '.join(sorted(gone))}")
         coverage.append(f"{kind} ({', '.join(sorted(mine))}): {searched} over {days} days, "
-                        f"{len(local) + len(hit)} matched, {len(local) + len(mail_to_read)} bodies read"
+                        f"{len(local) + len(hit)} matched, {len(local) + len(mail_to_read) - len(gone)} bodies read"
                         + (f", {len(local)} of them from the private mail archive" if local else "")
-                        + f", {attached} attachments read")
+                        + f", {attached} attachments indexed")
     for kind in ("outlook", "gmail"):
         if kind not in clients and kind not in covered_kinds:
             # Say it. A mailbox left out used to vanish from coverage, so the model
@@ -699,6 +1037,8 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
             why = (mail_skipped or ("unsubscribed by the user" if subscriptions.get(kind, {}).get("unsubscribed")
                    else f"not connected (co auth {'google' if kind == 'gmail' else 'microsoft'})"))
             coverage.append(f"{kind}: {why}; not searched")
+    if domains:
+        coverage.append(f"{len(left_out)} notice or owner-only messages on the domain left out")
     from .chat import CHAT_KINDS, collect_chat
     for name, sub in subscriptions.items():
         chat = sub.get("kind") in CHAT_KINDS
@@ -715,12 +1055,22 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
         if not Path(sub.get("root", "")).is_dir():
             coverage.append(f"{name}: source directory unavailable, not searched")
             continue
-        scoped = {**sub, "enabled": True, "consented": True, "since": start.isoformat()}
+        session_start = start if chat else max(start, end - timedelta(days=SESSION_WIDEST_DAYS))
+        if session_start > start:
+            coverage.append(f"{name}: sessions read from {session_start.date()}; "
+                            f"REM keeps a {SESSION_WIDEST_DAYS}-day session window")
+        scoped = {**sub, "enabled": True, "consented": True, "since": session_start.isoformat()}
         scanned, picked = 0, []
         is_owner = bool(own_addresses.intersection(handles))
+        opted_in = opted_in_folders(archive_root)
         read = collect_chat if chat else collect
 
         def related(item):
+            # A diary folder is never read for any page unless the owner opted it in by
+            # having its project page written (project_pages.private); its lines reached
+            # the owner's page as hotel bookings and a friend's address (2026-10-21).
+            if not chat and _private_folder(item.get("project") or item.get("cwd") or "", opted_in):
+                return False
             # A chat line says who said it; mail's rule for the owner applies:
             # what the owner wrote describes them, the whole chat does not.
             # sent_only is the owner's page even when no mailbox is connected
@@ -732,8 +1082,11 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
                 said += " " + item.get("speaker", "") + " " + item.get("correspondent", "")
             return any(h in said.lower() for h in handles)
         try:
+            missing = set()
             window, unfamiliar = _window_items(read, scoped, f"{name} {'chats' if chat else 'sessions'}",
-                                               stage_progress, archive_root)
+                                               stage_progress, archive_root, missing=missing)
+            if missing:
+                coverage.append(f"{name}: {len(missing)} vanished session file(s) skipped during read")
             scanned, picked = len(window), [i for i in window if related(i)]
             if unfamiliar:
                 coverage.append(f"{name}: {unfamiliar} user-slot message(s) in an unfamiliar format were not read")
@@ -775,15 +1128,16 @@ def _project_session_inputs(window: list[dict], picked: list[dict], subject: str
     sessions = {}
     for item in window:
         source = str(item.get("source", ""))
-        if item.get("role") == "user" and source.rpartition(":")[2].isdigit():
+        if item.get("role") == "user" and parse_session_source(source):
             sessions.setdefault(source.rpartition(":")[0], []).append(item)
     named = re.compile(rf"(?<!\w){re.escape(subject.strip())}(?!\w)", re.IGNORECASE)
     kept = []
     for item in picked:
         source = str(item.get("source", ""))
-        session, _, offset = source.rpartition(":")
-        crossed = offset.isdigit() and any(
-            int(row["source"].rpartition(":")[2]) < int(offset)
+        parsed = parse_session_source(source)
+        session = source.rpartition(":")[0]
+        crossed = parsed is not None and any(
+            parse_session_source(row["source"])[2] < parsed[2]
             and row.get("project") and row.get("project") != item.get("project")
             for row in sessions.get(session, []))
         if not crossed or named.search(item.get("text", "")):
@@ -799,15 +1153,17 @@ SESSION_REUSE_SECONDS = 600
 
 
 def _window_items(read, scoped: dict, label: str, stage_progress=None,
-                  archive_root: Path | None = None) -> tuple[list[dict], int]:
+                  archive_root: Path | None = None, missing: set | None = None) -> tuple[list[dict], int]:
     """All items `read` returns for `scoped`; one thread reads, the others wait for it."""
+    missing = missing if missing is not None else set()
     if read is collect and archive_root is not None:
         with _WINDOWS_LOCK:
-            return _session_window(scoped, label, stage_progress, archive_root)
+            return _session_window(scoped, label, stage_progress, archive_root, missing=missing)
     key = (read, json.dumps({**scoped, "since": scoped["since"][:10]}, sort_keys=True, default=str))
     with _WINDOWS_LOCK:
         kept = _WINDOWS.get(key)
         if kept and time.monotonic() - kept[0] < SESSION_REUSE_SECONDS:
+            missing.update(kept[2])
             return kept[1]
         items, cursor, told, unfamiliar = [], {}, 0, 0
         while True:
@@ -817,6 +1173,7 @@ def _window_items(read, scoped: dict, label: str, stage_progress=None,
             batch = read(scoped, cursor, 4_000, 20_000_000)
             items.extend(batch.items)
             unfamiliar += getattr(batch, 'unrecognised', 0)
+            missing.update(getattr(batch, "missing_files", []))
             if batch.progress == cursor:
                 break
             cursor = batch.progress
@@ -827,18 +1184,69 @@ def _window_items(read, scoped: dict, label: str, stage_progress=None,
                 told = len(items)
                 stage_progress(f"gathering {label}: {told:,} scanned", told)
         result = items, unfamiliar
-        _WINDOWS[key] = (time.monotonic(), result)
+        _WINDOWS[key] = (time.monotonic(), result, sorted(missing))
         return result
 
 
-SESSION_WINDOW_VERSION = 1  # Bump when source.collect changes which messages it accepts.
+SESSION_WINDOW_VERSION = 2  # Bump when source.collect changes which messages it accepts.
 # A first run is hours long; re-verifying every rollout each ten minutes held all
 # its workers behind one three-minute scan. Half an hour stale is fine for it.
 SESSION_MEMO_SECONDS = 1800
-SESSION_WIDEST_DAYS = 730  # the longest window a first run asks of coding sessions
+# How much of the store one batch walks before the window is saved (11-16).
+WINDOW_SCAN_BYTES = 512_000_000
 
 
-def _session_window(scoped: dict, label: str, stage_progress, root: Path) -> tuple[list[dict], int]:
+def _migrate_session_window(saved: dict, kind: str, *, root: Path) -> dict:
+    """v1 -> v2 excludes Codex exec prompts as subagent messages; checkpoints stay valid."""
+    from urllib.parse import unquote, urlsplit
+    from .source import _read_rollout
+
+    # 2026-10-20: a full session-window rebuild took ~42 s even at one worker.
+    # Only each referenced file's metadata changed how its cached items are accepted.
+    dropped, missing = set(), set(saved.get("missing_files", []))
+    for reference in dict.fromkeys(item["reference"] for item in saved["items"]):
+        path = Path(unquote(urlsplit(reference).path))
+        with _read_rollout(path, {}, kind) as (handle, meta, _, _digest):
+            if handle is None:
+                missing.add(path.relative_to(root).as_posix())
+            elif meta.get("subagent") or meta.get("skip"):
+                dropped.add(reference)
+    return {**saved, "version": SESSION_WINDOW_VERSION,
+            **({"missing_files": sorted(missing)} if missing else {}),
+            "items": [item for item in saved["items"] if item["reference"] not in dropped]}
+
+
+def warm_session_windows(root: Path, subscriptions: dict) -> None:
+    """Scan the session stores once, before page workers start.
+
+    Every worker's first gather waited on _WINDOWS_LOCK behind this scan, and
+    each page counted the wait as its own gathering (2026-10-20). A spawned
+    warm-up has its own interpreter; later gathers reuse the on-disk window.
+    """
+    since = (datetime.now(timezone.utc) - timedelta(days=SESSION_WIDEST_DAYS)).isoformat()
+    for name, sub in subscriptions.items():
+        if sub.get("kind") not in KINDS or sub.get("enabled") is False or not Path(sub.get("root", "")).is_dir():
+            continue
+        scoped = {**sub, "enabled": True, "consented": True, "since": since}
+        read_session_window(_window_items, collect, scoped, f"{name} sessions", None, root)
+
+
+def read_session_window(read, *args):
+    """Keep the warmer's existing source-level parse guard for the shared pass too."""
+    try:
+        return read(*args)
+    except RemError:
+        return None  # each page's gather reports an unreadable store in its coverage
+
+
+def session_window_cache(root: Path, scoped: dict) -> tuple[str, Path]:
+    identity = json.dumps({key: value for key, value in scoped.items() if key != "since"},
+                          sort_keys=True, default=str)
+    path = state_path(root, f"session-windows/{hashlib.sha256(identity.encode()).hexdigest()[:16]}.json")
+    return identity, path
+
+
+def _session_window(scoped: dict, label: str, stage_progress, root: Path, *, missing: set | None = None) -> tuple[list[dict], int]:
     """Reuse typed session messages across CLI runs; collect reads only changed files.
 
     Within one run the window is kept in memory for SESSION_MEMO_SECONDS: even
@@ -846,11 +1254,12 @@ def _session_window(scoped: dict, label: str, stage_progress, root: Path) -> tup
     three minutes on the owner's Mac, and each of a 16-worker init's people paid
     it in turn under the lock (1.9.1b3: 350 of a 363-second gather).
     """
-    identity = json.dumps({key: value for key, value in scoped.items() if key != "since"},
-                          sort_keys=True, default=str)
+    missing = missing if missing is not None else set()
+    identity, cache_path = session_window_cache(root, scoped)
     memo = ("session-window", str(root), identity)
     kept = _WINDOWS.get(memo)
     if kept and time.monotonic() - kept[0] < SESSION_MEMO_SECONDS and kept[1] <= timestamp(scoped["since"]):
+        missing.update(kept[4])
         since = timestamp(scoped["since"])
         return [item for item in kept[2] if timestamp(item["timestamp"]) >= since], kept[3]
     # Built once over the widest window any page asks for: a 180-day person and a
@@ -859,57 +1268,100 @@ def _session_window(scoped: dict, label: str, stage_progress, root: Path) -> tup
     requested = timestamp(scoped["since"])
     widest = min(requested, datetime.now(timezone.utc) - timedelta(days=SESSION_WIDEST_DAYS))
     scoped = {**scoped, "since": widest.isoformat()}
-    cache_path = state_path(root, f"session-windows/{hashlib.sha256(identity.encode()).hexdigest()[:16]}.json")
     saved = read_json(cache_path, {})
     since = timestamp(scoped["since"])
-    if (saved.get("version") != SESSION_WINDOW_VERSION or saved.get("subscription") != identity
-            or timestamp(saved["since"]) > since
-            or any(not (Path(scoped["root"]) / name).is_file() for name in saved["progress"])):
+    if (saved.get("version") not in (1, SESSION_WINDOW_VERSION) or saved.get("subscription") != identity
+            or timestamp(saved["since"]) > since):
         saved = {"version": SESSION_WINDOW_VERSION, "subscription": identity, "since": scoped["since"],
                  "items": [], "progress": {}, "unfamiliar": 0}
+    kept = _without_vanished_rollouts(saved, Path(scoped["root"]))
+    pruned, saved = kept is not saved, kept
+    if saved["version"] == 1:
+        saved = _migrate_session_window(saved, scoped.get("kind", "codex"), root=Path(scoped["root"]))
+        write_json(cache_path, saved)
     items, cursor = saved["items"], saved["progress"]
     unfamiliar, told = saved["unfamiliar"], len(items)
+    earlier_missing = set(saved.pop("missing_files", []))
+    missing.update(name for name in earlier_missing if not (Path(scoped["root"]) / name).is_file())
+    written = saved["progress"] if cache_path.is_file() and missing == earlier_missing and not pruned else None
     while True:
-        batch = collect({**scoped, "since": saved["since"]}, cursor, 4_000, 20_000_000)
+        batch = collect({**scoped, "since": saved["since"]}, cursor, 4_000, 20_000_000, scan_bytes=WINDOW_SCAN_BYTES)
         items.extend(batch.items)
         unfamiliar += batch.unrecognised
+        missing.update(batch.missing_files)
         if stage_progress and len(items) > told:
             told = len(items)
             stage_progress(f"gathering {label}: {told:,} scanned", told)
-        if batch.progress == cursor:
+        done, cursor = batch.progress == cursor, batch.progress
+        if written != cursor:
+            # Saved batch by batch: a build ended by next's deadline used to save nothing,
+            # so the next call read the same gigabytes and was ended at the same place.
+            write_json(cache_path, {**saved, "items": items, "progress": cursor, "unfamiliar": unfamiliar,
+                                    **({"missing_files": sorted(missing)} if missing else {})})
+            written = cursor
+        if done:
             break
-        cursor = batch.progress
-    if saved["progress"] != cursor or not cache_path.is_file():
-        write_json(cache_path, {**saved, "items": items, "progress": cursor, "unfamiliar": unfamiliar})
-    _WINDOWS[memo] = (time.monotonic(), timestamp(saved["since"]), items, unfamiliar)
+    _WINDOWS[memo] = (time.monotonic(), timestamp(saved["since"]), items, unfamiliar, sorted(missing))
     if timestamp(saved["since"]) < requested:
         items = [item for item in items if timestamp(item["timestamp"]) >= requested]
     return items, unfamiliar
 
 
+def _without_vanished_rollouts(saved: dict, root: Path) -> dict:
+    """The window without what a rollout that no longer exists gave it; one Codex compressed is followed.
+
+    Any rollout no longer a plain file used to discard the whole window, and Codex
+    compresses old sessions in place: from the first one compressed, every page
+    read the whole store again, on every call (11-16: 6.7 GB, past the deadline).
+    The messages of a compressed rollout are the same bytes at the same offsets."""
+    from .source import COMPRESSED
+    moved, gone = {}, set()
+    for name in saved["progress"]:
+        plain = root / name
+        if plain.is_file():
+            continue
+        packed = plain.with_name(plain.name + COMPRESSED)
+        if packed.is_file():
+            moved[plain.as_uri()] = packed.as_uri()
+        else:
+            gone.add(name)
+    if not moved and not gone:
+        return saved
+    lost = {(root / name).as_uri() for name in gone} | {(root / (name + COMPRESSED)).as_uri() for name in gone}
+    items = [{**item, "reference": moved.get(item.get("reference"), item.get("reference"))}
+             for item in saved["items"] if item.get("reference") not in lost]
+    progress = {name: entry for name, entry in saved["progress"].items() if name not in gone}
+    return {**saved, "items": items, "progress": progress}
+
+
 SEARCH_RESULTS = 20
 
 
-def mail_search(clients: dict, known: set | None = None):
+def mail_search(clients: dict, root: Path, known: set | None = None):
     """Read-only mail searches the model may ask for after its first turn (2026-10-01).
 
     The owner asked that a gap the gathered mail leaves (how two people met, a
-    role) can be searched for. The model has no network; this runs its queries
-    with `list_search`, reads up to SEARCH_RESULTS bodies, and returns them in
+    role) can be searched for. The model can research directly with network
+    and read-only CLIs; this optional mail bridge runs requested queries with
+    `list_search`, reads up to SEARCH_RESULTS bodies, and returns them in
     the gathered mail's shape and source ids, so they cite like the rest.
     """
+    from .mail_archive import retain_message
     from .scan import AUTOMATED_HINT
 
     def search(queries: list[str]) -> list[dict]:
         found, seen = [], set()
         for query in queries:
+            if query.startswith("github:"):
+                found += github_search(query)
+                continue
             for kind, client in clients.items():
                 mine = {a.lower() for a in client.my_addresses()}
                 try:
                     rows = _patient(client.list_search, query, 10) or []
                 except ProviderCredentialError as error:
                     # A query the provider will not parse is that query's answer, not
-                    # the page's end: Graph's 400 on one lead lost a whole Ody pass.
+                    # the page's end: Graph's 400 on one lead lost a whole Corin pass.
                     if error.status != 400 and error.code != "provider_unavailable":
                         raise
                     found.append({"role": "search-failure", "source": "", "query": query,
@@ -927,7 +1379,13 @@ def mail_search(clients: dict, known: set | None = None):
                         # results on one round, and a beehiiv letter and a bulk
                         # founders@ mailout passed the no-reply test (2026-10-10).
                         continue
-                    body = _patient(client.get_email_body, row["id"])
+                    try:
+                        body = read_mail(partial(_patient, client.get_email_body), row['id'], provider=kind, root=root)
+                    except MissingMail:
+                        continue
+                    # 2026-10-16 trial: Zia Tanaka's searched citation had no archived body.
+                    body = retain_message(root, kind, row, body,
+                                          fetched_at=datetime.now(timezone.utc).isoformat())["body"]
                     head, _, rest = body.partition("--- Email Body ---")
                     body = head + "--- Email Body ---" + strip_noise(strip_quoted(rest)) if rest else strip_noise(strip_quoted(body))
                     own = _address(row["from"]) in mine or "@" not in _address(row["from"])
@@ -936,6 +1394,69 @@ def mail_search(clients: dict, known: set | None = None):
                                   "source": f"{kind}:{hashlib.sha256(row['id'].encode()).hexdigest()[:12]}"})
         return found
     return search
+
+
+GITHUB_QUERY = re.compile(r"^github:([\w.-]+/[\w.-]+)(?:#(\d+)|\s+(.+))$")
+GITHUB_FIELDS = "number,title,author,createdAt,state,url"
+GITHUB_SOURCE = re.compile(r"github:[\w.-]+/[\w.-]+#\d+")
+
+
+def github_search(query: str) -> list[dict]:
+    """Read-only GitHub lookups a turn asks for, as citable items (2026-10-15).
+
+    Emrys Brandt opened #2443-#2446 on 2026-10-12, as he had promised. A turn
+    found them with its own `gh` call and cited the issue URLs, and the next
+    repair removed them: the audit reads only supplied originals. Run here,
+    they are supplied: `github:owner/repo#2443`, or `github:owner/repo <search>`.
+    """
+    match = GITHUB_QUERY.match(query.strip())
+    if not match:
+        return [{"role": "search-failure", "source": "", "query": query,
+                 "text": "write github:<owner/repo>#<number> or github:<owner/repo> <search words>"}]
+    repo, number, words = match.groups()
+    argv = (["gh", "issue", "view", number, "-R", repo, "--json", GITHUB_FIELDS + ",body"] if number else
+            ["gh", "search", "issues", "-R", repo, *words.split(), "--limit", "30", "--json",
+             GITHUB_FIELDS.replace("createdAt", "createdAt,repository")])
+    run = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    if run.returncode:
+        return [{"role": "search-failure", "source": "", "query": query, "text": f"gh: {run.stderr.strip()[:300]}"}]
+    rows = json.loads(run.stdout or "[]")
+    return [{"role": "github", "source": f"github:{repo}#{row['number']}", "query": query,
+             "speaker": (row.get("author") or {}).get("login", ""), "timestamp": row.get("createdAt", ""),
+             "subject": row.get("title", ""),
+             "text": f"{row.get('url', '')}\nState: {row.get('state', '')}\nAuthor: "
+                     f"{(row.get('author') or {}).get('login', '')}\nCreated: {row.get('createdAt', '')}\n"
+                     f"Title: {row.get('title', '')}\n\n{row.get('body') or ''}"[:6000]}
+            for row in (rows if isinstance(rows, list) else [rows])]
+
+
+def retain_cited_github(root: Path, items: list[dict], cited: set[str]) -> None:
+    """Kenji's first-run issue citations had no retained original to open (2026-10-16)."""
+    for item in items:
+        source, body = item.get("source"), item.get("text")
+        if (source not in cited or item.get("role") != "github"
+                or not isinstance(source, str)
+                or not GITHUB_SOURCE.fullmatch(source)
+                or not isinstance(body, str)):
+            continue
+        path = state_path(root, "github-sources/" + hashlib.sha256(source.encode()).hexdigest() + ".json")
+        write_json(path, {"source": source, "text": body, "timestamp": item.get("timestamp") or ""})
+
+
+def github_context(root: Path, source: str) -> dict | None:
+    """Read the latest retained issue fetched for a cited page."""
+    if not GITHUB_SOURCE.fullmatch(source):
+        return None
+    path = state_path(root, "github-sources/" + hashlib.sha256(source.encode()).hexdigest() + ".json")
+    saved = read_json(path, {})
+    body = saved.get("text")
+    if saved.get("source") != source or not isinstance(body, str):
+        return None
+    # Enrich retains discussions with comments; the audit must reach past long issue bodies.
+    excerpt = body.strip()[:40_000]
+    return {"excerpt": excerpt, "truncated": len(body.strip()) > len(excerpt),
+            "time": saved.get("timestamp") or "", "sender": "", "thread": "",
+            "source": "github", "input_scope": ""}
 
 
 def _split_item(item: dict, limit_chars: int, measure=None):
@@ -1025,16 +1546,57 @@ def digest_in_chunks(items: list[dict], config: dict, extractor=None, *, root: P
     return digests, usage
 
 
+ATTACHMENT_EXCERPT = 8000
+
+
+def _excerpt(item: dict) -> dict:
+    """A long attachment travels as its head and the file that holds the rest.
+
+    Corin's first round (2026-10-15) was one 14k-character generated report and
+    one message: agent-written PDFs and CSVs filled whole rounds while the
+    mail that set the relationship's terms stayed in files nobody opened.
+    """
+    text = item.get("text")
+    if item.get("role") != "attachment" or not isinstance(text, str) or len(text) <= ATTACHMENT_EXCERPT:
+        return item
+    rest = f"{len(text) - ATTACHMENT_EXCERPT:,} more characters"
+    where = f" in {item['file']}" if item.get("file") else ""
+    return {**item, "text": f"{text[:ATTACHMENT_EXCERPT]}\n[Excerpt: {rest}{where}.]"}
+
+
+def _thread_of(item: dict, threads: dict) -> str:
+    """The provider thread a message or its attachment belongs to; else the item alone."""
+    source = str(item.get("source") or "")
+    parent = ":".join(source.split(":")[:2])
+    return item.get("thread") or threads.get(parent) or source or str(id(item))
+
+
+def by_thread(items: list[dict]) -> list[dict]:
+    """Each thread whole and in order, threads ordered by their latest message.
+
+    Cut by date, a request sat in one round and its reply in the next, and
+    the page said "no reply is established" (Greta, Emrys 2026-10-15). A
+    thread read whole shows how it ended; the last round holds what is live.
+    """
+    threads = {i["source"]: i["thread"] for i in items if i.get("source") and i.get("thread")}
+    groups = {}
+    for item in items:
+        groups.setdefault(_thread_of(item, threads), []).append(item)
+    stamp = lambda i: str(i.get("timestamp") or "")
+    ordered = sorted((sorted(group, key=stamp) for group in groups.values()), key=lambda g: stamp(g[-1]))
+    return [item for group in ordered for item in group]
+
+
 def evidence_rounds(items: list[dict], room_bytes: int) -> list[list[dict]]:
-    """Oldest first, each round small enough to travel in the prompt, every item whole or split.
+    """Thread by thread, the most recently active last, each round small enough for the prompt.
 
     Laid out in files, the model read 3.6-8.7% of a large page's evidence
-    (2026-10-08 traces): Ody 4 of 143 files. A part in the prompt is read.
+    (2026-10-08 traces): Corin 4 of 143 files. A part in the prompt is read.
     """
     from .runner import readable_material
     measure = lambda parts: len(readable_material(parts).encode("utf-8"))
     rounds, current, size = [], [], 0
-    for item in sorted(items, key=lambda i: str(i.get("timestamp") or "")):
+    for item in by_thread([_excerpt(item) for item in items]):
         for part in _split_item(item, room_bytes, measure):
             weight = measure([part])
             if current and size + weight > room_bytes:
@@ -1063,14 +1625,44 @@ def known_addresses(root: Path) -> set:
 
 
 ROUND_NOTE = ("Round {number} of {total}: part {number} of the material, dated {first} to {last}, every item "
-              "in full. Read all of it. Improve the page with it, as you would improve code: add new facts, how "
-              "threads ended and decisions; change what it corrects; delete what it supersedes, repeats or settles. "
-              "The page should get better, not only longer. Then follow the leads it raises.")
+              "in full, each thread together, the most recently active last. Read all of it. Improve the page "
+              "with new facts, outcomes and decisions; correct what changed. Every quote already on the page "
+              "stays word for word, with its date and citation. If this part supersedes or settles it, keep the "
+              "quote and add the outcome; move the line to History where appropriate. Never replace an earlier "
+              "quote with a newer one: add new quotes beside the old ones; delete only unquoted repetition. "
+              "Keep earlier findings whose sources this part does not hold. Quote each new ask, offer, term, "
+              "refusal or decision in the speaker's exact words with its date. Then follow the leads it raises.")
+REPAIR_NOTE = ("Repair round: put each dropped quote below back word for word, with its date and citation, "
+               "in the section it belongs to. The prior lines give its context. Keep every other change; "
+               "add nothing else.\n\n{quotes}")
+# A person page's editor shapes the lead and who owes whom; a project's keeps its own shape.
+PERSON_SYNTHESIS_NOTE = ("Final round: all {total} parts of the material have been read in earlier rounds; nothing new "
+                  "is supplied. Edit the page whole into one account, as an editor would, starting from what the "
+                  "user sees first. The lead's three sentences say who they are to the user, what is live (who "
+                  "owes whom, the ask quoted, its date and any due date) and the user's next step. Open threads "
+                  "keeps only what is still owed, each line starting with who owes whom, the user's debts first; "
+                  "a thread moves to History only on evidence of an answer, delivery, cancellation or withdrawal "
+                  "for the matching ask. Age alone does not resolve an unanswered ask or promise; a passed meeting "
+                  "date alone does not settle preparation, follow-up or related promises. Keep old unresolved asks "
+                  "dated, with their outcome unknown, without inventing an agreed debt; a promise past its due date stays, "
+                  "overdue. An ask closes only on a reply about that "
+                  "ask: a later message on another topic closes nothing, and an ask nobody agreed to is '<Name> "
+                  "asked the user' or 'The user asked <Name>', never '<Name> owes'. History has one "
+                  "line per thread, newest first -- date, what it was about, how it ended. Insight says what no "
+                  "other section does, from two or more messages. Uncertainties are questions ending '?'. Keep "
+                  "every quote: compress by quoting, not retelling. Every 'he' or 'his' that means the user becomes "
+                  "'the user'. Then delete: repetition across sections, superseded "
+                  "statements, and every 'not established', 'unconfirmed' or 'in the supplied mail' clause -- "
+                  "state the dated fact instead, or move a doubt that changes the next step to Uncertainties "
+                  "(at most five). For a thread whose outcome you have not seen, request a mail search for the "
+                  "reply before writing so. Keep each cited fact you keep with its citation; add no claim without "
+                  "a citation on the page or from a search. This round supplies no evidence on purpose: its work "
+                  "is editing, so NO CHANGE is only right when the page already reads this way.")
 SYNTHESIS_NOTE = ("Final round: all {total} parts of the material have been read in earlier rounds; nothing new "
                   "is supplied. Edit the page whole into one account, as an editor would: delete repetition, "
                   "superseded statements and doubts that do not change what the user does next; merge what "
-                  "is said twice. Insight says what matters now; History has one line per thread -- date, what "
-                  "it was about, how it ended; Open threads keeps only what is still open; Uncertainties keeps at "
+                  "is said twice. Insight says what matters now; History, on a page that has it, has one line per thread -- date, what "
+                  "it was about, how it ended (add no heading the page's shape lacks); Open threads keeps only what is still open; Uncertainties keeps at "
                   "most five, each one that would change the next step. For a thread whose outcome is not "
                   "established, request a mail search for the reply before writing so. Keep each cited fact you "
                   "keep with its citation; add no claim without a citation on the page or from a search. "
@@ -1079,14 +1671,156 @@ SYNTHESIS_NOTE = ("Final round: all {total} parts of the material have been read
 EDITING_NOTE = ("Editing round: an edit of the page, not an investigation. There is no material in this turn; "
                 "do not open evidence files, do not request searches, do not follow the investigation steps. "
                 "The page still says what is not known in {count} line(s) outside Uncertainties, listed below by "
-                "section. Make exactly one edit per listed line: rewrite it as what its citation does establish "
-                "(the ask, the date, who owes what) and drop the clause about what is not known; or move it under "
-                "Uncertainties if the doubt would change the user's next step (five there at most); or delete it. "
-                "Add no claim, no source and no new line about what is not evidenced. Then end. NO CHANGE is not "
-                "an answer to this round.\n\n{lines}")
+                "section. Make exactly one edit per listed line: replace the clause about what is not known with "
+                "the dated fact that is known (\"no reply since 2026-10-12\") and keep the rest of the sentence, "
+                "its facts, quotes and every citation (the ask, the date, who owes what); a doubt that changes "
+                "the user's next step becomes an Open threads line or a question under Uncertainties (five "
+                "there at most). Never delete a line, the lead, a paragraph, a quote or a cited fact. Add no claim, no source and no new "
+                "line about what is not evidenced. Then end. NO CHANGE is not an answer to this round.\n\n{lines}")
+QUOTE_NOTE = ("Quote round: an edit, not an investigation. The page has {quotes} quotes from {messages} cited "
+              "messages and {insight} Insight bullets. For each cited message that holds an ask, offer, term, "
+              "decision, refusal or how someone asks to be reached, put the speaker's exact words on the line "
+              "that uses it as “…” (YYYY-MM-DD) [n], replacing the paraphrase. Copy character for character "
+              "from the originals below, in the original language. Bring Insight to {insight_target}–4 bullets, "
+              "each a finding "
+              "resting on two or more cited messages. Add no new claim, no new source. Delete nothing cited. Then end.")
 
 
-def editing_turn(runner, notebook: Notebook, record: str, config: dict, stage_progress=None):
+# #3105: the task for a page investigated before. The rewrite cost grew with the page, not
+# with what was new, and lost lines: "the rewrite dropped 4 quotes the page had".
+APPEND_NOTE = ("Update, not a rewrite: this page was last investigated {last}. The material in this turn is only "
+               "what arrived since then (and, where a new mail answers an older one, that older original for "
+               "comparison). Your task is additions and corrections, nothing else.\n"
+               "- Add what the new material establishes: new facts, asks, offers, decisions and outcomes, each "
+               "with its date and citation, quoting the speaker's exact words for an ask, offer, term, refusal "
+               "or decision. Put each where it belongs: a new History line, a new Open threads line, a new "
+               "bullet in its section, or a Facts value.\n"
+               "- Correct a line the new material contradicts in place, and keep the old value with when it "
+               "stopped being true: \"Role: Head of Design [9] (was Senior Designer until 2026-10-01 [3])\". "
+               "A thread that the new material settles keeps its line, with the outcome and its date added; "
+               "move it to History only with that outcome.\n"
+               "- Never remove a line, a quote, a citation or a source. Never reword, merge or reorder a line "
+               "the new material does not touch. Do not edit the page whole, tidy it or shorten it: the "
+               "program compares your draft with this page and puts back every cited line you drop.\n"
+               "- The lead may change only to say what is live now; keep its quotes.\n"
+               "- Older threads and attachments the new material continues are in the notebook's own archive: "
+               "mail under {archive}/mail/messages (search with rg -il for the subject line, the thread or the "
+               "sender) and attachments under {archive}/attachments. Read what the new mail points to there "
+               "before writing that a thread has no earlier ask or no reply.\n"
+               "- If nothing in the new material changes the page, answer NO CHANGE.")
+
+
+def append_note(root: Path, last) -> str:
+    return APPEND_NOTE.format(last=last.isoformat() if last else "before", archive=root / ".state")
+
+
+def _quote_counts(page: str) -> tuple[int, int]:
+    """Prose quotes and Insight bullets, excluding sources and fenced examples."""
+    from .page_review import QUOTE, prose
+    body = prose(page).partition('\n## Sources\n')[0]
+    insight = body.partition('\n## Insight\n')[2].split('\n## ', 1)[0]
+    return len(QUOTE.findall(body)), len(re.findall(r'(?m)^[-*] +\S', insight))
+
+
+def falls_short(page: str, *, min_insight: int = 2) -> tuple[int, int, int] | None:
+    """Quote, source and Insight counts; the owner's three-bullet target includes sessions."""
+    from .page_review import prose
+    from .reader_model import SOURCE
+    sources = prose(page).partition('\n## Sources\n')[2].split('\n## ', 1)[0]
+    messages, dates = set(), set()
+    for match in SOURCE.finditer(sources):
+        if min_insight == 3 or match[2].startswith(('gmail:', 'outlook:')):
+            messages.add(match[2])
+            metadata = sources[match.end():].split('\n', 1)[0]
+            date = re.search(r'\b\d{4}-\d{2}-\d{2}\b', metadata)
+            if date:
+                dates.add(date[0])
+    quotes, insight = _quote_counts(page)
+    floor = 10 if len(messages) > 5 else 6
+    if len(messages) > 3 and (quotes < floor or insight < min_insight and (min_insight == 3 or len(dates) >= 2)):
+        return quotes, len(messages), insight
+    return None
+
+
+def prepare_quotes(notebook, record, rounds, counts, context=(), *, insight_target=2, page=None):
+    from .page_review import prose
+    from .reader_model import SOURCE
+    from .runner import RunFailed
+    page = notebook.read(record) if page is None else page
+    cited = {source for _, source in SOURCE.findall(
+        prose(page).partition('\n## Sources\n')[2].split('\n## ', 1)[0])}
+    quotes, messages, insight = counts
+    items = [{"role": "page", "record": record, "source": "investigation:page",
+              "timestamp": datetime.now(timezone.utc).isoformat(),
+              "text": f"The page as it stands, at {record}. This turn edits only the lines listed in the round "
+                      f"note:\n\n{page}"},
+             {"role": "round", "source": "investigation:round",
+              "text": QUOTE_NOTE.format(quotes=quotes, messages=messages, insight=insight,
+                                        insight_target=insight_target)},
+             # The facts item too: without it the audit refuted the computed First
+             # contact and promotion could not put it back (2026-10-20, 3 of 5 pages).
+             *[item for item in context if item.get("role") == "facts"],
+             *[item for part in rounds for item in part if item.get('source') in cited]]
+    return items
+
+
+def quote_turn(runner, notebook: Notebook, record: str, rounds: list[list[dict]], counts: tuple[int, int, int],
+               config: dict, stage_progress=None, context=(), *, insight_target=2):
+    """One edit with only the page's cited originals, so exact words can replace paraphrases."""
+    from .runner import RunFailed
+    items = prepare_quotes(notebook, record, rounds, counts, context, insight_target=insight_target)
+    if stage_progress:
+        stage_progress("quote round")
+    try:
+        return runner(notebook, items, config, stage="investigate")
+    except RunFailed as error:
+        return {"usage": error.usage, "refused": str(error), "changed": []}
+
+
+def quote_pass(runner, notebook: Notebook, record: str, parts: list[list[dict]], config: dict,
+               stage_progress=None, context=()) -> dict | None:
+    """The quote turn when a person page falls short, kept only if it lost nothing; None when not due.
+
+    Both a one-turn investigation and a run of rounds end here: the 2026-10-20
+    reruns' thinnest page (3 quotes) was a one-turn page.
+    """
+    owner = (read_json(state_path(notebook.root, 'map.json'), {}).get('owner') or {}).get('record')
+    insight_target = 3 if record == owner else 2
+    counts = falls_short(notebook.read(record), min_insight=insight_target) if record.startswith('people/') else None
+    if counts is None:
+        return None
+    page = notebook.read(record)
+    out = quote_turn(runner, notebook, record, parts, counts, config, stage_progress, context,
+                     insight_target=insight_target)
+    reason, _ = _keep_unless_lost(notebook, record, page, out.get("refuted_claims", []))
+    refused = [out["refused"]] if out.get("refused") else []
+    if reason:
+        _restore_page(notebook, record, page, out.get("refuted_claims", []))
+        refused.append(f"Quote round rejected: {reason}")
+    quotes_after, insight_after = _quote_counts(notebook.read(record))
+    return {**out, "refused": refused, "changed": [] if reason else out.get("changed", []),
+            "report": "" if reason else out.get("report", ""),
+            "counts": {"quotes": [counts[0], quotes_after], "insight": [counts[2], insight_after]}}
+
+
+def prepare_editing(notebook, record, context=(), *, page=None):
+    from .page_review import hedged_lines
+    page = notebook.read(record) if page is None else page
+    before = hedged_lines(page)
+    if not before:
+        return None
+    note = EDITING_NOTE.format(count=len(before), lines="\n".join(f"- {section}: {line}" for section, line in before))
+    items = [{"role": "page", "record": record, "source": "investigation:page",
+              "timestamp": datetime.now(timezone.utc).isoformat(),
+              "text": f"The page as it stands, at {record}. This turn edits only the lines listed in the round "
+                      f"note:\n\n{page}"},
+             {"role": "round", "source": "investigation:round", "text": note},
+             # The facts the audit judges contact dates against (see quote_turn).
+             *[item for item in context if item.get("role") == "facts"]]
+    return items
+
+
+def editing_turn(runner, notebook: Notebook, record: str, config: dict, stage_progress=None, context=()):
     """One turn that edits the hedged lines the final round left, if any (#2343).
 
     The final round answered NO CHANGE on 6 of 17 pages in the 2026-10-10 trial
@@ -1101,19 +1835,41 @@ def editing_turn(runner, notebook: Notebook, record: str, config: dict, stage_pr
     before = hedged_lines(notebook.read(record))
     if not before:
         return [], [], None
-    note = EDITING_NOTE.format(count=len(before), lines="\n".join(f"- {section}: {line}" for section, line in before))
-    items = [{"role": "page", "record": record, "source": "investigation:page",
-              "timestamp": datetime.now(timezone.utc).isoformat(),
-              "text": f"The page as it stands, at {record}. This turn edits only the lines listed in the round "
-                      f"note:\n\n{notebook.read(record)}"},
-             {"role": "round", "source": "investigation:round", "text": note}]
+    items = prepare_editing(notebook, record, context)
     if stage_progress:
         stage_progress("editing round")
+    page = notebook.read(record)
     try:
         out = runner(notebook, items, config, stage="investigate")
     except RunFailed as error:
         out = {"usage": error.usage, "refused": str(error), "changed": []}
+    if _cut_too_much(page, notebook.read(record)):
+        # Corin Marsh, 2026-10-15: told it could delete a hedged line, the turn took
+        # the lead, the term-sheet paragraph and its Signing entity: 6.6k -> 3.9k.
+        notebook.write(record, page)
+        out = {**out, "refused": "Editing round cut the lead or a third of the page; kept the page before it",
+               "changed": []}
+    else:
+        # A hedge is rewritten, never deleted with what it cited: three trial runs of
+        # this turn lost 0-4 quotes and 3-11 sources across eight pages (2026-10-20).
+        kept = keep_editing(page, notebook.read(record))
+        if kept != notebook.read(record):
+            notebook.write(record, kept)
     return before, hedged_lines(notebook.read(record)), out
+
+
+def keep_editing(page, edited):
+    from .page_review import fold_history, hedged_lines, restore_dropped, strip_hedge
+    kept = restore_dropped(page, edited)
+    hedged = {line for _, line in hedged_lines(kept)}
+    return fold_history("\n".join(strip_hedge(line) if line.strip() in hedged else line
+                                 for line in kept.split("\n")))
+
+
+def _cut_too_much(before: str, after: str) -> bool:
+    """An edit of hedges that emptied the lead or removed over a third of the page."""
+    from .runner import _lead
+    return bool(_lead(before)) and not _lead(after) or len(after) < len(before) * 2 // 3
 
 
 def _round_room(record: str, owner: bool, fixed: list[dict]) -> int:
@@ -1124,53 +1880,177 @@ def _round_room(record: str, owner: bool, fixed: list[dict]) -> int:
     return max(INLINE_LIMIT - used, 20_000)
 
 
+def _keep_unless_lost(notebook: Notebook, record: str, before: str, refuted=()) -> tuple[str, list[str]]:
+    """Keep carried evidence: connectonion's sixth round paraphrased all fifteen
+    owner quotes away; oo-api's synthesis gutted eight rounds' work (2026-10-15)."""
+    from .page_review import KEEP_SHARE, QUOTE, drop_claims, enumeration_only, prose, shrinkage
+    # 2026-10-16 trial: orgs/unsw-edu-au's people links put its mapped stub
+    # over the floor; all four rounds lost to replacing enumeration metadata.
+    if enumeration_only(before):
+        return '', []
+    if refuted:
+        before, _ = drop_claims(record, before, refuted)
+    after = notebook.read(record)
+
+    def normalise(text):
+        return ' '.join(re.sub(r'''\\+(["'“”‘’])''', r'\1', text).split()).casefold()
+
+    # 2026-10-20: 2 of 4 parts were refused in each of 3 owner runs; one
+    # carried quote only differed by JSON-escaped quotation marks.
+    old = {normalise(quote): quote for quote in QUOTE.findall(prose(before))}
+    kept = set(old) & {normalise(quote) for quote in QUOTE.findall(prose(after))}
+    reason = (f'Turn kept {len(kept)} of the page\'s {len(old)} quotes; restored the prior page'
+              if len(old) >= 3 and len(kept) < len(old) * KEEP_SHARE else shrinkage(before, after))
+    return reason, [old[key] for key in old if key not in kept] if reason.startswith('Turn kept') else []
+
+
+def _restore_page(notebook: Notebook, record: str, before: str, refuted=()) -> None:
+    from .page_review import drop_claims
+    if refuted:
+        before, _ = drop_claims(record, before, refuted)
+    notebook.write(record, before)
+
+
+def _repair_quotes(runner, notebook, record, page_item, context, before, lost, out, config, stage_progress):
+    """One repair on the candidate: the refused owner turns cost 7–15 min each (2026-10-20)."""
+    from .runner import RunFailed, _add_usage
+    quotes = '\n'.join(f'- “{quote}”\n  Prior line: '
+                       + next((line for line in before.splitlines() if quote in line), '') for quote in lost)
+    items = [page_item(notebook.read(record)), *context,
+             {"role": "round", "source": "investigation:round", "text": REPAIR_NOTE.format(quotes=quotes)}]
+    if stage_progress:
+        stage_progress("repair round")
+    try:
+        repair = runner(notebook, items, config, stage="investigate")
+    except RunFailed as error:
+        repair = {"usage": error.usage}
+    return {**out, "usage": _add_usage(out.get("usage"), repair.get("usage")),
+            "threads": out.get("threads", []) + repair.get("threads", []),
+            "changed": sorted({*out.get("changed", []), *repair.get("changed", [])}),
+            "refuted_claims": [*out.get("refuted_claims", []), *repair.get("refuted_claims", [])]}
+
+
+def prepare_round(notebook, state, page=None):
+    """The next bounded turn, including leads carried by earlier processes."""
+    record, number, parts = state["record"], state["number"], state["parts"]
+    total = len(parts)
+    # An append has no synthesis round: that round edits the page whole (#3105).
+    if number > total + 1 or number > total and (not state["multi"] or not state["edited"] or state.get("append")):
+        return None
+    part = parts[number - 1] if number <= total else []
+    dates = [(i.get("local_time") or str(i.get("timestamp") or ""))[:10]
+             for i in part if i.get("local_time") or i.get("timestamp")]
+    note = (ROUND_NOTE.format(number=number, total=total, first=min(dates, default="?"), last=max(dates, default="?"))
+            if part else (PERSON_SYNTHESIS_NOTE if record.startswith("people/") else SYNTHESIS_NOTE).format(total=total))
+    leads = "\n\nLeads from earlier rounds:\n" + "\n\n".join(state["ledgers"])[-6000:] if state["ledgers"] else ""
+    from .page_review import normalize
+    page = page or {**state["page"], "text": normalize(record, notebook.read(record),
+                                                     owner=state["page"].get("owner", False))}
+    return [page, *state["context"], *([{"role": "round", "source": "investigation:round", "text": note + leads}]
+                                    if state["multi"] else []), *part]
+
+
+def check_round(state, result):
+    """Advance only an accepted turn; refused evidence and ledgers remain serializable."""
+    state["changed"] = sorted({*state["changed"], *result.get("changed", [])})
+    state["edited"] = state["edited"] or bool(result.get("changed"))
+    if result.get("report"):
+        state["ledgers"].append(f"Round {state['number']}: {result['report']}")
+        state["leads"] = state["ledgers"][-1:]
+    state["number"] += 1
+
+
 def run_rounds(runner, notebook: Notebook, record: str, page_item, context: list[dict], rounds: list[list[dict]],
-               config: dict, stage_progress=None) -> dict:
+               config: dict, stage_progress=None, *, append=False) -> dict:
     """One turn per part, each on the page the last one left, then a synthesis turn.
 
     A refused round loses that round, not the page: the next part builds on
     the last accepted page. Leads a round names in its reply go to the next.
+    The refused round's material is returned (`refused_sources`) for the
+    ledger: swallowed here, it reached no run record and no retry (Corin Marsh
+    2026-10-10, Briar 2026-10-12).
     """
+    from .refusals import material_sources
     from .runner import RunFailed
-    usage, changed, ledgers, refused, threads = {}, [], [], [], []
-    total = len(rounds)
+    usage, changed, ledgers, refused, threads, unread = {}, [], [], [], [], []
+    total, edited, repaired = len(rounds), False, 0
+    state = {"record": record, "parts": rounds, "context": context, "page": {}, "number": 1,
+             "multi": True, "edited": False, "ledgers": ledgers, "changed": [], "leads": [], "append": append}
     for number, part in enumerate([*rounds, []], 1):
-        dates = [str(i.get("timestamp") or "")[:10] for i in part if i.get("timestamp")]
-        note = (ROUND_NOTE.format(number=number, total=total, first=min(dates, default="?"),
-                                  last=max(dates, default="?"))
-                if part else SYNTHESIS_NOTE.format(total=total))
-        leads = ("\n\nLeads from earlier rounds:\n" + "\n\n".join(ledgers)[-6000:]) if ledgers else ""
-        items = [page_item(notebook.read(record)), *context,
-                 {"role": "round", "source": "investigation:round", "text": note + leads}, *part]
+        state.update(number=number, edited=edited)
+        items = prepare_round(notebook, state, page_item(notebook.read(record)))
+        if items is None:
+            ledgers.append(f"Round {number}: skipped; no earlier round changed the page.")
+            break
         if stage_progress:
             stage_progress(f"investigation round {number} of {total + 1}")
+        before = notebook.read(record)
         try:
             out = runner(notebook, items, config, stage="investigate")
         except RunFailed as error:
             refused.append(str(error))
+            unread += material_sources(part)
             for key, value in (error.usage or {}).items():
                 usage[key] = usage.get(key, 0) + value
             continue
+        reason, lost = _keep_unless_lost(notebook, record, before, out.get("refuted_claims", []))
+        if lost:
+            # First put the dropped quoted lines back beside the rewrite, as project
+            # quote turns and upkeep do; only what that cannot place costs a turn.
+            from .page_review import restore_dropped
+            notebook.write(record, restore_dropped(before, notebook.read(record), claims=append))
+            reason, lost = _keep_unless_lost(notebook, record, before, out.get("refuted_claims", []))
+        if lost:
+            repaired += 1
+            out = _repair_quotes(runner, notebook, record, page_item, context, before, lost, out, config, stage_progress)
+            reason, _ = _keep_unless_lost(notebook, record, before, out.get("refuted_claims", []))
         for key, value in (out.get("usage") or {}).items():
             usage[key] = usage.get(key, 0) + value
         threads += out.get("threads", [])
+        if reason:
+            _restore_page(notebook, record, before, out.get("refuted_claims", []))
+            refused.append(f"Round {number} rejected: {reason}")
+            unread += material_sources(part)
+            continue
         changed = sorted({*changed, *out.get("changed", [])})
+        edited = edited or notebook.read(record) != before
         if out.get("report"):
             ledgers.append(f"Round {number}: {str(out['report']).strip()}")
     if refused and not changed:
         raise RunFailed(refused[-1], usage)
-    before, after, edit = editing_turn(runner, notebook, record, config, stage_progress)
+    page = notebook.read(record)
+    # An append ends with its parts: the editing and quote turns rewrite lines it did not touch (#3105).
+    before, after, edit = ([], [], None) if append else editing_turn(runner, notebook, record, config,
+                                                                      stage_progress, context)
     if edit is not None:
+        reason, _ = _keep_unless_lost(notebook, record, page, edit.get("refuted_claims", []))
         for key, value in (edit.get("usage") or {}).items():
             usage[key] = usage.get(key, 0) + value
         if edit.get("refused"):
             refused.append(edit["refused"])
         threads += edit.get("threads", [])
-        changed = sorted({*changed, *edit.get("changed", [])})
-        if edit.get("report"):
-            ledgers.append(f"Editing round: {str(edit['report']).strip()}")
+        if reason:
+            _restore_page(notebook, record, page, edit.get("refuted_claims", []))
+            from .page_review import hedged_lines
+            refused.append(f"Editing round rejected: {reason}")
+            after = hedged_lines(notebook.read(record))
+        else:
+            changed = sorted({*changed, *edit.get("changed", [])})
+            if edit.get("report"):
+                ledgers.append(f"Editing round: {str(edit['report']).strip()}")
+    quote = None if append else quote_pass(runner, notebook, record, rounds, config, stage_progress, context)
+    if quote:
+        for key, value in (quote.get("usage") or {}).items():
+            usage[key] = usage.get(key, 0) + value
+        refused += quote["refused"]
+        threads += quote.get("threads", [])
+        changed = sorted({*changed, *quote["changed"]})
+        if quote.get("report"):
+            ledgers.append(f"Quote round: {str(quote['report']).strip()}")
     return {"usage": usage, "changed": changed, "report": "\n\n".join(ledgers), "threads": threads,
-            "rounds": total + 1, "refused_rounds": refused, "hedged_lines": [len(before), len(after)]}
+            "rounds": total + 1, "repaired_rounds": repaired,
+            "refused_rounds": refused, "refused_sources": sorted(set(unread)),
+            "hedged_lines": [len(before), len(after)], "quote_turn": quote and quote["counts"]}
 
 
 def searched_sources(coverage: list[str]) -> list[str]:
@@ -1185,7 +2065,7 @@ def searched_sources(coverage: list[str]) -> list[str]:
     labels = (line.split(" (")[0].split(":")[0] for line in coverage
               if not line.startswith(notes) and "not searched" not in line and ": unreadable" not in line)
     # A source is one word (outlook, gmail, claude-code); every note is a
-    # phrase. Ody Zhou's line read "(outlook, gmail, codex, claude-code,
+    # phrase. Corin Marsh's line read "(outlook, gmail, codex, claude-code,
     # Requested investigation window)" (#2045).
     return list(dict.fromkeys(label for label in labels if re.fullmatch(r"[a-z][a-z0-9-]*", label)))
 
@@ -1194,7 +2074,7 @@ def drop_map_count(page: str) -> str:
     """The map's "Observed mail count" History bullet, once the mail itself was read.
 
     The map writes it from a window-limited count; after an investigation read
-    32 of Jiexuan Deng's mails the page still said "Observed mail count: 2"
+    32 of Kenji Hale's mails the page still said "Observed mail count: 2"
     (#2045). Kept while it is History's only entry."""
     head, marker, rest = page.partition("\n## History\n")
     if not marker:
@@ -1219,7 +2099,7 @@ def last_investigated(page: str):
     return max(date.fromisoformat(d) for d in days) if days else None
 
 
-def window_since(page: str, default: int = 730) -> int:
+def window_since(page: str, default: int = 730, *, root: Path) -> int:
     """Days to gather for a page: since its last investigation, else `default`.
 
     The script already read everything before that date into the page; asking
@@ -1227,11 +2107,35 @@ def window_since(page: str, default: int = 730) -> int:
     last = last_investigated(page)
     if not last:
         return default
-    return max(1, (datetime.now(timezone.utc).date() - last).days + 1)
+    from .service import notebook_today
+    today = notebook_today(root)
+    return max(1, (today - last).days + 1)
 
 
 RECENT_PROJECT_DAYS = 28
 RECENT_PROJECT_LIMIT = 8
+
+
+def _private_folder(path: str, opted_in=frozenset()) -> bool:
+    """`project_pages.private_path`, unless the folder is under one the owner opted in."""
+    from .project_pages import private_path
+    if not path or any(path == folder or path.startswith(folder.rstrip("/") + "/") for folder in opted_in):
+        return False
+    return private_path(path)
+
+
+def opted_in_folders(root: Path | None) -> frozenset:
+    """Folders of private projects the owner had written on purpose (`co rem investigate <page>`)."""
+    from .project_pages import private
+    if root is None:
+        return frozenset()
+    notebook = Notebook(root)
+    folders = set()
+    for record in notebook.list("projects"):
+        page = notebook.read(record)
+        if private(record, page) and last_investigated(page):
+            folders.update(project_paths(page))
+    return frozenset(folders)
 
 
 def owner_work_evidence(items: list[dict]) -> str:
@@ -1324,11 +2228,11 @@ def recent_projects(root: Path) -> str:
             + ("\n".join(lines) if lines else "- none in these four weeks"))
 
 
-def _keep_facts(notebook: Notebook, root: Path, record: str, rows: list[dict]) -> None:
+def _keep_facts(notebook: Notebook, root: Path, record: str, rows: list[dict], *, lock_held=False) -> None:
     """Nothing new to read, but a fact the material holds is missing from the page:
     put it in its field with its source, no model needed (#2068)."""
     from . import facts
-    with maintenance_lock(root):
+    with nullcontext() if lock_held else maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         page = notebook.read(record)
         kept, restored = facts.keep_extracted(record, facts.upgrade(record, page), rows)
         if restored:
@@ -1362,21 +2266,133 @@ def _mail_comparison(root, record, handles, items, fresh, cited, subscriptions, 
             and (not sent_only or item.get("role") == "user")]
 
 
+def prefill_project_dates(page: str, line_items: list[dict]) -> str:
+    """STR left dates Unknown despite its supplied first/newest commits (2026-10-15)."""
+    history = next((item for item in line_items if item.get('role') == 'recent-commits'), None)
+    section = re.search(r'(?ms)^## Facts\n(.*?)(?=^## |\Z)', page)
+    if not history or not section:
+        return page
+    number = max((int(n) for n in re.findall(r'\[(\d+)\]', page)), default=0) + 1
+    body = section[1]
+    commit = r'([0-9a-f]+) (\d{4}-\d{2}-\d{2}) (.+)'
+    for field, prefix in (('Started', 'First commit: '), ('Last activity', '')):
+        match = re.search(r'(?m)^' + prefix + commit, history['text'])
+        if match:
+            detail = f'first commit {match[1]}' if field == 'Started' else f'{match[3]} (commit {match[1]})'
+            body = re.sub(rf'(?m)^- {field}: Unknown[ \t]*$',
+                          lambda _: f'- {field}: {match[2]} — {detail} [{number}]', body)
+    if body == section[1]:
+        return page
+    page = page[:section.start(1)] + body + page[section.end(1):]
+    head, marker, sources = page.partition('\n## Sources\n')
+    sources = re.sub(r'(?m)^- \(none yet\)\n?', '', sources)
+    return head + marker + f'- [{number}] {history["source"]} — {history["timestamp"][:10]}\n' + sources
+
+
+def _feedback_without_new_raw(root: Path, record: str, config: dict, coverage: list[str], *,
+                              runner=None, max_calls=None, read_before="", retry_refused=False,
+                              stage_progress=None) -> dict | None:
+    """One explicit target's pending assertions, without claiming new research.
+
+    Select/checkpoint under lock, but leave native model reasoning outside it;
+    run_stage compares its page snapshot while holding the promotion lock.
+    """
+    if read_before:
+        return None  # A historical deepen keeps its requested date boundary.
+    from . import feedback
+    from . import facts
+    from .refusals import mark_retried, refused_for
+    from .runner import RunFailed, maintenance_instructions, run_stage
+
+    notebook = Notebook(root)
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+        progress = read_json(state_path(root, "progress.json"), {})
+        candidates, deferred = feedback.plan(root, progress, retry_pages=[record] if retry_refused else ())
+        candidates = [{**item, "feedback_pending_targets": [record]} for item in candidates
+                      if record in item["feedback_pending_targets"]]
+        deferred = [row for row in deferred if row["record"] == record]
+        if not candidates:
+            if deferred:
+                raise RemError("Feedback remains pending for " + record + ": " + deferred[0]["reason"] +
+                               ". No new raw material was found and no model was called.")
+            return None
+        if max_calls is not None and max_calls < 1:
+            raise RemError("Insufficient call budget for pending feedback; page and feedback preserved")
+        original = notebook.read(record)
+        facts_before = facts.coverage(original, record)
+        page = {"role": "page", "record": record, "source": "investigation:page", "one_page": True,
+                "expected_page_sha256": hashlib.sha256(original.encode()).hexdigest(),
+                "text": "The page as it stands. Assess the attributed assertions; preserve supported facts.\n\n" +
+                        original}
+        room = config["limits"]["input_chars_per_batch"] - len(maintenance_instructions("")) - 1000
+        used = len(json.dumps(page, ensure_ascii=False))
+        selected = []
+        for item in candidates:
+            size = len(json.dumps(item, ensure_ascii=False)) + 2
+            if used + size > room or len(selected) >= config["limits"]["extract_items_per_batch"]:
+                deferred.append({"record": record, "source": item["source"],
+                                 "reason": "Feedback exceeds this turn's input budget"})
+                continue
+            selected.append(item)
+            used += size
+        if not selected:
+            raise RemError("Pending feedback exceeds the maintenance input budget; page and feedback preserved")
+        execute = runner or run_stage
+        getattr(execute, "preflight", lambda: None)()
+        held = refused_for(root, record)
+        if all(feedback.same_revision(held, item) for item in selected):
+            mark_retried(root, record)
+    try:
+        if stage_progress:
+            stage_progress("processing attributed feedback")
+        # Default native promotion obtains its own lock and checks the snapshot.
+        # Custom investigation callbacks keep the existing stage keyword contract.
+        result = execute(notebook, [page, *selected], config, stage="maintain")
+    except RunFailed as error:
+        with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+            progress = read_json(state_path(root, "progress.json"), {})
+            feedback.finish(root, progress, selected, record, {"refused": str(error)})
+        raise
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+        progress = read_json(state_path(root, "progress.json"), {})
+        feedback.finish(root, progress, selected, record, result)
+    if result.get("refused"):
+        raise RunFailed(str(result["refused"]), result.get("usage"))
+    current = facts.coverage(notebook.read(record), record)
+    return {"record": record, "mode": "feedback_only", "items": 0, "items_available": 0,
+            "feedback_items": len(selected), "feedback_deferred": deferred,
+            "quick": False, "chars_gathered": 0, "tokens_estimated_in": 0,
+            "coverage": [*coverage, "Attributed feedback processed; no new original-source investigation"],
+            "changed": result.get("changed", []), "usage": result.get("usage"),
+            "usage_by_stage": {"maintain": result.get("usage")},
+            "report": "Feedback only; no new originals investigated. " + str(result.get("report") or ""),
+            "threads": result.get("threads", []),
+            "evidence": [{key: item[key] for key in ("source", "timestamp") if key in item}
+                         for item in selected],
+            "facts": {"before": facts_before, "after": current, "extracted": 0},
+            "instructions_chars": {"maintain": result.get("instructions_chars")}}
+
+
 def investigate(root: Path, record: str, subject: str, handles: list[str], *, days: int,
                 clients: dict, subscriptions: dict, runner=None, extractor=None, progress=None, max_calls=None,
                 sent_only: bool = False, mail_skipped: str = "", stage_progress=None,
                 quick: bool = False, retry_refused: bool = False, website=None,
-                fetch_attachments: bool = True, rounds: int | None = None, read_before: str = "") -> dict:
+                fetch_attachments: bool = True, rounds: int | None = None, read_before: str = "",
+                prepare_only=False, lock_held=False, directory=None, mode: str = "") -> dict:
     """Fill the page's gaps from everything gathered; the page itself is the first input.
 
     `rounds` caps the parts read in full (the first run's time budget), and
     `read_before` reads the parts dated before it -- a deepen pass, whose newer
     parts the first pass already read. The parts not read stay searchable in files.
+    A people, orgs or projects page investigated before is appended to (#3105);
+    `mode="rewrite"` writes it whole, as every investigation did before.
     """
+    if mode not in ("", "rewrite"):
+        raise RemError(f"Unknown investigation mode {mode!r}; expected rewrite or none")
     notebook = Notebook(root)
     if not notebook.path(record).is_file():
         raise RemError(f"{record} does not exist; create it with `co rem stub` first")
-    if runner is None:
+    if runner is None and not prepare_only:
         # Seconds now, not after the gather: the model's co ai once could not
         # find this Skill, and said so only after minutes of fetching mail.
         from . import runner as runner_module
@@ -1385,11 +2401,38 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
         stage_progress("gathering sources")
     related = org_contact_context(notebook, record)
     own_domains = (related["domains"] or org_domains(notebook.read(record))) if record.startswith("orgs/") else []
+    company = company_owner(notebook, own_domains) if own_domains else {}
+    company_note = ''
     search_handles = list(dict.fromkeys([*handles, *own_domains, *related["addresses"]]))
-    items, coverage = gather(subject, search_handles, days=days, clients=clients, subscriptions=subscriptions,
-                             progress=progress, attachments_dir=root / ".state" / "attachments" if fetch_attachments else None,
-                             sent_only=sent_only, mail_skipped=mail_skipped, stage_progress=stage_progress,
-                             quick=quick, archive_root=root, record=record)
+    gather_options = dict(progress=progress, attachments_dir=root / ".state" / "attachments" if fetch_attachments else None,
+                          mail_skipped=mail_skipped, stage_progress=stage_progress, quick=quick, archive_root=root,
+                          **({"lock_held": True} if lock_held else {}))
+    mail_subs = {k: v for k, v in subscriptions.items() if k in MAIL_KINDS} if company else subscriptions
+    # Alternate contact addresses could reintroduce private mail rejected by company_material below.
+    mail_handles = own_domains if company else search_handles
+    items, coverage = gather(subject, mail_handles, days=days, clients=clients, subscriptions=mail_subs,
+                             sent_only=sent_only, record=record, **gather_options)
+    if record.startswith('knowledge/'):
+        from .topic_map import topic_material
+        items.extend(topic_material(notebook, record))
+        coverage.append('Topic aliases searched across authorized sources; candidate notes and pages are context, not primary proof')
+    if company:
+        projects = company_projects(notebook, record, subject, own_domains)
+        own_items, own_coverage = company_material(notebook, company, projects, record=record, days=days, clients=clients,
+                                                  subscriptions=subscriptions, **gather_options)
+        items = list({item['source']: item for item in [*items, *own_items]}.values())
+        for item in items:
+            if item.get('role') == 'other' and _address(item.get('speaker', '')) in company['addresses']:
+                item['role'] = 'user'
+        coverage.extend(own_coverage)
+        company_note = (OWN_COMPANY_NOTE + f"\nOwner: {company['name']}; own addresses and agents: "
+                        + ', '.join(company['addresses']) + '\n\n' + company_context(notebook, record, company))
+    if not sent_only and record.startswith(("people/", "orgs/")):
+        if stage_progress:
+            stage_progress("searching project documents")
+        mentions, documents_coverage = project_mentions(notebook, [subject, *search_handles])
+        items.extend(mentions)
+        coverage.append(documents_coverage)
     if own_domains and not quick:
         if stage_progress:
             stage_progress("reading the organisation's website")
@@ -1399,22 +2442,32 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
     # by its quick page. That citation only says the first pass saw them; the
     # final writer still needs the earlier and later words side by side.
     owner_packet = owner_work_evidence(items) if sent_only and not quick else ""
-    coverage.append(f"Requested investigation window: {days} days ending "
-                    f"{datetime.now(timezone.utc).date().isoformat()}")
+    from .service import notebook_today
+    coverage.append(f"Requested investigation window: {days} days ending {notebook_today(root).isoformat()}")
     last = last_investigated(notebook.read(record))
+    # Your own page keeps its whole-page pass from your recent work; skills and topics have no append yet.
+    append = (bool(last) and mode != "rewrite" and not sent_only
+              and record.startswith(("people/", "orgs/", "projects/")))
     # Read from everything gathered, before anything is filtered, laid out in
     # files or sampled: the turn searches files for what it thinks to look for,
-    # and Ody's phone sat in a signature it never opened (#2068). A mail the
+    # and Corin's phone sat in a signature it never opened (#2068). A mail the
     # page already cites still has its signature. On a page investigated
-    # before, the window is not the whole history. Even a first full window's
-    # earliest retained mail cannot establish when this relationship began.
+    # before, the window is not the whole history: its earliest mail is not
+    # the relationship's first contact.
     from . import facts
-    from .fact_extract import extract, facts_item
+    from .fact_extract import extract, facts_item, mail_merge_subjects
+    from .mail_archive import mail_metadata
     config = read_config(root)
+    manifest = read_json(state_path(root, "mail/archive.json"), {})
+    own_addresses = set(manifest.get("owner_addresses", [])) | {
+        _address(item.get("speaker") or "") for item in items if item.get("role") == "user"}
+    merged_subjects = mail_merge_subjects(mail_metadata(root), own_addresses)
+    # An org's own domains may appear only in its Domains section, not its handles.
     fact_rows = [] if record.startswith("projects/") else [
-        row for row in extract([item for item in items if not item.get("relationship_scope")], handles,
-                               owner=sent_only, timezone=config["schedule"]["timezone"])
-        if not (related["candidates"] and row["field"] == "Last contact")]
+        row for row in extract([item for item in items if not item.get("relationship_scope")], [*handles, *own_domains],
+                               owner=sent_only, timezone=config["schedule"]["timezone"], merged_subjects=merged_subjects)
+        if not (last and row["field"] == "First contact")
+        and not (related["candidates"] and row["field"] == "Last contact")]
     facts_before = facts.coverage(notebook.read(record), record)
     if last:
         # The window is whole days, so an investigation straight after another
@@ -1440,7 +2493,12 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
                                 "provider-thread comparison; comparison is old evidence, not new contact")
             items = [*fresh, *comparison]
     if last and not items and not record.startswith("projects/"):
-        _keep_facts(notebook, root, record, fact_rows)
+        feedback_result = None if prepare_only else _feedback_without_new_raw(root, record, config, coverage, runner=runner,
+                                                    max_calls=max_calls, read_before=read_before,
+                                                    retry_refused=retry_refused, stage_progress=stage_progress)
+        if feedback_result is not None:
+            return feedback_result
+        _keep_facts(notebook, root, record, fact_rows, lock_held=lock_held)
         raise _nothing_new(record, subject, coverage, last)
     gathered_sources = {item["source"] for item in items if item.get("source")}
     refusal = refused_for(root, record)
@@ -1462,6 +2520,7 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
     gathered_items = len(items)
     leads = []
     project_roots = []
+    line = None
     if record.startswith("projects/"):
         # The model reads the page's Paths too; a worktree left there is the
         # stale copy it would otherwise quote as current (#1955).
@@ -1469,69 +2528,98 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
         if corrected != notebook.read(record):
             notebook.write(record, corrected)
         project_roots = [path for path in project_paths(corrected)[:4] if Path(path).is_dir()]
-        leads = project_file_inventory(corrected)
+        from .project_pages import current_line, private
+        # A Git project is read at its current line, handed to every round; only
+        # a plain folder is read file by file. Sixty whole files of oo-api's
+        # working tree took five rounds before one of the owner's messages (2026-10-15).
+        line = current_line(corrected)
+        leads = [] if line else project_file_inventory(
+            corrected, opted_in=opted_in_folders(root) | (frozenset(project_paths(corrected))
+                                                        if private(record, corrected) else frozenset()))
         if leads:
             items.append({"role": "project-inventory", "source": "investigation:project-inventory",
                           "text": "Candidate local evidence files, not proof of their contents:\n" +
                                   "\n".join(leads),
                           "timestamp": datetime.now(timezone.utc).isoformat()})
         newest = _newest_session(root, record, corrected)
-        for path in project_roots:
+        for path in ([] if line else project_roots):
             state = checkout_state(path, newest)
             if state:
                 items.append({"role": "checkout-state", "source": f"git:{path}:checkout-state", "text": state,
                               "timestamp": datetime.now(timezone.utc).isoformat()})
     if not gathered_items and not leads and not project_roots:
+        feedback_result = None if prepare_only else _feedback_without_new_raw(root, record, config, coverage, runner=runner,
+                                                    max_calls=max_calls, read_before=read_before,
+                                                    retry_refused=retry_refused, stage_progress=stage_progress)
+        if feedback_result is not None:
+            return feedback_result
         # Nothing about the subject, so nothing to write from: the page and the
         # coverage note are not material (#1974).
         raise _nothing_found(record, subject, coverage, me=sent_only)
     if stage_progress:
         stage_progress("preparing evidence", len(items))
-    from .inquiry import routing
+    from .inquiry import inquiry_routed
     original_material = None
-    if routing(root):
+    if inquiry_routed(root):
         import uuid
 
-        original_material = state_path(root, f"evidence/{uuid.uuid4().hex}.json")
+        original_material = directory / "originals.json" if directory else state_path(root, f"evidence/{uuid.uuid4().hex}.json")
     # Room for the material after the page, the coverage and the Skill itself.
     from .runner import instructions, page_kind_of, run_stage
     # The instructions this page's turn is actually given (task_prompt), not
     # the no-page-kind worst case, which carries every page shape and the CLI
     # reference and left ~33k characters less room for material.
     overhead = (len(instructions("investigate", page_kind=page_kind_of(record), owner=sent_only))
-                + len(notebook.read(record)) + 4000)
+                + len(notebook.read(record)) + len(company_note) + 4000)
     room = config["limits"]["input_chars_per_batch"] - overhead - len(owner_packet)
     from .tier import current
-    summary = current(root, config) == "summary"
+    summary = not prepare_only and current(root, config) == "summary"
     if summary:
         # A plain model reads nothing it is not handed: the page's whole
         # material travels in the one prompt, so it must fit there (#1847).
         from .runner import INLINE_LIMIT
         room = min(room, INLINE_LIMIT - overhead - len(owner_packet))
-    repository_items = []
+    repository_items, line_items = [], []
     if record.startswith("projects/"):
-        from .project_pages import FILE_SNAPSHOT_CHARS, repository_snapshots
+        from .project_pages import FILE_SNAPSHOT_CHARS, current_line_packet, repository_snapshots, retain_repository_context
+        if line:
+            line_items = repository_snapshots(current_line_packet(
+                *line, datetime.now(timezone.utc).isoformat(), newest))
+            corrected = prefill_project_dates(notebook.read(record), line_items)
+            if corrected != notebook.read(record):
+                # NO CHANGE or a failed turn still leaves these cited dates on the page (2026-10-15).
+                with nullcontext() if lock_held else maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+                    retain_repository_context(root, line_items,
+                                              {i['source'] for i in line_items if i['role'] == 'recent-commits'})
+                    notebook.write(record, corrected)
         states = [item for item in items if item.get("role") == "checkout-state"]
         items = [item for item in items if item.get("role") != "checkout-state"]
         files = project_file_texts(leads) if summary else project_file_texts(
             leads, max_files=len(leads), chars_per_file=FILE_SNAPSHOT_CHARS)
-        repository_items = repository_snapshots(states + files)
+        repository_items = line_items + repository_snapshots(states + files)
         if last and not gathered_items:
             supplied = read_json(state_path(root, f"projects/{Path(record).stem}/file-inventory.json"), {})
             previous = supplied.get("provided_sources")
             same = (set(previous) == {item["source"] for item in repository_items}) if previous is not None else all(
                 item["source"] in cited for item in repository_items)
             if same:
+                feedback_result = None if prepare_only else _feedback_without_new_raw(root, record, config, coverage, runner=runner,
+                                                            max_calls=max_calls, read_before=read_before,
+                                                            retry_refused=retry_refused, stage_progress=stage_progress)
+                if feedback_result is not None:
+                    return feedback_result
                 raise _nothing_new(record, subject, coverage, last)
-        items += repository_items
+        items += repository_items[len(line_items):]
     gathered_sources.update(item["source"] for item in repository_items)
     if not retry_refused and refusal and gathered_sources and gathered_sources <= set(refusal["sources"]):
         raise _refused_again(record, subject, refusal)
     if room <= 0:
         raise RemError("Configured input limit cannot fit the current page and investigation Skill")
+    from .service import notebook_zone
+    items = with_local_times(items, notebook_zone(read_config(root, validated=False)))
     gathered_chars = sum(len(json.dumps(i, ensure_ascii=False)) for i in items)
     usage_by_stage = {}
-    synthesis_calls = 3 if routing(root) else 1
+    synthesis_calls = 3 if inquiry_routed(root) else 1
     if max_calls is not None and max_calls < synthesis_calls:
         raise RemError("Insufficient call budget for investigation; page preserved")
     now = datetime.now(timezone.utc).isoformat()
@@ -1570,7 +2658,7 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
         import uuid
 
         from .evidence import write_evidence
-        evidence_dir = state_path(root, f"evidence/{uuid.uuid4().hex}")
+        evidence_dir = directory / "evidence" if directory else state_path(root, f"evidence/{uuid.uuid4().hex}")
         shutil.rmtree(evidence_dir, ignore_errors=True)
         laid_out = write_evidence(evidence_dir, items)
         index_text = laid_out["index"].read_text(encoding="utf-8")
@@ -1578,6 +2666,7 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
             index_text[:room // 2] + f"\n[Index continues in {laid_out['index']}; read the rest there.]\n")
         items = [{"role": "evidence-index", "source": "investigation:evidence", "timestamp": now,
                   "file": str(laid_out["index"]), "sources": laid_out["sources"],
+                  "originals": str(laid_out["originals"]),
                   "text": (f"The gathered evidence ({len(laid_out['sources'])} items, {laid_out['chars']:,} "
                            f"characters) did not fit one turn and has NOT been summarised. It is in files under "
                            f"{evidence_dir}. Each file is a month of one mailbox, an attachment, a session or "
@@ -1589,22 +2678,35 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
         coverage.append(f"evidence: {gathered_chars:,} chars gathered (~{gathered_chars // 4:,} tokens), over the "
                         f"{room:,}-char room for one turn; written to {laid_out['files']} files and searched, "
                         "not summarised first")
+    elif not record.startswith("projects/"):
+        # One turn reads it all; thread by thread, each reply sits under its ask.
+        items = by_thread(items)
     from .page_review import normalize
     if original_material:
         write_json(original_material, original_items)
     # `sent_only` is `investigate me`: the owner's own page, with its own spec (#2008).
     def page_item(text):
+        ask = (f"The page as it stands, at {record}. Append to it as the update note says; keep every line:"
+               if append else f"The page as it stands, at {record}. Fill its Unknowns, update what "
+                              "has moved, keep what is right:")
         return {"role": "page", "record": record, **({"owner": True} if sent_only else {}),
-                "text": f"The page as it stands, at {record}. Fill its Unknowns, update what "
-                        f"has moved, keep what is right:\n\n{normalize(record, text, owner=sent_only)}",
+                **({"append": True} if append else {}),
+                "text": f"{ask}\n\n{normalize(record, text, owner=sent_only)}",
                 "timestamp": now, "source": "investigation:page"}
 
-    prompt_items = [page_item(notebook.read(record))] + ([{"role": "project-repositories", "source": "investigation:project-repositories",
-           "paths": project_roots, "timestamp": now,
-           "text": "Live local repository paths for direct inspection: " + ", ".join(project_roots) +
-                   ". Use git log, git show, README.md, pyproject.toml and package.json where present; "
-                   "cite verifiable source IDs and revisions."}]
-         if project_roots else []) + (
+    # What the owner did in the day and what he closed on this page (#3174): settled input, not material to cite.
+    from .owner_today import note as owner_note
+    from .threads import closed_note
+    owner_text = "\n\n".join(part for part in (owner_note(root, record), closed_note(root, record)) if part)
+    prompt_items = [page_item(notebook.read(record))] + (
+        [{"role": "round", "source": "investigation:append", "timestamp": now, "text": append_note(root, last)}]
+        if append else []) + (
+        [{"role": "owner-today", "source": "investigation:owner-today", "timestamp": now, "text": owner_text}]
+        if owner_text else []) + (
+        [{"role": "own-company", "source": "investigation:own-company", "timestamp": now, "text": company_note}]
+        if company_note else []) + ([{"role": "project-repositories", "source": "investigation:project-repositories",
+           "paths": project_roots, "timestamp": now, "text": _repositories_note(project_roots, line)}]
+         if project_roots else []) + line_items + (
         [{"role": "project-input-scope", "source": "investigation:project-scope", "inputs_read": 0,
            "timestamp": now, "text": "No coding-session input was assigned to this project in this run. "
            "Repository snapshots show dated file content, not current user work. Leave Insight and Open "
@@ -1642,38 +2744,61 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
     # only picks which harness answers the Skill -- our own loop, or Codex
     # delegated through `co ai --harness codex`. Either one can reach the web.
     if runner is None:
-        runner = partial(run_stage, search=mail_search(clients, known_addresses(root))) if clients else run_stage
+        runner = partial(run_stage, search=mail_search(clients, root, known_addresses(root))) if clients else run_stage
     if stage_progress:
         stage_progress("writing investigation")
+    parts, context = [items], prompt_items[1:len(prompt_items) - len(items)]
+    if in_rounds:
+        context = prompt_items[1:len(prompt_items) - len(items)]
+        parts = evidence_rounds(items, _round_room(record, sent_only, [prompt_items[0], *context]))
+        parts, older = rounds_to_read(parts, rounds or config["limits"]["investigation_rounds"], read_before)
+        if not parts:
+            raise NothingNew(f"Nothing dated before {read_before} for {subject}. No model was called; "
+                             f"{record} is unchanged.")
+        if older:
+            # Past the round cap, the rest of the material is still searchable from the first round.
+            import uuid
+            from .evidence import write_evidence
+            evidence_dir = directory / "evidence" if directory else state_path(root, f"evidence/{uuid.uuid4().hex}")
+            laid_out = write_evidence(evidence_dir, [i for part in older for i in part])
+            parts[0].insert(0, {"role": "evidence-index", "source": "investigation:evidence", "timestamp": now,
+                                "file": str(laid_out["index"]), "sources": laid_out["sources"],
+                                "originals": str(laid_out["originals"]),
+                                "text": f"The rest of the material, not in these rounds, is in files under {evidence_dir}; "
+                                        f"search it with rg when a lead goes back further. Index: {laid_out['index']}"})
+        coverage.append(f"rounds: {len(parts)} parts read in full" + (
+            f", {sum(map(len, older))} other items searchable in files" if older else ""))
+    if prepare_only:
+        return {"record": record, "parts": parts, "context": context, "page": prompt_items[0],
+                "number": 1, "ledgers": [], "leads": [], "refused_sources": [], "refused_rounds": [],
+                "changed": [], "edited": False, "multi": in_rounds, "append": append,
+                "searched": searched_sources(coverage), "repository_items": repository_items,
+                "session_items": original_items, "project_inputs": project_inputs, "days": days}
     try:
         if in_rounds:
-            context = prompt_items[1:len(prompt_items) - len(items)]
-            parts = evidence_rounds(items, _round_room(record, sent_only, [prompt_items[0], *context]))
-            parts, older = rounds_to_read(parts, rounds or config["limits"]["investigation_rounds"], read_before)
-            if not parts:
-                raise NothingNew(f"Nothing dated before {read_before} for {subject}. No model was called; "
-                                 f"{record} is unchanged.")
-            if older:
-                # Past the round cap, the rest of the material is still searchable from the first round.
-                import uuid
-                from .evidence import write_evidence
-                evidence_dir = state_path(root, f"evidence/{uuid.uuid4().hex}")
-                laid_out = write_evidence(evidence_dir, [i for part in older for i in part])
-                parts[0].insert(0, {"role": "evidence-index", "source": "investigation:evidence", "timestamp": now,
-                                    "file": str(laid_out["index"]), "sources": laid_out["sources"],
-                                    "text": f"The rest of the material, not in these rounds, is in files under {evidence_dir}; "
-                                            f"search it with rg when a lead goes back further. Index: {laid_out['index']}"})
-            coverage.append(f"rounds: {len(parts)} parts read in full" + (
-                f", {sum(map(len, older))} other items searchable in files" if older else ""))
-            result = run_rounds(runner, notebook, record, page_item, context, parts, config, stage_progress)
+            result = run_rounds(runner, notebook, record, page_item, context, parts, config, stage_progress,
+                                append=append)
         else:
             result = runner(notebook, prompt_items, config, stage="investigate")
+            quote = None if append else quote_pass(runner, notebook, record, [items], config, stage_progress,
+                                                   prompt_items)
+            if quote:
+                from .runner import _add_usage
+                result = {**result, "usage": _add_usage(result.get("usage"), quote.get("usage")),
+                          "changed": sorted({*result.get("changed", []), *quote["changed"]}),
+                          "quote_turn": quote["counts"]}
     except RemError as error:
         if "rejected" in str(error):
-            _remember_refusal(root, record, list(gathered_sources), str(error))
+            remember_refusal(root, record, list(gathered_sources), str(error), stage="investigate")
         raise
     else:
-        _forget_refusal(root, record)
+        forget_refusal(root, record)
+        if result.get("refused_sources"):
+            # The page was accepted, but a refused round's material was read by no
+            # later round: Corin Marsh's [27],[28] and Briar's citation 22 went nowhere
+            # (2026-10-10, 10-12). It stays in the ledger for the daily retry.
+            remember_refusal(root, record, result["refused_sources"], result["refused_rounds"][0],
+                             stage="investigation round")
     finally:
         # Copies of private mail do not accumulate under .state, run after run;
         # the report keeps which files were read. The routed run's uncompressed
@@ -1698,6 +2823,7 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
                   searched_sources(coverage), changed=record in result.get("changed", []),
                   repository_items=repository_items,
                   session_items=original_items,
+                  hierarchy_evidence=fact_rows,
                   project_coverage={"inputs_read": project_inputs,
                                     "inputs_available": page_state(root, record).get("messages", 0),
                                     "days": days, "scope": "archived"}
@@ -1711,11 +2837,14 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
                                "file": source[5:].rsplit("@", 1)[0] if source.startswith("file:") else source,
                                "timestamp": context["time"], "captured_at": context["captured_at"]})
     return {"record": record, "items": len(items), "items_available": available_items,
+            "mode": "append" if append else "write",
             "quick": quick, "chars_gathered": gathered_chars,
             "tokens_estimated_in": gathered_chars // 4, "coverage": coverage,
             "changed": result.get("changed", []), "usage": total or None,
             "usage_by_stage": usage_by_stage, "report": result.get("report", ""), "threads": result.get("threads", []),
-            "hedged_lines": result.get("hedged_lines"), "rounds": result.get("rounds"),
+            "hedged_lines": result.get("hedged_lines"), "quote_turn": result.get("quote_turn"),
+            "rounds": result.get("rounds"),
+            "repaired_rounds": result.get("repaired_rounds", 0),
             "refused_rounds": result.get("refused_rounds"),
             "evidence": cited_live + [{key: item[key] for key in ("source", "file", "timestamp", "captured_at", "origin", "paths")
                           if key in item} for item in [*prompt_items, *evidence_items]
@@ -1725,15 +2854,27 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
             "instructions_chars": {"investigate": result.get("instructions_chars")}}
 
 
+def _repositories_note(roots: list[str], line) -> str:
+    note = "Live local repository paths for direct inspection: " + ", ".join(roots) + ". "
+    if not line:
+        return note + ("Use git log, git show, README.md, pyproject.toml and package.json where present; "
+                       "cite verifiable source IDs and revisions.")
+    folder, ref, revision = line
+    return note + (f"The project's current line is {ref} at {revision}; the working tree may be an older branch. "
+                   f"Read files there with `git -C {folder} show {revision}:<file>` and cite "
+                   f"`git:{folder}:{revision}:<file>`. Find how a request ended with `git -C {folder} log "
+                   f"--all --grep` and the branch names in the supplied history.")
+
+
 def record_result(root, notebook, record: str, review_candidates: list, searched: list[str],
                   *, changed: bool = False, repository_items=(), session_items=(), skill_records=(),
-                  project_coverage=None) -> None:
+                  project_coverage=None, hierarchy_evidence=(), lock_held=False) -> None:
     """Keep what a finished investigation proposed and mark its page investigated.
 
     It waits for the lock: the model turn is already paid for, and with several
     pages in flight (the first run writes four at once) two finish together.
     """
-    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+    with nullcontext() if lock_held else maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         from .reviews import ingest
         ingest(root, review_candidates)
         if changed:
@@ -1748,6 +2889,9 @@ def record_result(root, notebook, record: str, review_candidates: list, searched
             page = notebook.read(record)
             if drop_map_count(page) != page:
                 notebook.write(record, drop_map_count(page))
+        if changed and record.startswith(('people/', 'orgs/')):
+            from .org_inference import infer, apply
+            apply(notebook, infer(notebook, record, hierarchy_evidence), lock_held=True)
         notebook.note_investigation(record, ", ".join(searched))
         if project_coverage:
             from .project_material import page_state

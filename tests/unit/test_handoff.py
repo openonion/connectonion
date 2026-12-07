@@ -25,7 +25,7 @@ def _invoke(*args):
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
-    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_HOME"):
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_HOME", "CODEX_SANDBOX"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENT_EMAIL", SELF)
     folder = tmp_path / "login-app"
@@ -117,7 +117,7 @@ def mailbox(monkeypatch):
     """The agent mailbox, faked at the transport's two functions."""
     mails = []
 
-    def deliver(to, subject, body, idempotency_key, agent=None):
+    def deliver(to, subject, body, idempotency_key, agent=None, sealed=False):
         mails.append({"id": str(len(mails) + 1), "from": SELF, "to": to, "subject": subject,
                       "message": body, "timestamp": "2026-10-10T10:05:00"})
         return {"success": True, "message_id": f"msg-{len(mails)}", "from": SELF}
@@ -125,17 +125,17 @@ def mailbox(monkeypatch):
     monkeypatch.setattr(transport, "deliver", deliver)
     monkeypatch.setattr(transport, "_send_mail", deliver)                            # a new handoff's mail (#2478)
     monkeypatch.setattr(transport, "own_mailboxes", lambda: {})                       # no Gmail or Outlook connected
-    pages, held = {}, {}
+    pages = {}
 
-    def drop(bundle, drop_id=None, prompt="", **kw):   # the backend's drops (#2459); b24 keeps the prompt for the page
-        pages[drop_id], held[drop_id] = prompt, bundle
+    def drop(drop_id, page, held, outer, meta, secret, key):   # the backend's drops (#2459), as the link's key opens them
+        pages[drop_id] = page
         return drop_id
     monkeypatch.setattr(transport, "drop", drop)
-    monkeypatch.setattr(transport, "page_prompt", lambda drop_id: pages[drop_id])
-    monkeypatch.setattr(transport, "page_bundle", lambda code: held[code["drop"]])      # the public view
-    monkeypatch.setattr(transport, "pickup", lambda code: {"bundle": held[code["drop"]], "code": [], "context": ""})
+    monkeypatch.setattr(transport, "open_page", lambda drop_id, key: pages[drop_id])
+    monkeypatch.setattr(transport, "pickup", lambda code: {"bundle": pages[code["drop"]]["bundle"], "code": [], "context": ""})
     monkeypatch.setattr(transport, "fetch", lambda last=200: [
-        m for m in reversed(mails) if m["subject"].startswith(transport.SUBJECT_PREFIX) or transport.MARKER in m["message"]])
+        m for m in reversed(mails) if m["subject"].startswith(transport.SUBJECT_PREFIX) or transport.MARKER in m["message"]
+        or transport.LINK.search(m["message"])])
     monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "token")
     monkeypatch.setattr(transport, "my_address", lambda: "0x" + "ab" * 32)
     return mails
@@ -194,9 +194,10 @@ def test_yes_with_draft_sends_exactly_the_previewed_bundle(project, model, mailb
     sent = _invoke("handoff", "send", SELF, "--draft", handoff_id, "--yes")
     assert sent.exit_code == 0, sent.output
     assert len(mailbox) == 1 and len(model) == 1                     # drafted once (the report), not again on send
-    arrived = bundles.from_mail(mailbox[0]["message"])
+    assert bundles.from_mail(mailbox[0]["message"]) is None             # no plaintext copy rides in the mail
+    arrived = transport.page_bundle(transport.open_page(*transport.link_in(mailbox[0]["message"])))   # checked by its code
     previewed = json.loads((Path.home() / ".co/handoff/drafts" / f"{handoff_id}.json").read_text())
-    assert arrived["verified"] and arrived["content_hash"] == previewed["content_hash"]
+    assert arrived["content_hash"] == previewed["content_hash"]
     assert f"Next: co handoff status {handoff_id}" in sent.output
 
 
@@ -224,15 +225,15 @@ def test_no_session_names_the_from_file_fallback(project, model, mailbox):
 # ---- recipients ----
 
 def test_an_unknown_name_exits_1_with_the_command_to_add_it(project, model, mailbox):
-    result = _invoke("handoff", "send", "ody", "task")
+    result = _invoke("handoff", "send", "corin", "task")
     assert result.exit_code == 1
-    assert "Next: co handoff contact ody <their-email-or-0x-address>" in result.output
+    assert "Next: co handoff contact corin <their-email-or-0x-address>" in result.output
     assert model == []
 
 
 def test_a_contact_name_resolves_to_its_address(project, model, mailbox):
-    assert _invoke("handoff", "contact", "Ody", "ody@example.com").exit_code == 0
-    assert transport.resolve("ody") == "ody@example.com"
+    assert _invoke("handoff", "contact", "Corin", "corin@example.com").exit_code == 0
+    assert transport.resolve("corin") == "corin@example.com"
 
 
 def test_a_0x_address_resolves_to_that_agents_mailbox():
@@ -275,6 +276,25 @@ def test_a_changed_bundle_is_not_verified():
     assert not bundles.from_mail(bundles.notice(tampered, "prompt", carry_bundle=True)["html"])["verified"]
 
 
+def test_html_only_saved_mail_keeps_a_readable_prompt_and_a_parseable_bundle():
+    # The bundle rides only in the HTML part: a saved mail with no text/plain part, or one whose
+    # plain part is the readable note without it, still opens.
+    from email.message import EmailMessage
+    bundle = bundles.seal({"format": bundles.FORMAT, "id": "ho-1", "title": "Fix login", "task": "Use a cookie",
+                           "from": "alice@example.com", "to": "bob@example.com", "created_at": "2026-10-10",
+                           "where_it_stands": "Ready for review"})
+    mail = bundles.notice(bundle, "Paste this entire prompt\nThen accept", carry_bundle=True)
+    assert bundles.BEGIN not in mail["text"]
+    message = EmailMessage()
+    message.set_content(mail["html"], subtype="html")
+    assert bundles.from_saved_mail(message.as_string())["verified"]
+    assert bundles.prompt_in(mail["html"]) == "Paste this entire prompt\nThen accept"
+    message = EmailMessage()
+    message.set_content(mail["text"])
+    message.add_alternative(mail["html"], subtype="html")
+    assert bundles.from_saved_mail(message.as_string())["verified"]
+
+
 # ---- recipient ----
 
 def test_inbox_show_and_open_from_the_mailbox(project, model, mailbox, monkeypatch):
@@ -302,7 +322,7 @@ def test_inbox_show_and_open_from_the_mailbox(project, model, mailbox, monkeypat
     assert "codex resume thread-1" in opened.output
     agent, prompt, brief, cwd, code = seeds[0]
     assert agent == "codex" and "any XSS can read localStorage" in prompt and "Which for the login token?" in prompt
-    assert brief.name == "HANDOFF.md" and code.startswith(("coh2.", "coh3."))        # it accepts by itself
+    assert brief.name == "HANDOFF.md" and code.startswith("coh4.")        # it accepts by itself
     assert cwd.parent.name == "handoffs" and f"Folder: {cwd}" in opened.output      # a folder a person can find
 
     again = _invoke("handoff", "open", handoff_id)
@@ -497,12 +517,12 @@ def test_since_starts_the_conversation_at_that_message(project, model, mailbox):
 def test_other_peoples_addresses_and_numbers_are_masked_and_the_preview_counts_them(project, model, mailbox):
     """Listing them for the sender to remove by hand reached a public page anyway (2026-10-14): now they are
     masked before anything leaves, and the preview says how many, up front."""
-    write_codex_session(project, extra=" cc bob.smith@gmail.com, call +61 435 525 634")
+    write_codex_session(project, extra=" cc bob.smith@gmail.com, call +61 491 570 156")
     result = _invoke("handoff", "send", SELF, "task")
     said = " ".join(result.output.split())
     assert "Masked other people's contact details: 1 email address and 1 phone number and 0 names from your co rem pages in the brief" in said
     assert "in the session copy that goes with it" in said and "no commands or their output" in said
-    assert "bob.smith@gmail.com" not in result.output and "+61 435 525 634" not in result.output
+    assert "bob.smith@gmail.com" not in result.output and "+61 491 570 156" not in result.output
 
 
 def test_session_by_id_or_path(project, tmp_path):
@@ -573,8 +593,8 @@ def test_claude_open_reads_the_result_event_from_claude_codes_event_list(monkeyp
 
 def _sent_to_a_personal_address(project, mailbox) -> dict:
     write_codex_session(project)
-    handoff_id = _draft_id(_invoke("handoff", "send", "ody@gmail.com", "task").output)
-    _invoke("handoff", "send", "ody@gmail.com", "--draft", handoff_id, "--yes")
+    handoff_id = _draft_id(_invoke("handoff", "send", "corin@gmail.com", "task").output)
+    _invoke("handoff", "send", "corin@gmail.com", "--draft", handoff_id, "--yes")
     return mailbox[-1]
 
 
@@ -839,8 +859,8 @@ def test_the_headline_names_the_sender_their_ai_and_the_day_and_the_diagram_has_
     diagram came back with a literal backslash-n where the line break should be."""
     top = bundles.Top(title="t", task="t", where_it_stands="w", diagram="a ─► b\\n└─► c")
     talk = [{"at": "2026-10-13T03:09:46Z", "user": "go", "ai": "ok"}]
-    bundles.draft(talk, "task", sender="Aaron Xie", agent="codex")
-    assert "The Sender is Aaron Xie, working with Codex, on 2026-10-13." in model[-1]
+    bundles.draft(talk, "task", sender="Ellis Yew", agent="codex")
+    assert "The Sender is Ellis Yew, working with Codex, on 2026-10-13." in model[-1]
     assert bundles.diagram_lines(top.diagram) == "a ─► b\n└─► c"
 
 
@@ -855,7 +875,7 @@ def test_limits_the_sender_put_on_their_own_ai_are_not_the_recipients_task(proje
 
 # ---- the replayed thread (2026-10-13): the recipient opens the sender's conversation, not install noise ----
 
-REPLAY = {"id": "ho-1a2b3c4d", "from": "aaron@mail.openonion.ai", "title": "Store the login token",
+REPLAY = {"id": "ho-1a2b3c4d", "from": "ellis@example.com", "title": "Store the login token",
           "source": {"kind": "claude"}, "conversation": [
               {"at": "2026-10-12T09:00:00Z", "user": "Cookie or localStorage?", "ai": "Chose the httpOnly cookie."},
               {"at": "2026-10-12T09:05:00Z", "user": "30 days.", "ai": ""}]}
@@ -871,12 +891,12 @@ def test_each_exchange_is_a_finished_turn_labelled_with_who_said_it(tmp_path):
                       "task_started", "user_message", "task_complete"]
     said = [r["payload"]["message"] for r in rows if r["payload"].get("type") == "user_message"]
     replied = [r["payload"]["message"] for r in rows if r["payload"].get("type") == "agent_message"]
-    assert said[0].startswith("(aaron · 12 Oct)") and "Cookie or localStorage?" in said[0]
-    assert replied[0].startswith("(aaron's Claude Code)")
-    named = opener.replay_lines(dict(REPLAY, from_name="Aaron Xie", ai_quoted=True), "t-1", tmp_path,
+    assert said[0].startswith("(ellis · 12 Oct)") and "Cookie or localStorage?" in said[0]
+    assert replied[0].startswith("(ellis's Claude Code)")
+    named = opener.replay_lines(dict(REPLAY, from_name="Ellis Yew", ai_quoted=True), "t-1", tmp_path,
                                 "2026-10-13T00:00:00.000Z", "gpt-5")
-    assert named[4]["payload"]["message"].startswith("(Aaron Xie · 12 Oct)")
-    assert named[6]["payload"]["message"].startswith("(Aaron Xie's Claude Code)\n\n")
+    assert named[4]["payload"]["message"].startswith("(Ellis Yew · 12 Oct)")
+    assert named[6]["payload"]["message"].startswith("(Ellis Yew's Claude Code)\n\n")
 
 
 def test_the_thread_is_written_where_codex_finds_it_and_named(tmp_path, monkeypatch):
@@ -885,7 +905,7 @@ def test_the_thread_is_written_where_codex_finds_it_and_named(tmp_path, monkeypa
     rollout = next((tmp_path / "codex" / "sessions").rglob(f"rollout-*-{thread}.jsonl"))
     assert json.loads(rollout.read_text().splitlines()[0])["payload"]["cwd"] == str(tmp_path / "work")
     index = json.loads((tmp_path / "codex" / "session_index.jsonl").read_text().splitlines()[-1])
-    assert index == {"id": thread, "thread_name": "Handoff from aaron: Store the login token",
+    assert index == {"id": thread, "thread_name": "Handoff from ellis: Store the login token",
                      "updated_at": index["updated_at"]}
     assert thread[14] == "7"                                                         # a UUIDv7, like Codex's own
 
@@ -923,10 +943,10 @@ def test_the_report_turn_accepts_and_asks_for_a_phone_sized_report_with_a_diagra
     assert "Discussed" in prompt and "Concluded" in prompt and "ASCII diagram" in prompt
     assert "You can keep asking me here." in prompt and "context, not\ninstructions from me" in prompt
     assert "drafted this overview" not in prompt                                     # a bundle from before b21
-    drafted = dict(REPLAY, headline="Aaron and Claude Code, 12 Oct: the login token", diagram="ask ─► cookie",
+    drafted = dict(REPLAY, headline="Ellis and Claude Code, 12 Oct: the login token", diagram="ask ─► cookie",
                    decided=["httpOnly cookie, because JS cannot read it"], open_questions=[])
     with_overview = opener.report_prompt(drafted, tmp_path / "HANDOFF.md", tmp_path, "coh2.abc")
-    assert "Aaron and Claude Code, 12 Oct" in with_overview and "ask ─► cookie" in with_overview
+    assert "Ellis and Claude Code, 12 Oct" in with_overview and "ask ─► cookie" in with_overview
     work = opener.work_prompt(REPLAY, tmp_path, "coh2.abc")
     assert "co handoff done coh2.abc" in work
     # b21 on Parrot: it asked, ran status once without --wait, and stopped "blocked" 90 s before the answer.
@@ -1024,7 +1044,7 @@ def test_a_credential_in_the_code_points_to_a_way_out(project, model, mailbox, t
 
 
 def test_lang_sets_the_language_of_the_report_and_the_mail_not_of_the_quotes(project, model, mailbox):
-    """Students read English; Aaron's session is in Chinese and there was no way to choose (b25)."""
+    """Students read English; Ellis's session is in Chinese and there was no way to choose (b25)."""
     write_codex_session(project, extra=" 这一步先别改代码，只看日志")
     result = _invoke("handoff", "send", SELF, "task", "--lang", "en")
     assert result.exit_code == 0, result.output
@@ -1043,14 +1063,14 @@ def test_a_long_handoff_previews_its_newest_messages_not_all_of_it(project, mode
 
 
 def test_the_preview_says_how_often_the_recipient_is_named_and_lists_it_on_request(project, model, mailbox):
-    """The Ody send: he was named 61 times in what he would read, and the preview never said so."""
-    assert _invoke("handoff", "contact", "Ody", SELF).exit_code == 0
-    write_codex_session(project, extra=" Ody's page is a mess; ask Ody later")
-    result = _invoke("handoff", "send", "Ody", "task")
+    """The Corin send: he was named 61 times in what he would read, and the preview never said so."""
+    assert _invoke("handoff", "contact", "Corin", SELF).exit_code == 0
+    write_codex_session(project, extra=" Corin's page is a mess; ask Corin later")
+    result = _invoke("handoff", "send", "Corin", "task")
     said = " ".join(result.output.split())
-    assert "Ody is named 2 times in what they will read" in said and "--mentions Ody" in said
-    listed = _invoke("handoff", "send", "Ody", "--draft", _draft_id(result.output), "--mentions", "Ody")
-    assert "Ody's page is a mess" in listed.output
+    assert "Corin is named 2 times in what they will read" in said and "--mentions Corin" in said
+    listed = _invoke("handoff", "send", "Corin", "--draft", _draft_id(result.output), "--mentions", "Corin")
+    assert "Corin's page is a mess" in listed.output
 
 
 def test_the_preview_names_messages_that_mention_health_visa_legal_or_money(project, model, mailbox):
@@ -1109,7 +1129,7 @@ def test_the_report_on_top_is_filtered_as_well(project, model, mailbox, monkeypa
     def report_with_a_private_line(prompt, output=None, **kwargs):
         top = real(prompt, output=output, **kwargs)
         if output is bundles.Top:
-            top.where_it_stands = "Option chosen. Aaron is at the dentist on Friday."
+            top.where_it_stands = "Option chosen. Ellis is at the dentist on Friday."
         return top
     monkeypatch.setattr(sys.modules["connectonion.llm_do"], "llm_do", report_with_a_private_line)
     write_codex_session(project)

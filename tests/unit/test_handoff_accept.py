@@ -11,13 +11,25 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from nacl.signing import SigningKey
+
+from connectonion.address import agent_email
 from connectonion.cli.main import app
 from connectonion.handoff import bundle as bundles
-from connectonion.handoff import replies, transport
+from connectonion.handoff import replies, sealing, transport
 
 runner = CliRunner()
-SENDER = {"mail": "alice@mail.openonion.ai", "address": "0x" + "a1" * 32}
-RECIPIENT = {"mail": "0xb2b2b2b2b2@mail.openonion.ai", "address": "0x" + "b2" * 32}
+
+
+def _agent(seed: int, mail: str = None) -> dict:
+    """A test agent with a real Ed25519 key: a sealed handoff's replies are boxed to it."""
+    key = SigningKey(bytes([seed]) * 32)
+    address = "0x" + key.verify_key.encode().hex()
+    return {"mail": mail or agent_email(address), "address": address, "key": key}
+
+
+SENDER = _agent(1, "alice@mail.openonion.ai")
+RECIPIENT = _agent(2)
 
 
 def _invoke(*args):
@@ -36,6 +48,7 @@ def world(monkeypatch, tmp_path):
         monkeypatch.setenv("AGENT_CONFIG_PATH", str(homes[who["mail"]]))
         monkeypatch.setenv("AGENT_EMAIL", who["mail"])
         monkeypatch.setattr(transport, "my_address", lambda: who["address"])
+        monkeypatch.setattr(transport, "my_key", lambda: who["key"])
 
     def send_mail(to, subject, body, idempotency_key):
         mails.append({"id": str(len(mails) + 1), "from": os.environ["AGENT_EMAIL"], "to": to,
@@ -52,8 +65,8 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(transport, "_post_message", post_message)
     monkeypatch.setattr(transport, "_read_mail", lambda last: [
         m for m in reversed(mails) if m["to"] == os.environ["AGENT_EMAIL"]])
-    monkeypatch.setattr(transport, "_read_messages", lambda: [
-        transport._as_mail(m) for m in inbox if m["to"] == transport.my_address()])
+    monkeypatch.setattr(transport, "_read_messages", lambda: [   # as the real one: what does not open is not a mail
+        mail for mail in (transport._as_mail(m) for m in inbox if m["to"] == transport.my_address()) if mail])
     def put_drop(body, drop_id, key_hash):
         drops[drop_id], keys[drop_id] = body, key_hash
         return drop_id
@@ -66,8 +79,15 @@ def world(monkeypatch, tmp_path):
         reader = claimed.setdefault(drop_id, transport.my_address())
         return drops[drop_id] if reader == transport.my_address() else ""
 
+    def view(drop_id):   # as oo-api's public view: the page, sealed or not, and never the held part
+        if drop_id not in drops:
+            return None
+        body = json.loads(drops[drop_id])
+        return {"bundle": body.get("bundle"), "page": body.get("page"), "meta": body.get("meta"),
+                "prompt": body.get("prompt", "")}
+
     claimed = {}
-    monkeypatch.setattr(transport, "page_bundle", lambda code: json.loads(drops[code["drop"]])["bundle"])
+    monkeypatch.setattr(transport, "_view", view)
 
     drops, keys = {}, {}
     monkeypatch.setattr(transport, "_put_drop", put_drop)        # the backend's drops (#2459)
@@ -75,6 +95,8 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(transport, "sent_status", lambda to, subject: {"status": "sent"})
     monkeypatch.setattr(transport, "own_mailboxes", lambda: {})                       # no Gmail or Outlook connected
     monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "token")
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_HOME", "CLAUDE_CONFIG_DIR"):
+        monkeypatch.delenv(name, raising=False)   # accept writes a thread for the agent it runs inside
     monkeypatch.chdir(tmp_path)
     return {"mails": mails, "inbox": inbox, "be": be, "drops": drops}
 
@@ -105,13 +127,27 @@ def _paste(world) -> str:
     return bundles.prompt_in(world["mails"][-1]["message"])
 
 
+def _link(world) -> str:
+    """The newest handoff link, key and all, as a mail gives it."""
+    for mail in reversed(world["mails"]):
+        found = transport.LINK.search(html.unescape(mail["message"]))
+        if found and found.group(2):
+            return found.group(0)
+
+
 def _page(world) -> str:
-    """What the recipient's agent reads at the URL the pasted line names: the whole prompt (b24)."""
-    return json.loads(list(world["drops"].values())[-1])["prompt"]
+    """The whole prompt (b24), as the link's page opens with its key: what accept takes the code from."""
+    return transport.open_page(*transport.link_in(_link(world)))["prompt"]
+
+
+def _opened(message: dict, who: dict) -> dict:
+    """An inbox message as `who` reads it: a sealed one opens only with their key."""
+    body = json.loads(message["body"])
+    return sealing.unbox(who["key"], message["from_address"], body["sealed"]) if "sealed" in body else body
 
 
 def _code(text: str) -> str:
-    return re.search(r"co handoff accept (coh[123]\.[A-Za-z0-9_-]+)", text).group(1)
+    return re.search(r"co handoff accept (coh[1234]\.[A-Za-z0-9_-]+)", text).group(1)
 
 
 # ---- the prompt ----
@@ -126,7 +162,7 @@ def test_the_mail_is_one_short_prompt_and_no_power_user_commands(world):
     assert f"curl -fsSL {INSTALLER} | CO_VERSION={MIN_VERSION} sh" in page
     assert f'uv tool install "connectonion=={MIN_VERSION}"' in page                 # Windows: no sh
     assert "pip install" not in body and "--pre" not in body
-    assert f"older than {MIN_VERSION}, install co first" in page and "let it finish" in page
+    assert f"older than {MIN_VERSION}" in page and "install co first" in page and "let it finish" in page
     assert "\n" not in _paste(world).strip() and "without waiting for me" in _paste(world)
     assert "Triple-click the line to select it" in body and "Copy from here" not in body
     assert f"co handoff accept {_code(page)}" in page
@@ -186,7 +222,8 @@ def test_after_acceptance_each_side_holds_the_other_at_handoffs_only(world):
     said = " ".join(status.output.split())
     assert "co handoff send bob reaches them again" in said and "they can't use your agent" in said
     assert tools.get_level(RECIPIENT["address"], co_dir) == "handoffs" and not tools.is_contact(RECIPIENT["address"], co_dir)
-    assert transport.contacts() == {"bob": {"mail": RECIPIENT["mail"], "agent": RECIPIENT["address"], "inbox": True}}  # kept its name; reads the inbox
+    assert transport.contacts() == {"bob": {"mail": RECIPIENT["mail"], "agent": RECIPIENT["address"], "inbox": True,
+                                            "sealed": True}}  # kept its name; reads the inbox; opens boxes
     peers = json.loads((co_dir / "handoff" / "peers.json").read_text())
     assert peers[RECIPIENT["address"]] == {"mailbox": RECIPIENT["mail"], "scope": "handoff", "handoffs": ["ho-1a2b3c4d"]}
 
@@ -208,22 +245,22 @@ def test_the_record_says_which_handoff_made_each_side_a_contact(world):
 def test_a_new_contact_never_overwrites_one_with_the_same_name(world):
     world["be"](RECIPIENT)
     assert _invoke("handoff", "contact", "alice", "other-alice@example.com").exit_code == 0
-    assert transport.meet(SENDER["mail"], SENDER["address"]) == "alice-a1a1a1"
+    assert transport.meet(SENDER["mail"], SENDER["address"]) == f"alice-{SENDER['address'][2:8]}"
     assert transport.contacts()["alice"] == {"mail": "other-alice@example.com"}
 
 
 def test_a_contact_named_after_an_agent_mailbox_is_reached_by_that_name(world):
     world["be"](SENDER)                                     # the recipient reads 0x…@mail, so that is its name
     name = transport.meet(RECIPIENT["mail"], RECIPIENT["address"])
-    assert name == "0xb2b2b2b2b2"
+    assert name == RECIPIENT["mail"].split("@")[0]
     assert transport.resolve(name) == RECIPIENT["mail"]     # what `co handoff send <name>` prints as the way back
 
 
 def test_an_old_contacts_file_of_plain_addresses_still_resolves(world):
     world["be"](SENDER)
     transport.contacts_file().parent.mkdir(parents=True)
-    transport.contacts_file().write_text(json.dumps({"ody": "ody@example.com"}))
-    assert transport.resolve("ody") == "ody@example.com"
+    transport.contacts_file().write_text(json.dumps({"corin": "corin@example.com"}))
+    assert transport.resolve("corin") == "corin@example.com"
 
 
 def test_a_malformed_code_names_what_to_paste(world):
@@ -313,8 +350,8 @@ def test_co_email_read_keeps_a_long_code_on_one_line(monkeypatch):
     code = "coh1." + "x" * 300
     monkeypatch.setattr("connectonion.cli.commands.email_commands._require_auth", lambda: True)
     import connectonion.useful_tools.get_emails  # noqa: F401  (the module; the package re-exports the function)
-    monkeypatch.setattr(sys.modules["connectonion.useful_tools.get_emails"], "get_emails", lambda last: [
-        {"id": "7", "from": "a@b.c", "subject": "s", "timestamp": "t", "message": f"run co handoff accept {code} [now]"}])
+    monkeypatch.setattr(sys.modules["connectonion.useful_tools.get_emails"], "get_email", lambda email_id:
+        {"id": "7", "from": "a@b.c", "subject": "s", "timestamp": "t", "message": f"run co handoff accept {code} [now]"})
     result = runner.invoke(app, ["email", "read", "7"], env={"COLUMNS": "80", "NO_COLOR": "1"})
     assert f"co handoff accept {code} [now]" in result.output
 
@@ -329,7 +366,9 @@ def test_a_one_character_typo_is_refused_not_sent_somewhere_else(world):
 
 
 def test_the_code_is_short_enough_to_copy(world):
-    assert len(_code(_send(world))) < 160   # 1.9.2b21: 32 more characters carry the drop id (#2459)
+    # 1.9.2b21: 32 more characters carry the drop id (#2459); 43 more carry the key it is sealed with. A
+    # person copies the link, not the code; an agent copies the code from accept, and its checksum refuses a typo.
+    assert len(_code(_send(world))) < 200
 
 
 def test_the_install_floor_is_a_published_version_not_the_senders_build(world, monkeypatch):
@@ -347,7 +386,7 @@ def test_the_mail_reads_like_a_short_note_from_a_person_not_a_report(world):
     body = _send(world)
     mail = world["mails"][-1]
     # In the sender's own voice (Aaron, 2026-10-13: "不是以我作为第一人称写的 有点好像是 AI 写的").
-    assert mail["subject"] == "Could you pick up \u201cStore the login token\u201d?"
+    assert mail["subject"] == "Handing you the context of \u201cStore the login token\u201d"
     assert "[co handoff]" not in mail["subject"] and "handoff" not in mail["subject"].lower()
     lead = "Hi, I've been working on \u201cStore the login token\u201d with Codex"
     assert body.index(lead) < body.index("paste the line") < body.index("Thanks,") < body.index(f"co handoff accept {_code(body)}")
@@ -365,11 +404,33 @@ def test_the_install_floor_is_never_newer_than_this_release():
     assert Version(MIN_VERSION) <= Version(__version__)
 
 
+def test_the_recipient_installs_the_release_that_sent_it(world):
+    # A 1.9.2 sender's page installed 1.9.2b27 on Parrot (2026-10-14): its work turn ran with
+    # danger-full-access, and none of 1.9.2's permission defaults reached the recipient.
+    # A dev build keeps the last release's floor: its own version is on no index.
+    from packaging.version import Version
+    from connectonion import __version__
+    if Version(__version__).is_devrelease:
+        pytest.skip("a dev build pins the last release")
+    _send(world)
+    page = _page(world)
+    assert f"CO_VERSION={__version__} sh" in page
+    assert f'uv tool install "connectonion=={__version__}"' in page
+    assert f"/v{__version__}/install.sh" in page
+
+
+def test_an_agent_is_told_a_preview_is_older_than_the_release():
+    # "older than 1.9.2" alone lets an agent keep 1.9.2b27, the version this floor exists to replace.
+    from connectonion.handoff.replies import older_than
+    assert older_than("1.9.2") == "older than 1.9.2 (its previews, such as 1.9.2b27, are older)"
+    assert older_than("1.9.3b1") == "older than 1.9.3b1"
+
+
 # ---- #2410: mail finds the agent, the agent inbox carries the rest ----
 
 def test_after_the_first_mail_every_reply_goes_to_the_agent_inbox(world):
     code = _code(_send(world))
-    assert code.startswith("coh3.") and len(world["mails"]) == 1
+    assert code.startswith("coh4.") and len(world["mails"]) == 1
     world["be"](RECIPIENT)
     assert _invoke("handoff", "accept", code).exit_code == 0
     assert _invoke("handoff", "ask", code, "7 days or 30?").exit_code == 0
@@ -414,7 +475,7 @@ def test_a_handoff_to_a_contact_goes_to_their_agent_inbox_and_their_inbox_shows_
     listed = _invoke("handoff", "inbox")
     assert "ho-2b3c4d5e" in listed.output and "Second task" in listed.output
     shown = _invoke("handoff", "show", "ho-2b3c4d5e")
-    assert "co handoff accept coh3." in shown.output                         # how to take it over, without the mail
+    assert "co handoff accept coh4." in shown.output                         # how to take it over, without the mail
     assert "[co.path]" not in shown.output                                   # a path, not style markup (b13 test)
 
 
@@ -501,13 +562,13 @@ def test_each_question_is_answered_once_and_the_copy_is_sent_once(world, tmp_pat
     _invoke("handoff", "ask", code, "second?")
     world["be"](SENDER)
     watch.check()
-    answers = [replies._decode(transport._as_mail(m)["message"]) for m in world["inbox"] if m["to"] == RECIPIENT["address"]]
+    answers = [replies._decode(_opened(m, RECIPIENT)["message"]) for m in world["inbox"] if m["to"] == RECIPIENT["address"]]
     assert len(answers) == 2
     assert all("context" not in a and "session copy you already have" in a["text"] for a in answers)  # b22: it went with the handoff
 
 
 def _answers(world) -> list[dict]:
-    return [replies._decode(transport._as_mail(m)["message"]) for m in world["inbox"] if m["to"] == RECIPIENT["address"]]
+    return [replies._decode(_opened(m, RECIPIENT)["message"]) for m in world["inbox"] if m["to"] == RECIPIENT["address"]]
 
 
 def test_a_new_question_is_answered_after_older_ones_expired_from_the_inbox(world, tmp_path):
@@ -518,7 +579,8 @@ def test_a_new_question_is_answered_after_older_ones_expired_from_the_inbox(worl
     _invoke("handoff", "ask", code, "q2?")
     world["be"](SENDER)
     _invoke("handoff", "status", "ho-1a2b3c4d")
-    world["inbox"][:] = [m for m in world["inbox"] if not re.search(r"q[12]\?", transport._as_mail(m)["message"])]  # 30 days on
+    world["inbox"][:] = [m for m in world["inbox"] if m["to"] != SENDER["address"]
+                         or not re.search(r"q[12]\?", _opened(m, SENDER)["message"])]  # 30 days on
     world["be"](RECIPIENT)
     _invoke("handoff", "ask", code, "q3?")
     world["be"](SENDER)
@@ -641,7 +703,7 @@ def test_an_acceptance_that_fell_out_of_the_mailbox_window_still_counts(world, t
     _invoke("handoff", "accept", code)
     world["be"](SENDER)
     _invoke("handoff", "status", "ho-1a2b3c4d")
-    world["inbox"][:] = [m for m in world["inbox"] if "accept" not in transport._as_mail(m)["subject"]]
+    world["inbox"][:] = [m for m in world["inbox"] if "accept" not in json.loads(m["body"])["subject"]]
     world["be"](RECIPIENT)
     _invoke("handoff", "ask", code, "q1?")
     world["be"](SENDER)
@@ -691,7 +753,7 @@ def test_done_before_accept_is_refused_and_another_agents_done_is_ignored(world)
     refused = _invoke("handoff", "done", code, "finished")
     assert refused.exit_code == 1 and f"co handoff accept {code}" in refused.output
     _invoke("handoff", "accept", code)
-    world["be"]({"mail": "mallory@mail.openonion.ai", "address": "0x" + "c3" * 32})
+    world["be"](_agent(3, "mallory@mail.openonion.ai"))
     (Path(os.environ["AGENT_CONFIG_PATH"]) / "handoff" / "accepted" / "ho-1a2b3c4d").mkdir(parents=True)
     (Path(os.environ["AGENT_CONFIG_PATH"]) / "handoff" / "accepted" / "ho-1a2b3c4d" / "code.json").write_text("{}")
     assert _invoke("handoff", "done", code, "I did it, trust me").exit_code == 0
@@ -746,10 +808,10 @@ def test_the_preview_warns_that_unpushed_code_cannot_reach_them(world):
 
 
 def test_the_preview_lists_every_private_detail(world):
-    talk = [{"at": "", "user": " ".join(f"/Users/aaron/p{i}/x" for i in range(13)), "ai": ""}]
+    talk = [{"at": "", "user": " ".join(f"/Users/ellis/p{i}/x" for i in range(13)), "ai": ""}]
     shown = _preview(world, dict(_bundle(RECIPIENT["mail"]), conversation=talk))
     assert "Private details in it (13)" in shown
-    assert "  conversation[0].user: /Users/aaron/p12/x" in shown                       # b19 listed 10 (#2451)
+    assert "  conversation[0].user: /Users/ellis/p12/x" in shown                       # b19 listed 10 (#2451)
 
 
 def test_the_sender_hears_by_mail_once_that_the_handoff_is_done_with_a_short_patch_inline(world, tmp_path, monkeypatch):
@@ -781,7 +843,7 @@ def test_the_inbox_names_the_sender_by_the_name_their_handoff_carries(world):
     _invoke("handoff", "send", RECIPIENT["mail"], "--draft", "ho-2b3c4d5e", "--yes")
     world["be"](RECIPIENT)
     listed = _invoke("handoff", "inbox").output
-    # b21 on Parrot listed "from 0x5fb5bef013 (0x5fb5bef013@mail…)" for a sender whose bundle said Aaron Test.
+    # b21 on Parrot listed "from 0x5fb5bef013 (0x5fb5bef013@mail…)" for a sender whose bundle said Ellis Test.
     assert f"from Alice Liddell ({SENDER['mail']})" in listed
 
 
@@ -844,8 +906,8 @@ def test_with_a_gmail_connected_the_handoff_goes_from_it_not_the_agent_mailbox(w
     mail = _FakeGmail.sent[0]
     assert mail["to"] == RECIPIENT["mail"] and "https://o.openonion.ai/h/" in mail["text"]
     assert "<pre" in mail["html"] and "from your Gmail (alice.liddell@gmail.com)" in sent.output
-    world["be"](RECIPIENT)                                                         # the page it names still works
-    assert _invoke("handoff", "accept", _code(_page(world))).exit_code == 0
+    world["be"](RECIPIENT)                                       # the link it names, key and all, is what accept takes
+    assert _invoke("handoff", "accept", transport.LINK.search(mail["text"]).group(0)).exit_code == 0
 
 
 def test_without_one_the_preview_says_the_agent_mailbox_may_read_as_spam_and_how_to_avoid_it(world):
@@ -855,7 +917,7 @@ def test_without_one_the_preview_says_the_agent_mailbox_may_read_as_spam_and_how
     (drafts / "ho-1a2b3c4d.json").write_text(json.dumps(_bundle(RECIPIENT["mail"])))
     preview = " ".join(_invoke("handoff", "send", RECIPIENT["mail"], "--draft", "ho-1a2b3c4d").output.split())
     assert "from your agent's mailbox" in preview and "may take for spam" in preview
-    assert "co auth google" in preview and "--via" not in preview                   # no flag for the person (Aaron)
+    assert "co auth google" in preview and "--via" not in preview                   # no flag for the person (Ellis)
 
 
 def test_via_mcp_mails_nothing_and_hands_the_mail_to_the_agents_own_mail_tool(world):
@@ -867,7 +929,7 @@ def test_via_mcp_mails_nothing_and_hands_the_mail_to_the_agents_own_mail_tool(wo
     assert sent.exit_code == 0, sent.output
     assert world["mails"] == [] and "co mailed nothing" in sent.output
     flat = " ".join(sent.output.split())
-    assert f"to: {RECIPIENT['mail']}" in flat and "subject: Could you pick up" in flat
+    assert f"to: {RECIPIENT['mail']}" in flat and "subject: Handing you the context of" in flat
     text = Path(re.search(r"plain-text body: (\S+)", flat).group(1)).read_text()
     assert "https://o.openonion.ai/h/" in text and "/codex" in text
     assert "went from your mail tool" in _invoke("handoff", "status", "ho-1a2b3c4d").output
@@ -877,13 +939,13 @@ def test_the_mail_is_in_the_language_the_sender_wrote_in(world):
     zh = dict(_bundle(RECIPIENT["mail"]), title="保存登录令牌",
               conversation=[{"at": "", "user": "登录令牌用 httpOnly cookie 还是 localStorage？", "ai": "cookie"}])
     mail = bundles.notice(bundles.seal(zh), "PROMPT")
-    assert mail["subject"] == "能帮我接着做「保存登录令牌」吗？"
+    assert mail["subject"] == "把「保存登录令牌」的上下文交给你"
     assert "新开一个对话" in mail["text"] and "连点三下即可选中" in mail["text"]
-    assert bundles.notice(_bundle(RECIPIENT["mail"]), "PROMPT")["subject"] == "Could you pick up \u201cStore the login token\u201d?"
+    assert bundles.notice(_bundle(RECIPIENT["mail"]), "PROMPT")["subject"] == "Handing you the context of \u201cStore the login token\u201d"
 
 
 def test_a_first_mail_without_co_in_its_subject_is_still_found_in_the_inbox(world):
-    # The person's mail no longer starts "[co handoff]"; an agent mailbox finds it by the bundle in it.
+    # The person's mail no longer starts "[co handoff]"; an agent mailbox finds it by its link, whose page it opens.
     _send(world)
     world["be"](RECIPIENT)
     listed = _invoke("handoff", "inbox").output
@@ -891,20 +953,20 @@ def test_a_first_mail_without_co_in_its_subject_is_still_found_in_the_inbox(worl
 
 
 def test_sent_from_outlook_it_names_the_outlook_address_even_with_gmail_connected_too(world, monkeypatch):
-    """Live b25: --via outlook said "from your Outlook (openonionai@gmail.com)", the first mailbox found."""
+    """Live b25: --via outlook said "from your Outlook (team@example.org)", the first mailbox found."""
     _FakeGmail.sent = []
-    monkeypatch.setattr(transport, "own_mailboxes", lambda: {"gmail": "g@gmail.com", "outlook": "aaron@outlook.com"})
+    monkeypatch.setattr(transport, "own_mailboxes", lambda: {"gmail": "g@gmail.com", "outlook": "ellis.outlook@example.org"})
     monkeypatch.setattr(transport, "_own_tool", lambda channel: _FakeGmail())
     world["be"](SENDER)
     drafts = Path(os.environ["AGENT_CONFIG_PATH"]) / "handoff" / "drafts"
     drafts.mkdir(parents=True)
     (drafts / "ho-1a2b3c4d.json").write_text(json.dumps(_bundle(RECIPIENT["mail"])))
     preview = _invoke("handoff", "send", RECIPIENT["mail"], "--draft", "ho-1a2b3c4d", "--via", "outlook").output
-    assert "It goes from your Outlook, aaron@outlook.com" in preview
+    assert "It goes from your Outlook, ellis.outlook@example.org" in preview
     sent = _invoke("handoff", "send", RECIPIENT["mail"], "--draft", "ho-1a2b3c4d", "--yes", "--via", "outlook")
-    assert "from your Outlook (aaron@outlook.com)" in sent.output
+    assert "from your Outlook (ellis.outlook@example.org)" in sent.output
     record = json.loads((Path(os.environ["AGENT_CONFIG_PATH"]) / "handoff" / "sent" / "ho-1a2b3c4d.json").read_text())
-    assert record["from"] == "aaron@outlook.com"
+    assert record["from"] == "ellis.outlook@example.org"
 
 
 def test_the_sender_can_take_the_page_down(world, monkeypatch):
@@ -915,7 +977,7 @@ def test_the_sender_can_take_the_page_down(world, monkeypatch):
     page = json.loads((Path(os.environ["AGENT_CONFIG_PATH"]) / "handoff" / "sent" / "ho-1a2b3c4d.json").read_text())["page"]
     result = _invoke("handoff", "withdraw", "ho-1a2b3c4d")
     assert result.exit_code == 0, result.output
-    assert gone == [page.rsplit("/", 1)[1]] and not world["drops"]
+    assert gone == [page.split("#")[0].rsplit("/", 1)[1]] and not world["drops"]
     assert "taken down" in result.output and page in result.output
 
 
@@ -960,7 +1022,7 @@ def test_a_question_saying_the_copy_lacks_it_waits_on_the_sender_instead_of_anot
     world["be"](SENDER)
     said = _invoke("handoff", "status", "ho-1a2b3c4d").output
     assert "Which limit?\n  Waiting on you" in said
-    assert not [m for m in world["inbox"][before:] if "answer" in transport._as_mail(m)["subject"]]
+    assert not [m for m in world["inbox"][before:] if "answer" in json.loads(m["body"])["subject"]]
     assert 'co handoff answer ho-1a2b3c4d "<your answer>"' in said
 
 
@@ -1102,3 +1164,48 @@ def test_the_senders_uncommitted_changes_are_their_own_commit_so_the_result_is_o
     git = lambda *a: subprocess.run(["git", "-C", str(target), *a], capture_output=True, text=True).stdout
     assert git("status", "--porcelain") == ""                        # nothing of the sender's left to diff
     assert "uncommitted changes" in git("log", "-1", "--format=%s") and "fold = 'NFKD'" in (target / "slug.py").read_text()
+
+
+def test_trust_list_no_longer_says_a_handoff_makes_a_contact(world):
+    """Since 1.9.2b31 both sides of a handoff sit at handoffs; the Contacts heading still said otherwise."""
+    from connectonion.network.trust import tools
+    world["be"](SENDER)
+    co_dir = Path(os.environ["AGENT_CONFIG_PATH"])
+    tools.promote_to_contact("0x" + "c3" * 32, co_dir)
+    tools.admit_for_handoffs(RECIPIENT["address"], co_dir)
+    said = " ".join(_invoke("trust", "list", "--global").output.split())
+    assert "Contacts" in said and "accepted handoff" not in said.split("Handoffs only")[0]
+    assert "either side of a handoff" in said
+
+
+def test_the_recipient_is_told_what_its_patch_is_relative_to():
+    """b31 gate: the recipient's done note said its patch included the sender's uncommitted change; it did not."""
+    from connectonion.cli.commands import handoff_commands as hc
+    rules = " ".join(hc._rules("coh3.x", "ho-1").split())
+    assert "only your own changes" in rules and "The sender's uncommitted changes" in rules
+
+
+# ---- #2569: a handoff gets a conversation of its own ----
+
+def test_a_handoff_pasted_into_a_conversation_about_something_else_is_not_worked_on_there(world):
+    """A handoff pasted into an open conversation about something else (2026-10-19, #2569) had accept tell that
+    agent to do the work "here". Both the prompt and accept's rules now stop a conversation that had other work in it."""
+    from connectonion.cli.commands import handoff_commands as hc
+    _send(world)
+    [body] = [json.loads(b) for b in world["drops"].values()]
+    for prompt in (body["prompt"], _page(world)):   # the page's public prompt, and the one inside the seal
+        assert "if this conversation had other work in it before my message, do not start here" in " ".join(prompt.split())
+    thread = "Store the login token: … Open it with: cd /w && claude --resume 1234"
+    rules = " ".join(hc._rules("coh4.x", "ho-1", thread).split())
+    assert rules.startswith("First: if this conversation had other work in it before the line the person pasted, stop here.")
+    assert f"give them this line, word for word, which opens the sender's conversation as one of its own: {thread}" in rules
+    assert "paste the line into a new Codex or Claude Code conversation" in " ".join(hc._rules("coh4.x", "ho-1").split())
+
+
+def test_a_handoff_with_no_repository_keeps_what_it_makes_out_of_the_project_here(world):
+    from connectonion.cli.commands import handoff_commands as hc
+    code = _code(_send(world))                       # the world's bundle names no repository
+    world["be"](RECIPIENT)
+    accepted = " ".join(_invoke("handoff", "accept", code).output.split())
+    assert "put what you make in a new folder here, handoff-ho-1a2b3c4d/" in accepted
+    assert "handoff-ho-1" not in " ".join(hc._rules("coh4.x", "ho-1", repo=True).split())
