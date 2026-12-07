@@ -180,3 +180,14 @@ co rem policy open people/mira-osei --topic "demo schedule" --tag schedule --evi
 co rem policy ask people/mira-osei --topic "her visa" --tag visa
 co rem policy compile
 ```
+
+
+### Checking the SQLite migration inputs
+
+Run `co rem --root /path/to/notebook-copy policy migrate --dry-run` on a copy.
+It checks that the policy file bytes and ordered flow rows survive an in-memory
+SQLite export and reimport. Counts identify which open rules cite an exact
+owner choice and which point to observed history or unbound evidence. It also
+counts never terms carried only in the current compiled index, which a migration
+must preserve or resolve before rebuilding the index. The command changes no
+live decisions.

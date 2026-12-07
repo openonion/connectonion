@@ -1678,7 +1678,8 @@ def make_rem_app(factory):
             # page writes nothing.
             rest = [*getattr(ctx, "_protected_args", []), *ctx.args]
             from .rem_task_db import is_storage_command
-            ctx.meta["rem_skip_carry_over"] = "--help" in rest or is_storage_command(rest)
+            ctx.meta["rem_skip_carry_over"] = ("--help" in rest or is_storage_command(rest)
+                                                or rest[:2] == ["policy", "migrate"])
             return super().invoke(ctx)
 
     rem.info.cls = RemGroup
@@ -2887,6 +2888,22 @@ def make_rem_app(factory):
                      last: int = typer.Option(50, "--last", min=1),
                      pending: bool = typer.Option(False, "--pending")):
         _policy(ctx, "flows", lambda policy, root: policy.flows(root, to, owner, last, pending), ["policy"])
+
+    @policy_app.command("migrate", cls=V("co rem policy migrate"))
+    def policy_migrate(ctx: typer.Context, dry_run: bool = typer.Option(False, "--dry-run")):
+        from ...rem import policy_migration
+
+        command = ["policy", "migrate", "--dry-run"]
+        if not dry_run:
+            from .rem_help import show
+            show("co rem policy migrate")
+            return
+
+        def draw(report):
+            return (f"Round-tripped {report['policy_files']} policy files and {report['flows']} flow rows.\n"
+                    f"Exact owner choices: {report['explicit_open']}. Observed only: {report['observed_only']}. "
+                    f"Unbound open: {report['unbound_open']}. Cache-only never: {report['cache_only_never']}.")
+        _handle(ctx, lambda root: (policy_migration.dry_run(root), command), command, draw=draw)
 
     @policy_app.command("write", cls=V("co rem policy write"))
     def policy_write(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
