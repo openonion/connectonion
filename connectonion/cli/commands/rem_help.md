@@ -1249,6 +1249,7 @@ Read
   list          Every node with a policy file: level, open and never counts, and what the last compile refused.
   show          One node as code reads it: level, never, open with evidence, edges, who it reaches.
   flows         Rows of the flow record; the ids are what an open entry cites.
+  migrate       Check policy files and flows against a candidate SQLite import.
 The night's verbs
   write         Write a node's body, and identities and relations seen, each recorded as unverified.
   open          Open a topic to a node, citing a flow to it that the owner decided; without evidence, suggest it.
@@ -1342,6 +1343,24 @@ Example: co rem policy flows --owner --to people/mira-osei
          co rem policy flows --pending
          co rem policy flows --last 20
 Next: co rem policy open NODE --topic TOPIC --tag TAG --evidence ID
+Back: co rem policy --help
+```
+
+
+## co rem policy migrate
+
+```
+co rem policy migrate — Preflight the SQLite policy migration on an existing notebook.
+
+Usage:   co rem policy migrate --dry-run
+Example: co rem policy migrate --dry-run
+
+  --dry-run      Round-trip policy files and flow rows in memory and print counts.
+
+Counts distinguish exact owner choices, observed flow history, unbound open rules,
+and never terms carried only by the current compiled index.
+
+Writes: no files, changes no flow decisions.
 Back: co rem policy --help
 ```
 

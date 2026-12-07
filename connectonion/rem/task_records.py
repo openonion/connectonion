@@ -211,6 +211,15 @@ def create(root: Path, title: str, *, about=(), source=(), who='owner', at=None)
     return read(root, task['id'])
 
 
+def _question_record(title, question, source, evidence, options):
+    at, who = _at(), 'device-scan'
+    return {'id': _new_id(), 'context': [], 'history': [
+        _history_line(at, who, 'create', {'title': title, 'source': [source, evidence]}),
+        _history_line(at, who, 'ask', {'q': 'q1', 'text': question,
+                                      'options': json.dumps(list(options), ensure_ascii=False)}),
+    ]}
+
+
 def ensure_question(root: Path, title: str, question: str, *, source: str, evidence: str,
                     options: tuple[str, ...]) -> dict:
     """Create one scan question per source, with its first ask in the same write."""
@@ -218,12 +227,7 @@ def ensure_question(root: Path, title: str, question: str, *, source: str, evide
         for task in listing(root):
             if source in task['source']:
                 return task
-        at, who = _at(), 'device-scan'
-        task = {'id': _new_id(), 'context': [], 'history': [
-            _history_line(at, who, 'create', {'title': title, 'source': [source, evidence]}),
-            _history_line(at, who, 'ask', {'q': 'q1', 'text': question,
-                                          'options': json.dumps(list(options), ensure_ascii=False)}),
-        ]}
+        task = _question_record(title, question, source, evidence, options)
         _save(root, task)
         return read(root, task['id'])
 
