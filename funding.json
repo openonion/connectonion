@@ -1,0 +1,52 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.1.json",
+  "version": "v1.1.1",
+  "entity": {
+    "type": "organisation",
+    "role": "owner",
+    "name": "ConnectOnion Pty Ltd",
+    "email": "aaron@openonion.ai",
+    "description": "ConnectOnion Pty Ltd (ABN 66 687 768 314, ACN 687 768 314, NSW, Australia) maintains ConnectOnion, an Apache-2.0 agent CLI harness, and its SDKs and clients. The founder is Tianle Xie (Aaron Xie), based in Sydney.",
+    "webpageUrl": {
+      "url": "https://openonion.ai",
+      "wellKnown": "https://openonion.ai/.well-known/funding-manifest-urls"
+    }
+  },
+  "projects": [
+    {
+      "guid": "connectonion",
+      "name": "ConnectOnion",
+      "description": "ConnectOnion (`co`) is an open-source CLI harness that lets AI coding agents such as Claude Code and Codex use a person's email, calendar, browser, files and chat apps through one command line, with credentials kept on the user's machine. Python package with TypeScript, Swift, Kotlin and C# clients. 1,568 GitHub stars and 501 PyPI versions as of 2 Dec 2026.",
+      "webpageUrl": {
+        "url": "https://docs.connectonion.com",
+        "wellKnown": "https://docs.connectonion.com/.well-known/funding-manifest-urls"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/openonion/connectonion"
+      },
+      "licenses": ["spdx:Apache-2.0"],
+      "tags": ["ai", "agents", "cli", "developer-tools", "llm", "automation"]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "bank",
+        "type": "bank",
+        "description": "Bank transfer – contact us for details."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "security-and-maintenance",
+        "status": "active",
+        "name": "Security hardening and maintenance",
+        "description": "Security review, test/CI infrastructure, documentation and part-time maintainer time for ConnectOnion.",
+        "amount": 0,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": ["bank"]
+      }
+    ]
+  }
+}
