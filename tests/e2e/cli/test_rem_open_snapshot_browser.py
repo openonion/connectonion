@@ -65,10 +65,14 @@ def test_default_open_page_loads_navigates_and_goes_back(tmp_path, monkeypatch):
             page.goto(data["link"])
             contents = page.locator("#main .count-line .count")
             contents.wait_for()
-            page.locator("a[href='#c=people']").first.click()
+            # People lives in Memory since the rail became three places (#3669): two clicks, as the issue promises.
+            page.locator("#nav a[href='#view=memory']").click()
+            page.locator("#main .hub a[href='#c=people']").click()
             page.locator(".r4-people h1").wait_for()
             assert page.evaluate("location.hash") == "#c=people"
             assert "Alice" in page.locator("#main").inner_text()
+            page.go_back()
+            page.locator("#main .hub").wait_for()  # back to Memory, then back to the day
             page.go_back()
             contents.wait_for()
             assert not errors, errors
