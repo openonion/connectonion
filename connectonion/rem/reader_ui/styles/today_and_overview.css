@@ -454,3 +454,16 @@
     .cal-count { display: block; color: var(--grey); font-size: var(--s-meta); line-height: var(--lh-head); }
     .cal-daylist { margin-top: 16px; }
   }
+
+/* Memory and Bots (#3669): what used to be rail places, as one quiet page each. */
+.hub { max-width: 720px; }
+.hub-top { display: flex; gap: 12px; align-items: center; margin-bottom: 24px; }
+.hub-find { flex: 1; min-width: 0; }
+.hub-graph { display: inline-flex; gap: 6px; align-items: center; color: var(--ink); white-space: nowrap; }
+.hub-section { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; padding: 16px 0; border-top: var(--hair) solid var(--rule); }
+.hub-link { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius); color: var(--ink); text-decoration: none; }
+.hub-link:hover, .hub-link:focus-visible { background: var(--well); }
+.hub-name { flex: 1; font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+.hub-n { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); font-variant-numeric: tabular-nums; }
+.settings-keys-row a { display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; padding: 8px 0; }
+.settings-keys-row a > span:not(.icw) { flex: 1; }

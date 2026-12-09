@@ -31,6 +31,9 @@ function nightlyUpdatesOff() {
 // Strokes come from .ic, never from here, and a Lucide rect is the same shape as a path, because the sheet owns
 // every radius attribute. connectonion/_licenses/rem-reader-icons.txt lists each key's source.
 const ICONS = {
+  house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  bot: '<path d="M12 8V4H8"/><path d="M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+  brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"/><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M19.938 10.5a4 4 0 0 1 .585.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/><path d="M19.967 17.484A4 4 0 0 1 18 18"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   "message-square-reply": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="m10 7-3 3 3 3"/><path d="M17 13v-1a2 2 0 0 0-2-2H7"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -100,28 +103,48 @@ const CATEGORY_ICON = { agents: "agent", devices: "layers", knowledge: "book", d
 // then the name is one hover away and in the accessible name, which starts with the word you see (WCAG 2.5.3:
 // saying "Orgs" finds Orgs · Organisations). The phone sheet reads data-name.
 function railPlaces(active) {
-  const category = (c, picture, group, word) => [c, picture, label(c), "#c=" + c, word, group];
-  return [["today", "sun", t("Today"), "#", undefined, 0],
-    ["open", "message-square-reply", t("Waiting on you"), "#view=open", t("Waiting on you, in the rail"), 0],
-    category("people", "users", 1), category("orgs", "building-2", 1, t("Organisations, in the rail")), category("projects", "folder", 1),
-    // One Knowledge place, not Knowledge plus All records (#2996): the owner could not tell them apart. It holds
-    // the wiki's entries and the graph All records drew; every record that list held is in its own category.
-    category("knowledge", "book", 2), category("decisions", CATEGORY_ICON.decisions, 2), category("principles", CATEGORY_ICON.principles, 2),
-    category("opportunities", CATEGORY_ICON.opportunities, 2, t("Opportunities, in the rail")), category("works", CATEGORY_ICON.works, 2),
-    // The machinery: who works for him, where, with which keys and which skills. Looked up, not lived in.
-    category("agents", CATEGORY_ICON.agents, 3), category("devices", CATEGORY_ICON.devices, 3), category("keys", "key", 3), category("skills", "zap", 3),
-    // Raw material last (the owner, #3091): what the notebook was built from sits under everything it concluded,
-    // and Agent sessions, the rawest of it, is the last place of all.
-    ["changes", "activity", t("Memory changes"), "#view=changes", t("Memory changes, in the rail"), 4],
-    category("sessions", CATEGORY_ICON.sessions, 4, t("Agent sessions, in the rail"))].filter(([key]) => railHas(key, active));
+  return [["today", "house", t("Home"), "#", undefined, 0],
+    ["bots", "bot", t("Bots"), "#view=bots", undefined, 0],
+    ["memory", "brain", t("Memory"), "#view=memory", undefined, 0]].filter(([key]) => railHas(key, active));
 }
-// One rule, the one 更多 always had: the eight places every notebook has, and Memory changes, always show; a
-// record category that came later (Decisions, Principles, Agent sessions, Opportunities, Works) shows once it
-// holds a page, or while you are on it. Sessions' pages arrive with the details, so it shows until they are in.
-const RAIL_FILLED = ["agents", "devices", "decisions", "principles", "sessions", "opportunities", "works"];
+// A place shows once it has something (owner, 2026-12-07): Memory always; Home once anything has waited on you
+// (a thread or a task, open or done, so clearing every ask keeps Home and its empty state); Bots once an agent, a
+// machine or an agent session has a page, or while you are on it.
+const BOT_CATEGORIES = ["agents", "devices", "sessions"];
 function railHas(key, active) {
-  if (!RAIL_FILLED.includes(key)) return true;
-  return memoryCategories().includes(key) && ((!detailReady && key === "sessions") || inCategory(key).length > 0 || active === key);
+  if (key === "today") return threadEntries().length > 0;
+  if (key === "bots") return active === "bots" || BOT_CATEGORIES.some(c => memoryCategories().includes(c) && inCategory(c).length > 0);
+  return true;
+}
+// Which of the three places holds a route: Today and what waits on you are Home; agents, machines and sessions are
+// Bots; Keys (Settings), search and the skin guide are none; everything else the notebook knows is Memory.
+const HOME_KEYS = ["today", "open"], BOT_KEYS = ["bots", ...BOT_CATEGORIES], NO_PLACE = ["keys", "search", "skin-guide"];
+function railPlace(key) {
+  return HOME_KEYS.includes(key) ? "today" : BOT_KEYS.includes(key) ? "bots" : NO_PLACE.includes(key) ? key : "memory";
+}
+// Memory and Bots as pages (#3669): what used to be rail places, in the rail's old order; a section with no page is
+// not listed. Memory changes closes Memory, as raw material closed the rail.
+const MEMORY_SECTIONS = [["people", "orgs", "projects"], ["knowledge", "decisions", "principles", "opportunities", "works"], ["skills"]];
+const HUB_ICON = { people: "users", orgs: "building-2", projects: "folder", skills: "zap" };
+function hubLink(c) {
+  return el("a", { href: "#c=" + c, class: "hub-link" }, [icon(HUB_ICON[c] || CATEGORY_ICON[c] || "doc"),
+    el("span", { class: "hub-name", text: label(c) }), el("span", { class: "hub-n", text: String(inCategory(c).length) })]);
+}
+function hubPage(title, groups, top = [], tail = []) {
+  const sections = groups.map(group => group.filter(c => memoryCategories().includes(c) && inCategory(c).length).map(hubLink))
+    .concat(tail.length ? [tail] : []).filter(links => links.length);
+  document.getElementById("main").replaceChildren(el("div", { class: "hub" }, [el("h1", { text: title }), ...top,
+    ...sections.map(links => el("nav", { class: "hub-section", "aria-label": title }, links))]));
+}
+function memoryHub() {
+  const find = el("input", { type: "search", class: "hub-find control-field", placeholder: t("Search the notebook"), "aria-label": t("Search the notebook") });
+  find.onkeydown = event => { if (event.key === "Enter" && find.value.trim()) location.hash = "q=" + encodeURIComponent(find.value.trim()); };
+  const graph = el("a", { href: "#view=graph", class: "hub-graph" }, [icon("activity"), el("span", { text: t("Knowledge graph") })]);
+  const changes = el("a", { href: "#view=changes", class: "hub-link" }, [icon("activity"), el("span", { class: "hub-name", text: t("Memory changes") })]);
+  hubPage(t("Memory"), MEMORY_SECTIONS, [el("div", { class: "hub-top" }, [find, graph])], [changes]);
+}
+function botsHub() {
+  hubPage(t("Bots"), [BOT_CATEGORIES]);
 }
 function railCell(tag, attrs, picture, name, word = name, badge = null) {
   const spoken = name.startsWith(word) ? name : word + " · " + name;
@@ -165,7 +188,7 @@ function fitRail() {
 }
 function renderRail(routeKey) {
   // Activity and review are reached from Memory changes.
-  const active = ["activity", "reviews", "logs", "notes"].includes(routeKey) ? "changes" : routeKey;
+  const active = railPlace(["activity", "reviews", "logs", "notes"].includes(routeKey) ? "changes" : routeKey);
   const nav = document.getElementById("nav"), places = railPlaces(active);
   const mine = threadCounts().mine;
   const ownerOpen = REM.owner && route().record === REM.owner;
@@ -173,8 +196,10 @@ function renderRail(routeKey) {
     const current = active === key && !ownerOpen;
     return railCell("a", { href: link, class: "nav" + (current ? " active" : "") + (i && group !== places[i - 1][5] ? " group" : ""),
       ...(current ? { "aria-current": "page" } : {}) }, picture, name, word,
-      key === "open" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null);
+      key === "today" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null);
   });
+  // The mark opens Home; with no Home yet, it opens Memory, the place that is always there.
+  document.querySelector(".rail .brand")?.setAttribute("href", places.some(([key]) => key === "today") ? "#" : "#view=memory");
   nav.replaceChildren(...cells, ...railMore([], active));
   fitRail();
   renderRailEnd(ownerOpen, routeKey === "skin-guide");
@@ -207,9 +232,8 @@ function renderTabbar(active, places, mine) {
   const bar = document.getElementById("tabbar"), toggle = bar.querySelector(".nav-toggle");
   const tabs = places.map(([key, picture, name, link]) => el("a", {
     href: link, class: "tab" + (active === key ? " active" : ""), "aria-current": active === key ? "page" : null,
-    "aria-label": key === "open" && mine ? name + " · " + mine : name
-  }, [icon(picture), key === "open" && mine ? el("span", { class: "n", text: String(mine) }) : null,
-    el("span", { text: key === "open" ? t("Waiting") : name })]));
+    "aria-label": key === "today" && mine ? name + " · " + mine : name
+  }, [icon(picture), key === "today" && mine ? el("span", { class: "n", text: String(mine) }) : null, el("span", { text: name })]));
   const search = el("button", { type: "button", class: "tab tab-search", "aria-current": active === "search" ? "location" : null }, [icon("search"), el("span", { text: t("Search") })]);
   search.onclick = () => { document.body.classList.add("searching"); document.getElementById("q").focus(); };
   const close = dismissControl("ibtn", { existing: document.querySelector(".rail-dismiss") });
@@ -220,6 +244,12 @@ function renderTabbar(active, places, mine) {
   if (active === "search" || places.some(([key]) => key === active)) toggle.removeAttribute("aria-current");
   else toggle.setAttribute("aria-current", "location");
   bar.replaceChildren(...tabs, search, toggle);
+}
+// Keys are configuration (#3669): Settings holds the way to them, the rail does not.
+function keysLink() {
+  const link = el("a", { href: "#c=keys", class: "settings-keys" }, [icon("key"), el("span", { text: label("keys") }), icon("right")]);
+  link.onclick = () => { document.getElementById("settings").close(); closeNav(); };
+  return el("div", { class: "settings-keys-row" }, [link]);
 }
 function openSettings() {
   askTranslateStatus();
@@ -309,6 +339,7 @@ function renderSettings() {
     // replaceChildren writes a null as the word "null": the rows only the live page has are left out instead.
     notebookLanguages(), ...[translating && row("Translate pages", translating), ignoredSendersList()].filter(Boolean),
     ...[modelsSection()].filter(Boolean),
+    keysLink(),
     el("div", { class: "set-rem" }, [icon("moon"), el("span", { class: "set-state", text: words })]),
     el("div", { class: "memory-legend" }, [el("span", { class: "memory-legend-dot", "aria-hidden": "true", text: "●" }), " " + t("updated last night") + "  ",
       el("span", { class: "uncertain-marker", "aria-hidden": "true", text: "◌" }), t("not confirmed by sources")]),

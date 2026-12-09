@@ -1,9 +1,9 @@
-"""The rail fills its height (#3091), in a real browser (opt in).
+"""The rail is three places (#3669, owner 2026-12-07), in a real browser (opt in).
 
-The owner: "Why isn't the left rail filled? You put a lot of things into More", and agent sessions are raw
-data, so they go last. The rail is ONE ordered list; it shows as many places as its height holds and only the
-overflow sits under More, which is gone when everything fits. The phone keeps its five tabs and its More sheet
-lists every place in the same order with the same groups.
+The owner: "我们只需要有三个部分就够了". Home is Today and what waits on you, and the logo opens it; Bots holds
+the agents, the machines and the agent sessions; Memory holds everything the notebook knows, with search and the
+graph on top. A place shows once it has something; Memory always shows. Every old address still opens its page,
+and the rail marks the place it now lives in. Keys are configuration and sit in Settings.
 
 The notebook is the invented one in tests/fixtures/rem_reader_notebook.py, with a page added to every category
 that only shows once it holds one.
@@ -22,12 +22,14 @@ pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
                                 reason="opt in with CO_REM_BROWSER_TEST=1; requires installed Chrome")
 
 FROZEN = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
-# #3152: the calendar is part of Today and has no place of its own.
-ORDER = ["#", "#view=open", "#c=people", "#c=orgs", "#c=projects",  # what he acts on, then who and what
-         "#c=knowledge", "#c=decisions", "#c=principles", "#c=opportunities", "#c=works",  # what the notebook knows
-         "#c=keys", "#c=skills",  # the machinery: looked up, not lived in
-         "#view=changes", "#c=sessions"]  # raw material last, Agent sessions the last place of all (#3091, #3604)
-GROUP_STARTS = ["#c=people", "#c=knowledge", "#c=keys", "#view=changes"]
+ORDER = ["#", "#view=bots", "#view=memory"]
+# Every old address, and the place that now holds it.
+OLD = {"#": "#", "#view=open": "#", "#c=agenda": "#",
+       "#c=people": "#view=memory", "#c=orgs": "#view=memory", "#c=projects": "#view=memory",
+       "#c=knowledge": "#view=memory", "#view=graph": "#view=memory", "#c=decisions": "#view=memory",
+       "#c=principles": "#view=memory", "#c=opportunities": "#view=memory", "#c=works": "#view=memory",
+       "#c=skills": "#view=memory", "#view=changes": "#view=memory", "#view=activity": "#view=memory",
+       "#c=sessions": "#view=bots", "#c=keys": None}
 # name, matches, days since the last one, what it does
 SKILLS = [("lark-im", 23, 2, "Send and read Lark messages."), ("lark-doc", 3, 30, "Read and edit Lark documents."),
           ("lark-base", 0, 0, "Work with Lark Base tables."), ("co-browser", 40, 5, "Drive one persistent browser."),
@@ -81,119 +83,99 @@ def _page(browser, uri, width, height, route="", phone=False):
 
 RAIL = """() => {
   const seen = n => n.getClientRects().length > 0, box = n => n.getBoundingClientRect();
-  const cells = [...document.querySelectorAll('#nav > a.nav')].filter(seen), more = document.querySelector('.nav.more');
-  const rail = document.querySelector('.rail'), settings = box(document.querySelector('.settings-open'));
-  const column = [...cells, ...(seen(more) ? [more] : [])];
-  return {places: cells.map(a => a.getAttribute('href')), more: seen(more),
-    menu: [...document.querySelectorAll('#rail-more a')].map(a => a.getAttribute('href')),
-    groups: cells.filter(a => a.classList.contains('group')).map(a => a.getAttribute('href')),
-    inside: column.every(n => box(n).top >= 0 && box(n).bottom <= settings.top && Math.round(box(n).height) === 52 && box(n).width === 56),
-    apart: column.every((n, i) => !i || box(column[i - 1]).bottom <= box(n).top),
-    scrolls: rail.scrollHeight > rail.clientHeight, sideways: document.documentElement.scrollWidth > innerWidth,
+  const cells = [...document.querySelectorAll('#nav > a.nav')].filter(seen);
+  const settings = box(document.querySelector('.settings-open'));
+  return {places: cells.map(a => a.getAttribute('href')), words: cells.map(a => a.querySelector('.w').textContent),
+    inside: cells.every(n => box(n).top >= 0 && box(n).bottom <= settings.top),
+    sideways: document.documentElement.scrollWidth > innerWidth,
+    brand: document.querySelector('.rail .brand').getAttribute('href'),
     current: [...document.querySelectorAll('.rail [aria-current="page"]:not([hidden])')].map(a => a.getAttribute('href'))};
 }"""
 
 
-def test_a_tall_rail_shows_every_place_in_order_and_has_no_more(browser, tmp_path, monkeypatch):
-    page = _page(browser, _open(tmp_path, monkeypatch), 1440, 1200)
+def test_the_rail_is_home_bots_and_memory_with_settings_and_you_at_the_foot(browser, tmp_path, monkeypatch):
+    page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
     rail = page.evaluate(RAIL)
-    assert rail["places"] == ORDER and not rail["more"] and rail["menu"] == []
-    assert rail["groups"] == GROUP_STARTS  # act | who and what | what the notebook concluded | machinery | raw material
-    assert rail["inside"] and rail["apart"] and not rail["scrolls"] and not rail["sideways"]
-    assert rail["current"] == ["#"]  # the active place is marked and named
-    words = page.locator("#nav > a.nav .w").all_inner_texts()
-    assert words == ["Today", "Waiting", "People", "Orgs", "Projects", "Knowledge", "Decisions", "Principles",
-                     "Opps", "Works", "Keys", "Skills", "Changes", "Sessions"]
-    fits = page.locator("#nav > a.nav").evaluate_all("""cells => cells.every(cell => {
-      const w = cell.querySelector('.w').getBoundingClientRect(), c = cell.getBoundingClientRect(); return w.left >= c.left && w.right <= c.right; })""")
-    assert fits  # no word is wider than its cell
-    assert page.locator('#nav a[href="#c=sessions"]').get_attribute("aria-label") == "Sessions · Agent sessions"
+    assert rail["places"] == ORDER and rail["words"] == ["Home", "Bots", "Memory"]
+    assert rail["inside"] and not rail["sideways"] and rail["brand"] == "#" and rail["current"] == ["#"]
+    assert page.locator(".rail .settings-open").is_visible() and page.locator(".rail .nav.you").count() == 1
+    assert page.locator('#nav a[href="#"] .n.waiting').count() == 1  # what waits on you is counted on Home
 
 
 def test_the_keyboard_walks_the_rail_in_the_order_you_see(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
-    # The logo and Today have the same href but are distinct keyboard stops.
-    stops = [".skip", ".rail .brand", *(f'#nav > a[href="{href}"]' for href in ORDER),
-             ".rail .settings-open", ".rail .nav.you"]
+    stops = [".skip", ".rail .brand", *(f'#nav > a[href="{href}"]' for href in ORDER), ".rail .settings-open", ".rail .nav.you"]
     for selector in stops:
         page.keyboard.press("Tab")
         assert page.locator(selector).evaluate("node => node.matches(':focus-visible')"), selector
 
 
-SCROLL = """() => {
-  const nav = document.getElementById('nav'), box = n => n.getBoundingClientRect(), settings = box(document.querySelector('.settings-open'));
-  const last = nav.querySelector('a[href="#c=sessions"]'), you = document.querySelector('.nav.you');
-  return {scrolls: nav.scrollHeight > nav.clientHeight + 1, top: nav.scrollTop, navBottom: box(nav).bottom, settingsTop: settings.top,
-    settingsInside: settings.top >= 0 && settings.bottom <= innerHeight, youInside: !you || box(you).bottom <= innerHeight,
-    lastSeen: box(last).top >= box(nav).top - 1 && box(last).bottom <= box(nav).bottom + 1, page: document.documentElement.scrollHeight > innerHeight + 900};
-}"""
+@pytest.mark.parametrize("old", sorted(OLD))
+def test_every_old_address_still_opens_and_lights_the_place_that_holds_it(browser, tmp_path, monkeypatch, old):
+    page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900, old)
+    page.wait_for_function("document.getElementById('main').innerText.trim().length > 0 && !/Loading/.test(document.getElementById('main').innerText)")
+    assert page.evaluate(RAIL)["current"] == ([OLD[old]] if OLD[old] else [])
 
 
-@pytest.mark.parametrize("height", [900, 600])
-def test_a_window_too_low_for_every_place_scrolls_the_rail_and_hides_none(browser, tmp_path, monkeypatch, height):
-    """#3604 (owner, 2026-12-01): on a computer every category is in the rail; nothing sits behind More, and the rail
-    scrolls when the window is short. Settings and you stay pinned under it."""
-    page = _page(browser, _open(tmp_path, monkeypatch), 1440, height)
+def test_memory_lists_what_the_notebook_holds_with_counts_and_each_opens_its_place(browser, tmp_path, monkeypatch):
+    page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900, "#view=memory")
+    hub = page.locator("#main .hub")
+    hub.wait_for()
+    assert hub.locator("input[type=search]").count() == 1 and hub.locator('a[href="#view=graph"]').count() == 1
+    links = hub.locator(".hub-section a").evaluate_all("as => as.map(a => [a.getAttribute('href'), a.querySelector('.hub-n')?.textContent || ''])")
+    hrefs = [href for href, _ in links]
+    assert hrefs[:3] == ["#c=people", "#c=orgs", "#c=projects"] and hrefs[-1] == "#view=changes"
+    # Knowledge with no entry yet is not a section: the graph it used to draw is the link at the top.
+    assert "#c=knowledge" not in hrefs and hrefs.index("#c=decisions") < hrefs.index("#c=works") < hrefs.index("#c=skills")
+    assert "#c=keys" not in hrefs and "#c=sessions" not in hrefs
+    assert all(n.isdigit() and int(n) > 0 for href, n in links if href != "#view=changes")
+    hub.locator('a[href="#c=orgs"]').click()
+    page.wait_for_function("location.hash === '#c=orgs'")
+    assert page.evaluate(RAIL)["current"] == ["#view=memory"]
+    page.goto(page.url.split("#")[0] + "#view=memory")
+    page.locator("#main .hub input[type=search]").fill("Mara")
+    page.keyboard.press("Enter")
+    page.wait_for_function("location.hash.startsWith('#q=')")
+
+
+def test_bots_lists_agents_machines_and_sessions(browser, tmp_path, monkeypatch):
+    page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900, "#view=bots")
+    page.locator("#main .hub").wait_for()
+    hrefs = page.locator("#main .hub-section a").evaluate_all("as => as.map(a => a.getAttribute('href'))")
+    assert hrefs == ["#c=sessions"]  # the fixture has sessions and no agent or machine yet
+    assert page.evaluate(RAIL)["current"] == ["#view=bots"]
+
+
+def test_keys_are_in_settings(browser, tmp_path, monkeypatch):
+    page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
+    page.locator(".rail .settings-open").click()
+    link = page.locator('#settings a[href="#c=keys"]')
+    link.wait_for()
+    link.click()
+    page.wait_for_function("location.hash === '#c=keys'")
+    assert not page.locator("#settings").evaluate("d => d.open")
+
+
+def test_a_place_shows_once_it_has_something_and_memory_always(browser, tmp_path, monkeypatch):
+    """No bot yet: no Bots. Nothing waiting or done: no Home, and the logo opens Memory."""
+    page = _page(browser, _open(tmp_path, monkeypatch, full=False), 1440, 900)
+    assert page.evaluate(RAIL)["places"] == ["#", "#view=memory"]
+    page.evaluate("() => { threadEntries = () => []; render(); }", isolated_context=False)
     rail = page.evaluate(RAIL)
-    assert rail["places"] == ORDER and not rail["more"] and rail["menu"] == []  # all fourteen are cells of the rail
-    assert rail["apart"] and not rail["sideways"]
-    at = page.evaluate(SCROLL)
-    assert at["scrolls"] and at["navBottom"] <= at["settingsTop"] and at["settingsInside"] and at["youInside"]
-    assert not at["lastSeen"]  # the last place is below the fold of the list, and one wheel away
-    page.locator("#nav").hover()
-    page.mouse.wheel(0, 2000)
-    page.wait_for_function("document.getElementById('nav').scrollTop > 0")
-    at = page.evaluate(SCROLL)
-    assert at["lastSeen"] and at["settingsInside"]  # Settings did not move
-    page.locator('#nav a[href="#c=sessions"]').click()
-    page.wait_for_function("document.querySelector('.rail [aria-current=\"page\"]')?.getAttribute('href') === '#c=sessions'")
-    assert page.evaluate(SCROLL)["lastSeen"]  # the redrawn rail keeps the place he is on in view
+    assert rail["places"] == ["#view=memory"] and rail["brand"] == "#view=memory"
 
 
-def test_the_place_he_is_on_is_in_view_when_the_page_opens_on_it(browser, tmp_path, monkeypatch):
-    page = _page(browser, _open(tmp_path, monkeypatch), 1280, 600, "#c=sessions")
-    rail = page.evaluate(RAIL)
-    assert rail["places"] == ORDER and rail["current"] == ["#c=sessions"] and not rail["more"]
-    assert page.evaluate(SCROLL)["lastSeen"]
-    page.set_viewport_size({"width": 1280, "height": 1200})
-    page.wait_for_function("document.getElementById('nav').scrollHeight <= document.getElementById('nav').clientHeight + 1")
-    rail = page.evaluate(RAIL)
-    assert rail["places"] == ORDER and rail["inside"] and not rail["scrolls"]  # with room, nothing scrolls
-
-
-def test_the_phone_more_sheet_lists_every_place_in_the_rails_order(browser, tmp_path, monkeypatch):
+def test_the_phone_tab_bar_is_home_bots_memory_and_search(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 390, 844, phone=True)
-    assert [text.split()[-1] for text in page.locator("#tabbar .tab").all_inner_texts()] == ["Today", "Waiting", "People", "Search", "More"]
-    page.locator(".nav-toggle").click()
-    rail = page.evaluate(RAIL)
-    assert rail["places"] == ORDER and not rail["more"] and rail["groups"] == GROUP_STARTS
-    names = page.locator("#nav > a.nav").evaluate_all("cells => cells.map(a => getComputedStyle(a, '::after').content.replace(/\"/g, ''))")
-    assert names == ["Today", "Waiting on you", "People", "Organisations", "Projects", "Knowledge", "Decisions", "Principles",
-                     "Opportunities", "Works", "Keys", "Skills", "Memory changes", "Agent sessions"]
-    lines = page.locator("#nav > a.nav.group").evaluate_all("""cells => cells.map(a => { const s = getComputedStyle(a, '::before');
-      return parseFloat(s.borderTopWidth) > 0 && parseFloat(s.width) > 200; })""")
-    assert lines == [True] * 4  # the same four hairlines, the sheet's width
-    assert page.locator(".settings-open").is_visible()
+    assert [text.split()[-1] for text in page.locator("#tabbar .tab").all_inner_texts()][:4] == ["Home", "Bots", "Memory", "Search"]
+    page.locator('#tabbar a[href="#view=memory"]').click()
+    page.wait_for_selector('#tabbar a[href="#view=memory"][aria-current="page"]')
+    page.goto(page.url.split("#")[0] + "#c=decisions")
+    page.wait_for_selector('#tabbar a[href="#view=memory"][aria-current="page"]')
     assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
 
 
-def test_a_category_with_no_page_yet_is_not_a_place(browser, tmp_path, monkeypatch):
-    """One rule (docs/cli/rem.md): the first eight and Memory changes always show; the later categories once they hold a page."""
-    page = _page(browser, _open(tmp_path, monkeypatch, full=False), 1440, 1200)
-    rail = page.evaluate(RAIL)
-    assert "#c=principles" not in rail["places"] + rail["menu"] and "#c=works" not in rail["places"] + rail["menu"]
-    assert rail["places"] == [place for place in ORDER if place in rail["places"]] and not rail["more"]
-    assert {"#c=knowledge", "#c=skills", "#c=decisions", "#view=changes"} <= set(rail["places"]) and "#c=agenda" not in rail["places"]
-
-
-def test_the_active_place_stays_marked_when_more_is_closed(browser, tmp_path, monkeypatch):
-    page = _page(browser, _open(tmp_path, monkeypatch), 390, 844, "#c=decisions", phone=True)
-    more = page.locator("#tabbar .nav-toggle")
-    assert more.get_attribute("aria-current") == "location"
-    assert more.get_attribute("aria-expanded") == "false"
-    assert more.evaluate("n => getComputedStyle(n, '::before').borderTopWidth") == "2px"
-    more.click()
-    assert page.locator('#nav a[aria-current="page"]').get_attribute("href") == "#c=decisions"
-    page.locator('#nav a[href="#c=people"]').click()
-    page.wait_for_selector('#tabbar a[href="#c=people"][aria-current="page"]')
-    assert more.get_attribute("aria-current") in (None, "false")
+def test_the_rail_speaks_chinese(browser, tmp_path, monkeypatch):
+    page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
+    page.evaluate("() => { setInterfaceLanguage('zh'); render(); }", isolated_context=False)
+    assert page.evaluate(RAIL)["words"] == ["首页", "Bots", "记忆"]
