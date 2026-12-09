@@ -531,7 +531,7 @@ Back:     co rem --help
 ```
 Open the notebook in your web browser to read it. Read-only: pages do not change.
 
-Usage:    co rem open [--local | --live | --morning] [--no-launch]
+Usage:    co rem open [--local | --live [--pair] | --morning] [--no-launch]
 Example:  co rem open
           Opens a current view on this computer. Its language menu can translate
           a page. Starts co ai in the background on a stable local port (default
@@ -544,12 +544,18 @@ Example:  co rem open
           Works offline and starts nothing; run it again to see newer pages.
           co rem open --live
           Opens the live view in O Chat, for reading from another device.
+          co rem open --live --pair
+          For a phone or browser that says "Not allowed on this Host": prints
+          the live link with a one-time code, and a QR code to scan. Opening it
+          there makes that browser an administrator of this Host. The code
+          works once, for 10 minutes; undo with co trust admin remove ADDRESS.
           co rem open --morning
           Safe daily morning open: runs only in a local graphical session with
           an initialized notebook, opens at most once per local day, and skips
           opening a second tab when a reader tab is already active.
           --no-launch prints the link without opening a browser.
-Effects:  Reads pages and changes none. May start a background server using your
+Effects:  Reads pages and changes none; --pair writes only the code's hash
+          (.state/remote-pair.json). May start a background server using your
           co ai identity. Its log (rem-live-host.log) and access token
           (rem-reader-token) are in the selected .co identity folder.
           Its link includes that token. After an upgrade, replaces the server

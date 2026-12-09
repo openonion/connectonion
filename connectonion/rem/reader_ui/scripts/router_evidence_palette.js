@@ -55,6 +55,19 @@ function render() {
     });
     return;
   }
+  const opening = state.record && byPath(state.record);
+  if (pageBodyMissing(opening)) {
+    main.classList.remove("reading", "wide");
+    renderRail(railActive());
+    main.replaceChildren(el("p", { role: "status", text: t("Opening this page…") }));
+    loadPageBody(opening).then(render, error => {
+      if (route().record !== opening.path) return;
+      const retry = el("button", { type: "button", text: t("Try again") });
+      retry.onclick = render;
+      main.replaceChildren(el("p", { role: "alert", text: error.message }), retry);
+    });
+    return;
+  }
   const curHash = location.hash;
   beginListRender(curHash, state);
   cacheChineseInterface();

@@ -445,6 +445,17 @@ written down. The shipped policy declares `invite_code: [$CO_INVITE_CODE]` and
 onboarding to offer, so a stranger gets `ERROR` from the policy rather than an
 `ONBOARD_REQUIRED` leading nowhere.
 
+That `ERROR` names who was refused, and the Host's log has the same line (#3699):
+`{"type": "ERROR", "message": "forbidden: Denied by fast rules", "code": "not_allowed",
+"identity": "0x…"}`. A client shows the address so the owner can allow it.
+
+**The co rem pairing door.** While the Host's owner holds a code from
+`co rem open --live --pair` (one use, ten minutes), a refused caller is answered
+`ONBOARD_REQUIRED` with `"pair"` among its `methods`. The caller sends the code as
+`invite_code` in its signed `ONBOARD_SUBMIT`; a match makes that address an
+administrator (`ONBOARD_SUCCESS`, `level: "admin"`) and spends the code. With no code
+outstanding the door is not offered.
+
 **A signature is single-use.** Replaying a captured CONNECT is refused with
 `ERROR unauthorized: this CONNECT was already used`. A v2 client also signs every
 application command; replaying one is refused with `signed command already used`.
@@ -1014,7 +1025,7 @@ signed OIP session used by Chat. The Host renders the existing read-only HTML
 template from its configured co rem root and returns it to that request only. A
 non-owner receives an error without notebook content. `co ai` configures the
 default `~/.co/rem` root; other Hosts have no co rem unless configured with
-`rem_root`. The HTML is capped at 16 MiB. This frame is never an Agent profile
+`rem_root`. The HTML is capped at 64 MiB (16 MiB until #3699 refused a real 17 MiB notebook). This frame is never an Agent profile
 or public static artifact.
 
 ```json

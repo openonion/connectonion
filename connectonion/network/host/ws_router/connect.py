@@ -132,6 +132,17 @@ def authenticate_reattach_frame(data, route_handlers, trust, blacklist, whitelis
     return authenticate_connect_identity(data, replay_check=replay_check, **auth_kwargs)
 
 
+def _with_pairing(onboard_info, rem_root):
+    """Add the co rem pairing door while the owner holds a code (#3699); never otherwise."""
+    from ....rem.pairing import pending
+
+    if not pending(rem_root):
+        return onboard_info
+    info = dict(onboard_info or {"methods": []})
+    info["methods"] = [*info.get("methods", []), "pair"]
+    return info
+
+
 async def handle_connect(data, send_msg, conn, route_handlers, storage, registry, trust, blacklist, whitelist,
                          on_authenticated=None):
     """Handle CONNECT message: auth + merge + optional running reattach.
@@ -144,7 +155,7 @@ async def handle_connect(data, send_msg, conn, route_handlers, storage, registry
 
     if err and "forbidden" in err.lower():
         trust_agent = route_handlers["trust_agent"]
-        onboard_info = get_onboard_requirements(trust_agent)
+        onboard_info = _with_pairing(get_onboard_requirements(trust_agent), route_handlers.get("rem_root"))
         if onboard_info:
             # Stash the raw CONNECT frame on the connection state. WHY it exists:
             # the trust gate interrupts CONNECT right here — auth returned
@@ -162,8 +173,13 @@ async def handle_connect(data, send_msg, conn, route_handlers, storage, registry
             return
 
     if err:
-        console.print(f"[red]✗ CONNECT auth error:[/red] {err}")
-        await send_msg({"type": "ERROR", "message": err})
+        # Who, in full, and why: the owner's next move is to paste the address into
+        # `co trust admin add`, and a refusal with nobody named was invisible (#3699).
+        console.print(f"[red]✗ CONNECT refused[/red] {agent_address or 'unsigned'}: {err}")
+        refusal = {"type": "ERROR", "message": err}
+        if err.lower().startswith("forbidden") and agent_address:
+            refusal.update(code="not_allowed", identity=agent_address)
+        await send_msg(refusal)
         return
 
     return await establish_connection(

@@ -13,7 +13,7 @@ class Trust:
         return address == "owner"
 
 
-def request(root, *, address="owner", authenticated=True):
+def request(root, *, address="owner", authenticated=True, **ask):
     sent = []
 
     async def send(frame):
@@ -22,7 +22,7 @@ def request(root, *, address="owner", authenticated=True):
     conn = {"authenticated": authenticated, "signed_commands": True,
             "agent_address": address}
     routes = {"rem_root": root, "trust_agent": Trust()}
-    asyncio.run(handle_rem_read({"request_id": "read-1"}, send, conn, routes))
+    asyncio.run(handle_rem_read({"request_id": "read-1", **ask}, send, conn, routes))
     return sent[0]
 
 
@@ -30,13 +30,17 @@ def test_owner_reads_rem_html_but_other_peer_cannot(tmp_path):
     root = tmp_path / "rem"
     prepare(root)
     Notebook(root).write("projects/example.md", "# Example\n\nOwner-only note.")
-    assert reader.refresh(root, ("remote",))
+    assert reader.refresh(root, ("remote", "full"))
 
     allowed = request(root)
     assert allowed["ok"] is True
-    assert "Owner-only note." in allowed["html"]
-    assert request(root, address="visitor")["ok"] is False
-    assert request(root, authenticated=False)["ok"] is False
+    # The page lists it; its body comes by query when it opens (#3699).
+    assert "projects/example.md" in allowed["html"] and "Owner-only note." not in allowed["html"]
+    page = request(root, op="page", record="projects/example.md")
+    assert page["ok"] is True and "Owner-only note." in page["result"]["record"]["text"]
+    for ask in ({}, {"op": "page", "record": "projects/example.md"}):
+        assert request(root, address="visitor", **ask)["ok"] is False
+        assert request(root, authenticated=False, **ask)["ok"] is False
 
 
 def test_missing_rem_is_not_created(tmp_path):
@@ -64,3 +68,18 @@ def test_the_owner_reading_remotely_gets_his_agenda_and_to_dos_but_a_share_does_
     assert "127.0.0.1" not in page["html"]  # no localhost link, nor its token, on another device
     shared, _ = reader.cached_page(root, reader.SHARED_PAGE)
     assert "Lunch with Mira Okafor" not in shared and "Water the fern" not in shared
+
+
+def test_a_notebook_past_16_mib_still_opens_remotely(tmp_path, monkeypatch):
+    """#3699: the owner's real remote page is 17 MiB; a 16 MiB cap of our own refused it while
+    the Host-relay budget (transport_limits) is 256 MiB. The bound stays, at 64 MiB."""
+    root = tmp_path / "rem"
+    prepare(root)
+    big = "<html>" + "x" * (17 * 1024 * 1024) + "</html>"
+    monkeypatch.setattr(reader, "cached_page", lambda root, name: (big, False))
+    page = request(root)
+    assert page["ok"] is True and len(page["html"]) == len(big)
+
+    monkeypatch.setattr(reader, "cached_page", lambda root, name: ("y" * (65 * 1024 * 1024), False))
+    refused = request(root)
+    assert refused["ok"] is False and "64 MiB" in refused["error"]

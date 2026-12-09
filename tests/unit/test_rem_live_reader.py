@@ -286,7 +286,8 @@ def test_remote_read_uses_only_the_owners_cached_page(host, cache, clock, monkey
     assert not read("guest")["ok"] and not cache
     assert "preparing" in read("owner")["error"]
     assert cache == [host.root]
-    reader.refresh(host.root, ("remote", "shared"))
+    # The remote reader's pages are answered from the full snapshot, so a remote read keeps it current too (#3699).
+    reader.refresh(host.root, ("remote", "shared", "full"))
     cache.clear()
 
     def no_inline_render(*args, **kwargs):

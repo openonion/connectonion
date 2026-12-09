@@ -79,6 +79,17 @@ async def handle_onboard_submit(data, send_msg, route_handlers):
     invite_code = payload.get("invite_code")
     payment = payload.get("payment", 0)
 
+    # The owner's one-time co rem code (#3699) is tried before invite codes: it makes this
+    # browser an administrator, which no invite does, and it is spent by this use.
+    from ...rem.pairing import redeem
+
+    if redeem(route_handlers.get("rem_root"), invite_code):
+        trust_agent.add_admin(agent_address)
+        console.print(f"[green]✓[/green] Paired {agent_address} as an administrator with a co rem code")
+        await send_msg({"type": "ONBOARD_SUCCESS", "identity": agent_address, "level": "admin",
+                        "message": "This browser can now open co rem."})
+        return agent_address
+
     if invite_code:
         if trust_agent.verify_invite(agent_address, invite_code):
             actual_level = trust_agent.get_level(agent_address)

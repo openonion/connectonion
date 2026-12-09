@@ -790,7 +790,23 @@ def render(root: Path, *, live: bool = False, local: bool = False) -> str:
     return _page(snapshot(root, local, today=live), live=live)
 
 
-def _page(full: dict, *, live: bool, compact: bool = False) -> str:
+# The remote page, read in O Chat on another device, carries the first screen and every page's metadata;
+# a page's body, its translations and its session's turns come from the Host by query when the page opens
+# (#3699: 35 MB of reader data no longer fits one frame, and SQLite answers queries -- #3662).
+DEFERRED = ("text", "translations", "session_messages")
+
+
+def _deferred_detail(detail: dict, shell: dict) -> dict:
+    """The details without bodies. A shell record keeps its trimmed Today text, so lists and the queue
+    still read their facts; a record outside the shell gets an empty one until its page opens."""
+    in_shell = {record['path'] for record in shell['records']}
+    records = [{**{key: value for key, value in record.items() if key not in DEFERRED},
+                **({} if record['path'] in in_shell else {'text': ''}), 'body_deferred': True}
+               for record in detail['records']]
+    return {**detail, 'records': records, 'source_context': {}}
+
+
+def _page(full: dict, *, live: bool, compact: bool = False, query_pages: bool = False) -> str:
     shell = full if live else _today_data(full)
     from .live_host import live_link
     # Only the owner's own snapshot of the notebook a live reader serves links to it.
@@ -799,8 +815,9 @@ def _page(full: dict, *, live: bool, compact: bool = False) -> str:
     data = _script_json({**shell, "live": live, "live_link": link, "deferred_details": True,
                          "detail_url": "/rem/data.json" if live else "",
                          # Only a page the Host serves can fetch the 3D engine; a snapshot draws the 2D map.
-                         "graph_3d": GRAPH_3D_URL if live else ""})
-    detail = '' if live else _script_json(_detail_data(full, shell))
+                         "graph_3d": GRAPH_3D_URL if live else "", "page_query": query_pages})
+    details = None if live else _detail_data(full, shell)
+    detail = '' if live else _script_json(_deferred_detail(details, shell) if query_pages else details)
     if compact and len(detail) > 1024 * 1024:
         encoded = base64.b64encode(gzip.compress(detail.encode("utf-8"), compresslevel=4, mtime=0)).decode("ascii")
         if len(encoded) < len(detail):
@@ -901,7 +918,7 @@ REBUILD_INTERVAL = 600
 STALE_SCHEDULE_SECONDS = 3600
 # The live page asks for its details as soon as it loads, so it keeps both current.
 NEEDS = {"live.html": ("live", "full"), "data.json": ("full",), "file.html": ("file",), SHARED_PAGE: ("shared",),
-         REMOTE_PAGE: ("remote",)}
+         REMOTE_PAGE: ("remote", "full")}
 LOG_LINES = 200
 # Only with no saved page at all is one rendered while the owner waits, and then
 # a line says so at least this often (1.9.3's first open after the upgrade sat
@@ -1046,7 +1063,7 @@ def _render(root: Path, build: str, as_of: str | None = None) -> tuple[dict, str
     elif build == "shared":
         texts = {SHARED_PAGE: _page(full, live=False, compact=True)}
     elif build == "remote":
-        texts = {REMOTE_PAGE: _page(full, live=False, compact=True)}
+        texts = {REMOTE_PAGE: _page(full, live=False, compact=True, query_pages=True)}
     else:
         texts = {"file.html": _page(full, live=False)}
     return texts, full["as_of"], time.monotonic() - began
@@ -1316,6 +1333,32 @@ def cached_page(root: Path, name: str, *, owner: bool = False, say=None) -> tupl
         drawn, installed = row.get("release"), _release()
         text = _updating(text, installed if drawn and drawn != installed else "")
     return text, building
+
+
+_PAGE_SOURCE: dict = {}
+
+
+def page_record(root: Path, path: str) -> dict:
+    """One page as the reader draws it, with the sources it cites: the answer to the remote reader's
+    `WIKI_READ {op: "page"}` (#3699). From the Host's saved full snapshot -- the same data the owner's
+    own reader embeds, built from the notebook's SQLite store -- never built on the request path."""
+    from .reader_model import _source_ids
+    text = _saved_page(root, "data.json")
+    _rebuild_stale(root, "data.json", reader_version(root))
+    if text is None:
+        raise RemError("REM is preparing your notebook. Try again shortly.")
+    key = hashlib.sha1(text.encode("utf-8")).hexdigest()
+    if _PAGE_SOURCE.get("key") != key:
+        full = json.loads(text)
+        _PAGE_SOURCE.clear()
+        _PAGE_SOURCE.update(key=key, records={record["path"]: record for record in full["records"]},
+                            source_context=full.get("source_context", {}))
+    record = _PAGE_SOURCE["records"].get(path)
+    if record is None:
+        raise RemError(f"No page {path} in this notebook")
+    cited = _source_ids([record])
+    return {"record": record,
+            "source_context": {key: value for key, value in _PAGE_SOURCE["source_context"].items() if key in cited}}
 
 
 def _saved_page(root: Path, name: str):
@@ -1659,7 +1702,7 @@ def local_or_snapshot(root: Path, address, *, launch: bool, say=None) -> dict:
             "note": "the live reader, served by co ai on this computer; it can translate a page"}
 
 
-def live_or_snapshot(root: Path, address, *, live: bool, launch: bool, say=None) -> dict:
+def live_or_snapshot(root: Path, address, *, live: bool, launch: bool, say=None, pair: bool = False) -> dict:
     """What `co rem open` shows: the live view only when it is wanted, belongs to
     this notebook, and its Host answers; otherwise the snapshot, saying why."""
     if not live:
@@ -1680,6 +1723,8 @@ def live_or_snapshot(root: Path, address, *, live: bool, launch: bool, say=None)
         return open_snapshot(root, launch=launch, say=say, live=f"Live startup failed: {failure}; showing a snapshot",
                              live_startup_failed=True)
     url = LIVE_REM_URL.format(address=address)
+    if pair:
+        return pair_link(root, url)
     if launch:
         webbrowser.open(url)
     result = {"page": url, "link": url, "launched": launch}
@@ -1687,6 +1732,23 @@ def live_or_snapshot(root: Path, address, *, live: bool, launch: bool, say=None)
         result["warning"] = ("O Chat does not serve this route yet (openonion/oo-chat#246); "
                              "until it is deployed the page opens as an empty chat")
     return result
+
+
+def pair_link(root: Path, url: str) -> dict:
+    """The live link with a one-time code in its fragment, for a phone or browser this Host has
+    never seen (#3699). Not opened here: this computer's browser is already allowed."""
+    import sys
+    import qrcode
+    from .pairing import PAIR_TTL, mint
+
+    link = f"{url}#pair={mint(root)}"
+    code = qrcode.QRCode(border=2)
+    code.add_data(link)
+    code.make(fit=True)
+    code.print_ascii(out=sys.stderr, invert=True)
+    return {"page": url, "link": link, "launched": False,
+            "pair": (f"Open this link on the phone or browser to allow it; it works once, "
+                     f"for {PAIR_TTL // 60} minutes, and makes that browser an administrator of this Host")}
 
 
 if __name__ == "__main__":  # the detached rebuild started by _spawn_refresh
