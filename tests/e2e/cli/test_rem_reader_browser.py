@@ -344,7 +344,8 @@ def test_reader_mobile_menu_keyboard_and_resize(reader_page):
     expect(button).to_have_attribute("aria-expanded", "false")
     expect(button).to_be_focused()
     page.keyboard.press("Space")
-    page.locator("#nav").get_by_role("link", name="People").click()
+    page.locator("#nav").get_by_role("link", name="Memory").click()  # People is in Memory, empty or not (#3669)
+    page.locator("#main .hub a[href='#c=people']").click()
     expect(page.get_by_role("heading", name="People", exact=True)).to_be_visible()
     expect(button).to_have_attribute("aria-expanded", "false")
     # #3095: an empty place says what it will hold and names the command that fills it, not "Explore memory"

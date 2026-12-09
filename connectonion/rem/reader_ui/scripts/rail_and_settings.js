@@ -122,16 +122,19 @@ const HOME_KEYS = ["today", "open"], BOT_KEYS = ["bots", ...BOT_CATEGORIES], NO_
 function railPlace(key) {
   return HOME_KEYS.includes(key) ? "today" : BOT_KEYS.includes(key) ? "bots" : NO_PLACE.includes(key) ? key : "memory";
 }
-// Memory and Bots as pages (#3669): what used to be rail places, in the rail's old order; a section with no page is
-// not listed. Memory changes closes Memory, as raw material closed the rail.
+// Memory and Bots as pages (#3669): what used to be rail places, in the rail's old order, by the rail's old rule:
+// People, Organisations, Projects, Knowledge and Skills are always listed, so their empty states stay one click
+// away; the categories that came later show once they hold a page. Memory changes closes Memory, as raw material
+// closed the rail.
 const MEMORY_SECTIONS = [["people", "orgs", "projects"], ["knowledge", "decisions", "principles", "opportunities", "works"], ["skills"]];
 const HUB_ICON = { people: "users", orgs: "building-2", projects: "folder", skills: "zap" };
+const HUB_FILLED = ["decisions", "principles", "opportunities", "works", ...BOT_CATEGORIES];
 function hubLink(c) {
   return el("a", { href: "#c=" + c, class: "hub-link" }, [icon(HUB_ICON[c] || CATEGORY_ICON[c] || "doc"),
     el("span", { class: "hub-name", text: label(c) }), el("span", { class: "hub-n", text: String(inCategory(c).length) })]);
 }
 function hubPage(title, groups, top = [], tail = []) {
-  const sections = groups.map(group => group.filter(c => memoryCategories().includes(c) && inCategory(c).length).map(hubLink))
+  const sections = groups.map(group => group.filter(c => memoryCategories().includes(c) && (!HUB_FILLED.includes(c) || inCategory(c).length)).map(hubLink))
     .concat(tail.length ? [tail] : []).filter(links => links.length);
   document.getElementById("main").replaceChildren(el("div", { class: "hub" }, [el("h1", { text: title }), ...top,
     ...sections.map(links => el("nav", { class: "hub-section", "aria-label": title }, links))]));

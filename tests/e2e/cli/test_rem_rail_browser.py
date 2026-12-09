@@ -125,10 +125,9 @@ def test_memory_lists_what_the_notebook_holds_with_counts_and_each_opens_its_pla
     links = hub.locator(".hub-section a").evaluate_all("as => as.map(a => [a.getAttribute('href'), a.querySelector('.hub-n')?.textContent || ''])")
     hrefs = [href for href, _ in links]
     assert hrefs[:3] == ["#c=people", "#c=orgs", "#c=projects"] and hrefs[-1] == "#view=changes"
-    # Knowledge with no entry yet is not a section: the graph it used to draw is the link at the top.
-    assert "#c=knowledge" not in hrefs and hrefs.index("#c=decisions") < hrefs.index("#c=works") < hrefs.index("#c=skills")
+    assert hrefs.index("#c=projects") < hrefs.index("#c=knowledge") < hrefs.index("#c=decisions") < hrefs.index("#c=works") < hrefs.index("#c=skills")
     assert "#c=keys" not in hrefs and "#c=sessions" not in hrefs
-    assert all(n.isdigit() and int(n) > 0 for href, n in links if href != "#view=changes")
+    assert all(n.isdigit() for href, n in links if href != "#view=changes") and dict(links)["#c=people"] != "0"
     hub.locator('a[href="#c=orgs"]').click()
     page.wait_for_function("location.hash === '#c=orgs'")
     assert page.evaluate(RAIL)["current"] == ["#view=memory"]
@@ -160,6 +159,12 @@ def test_a_place_shows_once_it_has_something_and_memory_always(browser, tmp_path
     """No bot yet: no Bots. Nothing waiting or done: no Home, and the logo opens Memory."""
     page = _page(browser, _open(tmp_path, monkeypatch, full=False), 1440, 900)
     assert page.evaluate(RAIL)["places"] == ["#", "#view=memory"]
+    # Inside Memory the rail's old rule holds: the first places always (their empty states one click away), a later
+    # category once it holds a page.
+    page.goto(page.url.split("#")[0] + "#view=memory")
+    page.locator("#main .hub").wait_for()
+    sections = page.locator("#main .hub-section a").evaluate_all("as => as.map(a => a.getAttribute('href'))")
+    assert {"#c=people", "#c=orgs", "#c=projects", "#c=knowledge", "#c=skills"} <= set(sections) and "#c=works" not in sections
     page.evaluate("() => { threadEntries = () => []; render(); }", isolated_context=False)
     rail = page.evaluate(RAIL)
     assert rail["places"] == ["#view=memory"] and rail["brand"] == "#view=memory"

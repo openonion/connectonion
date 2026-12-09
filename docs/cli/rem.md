@@ -2155,7 +2155,11 @@ pinned to that edge: it comes into view with the draft.
     once anything has waited on you (a thread or a task, open or done, so
     clearing every ask keeps Home and its empty state). Bots shows once an
     agent, a machine or an agent session has a page. With no Home, the mark
-    opens Memory. Inside Memory and Bots a section with no page is not listed.
+    opens Memory. Inside Memory the rail's old rule holds: People,
+    Organisations, Projects, Knowledge and Skills are always listed (their
+    empty states say what they will hold); Decisions, Principles,
+    Opportunities, Works, and in Bots Agents, Devices and Agent sessions, once
+    they hold a page.
   - **Keys** are configuration: Settings has a **Keys** row; `#c=keys` opens
     as before and lights no place.
   - Every old `#c=` and `#view=` address still opens its page.
