@@ -550,6 +550,10 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "totals": totals(found, graph),
             "written_count": written_count,
             "untranslated_count": untranslated_count,
+            # Agent sessions the Today shell leaves out until a page needs the whole notebook: the rail counts them
+            # so Bots shows on Home before then (#3698).
+            "deferred_counts": {"sessions": len(notebook.list("sessions")) if today
+                                else sum(r["category"] == "sessions" for r in records)},
             "owner": owner,
             # The services content is processed by (#3542): listed under Devices, on the owner's reader only.
             "services": _services(root) if local and not today and not public_only else [],
