@@ -3,6 +3,7 @@
 import json
 import re
 import types
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -3750,3 +3751,58 @@ def test_a_person_with_no_address_does_not_scan_the_whole_mailbox():
                                  subscriptions={}, record="people/af.md")
     assert not [item for item in items if item["source"].startswith("gmail:")]
     assert any(line.startswith("gmail") and "no address on the page" in line for line in coverage)
+
+
+def _ledgered_mailbox(tmp_path, through):
+    """A ledger of two recent mails and a mailbox that must not be listed."""
+    from connectonion.rem.mail_archive import record_headers
+    now = datetime.now(timezone.utc)
+    record_headers(tmp_path, "gmail", [
+        {"id": "m1", "date": (now - timedelta(days=3)).isoformat(), "from": "Rowan Ashdown <rowan@example.org>",
+         "to": ["me@example.org"], "subject": "Pilot dates"},
+        {"id": "m2", "date": (now - timedelta(days=2)).isoformat(), "from": "staff@example.net",
+         "to": ["me@example.org"], "subject": "After the meeting"}], now - timedelta(days=40), through)
+
+    class Mail:
+        def __init__(self):
+            self.read, self.asked = [], []
+        def my_addresses(self): return {"me@example.org"}
+        def list_with(self, address, start, end, *args, **kwargs):
+            self.asked.append((address, start))
+            return []
+        def list_emails(self, *args, **kwargs):
+            raise AssertionError("the whole mailbox was listed")
+        list_between = list_between_for_rem = list_emails
+        def get_email_body(self, message_id):
+            self.read.append(message_id)
+            return "From: Rowan Ashdown <rowan@example.org>\nSubject: Pilot dates\n\n--- Email Body ---\n\nThe pilot starts Monday."
+    return Mail()
+
+
+@pytest.mark.parametrize("handles", [["rowan@example.org"], ["rowan ashdown"], ["rowan ashdown", "wxid_rowan"]])
+def test_inside_the_header_ledger_a_person_is_found_locally_and_read_by_id(tmp_path, handles):
+    """#3693 (owner, 2026-12-09: «直接搜原始的不就行了»): an address, a name or a WeChat contact's name is matched
+    against the headers the collect already listed; only the matched mail is read, by its id."""
+    box = _ledgered_mailbox(tmp_path, datetime.now(timezone.utc) + timedelta(minutes=5))
+    items, coverage = inv.gather("Rowan Ashdown", handles, days=30, clients={"gmail": box}, subscriptions={},
+                                 archive_root=tmp_path, record="people/rowan-ashdown.md")
+    assert box.read == ["m1"] and box.asked == []
+    assert any("The pilot starts Monday." in item["text"] for item in items)
+    assert any(line.startswith("gmail") and "matched 1 of 2 listed headers locally" in line for line in coverage)
+
+
+def test_a_short_chat_name_matches_a_participant_not_a_word_in_a_subject(tmp_path):
+    """"AF" is in "After" and "staff": a WeChat contact's name matches a sender or recipient, as a word."""
+    box = _ledgered_mailbox(tmp_path, datetime.now(timezone.utc) + timedelta(minutes=5))
+    items, coverage = inv.gather("AF", ["af", "wxid_af"], days=30, clients={"gmail": box}, subscriptions={},
+                                 archive_root=tmp_path, record="people/af.md")
+    assert box.read == []
+
+
+def test_only_the_time_after_the_ledger_is_asked_of_the_server(tmp_path):
+    through = datetime.now(timezone.utc) - timedelta(hours=6)
+    box = _ledgered_mailbox(tmp_path, through)
+    inv.gather("Rowan Ashdown", ["rowan@example.org"], days=30, clients={"gmail": box}, subscriptions={},
+               archive_root=tmp_path, record="people/rowan-ashdown.md")
+    assert box.read == ["m1"]
+    assert [(address, start[:16]) for address, start in box.asked] == [("rowan@example.org", through.isoformat()[:16])]

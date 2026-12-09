@@ -737,6 +737,33 @@ def _mail_body(client, message_id: str, kind: str = "", root: Path | None = None
         return read_mail(partial(_patient, client.get_email_body), message_id, provider=kind, root=root)
 
 
+def _ledger_pieces(intervals: list, window) -> list[tuple]:
+    """Each interval cut by the header ledger's window: (begin, finish, True) inside it, False outside (#3693)."""
+    if not window:
+        return [(begin, finish, False) for begin, finish in intervals]
+    low, high = window
+    pieces = []
+    for begin, finish in intervals:
+        pieces += [(begin, min(finish, low), False), (max(begin, low), min(finish, high), True),
+                   (max(begin, high), finish, False)]
+    return [piece for piece in pieces if piece[0] < piece[1]]
+
+
+def _ledger_match(row: dict, handles: list[str], emails: list[str], domains: list[str], mine: set) -> bool:
+    """What the server search would have returned, decided on a listed header. An org keeps every row for
+    org_mail to decide; an address matches a participant; a chat contact's name (a page with a wxid) matches a
+    sender's or recipient's name as a word, never a word in a subject ("AF" is in "After" and "staff")."""
+    if domains:
+        return True
+    if emails:
+        return bool(set(emails) & set(participants(row)))
+    if any(handle.startswith("wxid_") for handle in handles):
+        people = " ".join(str(row.get(key, "")) for key in ("from", "to", "cc")).lower()
+        return any(re.search(rf"(?<!\w){re.escape(handle)}(?!\w)", people) for handle in handles
+                   if not handle.startswith("wxid_"))
+    return _matches(row, handles, mine)
+
+
 def _matches(row: dict, handles: list[str], mine: set) -> bool:
     haystack = " ".join([correspondent(row, mine), str(row.get("from", "")), str(row.get("to", "")),
                          str(row.get("subject", ""))]).lower()
@@ -768,6 +795,7 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
     the owner, so "mail about the owner" is the whole mailbox. What the owner
     wrote is what describes them; what others sent them describes the others.
     """
+    from .mail_archive import header_rows, header_window
     handles = [h.strip().lower() for h in handles if h.strip()]
     if days < 1 or not handles:
         raise RemError("Investigation needs a positive day window and at least one subject handle")
@@ -922,8 +950,15 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
         unavailable = None
         if stage_progress and intervals:
             stage_progress(f"searching {kind} mail")
-        for begin, finish in intervals:
-            if record.startswith('knowledge/') and hasattr(client, 'list_search'):
+        # Inside the header ledger the collect already listed this mailbox: match there, ask the server for the rest.
+        ledger = header_window(archive_root, kind) if archive_root is not None and not record.startswith('knowledge/') else None
+        listed_locally = matched_locally = 0
+        for begin, finish, from_ledger in _ledger_pieces(intervals, ledger):
+            if from_ledger:
+                listed = header_rows(archive_root, kind, begin, finish)
+                rows = [row for row in listed if _ledger_match(row, handles, emails, domains, mine)]
+                listed_locally, matched_locally = listed_locally + len(listed), matched_locally + len(rows)
+            elif record.startswith('knowledge/') and hasattr(client, 'list_search'):
                 terms = ['"' + handle.replace('"', '') + '"' for handle in handles]
                 rows = [row for term in terms for row in (_patient(client.list_search, term, TOPIC_RESULTS) or [])
                         if start <= timestamp(str(row['date'])) < end]
@@ -981,6 +1016,8 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
                 if row["id"] not in taken and (not sent_only or _address(row["from"]) in mine):
                     taken.add(row["id"])
                     hit.append(row)
+        if ledger:
+            searched += f"; matched {matched_locally} of {listed_locally} listed headers locally"
         if unavailable:
             coverage.append(f"{kind}: {searched}; {unavailable}; not searched")
             continue

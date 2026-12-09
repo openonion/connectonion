@@ -1796,6 +1796,10 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
                     raise RemError(f"Mailbox configuration could not be loaded; run `co auth {provider}`") from error
                 batch = collect_mail(subscription, progress.get(name, {}), max_items - len(items),
                                      remaining, client, only=with_person)
+                # Every header the scan listed, kept for investigations to match locally (#3693).
+                from .mail_archive import record_headers
+                if batch.listed_window:
+                    record_headers(root, subscription["kind"], batch.listed, *batch.listed_window)
             elif with_person:
                 continue  # a person is a mail concept; a coding session has no correspondent
             elif subscription.get("kind") in CHAT_KINDS:

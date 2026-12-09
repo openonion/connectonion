@@ -168,7 +168,9 @@ def collect_mail(subscription: dict, progress: dict, max_items: int, max_chars: 
         raise RemError("Source is disabled or not yet authorized; run start to confirm access")
     mine = {a.lower() for a in client.my_addresses()}
     end = now or datetime.now(timezone.utc)
-    updated = _scan(subscription, progress, client, mine, end)
+    listed = []
+    updated = _scan(subscription, progress, client, mine, end, listed)
+    window = (timestamp(progress["scanned_until"]) if progress.get("scanned_until") else timestamp(subscription["since"]), end)
     queue = updated["pending"]
     if only:
         needle = _address(only) or only.strip().lower()
@@ -196,20 +198,21 @@ def collect_mail(subscription: dict, progress: dict, max_items: int, max_chars: 
                     "project": "", "subject": row.get("subject", "")}
             room = max_chars - used - 300
             if room < 500:
-                return Batch(items, updated, dropped_missing=dropped_missing)
+                return Batch(items, updated, dropped_missing=dropped_missing, listed=listed, listed_window=window)
             item["text"] = _fit_text(item["text"], room)
             size = len(json.dumps(item, ensure_ascii=False))
             if used + size > max_chars:
-                return Batch(items, updated, dropped_missing=dropped_missing)
+                return Batch(items, updated, dropped_missing=dropped_missing, listed=listed, listed_window=window)
             items.append(item)
             used += size
             _consume(updated["pending"], address, row["id"])
-    return Batch(items, updated, dropped_missing=dropped_missing)
+    return Batch(items, updated, dropped_missing=dropped_missing, listed=listed, listed_window=window)
 
 
-def _scan(subscription: dict, progress: dict, client, mine: set, end: datetime) -> dict:
+def _scan(subscription: dict, progress: dict, client, mine: set, end: datetime, listed: list | None = None) -> dict:
     """Advance the listing scan to `end`, queueing every mail worth reading under its
-    correspondent. Metadata only; a body is read when its person's turn comes."""
+    correspondent. Metadata only; a body is read when its person's turn comes. Every
+    listed header also goes to `listed`, for the header ledger (#3693)."""
     since = timestamp(subscription["since"])
     scanned = timestamp(progress["scanned_until"]) if progress.get("scanned_until") else since
     seen = set(progress.get("seen", []))
@@ -221,6 +224,8 @@ def _scan(subscription: dict, progress: dict, client, mine: set, end: datetime) 
     while window_start < end:
         window_end = min(window_start + LISTING_WINDOW, end)
         listing = _list_all(client, window_start, window_end)
+        if listed is not None:
+            listed.extend(listing)
         rows = sorted(({**row, "when": timestamp(row["date"])} for row in listing), key=lambda r: (r["when"], r["id"]))
         for row in rows:
             if row["when"] < scanned or (row["when"] == scanned and row["id"] in seen):
