@@ -400,11 +400,12 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a11
-Preview 1.9.8a11 keeps the mail headers the daily collect already lists, and
-investigations match people against them locally instead of searching the
-mailbox again. See the [preview notes](docs/releases/1.9.8a11.md).
+## Current Version: 1.9.8a12
+Preview 1.9.8a12 turns the reader's rail into three places: Home, Bots and
+Memory, with Settings and Keys at the foot. Every old address still opens.
+See the [preview notes](docs/releases/1.9.8a12.md).
 
+- 1.9.8a12 (the rail is three places: Home, Bots and Memory, #3669).
 - 1.9.8a11 (investigations read the collect's header ledger, not the mailbox, #3693).
 - 1.9.8a10 (WeChat and Mail are tags, not a separate Source row, #3687).
 - 1.9.8a9 (WeChat-only people no longer scan the whole mailbox, #3682).

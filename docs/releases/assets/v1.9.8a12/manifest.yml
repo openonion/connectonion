@@ -1,0 +1,23 @@
+version: v1.9.8a12
+images:
+- file: home-long-rail-before.webp
+  alt: The reader in 1.9.8a11 with fourteen rail cells from Today to Skills
+  caption: Before, the rail listed every category, Keys and Waiting as its own cell.
+  scenario: Home in English, fixture notebook, released baseline.
+  viewport: 1440x900@1x
+  commit: 72cdec217
+  source_run: tests/e2e/cli/test_rem_rail_browser.py fixture screenshots, issue 3669
+- file: home-three-places.webp
+  alt: The reader with a rail of Home, Bots and Memory, Settings at the foot
+  caption: The rail is three places; Home carries the waiting badge.
+  scenario: Home in English, fixture notebook.
+  viewport: 1440x900@1x
+  commit: be570b28d
+  source_run: tests/e2e/cli/test_rem_rail_browser.py fixture screenshots, issue 3669
+- file: memory-hub.webp
+  alt: Memory page listing People, Organisations, Projects, Knowledge, Decisions, Principles, Opportunities, Works and Skills with counts
+  caption: Memory gathers the categories, with search and the knowledge graph on top.
+  scenario: Memory in English, fixture notebook.
+  viewport: 1440x900@1x
+  commit: be570b28d
+  source_run: tests/e2e/cli/test_rem_rail_browser.py fixture screenshots, issue 3669
