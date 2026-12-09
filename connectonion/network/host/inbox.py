@@ -80,21 +80,31 @@ def create_inbox_lifespan(co_dir: Path, create_agent, storage, result_ttl: int,
                     inbox.log(f"{message.id} from {identity or message.sender} is {level} "
                               f"under host.yaml trust; not answered")
                     return
-                requester = {"address": identity, "level": level}
+                # `group` is what the level may have come from: revocation
+                # re-reads it mid-turn the way it was granted, or a member
+                # admitted by their group would be stopped as a stranger.
+                requester = {"address": identity, "level": level,
+                             "group": provider.chat_identity(message.chat)}
 
             session_id = session_id_for(channel.provider, message)
             prompt = message.text
             if message.attachments or message.kind != "text":
                 prompt = message.to_json()  # Normalized source metadata, never raw.
+            # The requester is an argument, not a key of the session dict: that
+            # dict is treated as a client's copy and its `requester` is thrown
+            # away, so for as long as it rode in there every chat message ran
+            # as the operator's own terminal and its session belonged to nobody
+            # (#3562). Checked above for a channel with identities; recorded
+            # only for one without (Feishu, Telegram, ...), whose level `open`
+            # is not a level the trust lists grant.
+            #
+            # The session is the chat's, not the sender's: a group has many
+            # senders and one conversation.
             result = input_handler(
                 create_agent, storage, prompt, result_ttl,
-                session={
-                    "session_id": session_id,
-                    # Checked above for a channel with identities; recorded only
-                    # for one without (Feishu, Telegram, ...), as since 1.8.5.
-                    "requester": requester,
-                    "via": channel.provider,
-                },
+                session={"session_id": session_id, "via": channel.provider},
+                requester=requester,
+                owner=f"inbox:{channel.provider}:{message.chat}",
             )
             reply = (result.get("result") or "").strip()
             if not reply:
