@@ -104,3 +104,27 @@ def test_the_session_summary_reads_the_shared_vocabulary(tmp_path):
     task = sessions.prepare(tmp_path, [], {}, directory=tmp_path)
     existing = task["prompt"].split("Existing tags: ")[1].split(", ")
     assert existing[0] == "deploy" and "9900" in existing and "student" in existing
+
+
+def test_where_a_person_is_reached_is_a_tag_wechat_or_mail():
+    # #3687: People had a separate Source row; WeChat and Mail are tags on the person, counted like any other.
+    from connectonion.rem.tags import channel_tags
+    records = [
+        {"path": "people/wren.md", "category": "people", "text": "# Wren\n", "tags": ["friend"]},
+        {"path": "people/mara.md", "category": "people", "text": "# Mara\n\n## Facts\n- Email: mara@example.org\n", "tags": []},
+        {"path": "people/noor.md", "category": "people", "text": "# Noor\n", "tags": [], "mail": {"mails": 3}},
+        {"path": "people/ash.md", "category": "people", "text": "# Ash\n- Email: ash@example.org\n", "tags": []},
+        {"path": "people/rest.md", "category": "people", "text": "# Rest\n", "tags": []},
+        {"path": "people/lee.md", "category": "people", "text": "# lee@example.org\n- Email: Unknown\n", "tags": []},
+        {"path": "orgs/acme.md", "category": "orgs", "text": "# Acme\n- Email: hi@acme.example\n", "tags": []},
+    ]
+    counts = channel_tags(records, chat={"people/wren.md": {}, "people/ash.md": {}}, idle={"people/rest.md"})
+    tags = {r["path"]: r["tags"] for r in records}
+    assert tags["people/wren.md"] == ["friend", "wechat"]
+    assert tags["people/mara.md"] == ["mail"]
+    assert tags["people/noor.md"] == ["mail"]
+    assert tags["people/ash.md"] == ["mail", "wechat"]
+    assert tags["people/rest.md"] == ["wechat"]          # an address-book friend with nothing to read yet
+    assert tags["people/lee.md"] == ["mail"]             # titled by the address, as the reader reads it
+    assert tags["orgs/acme.md"] == []                    # only people
+    assert counts == {"mail": 4, "wechat": 3}

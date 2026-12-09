@@ -55,6 +55,30 @@ def page_tags(text: str) -> list[str]:
     return [row["tag"] for row in parse_line(match[1])] if match else []
 
 
+# Where the owner reaches a person is a tag on them (#3687; owner, 2026-12-09: «来源应该合并到 tag 里面»), not a second
+# filter: People's chips and `tag:` search treat WeChat and Mail like any other tag. Derived at snapshot time, never
+# written to a page, and kept out of the graph (every person would hang off two hubs).
+CHANNELS = {"mail": "Mail", "wechat": "WeChat"}
+# The reader's own rule (facts().email): an address anywhere on the page.
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+
+def channel_tags(records: list[dict], chat: dict, idle) -> dict:
+    """Add `mail` / `wechat` to each person record's tags; {slug: people carrying it}. A page reaches the person by
+    mail when it has an address or mail counts, by WeChat when the night saw a chat or it is an address-book friend."""
+    counts = Counter()
+    for record in records:
+        if record["category"] != "people":
+            continue
+        reached = {"mail": bool(ADDRESS.search(record["text"]) or (record.get("mail") or {}).get("mails")),
+                   "wechat": record["path"] in chat or record["path"] in idle}
+        for slug in CHANNELS:
+            if reached[slug]:
+                record["tags"] = [*record["tags"], slug] if slug not in record["tags"] else record["tags"]
+                counts[slug] += 1
+    return dict(counts)
+
+
 def format_line(rows: list[dict]) -> str:
     return "- Tags: " + ", ".join(row["tag"] + (f" [{row['citation']}]" if row.get("citation") else "") for row in rows)
 

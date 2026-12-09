@@ -1601,7 +1601,7 @@ function peopleView(items, config = {}) {
   let pageLimit = saved?.pageLimit || 100;
   if (saved) Object.assign(state, { text: saved.text, sort: saved.sort, desc: saved.desc });
   const rows = config.rows || items.map(peopleRow);
-  const urlFiltered = !!(route().tag || route().src);
+  const urlFiltered = !!route().tag;
   for (const d of rows) if (!d.text) d.text = [d.r.title, d.org?.name || "", plainValue(d.f.company), plainValue(d.f.role), d.f.email].join(" ").toLowerCase();
   const draw = () => {
     const cols = columns.filter(col => chosen().includes(col.key));
@@ -1668,25 +1668,10 @@ function tagBarInto(c) {
   const main = document.getElementById("main"), bar = tagBar(c, inCategory(c));
   const title = main.querySelector(".category-head") || main.querySelector("h1");
   const head = title && title.parentElement !== main && !title.classList.contains("category-head") ? title.parentElement : title;
-  // 来源 sits right under the heading on People (#3346), the tag chips under it.
-  const sources = c === "people" && !main.querySelector(".source-bar") ? sourceBar() : null;
-  if (sources) head ? head.after(sources) : main.prepend(sources);
   if (!bar || main.querySelector(".tag-bar")) return;
-  // Right under the heading row (the title and its finder), above the rows it filters.
-  const after = sources || head;
-  after ? after.after(bar) : main.prepend(bar);
-}
-// 来源: People from mail or from WeChat (#3346); shown once both are there. One tap filters, a second clears.
-function sourceBar() {
-  const people = inCategory("people"), active = route().src;
-  const counts = { wechat: people.filter(r => personSources(r).includes("wechat")).length,
-    mail: people.filter(r => personSources(r).includes("mail")).length };
-  if (!counts.wechat || !counts.mail) return null;
-  const link = (src, words) => el("a", { class: "chip control-choice" + (src === active ? " on" : ""), href: src && src !== active ? "#c=people&src=" + src : "#c=people",
-    "aria-current": src === active ? "true" : null }, [words, ...(src ? [" ", el("span", { class: "chip-n", text: String(counts[src]) })] : [])]);
-  return el("nav", { class: "open-chips source-bar", "aria-label": t("Source") }, [
-    el("span", { class: "bar-label", text: t("Source") }),
-    link("", t("All")), link("wechat", t("WeChat")), link("mail", t("Mail"))]);
+  // Right under the heading row (the title and its finder), above the rows it filters. WeChat and Mail are chips in
+  // it like any tag (#3687): there is no second 来源 row.
+  head ? head.after(bar) : main.prepend(bar);
 }
 function category(c) {
   if (c === "keys") { keysView(); return; }

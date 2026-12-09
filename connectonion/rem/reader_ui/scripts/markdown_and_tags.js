@@ -13,7 +13,8 @@ function tagResolve(text) {
   if (vocabulary[wanted]) return wanted;
   return Object.keys(vocabulary).find(slug => tagNorm(vocabulary[slug].label) === wanted || (vocabulary[slug].aliases || []).some(alias => tagNorm(alias) === wanted)) || null;
 }
-function tagLabel(slug) { return REM.tags?.[slug]?.label || slug; }
+// WeChat and Mail (#3687) are the reader's own words, so they follow the interface language.
+function tagLabel(slug) { const entry = REM.tags?.[slug]; return entry?.kind === "channel" ? t(entry.label) : entry?.label || slug; }
 // A tag is a link to a page (#3140): the person, organisation, project or topic page it names; only a tag with
 // no page yet opens the list of pages that carry it.
 function tagHref(slug) {
@@ -154,7 +155,7 @@ function tagBar(c, records) {
   const coded = [...allReadable.slice(12), ...shown.filter(chip => !chip.readable).sort((a, b) => b.paths.size - a.paths.size)];
   if (!readable.length && !coded.length) return null;
   const curParams = new URLSearchParams(location.hash.slice(1));
-  const extra = ["v", "family", "src"].filter(k => curParams.get(k)).map(k => `&${k}=${encodeURIComponent(curParams.get(k))}`).join("");
+  const extra = ["v", "family"].filter(k => curParams.get(k)).map(k => `&${k}=${encodeURIComponent(curParams.get(k))}`).join("");
   const base = "#c=" + c + extra;
   const link = chip => {
     const on = keyOf(chip) === active || (chip.slugs.length === 1 && chip.slugs[0] === active);
