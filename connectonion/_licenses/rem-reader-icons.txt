@@ -11,6 +11,9 @@ drawn at 20/24 of the box so they match the outline icons optically.
    Source: https://unpkg.com/lucide-static@0.468.0/icons/<name>.svg
 
    ICONS key -> Lucide name
+   house -> house
+   bot -> bot
+   brain -> brain
    sun -> sun
    message-square-reply -> message-square-reply
    users -> users

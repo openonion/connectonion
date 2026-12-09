@@ -1755,7 +1755,7 @@ then a Chinese browser language, then English.
 Older notebooks without saved language detection read your own sent mail and
 typed sessions on opening, without writing to the notebook. Configured
 languages still take precedence. Page prose stays as written. On phones the sidebar's places sit in a floating tab bar at the bottom edge
-(Today, Waiting, People, Search, More); **More** opens every place as a sheet, in the rail's order. Today's Send is not
+(Home, Bots, Memory, Search, More); **More** opens the sheet with Settings and you. Today's Send is not
 pinned to that edge: it comes into view with the draft.
 
 - **Home** is a morning brief, read top to bottom. A date line and one
@@ -2139,35 +2139,34 @@ pinned to that edge: it comes into view with the draft.
 - **The reader's pictures are two published sets, never drawn by hand**: interface icons are Lucide
   0.468.0 (ISC) and service marks are Simple Icons 16.34.0 (CC0), copied from the published files;
   `connectonion/_licenses/rem-reader-icons.txt` names every key, its source and both notices.
-- **The rail** (D-132, #3091, #3604) is a 72px column of places, each a picture
-  with its word under it, in ONE order that follows use: what you act on, who
-  and what it is about, what the notebook concluded, the machinery, and last
-  the raw material it was all built from. A short hairline parts the five groups:
-  **Today**, **Waiting on you** (*Waiting*) | **People**,
-  **Organisations** (*Orgs*), **Projects** | **Knowledge**, **Decisions**,
-  **Principles**, **Opportunities** (*Opps*), **Works** | **Agents**,
-  **Devices**, **Keys**, **Skills** | **Memory changes** (*Changes*),
-  **Agent sessions** (*Sessions*). Agent sessions are the rawest material, so
-  they are the last place of all. At the foot are **Settings** and your face.
-  **On a computer every place is in the rail; nothing is behind More.** When
-  the window is too low for all of them the places scroll, the place you are on
-  is brought into view, and Settings and your face stay pinned at the foot.
-  **Which places show**: the first eight every notebook has (Today to
-  Projects, Knowledge, Skills) and Memory changes always show, and their pages
-  have an empty state; Decisions, Principles, Agent sessions, Opportunities and
-  Works, Agents and Devices show once they hold a page (or while you are on
-  one).
-  A short word is the start of the place's accessible name (*Orgs* is named
-  "Orgs · Organisations"), so saying the word you see finds it. Tab moves
-  through the places in the order you see them, then Settings and you;
-  the current place is in ink, in bold, on a raised cell and is announced as
-  the current page (`aria-current`). Your face
-  opens your own page and shows **You · name** beside it on hover and on
-  keyboard focus. Only **Waiting on you** carries a number; a category's size
-  is not something to do. On a phone the rail gives way to the tab bar (Today,
-  Waiting, People, Search, More); **More** opens a sheet with every place by
-  its full name in the rail's order, the same hairlines between the groups,
-  and Settings and you at its foot. There is
+- **The rail** (#3669, DD-084; owner, 2026-12-07: "我们只需要有三个部分就够了") is three
+  places, each a picture with its word under it: **Home** (首页), **Bots** and
+  **Memory** (记忆). At the foot are **Settings** and your face.
+  - **Home** is Today and what waits on you; the mark at the top of the rail
+    opens it, and its cell carries the one number, what is waiting on you.
+    `#view=open` and the calendar's old addresses open as before and light Home.
+  - **Bots** (`#view=bots`) lists Agents, Devices and Agent sessions, each with
+    its count; their pages light Bots.
+  - **Memory** (`#view=memory`) has search and the knowledge graph on top, then
+    People, Organisations, Projects · Knowledge, Decisions, Principles,
+    Opportunities, Works · Skills, each with its count, and Memory changes last.
+    Every page of those lights Memory.
+  - **A place shows once it has something.** Memory always shows. Home shows
+    once anything has waited on you (a thread or a task, open or done, so
+    clearing every ask keeps Home and its empty state). Bots shows once an
+    agent, a machine or an agent session has a page. With no Home, the mark
+    opens Memory. Inside Memory the rail's old rule holds: People,
+    Organisations, Projects, Knowledge and Skills are always listed (their
+    empty states say what they will hold); Decisions, Principles,
+    Opportunities, Works, and in Bots Agents, Devices and Agent sessions, once
+    they hold a page.
+  - **Keys** are configuration: Settings has a **Keys** row; `#c=keys` opens
+    as before and lights no place.
+  - Every old `#c=` and `#view=` address still opens its page.
+  Tab moves through the mark, the places, then Settings and you; the current
+  place is announced as the current page (`aria-current`). Your face opens
+  your own page. On a phone the rail gives way to the tab bar (Home, Bots,
+  Memory, Search, More); **More** opens the sheet with Settings and you. There is
   no **Questions & connections** entry any more, as with Activity;
   `#reviews=1` still opens it, and **Memory changes** carries its one quiet
   link, beside **REM activity**.

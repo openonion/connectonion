@@ -144,9 +144,13 @@ def test_initial_record_anchor_and_unrelated_navigation(page, notebook):
     people.fill("Mara")
     people.press("Enter")
     assert crumb.get_attribute("href") == "#c=people"
-    # The rail is an ordinary new visit, even when its href equals the return link.
-    page.locator("#nav a[href='#c=people']").first.evaluate("a => a.click()")
+    # The rail is an ordinary new visit, even when the link it leads to equals the return link: People is in
+    # Memory since the rail became three places (#3669), so the walk there is two visits and back is two steps.
+    page.locator("#nav a[href='#view=memory']").first.evaluate("a => a.click()")
+    page.locator("#main .hub a[href='#c=people']").first.evaluate("a => a.click()")
     people.wait_for()
+    page.go_back()
+    page.locator("#main .hub").wait_for()
     page.go_back()
     page.locator("#main .person-head").wait_for()
     assert page.evaluate("document.documentElement.dataset.skin") == "classic"

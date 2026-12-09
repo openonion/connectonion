@@ -3618,21 +3618,15 @@ def test_the_graph_and_the_old_all_records_address_land_on_knowledge():
 
 # The drawings the owner could not read (#2953): a rounded square, a triangle, three linked dots, two sliders.
 RETIRED_RAIL_DRAWINGS = ['M8.5 4h7A4.5 4.5 0 0 1 20 8.5v7', 'M12 4.5 20.5 19h-17z', 'M8.2 7.2l7.5 0.6', '<circle cx="9" cy="8" r="2.2"/>']
-# One ordered list by use (#3091, #3604): act | who and what | what the notebook concluded | the machinery (keys,
-# skills) | raw material, then Settings. #3152: the calendar is part of Today, so it has no place of its own.
-RAIL_LINKS = ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=knowledge', '#c=decisions', '#c=principles',
-              '#c=opportunities', '#c=works', '#c=keys', '#c=skills', '#view=changes', '#c=sessions']
-RAIL_PICTURES = ['sun', 'message-square-reply', 'users', 'building-2', 'folder', 'book', 'scale', 'quote',
-                 'activity', 'doc', 'key', 'zap', 'activity', 'terminal', 'settings']
+# Three places (#3669, owner 2026-12-07): Home, Bots, Memory, then Settings. #3152: the calendar is part of Today
+# (Home), so it has no place of its own; Keys moved into Settings.
+RAIL_LINKS = ['#', '#view=bots', '#view=memory']
+RAIL_PICTURES = ['house', 'bot', 'brain', 'settings']
 RAIL = {
-    'en': {'names': ['Today', 'Waiting on you', 'People', 'Organisations', 'Projects', 'Knowledge', 'Decisions', 'Principles',
-                     'Opportunities', 'Works', 'Keys', 'Skills', 'Memory changes', 'Agent sessions', 'Settings'],
-           'words': ['Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Knowledge', 'Decisions', 'Principles',
-                     'Opps', 'Works', 'Keys', 'Skills', 'Changes', 'Sessions', 'Settings'],
-           'you': 'You · Ada Example', 'tabs': ['Today', 'Waiting', 'People', 'Search', 'More']},
-    'zh': {'names': ['今天', '等你处理', '人物', '组织', '项目', '知识', '决定', '原则', '机会', '作品', '钥匙', '技能', '记忆变化', '智能体会话', '设置'],
-           'words': ['今天', '等你处理', '人物', '组织', '项目', '知识', '决定', '原则', '机会', '作品', '钥匙', '技能', '记忆变化', '会话', '设置'],
-           'you': '你 · Ada Example', 'tabs': ['今天', '等你', '人物', '搜索', '更多']},
+    'en': {'names': ['Home', 'Bots', 'Memory', 'Settings'], 'words': ['Home', 'Bots', 'Memory', 'Settings'],
+           'you': 'You · Ada Example', 'tabs': ['Home', 'Bots', 'Memory', 'Search', 'More']},
+    'zh': {'names': ['首页', 'Bots', '记忆', '设置'], 'words': ['首页', 'Bots', '记忆', '设置'],
+           'you': '你 · Ada Example', 'tabs': ['首页', 'Bots', '记忆', '搜索', '更多']},
 }
 
 
@@ -3667,7 +3661,7 @@ def _rail(language, room=2000, active='skills', filled=True):
       const REM = {owner: 'people/ada.md', categories: ['people', 'orgs', 'projects', 'skills', 'agenda', 'knowledge', 'notes',
         'decisions', 'principles', 'sessions', 'opportunities', 'works']};
       const byPath = () => ({path: 'people/ada.md', title: 'Ada Example'}), href = r => '#r=' + r.path, route = () => ({});
-      const face = name => ({tag: 'span', class: 'face', text: name}), threadCounts = () => ({mine: 2});
+      const face = name => ({tag: 'span', class: 'face', text: name}), threadCounts = () => ({mine: 2}), threadEntries = () => [{}];
       const inCategory = () => STAND_FILLED ? [{}] : [], openSettings = () => {}, renderSettings = () => {};
       const renderPrivacyControl = () => {}, renderDisplayMenu = () => {};
     """, drawn, r"""
@@ -3705,20 +3699,20 @@ def test_every_rail_entry_is_a_picture_with_its_word_under_it(language):
     assert you['title'] is None  # its name shows beside it on hover and keyboard focus (#2961), not in a title
     assert [cell['picture'] for cell in cells] == RAIL_PICTURES
     assert not [drawing for drawing in RETIRED_RAIL_DRAWINGS if drawing in rail['drawings']]
-    assert [cell['badge'] for cell in cells] == [None, '2'] + [None] * 13
+    assert [cell['badge'] for cell in cells] == ['2', None, None, None]  # what waits on you is counted on Home
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_rail_shows_every_place_in_the_order_he_uses_them_and_has_no_more(language):
-    """#3091, #3604: "Why isn't the left rail filled? You put a lot of things into More." What he acts on first, then
-    who and what, what the notebook knows, the machinery, and the raw material last; four hairlines part the groups."""
+    """#3669 (owner, 2026-12-07: "我们只需要有三个部分就够了"): Home, Bots and Memory, no More and no hairlines; a
+    page inside Memory (here Skills) lights Memory."""
     rail = _rail(language)
     places = rail['cells'][:-2]  # then Settings and you
     assert [cell['href'] for cell in places] == RAIL_LINKS
     assert rail['menu'] == []  # nothing folded, so More is not drawn
-    assert [cell['href'] for cell in places if cell['group']] == ['#c=people', '#c=knowledge', '#c=keys', '#view=changes']
+    assert [cell['href'] for cell in places if cell['group']] == []
     # The active place is marked and named.
-    assert [(cell['href'], cell['current']) for cell in places if cell['active'] or cell['current']] == [('#c=skills', 'page')]
+    assert [(cell['href'], cell['current']) for cell in places if cell['active'] or cell['current']] == [('#view=memory', 'page')]
 
 
 @pytest.mark.parametrize('room', [56 * 12, 56 * 9, 56 * 2, 40])
@@ -3729,24 +3723,25 @@ def test_no_place_is_hidden_on_a_desktop_however_low_the_window(room):
     column = rail['cells'][:-2]
     assert [cell['href'] for cell in column] == RAIL_LINKS and rail['menu'] == []
     assert not [cell for cell in column if cell['word'] == 'More']
-    assert [cell['href'] for cell in column if cell['current']] == ['#c=skills']
+    assert [cell['href'] for cell in column if cell['current']] == ['#view=memory']
 
 
-def test_a_later_category_is_a_place_only_once_it_holds_a_page():
-    """One rule (docs/cli/rem.md): the first eight and Memory changes always show, each with its own empty state;
-    Decisions, Principles, Agent sessions, Opportunities and Works show once they hold a page, or while you are on one."""
+def test_a_place_shows_once_it_has_something():
+    """#3669: Memory always shows; Bots once an agent, a machine or an agent session has a page, or while you are
+    on it (docs/cli/rem.md)."""
     empty = [cell['href'] for cell in _rail('en', filled=False)['cells'][:-2]]
-    assert empty == ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=knowledge', '#c=keys', '#c=skills', '#view=changes']
-    on_it = [cell['href'] for cell in _rail('en', filled=False, active='decisions')['cells'][:-2]]
-    assert on_it == empty[:6] + ['#c=decisions'] + empty[6:]
+    assert empty == ['#', '#view=memory']
+    on_it = [cell['href'] for cell in _rail('en', filled=False, active='bots')['cells'][:-2]]
+    assert on_it == ['#', '#view=bots', '#view=memory']
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_calendar_has_no_rail_place_it_is_part_of_today(language):
-    """#3152 (owner, 2026-11-19): the calendar is a component of Today, not its own category; Waiting is followed by People."""
+    """#3152 (owner, 2026-11-19): the calendar is a component of Today, not its own category; since #3669 Today and
+    Waiting are both Home."""
     rail = _rail(language)
     hrefs = [cell['href'] for cell in rail['cells']]
-    assert '#c=agenda' not in hrefs and hrefs[:3] == ['#', '#view=open', '#c=people']
+    assert '#c=agenda' not in hrefs and '#view=open' not in hrefs and hrefs[:3] == RAIL_LINKS
     # The phone sheet reuses these cells and displays their full data-name in CSS.
     assert '.rail[data-open="true"] .nav::after { content: attr(data-name);' in TEMPLATE.read_text()
 
@@ -3843,7 +3838,7 @@ def test_an_empty_to_do_section_says_one_thing_and_never_no_to_dos_over_an_unrea
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_phone_tab_bar_uses_the_rail_pictures_and_keeps_its_words(language):
-    assert _rail(language)['tabs'] == list(map(list, zip(['sun', 'message-square-reply', 'users', 'search', 'ellipsis'], RAIL[language]['tabs'])))
+    assert _rail(language)['tabs'] == list(map(list, zip(['house', 'bot', 'brain', 'search', 'ellipsis'], RAIL[language]['tabs'])))
 
 
 def test_the_mark_is_the_sleeping_face():

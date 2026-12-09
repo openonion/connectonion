@@ -62,7 +62,9 @@ def page(tmp_path, monkeypatch):
 
 def test_knowledge_opens_the_graph_and_search_focuses_a_knowledge_entry(page):
     page, uri = page
-    page.locator('#nav a[href="#c=knowledge"]').click()  # #3085: the rail's Knowledge is the graph
+    # #3085: Knowledge is the graph; since #3669 its door is the graph link at the top of Memory.
+    page.locator('#nav a[href="#view=memory"]').click()
+    page.locator('#main .hub-graph').click()
     page.locator(".gx-map canvas").wait_for()
     assert "1 tag page" in page.locator(".gx-says").inner_text()  # the counts are the sentence's, each beside its shape (#3085)
     assert page.locator(".gx-panel .gx-open").count() == 0  # the whole map has no green action
@@ -149,8 +151,8 @@ def test_with_no_topics_knowledge_says_rem_files_them_at_night(tmp_path, monkeyp
             page = browser.new_page(viewport={"width": width, "height": 900}, locale="en-US")
             page.goto(path.as_uri())
             page.locator("#nav a").first.wait_for(state="attached")  # behind a menu at 390
-            # #2996: Knowledge is a rail place even before the night files an entry; it holds the graph too.
-            assert page.locator('#nav > a[href="#c=knowledge"]').count() == 1
+            # #2996: the graph is reachable before the night files an entry; since #3669 through Memory, which always shows.
+            assert page.locator('#nav > a[href="#view=memory"]').count() == 1
             page.goto(path.as_uri() + "#c=knowledge")
             page.locator(".gx-filed").wait_for()
             # D-60 (#2910): REM files knowledge itself on its night run; no command to copy.
@@ -164,21 +166,20 @@ def test_with_no_topics_knowledge_says_rem_files_them_at_night(tmp_path, monkeyp
         browser.close()
 
 
-def test_the_rail_has_no_graph_entry_and_knowledge_follows_projects(page):
+def test_the_rail_has_no_graph_entry_and_memory_holds_it(page):
     """Owner, 2026-11-09: "我之前不是说了那个 graph，为什么要又有一个新的 graph 呢？" """
     page, uri = page
     labels = [text.split("\n")[0] for text in page.locator("#nav a").all_inner_texts()]
     assert "Knowledge graph" not in labels and "Tag pages" not in labels and "All" not in labels
-    # #2996 made Knowledge the one place that holds the graph. #3091 put every place in one ordered rail:
-    # what the notebook concluded starts with Knowledge, right after Projects, and Memory changes ends it.
+    # #3669: the rail is Home, Bots and Memory; the graph is one link at the top of Memory, never a rail place.
     hrefs = page.locator("#nav > a").evaluate_all("links => links.map(a => a.getAttribute('href'))")
-    # Keys (#3137) sits between Projects and Knowledge; Knowledge still opens the notebook's conclusions.
-    assert hrefs[hrefs.index("#c=projects") + 1:hrefs.index("#c=projects") + 3] == ["#c=keys", "#c=knowledge"]
+    assert "#view=memory" in hrefs and "#view=graph" not in hrefs and "#c=knowledge" not in hrefs
     # Activity was the team's invention (D-03): REM's run history is reached from Memory changes only.
     assert page.locator('.rail a[href="#view=activity"]').count() == 0
     if page.locator('.nav.more').is_visible():  # More holds only what the rail's height could not
         page.locator('.nav.more').click()
-    page.locator('#nav a[href="#view=changes"]').click()
+    page.locator('#nav a[href="#view=memory"]').click()  # Memory changes closes Memory (#3669)
+    page.locator('#main .hub a[href="#view=changes"]').click()
     activity = page.locator('#main a[href="#view=activity"]', has_text="REM activity")
     assert activity.inner_text() == "REM activity →"
     activity.click()
@@ -190,7 +191,7 @@ def test_knowledge_switches_between_its_entries_and_the_graph(page):
     page.goto(uri + "#c=all")  # All records' old address, kept as a bookmark, opens the graph under Knowledge
     page.locator(".gx-map canvas").wait_for()
     assert page.title() == "Knowledge · co rem"
-    assert page.locator('#nav a.active').get_attribute("href") == "#c=knowledge"
+    assert page.locator('#nav a.active').get_attribute("href") == "#view=memory"  # Knowledge lights Memory (#3669)
     switch = page.locator(".knowledge-switch")
     assert switch.locator('[aria-current="page"]').inner_text() == "Knowledge graph"
     switch.get_by_role("link", name="Tag pages").click()
@@ -200,7 +201,7 @@ def test_knowledge_switches_between_its_entries_and_the_graph(page):
     assert page.evaluate("location.hash") == "#c=knowledge&view=entries"
     page.goto(uri + "#view=graph&focus=knowledge%2Fheat-storage.md")
     page.locator(".gx-map canvas").wait_for()
-    assert page.locator('#nav a.active').get_attribute("href") == "#c=knowledge"
+    assert page.locator('#nav a.active').get_attribute("href") == "#view=memory"  # Knowledge lights Memory (#3669)
     assert page.locator(".gx-panel h2").inner_text() == "Heat storage"
 
 

@@ -977,7 +977,7 @@ const UI = {
     "Open in Agent sessions →": "在智能体会话中打开 →",
     "Clear": "清除",
     "Original note · all fields · citations": "原始笔记 · 全部字段 · 引用",
-    "Memory": "记忆",
+    "Memory": "记忆", "Home": "首页", "Bots": "Bots",
     "About this snapshot": "关于此快照",
     "Previous session": "上一个会话",
     "Next session": "下一个会话",

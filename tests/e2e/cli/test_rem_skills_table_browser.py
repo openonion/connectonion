@@ -121,7 +121,7 @@ def test_a_family_tab_filters_the_table_and_is_in_the_address(browser, tmp_path,
     page.wait_for_function("location.hash === '#c=skills&family=Lark'")
     assert _skills(page) == ["lark-im", "lark-doc", "lark-base"]
     assert page.locator(".skill-tabs [aria-current]").inner_text().split() == ["Lark", "3"]
-    assert page.locator('#nav a[href="#c=skills"]').get_attribute("aria-current") == "page"  # still on Skills
+    assert page.locator('#nav a[href="#view=memory"]').get_attribute("aria-current") == "page"  # still in Memory, on Skills (#3669)
     page.go_back()
     page.wait_for_function("location.hash === '#c=skills'")
     assert len(_skills(page)) == 9
