@@ -1672,6 +1672,7 @@ function loadPageBody(r) {
 const HOST_ASKS = new Map();
 let hostAsked = 0;
 function askRemoteHost(params) {
+  if (!hostAsked) window.addEventListener("message", hostAnswered);  // only a reader that asks listens
   return new Promise((resolve, reject) => {
     const id = "rem-ask-" + (++hostAsked);
     HOST_ASKS.set(id, { resolve, reject });
@@ -1679,11 +1680,11 @@ function askRemoteHost(params) {
     setTimeout(() => { if (HOST_ASKS.delete(id)) reject(Error(t("The Host did not answer."))); }, 60000);
   });
 }
-window.addEventListener("message", event => {
+function hostAnswered(event) {
   const answer = event.data;
   if (event.source !== parent || answer?.type !== "oo-rem-result" || !HOST_ASKS.has(answer.id)) return;
   const { resolve, reject } = HOST_ASKS.get(answer.id);
   HOST_ASKS.delete(answer.id);
   if (answer.ok) resolve(answer.result);
   else reject(Error(answer.error || t("The Host could not open this page.")));
-});
+}

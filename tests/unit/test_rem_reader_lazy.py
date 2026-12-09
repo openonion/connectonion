@@ -13,9 +13,12 @@ from connectonion.rem.files import Notebook
 from connectonion.rem.reader import TEMPLATE, render
 from test_rem_reader import _run_reader_js
 
+# The detail loader and the cache reset it shares with the page loader (#3699).
+LOADER = r'function offlineDetails\(.*?\n\}\nfunction loadDetails\(.*?\n\}\n// Everything worked out.*?\nfunction forgetDerived\(.*?\n\}'
+
 
 def test_inline_detail_waits_for_document_and_preserves_queue_state():
-    function = re.search(r'function offlineDetails\(.*?\n\}\nfunction loadDetails\(.*?\n\}', TEMPLATE.read_text(), re.S)[0]
+    function = re.search(LOADER, TEMPLATE.read_text(), re.S)[0]
     result = _run_reader_js(function + r'''
       const current = {path: 'people/alice.md', text: 'Queue projection', readLanguage: 'zh',
         original: 'Untranslated queue projection', shown: 'zh'};
@@ -56,7 +59,7 @@ def test_inline_detail_waits_for_document_and_preserves_queue_state():
 
 def test_full_snapshot_does_not_parse_a_deferred_payload():
     template = TEMPLATE.read_text()
-    function = re.search(r'function offlineDetails\(.*?\n\}\nfunction loadDetails\(.*?\n\}', template, re.S)[0]
+    function = re.search(LOADER, template, re.S)[0]
     readiness = re.search(r'let detailLoad = .*?;', template)[0]
     assert _run_reader_js('const REM = {};\n' + readiness + '\n' + function + r'''
       loadDetails().then(() => console.log(JSON.stringify('ready')));
@@ -65,7 +68,7 @@ def test_full_snapshot_does_not_parse_a_deferred_payload():
 
 def test_offline_startup_finishes_details_without_navigation():
     template = TEMPLATE.read_text()
-    loader = re.search(r'function offlineDetails\(.*?\n\}\nfunction loadDetails\(.*?\n\}', template, re.S)[0]
+    loader = re.search(LOADER, template, re.S)[0]
     startup = template[template.index('Promise.all([readerStorage('):].split('</script>')[0]
     result = _run_reader_js(loader + r'''
       const REM = {records: [], drafts: [], threads: {}, source_context: {}};

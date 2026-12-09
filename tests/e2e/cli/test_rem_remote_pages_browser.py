@@ -21,10 +21,8 @@ PARENT = """<!doctype html><meta charset="utf-8"><body style="margin:0">
 <iframe id="rem" sandbox="allow-scripts allow-popups" style="width:100vw;height:100vh;border:0"></iframe>
 <script>
 const frame = document.getElementById('rem');
-window.asked = [];
 window.addEventListener('message', async event => {
   if (event.source !== frame.contentWindow || event.data?.type !== 'oo-rem-query') return;
-  window.asked.push(event.data.params);
   const answer = await window.answerAsHost(JSON.stringify(event.data.params));
   frame.contentWindow.postMessage({ type: 'oo-rem-result', id: event.data.id, ...JSON.parse(answer) }, '*');
 });
@@ -51,7 +49,10 @@ def test_the_remote_reader_fetches_a_page_from_its_host_when_it_opens(tmp_path):
     html, _ = reader.cached_page(root, reader.REMOTE_PAGE)
     assert "Wrote the first published algorithm" not in html, "the body must not travel with the page"
 
+    asked = []
+
     def ask_host(params):
+        asked.append(json.loads(params))
         try:
             return json.dumps({"ok": True, "result": reader.page_record(root, json.loads(params)["record"])})
         except Exception as error:  # the Host's own answer for a failed query
@@ -74,14 +75,13 @@ def test_the_remote_reader_fetches_a_page_from_its_host_when_it_opens(tmp_path):
             frame.locator("body").evaluate("() => { location.hash = '#r=sessions/budget-review.md' }")
             frame.get_by_text("Now write the summary for the finance channel").first.wait_for(timeout=20_000)
 
-            asked = page.evaluate("window.asked")
             assert {"op": "page", "record": "people/ada-lovelace.md"} in asked
             assert {"op": "page", "record": "sessions/budget-review.md"} in asked
 
             # A page already fetched is not asked for again.
             frame.locator("body").evaluate("() => { location.hash = '#r=people/ada-lovelace.md' }")
             frame.get_by_text("Wrote the first published algorithm").first.wait_for(timeout=10_000)
-            assert page.evaluate("window.asked").count({"op": "page", "record": "people/ada-lovelace.md"}) == 1
+            assert asked.count({"op": "page", "record": "people/ada-lovelace.md"}) == 1
         finally:
             browser.close()
 

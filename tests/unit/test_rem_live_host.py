@@ -680,7 +680,8 @@ def test_a_host_starts_building_the_remote_page_when_it_starts(monkeypatch, tmp_
     asyncio.run(start())
     assert done.wait(5), "no build of the remote page was started"
     asyncio.run(stop())
-    assert spawned[0][-1] == "remote" and str(tmp_path) in spawned[0]
+    # The remote page and the full snapshot its pages are answered from (#3699).
+    assert {"remote", "full"} <= set(spawned[0]) and str(tmp_path) in spawned[0]
     [thread.join(5) for thread in threading.enumerate() if thread.name == "rem-remote-prewarm"]
 
 
