@@ -229,12 +229,18 @@ dashboard file. Close the laptop and it stops.
 
 **Reachable anyway.** `host()` dials `wss://oo.openonion.ai` so the agent answers on
 its `0x` address without port-forwarding (`network/host/server.py:377,388`).
-**Limit, and state it plainly:** the relay sees everything. All frames traverse it as
-cleartext JSON (`network/relay.py:139-154`). It is TLS in transit, terminated at the
-relay. **It is not end-to-end encryption and must never be described as such.**
-Hosting also publishes your summary, tool names, model, project skills, balance and
-**all local and public IP endpoints** unless you pass `relay_url=None`
-(`network/announce.py:25-51`).
+**Limit, and state it plainly:** the connection is TLS in transit, terminated at the
+relay, and the frames inside it are sealed end to end. Direct sockets have been sealed
+since 1.8.0 (`#1393`), and the relay path seals the same way (`network/relay.py:212` →
+`host_seal_or_pass`): the client offers SEAL on every socket, each side signs a one-time
+X25519 key with its Ed25519 identity, and every later frame travels as
+`{"type": "SEALED", ...}` (`network/sealed.py`), so the relay forwards bytes it cannot
+read (`tests/unit/test_the_relay_path_is_sealed.py`). Two things stay outside the seal. The
+**announce record the relay holds**: your summary, tool names, model, skill list,
+managed-key balance and **all local and public IP endpoints**, unless you pass
+`relay_url=None` (`network/announce.py:154-190`). And a **peer that does not seal** — a
+1.7 client, or an older host — which still gets a bare link, so a session is only as
+private as its older side.
 
 **`co deploy`** packages git-tracked files, ships `.env` separately as secrets, POSTs
 to `https://oo.openonion.ai/api/v1/deploy`, polls, and prints the agent URL and

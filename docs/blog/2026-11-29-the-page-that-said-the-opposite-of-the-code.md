@@ -1,0 +1,11 @@
+# The page that said the opposite of the code
+
+Someone opens `docs/PRODUCT.md` to decide whether to let `host()` dial the relay. Section 6 answers in one paragraph: every frame crosses the relay as cleartext JSON, TLS ends there, "it is not end-to-end encryption and must never be described as such". That paragraph was written to stop the project from overclaiming. By the time it was read it had become the overclaim in the other direction — a page telling a careful reader the product is less private than it is.
+
+The seal arrived in two steps. 1.8.0 sealed direct sockets (#1393), and the relay path followed through the same handshake: `network/relay.py` hands the socket to `host_seal_or_pass`, and every frame after that is `{"type": "SEALED", ...}`. Whoever terminates TLS now forwards bytes it cannot read, which is what `tests/unit/test_the_relay_path_is_sealed.py` asserts. Nothing about the product changed on the day the page was corrected. The page caught up with a property it still described as absent.
+
+What the old paragraph was right about is that the seal is not the whole story, and the two things it leaves outside are worth naming, because both are things a reader can act on. The first is the announce record the relay holds: the summary, the tool names, the model, the skill list, the managed-key balance, and every local and public IP endpoint, unless the caller passes `relay_url=None`. That is metadata rather than conversation, but it is published and specific — a person deciding whether to expose a machine is deciding about those fields as much as about frames. The second is the older peer. A 1.7 client or an older host does not offer SEAL, and that session stays bare, so a host's privacy is the privacy of the least current side it talks to.
+
+Both now sit in the page in that order: what the seal covers, then the two things it does not. The old warning existed to stop overclaiming; once the frames really were sealed it had begun to underclaim instead. Its replacement is not a stronger claim, only a narrower and checkable one.
+
+We did not run a relayed session against the deployed relay and watch a SEALED frame cross it. The claim rests on the code path named above and the test beside it, and that is the part of this change a maintainer should check hardest.
