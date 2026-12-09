@@ -103,12 +103,10 @@ def _shot(page, name, width):
 def test_each_chip_row_says_what_it_filters(reader, width):
     page = reader(width, wechat=True)
     tags = page.locator("#main .tag-bar")
-    source = page.locator("#main .source-bar")
     assert tags.locator(".bar-label").inner_text() == "标签"
-    assert source.locator(".bar-label").inner_text() == "来源"
-    # One 全部 per row, each under its own label: never two unlabelled 全部.
+    # One row, one 全部 (#3687): where a person is reached is a tag, not a second 来源 row.
+    assert page.locator("#main .source-bar").count() == 0
     assert tags.locator("a.chip", has_text="全部").count() == 1
-    assert source.locator("a.chip", has_text="全部").count() == 1
     _shot(page, "people-filters", width)
 
 

@@ -507,11 +507,10 @@ function inCategory(category) { listedRecords(); return listedRecords._c[4].get(
 function notebookTotal(kind) { return inCategory(kind).length; }
 // A list shows what the address's tag filter keeps (#3093): the list views read their rows through this.
 function listRows(category) {
-  const { tag, category: shown, record, query, src } = route();
+  const { tag, category: shown, record, query } = route();
   const all = inCategory(category);
-  const rows = tag && shown === category && !record && !query && TAG_LISTS.includes(category) ? tagged(all, tag) : all;
-  // 来源 (#3346): People by where the owner talks with them, mail or WeChat.
-  return category === "people" && src && shown === category ? rows.filter(r => personSources(r).includes(src)) : rows;
+  // WeChat and Mail are tags (#3687), so 来源 is this same filter.
+  return tag && shown === category && !record && !query && TAG_LISTS.includes(category) ? tagged(all, tag) : all;
 }
 // WeChat beside mail on People (#3346, #3347): when the owner last talked with someone on WeChat, and whether a page
 // is an address-book friend with nothing to read yet. The night's map keeps both (onboard.activity / onboard.idle).

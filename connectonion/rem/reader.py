@@ -583,6 +583,11 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     data['idle_people'] = idle(root)
     # When the owner last talked with each WeChat person: People's columns and its 90-day fold (#3346).
     data['chat_activity'] = activity(root)
+    # WeChat and Mail are tags on each person (#3687), in the same chip row and vocabulary as every other tag.
+    from .tags import CHANNELS, channel_tags
+    for slug, count in channel_tags(records, data['chat_activity'], set(data['idle_people'])).items():
+        entry = data['tags'].setdefault(slug, {"label": CHANNELS[slug], "kind": "channel", "aliases": [], "page": "", "count": 0})
+        entry["count"] += count
     # The owner's calendars as the night saved them; a shared page carries none of his meetings.
     from .calendar import upcoming
     data['calendar'] = upcoming(root, records, owner) if local else None

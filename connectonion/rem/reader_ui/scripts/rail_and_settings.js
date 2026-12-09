@@ -4,7 +4,7 @@ function route() {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   return { record: params.get("r"), category: params.get("c"), query: params.get("q"), related: params.get("related") || "", heading: params.get("h"),
     view: params.get("view"), project: params.get("project"), reviews: params.has("reviews"),
-    ...Object.fromEntries(["find", "agent", "when", "from", "to", "person", "tag", "outcome", "src", "dir", "item"].map(key => [key, params.get(key) || ""])) };
+    ...Object.fromEntries(["find", "agent", "when", "from", "to", "person", "tag", "outcome", "dir", "item"].map(key => [key, params.get(key) || ""])) };
 }
 function railActive() {
   const { record: r, category: c, query, view, reviews } = route();

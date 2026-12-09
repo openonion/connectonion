@@ -109,7 +109,8 @@ def test_a_persons_tags_are_chips_that_open_their_tag_page(reader, width):
     row = page.locator(".person-head .page-tags")
     assert row.count() == 1 and page.locator(".person-head .pcard .pc-k", has_text="标签").count() == 0
     link = row.locator("a.tag-link")
-    assert link.all_inner_texts() == ["Fernhill pilot", "client"]  # labels, in page order; client is a starter role
+    # Labels, in page order; client is a starter role. 邮件 is where she is reached, a tag like the others (#3687).
+    assert link.all_inner_texts() == ["Fernhill pilot", "client", "邮件"]
     link.first.click()
     page.wait_for_function("() => decodeURIComponent(location.hash) === '#q=tag:pilot'")
 
