@@ -2059,7 +2059,8 @@ def make_rem_app(factory):
                   launch: bool = typer.Option(True, "--launch/--no-launch"),
                   live: bool = typer.Option(False, "--live"),
                   local: bool = typer.Option(False, "--local"),
-                  morning: bool = typer.Option(False, "--morning")):
+                  morning: bool = typer.Option(False, "--morning"),
+                  pair: bool = typer.Option(False, "--pair")):
         from ...rem import reader
 
         def operation(root):
@@ -2078,8 +2079,9 @@ def make_rem_app(factory):
                 result = reader.open_morning(root, owner, launch=launch)
             elif local:
                 result = reader.open_snapshot(root, launch=launch, say=rem_look.step)
-            elif live:
-                result = reader.live_or_snapshot(root, owner, live=True, launch=launch, say=rem_look.step)
+            elif live or pair:
+                result = reader.live_or_snapshot(root, owner, live=True, launch=launch and not pair,
+                                                 say=rem_look.step, pair=pair)
             else:
                 result = reader.local_or_snapshot(root, owner, launch=launch, say=rem_look.step)
             return result, ["status"] if launch else ["open"], bool(result.get("live_startup_failed"))

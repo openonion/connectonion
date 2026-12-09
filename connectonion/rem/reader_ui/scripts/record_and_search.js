@@ -1630,15 +1630,61 @@ function loadDetails() {
     }
     const source_context = { ...data.source_context, ...REM.source_context };
     Object.assign(REM, data, state, { records: [...records.values()], source_context });
-    KNOWN.clear(); FACTS.clear(); PARSED_FACTS.clear(); SESSION_TEXT.clear();
-    if (typeof personOrg === "function" && personOrg._cache) personOrg._cache.clear();
-    if (typeof sourceList === "function" && sourceList._cache) sourceList._cache.clear();
-    if (typeof threads === "function" && threads._cache) threads._cache.clear();
-    if (typeof listedRecords === "function") listedRecords._c = null;
-    if (typeof byPath === "function") byPath._c = null;
-    if (typeof threadEntries === "function") { threadEntries.cached = null; threadEntries.cachedKey = ""; }
-    PEOPLE_BY_ADDRESS = null;
+    forgetDerived();
     detailReady = true;
   });
   return detailLoad;
+}
+// Everything worked out from page text, dropped when the text changes.
+function forgetDerived() {
+  KNOWN.clear(); FACTS.clear(); PARSED_FACTS.clear(); SESSION_TEXT.clear();
+  if (typeof personOrg === "function" && personOrg._cache) personOrg._cache.clear();
+  if (typeof sourceList === "function" && sourceList._cache) sourceList._cache.clear();
+  if (typeof threads === "function" && threads._cache) threads._cache.clear();
+  if (typeof listedRecords === "function") listedRecords._c = null;
+  if (typeof byPath === "function") byPath._c = null;
+  if (typeof threadEntries === "function") { threadEntries.cached = null; threadEntries.cachedKey = ""; }
+  PEOPLE_BY_ADDRESS = null;
+}
+// One loader for a page's body (#3699). The owner's own reader embeds every body, so a page is ready
+// as it is; the remote reader in O Chat carries metadata only (body_deferred) and asks its Host for the
+// page as it opens -- body, translations, a session's turns and the sources it cites.
+const PAGE_LOADS = new Map();
+function pageBodyMissing(r) { return !!r?.body_deferred; }
+function loadPageBody(r) {
+  if (!pageBodyMissing(r)) return Promise.resolve();
+  if (!PAGE_LOADS.has(r.path)) {
+    PAGE_LOADS.set(r.path, askRemoteHost({ op: "page", record: r.path }).then(answer => {
+      const { record, source_context } = answer || {};
+      // An answer without the page is not the page: keep asking rather than show an empty one.
+      if (record?.path !== r.path) throw Error(t("The Host could not open this page."));
+      Object.assign(r, record, { shown: "" });
+      delete r.original;
+      delete r.body_deferred;
+      Object.assign(REM.source_context, source_context || {});
+      forgetDerived();
+    }).finally(() => PAGE_LOADS.delete(r.path)));
+  }
+  return PAGE_LOADS.get(r.path);
+}
+// The remote reader runs in a sandboxed frame with no network; O Chat, its parent, carries each
+// question to the Host over the owner's signed session and posts the answer back.
+const HOST_ASKS = new Map();
+let hostAsked = 0;
+function askRemoteHost(params) {
+  if (!hostAsked) window.addEventListener("message", hostAnswered);  // only a reader that asks listens
+  return new Promise((resolve, reject) => {
+    const id = "rem-ask-" + (++hostAsked);
+    HOST_ASKS.set(id, { resolve, reject });
+    parent.postMessage({ type: "oo-rem-query", id, params }, "*");
+    setTimeout(() => { if (HOST_ASKS.delete(id)) reject(Error(t("The Host did not answer."))); }, 60000);
+  });
+}
+function hostAnswered(event) {
+  const answer = event.data;
+  if (event.source !== parent || answer?.type !== "oo-rem-result" || !HOST_ASKS.has(answer.id)) return;
+  const { resolve, reject } = HOST_ASKS.get(answer.id);
+  HOST_ASKS.delete(answer.id);
+  if (answer.ok) resolve(answer.result);
+  else reject(Error(answer.error || t("The Host could not open this page.")));
 }
