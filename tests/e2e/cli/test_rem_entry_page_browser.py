@@ -146,11 +146,11 @@ def open_entry(page, uri, record):
 
 def test_focusing_a_snapshot_does_not_replace_its_navigation(page):
     page, _ = page
-    page.locator('#nav a[href="#c=projects"]').first.wait_for(state="attached")
+    page.locator('#nav a[href="#view=memory"]').first.wait_for(state="attached")
     assert page.evaluate("""async () => {
       await loadDetails();
       await new Promise(resolve => setTimeout(resolve, 0));
-      const link = document.querySelector('#nav a[href="#c=projects"]');
+      const link = document.querySelector('#nav a[href="#view=memory"]');
       window.dispatchEvent(new Event("focus"));
       await new Promise(resolve => setTimeout(resolve, 0));
       return link.isConnected;

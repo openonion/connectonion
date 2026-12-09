@@ -42,7 +42,8 @@ def _shot(page, name, width):
 def test_the_keys_list_says_what_each_secret_is_and_never_its_value(today, width):
     page, calls, answers = today
     _with_keys(page, width)
-    assert page.locator(".rail a[href='#c=keys'], #nav a[href='#c=keys']").count() >= 1 or width < 400
+    # Keys are configuration: Settings links them, the rail does not (#3669).
+    assert page.locator("#settings a[href='#c=keys']").count() == 1 and page.locator("#nav a[href='#c=keys']").count() == 0
     # #3326: rows are grouped by site, and a phone gets a list instead of a table, so count the key rows themselves.
     sheet = page.locator(".keys-sheet")
     assert sheet.locator(".key-row").count() == 2

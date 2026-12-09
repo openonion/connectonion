@@ -32,22 +32,21 @@ def test_every_rail_word_is_the_start_of_its_places_name(reader, lang):
     page.evaluate(f"setInterfaceLanguage('{lang}')", isolated_context=False)
     cells = page.locator(".rail .nav").evaluate_all("""nodes => nodes.filter(n => n.querySelector('.w') && n.getClientRects().length)
       .map(n => [n.querySelector('.w').textContent, n.getAttribute('aria-label')])""")
-    # #3091: every place the notebook has is in the rail at this height (ten of them), then Settings; no More.
-    assert len(cells) == 11 and all(name.startswith(word) for word, name in cells), cells  # no Agenda (#3152)
+    # #3669: at most three places (Home, Bots, Memory), then Settings; no More, no Agenda (#3152).
+    assert 3 <= len(cells) <= 4 and all(name.startswith(word) for word, name in cells), cells
     if lang == "en":  # what a voice-control user says is what they see
-        assert page.get_by_role("link", name="Orgs").get_attribute("href") == "#c=orgs"
-        assert "Organisations" in page.locator('#nav a[href="#c=orgs"]').get_attribute("aria-label")
+        assert page.get_by_role("link", name="Memory").get_attribute("href") == "#view=memory"
 
 
 @pytest.mark.parametrize("height", [540, 400])
-def test_a_low_window_scrolls_the_rail_and_has_no_more(reader, height):
+def test_a_low_window_holds_every_place_and_has_no_more(reader, height):
     page, uri = reader
     page.set_viewport_size({"width": 960, "height": height})
     page.goto(uri)
-    # #3604: every place is a cell of the rail; a low rail scrolls its places and keeps Settings in the window.
+    # #3604: every place is a cell of the rail and Settings stays in the window; with three places (#3669) even a
+    # low window holds them all.
     assert not page.locator(".nav.more").is_visible() and page.locator("#rail-more a").count() == 0
-    _shot(page, f"rail-scrolls-{height}.png")
-    assert page.locator("#nav").evaluate("nav => nav.scrollHeight > nav.clientHeight")
+    _shot(page, f"rail-low-{height}.png")
     last = page.locator("#nav > a.nav").last
     last.scroll_into_view_if_needed()
     assert last.evaluate("a => { const b = a.getBoundingClientRect(), n = a.parentElement.getBoundingClientRect(); return b.top >= n.top - 1 && b.bottom <= n.bottom + 1; }")
@@ -86,7 +85,8 @@ def test_phone_more_sheet_starts_every_label_in_one_column(reader, theme):
       return {places}; }""")
     _shot(page, f"phone-more-sheet-{theme}-390.png")
     # #3091: the sheet is one list of every place, so there is no second list to line up with.
-    assert len(starts["places"]) == 11 and len(set(starts["places"])) == 1, starts  # no Agenda (#3152)
+    # Home and Memory (no bot here, #3669), then Settings; no Agenda (#3152).
+    assert len(starts["places"]) == 3 and len(set(starts["places"])) == 1, starts
     assert page.locator("#rail-more .mi").count() == 0
 
 

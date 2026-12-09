@@ -23,10 +23,9 @@ pytestmark = pytest.mark.skipif(
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "fixtures"))
 
-# #3091: one ordered list; Decisions and Principles follow Knowledge, Memory changes is last.
-RAIL = ["#", "#view=open", "#c=people",  # no Agenda: the calendar is in Today (#3152)
-        "#c=orgs", "#c=projects", "#c=knowledge", "#c=decisions", "#c=principles",
-        "#c=keys", "#c=skills", "#view=changes"]  # keys and skills are machinery, after what the notebook knows (#3604)
+# #3669: the rail is three places; Knowledge, Decisions and Principles are sections of Memory, no All records
+# anywhere. (This notebook has no bot, so there is no Bots place.)
+RAIL = ["#", "#view=memory"]
 
 
 def notebook(root):
@@ -98,20 +97,21 @@ def test_the_rails_knowledge_opens_on_the_graph_with_entries_second(browser, bui
     page = open_page(browser, built, width)
     if width < 400:
         page.locator("#tabbar .nav-toggle").click()
-    page.locator('#nav a[href="#c=knowledge"]').click()
+    page.locator('#nav a[href="#view=memory"]').click()  # Knowledge is a section of Memory (#3669)
+    page.locator('#main .hub a[href="#c=knowledge"]').click()
     page.locator(".gx-map canvas").wait_for()
     assert page.locator(".gx-topics").count() == 0
     switch = page.locator(".knowledge-switch")
     assert switch.locator("a").all_inner_texts() == ["Knowledge graph", "Tag pages"]
     assert switch.locator('a[aria-current="page"]').all_inner_texts() == ["Knowledge graph"]
-    assert page.locator("#nav a.active").get_attribute("href") == "#c=knowledge"
+    assert page.locator("#nav a.active").get_attribute("href") == "#view=memory"  # Knowledge lights Memory (#3669)
     assert page.title() == "Knowledge · co rem"
     # Entries is one tap away, and its address names it: reloading that address stays on the entries.
     switch.get_by_role("link", name="Tag pages").click()
     page.locator(".gx-topics .gx-rows li").first.wait_for()
     assert page.evaluate("location.hash") == "#c=knowledge&view=entries"
     assert page.locator('.knowledge-switch a[aria-current="page"]').all_inner_texts() == ["Tag pages"]
-    assert page.locator("#nav a.active").get_attribute("href") == "#c=knowledge"
+    assert page.locator("#nav a.active").get_attribute("href") == "#view=memory"  # Knowledge lights Memory (#3669)
     assert page.title() == "Knowledge · co rem"
     page.reload()
     page.locator(".gx-topics .gx-rows li").first.wait_for()
@@ -167,16 +167,16 @@ def test_knowledge_holds_its_entries_and_the_graph_that_all_records_drew(browser
     switch.get_by_role("link", name="Knowledge graph").click()
     page.locator(".gx-map canvas").wait_for()
     assert page.evaluate("location.hash") == "#view=graph"
-    assert page.locator("#nav a.active").get_attribute("href") == "#c=knowledge"
+    assert page.locator("#nav a.active").get_attribute("href") == "#view=memory"  # Knowledge lights Memory (#3669)
     assert page.title() == "Knowledge · co rem"
     assert page.locator('.knowledge-switch a[aria-current="page"]').inner_text() == "Knowledge graph"
     # The old All records address is a bookmark someone kept: it opens the same graph, under Knowledge.
     go(page, "#c=all")
     page.locator(".gx-map canvas").wait_for()
-    assert page.locator("#nav a.active").get_attribute("href") == "#c=knowledge"
+    assert page.locator("#nav a.active").get_attribute("href") == "#view=memory"  # Knowledge lights Memory (#3669)
     assert page.locator(".all-switch").count() == 0
     go(page, "#r=knowledge%2Fheat-storage.md")
-    assert page.locator("#nav a.active").get_attribute("href") == "#c=knowledge"
+    assert page.locator("#nav a.active").get_attribute("href") == "#view=memory"  # Knowledge lights Memory (#3669)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not page.errors, page.errors
     page.close()
@@ -186,9 +186,15 @@ def test_what_only_all_records_reached_is_reachable_from_knowledge_or_search(bro
     page = open_page(browser, built)
     labels = page.evaluate("paletteItems().map(item => item.label)", isolated_context=False)
     assert "Open Knowledge graph" in labels and "Open Knowledge" in labels and "Open All records" not in labels
-    # The All records list was every listed record; each one still sits in a rail place (or under 更多 in a low window).
-    unplaced = page.evaluate("""() => {
-      const places = new Set([...document.querySelectorAll('#nav a[href^="#c="], #rail-more a[href^="#c="]')].map(a => a.getAttribute('href').slice(3)));
+    # The All records list was every listed record; each one still sits in a place you reach from the rail: since
+    # #3669 a section of Memory or Bots.
+    unplaced = page.evaluate("""async () => {
+      const places = new Set();
+      for (const hub of ["#view=memory", "#view=bots"]) {
+        location.hash = hub;
+        await new Promise(resolve => setTimeout(resolve, 300));
+        for (const a of document.querySelectorAll('#main .hub a[href^="#c="]')) places.add(a.getAttribute('href').slice(3));
+      }
       return listedRecords().filter(r => !places.has(r.category)).map(r => r.path);
     }""", isolated_context=False)
     assert unplaced == []

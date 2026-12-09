@@ -566,7 +566,7 @@ def test_the_phone_tab_bar_opens_more_above_today_and_send_stays_in_reach(today)
     page.evaluate("scrollTo(0, 0)", isolated_context=False)
     assert page.locator("select").count() == 0
     tabs = page.locator("#tabbar")
-    assert [t.split()[-1] for t in tabs.locator(".tab").all_inner_texts()][:3] == ["Today", "Waiting", "People"]  # after the badge
+    assert [t.split()[-1] for t in tabs.locator(".tab").all_inner_texts()][:2] == ["Home", "Memory"]  # after the badge (#3669)
     toggle = page.locator(".nav-toggle")
     assert toggle.inner_text().split()[-1] == "More" and toggle.get_attribute("aria-expanded") == "false"
     send = page.locator(".qcard.open .mail-actions").get_by_role("button", name="Send", exact=True)
@@ -583,13 +583,11 @@ def test_the_phone_tab_bar_opens_more_above_today_and_send_stays_in_reach(today)
     toggle.click()
     assert toggle.get_attribute("aria-expanded") == "true"
     links = page.locator("#nav a")
-    assert links.first.is_visible() and page.locator('#nav a[href="#view=changes"]').is_visible()
+    assert links.first.is_visible() and page.locator('#nav a[href="#view=memory"]').is_visible()  # the sheet holds the places (#3669)
     # Each row of the sheet writes its place's full name beside its picture; the rail's short word is not shown twice.
-    # The sheet is in the rail's one order (#3091), with the places this notebook has pages for.
+    # The sheet is the rail's places (#3669: Home, Bots, Memory), those this notebook has something for.
     rows = page.locator("#nav > a")
-    assert rows.evaluate_all("rows => rows.map(row => getComputedStyle(row, '::after').content)") == [
-        '"Today"', '"Waiting on you"', '"People"', '"Organisations"', '"Projects"', '"Keys"', '"Knowledge"',  # no Agenda: it is in Today (#3152)
-        '"Decisions"', '"Skills"', '"Memory changes"']
+    assert rows.evaluate_all("rows => rows.map(row => getComputedStyle(row, '::after').content)") == ['"Home"', '"Memory"']
     assert rows.locator(".w").evaluate_all("words => words.every(word => !word.getClientRects().length)")
     # The open sheet sits above the tab bar: every link it shows answers its own centre.
     assert page.evaluate("""() => [...document.querySelectorAll('#nav a')].every(link => {
