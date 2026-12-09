@@ -44,12 +44,15 @@ class LifecycleBrowser:
         }
 
 
-class ContactTrust:
+class WhitelistedTrust:
+    """A caller Remote Browser admits. The level gate itself is tested in
+    tests/unit/test_remote_browser_ws.py; this file is about the daemon."""
+
     def is_admin(self, owner):
         return False
 
     def get_level(self, owner):
-        return "contact"
+        return "whitelist"
 
 
 async def _signed_start(service, monkeypatch):
@@ -93,7 +96,7 @@ async def _signed_start(service, monkeypatch):
         send,
         recv,
         route_handlers={
-            "remote_browser": _make_remote_browser(service, ContactTrust()),
+            "remote_browser": _make_remote_browser(service, WhitelistedTrust()),
         },
         storage=None,
         registry=None,

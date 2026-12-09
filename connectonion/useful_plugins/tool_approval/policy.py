@@ -1454,6 +1454,19 @@ _OWNER_ACCOUNT_SENDS = {
     "GoogleCalendar": {"create_event", "create_meet", "update_event", "delete_event"},
     "MicrosoftCalendar": {"create_event", "create_teams_meeting", "update_event", "delete_event"},
 }
+# `co browser` verbs that only look at the daemon's own bookkeeping: no page is
+# read, nothing is clicked, no login is used.
+def _browser_bookkeeping(path: tuple) -> bool:
+    if len(path) < 2:
+        return True                       # bare `co browser` prints usage
+    verb = path[1]
+    if verb in {"status", "close", "help", "version"}:
+        return True
+    if verb == "tab":
+        return len(path) > 2 and path[2] in {"ls", "list", "open", "close"}
+    return False
+
+
 _CO_SPECIAL_PATHS = {
     ("server", "new"): "money",
     ("server", "create"): "money",
@@ -1521,6 +1534,17 @@ def _special_command(command: str, root: Path | None) -> str | None:
         named = next((value for key, value in _CO_SPECIAL_PATHS.items() if path[:len(key)] == key), None)
         if named:
             return named
+        # `co browser` drives a real, signed-in browser: opening a page, reading
+        # it or clicking in it acts as the owner in the owner's accounts. Its
+        # own bookkeeping verbs (status, close, tab ls) do not. Without this,
+        # every browser command was an ordinary command and a contact could read
+        # the owner's mail through the UI (#2506).
+        if path[:1] == ("browser",) and not _browser_bookkeeping(path):
+            return "as_owner"
+        # Reading the owner's mail is the owner's account too: a search returns
+        # message bodies. Sending already maps to `as_owner` above.
+        if path[:1] in {("gmail",), ("outlook",)} and path[1:2] not in {("help",), ("version",)}:
+            return "as_owner"
         if path[:1] == ("keys",):
             return "credentials"
     if first == "git":
