@@ -37,6 +37,8 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
+Preview **1.9.8a11** lets investigations find people in the mail headers REM already listed, instead of searching the mailbox again. [Preview notes](releases/1.9.8a11.md).
+
 Preview **1.9.8a10** makes WeChat and Mail tags on a person, so People filters by one row of chips. [Preview notes](releases/1.9.8a10.md).
 
 Preview **1.9.8a9** lets the night finish investigations again: a WeChat contact with no email address no longer scans the whole mailbox. [Preview notes](releases/1.9.8a9.md).
