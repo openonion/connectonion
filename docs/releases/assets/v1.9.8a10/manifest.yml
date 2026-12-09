@@ -1,0 +1,23 @@
+version: v1.9.8a10
+images:
+- file: people-two-rows-before.webp
+  alt: People in 1.9.8a9 with a Source row above the Tags row
+  caption: Before, Source (WeChat, Mail) and Tags were two chip rows, each with its own All.
+  scenario: People in Chinese, fixture notebook, released baseline.
+  viewport: 1440x900@1x
+  commit: e8413260d
+  source_run: tests/e2e/cli/test_rem_people_filters_browser.py with REM_PR_SHOTS, issue 3687
+- file: people-one-tag-row.webp
+  alt: People with one Tags row where Mail sits beside the organisations
+  caption: Mail and WeChat are tags now, in the one Tags row with their counts.
+  scenario: People in Chinese, fixture notebook.
+  viewport: 1440x900@1x
+  commit: 39d9cdf7c
+  source_run: tests/e2e/cli/test_rem_people_filters_browser.py with REM_PR_SHOTS, issue 3687
+- file: phone-people-one-tag-row.webp
+  alt: People on a phone with one Tags row
+  caption: The phone shows the same single row.
+  scenario: People in Chinese at phone width, fixture notebook.
+  viewport: 390x844@1x
+  commit: 39d9cdf7c
+  source_run: tests/e2e/cli/test_rem_people_filters_browser.py with REM_PR_SHOTS, issue 3687

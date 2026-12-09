@@ -37,6 +37,8 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
+Preview **1.9.8a10** makes WeChat and Mail tags on a person, so People filters by one row of chips. [Preview notes](releases/1.9.8a10.md).
+
 Preview **1.9.8a9** lets the night finish investigations again: a WeChat contact with no email address no longer scans the whole mailbox. [Preview notes](releases/1.9.8a9.md).
 
 Preview **1.9.8a8** shows the owner his own Agenda, calendar and to-dos when he opens co rem from another device, with the page built when the Host starts. [Preview notes](releases/1.9.8a8.md).
