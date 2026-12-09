@@ -41,8 +41,8 @@
         "guid": "security-and-maintenance",
         "status": "active",
         "name": "Security hardening and maintenance",
-        "description": "Security review, test/CI infrastructure, documentation and part-time maintainer time for ConnectOnion.",
-        "amount": 0,
+        "description": "The 25000 USD total covers security hardening (a threat model for local credential handling, an external review, and sandboxing agent-run commands), cross-platform CI (Windows and Linux), documentation and contributor onboarding, and a part-time maintainer stipend.",
+        "amount": 25000,
         "currency": "USD",
         "frequency": "one-time",
         "channels": ["bank"]
