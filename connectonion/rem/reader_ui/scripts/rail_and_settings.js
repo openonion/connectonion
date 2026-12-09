@@ -109,11 +109,13 @@ function railPlaces(active) {
 }
 // A place shows once it has something (owner, 2026-12-07): Memory always; Home once anything has waited on you
 // (a thread or a task, open or done, so clearing every ask keeps Home and its empty state); Bots once an agent, a
-// machine or an agent session has a page, or while you are on it.
+// machine or an agent session has a page, or while you are on it. Before the whole notebook has loaded (the live
+// Home is the Today shell, without sessions) the shell's deferred_counts says how many it held back (#3698).
 const BOT_CATEGORIES = ["agents", "devices", "sessions"];
 function railHas(key, active) {
   if (key === "today") return threadEntries().length > 0;
-  if (key === "bots") return active === "bots" || BOT_CATEGORIES.some(c => memoryCategories().includes(c) && inCategory(c).length > 0);
+  const held = c => (typeof detailReady === "undefined" || detailReady ? 0 : REM.deferred_counts?.[c] || 0);
+  if (key === "bots") return active === "bots" || BOT_CATEGORIES.some(c => memoryCategories().includes(c) && inCategory(c).length + held(c) > 0);
   return true;
 }
 // Which of the three places holds a route: Today and what waits on you are Home; agents, machines and sessions are

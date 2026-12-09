@@ -184,3 +184,36 @@ def test_the_rail_speaks_chinese(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
     page.evaluate("() => { setInterfaceLanguage('zh'); render(); }", isolated_context=False)
     assert page.evaluate(RAIL)["words"] == ["首页", "Bots", "记忆"]
+
+
+def test_the_live_reader_shows_bots_on_home_before_the_full_notebook_loads(browser, tmp_path, monkeypatch):
+    """1.9.8a12 on a real notebook: the Host's Home is the Today shell, which leaves agent sessions out until a page
+    that needs the full notebook is opened, so Bots was missing on Home and came back on Memory. The shell carries
+    how many pages it held back, and the rail counts those."""
+    import json
+    from connectonion.rem import reader as rem_reader
+    monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
+    root = _notebook(tmp_path)
+    html = rem_reader.render(root, live=True, local=True)
+    full = json.dumps(rem_reader.snapshot(root, True))
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="en-US")
+    asked = []
+
+    def serve(route):
+        path = route.request.url.split("rem.test", 1)[-1].split("#")[0]
+        if path == "/rem/data.json":
+            asked.append(path)
+            return route.fulfill(body=full, content_type="application/json")
+        if path in ("/", "/rem"):
+            return route.fulfill(body=html, content_type="text/html")
+        return route.abort()
+    context.route("http*://**/*", serve)
+    page = context.new_page()
+    page.goto("http://rem.test/rem#")
+    page.locator("#nav > a").first.wait_for(state="attached")
+    assert not asked  # Home did not need the full notebook
+    assert page.evaluate(RAIL)["places"] == ORDER
+    page.goto("http://rem.test/rem#view=bots")
+    page.locator("#main .hub").wait_for()
+    assert page.evaluate(RAIL)["places"] == ORDER  # and the same once it has loaded
+    context.close()
