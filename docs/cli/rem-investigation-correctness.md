@@ -151,6 +151,29 @@ Maintenance does not write the status line (`restore_runner_fields` keeps the
 runner's); a maintained page's `not investigated yet` is accurate about the
 investigation pass and is left as it is.
 
+## 11. Mail the collect listed is searched locally (#3693)
+
+The daily round lists every mail of each mailbox window to queue bodies. It
+now keeps those headers: id, thread, from, to, cc, subject and date. They are
+stored a month per file in `.state/mail/headers/<provider>/<YYYY-MM>.jsonl`,
+and `.state/mail/headers.json` records the window they cover without a hole.
+A scan that starts after a hole restarts the window.
+
+An investigation matches people against the ledger inside that window, then
+reads only the matched mails, by id:
+
+- an address matches a participant;
+- an organisation keeps every row, and `org_mail` decides as before;
+- a page with a WeChat id matches its names against senders and recipients,
+  as a whole word, never against a word in a subject;
+- any other name uses the usual header match.
+
+The provider is asked only outside the window: normally the hours since the
+last collect, and before the ledger began. The coverage line says
+`matched N of M listed headers locally`. On a copy of the real notebook, with
+30 days of headers (404 mails), an address page took 3.2 s and asked the
+server once, for the remainder. A WeChat page took 0.9 s and asked nothing.
+
 ## Private copies
 
 A task folder under `.state/tasks/` holds a copy of the owner's mail while a

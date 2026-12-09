@@ -97,6 +97,8 @@ class Batch:
     changed_files: list[str] = field(default_factory=list)  # skipped, with their old checkpoints intact
     missing_files: list[str] = field(default_factory=list)  # ephemeral sessions, counted in investigation coverage
     dropped_missing: int = 0  # queued mail that the provider now reports as missing
+    listed: list[dict] = field(default_factory=list)  # every header a mail scan listed, for the ledger (#3693)
+    listed_window: tuple | None = None  # the [start, end) those headers cover
 
     @property
     def unreadable(self) -> bool:
