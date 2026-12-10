@@ -20,7 +20,7 @@ from connectonion.cli.main import app
 runner = CliRunner()
 REM = get_command(app).commands["rem"]
 ROOT_COMMANDS = ["init", "map", "collect", "investigate", "deepen", "enrich", "muse", "abstract", "decisions", "translate", "tag", "catchup",
-                 "open", "list", "show", "search", "start", "stop", "status", "task", "exec", "next", "submit",
+                 "open", "list", "show", "search", "start", "stop", "status", "task", "bots", "exec", "next", "submit",
                  "sources", "config", "models", "upgrade", "logs", "morning", "doctor", "history", "fleet", "devices"]
 ADVANCED = ["scan", "backfill", "map-skills", "import", "stub", "merge", "person", "policy", "reflect", "reflections", "propose", "review", "capture",
             "projects"]
@@ -153,7 +153,7 @@ def test_day_stage_groups_are_in_order_and_machinery_is_apart():
     assert [text.index(heading) for heading in headings] == sorted(text.index(heading) for heading in headings)
     machinery = text.split("Background machinery\n")[1].split("Settings\n")[0]
     assert re.findall(r"^  ([a-z-]+)\s{2,}", machinery, re.M) == ['exec', 'next', 'submit']
-    verbs = [name for name in REM.commands if name in ROOT_COMMANDS and name not in ('decisions', 'task', 'sources', 'config')]
+    verbs = [name for name in REM.commands if name in ROOT_COMMANDS and name not in ('decisions', 'task', 'bots', 'sources', 'config')]
     assert verbs == [name for name in ROOT_COMMANDS if name in verbs]
 
 
