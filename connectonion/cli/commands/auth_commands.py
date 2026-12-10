@@ -346,15 +346,14 @@ class _Refused(Exception):
 # the names here are for the sentences the user reads.
 _MICROSOFT_FULL = "mail, calendar, contacts, OneNote, OneDrive, SharePoint, Teams chats and To Do"
 _MICROSOFT_CORE = "mail, calendar, contacts and the people you work with"
-# The one link an organisation's admin opens once to approve every scope above
-# for everyone (oo-api#310); after it, no user is asked for consent again.
-MICROSOFT_ADMIN_LINK = "https://oo.openonion.ai/api/v1/oauth/microsoft/admin-consent"
 
 
 def _print_admin_link() -> None:
+    """The one link an organisation's admin opens once to approve every scope above
+    for everyone (oo-api#310); after it, no user is asked for consent again."""
     console.print("   If your organisation needs an administrator to approve OpenOnion, send them this"
                   " link once; then run co auth microsoft again:", style="dim", markup=False)
-    console.print(f"   {MICROSOFT_ADMIN_LINK}", markup=False, soft_wrap=True)
+    console.print(f"   {backend_url()}/api/v1/oauth/microsoft/admin-consent", markup=False, soft_wrap=True)
 
 
 def _interactive() -> bool:

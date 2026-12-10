@@ -11,9 +11,12 @@ once and everyone's `co auth microsoft` works.
 import pytest
 import typer
 
+from connectonion.backend import backend_url
 from connectonion.cli.commands import auth_commands
 
-LINK = "https://oo.openonion.ai/api/v1/oauth/microsoft/admin-consent"
+
+def _link():
+    return f"{backend_url()}/api/v1/oauth/microsoft/admin-consent"
 
 
 def _refused(monkeypatch, capsys, core):
@@ -30,8 +33,8 @@ def _refused(monkeypatch, capsys, core):
 
 
 def test_a_refused_full_sign_in_prints_the_admin_link(monkeypatch, capsys):
-    assert LINK in _refused(monkeypatch, capsys, core=False).replace("\n", "")
+    assert _link() in _refused(monkeypatch, capsys, core=False).replace("\n", "")
 
 
 def test_a_refused_core_sign_in_prints_the_admin_link(monkeypatch, capsys):
-    assert LINK in _refused(monkeypatch, capsys, core=True).replace("\n", "")
+    assert _link() in _refused(monkeypatch, capsys, core=True).replace("\n", "")
