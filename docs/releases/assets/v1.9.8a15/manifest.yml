@@ -1,0 +1,23 @@
+version: v1.9.8a15
+images:
+- file: bots-agents-before.webp
+  alt: The Bots place listing Agent sessions, the only machinery the fixture notebook had
+  caption: Before, Bots listed agents, machines and agent sessions.
+  scenario: Fixture notebook (tests/fixtures/rem_reader_notebook.py), Bots place, desktop width.
+  viewport: 1440x900@1x
+  commit: e4219c4c5
+  source_run: connectonion#3708 fixture screenshots, issue 3707
+- file: bots-list.webp
+  alt: Five Bots in a list, each with its picture, name and where its work stands
+  caption: Now Bots lists the five default Bots, each with one line on its work.
+  scenario: Fixture notebook with the five default packs provisioned and two tasks handed to 往来管家, desktop width.
+  viewport: 1440x900@1x
+  commit: 57145a9ad
+  source_run: connectonion#3708 fixture screenshots, issue 3707
+- file: bot-home.webp
+  alt: A Bot's Home with Needs you, Planned, Automations and its role
+  caption: A Bot's page is its Home - what needs you, what is planned, its automations, then its role and notes.
+  scenario: Fixture notebook, 往来管家's page, desktop width.
+  viewport: 1440x900@1x
+  commit: 57145a9ad
+  source_run: connectonion#3708 fixture screenshots, issue 3707

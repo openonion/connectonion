@@ -400,15 +400,16 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a14
-Preview 1.9.8a14 opens the owner's co rem on another device: a browser the Host
-refuses is named and can pair with a one-time code, and the remote reader asks
-for each page as it opens instead of receiving the whole notebook.
-See the [preview notes](docs/releases/1.9.8a14.md).
+## Current Version: 1.9.8a15
+Preview 1.9.8a15 makes Bots hold the owner's Bots: seven role packs ship with
+REM and the night creates the five defaults once; agent sessions move into
+Memory and devices into Settings.
+See the [preview notes](docs/releases/1.9.8a15.md).
 
 - 1.9.8a12 (the rail is three places: Home, Bots and Memory, #3669).
 - 1.9.8a13 (the live Home shows Bots before the full notebook loads, #3698).
 - 1.9.8a14 (remote co rem: pairing, named refusals, pages by query, #3699).
+- 1.9.8a15 (Bots are our Bots: role packs, five defaults, sessions in Memory, #3707).
 - 1.9.8a11 (investigations read the collect's header ledger, not the mailbox, #3693).
 - 1.9.8a10 (WeChat and Mail are tags, not a separate Source row, #3687).
 - 1.9.8a9 (WeChat-only people no longer scan the whole mailbox, #3682).
