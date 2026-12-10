@@ -1,9 +1,10 @@
 """The rail is three places (#3669, owner 2026-12-07), in a real browser (opt in).
 
 The owner: "我们只需要有三个部分就够了". Home is Today and what waits on you, and the logo opens it; Bots holds
-the agents, the machines and the agent sessions; Memory holds everything the notebook knows, with search and the
-graph on top. A place shows once it has something; Memory always shows. Every old address still opens its page,
-and the rail marks the place it now lives in. Keys are configuration and sit in Settings.
+our Bots, the role instances with their cards (#3707, #3636); Memory holds everything the notebook knows, agent
+sessions included, with search and the graph on top. Bots and Memory always show; Home once anything has waited on
+you. Every old address still opens its page, and the rail marks the place it now lives in. Keys, devices and agents
+are machinery and sit in Settings.
 
 The notebook is the invented one in tests/fixtures/rem_reader_notebook.py, with a page added to every category
 that only shows once it holds one.
@@ -29,7 +30,7 @@ OLD = {"#": "#", "#view=open": "#", "#c=agenda": "#",
        "#c=knowledge": "#view=memory", "#view=graph": "#view=memory", "#c=decisions": "#view=memory",
        "#c=principles": "#view=memory", "#c=opportunities": "#view=memory", "#c=works": "#view=memory",
        "#c=skills": "#view=memory", "#view=changes": "#view=memory", "#view=activity": "#view=memory",
-       "#c=sessions": "#view=bots", "#c=keys": None}
+       "#c=sessions": "#view=memory", "#c=bots": "#view=bots", "#c=keys": None, "#c=devices": None, "#c=agents": None}
 # name, matches, days since the last one, what it does
 SKILLS = [("lark-im", 23, 2, "Send and read Lark messages."), ("lark-doc", 3, 30, "Read and edit Lark documents."),
           ("lark-base", 0, 0, "Work with Lark Base tables."), ("co-browser", 40, 5, "Drive one persistent browser."),
@@ -45,9 +46,18 @@ def _notebook(tmp_path, full=True):
     notebook, day = Notebook(root), lambda n: (FROZEN - timedelta(days=n)).date().isoformat()
     for name, count, last, what in SKILLS:
         notebook.write(f"skills/catalog/{name}.md", _skill(name, count, day(last), what, day(20)))
-    for category in ("principles", "works", "opportunities", "sessions"):
+    for category in ("principles", "works", "opportunities", "sessions", "devices"):
         if not any((root / category).glob("*.md")):
             notebook.write(f"{category}/invented.md", f"# An invented {category} page\n\nOne line, so the place holds a page.\n")
+    from connectonion.rem.bots import provision
+    provision(root)  # the five default Bots, from the packs that ship with REM
+    from connectonion.rem import task_records
+    at = FROZEN.isoformat(timespec="seconds").replace("+00:00", "Z")
+    asked = task_records.create(root, "Reply to the Fernhill invitation", at=at)["id"]
+    task_records.append(root, asked, "owner", "hand", bot="bots/correspondence", at=at)
+    task_records.ask(root, asked, "bots/correspondence", "Which slot should I offer?", options=["Tue 10:00", "Wed 14:00"], at=at)
+    planned = task_records.create(root, "Follow up with Harbour", at=at)["id"]
+    task_records.append(root, planned, "owner", "hand", bot="bots/correspondence", at=at)
     return root
 
 
@@ -126,7 +136,8 @@ def test_memory_lists_what_the_notebook_holds_with_counts_and_each_opens_its_pla
     hrefs = [href for href, _ in links]
     assert hrefs[:3] == ["#c=people", "#c=orgs", "#c=projects"] and hrefs[-1] == "#view=changes"
     assert hrefs.index("#c=projects") < hrefs.index("#c=knowledge") < hrefs.index("#c=decisions") < hrefs.index("#c=works") < hrefs.index("#c=skills")
-    assert "#c=keys" not in hrefs and "#c=sessions" not in hrefs
+    assert "#c=keys" not in hrefs and "#c=devices" not in hrefs and "#c=bots" not in hrefs
+    assert hrefs.index("#c=skills") < hrefs.index("#c=sessions") < hrefs.index("#view=changes")  # sessions are memory
     assert all(n.isdigit() for href, n in links if href != "#view=changes") and dict(links)["#c=people"] != "0"
     hub.locator('a[href="#c=orgs"]').click()
     page.wait_for_function("location.hash === '#c=orgs'")
@@ -137,17 +148,42 @@ def test_memory_lists_what_the_notebook_holds_with_counts_and_each_opens_its_pla
     page.wait_for_function("location.hash.startsWith('#q=')")
 
 
-def test_bots_lists_agents_machines_and_sessions(browser, tmp_path, monkeypatch):
+def test_bots_lists_our_bots_with_where_their_work_stands_and_each_opens_its_home(browser, tmp_path, monkeypatch):
+    """Orca's Bots list (owner, 2026-12-10): a row a Bot, its picture, its name and one line on its work. Its page is
+    its Home: what needs you, what is planned, then its automations and its card."""
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900, "#view=bots")
-    page.locator("#main .hub").wait_for()
-    hrefs = page.locator("#main .hub-section a").evaluate_all("as => as.map(a => a.getAttribute('href'))")
-    assert hrefs == ["#c=sessions"]  # the fixture has sessions and no agent or machine yet
+    rows = page.locator("#main .bots .bot-card")
+    rows.first.wait_for()
+    assert rows.count() == 5 and "工作总管" in rows.first.inner_text()  # the chief of staff leads
+    mine = rows.filter(has_text="往来管家")
+    row = mine.inner_text()
+    assert "1 needs you" in row and "1 planned" in row and mine.locator(".bot-avatar").count() == 1
+    assert page.locator('#main .bots a[href="#c=sessions"], #main .bots a[href="#c=devices"]').count() == 0
+    assert page.evaluate(RAIL)["current"] == ["#view=bots"]
+    mine.locator("a").click()
+    page.wait_for_function("decodeURIComponent(location.hash).includes('bots/correspondence')")
+    home = page.locator("#main .bot-home")
+    home.wait_for()
+    sections = home.locator(".bot-section h2").all_inner_texts()
+    assert sections == ["Needs you", "Planned", "Automations", "Notes and role"]
+    text = home.inner_text()
+    assert "Reply to the Fernhill invitation" in text and "Follow up with Harbour" in text and "drafts replies" in text
+    assert "role: correspondence" not in text  # the header is for code, not the page
     assert page.evaluate(RAIL)["current"] == ["#view=bots"]
 
 
-def test_keys_are_in_settings(browser, tmp_path, monkeypatch):
+def test_with_no_bot_yet_bots_says_so_and_how_they_come(browser, tmp_path, monkeypatch):
+    page = _page(browser, _open(tmp_path, monkeypatch, full=False), 1440, 900, "#view=bots")
+    empty = page.locator("#main .bots .bots-empty")
+    empty.wait_for()
+    assert "No Bots yet" in empty.inner_text() and "co rem bots provision" in empty.inner_text()
+    assert page.locator("#main .bots .bot-card").count() == 0
+
+
+def test_keys_and_devices_are_in_settings(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
     page.locator(".rail .settings-open").click()
+    page.locator('#settings a[href="#c=devices"]').wait_for()
     link = page.locator('#settings a[href="#c=keys"]')
     link.wait_for()
     link.click()
@@ -156,9 +192,9 @@ def test_keys_are_in_settings(browser, tmp_path, monkeypatch):
 
 
 def test_a_place_shows_once_it_has_something_and_memory_always(browser, tmp_path, monkeypatch):
-    """No bot yet: no Bots. Nothing waiting or done: no Home, and the logo opens Memory."""
+    """Bots always shows, its empty state explains itself. Nothing waiting or done: no Home, and the logo opens Memory."""
     page = _page(browser, _open(tmp_path, monkeypatch, full=False), 1440, 900)
-    assert page.evaluate(RAIL)["places"] == ["#", "#view=memory"]
+    assert page.evaluate(RAIL)["places"] == ORDER
     # Inside Memory the rail's old rule holds: the first places always (their empty states one click away), a later
     # category once it holds a page.
     page.goto(page.url.split("#")[0] + "#view=memory")
@@ -167,7 +203,7 @@ def test_a_place_shows_once_it_has_something_and_memory_always(browser, tmp_path
     assert {"#c=people", "#c=orgs", "#c=projects", "#c=knowledge", "#c=skills"} <= set(sections) and "#c=works" not in sections
     page.evaluate("() => { threadEntries = () => []; render(); }", isolated_context=False)
     rail = page.evaluate(RAIL)
-    assert rail["places"] == ["#view=memory"] and rail["brand"] == "#view=memory"
+    assert rail["places"] == ["#view=bots", "#view=memory"] and rail["brand"] == "#view=memory"
 
 
 def test_the_phone_tab_bar_is_home_bots_memory_and_search(browser, tmp_path, monkeypatch):
@@ -188,8 +224,8 @@ def test_the_rail_speaks_chinese(browser, tmp_path, monkeypatch):
 
 def test_the_live_reader_shows_bots_on_home_before_the_full_notebook_loads(browser, tmp_path, monkeypatch):
     """1.9.8a12 on a real notebook: the Host's Home is the Today shell, which leaves agent sessions out until a page
-    that needs the full notebook is opened, so Bots was missing on Home and came back on Memory. The shell carries
-    how many pages it held back, and the rail counts those."""
+    that needs the full notebook is opened, so Bots was missing on Home. Bots no longer depends on what has loaded:
+    it is always one of the three places (#3707)."""
     import json
     from connectonion.rem import reader as rem_reader
     monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
@@ -214,6 +250,6 @@ def test_the_live_reader_shows_bots_on_home_before_the_full_notebook_loads(brows
     assert not asked  # Home did not need the full notebook
     assert page.evaluate(RAIL)["places"] == ORDER
     page.goto("http://rem.test/rem#view=bots")
-    page.locator("#main .hub").wait_for()
+    page.locator("#main .bots").wait_for()
     assert page.evaluate(RAIL)["places"] == ORDER  # and the same once it has loaded
     context.close()

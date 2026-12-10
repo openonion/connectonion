@@ -225,7 +225,7 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
         await _action(scope, receive, send, root, headers)
     else:
         await _reply(send, 404, "not found")
@@ -451,6 +451,13 @@ async def _action(scope, receive, send, root, headers):
             await _reply(send, 400, json.dumps({"error": "Expected action save, runner, preset or undo"}), "application/json")
             return
         operation = lambda: models.apply(root, body)
+    elif scope["path"] == "/rem/bots":
+        # The Bots place's one action (#3707): create the default Bots that are missing, as co rem bots provision does.
+        if body.get("action") != "provision":
+            await _reply(send, 400, json.dumps({"error": "Expected action provision"}), "application/json")
+            return
+        from ...rem.bots import provision_now as provision
+        operation = lambda: provision(root)
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
         operation = lambda: request_language(root, body.get("language"))

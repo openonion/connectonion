@@ -111,6 +111,9 @@ def prepare(root, config, *, scheduled, carry=None):
     _upkeep(root, "projects", lambda: collect_projects(root, sources, lock_held=True) and None)
     _upkeep(root, "repositories", lambda: project_pages.sync_project_repositories(root, now=moment) and None)
     _upkeep(root, "languages", lambda: refresh(root) and None)
+    # The default Bots, once, on the first night a notebook has none (#3707, owner 2026-12-01: we create them).
+    from .bots import first_pass
+    _upkeep(root, "bots", lambda: first_pass(root) and None)
     from .topic_map import backfill_topics
     # co rem next never calls a model: the native round reuses this week's proposal only.
     topics = _upkeep(root, "topics", lambda: backfill_topics(Notebook(root), lock_held=True))

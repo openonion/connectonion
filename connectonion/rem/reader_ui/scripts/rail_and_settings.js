@@ -92,7 +92,7 @@ function icon(name, cls = "") {
     + '" viewBox="' + (brand ? "-2 -2 28 28" : "0 0 24 24") + '">' + (ICONS[name] || "") + "</svg>" });
 }
 // The pictures of the places that are also record categories.
-const CATEGORY_ICON = { agents: "agent", devices: "layers", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
+const CATEGORY_ICON = { agents: "agent", devices: "layers", bots: "bot", knowledge: "book", decisions: "scale", principles: "quote", agenda: "calendar", sessions: "terminal",
   opportunities: "activity", works: "doc" };
 // The rail (D-132, #2953, #3091, #3604): ONE ordered list of places, each a picture with its word under it, settings
 // and you pinned at the foot. On a computer every place is in the rail: nothing sits behind 更多, and a window too
@@ -105,22 +105,18 @@ const CATEGORY_ICON = { agents: "agent", devices: "layers", knowledge: "book", d
 function railPlaces(active) {
   return [["today", "house", t("Home"), "#", undefined, 0],
     ["bots", "bot", t("Bots"), "#view=bots", undefined, 0],
-    ["memory", "brain", t("Memory"), "#view=memory", undefined, 0]].filter(([key]) => railHas(key, active));
+    ["memory", "brain", t("Memory"), "#view=memory", undefined, 0]].filter(([key]) => railHas(key));
 }
-// A place shows once it has something (owner, 2026-12-07): Memory always; Home once anything has waited on you
-// (a thread or a task, open or done, so clearing every ask keeps Home and its empty state); Bots once an agent, a
-// machine or an agent session has a page, or while you are on it. Before the whole notebook has loaded (the live
-// Home is the Today shell, without sessions) the shell's deferred_counts says how many it held back (#3698).
-const BOT_CATEGORIES = ["agents", "devices", "sessions"];
-function railHas(key, active) {
-  if (key === "today") return threadEntries().length > 0;
-  const held = c => (typeof detailReady === "undefined" || detailReady ? 0 : REM.deferred_counts?.[c] || 0);
-  if (key === "bots") return active === "bots" || BOT_CATEGORIES.some(c => memoryCategories().includes(c) && inCategory(c).length + held(c) > 0);
-  return true;
+// Which places show (owner, 2026-12-07, 2026-12-10): Memory and Bots always, Bots' empty state saying how Bots come;
+// Home once anything has waited on you (a thread or a task, open or done, so clearing every ask keeps Home and its
+// empty state).
+function railHas(key) {
+  return key === "today" ? threadEntries().length > 0 : true;
 }
-// Which of the three places holds a route: Today and what waits on you are Home; agents, machines and sessions are
-// Bots; Keys (Settings), search and the skin guide are none; everything else the notebook knows is Memory.
-const HOME_KEYS = ["today", "open"], BOT_KEYS = ["bots", ...BOT_CATEGORIES], NO_PLACE = ["keys", "search", "skin-guide"];
+// Which of the three places holds a route (#3707): Today and what waits on you are Home; our Bots are Bots; agent
+// sessions are memory like everything else the notebook knows; Keys, devices and agents are machinery in Settings
+// and light no place, like search and the skin guide.
+const HOME_KEYS = ["today", "open"], BOT_KEYS = ["bots"], NO_PLACE = ["keys", "devices", "agents", "search", "skin-guide"];
 function railPlace(key) {
   return HOME_KEYS.includes(key) ? "today" : BOT_KEYS.includes(key) ? "bots" : NO_PLACE.includes(key) ? key : "memory";
 }
@@ -128,9 +124,9 @@ function railPlace(key) {
 // People, Organisations, Projects, Knowledge and Skills are always listed, so their empty states stay one click
 // away; the categories that came later show once they hold a page. Memory changes closes Memory, as raw material
 // closed the rail.
-const MEMORY_SECTIONS = [["people", "orgs", "projects"], ["knowledge", "decisions", "principles", "opportunities", "works"], ["skills"]];
+const MEMORY_SECTIONS = [["people", "orgs", "projects"], ["knowledge", "decisions", "principles", "opportunities", "works"], ["skills", "sessions"]];
 const HUB_ICON = { people: "users", orgs: "building-2", projects: "folder", skills: "zap" };
-const HUB_FILLED = ["decisions", "principles", "opportunities", "works", ...BOT_CATEGORIES];
+const HUB_FILLED = ["decisions", "principles", "opportunities", "works", "sessions"];
 function hubLink(c) {
   return el("a", { href: "#c=" + c, class: "hub-link" }, [icon(HUB_ICON[c] || CATEGORY_ICON[c] || "doc"),
     el("span", { class: "hub-name", text: label(c) }), el("span", { class: "hub-n", text: String(inCategory(c).length) })]);
@@ -148,8 +144,73 @@ function memoryHub() {
   const changes = el("a", { href: "#view=changes", class: "hub-link" }, [icon("activity"), el("span", { class: "hub-name", text: t("Memory changes") })]);
   hubPage(t("Memory"), MEMORY_SECTIONS, [el("div", { class: "hub-top" }, [find, graph])], [changes]);
 }
+// Bots (#3707, #3636), laid out as Orca's Bots list (owner, 2026-12-10): one row a Bot, its picture, its name and one
+// line on where its work stands (what needs you, what it is working on, or what it did last), with the time. None yet
+// is said plainly, with how they come, rather than an empty list.
+const BOT_STATES = [["needs_you", "Needs you"], ["in_progress", "In progress"], ["planned", "Planned"], ["done", "Done"]];
+function botWork(r) { return (REM.bot_work || {})[r.path] || []; }
+function botAvatar(r) { return el("span", { class: "bot-avatar bot-" + (r.bot?.role || "custom"), "aria-hidden": "true" }, [icon(r.bot?.icon || "bot")]); }
+// The one line under a Bot's name, as Orca's: what needs you first, then what it is doing, then the last thing done.
+function botLine(r) {
+  const work = botWork(r), count = state => work.filter(row => row.state === state).length;
+  const status = r.bot?.status || "active";
+  if (status !== "active") return [t(status === "paused" ? "Paused" : "Retired"), ""];
+  const parts = [["needs_you", "{n} needs you"], ["in_progress", "{n} working"], ["planned", "{n} planned"]]
+    .filter(([state]) => count(state)).map(([state, words]) => t(words, { n: count(state) }));
+  const last = work.find(row => row.state === "done");
+  return [parts.join(" · ") || last?.title || t("Ready"), (work[0]?.at || "").slice(0, 10)];
+}
+// The chief of staff first, then the specialists in the packs' order; a Bot of the owner's own making after them.
+const BOT_ROLES = ["context_manager", "correspondence", "research", "product", "code", "marketing", "creator_ops"];
+function botOrder(r) { const i = BOT_ROLES.indexOf(r.bot?.role); return i < 0 ? BOT_ROLES.length : i; }
 function botsHub() {
-  hubPage(t("Bots"), [BOT_CATEGORIES]);
+  const bots = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
+  const main = document.getElementById("main");
+  if (!bots.length) {
+    const make = el("button", { type: "button", class: "btn-act", "data-action": "", text: t("Create the default Bots") });
+    make.onclick = async () => {
+      make.disabled = true; make.textContent = t("Creating…");
+      const reply = await hostPost("/rem/bots", { action: "provision" });
+      if (reply.ok) botsArrive(); else { make.disabled = false; make.textContent = reply.error || t("Could not do that. Try again."); }
+    };
+    main.replaceChildren(el("div", { class: "hub bots" }, [el("h1", { text: t("Bots") }), el("div", { class: "bots-empty" }, [
+      el("p", { text: t("No Bots yet. REM creates them on its first pass: a chief of staff and four specialists.") }),
+      liveHere() ? make : el("p", { class: "bots-how" }, [t("To create them now:") + " ", el("code", { text: "co rem bots provision" })])])]));
+    return;
+  }
+  main.replaceChildren(el("div", { class: "hub bots" }, [el("h1", { text: t("Bots") }), el("ul", { class: "bot-cards" }, bots.map(botCard))]));
+}
+// The cards are written at once; the page shows them when the Host has rebuilt it with them (as_of moves on).
+function botsArrive(tries = 0) {
+  setTimeout(async () => {
+    const latest = await readVersion();
+    if (latest?.as_of && latest.as_of !== REM.as_of && !latest.building || tries > 30) reloadOnto(); else botsArrive(tries + 1);
+  }, 1500);
+}
+function botCard(r) {
+  const [line, when] = botLine(r), status = r.bot?.status || "active";
+  return el("li", { class: "bot-card" + (status === "active" ? "" : " " + status) }, [
+    el("a", { href: "#r=" + encodeURIComponent(r.path), class: "bot-row" }, [botAvatar(r),
+      el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: r.title }), el("span", { class: "bot-line", text: line })]),
+      when ? el("span", { class: "bot-when", title: calendarDate(when), text: skillAgo(when) }) : null].filter(Boolean))]);
+}
+// A Bot's page is its Home, in Orca's order: what needs you, what it is doing, what is planned, what it finished; then
+// its automations; then its card, the role and the owner's notes it reads before every task.
+function botHome(r) {
+  const work = botWork(r), [line] = botLine(r);
+  const head = el("header", { class: "page-head bot-head" }, [botAvatar(r), el("div", {}, [el("h1", { text: r.title }), el("p", { class: "bot-line", text: line })])]);
+  const sections = BOT_STATES.map(([state, name]) => [name, work.filter(row => row.state === state)]).filter(([, rows]) => rows.length)
+    .map(([name, rows]) => el("section", { class: "bot-section" }, [el("h2", { class: "section", text: t(name) }),
+      el("ul", { class: "bot-items" }, rows.map(row => el("li", { class: "bot-item state-" + row.state }, [el("span", { class: "bot-dot", "aria-hidden": "true" }), el("span", { class: "bot-item-title", text: row.title }),
+        row.at ? el("span", { class: "bot-when", text: skillAgo(row.at.slice(0, 10)) }) : null].filter(Boolean))))]));
+  const automations = (r.bot?.automations || []).map(a => el("li", { class: "bot-item" }, [icon("clock"), el("span", { class: "bot-item-title", text: a.name }),
+    el("span", { class: "bot-when", text: a.when + " · " + t(a.on ? "On" : "Off") })]));
+  return el("article", { class: "bot-home" }, [
+    el("div", { class: "mobile-back" }, [el("a", { "data-list-back": "← ", href: "#view=bots" }, ["← " + t("Bots")])]), head,
+    ...(sections.length ? sections : [el("p", { class: "bot-empty", text: t("Nothing handed to this Bot yet.") })]),
+    automations.length ? el("section", { class: "bot-section" }, [el("h2", { class: "section", text: t("Automations") }), el("ul", { class: "bot-items" }, automations)]) : null,
+    el("section", { class: "bot-section bot-card-body" }, [el("h2", { class: "section", text: t("Notes and role") }),
+      el("div", { class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path) })])].filter(Boolean));
 }
 function railCell(tag, attrs, picture, name, word = name, badge = null) {
   const spoken = name.startsWith(word) ? name : word + " · " + name;
@@ -250,11 +311,17 @@ function renderTabbar(active, places, mine) {
   else toggle.setAttribute("aria-current", "location");
   bar.replaceChildren(...tabs, search, toggle);
 }
-// Keys are configuration (#3669): Settings holds the way to them, the rail does not.
-function keysLink() {
-  const link = el("a", { href: "#c=keys", class: "settings-keys" }, [icon("key"), el("span", { text: label("keys") }), icon("right")]);
+// Keys, devices and agents are machinery (#3669, #3707): Settings holds the way to them, the rail does not. Agents
+// get a row once they have a page; keys and devices always, so their empty pages stay one step away.
+function machineryLink(c, picture) {
+  const link = el("a", { href: "#c=" + c, class: "settings-keys" }, [icon(picture), el("span", { text: label(c) }), icon("right")]);
   link.onclick = () => { document.getElementById("settings").close(); closeNav(); };
-  return el("div", { class: "settings-keys-row" }, [link]);
+  return link;
+}
+function keysLink() {
+  const rows = [["keys", "key"], ["devices", "layers"], ["agents", "agent"]]
+    .filter(([c]) => c !== "agents" || memoryCategories().includes(c) && inCategory(c).length);
+  return el("div", { class: "settings-keys-row" }, rows.map(([c, picture]) => machineryLink(c, picture)));
 }
 function openSettings() {
   askTranslateStatus();

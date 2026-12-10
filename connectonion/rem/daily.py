@@ -195,6 +195,9 @@ def run_daily(root: Path, *, days: int = 30, scheduled: bool = False,
         # The owner's languages follow what they wrote lately (languages.py).
         from .languages import refresh
         refresh(root)
+        # The default Bots, once, on the first night a notebook has none (#3707).
+        from .bots import first_pass
+        maintenance["bots"] = first_pass(root)
         from .topic_map import backfill_topics
         maintenance["topics"] = backfill_topics(Notebook(root), lock_held=True)  # a failed weekly proposal must never fail the round
     from .schedule import calendar_round

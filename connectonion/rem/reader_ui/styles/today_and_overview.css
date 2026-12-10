@@ -465,5 +465,32 @@
 .hub-link:hover, .hub-link:focus-visible { background: var(--well); }
 .hub-name { flex: 1; font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
 .hub-n { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); font-variant-numeric: tabular-nums; }
+/* Bots (#3707), as Orca's Bots list: a row a Bot — picture, name, one line on its work, the time. Its page is its Home. */
+.bot-cards { list-style: none; margin: 0; padding: 8px 0 0; border-top: var(--hair) solid var(--rule); }
+.bot-card.paused, .bot-card.retired { opacity: .6; }
+.bot-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius); color: var(--ink); text-decoration: none; }
+.bot-row:hover, .bot-row:focus-visible { background: var(--well); }
+.bot-avatar { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-card); background: var(--well); color: var(--ink); }
+.bot-avatar .icw, .bot-avatar svg { width: 18px; height: 18px; }
+.bot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.bot-name { font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
+.bot-line { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
+.bot-when { flex: none; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); font-variant-numeric: tabular-nums; }
+.bots-empty { padding: 16px 0; border-top: var(--hair) solid var(--rule); color: var(--ink); }
+.bots-empty p { margin: 0 0 12px; }
+.bots-how { color: var(--grey); }
+.bot-home { max-width: 720px; }
+.bot-head { display: flex; align-items: center; gap: 12px; }
+.bot-head h1 { margin: 0; }
+.bot-head .bot-avatar { width: 48px; height: 48px; }
+.bot-section { padding-top: 16px; }
+.bot-items { list-style: none; margin: 0; padding: 0; }
+.bot-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: var(--hair) solid var(--rule); }
+.bot-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-empty { color: var(--grey); padding-top: 12px; }
+.bot-dot { flex: none; width: 8px; height: 8px; border-radius: var(--round); border: 1.5px solid var(--grey); }
+.state-needs_you .bot-dot { background: var(--red); border-color: var(--red); }
+.state-in_progress .bot-dot { border-color: var(--viridian); border-right-color: transparent; }
+.state-done .bot-dot { background: var(--grey); }
 .settings-keys-row a { display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; padding: 8px 0; }
 .settings-keys-row a > span:not(.icw) { flex: 1; }

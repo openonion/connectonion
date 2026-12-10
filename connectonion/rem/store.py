@@ -318,6 +318,8 @@ def get_record(root: Path, record: str, *, privacy: str = "cover") -> dict | Non
     if level == "public" and _privacy_kind(record, raw_text) == "private_page":
         return None
     text = redact_text(raw_text, level)
+    from .bots import parse_card
+    card, text = parse_card(text) if record.startswith("bots/") else ({}, text)
     from .translate import cached_languages
 
     translations = {
@@ -338,6 +340,7 @@ def get_record(root: Path, record: str, *, privacy: str = "cover") -> dict | Non
         "updated_at": meta.get("updated_at", ""),
         "translations": translations,
         "edges": edges(root, record),
+        **({"bot": card} if card else {}),
     }
 
 

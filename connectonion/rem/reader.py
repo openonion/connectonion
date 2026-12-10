@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import STAGE_LEVELS
+from .bots import bot_work, parse_card
 from .files import CATEGORIES, MAP_DAYS, Notebook, RemError, read_json, state_path
 from .reader_template import ReaderTemplatePath
 from .service import run_logs, seen_outcome, status, subscriptions
@@ -291,11 +292,14 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
                     cleaned_lines.append(line)
                 text = "\n".join(cleaned_lines)
         updated = datetime.fromtimestamp(notebook.path(record).stat().st_mtime, timezone.utc)
+        # A Bot card's YAML header is for code; the reader shows it as fields and the body as the page (#3707).
+        card, text = parse_card(text) if record.startswith("bots/") else ({}, text)
         mask_no = _masked.number(raw_text) if private_topic else None
         raw_priv_org = (record.startswith("orgs/") and _privacy_kind(record, raw_text) == "private_page")
         records.append({"path": record, "category": record.split("/")[0],
                         "title": _title(record, text) + (" (automated candidate)" if "- Correspondent classification: automated candidate;" in text else ""), "text": text,
                         "updated": updated.isoformat(timespec="seconds"),
+                        **({'bot': card} if card else {}),
                         **({'private': True} if (private_topic or raw_priv_org) else {}),
                         **({'masked_number': mask_no} if mask_no else {})})
     # Held for review (#1844): still linkable, left off the contents until promoted.
@@ -550,10 +554,6 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "totals": totals(found, graph),
             "written_count": written_count,
             "untranslated_count": untranslated_count,
-            # Agent sessions the Today shell leaves out until a page needs the whole notebook: the rail counts them
-            # so Bots shows on Home before then (#3698).
-            "deferred_counts": {"sessions": len(notebook.list("sessions")) if today
-                                else sum(r["category"] == "sessions" for r in records)},
             "owner": owner,
             # The services content is processed by (#3542): listed under Devices, on the owner's reader only.
             "services": _services(root) if local and not today and not public_only else [],
@@ -561,7 +561,9 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "policy_changes": _policy_changes(root) if local and not public_only else None,
             "public_projects": _public_projects(root) if local and not public_only else [],
             # The owner's own addresses, so the reader can tell mail said to him from a list or Bcc copy.
-            "owner_addresses": sorted(owner_addresses(root)) if local else []}
+            "owner_addresses": sorted(owner_addresses(root)) if local else [],
+            # Each Bot's tasks for its Home (#3707): needs you, in progress, planned, done; the owner's reader only.
+            "bot_work": bot_work(root) if local and not public_only else {}}
     from .project_data import enrich_records
     data['inferred_projects'] = enrich_records(root, records, contexts, local=local, states=data['threads'], owner=owner)
     from .today import queue as today_queue

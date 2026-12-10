@@ -481,7 +481,7 @@ function el(tag, attrs, children) {
   return node;
 }
 const CATEGORY_LABEL = {
-  people: "People", orgs: "Organisations", agents: "Agents", devices: "Devices", projects: "Projects", skills: "Skills", knowledge: "Knowledge", keys: "Keys",
+  people: "People", orgs: "Organisations", agents: "Agents", devices: "Devices", bots: "Bots", projects: "Projects", skills: "Skills", knowledge: "Knowledge", keys: "Keys",
   opportunities: "Opportunities", decisions: "Decisions", principles: "Principles", works: "Works",
   agenda: "Agenda", sessions: "Agent sessions", notes: "AI notes", logs: "Maps"
 };
@@ -493,7 +493,7 @@ function skillReport(r) { return r.path.startsWith("logs/skill-runs-"); }
 function categoryHref(c) { return ACTIVITY.has(c) ? "#view=activity" : "#c=" + c; }
 function categoryName(c) { return ACTIVITY.has(c) ? t("Activity") : label(c); }
 function label(c) { return t(CATEGORY_LABEL[c] || c); }
-function singular(c) { return t(({ people: "Person", orgs: "Organisation", agents: "Agent", devices: "Device", skills: "Skill", projects: "Project", decisions: "Decision", principles: "Principle" })[c] || CATEGORY_LABEL[c]?.replace(/s$/, "") || c); }
+function singular(c) { return t(({ people: "Person", orgs: "Organisation", agents: "Agent", devices: "Device", bots: "Bot", skills: "Skill", projects: "Project", decisions: "Decision", principles: "Principle" })[c] || CATEGORY_LABEL[c]?.replace(/s$/, "") || c); }
 const BY_PATH = true;
 function byPath(path) { const recs = REM?.records || [], c = byPath._c; if (!c || c[0] !== recs || c[1] !== recs.length) byPath._c = [recs, recs.length, new Map(recs.map(r => [r.path, r]))]; return byPath._c[2].get(path); }
 // Services still on a people page (census.py) are left off like held pages (#2008).
