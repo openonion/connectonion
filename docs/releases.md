@@ -37,7 +37,7 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
-Preview **1.9.8a14** opens your co rem on your phone: pair it once, and pages load as you open them. [Preview notes](releases/1.9.8a14.md).
+Preview **1.9.8a15** gives you five Bots out of the box, each with its own Home, and moves agent sessions into Memory. [Preview notes](releases/1.9.8a15.md).
 
 Preview **1.9.8a10** makes WeChat and Mail tags on a person, so People filters by one row of chips. [Preview notes](releases/1.9.8a10.md).
 
