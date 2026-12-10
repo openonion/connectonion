@@ -2146,23 +2146,30 @@ pinned to that edge: it comes into view with the draft.
   - **Home** is Today and what waits on you; the mark at the top of the rail
     opens it, and its cell carries the one number, what is waiting on you.
     `#view=open` and the calendar's old addresses open as before and light Home.
-  - **Bots** (`#view=bots`) lists Agents, Devices and Agent sessions, each with
-    its count; their pages light Bots.
+  - **Bots** (`#view=bots`, #3707; owner, 2026-12-10) holds our Bots, laid
+    out as Orca's Bots list: one row a Bot, with its picture, its name, one line
+    on where its work stands (what needs you, what it is working on, what is
+    planned, or the last thing it finished) and the time. A Bot's page is its
+    Home, in Orca's order: Needs you, In progress, Planned, Done (its tasks,
+    from `tasks/` handed to it), then its Automations, then its card: the role
+    and your notes, which it reads before every task. With no Bot yet the place
+    says so and offers one action, **Create the default Bots** (the saved copy
+    names `co rem bots provision`). See [REM Bots](rem-bots.md) and `co rem bots --help`.
   - **Memory** (`#view=memory`) has search and the knowledge graph on top, then
     People, Organisations, Projects · Knowledge, Decisions, Principles,
-    Opportunities, Works · Skills, each with its count, and Memory changes last.
-    Every page of those lights Memory.
-  - **A place shows once it has something.** Memory always shows. Home shows
-    once anything has waited on you (a thread or a task, open or done, so
-    clearing every ask keeps Home and its empty state). Bots shows once an
-    agent, a machine or an agent session has a page. With no Home, the mark
-    opens Memory. Inside Memory the rail's old rule holds: People,
-    Organisations, Projects, Knowledge and Skills are always listed (their
-    empty states say what they will hold); Decisions, Principles,
-    Opportunities, Works, and in Bots Agents, Devices and Agent sessions, once
-    they hold a page.
-  - **Keys** are configuration: Settings has a **Keys** row; `#c=keys` opens
-    as before and lights no place.
+    Opportunities, Works · Skills and Agent sessions, each with its count, and
+    Memory changes last. Every page of those lights Memory: an imported Codex or
+    Claude Code session is memory material, not a Bot.
+  - **Which places show.** Memory and Bots always. Home once anything has
+    waited on you (a thread or a task, open or done, so clearing every ask keeps
+    Home and its empty state). With no Home, the mark opens Memory. Inside
+    Memory the rail's old rule holds: People, Organisations, Projects,
+    Knowledge and Skills are always listed (their empty states say what they
+    will hold); Decisions, Principles, Opportunities, Works and Agent sessions
+    once they hold a page.
+  - **Keys, Devices and Agents** are machinery: Settings has a row for each
+    (Agents once one has a page); `#c=keys`, `#c=devices` and `#c=agents` open
+    as before and light no place.
   - Every old `#c=` and `#view=` address still opens its page.
   Tab moves through the mark, the places, then Settings and you; the current
   place is announced as the current page (`aria-current`). Your face opens

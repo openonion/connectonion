@@ -2846,6 +2846,46 @@ def make_rem_app(factory):
     from . import rem_task_db
     rem_task_db.add_task_db_commands(task_app, _handle)
 
+    # ----------------------------------------------------------------- Bots
+
+    bots_app = factory(help="co rem bots", no_args_is_help=False)
+    bots_app.info.cls = verbatim("co rem bots", bots_app.info.cls)
+    rem.add_typer(bots_app, name="bots")
+
+    def _bots_lines(value):
+        return "\n".join(f"{row['record']}  {row['name']}  {row.get('role', '-')}  {row.get('status', 'active')}"
+                         for row in value["bots"]) or "No Bots yet. Create the default ones: co rem bots provision"
+
+    @bots_app.callback(invoke_without_command=True)
+    def bots_overview(ctx: typer.Context):
+        if ctx.invoked_subcommand is None:
+            from ...rem.bots import listing
+            _handle(ctx, lambda root: ({"bots": listing(root)}, ["bots", "packs"]), ["bots", "--help"], draw=_bots_lines)
+
+    @bots_app.command("list", cls=V("co rem bots list"))
+    def bots_list(ctx: typer.Context):
+        from ...rem.bots import listing
+        _handle(ctx, lambda root: ({"bots": listing(root)}, ["bots", "provision"]), ["bots", "--help"], draw=_bots_lines)
+
+    @bots_app.command("packs", cls=V("co rem bots packs"))
+    def bots_packs(ctx: typer.Context):
+        from ...rem.bots import packs
+
+        def draw(value):
+            return "\n".join(f"{pack['role']}  {pack['name']} · {pack['title']}  {'default' if pack['default'] else 'optional'}\n"
+                              f"    {pack['body'].splitlines()[0]}" for pack in value["packs"])
+        _handle(ctx, lambda root: ({"packs": packs()}, ["bots", "provision"]), ["bots", "--help"], draw=draw)
+
+    @bots_app.command("provision", cls=V("co rem bots provision"))
+    def bots_provision(ctx: typer.Context, role: list[str] = typer.Option([], "--role"),
+                       only: bool = typer.Option(False, "--only")):
+        from ...rem.bots import provision_now as provision
+
+        def draw(value):
+            return (f"Created: {', '.join(value['created']) or 'none'}\n"
+                    f"Kept: {', '.join(value['kept']) or 'none'}")
+        _handle(ctx, lambda root: (provision(root, role, defaults=not only), ["bots", "list"]), ["bots", "packs"], draw=draw)
+
     # ----------------------------------------------------------------- Policy
 
     policy_app = factory(help="co rem policy", no_args_is_help=False)

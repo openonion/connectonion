@@ -85,8 +85,8 @@ def test_phone_more_sheet_starts_every_label_in_one_column(reader, theme):
       return {places}; }""")
     _shot(page, f"phone-more-sheet-{theme}-390.png")
     # #3091: the sheet is one list of every place, so there is no second list to line up with.
-    # Home and Memory (no bot here, #3669), then Settings; no Agenda (#3152).
-    assert len(starts["places"]) == 3 and len(set(starts["places"])) == 1, starts
+    # Home, Bots (always, #3707) and Memory, then Settings; no Agenda (#3152).
+    assert len(starts["places"]) == 4 and len(set(starts["places"])) == 1, starts
     assert page.locator("#rail-more .mi").count() == 0
 
 

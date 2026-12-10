@@ -24,8 +24,8 @@ pytestmark = pytest.mark.skipif(
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "fixtures"))
 
 # #3669: the rail is three places; Knowledge, Decisions and Principles are sections of Memory, no All records
-# anywhere. (This notebook has no bot, so there is no Bots place.)
-RAIL = ["#", "#view=memory"]
+# anywhere. Bots shows even with no Bot yet (#3707).
+RAIL = ["#", "#view=bots", "#view=memory"]  # Bots always shows since #3707, its empty state says how they come
 
 
 def notebook(root):
@@ -187,14 +187,16 @@ def test_what_only_all_records_reached_is_reachable_from_knowledge_or_search(bro
     labels = page.evaluate("paletteItems().map(item => item.label)", isolated_context=False)
     assert "Open Knowledge graph" in labels and "Open Knowledge" in labels and "Open All records" not in labels
     # The All records list was every listed record; each one still sits in a place you reach from the rail: since
-    # #3669 a section of Memory or Bots.
+    # #3669 a section of Memory, since #3707 a row of Bots, or Settings for the machinery (keys, devices, agents).
     unplaced = page.evaluate("""async () => {
       const places = new Set();
       for (const hub of ["#view=memory", "#view=bots"]) {
         location.hash = hub;
         await new Promise(resolve => setTimeout(resolve, 300));
         for (const a of document.querySelectorAll('#main .hub a[href^="#c="]')) places.add(a.getAttribute('href').slice(3));
+        if (document.querySelector('#main .bots .bot-card')) places.add("bots");
       }
+      for (const a of keysLink().querySelectorAll('a[href^="#c="]')) places.add(a.getAttribute('href').slice(3));
       return listedRecords().filter(r => !places.has(r.category)).map(r => r.path);
     }""", isolated_context=False)
     assert unplaced == []

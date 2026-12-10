@@ -39,6 +39,7 @@ Keep it current
   stop          Turn the schedule off. Pages and approvals stay.
   status        Show coverage, upkeep, and each stage's waiting count and last run.
   task          Run, inspect or stop work owed by the owner.
+  bots          Your Bots: list them, see the role packs, create the default ones.
 Background machinery
   exec          Run the configured background upkeep round, including its deepen slot.
   next          Prepare the next task for this session, without calling a model.
@@ -1875,6 +1876,95 @@ Requires: co rem init.
 Output:   One line per page: accepted, refused (and why) or failed; pages left.
 Next:     co rem show PAGE
 Back:     co rem projects --help
+```
+
+
+## co rem bots
+
+```
+Your Bots: the role instances REM works through, one card each in bots/<slug>.md.
+No model. Nothing is sent.
+
+Words:
+  Bot           A long-lived session on one of your devices, with a card: its role, its skills,
+                its automations, and your notes it reads before every task.
+  role pack     The template a Bot's card is made from. Seven ship with REM: five are created
+                for you on the first pass (工作总管, 往来管家, 深度研究员, 产品大师, 代码高手);
+                营销策划 and 自媒体主编 wait until you ask for them.
+
+Usage: co rem [--root DIR] [--json] bots [COMMAND]
+
+Commands:
+  list          Every Bot with its role, status and pack version.
+  packs         Every role pack: what it does, and whether it is a default.
+  provision     Create the default Bots that are missing, and any pack you name.
+
+With no command: list.
+
+Example: co rem bots
+         co rem bots packs
+         co rem bots provision --role marketing
+Back: co rem --help
+```
+
+
+## co rem bots list
+
+```
+Every Bot with its role, status and pack version. No model.
+
+Usage: co rem [--root DIR] [--json] bots list
+
+Output:   One line a Bot: bots/SLUG.md  name  role  status. --json returns {"bots": [...]}.
+Effects:  Reads bots/. Writes nothing.
+
+Example: co rem bots list
+         co rem --root /tmp/mara-rem --json bots list
+Next: co rem show bots/SLUG.md
+Back: co rem bots --help
+```
+
+
+## co rem bots packs
+
+```
+Every role pack shipped with REM, defaults first: its role key, name, and what it does. No model.
+
+Usage: co rem [--root DIR] [--json] bots packs
+
+Output:   One line a pack: ROLE  name · title  default|optional, then what it does.
+          --json returns {"packs": [...]} with each pack's skills, automations and first useful result.
+Effects:  Reads the packs inside the installed package. Writes nothing.
+
+Example: co rem bots packs
+Next: co rem bots provision --role ROLE
+Back: co rem bots --help
+```
+
+
+## co rem bots provision
+
+```
+Create the Bots that are missing: the five default packs, plus any pack named with --role.
+No model. Nothing is sent, and nothing starts working.
+
+Usage: co rem [--root DIR] [--json] bots provision [--role ROLE ...] [--only]
+
+Options:
+  --role        A role key from co rem bots packs; repeat for more.
+  --only        Create only the --role packs, not the defaults.
+
+Output:   Created: the new cards. Kept: the cards that were already there.
+Effects:  Writes bots/SLUG.md for each Bot that is missing. A card that exists is never
+          rewritten: a rename, a note or a retirement stays yours. The night does the same
+          once, when a notebook has no Bot yet, so you never have to.
+Undo:     Delete the card (rm ~/.co/rem/bots/SLUG.md), or set status: retired in its header.
+
+Example: co rem bots provision
+         co rem bots provision --role creator_ops --only
+         co rem --root /tmp/mara-rem bots provision
+Next: co rem bots list
+Back: co rem bots --help
 ```
 
 

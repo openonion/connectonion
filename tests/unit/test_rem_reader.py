@@ -3726,13 +3726,11 @@ def test_no_place_is_hidden_on_a_desktop_however_low_the_window(room):
     assert [cell['href'] for cell in column if cell['current']] == ['#view=memory']
 
 
-def test_a_place_shows_once_it_has_something():
-    """#3669: Memory always shows; Bots once an agent, a machine or an agent session has a page, or while you are
-    on it (docs/cli/rem.md)."""
+def test_bots_and_memory_always_show_and_home_once_something_waited():
+    """#3707 (owner, 2026-12-10): Bots holds our Bots and is always one of the three places; its empty state says
+    how they come. Memory always shows. Home once anything has waited on you (docs/cli/rem.md)."""
     empty = [cell['href'] for cell in _rail('en', filled=False)['cells'][:-2]]
-    assert empty == ['#', '#view=memory']
-    on_it = [cell['href'] for cell in _rail('en', filled=False, active='bots')['cells'][:-2]]
-    assert on_it == ['#', '#view=bots', '#view=memory']
+    assert empty == ['#', '#view=bots', '#view=memory']
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])

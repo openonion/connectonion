@@ -577,11 +577,12 @@ def _has_prose_body(text: str) -> bool:
 def readable(root: Path) -> list[str]:
     """The pages translated at all: not logs (the maps' run records), not the skills catalog's index,
     not pages held for review, services or duplicate installations (census.listed). Sessions, agenda,
-    knowledge and AI-note pages are read, so they are translated (the night always translated notes)."""
+    knowledge and AI-note pages are read, so they are translated (the night always translated notes). A Bot's card
+    is not: it is what the Bot reads, written in the pack's own words (#3707)."""
     from .census import listed, pages
     found = pages(root)
     return [record for record in Notebook(root).list()
-            if record.split("/")[0] not in ("logs", "keys") and record != "skills/catalog/index.md"
+            if record.split("/")[0] not in ("logs", "keys", "bots") and record != "skills/catalog/index.md"
             and (record not in found or listed(found[record]))]
 
 

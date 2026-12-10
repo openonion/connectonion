@@ -884,6 +884,7 @@ function record(path, heading) {
     return;
   }
   if (r.category === "keys") { main.appendChild(keyPage(r)); return; }
+  if (r.category === "bots") { main.appendChild(botHome(r)); return; }
   // Keep the original prose in the full note. The first screen uses the
   // structured status, actions, facts and connections above that note.
   let intro = k.intro;
