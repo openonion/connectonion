@@ -346,6 +346,15 @@ class _Refused(Exception):
 # the names here are for the sentences the user reads.
 _MICROSOFT_FULL = "mail, calendar, contacts, OneNote, OneDrive, SharePoint, Teams chats and To Do"
 _MICROSOFT_CORE = "mail, calendar, contacts and the people you work with"
+# The one link an organisation's admin opens once to approve every scope above
+# for everyone (oo-api#310); after it, no user is asked for consent again.
+MICROSOFT_ADMIN_LINK = "https://oo.openonion.ai/api/v1/oauth/microsoft/admin-consent"
+
+
+def _print_admin_link() -> None:
+    console.print("   If your organisation needs an administrator to approve OpenOnion, send them this"
+                  " link once; then run co auth microsoft again:", style="dim", markup=False)
+    console.print(f"   {MICROSOFT_ADMIN_LINK}", markup=False, soft_wrap=True)
 
 
 def _interactive() -> bool:
@@ -372,12 +381,13 @@ def handle_microsoft_auth(core: bool = False):
         except _Refused as refused:
             if profile == "core":
                 console.print(f"\n❌ Microsoft authorization was cancelled ({refused}).", style="red")
+                _print_admin_link()
                 raise typer.Exit(1)
             # Microsoft's consent is all or nothing, and some organisations block
             # this much; the core set is what worked before 1.8.9 (#1887).
             console.print(f"\n❌ Microsoft did not grant {_MICROSOFT_FULL} ({refused}).", style="red")
-            console.print("   Cancelled, or your organisation blocks apps from asking for this much;"
-                          " at a university, IT may need to approve OpenOnion once.", style="dim")
+            console.print("   Cancelled, or your organisation blocks apps from asking for this much.", style="dim")
+            _print_admin_link()
             if _interactive() and typer.confirm(f"Sign in with {_MICROSOFT_CORE} only?", default=True):
                 profile = "core"
                 continue
@@ -444,7 +454,8 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
         webbrowser.open(auth_url)
 
         console.print("⏳ Waiting for authorization...", style="yellow")
-        console.print("   (Complete the authorization in your browser)\n", style="dim")
+        console.print("   (Complete the authorization in your browser)", style="dim")
+        _print_admin_link()
 
         deadline = monotonic() + 300
         while not callback_result and monotonic() < deadline:
@@ -454,6 +465,7 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
             raise _Refused(callback_result.get("reason") or callback_result["error"])
         if "ciphertext" not in callback_result:
             console.print("\n❌ Authorization timed out", style="red")
+            _print_admin_link()
             console.print("Please try again with: [bold]co auth microsoft[/bold]\n")
             raise typer.Exit(1)
         try:
