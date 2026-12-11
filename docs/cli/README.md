@@ -586,6 +586,16 @@ scripts through `co onenote ls --ids` and `co onenote pages --ids`. See
 
 ---
 
+#### `co onedrive` - A folder someone shared with you by link
+
+After `co auth microsoft`, `co onedrive put signed-letter.pdf --to <share-link>`
+uploads into a OneDrive or SharePoint folder shared by link. `co onedrive ls
+<share-link>` lists it and `co onedrive get <share-link> <name>` downloads a file.
+A personal Microsoft account is enough when the link grants access. See
+[onedrive.md](onedrive.md).
+
+---
+
 #### `co teams` - Microsoft Teams chats and joined teams
 
 With a work or school `co auth microsoft` sign-in, run `co teams` (`co teams chats`)

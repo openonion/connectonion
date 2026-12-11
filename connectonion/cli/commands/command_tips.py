@@ -298,6 +298,9 @@ NEXT = {
     "co onenote pages": HANDLER,
     "co onenote read": HANDLER,
     "co onenote create": HANDLER,
+    "co onedrive ls": HANDLER,       # each handler names the next onedrive command (#3679)
+    "co onedrive get": HANDLER,
+    "co onedrive put": HANDLER,
     "co teams check": HANDLER,       # each handler names the next teams command (#1907)
     "co teams chats": HANDLER,
     "co teams ls": HANDLER,
