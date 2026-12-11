@@ -1558,3 +1558,7 @@
 @media (max-width: 640px) {
   .home-week { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
+
+.settings-advanced > summary { cursor: pointer; padding-block: 12px; color: var(--ink); }
+.connection-summary .set-note { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connection-service code, .waiting-list .source-quiet-command { overflow-wrap: anywhere; }

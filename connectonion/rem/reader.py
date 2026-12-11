@@ -578,6 +578,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     # build stays fast; the provider list arrives when the sheet opens (GET /rem/models). A shared
     # page carries neither the model names nor the runner: they say how this machine spends.
     if local:
+        from .connections import connections
+        data['connections'] = connections(root, sources=data['subscriptions'], stale=current_status.get('stale_sources', []))
         from .inquiry import routing
         from .models import can_undo, mapping
         data['models'] = {**mapping(read_config(root, validated=False), routing(root)),

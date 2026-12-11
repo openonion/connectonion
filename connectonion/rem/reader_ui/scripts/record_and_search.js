@@ -1617,7 +1617,7 @@ function loadDetails() {
     const records = new Map(REM.records.map(r => [r.path, r]));
     // The Today shell can be newer after an owner action that did not rebuild the full notebook.
     const state = {};
-    for (const key of ['drafts', 'threads', 'today_queue', 'thread_counts', 'public_thread_counts', 'ignored_senders', 'language', 'owner_language',
+    for (const key of ['connections', 'drafts', 'threads', 'today_queue', 'thread_counts', 'public_thread_counts', 'ignored_senders', 'language', 'owner_language',
                        'your_languages', 'languages_from', 'as_of', 'day_plan', 'night_outcomes', 'night_counts', 'approval_outcomes']) {
       if (key in REM) state[key] = REM[key];
     }

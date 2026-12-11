@@ -115,12 +115,13 @@ function railPlaces(active) {
 // Home and the To-do list once anything has waited on you (a thread or a task, open or done, so clearing every ask
 // keeps them and their empty states).
 function railHas(key) {
+  if (key === "open" && connectionTasks().length) return true;
   return key === "today" || key === "open" ? threadEntries().length > 0 : true;
 }
 // Which place holds a route (#3707): Today is Home, lit on the logo; what waits on you is the To-do list; our Bots
 // are Bots; agent sessions are memory like everything else the notebook knows; Keys, devices and agents are
 // machinery in Settings and light no place, like search and the skin guide.
-const BOT_KEYS = ["bots"], NO_PLACE = ["today", "open", "keys", "devices", "agents", "search", "skin-guide"];
+const BOT_KEYS = ["bots"], NO_PLACE = ["today", "open", "keys", "devices", "agents", "search", "skin-guide", "connections"];
 function railPlace(key) {
   return BOT_KEYS.includes(key) ? "bots" : NO_PLACE.includes(key) ? key : "memory";
 }
@@ -260,7 +261,7 @@ function renderRail(routeKey) {
   // Activity and review are reached from Memory changes.
   const active = railPlace(["activity", "reviews", "logs", "notes"].includes(routeKey) ? "changes" : routeKey);
   const nav = document.getElementById("nav"), places = railPlaces(active);
-  const mine = threadCounts().mine;
+  const mine = threadCounts().mine + connectionTasks().length;
   const ownerOpen = REM.owner && route().record === REM.owner;
   const cells = places.map(([key, picture, name, link, word, group], i) => {
     const current = active === key && !ownerOpen;
@@ -275,7 +276,7 @@ function renderRail(routeKey) {
   else brand?.removeAttribute("aria-current");
   nav.replaceChildren(...cells, ...railMore([], active));
   fitRail();
-  renderRailEnd(ownerOpen, routeKey === "skin-guide");
+  renderRailEnd(ownerOpen, ["skin-guide", "connections"].includes(routeKey));
   // The phone has no rail mark, so its tab bar names Home first.
   renderTabbar(ownerOpen ? "owner" : active, (railHas("today") ? [homePlace()] : []).concat(places).slice(0, 4), mine);
   renderLangToggle();
@@ -333,9 +334,13 @@ function keysLink() {
 }
 function openSettings() {
   askTranslateStatus();
-  askModels();
+  refreshConnections();
   const sheet = document.getElementById("settings");
-  if (!sheet.open) sheet.showModal();
+  if (!sheet.open) {
+    const advanced = sheet.querySelector(".settings-advanced");
+    if (advanced) advanced.open = false;
+    sheet.showModal();
+  }
 }
 // Settings replaces the radio groups after a choice. The click handlers restore focus on the new selection.
 function settingsRadioKeys(event, columns = 1) {
@@ -411,12 +416,12 @@ function renderSettings() {
   };
   skinRow.classList.add("skin-settings-row");
   skinRow.append(guide);
-  foot.replaceChildren(
-    row("Interface language", languageSwitch),
-    el("div", { id: "settings-lang-progress" }, langParts().parts),
-    el("section", { class: "settings-appearance", "aria-labelledby": "appearance-title" }, [
-      el("h3", { id: "appearance-title", text: t("Appearance") }), skinRow, row("Theme", themeSwitch), row("Reduce motion", motion)
-    ]),
+  const advancedOpen = foot.querySelector(".settings-advanced")?.open;
+  const summary = connectionSummary();
+  const language = row("Interface language", languageSwitch);
+  const theme = row("Theme", themeSwitch);
+  const advanced = el("details", { class: "settings-advanced", open: advancedOpen }, [
+    el("summary", { text: t("Advanced") }), skinRow, row("Reduce motion", motion),
     // replaceChildren writes a null as the word "null": the rows only the live page has are left out instead.
     notebookLanguages(), ...[translating && row("Translate pages", translating), ignoredSendersList()].filter(Boolean),
     ...[modelsSection()].filter(Boolean),
@@ -425,7 +430,11 @@ function renderSettings() {
     el("div", { class: "memory-legend" }, [el("span", { class: "memory-legend-dot", "aria-hidden": "true", text: "●" }), " " + t("updated last night") + "  ",
       el("span", { class: "uncertain-marker", "aria-hidden": "true", text: "◌" }), t("not confirmed by sources")]),
     el("div", { class: "foot-line" }, [el("span", { class: "foot-facts" }, [REM.version ? el("span", { class: "version", text: "co " + REM.version }) : null,
-      el("span", { class: "as-of", id: "rendered-at", text: t("Updated") + " " + asOf })]), shortcutsLink()]));
+      el("span", { class: "as-of", id: "rendered-at", text: t("Updated") + " " + asOf })]), shortcutsLink()])]);
+  advanced.ontoggle = () => {
+    if (advanced.open && !advancedOpen && !MODELS_BUSY) askModels();
+  };
+  foot.replaceChildren(...[summary, language, el("div", { id: "settings-lang-progress" }, langParts().parts), theme, advanced].filter(Boolean));
   const state = document.getElementById("rem-state");
   state.replaceChildren(icon("moon"));
   state.setAttribute("aria-label", t("REM status") + " · " + words);

@@ -233,6 +233,7 @@ function renderSkinGuide(main) {
   settings.onclick = () => {
     settings.focus({ preventScroll: true });
     openSettings();
+    document.querySelector("#settings .settings-advanced").open = true;
     document.querySelector("#settings .settings-skin-guide").focus();
   };
   const guide = el("article", { class: "skin-guide", lang: uiLanguage, "aria-labelledby": "guide-title" }, [
