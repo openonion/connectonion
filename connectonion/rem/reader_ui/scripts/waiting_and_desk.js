@@ -1172,6 +1172,54 @@ function todoRow(task, today) {
     el("p", {class: "day-plan-text", title: task.title, text: task.title}),
     task.list ? el("p", {class: "todo-list-name", text: t("List: {list}", {list: task.list})}) : null]);
 }
+Object.assign(UI.zh, {
+  "Questions for you": "等你回答",
+  "No open threads waiting on you today.": "今天没有等你跟进的往来。",
+  "Answer saved.": "已保存回答。",
+  "This question has changed or already been answered. Refresh Today.": "这个问题已更新或已回答。请刷新 Today。",
+  "Choose one of the options shown on this question.": "请选择这条问题上显示的选项。",
+  "Could not save the answer. Try again.": "回答未保存，请重试。"
+});
+function taskQuestionRow(card) {
+  const status = el("p", { role: "status", tabindex: "-1" });
+  const choices = el("div", { class: "task-question-choices" });
+  const item = el("li", { class: "task-question" }, [
+    el("strong", { text: card.title }), el("p", { text: card.question }), choices, status
+  ]);
+  for (const option of REM.live ? card.options : []) {
+    const button = el("button", { type: "button", class: "btn-quiet", text: option });
+    button.onclick = async () => {
+      for (const choice of choices.children) choice.disabled = true;
+      const reply = await hostPost("/rem/task-answer", { task: card.task, revision: card.revision, option });
+      if (reply.ok) {
+        REM.task_questions = REM.task_questions.flatMap(row => row.task === card.task ? (reply.question ? [reply.question] : []) : [row]);
+        if (reply.question) {
+          const next = taskQuestionRow(reply.question);
+          item.replaceWith(next);
+          next.querySelector("button")?.focus();
+          return;
+        }
+        choices.remove();
+        status.textContent = t("Answer saved.");
+        status.focus({ preventScroll: true });
+        return;
+      }
+      status.textContent = t(reply.error || "Could not save the answer. Try again.");
+      for (const choice of choices.children) choice.disabled = false;
+    };
+    choices.append(button);
+  }
+  return item;
+}
+function taskQuestionSection() {
+  const cards = REM.task_questions || [];
+  if (REM.shared || !cards.length) return null;
+  return el("section", { class: "day-plan", "aria-label": t("Questions for you") }, [
+    el("h2", { text: t("Questions for you") }),
+    el("ul", { class: "day-plan-list task-questions" }, cards.map(taskQuestionRow))
+  ]);
+}
+
 function todoSection() {
   const todos = REM.todos, limit = 8;
   if (!todos || REM.shared) return null;
@@ -1276,7 +1324,7 @@ function overview() {
   let parts;
   try {
     parts = [...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, first, ticked), workStrip(),
-      todayNextLine(),
+      todayNextLine(), taskQuestionSection(),
       el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || first, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
       todayCalendar(), staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean)];
   } catch (error) {
@@ -1323,7 +1371,11 @@ function faceStrip(groups, current) {
 // their place and size say so, and the line "start with these N people" went (owner, 2026-11-13, #2994).
 function countLine(ticked, cards = 0) {
   const mine = threadCounts().mine;
-  if (!mine) return el("h1", { class: "count-line" }, [el("b", { class: "count", text: "0" }), el("span", { class: "count-words", text: t("Nobody is waiting on you today.") })]);
+  if (!mine) {
+    const message = REM.task_questions?.length ? "No open threads waiting on you today." : "Nobody is waiting on you today.";
+    return el("h1", { class: "count-line" }, [el("b", { class: "count", text: "0" }),
+      el("span", { class: "count-words", text: t(message) })]);
+  }
   return el("h1", { class: "count-line" }, [el("b", { class: "count" + (ticked ? " ticked" : ""), text: String(mine) }),
     el("span", { class: "count-words", text: t(mine === 1 ? "thing waiting on you" : "things waiting on you") }),
     // The list shows fewer rows than the count; the title says which set its rows are (owner, 2026-11-29: the
