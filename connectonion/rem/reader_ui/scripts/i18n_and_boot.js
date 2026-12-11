@@ -1516,44 +1516,12 @@ function langParts() {
 function renderLangProgress() {
   const box = document.getElementById("lang-progress");
   if (!box) return;
-  const { parts, busy, left, job } = langParts();
-  // An open menu stays open while the count moves (the Host polls during a translation); only its words change.
-  const wasOpen = !!box.querySelector(".lang-menu");
-  refreshDisplayLang(parts);
-  if (!parts.length) { box.replaceChildren(); box.hidden = true; renderDisplayMenu(); return; }
-  // A small count beside the toggle; while it translates, its progress.
-  const badge = el("button", { type: "button", class: "lang-badge", "aria-haspopup": "menu", "aria-expanded": "false",
-    title: parts.map(part => part.textContent).join(" · ") }, langBadgeWords(busy && job.total != null ? job : null, left));
-  badge.onclick = event => { event.stopPropagation(); toggleLangMenu(); };
-  box.replaceChildren(badge);
-  box.hidden = false;
-  if (wasOpen) toggleLangMenu(true);
+  box.replaceChildren();
+  box.hidden = true;
+  const settings = document.getElementById("settings-lang-progress");
+  if (settings) settings.replaceChildren(...langParts().parts);
   renderDisplayMenu();
 }
-// The badge says what it counts, in words (rc35 check: a bare "373" pill beside 遮敏感 / EN read as nothing); a narrower
-// bar swaps to the short words, never to the number alone.
-Object.assign(UI.zh, { "{n} untranslated": "{n} 页待翻译", "{n} to do": "{n} 待译", "Translating {n}/{m}": "翻译中 {n}/{m}" });
-function langBadgeWords(job, left) {
-  if (job) return [el("span", { text: t("Translating {n}/{m}", { n: job.done, m: job.total }) })];
-  return [el("span", { class: "lb-long", text: t("{n} untranslated", { n: left }) }), el("span", { class: "lb-short", text: t("{n} to do", { n: left }) })];
-}
-function refreshDisplayLang(parts) {
-  const pop = document.querySelector(".display-pop");
-  if (!pop) return;
-  const shown = pop.querySelector(".dp-lang");
-  if (!parts.length) { shown?.remove(); return; }
-  const fresh = el("div", { class: "dp-lang" }, parts);
-  if (shown) shown.replaceWith(fresh); else pop.querySelector(".dp-row").after(fresh);
-}
-function toggleLangMenu(open) {
-  const box = document.getElementById("lang-progress"), badge = box.querySelector(".lang-badge"), shown = box.querySelector(".lang-menu");
-  if (shown || open === false) { shown?.remove(); badge?.setAttribute("aria-expanded", "false"); return; }
-  askTranslateStatus();
-  const menu = el("div", { class: "lang-menu", role: "menu", "aria-label": t("Language") }, langParts().parts);
-  box.appendChild(menu);
-  badge.setAttribute("aria-expanded", "true");
-}
-// The phone's one control (rc34 check): language, translation and privacy in one 显示 menu, nothing truncated.
 function renderDisplayMenu() {
   const button = document.getElementById("display-menu");
   if (!button) return;
@@ -1574,12 +1542,10 @@ function toggleDisplayMenu(open) {
     return item;
   });
   const levels = privacyMenuItems(toggleDisplayMenu, button);
-  const { parts } = langParts();
   const cmdBtn = el("button", { type: "button", role: "menuitem", class: "dp-cmd", style: "display:block;width:100%;min-height:44px;margin-top:6px;padding:8px 12px;border:0;border-radius:var(--radius);background:var(--well);color:var(--ink);font:inherit;text-align:left;cursor:pointer", text: "⌘K · " + t("Command palette") });
   cmdBtn.onclick = () => { toggleDisplayMenu(false); openPalette(); };
   const pop = el("div", { class: "display-pop", role: "menu", "aria-label": t("Display") }, [
     el("p", { class: "dp-h", text: t("Language") }), el("div", { class: "dp-row" }, lang),
-    parts.length ? el("div", { class: "dp-lang" }, parts) : null,
     el("p", { class: "dp-h", text: t("Privacy") }), ...levels, cmdBtn].filter(Boolean));
   host.appendChild(pop);
   button.setAttribute("aria-expanded", "true");
@@ -1601,3 +1567,11 @@ function renderLangToggle() {
     drawKeepingView(true);
   });
 }
+
+Object.assign(UI.zh, {
+  "{source} needs attention": "{source} 读取异常", "Open draft": "看草稿", "Ready for review": "待确认", "Needs attention": "需处理",
+  "Full schedule": "完整日程", "Today's meetings": "今日会议", "No meetings today": "今天没有会议",
+  "1 meeting today": "今天 1 个会", "{n} meetings today": "今天 {n} 个会", "{n} need your reply": "{n} 件要你回", "Back to to-do": "返回待办",
+  "Updated {time}": "更新于 {time}", "Waiting on you today": "要你回的", "Nothing waiting on you": "暂时没有要你回的事",
+  "All to-dos ({n}) →": "全部待办 ({n}) →", "Backlog ({n})": "积压 ({n})"
+});

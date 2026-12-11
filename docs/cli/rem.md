@@ -1759,57 +1759,18 @@ languages still take precedence. Page prose stays as written. On phones the side
 (Home, To-do, Bots, Memory, Search, More); **More** opens the sheet with Settings and you. Today's Send is not
 pinned to that edge: it comes into view with the draft.
 
-- **Home** is a morning brief, read top to bottom. A date line and one
-  sentence count what matters ("1 change overnight · 1 overdue · 1 due soon · 4 waiting
-  on you"); a quiet line under it summarises the last pass, with its
-  hypnogram one click away in **How co rem processed the last pass**.
-  Overdue and due-soon counts are separate. First-build wording uses the
-  notebook's earliest run, even when only recent runs fit in the snapshot.
-  **Overnight** lists only verified field changes from the run log (old and
-  new value, with a link to the source). In 中文 mode the new value comes
-  from the page's cached translation when it matches; a value with no
-  translation is shown as written with a small 原文 mark. A page rewrite
-  alone is not a change, and a quiet night says so. **Today** lists open threads, in either
-  direction, that are overdue, due within three days, or new today.
-  **Open threads** shows the three most important things waiting on you that
-  Today did not already show. **Find** is a search field with task entry
-  points (who do I owe, what changed this week, people, projects,
-  everything). **Worth remembering** and **Gone quiet** sit beside the brief on
-  desktop. **Pages rewritten this week** stays collapsed. The owner's page is
-  pinned as **You**.
-- **Today's order, and what every action does** (since sprint 22, #3072, #3085;
-  this replaces the order described under **Your day** and **To-dos** below).
-  Today opens on what can be acted on and ends on what is only read:
-  1. the count of things waiting on you and the faces of who waits;
-  2. **work in hand**, one line, only while there is some (see below);
-  3. the deck of cards, one in front, with **Waiting on others** at its side;
-  4. **N have gone quiet for a long time · Look**;
-  5. **Finished today: N** and **Put off: N**;
-  6. **To-dos** (your Microsoft To Do tasks, which have no buttons here);
-  7. **Your day** (calendar events and the proposed half hours);
-  8. the folds (overnight changes, pages rewritten, how the last pass ran).
+- **Home** opens with the notebook date, today's meeting and waiting counts, and the update time.
+  Up to three calendar events show their time and location or join link. **Full schedule** opens the week.
+  Below them, **Waiting on you** shows up to five items, ordered by due date and then newest activity.
+  A source that needs attention appears with its available recovery action.
+- **To-do** opens from **All to-dos** or the rail. Switch between **Waiting on you** and
+  **Waiting on others**. Select a subject to read the evidence. **Open draft** leads to the prepared
+  reply for review. **Done** checks off an item, and **More** holds **Snooze** and **Details**.
+  Older requests waiting on you sit in the collapsed **Backlog** at the bottom.
+  Connected Microsoft To Do tasks appear here when there are open tasks.
+  Translation progress is under **Settings** beside the language controls.
 
-  **Today's lines are Waiting on you's rows** (#3603). The four lines at the top of Today are drawn by the same row
-  as the **Waiting on you** list, in the same raised list: the round mark that closes the item, the sentence, who it
-  is from, how long it has waited, and **Snooze** and **Details** in a place the row keeps for them. Today adds one
-  grey line under the sentence that says why the line is up here, and a small word when the item is a task or a
-  decision rather than a reply. A click on the sentence, or **Details**, opens the item's thread beside the list; a
-  reply that is ready opens on its draft.
-
-  **The calendar is part of Today** (#3603, restoring #3152). Under the cards is **Schedule**: the coming seven days
-  as a strip, each with how much is on and the day's high from the forecast the night saved, over the chosen day's
-  timeline. The side card **Next** says today's weather in one line (the picture, the words, high and low, the
-  place), the next events, and the same seven days with each day's high; choosing a day there shows that day in
-  **Schedule**. A phone has the one **Next** line above the cards and **Schedule** below them. A shared snapshot
-  carries no calendar and no weather. `#view=agenda` still opens **Schedule** expanded to the week.
-
-  **The night's curve sleeps only while it works** (#3603). The top line is awake, and the line is on it whenever
-  nothing ran. Each run sinks to the depth of its own work (translation and tagging to light sleep, upkeep to sound
-  sleep, investigation to deep sleep) and the line comes back up across any idle gap wide enough to draw. Runs a
-  few minutes apart join into one step only when they are the same depth: a single investigation among lighter runs
-  is one short deep step, not a night of deep sleep. A run that failed, got stuck, or was queued and never started
-  stays awake. The line above the curve counts the runs the curve draws; when their runner kept no token count it
-  says "N runs · tokens not recorded", never "No model calls recorded".
+<details><summary>Earlier preview layouts and interaction history</summary>
 
   **Every action on a card moves on.** Mark done, Not now, Ignore, Send and
   Hand to Codex / Claude all take the item off the deck at the click, and the
@@ -2050,6 +2011,8 @@ pinned to that edge: it comes into view with the draft.
   than two runs of reading or rewriting: it becomes one grey line under its
   title (*Last 3 days: no mail read and no page rewritten; REM handled 6 things
   in Today*, the same count as the side line) and the people waiting take the row.
+</details>
+
 - **Hand to Codex / Hand to Claude** (交给 Codex / 交给 Claude, D-100) sit as two
   quiet text buttons on every unfinished row: Today's cards, its long-quiet and **Gone quiet** folds, all three
   bands of **Waiting on you** (yours, on others, other open context) and its **Gone quiet** section, whether or
@@ -2273,8 +2236,8 @@ pinned to that edge: it comes into view with the draft.
   size and drops the sentences describing its sort order and board axes. The
   [category heading audit](rem-heading-audit.md) records each keep/drop decision
   and inventories the former All records paths.
-- **Your day** (今天的安排) sits on Today below the cards and the to-dos (it
-  opened the page until sprint 22; see **Today's order** above) (#3058).
+<details><summary>Day plans and Microsoft To Do in earlier previews</summary>
+
   The night saves `.state/day-plan.json` immediately after `.state/calendar.json`
   in the same background function, for today and tomorrow in `schedule.timezone`.
   This is deterministic: it uses saved events and Today's existing ranked items,
@@ -2349,14 +2312,11 @@ pinned to that edge: it comes into view with the draft.
   *Google Tasks are not read: Google must be reconnected with access to tasks*;
   REM never adds a scope or starts a login by itself. Only the owner's own
   reader carries to-dos; a shared page has none.
-- **The calendar is part of Today** (#3152, owner 2026-11-19: «把我的日程放在 today 里面的一个 component，而不是单独的
-  一个 category»). Under the action cards, **Schedule** shows the coming seven days as a strip (weather, how much
-  is on each day, and bars for what spans days) over the chosen day's timeline (hours, events, the now line).
-  Clicking a day switches the timeline; clicking an event opens its detail (join link, organiser, notes). The day
-  plan's proposals with a time are dashed **Suggested** blocks in the timeline: one click raises that item's card,
-  × dismisses it for the day. **Show the week / This month** opens the grids described below in place, and
-  **Back to the day** folds them. There is no Agenda place in the rail; `#c=agenda` and `#view=agenda` open
-  Today with the calendar open. On Today the arrow keys move the calendar only while it has the focus.
+</details>
+
+- **Full schedule** on Home opens the week in place. Both `#c=agenda` and `#view=agenda`
+  open it directly. Select an event to see its organiser, location and join link.
+
 - **The week and month grids** (#2998) are drawn as a calendar: **‹ Today ›**,
   the range in words, **Week / Month**, and under them one small line saying
   which calendars were read. **Week** is a time grid starting today (‹ › move
@@ -3368,9 +3328,9 @@ a later maintenance failure. Reported tokens are not account quota or dollars.
 The input-character limit bounds gathered/digested material, not every tool
 read a delegated agent may perform.
 
-### Overnight usage in Today
+### Overnight usage in earlier previews
 
-**Last night** shows the recorded input and output tokens for the same overnight
+The former **Last night** panel showed the recorded input and output tokens for the same overnight
 runs as the chart. **Night log** shows the exact breakdown. Cached inputs are
 already included in input tokens. When a saved run used a model but did not
 report usage, the total is labeled partial or unavailable. Completed Codex CLI

@@ -1135,31 +1135,6 @@ function rowReason(row, next) {
 // adds only what the row has a place for: why the line is up here as its grey second line, and what kind of thing
 // it is as a pill when it is not a plain reply. The sentence and Details open the item's thread beside the list;
 // a reply that is ready opens on its draft, as the row's old «Review the reply» did.
-function todayLine(row, index, total) {
-  const { group } = row, { r, entries } = group, next = groupStep(entries), entry = next.entry;
-  // A draft whose time has gone, or that still holds a placeholder, says so on the row (#3439): the index must not
-  // promise a ready send the detail will refuse.
-  const draft = (next.step === "send" || next.step === "recheck") ? threadDraft(entry) : null;
-  const recheck = draft && typeof draftRecheck === "function" ? draftRecheck(entry, draft) : null;
-  const type = rowType(entry), reason = rowReason(row, next);
-  const kind = recheck ? t("Recheck") : type === "reply" ? "" : t({ task: "Task", decision: "Decision", fyi: "FYI" }[type]);
-  const open = () => {
-    if ((next.step === "send" || next.step === "recheck") && todayOpen !== r.path) {
-      todayOpen = r.path;
-      redrawKeepingScroll();
-      return openDraft(document.querySelector("#today-detail .qcard"));
-    }
-    openToday(r.path);
-  };
-  // Live, a closed line leaves with the page's one Undo, as every Today close does; a snapshot can only tick it in
-  // place, as Waiting for you does.
-  const close = (done, state, until, node) => liveHere() && done ? closeEntries(node, [entry], state, null, until) : bauCloseEntry(entry, done, state, until);
-  return bauRow(entry, { select: false, open, close, sub: reason, pills: kind ? [kind] : [],
-    attrs: { class: "today-row" + (todayOpen === r.path ? " on" : "") + (reason.includes("let this go") ? " row-let-go" : ""),
-      "data-path": r.path, "data-step": next.step, "data-type": type, "data-index": String(index + 1), "data-total": String(total),
-      ...(recheck ? { "data-recheck": recheck.kind } : {}) },
-    mainAttrs: { class: "today-row-open", role: "button", tabindex: "0", "aria-expanded": String(todayOpen === r.path), "aria-controls": "today-detail" } });
-}
 // One topic, one line (sprint review: two of the three "start here" slots were one PR series). Two people whose
 // asks both name the same project page share a line; the second is named in that line's reason and keeps their own
 // row in Waiting on you. A person's own second ask is already the same line (personGroups).

@@ -1,7 +1,4 @@
-let openMultiMode = false;
-const openSelected = new Set();
 const openSessionDone = new Set();
-let openBatchQueue = null;
 
 function openCounterpart(entry) {
   if (entry.r.path !== REM.owner) return entry.r;
@@ -113,7 +110,6 @@ function bauCloseEntry(entry, done, state = "done", until = null) {
   if (done) {
     openSessionDone.add(key);
     openSessionStates.set(key, state);
-    openSelected.delete(key);
   } else {
     openSessionDone.delete(key);
     openSessionStates.delete(key);
@@ -124,105 +120,74 @@ function bauCloseEntry(entry, done, state = "done", until = null) {
   }
   redrawKeepingScroll();
 }
-// One waiting item as a row, wherever it is listed (#3603; owner, 2026-12-01: Today's lines «跟 to-do list 里面的一样
-// 的 UI»): the round done mark, the sentence, who it is from, its pills and age, and Snooze / Details in a place the
-// row keeps for them (#3589). Waiting for you and Today both draw it; a place says only what differs:
-//   select: false   no batch box (Today lists four lines, there is nothing to batch)
-//   multi           the list is in batch mode: a click on the sentence ticks the box
-//   open            what a click on the sentence and Details do
-//   close           how the item is closed, when the place has its own way (Today's one Undo)
-//   sub, pills      a grey second line, and extra pills before the age
-//   attrs, mainAttrs  what the place hangs on the row and on its sentence
-function bauRow(entry, { select = true, multi = false, open, close = null, sub = "", pills = [], attrs = {}, mainAttrs = {} } = {}) {
-  const key = doneKey(entry), done = openSessionDone.has(key), checked = select && openSelected.has(key);
-  const who = openCounterpart(entry), { title, quote, level: quoteLevel } = openDisplayTitle(entry);
-  const draft = threadDraft(entry), late = entry.t.due && entry.t.due < calendarDay(REM.as_of) && !staleEntry(entry);
-  const task = rowTask(entry), taskNode = !done && task ? taskStatusNode(task, entry) : null;
-  let row = null;
-  const shut = close || ((isDone, state, until) => bauCloseEntry(entry, isDone, state, until));
-
-  const selBox = select ? el("button", { type: "button", class: "bau-selbox bau-edge-col", role: "checkbox", "aria-checked": String(checked),
-    "aria-label": t("Batch select"), text: checked ? "✓" : "" }) : null;
-  if (selBox) selBox.onclick = ev => {
-    ev.stopPropagation();
-    if (checked) openSelected.delete(key); else { openMultiMode = true; openSelected.add(key); }
-    redrawKeepingScroll();
+function waitingVisible(entry) {
+  if (privacyLevel !== "public" && !REM.shared) return true;
+  return entry.row?.public ?? !entryPrivacyLevel(entry);
+}
+function recentWaiting(entry) {
+  return entry.row?.bucket ? entry.row.bucket === entry.t.dir : !inBacklog(entry) && !entry.t.quiet && !staleEntry(entry);
+}
+function inBacklog(entry) {
+  if (entry.row?.bucket) return entry.row.bucket === "backlog";
+  return entry.t.dir === "mine" && daysSince(entry.t.due || entry.t.since) > 30;
+}
+function waitingOrder(a, b) {
+  return (a.t.due || "9999").localeCompare(b.t.due || "9999")
+    || (b.t.since || "").localeCompare(a.t.since || "");
+}
+function preparedReply(entry) {
+  const draft = threadDraft(entry);
+  return draft?.status === "prepared" && draft.body ? draft : null;
+}
+function waitingMore(entry, detail) {
+  const more = el("details", { class: "waiting-more-menu" }, [
+    el("summary", { title: t("More"), "aria-label": t("More"), text: "⋯" })]);
+  const snooze = el("button", { type: "button", text: t("Snooze") });
+  const menu = el("div", { class: "waiting-menu" }, [snooze, el("a", { href: detail, text: t("Details →") })]);
+  snooze.onclick = () => laterChooser(menu, until => () => bauCloseEntry(entry, true, "skipped", until));
+  more.appendChild(menu);
+  return more;
+}
+function waitingRow(entry, home = false) {
+  const who = openCounterpart(entry), name = threadWho(who), done = openSessionDone.has(doneKey(entry));
+  const detail = openHref({ dir: entry.t.dir, tag: "", item: openItemId(entry) });
+  const draft = preparedReply(entry), until = entry.t.due ? dueLabel(entry.t) : age(entry.t.since);
+  const check = el("button", { type: "button", class: "waiting-check", ...(home ? snapshotWhy("This is an offline snapshot; open REM to mark it.") : {}), text: done ? t("Undo") : t("Done"),
+    "aria-label": t(done ? "Undo" : "Done") });
+  check.onclick = () => home ? setDone(entry, true) : bauCloseEntry(entry, !done);
+  const title = openDisplayTitle(entry).title;
+  const subject = el("a", { class: "waiting-subject", href: detail, html: inline(title, entry.r.path) });
+  // Inline notebook links belong in detail. Keep the row a single navigation target.
+  subject.querySelectorAll("a").forEach(link => link.replaceWith(...link.childNodes));
+  const task = rowTask(entry);
+  const action = draft && !done ? el("button", { type: "button", class: "waiting-action", text: t("Open draft") }) : null;
+  if (action) action.onclick = () => {
+    const panel = cardDraft(draft, { r: who, entries: [entry] });
+    panel.querySelector(".mail-write")?.click();
   };
-
-  const circle = el("button", { type: "button", class: "bau-circle", "aria-label": t(done ? "Undo" : "Mark done"),
-    title: t(done ? "Undo" : "Mark done"), text: done ? "✓" : "" });
-  circle.onclick = ev => { ev.stopPropagation(); shut(!done, "done", null, row); };
-
-  const whatNode = el("div", { class: "what", html: inline(title, entry.r.path) });
-  const whatPublic = whatNode.cloneNode(true);
-  whatPublic.querySelectorAll(".private").forEach(n => n.remove());
-  const allPrivate = (whatNode.querySelector(".private") && !/[\p{L}\p{N}]/u.test(whatPublic.textContent || ""))
-    || hasPrivacy(entry.t.originalText || entry.t.text || "");
-  const snipNode = quote && !(quoteLevel && privacyLevel === "public")
-    ? el("span", { class: "bau-snip" + (quoteLevel ? " private" : ""), ...(quoteLevel ? { "data-level": quoteLevel } : {}), text: "— " + quote.replace(RAW_MARK, "") }) : null;
-  if (snipNode && quoteLevel) applyPrivacy(snipNode);
-  const mainCell = el("div", { ...mainAttrs, class: "bau-main" + (mainAttrs.class ? " " + mainAttrs.class : "") }, [
-    whatNode,
-    taskNode,
-    // An agent's own status line already says why the row is here; the grey line never repeats it under it.
-    !done && sub && !taskNode ? el("p", { class: "bau-sub row-reason", text: sub }) : null,
-    snipNode
-  ]);
-  mainCell.onclick = () => {
-    if (multi && selBox) { selBox.click(); return; }
-    open();
-  };
-  // A sentence that opens something is a button to the keyboard too, where the place says it is one.
-  if (mainAttrs.role === "button") mainCell.onkeydown = ev => {
-    if (ev.key !== "Enter" && ev.key !== " ") return;
-    ev.preventDefault();
-    mainCell.onclick();
-  };
-
-  const whoCell = el("div", { class: "bau-who" }, [
-    el("a", { href: href(who), text: threadWho(who) })
-  ]);
-
-  const closedState = openSessionStates.get(key) || "done";
-  const closedWord = closedState === "skipped" ? (uiLanguage === "zh" ? "已推迟 · 撤销" : "Snoozed · Undo")
-    : closedState === "ignored" ? (uiLanguage === "zh" ? "已忽略 · 撤销" : "Ignored · Undo") : t("Done · Undo");
-  const rest = el("div", { class: "bau-rest" }, [
-    done ? el("button", { type: "button", class: "bau-undo-btn", text: closedWord }) : null,
-    ...(done ? [] : pills.map(word => el("span", { class: "bau-pill kind reader-tag", text: word }))),
-    !done && draft ? el("span", { class: "bau-pill reader-status", text: t("Draft") }) : null,
-    !done && (entry.mergedCount || 1) > 1 ? el("span", { class: "bau-pill merge reader-tag", text: t("Merged {n}", { n: entry.mergedCount }) }) : null,
-    !done ? el("span", { class: "when reader-status" + (late ? " overdue reader-warning" : ""), text: threadAge(entry.t) }) : null
-  ]);
-  if (done) rest.querySelector(".bau-undo-btn").onclick = ev => { ev.stopPropagation(); shut(false, "done", null, row); };
-
-  const snoozeBtn = el("button", { type: "button", class: "bau-hbtn", text: t("Snooze") });
-  snoozeBtn.onclick = ev => { ev.stopPropagation(); laterChooser(snoozeBtn.parentElement, until => () => shut(true, "skipped", until, row)); };
-  const openBtn = el("button", { type: "button", class: "bau-hbtn g", text: t("Details →") });
-  openBtn.onclick = ev => { ev.stopPropagation(); open(); };
-  const hoverActs = el("div", { class: "bau-hover-acts" }, [snoozeBtn, openBtn]);
-
-  row = el("li", { ...attrs, class: "thread bau-row " + entry.t.dir + (select ? "" : " bau-solo") + (checked ? " sel" : "") + (done ? " done-inline" : "")
-    + (allPrivate ? " private-item" : "") + (attrs.class ? " " + attrs.class : "") }, [
-    selBox, circle, mainCell, whoCell, el("div", { class: "bau-right" }, [rest, hoverActs])
-  ]);
-  return row;
+  return el("li", { class: "waiting-row" + (done ? " checked" : ""), "data-path": who.path }, [
+    avatar(name), el("div", { class: "waiting-copy" }, [el("a", { class: "waiting-name", href: href(who), text: name }), subject]),
+    el("div", { class: "waiting-meta" }, [
+      task ? el("span", { class: "waiting-state", text: t(task.result === "completed" ? "Ready for review" : "Needs attention") }) : null,
+      el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
+    action,
+    home && draft ? null : check, home ? null : waitingMore(entry, detail)]);
 }
 function bauRenderDetail(main, current, visibleList, dir, tag) {
   const key = doneKey(current), idx = Math.max(0, visibleList.findIndex(e => doneKey(e) === key));
   const who = openCounterpart(current), { title, quote, level: quoteLevel } = openDisplayTitle(current);
-  const group = openPrimaryGroup(current), draft = threadDraft(current);
+  const group = openPrimaryGroup(current), draft = preparedReply(current);
   const done = openSessionDone.has(key) || isDone(current);
   const late = current.t.due && current.t.due < calendarDay(REM.as_of) && !staleEntry(current);
   const goItem = target => { location.hash = openHref({ dir, tag, item: target ? openItemId(target) : "" }); };
   const advanceAfter = () => {
     const next = visibleList[idx + 1] || visibleList[idx - 1] || null;
     if (next && doneKey(next) !== key) goItem(next);
-    else { openBatchQueue = null; location.hash = openHref({ dir, tag, item: "" }); }
+    else location.hash = openHref({ dir, tag, item: "" });
   };
 
   const wrap = el("div", { class: "bau-detail" });
-  const back = el("a", { class: "bau-back", href: openHref({ dir, tag, item: "" }) }, ["← ", t("Back to list")]);
-  back.onclick = () => { openBatchQueue = null; };
+  const back = el("a", { class: "bau-back", href: openHref({ dir, tag, item: "" }) }, ["← ", t("Back to to-do")]);
   const prevBtn = el("button", { type: "button", class: "bau-back", text: "↑ " + t("Previous"), disabled: idx <= 0 ? "" : null });
   const nextBtn = el("button", { type: "button", class: "bau-back", text: "↓ " + t("Next"), disabled: idx >= visibleList.length - 1 ? "" : null });
   prevBtn.onclick = () => { if (idx > 0) goItem(visibleList[idx - 1]); };
@@ -274,13 +239,9 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
 
   const side = el("aside", { class: "bau-dside" });
   const mailLink = mailboxLink(current);
-  const cta = draft
-    ? el("button", { type: "button", class: "bau-cta" }, [el("span", { class: "bau-cta-t", text: t("Review & send reply") }), el("span", { class: "bau-cta-s", text: t("Auto-advances after action") })])
-    : mailLink
-      ? el("a", { class: "bau-cta", href: mailLink.href, target: "_blank", rel: "noopener" }, [el("span", { class: "bau-cta-t", text: mailLink.textContent }), el("span", { class: "bau-cta-s", text: threadWho(who) })])
-      : el("button", { type: "button", class: "bau-cta" }, [el("span", { class: "bau-cta-t", text: t(done ? "Undo" : "Mark done") }), el("span", { class: "bau-cta-s", text: t("Auto-advances after action") })]);
-  if (draft) cta.onclick = () => paper.querySelector(".qdraft .btn-act")?.click();
-  else if (!mailLink) cta.onclick = () => { bauCloseEntry(current, !done); if (!done) advanceAfter(); };
+  const cta = el("button", { type: "button", class: "bau-cta", text: t(draft ? "Open draft" : done ? "Undo" : "Done") });
+  if (draft) cta.onclick = () => paper.querySelector(".mail-write").click();
+  else cta.onclick = () => { bauCloseEntry(current, !done); if (!done) advanceAfter(); };
   side.appendChild(cta);
 
   const statusBox = el("div", { class: "bau-dbox" }, [el("span", { class: "bau-dbox-k", text: t("Status actions") })]);
@@ -290,8 +251,9 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   laterBtn.onclick = () => laterChooser(statusBox, until => () => { bauCloseEntry(current, true, "skipped", until); advanceAfter(); });
   const ignoreBtn = el("button", { type: "button", class: "bau-dact soft" }, [el("span", { text: t("Ignore") }), el("span", { text: "I" })]);
   ignoreBtn.onclick = () => { bauCloseEntry(current, true, "ignored"); advanceAfter(); };
-  if (mailLink && draft) statusBox.appendChild(el("a", { class: "bau-dact soft", href: mailLink.href, target: "_blank", rel: "noopener" }, [el("span", { text: t("Open original mail") }), el("span", { text: "↗" })]));
-  statusBox.append(doneBtn, laterBtn, ignoreBtn);
+  if (mailLink) statusBox.appendChild(el("a", { class: "bau-dact soft", href: mailLink.href, target: "_blank", rel: "noopener" }, [el("span", { text: t("Open original mail") }), el("span", { text: "↗" })]));
+  if (draft) statusBox.appendChild(doneBtn);
+  statusBox.append(laterBtn, ignoreBtn);
   side.appendChild(statusBox);
 
   const agentBox = el("div", { class: "bau-dbox agent-dock" }, [
@@ -340,7 +302,6 @@ function policyChanges() {
 function taskView(kind) {
   const main = document.getElementById("main");
   main.textContent = "";
-  main.appendChild(el("div", { class: "eyebrow", text: t("Today") }));
   if (kind === "changes") {
     const pass = lastPass();
     main.appendChild(el("h1", { text: t("Memory changes") }));
@@ -365,168 +326,29 @@ function taskView(kind) {
   main.append(...whyNotes());
   const all = threadEntries(), open = all.filter(entry => !isDone(entry) || openSessionDone.has(doneKey(entry)));
   const curRoute = route(), tag = curRoute.tag, activeItem = curRoute.item;
-  if (!open.length) {
-    main.appendChild(emptyState("Nothing open"));
-    const done = markedDone(all);
-    if (done) main.appendChild(done);
-    return;
-  }
-  const visibleUnderPrivacy = row => !(privacyLevel === "public" && entryPrivacyLevel(row));
-  // The rows Public only leaves out are counted in the page's "hidden" line with its passages (#3586).
-  const leftOut = privacyLevel === "public" ? dedupOpenEntries(open.filter(row => !visibleUnderPrivacy(row) && !row.t.quiet && !staleEntry(row) && (row.t.dir !== "mine" || waitingOnYou(row)))).length : 0;
-  const byDirRaw = dir => open.filter(row => visibleUnderPrivacy(row) && (dir === "mine" ? waitingOnYou(row) : row.t.dir === dir && !row.t.quiet && !staleEntry(row)));
+  const visible = open.filter(waitingVisible);
+  const actionable = visible.filter(entry => entry.t.dir === "mine" || entry.t.dir === "theirs");
+  const backlog = dedupOpenEntries(actionable.filter(inBacklog));
+  const active = actionable.filter(recentWaiting);
   const dirDefs = [
-    { id: "mine", title: "Waiting on you", items: dedupOpenEntries(byDirRaw("mine")) },
-    { id: "theirs", title: "Waiting on others", items: dedupOpenEntries(byDirRaw("theirs")) },
-    { id: "plain", title: "Other open context", items: dedupOpenEntries(byDirRaw("plain")) },
+    { id: "mine", title: "Waiting on you", items: dedupOpenEntries(active.filter(waitingOnYou)).sort(waitingOrder) },
+    { id: "theirs", title: "Waiting on others", items: dedupOpenEntries(active.filter(entry => entry.t.dir === "theirs")) }
   ];
-  const activeDir = dirDefs.some(d => d.id === curRoute.dir && d.items.length) ? curRoute.dir
-    : (dirDefs.find(d => d.items.length)?.id || "mine");
-  const dirBucket = dirDefs.find(d => d.id === activeDir) || dirDefs[0];
-  const entries = tag ? dirBucket.items.filter(entry => openTagged(entry, tag)) : dirBucket.items;
-
-  // Group entries by primary tag so tags divide the work structurally and Screen 2 walks the exact same order!
-  const grouped = new Map();
-  for (const entry of entries) {
-    const g = openPrimaryGroup(entry);
-    if (!grouped.has(g.id)) grouped.set(g.id, { ...g, items: [] });
-    grouped.get(g.id).items.push(entry);
-  }
-  const sections = [...grouped.values()].sort((a, b) => (a.id === "other") - (b.id === "other") || b.items.length - a.items.length);
-  const orderedEntries = sections.flatMap(s => s.items);
-
-  // Screen 2: Immersive Bauhaus Detail Console when ?item=<key> is active
+  const dir = dirDefs[curRoute.dir === "theirs" ? 1 : 0];
+  const entries = tag ? dir.items.filter(entry => openTagged(entry, tag)) : dir.items;
   if (activeItem) {
-    const queue = openBatchQueue?.length ? orderedEntries.filter(e => openBatchQueue.includes(doneKey(e)) || openBatchQueue.includes(openItemId(e))) : orderedEntries;
-    const target = queue.find(e => matchesOpenItem(e, activeItem)) || dirDefs.flatMap(d => d.items).find(e => matchesOpenItem(e, activeItem));
-    if (target) {
-      bauRenderDetail(main, target, queue.length ? queue : [target], activeDir, tag);
-      return;
-    }
+    const list = entries.some(entry => matchesOpenItem(entry, activeItem)) ? entries : backlog;
+    const current = list.find(entry => matchesOpenItem(entry, activeItem));
+    if (current) return bauRenderDetail(main, current, list, dir.id, tag);
   }
-
-  const isMulti = openMultiMode || openSelected.size > 0;
-  const shell = el("div", { class: "bau-open" + (isMulti ? " multi" : "") });
-
-  // Top bar: EITHER clean direction tabs (Normal Mode) OR high-contrast black/green Batch Bar (Multi-Select Mode)!
-  if (isMulti) {
-    const selectedEntries = entries.filter(e => openSelected.has(doneKey(e)));
-    const selCount = selectedEntries.length;
-    const batch = el("div", { class: "bau-batchbar", role: "toolbar", "aria-label": t("Batch select") });
-    const left = el("div", { class: "bau-bb-l" }, [el("span", { text: t("Selected {n}", { n: selCount }) })]);
-    const acts = el("div", { class: "bau-bb-acts" });
-    const doneBtn = el("button", { type: "button", class: "bau-bb-btn primary", disabled: !selCount ? "" : null, text: "✓ " + t("Mark done") });
-    doneBtn.onclick = () => {
-      for (const e of selectedEntries) openSessionDone.add(doneKey(e));
-      openSelected.clear(); openMultiMode = false;
-      if (liveHere()) closeAll(selectedEntries, "done"); else redrawKeepingScroll();
-    };
-    const laterBtn = el("button", { type: "button", class: "bau-bb-btn", disabled: !selCount ? "" : null, text: t("Snooze") });
-    laterBtn.onclick = () => laterChooser(batch, until => () => {
-      openSelected.clear(); openMultiMode = false;
-      if (liveHere()) closeAll(selectedEntries, "skipped", until); else redrawKeepingScroll();
-    });
-    const codexBtn = el("button", { type: "button", class: "bau-bb-btn", disabled: !selCount || !liveHere() ? "" : null, text: t("Hand to Codex") });
-    codexBtn.onclick = () => {
-      const list = [...selectedEntries];
-      openSelected.clear(); openMultiMode = false;
-      list.forEach(e => handOver(e, "codex", () => {}, null, el("span")));
-      redrawKeepingScroll();
-    };
-    const ignoreBtn = el("button", { type: "button", class: "bau-bb-btn", disabled: !selCount ? "" : null, text: t("Ignore") });
-    ignoreBtn.onclick = () => {
-      openSelected.clear(); openMultiMode = false;
-      if (liveHere()) closeAll(selectedEntries, "ignored"); else redrawKeepingScroll();
-    };
-    const seqBtn = el("button", { type: "button", class: "bau-bb-btn accent", disabled: !selCount ? "" : null, text: t("Process selected →") });
-    seqBtn.onclick = () => {
-      openBatchQueue = selectedEntries.map(openItemId);
-      openSelected.clear(); openMultiMode = false;
-      location.hash = openHref({ dir: activeDir, tag, item: openBatchQueue[0] });
-    };
-    const exitBtn = el("button", { type: "button", class: "bau-bb-btn exit", text: t("Exit select") });
-    exitBtn.onclick = () => { openSelected.clear(); openMultiMode = false; redrawKeepingScroll(); };
-    acts.append(doneBtn, laterBtn, codexBtn, ignoreBtn, seqBtn, exitBtn);
-    batch.append(left, acts);
-    shell.appendChild(batch);
-  } else {
-    const dirbar = el("div", { class: "bau-dirbar" });
-    const dirs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
-      el("a", { class: "bau-dir control-tab" + (d.id === activeDir ? " on" : ""), role: "tab", "aria-selected": String(d.id === activeDir),
-        href: openHref({ dir: d.id, tag: "", item: "" }) }, [
-        t(d.title), el("span", { class: "bau-dir-n", text: String(d.items.filter(e => !openSessionDone.has(doneKey(e))).length) })
-      ])));
-    const multiBtn = el("button", { type: "button", class: "bau-mode-btn control-choice", "aria-pressed": "false", text: "□ " + t("Batch select") });
-    multiBtn.onclick = () => { openMultiMode = true; redrawKeepingScroll(); };
-    dirbar.append(dirs, el("div", { class: "bau-dir-r" }, [multiBtn]));
-    shell.appendChild(dirbar);
-  }
-
-  // Calm Single-Row Segmented Filter + 筛选标签 ▾ Dropdown
-  const tagCounts = new Map();
-  for (const e of dirBucket.items) {
-    for (const c of openTags(e).filter(x => !x.id.startsWith("state:")))
-      tagCounts.set(c.id, { id: c.id, label: c.label, n: (tagCounts.get(c.id)?.n || 0) + 1 });
-  }
-  const sortedTags = [...tagCounts.values()].sort((a, b) => b.n - a.n);
-  const inlineTags = sortedTags.slice(0, 4);
-  const moreTags = sortedTags.slice(4);
-  if (tag && !inlineTags.some(c => c.id === tag)) {
-    const chosen = sortedTags.find(c => c.id === tag);
-    if (chosen) inlineTags.push(chosen);
-  }
-  const moreDropdown = moreTags.length ? el("details", { class: "bau-tag-dd" }, [
-    el("summary", {}, [t("Filter tags"), " ", el("span", { class: "chip-n", text: String(sortedTags.length) }), " ▾"]),
-    el("div", { class: "bau-dd-menu" }, sortedTags.map(c => el("a", {
-      class: "bau-dd-item" + (c.id === tag ? " on" : ""),
-      href: openHref({ dir: activeDir, tag: c.id === tag ? "" : c.id, item: "" })
-    }, [el("span", { text: c.label }), el("span", { class: "chip-n", text: String(c.n) })])))
-  ]) : null;
-  const tagbar = el("nav", { class: "bau-tagbar open-chips", "aria-label": t("Filter the open items") }, [
-    el("div", { class: "bau-tags" }, [
-      el("a", { class: "bau-tag chip control-choice" + (tag ? "" : " on"), "aria-current": tag ? null : "true", href: openHref({ dir: activeDir, tag: "", item: "" }) }, [
-        t("All"), el("span", { class: "chip-n", text: String(dirBucket.items.filter(e => !openSessionDone.has(doneKey(e))).length) })
-      ]),
-      ...inlineTags.map(c => el("a", { class: "bau-tag chip control-choice" + (c.id === tag ? " on" : ""), "aria-current": c.id === tag ? "true" : null,
-        href: openHref({ dir: activeDir, tag: c.id === tag ? "" : c.id, item: "" }) }, [
-        c.label, el("span", { class: "chip-n", text: String(c.n) })
-      ]))
-    ]),
-    moreDropdown
-  ]);
-  shell.appendChild(tagbar);
-
-  for (const sec of sections) {
-    const secKeys = sec.items.map(doneKey);
-    const allSecSelected = secKeys.length > 0 && secKeys.every(k => openSelected.has(k));
-    const secEl = el("section", { class: "task-band bau-group reader-sheet" });
-    const ghead = el("div", { class: "bau-ghead" + (allSecSelected ? " sel" : "") });
-    const selGroupBtn = el("button", { type: "button", class: "bau-gh-sel", text: (allSecSelected ? "☑ " + t("Clear group") : "□ " + t("Select group")) });
-    selGroupBtn.onclick = () => {
-      if (allSecSelected) secKeys.forEach(k => openSelected.delete(k));
-      else { openMultiMode = true; secKeys.forEach(k => openSelected.add(k)); }
-      redrawKeepingScroll();
-    };
-    ghead.append(
-      el("div", { class: "bau-gh-l" }, [
-        el("span", { class: "bau-gh-dot" + (sec.id === "other" ? " muted" : ""), "aria-hidden": "true" }),
-        el("span", { class: "bau-gh-tag", text: sec.label }),
-        el("span", { class: "bau-gh-n", text: String(sec.items.length) })
-      ]),
-      selGroupBtn
-    );
-    secEl.appendChild(ghead);
-
-    const ul = el("ul", { class: "threads bau-list" });
-    for (const entry of sec.items) {
-      ul.appendChild(bauRow(entry, { multi: isMulti,
-        open: () => { openBatchQueue = null; location.hash = openHref({ dir: activeDir, tag, item: openItemId(entry) }); } }));
-    }
-    secEl.appendChild(ul);
-    shell.appendChild(secEl);
-  }
-
-  main.appendChild(shell);
+  const tabs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
+    el("a", { class: "bau-dir control-tab" + (d === dir ? " on" : ""), role: "tab", "aria-selected": String(d === dir),
+      href: openHref({ dir: d.id, tag: "" }) }, [t(d.title), el("span", { class: "bau-dir-n",
+        text: String(d.items.filter(entry => !openSessionDone.has(doneKey(entry))).length) })])));
+  main.appendChild(el("div", { class: "bau-open quiet-todo" }, [tabs,
+    entries.length ? el("ul", { class: "waiting-list" }, entries.map(entry => waitingRow(entry))) : emptyState("Nothing open")]));
+  const limited = REM.shared || privacyLevel === "public";
+  const leftOut = limited ? open.filter(entry => entry.t.dir === dir.id && !waitingVisible(entry)).length : 0;
   if (leftOut) main.appendChild(el("p", { class: "privacy-count", "data-n": String(leftOut), text: t(leftOut === 1 ? "1 passage hidden" : "{n} passages hidden", { n: leftOut }) }));
 
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
@@ -540,10 +362,13 @@ function taskView(kind) {
     ]));
   }
 
-  const quiet = quietThreads(dirBucket.items);
-  if (quiet) main.appendChild(quiet);
   const done = markedDone(all);
   if (done) main.appendChild(done);
+  if (!REM.shared && dir.id === "mine" && REM.todos?.tasks?.length) main.appendChild(todoSection());
+  if (backlog.length) main.appendChild(el("details", { class: "waiting-backlog" }, [
+    el("summary", { text: t("Backlog ({n})", { n: backlog.length }) }),
+    el("ul", { class: "waiting-list" }, backlog.map(entry => waitingRow(entry)))]));
+
 }
 // Filters over the open list (#3072: «你也没用上标签…学生的事我想一键全选标完成»). A chip is a tag in words with its
 // count; one tap filters, a second clears. Pages carry no tags of their own yet, so the chips are built from what
@@ -647,42 +472,6 @@ function rankedEntries(entries) {
   return queueEntries(entries, REM.today_queue || []);
 }
 
-// Today's top: 3–4 summary rows and, under the one that is open, its thread and its draft (owner, 2026-11-29).
-// The rows are the page's index; the detail is what a row is about, opened one at a time.
-function todayCards(list, groups, counts = null) {
-  const sent = sentNote();
-  // A redraw asked for by Undo or a close brings that item back in front, so it opens again.
-  if (todayLead && groups.some(group => group.r.path === todayLead)) todayOpen = todayLead;
-  todayLead = null;
-  if (!groups.length && !sent) return el("section", { class: "today-brief", "aria-label": t("Needs you") },
-    [el("p", { class: "quiet-line", text: t("Nothing is due in the next three days.") })]);
-  let rows = list;
-  // A row opened from a face, Agenda or a person's page is in the list even when it is one of the ones the list
-  // does not show (a same-topic second line, or beyond the fourth): it goes on top for as long as it is open.
-  if (todayOpen && !rows.some(row => row.group.r.path === todayOpen)) {
-    const group = groups.find(item => item.r.path === todayOpen);
-    if (group) rows = [{ group, also: [] }, ...rows].slice(0, TODAY_ROWS);
-  }
-  const openRow = rows.find(row => row.group.r.path === todayOpen), open = openRow?.group;
-  // The rows hold items, not people: what they cover (a same-topic line's second person included) is their own
-  // count, so the closing line never disagrees with them — and it is a row, not a footnote, so the rest of the
-  // eleven read as work, never as noise.
-  const covering = rows.reduce((n, row) => n + row.group.entries.length + row.also.reduce((sum, item) => sum + item.group.entries.length, 0), 0);
-  const total = Math.max(counts?.mine || 0, covering);
-  return el("section", { class: "today-brief", "aria-label": t("Needs you") }, [
-    sent,
-    // The same elevated list Waiting for you draws, with the same rows in it (#3603).
-    el("div", { class: "task-band bau-group today-list reader-sheet" }, [
-      el("ul", { class: "threads bau-list today-rows" }, [...rows.map((row, i) => todayLine(row, i, rows.length)),
-        total > covering ? el("li", { class: "today-more" }, [
-          el("a", { class: "today-more-open", href: "#view=open", text: t("+{n} more · all {total}", { n: total - covering, total }) })]) : null])]),
-    open ? el("aside", { id: "today-detail", class: "today-detail", role: "dialog", "aria-label": t("{name}: what is being asked", { name: threadWho(open.r) }) },
-      [personCard(open, true, groups.length, groups.indexOf(open)),
-       // flatMap, not map: a map of [separator, link] pairs is a list of lists, and a list handed to el() as one child
-       // is not a Node (2026-11-30: this line threw and the redraw left #main empty).
-       openRow.also.length ? el("p", { class: "today-detail-also" }, [t("Also on this:"), " ",
-         ...openRow.also.flatMap(({ group }, i) => [i ? ", " : "", el("a", { href: href(group.r), text: threadWho(group.r) })])]) : null]) : null]);
-}
 async function approvalRequest(payload) {
   const response = await fetch("/rem/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
   const result = await response.json();
@@ -1106,13 +895,10 @@ function deckOrder(groups) {
 // Open a row's detail: the faces, J/K and the card's own ‹ › only change which row is open; nothing is written.
 // The row list is drawn again, so the open row says it and the faces agree with it.
 function dealCard(path) {
-  todayOpen = path;
-  todayLead = null;
-  render();
-  const chart = document.querySelector("#main .night-card .hyp-wrap");
-  const redrawn = chart && nightChart(path);
-  if (redrawn) chart.replaceWith(redrawn.svg);
-  document.querySelector("#today-detail .qclose")?.focus({ preventScroll: true });
+  const entry = threadEntries().find(entry => waitingVisible(entry) && !isDone(entry)
+    && (entry.r.path === path || openCounterpart(entry).path === path));
+  location.hash = entry ? openHref({ dir: entry.t.dir, tag: "", item: openItemId(entry) }) : href({ path });
+
 }
 // The next row is the next one in the list: the notebook may already hold someone the page has not drawn yet.
 function dealNext(step) {
@@ -1277,7 +1063,7 @@ function closedToday() {
 function closedLink(id) {
   if (railActive() !== "today") return null;
   const lists = closedLists(), n = (id === "put-off" ? lists.put : lists.finished).length;
-  if (!n) return null;
+  if (!n || !document.getElementById(id)) return null;
   const link = el("button", { type: "button", class: "closed-link", text: t(id === "put-off" ? "Put off: {n}" : "Finished today: {n}", { n }) });
   link.onclick = () => {
     const fold = document.getElementById(id);
@@ -1299,41 +1085,51 @@ function putOffNote(entry) {
 // Today's order (#3072: the schedule opened the page, «全是信息，没有 call to action»): first what can be acted on,
 // the count and the deck with the work in hand above it; then what was asked about and what was closed; then the
 // lists that are only read, to-dos and the day's calendar; then the folds.
+function homeSourceHealth() {
+  const sources = REM.status?.stale_sources || [];
+  if (!sources.length) return null;
+  return el("div", { class: "source-quiet", role: "status" }, sources.map(row => {
+    const name = SOURCE_NAMES[row.kind] || row.source || row.kind;
+    const action = SOURCE_FIX[row.fix];
+    return el("p", { class: "source-quiet-line", title: row.error || row.held || "" }, [
+      t("{source} needs attention", { source: name }), action ? " · " : null,
+      action ? sourceFixButton(row.fix, action[uiLanguage === "zh" ? 0 : 1], row.command || "") : null]);
+  }));
+}
+function homeMeetings(events) {
+  const rows = events.slice(0, 3).map(event => {
+    const row = nextRow(event, event.allDay ? t("All day") : agTime(event.start));
+    if (!event.meet && event.where) row.appendChild(el("span", { class: "meeting-place", text: event.where }));
+    return row;
+  });
+  agListen();
+  const toggle = el("button", { type: "button", class: "home-link", "aria-expanded": String(todayCal.expanded), text: t(todayCal.expanded ? "Back to the day" : "Full schedule") });
+  toggle.onclick = () => { todayCal.expanded = !todayCal.expanded; overview(); document.querySelector(".home-link")?.focus(); };
+  return el("section", { class: "home-meetings" }, [
+    el("header", {}, [el("h2", { text: t("Today's meetings") }), toggle]),
+    rows.length ? el("ul", { class: "home-agenda" }, rows) : el("p", { class: "quiet-line", text: t("No meetings today") }),
+    todayCal.expanded ? todayCalendar() : null]);
+}
 function overview() {
   document.querySelector(".bau-toast")?.remove();
-  const cur = typeof route === "function" ? route() : {};
-  // The calendar is a part of Today, under the cards (owner, 2026-11-19: «把我的日程放在 today 里面的一个 component»).
-  // #3476 drew it only at the agenda address, so from Today it read as deleted (#3603, owner 2026-12-01: «日历的
-  // UI 为什么没有了呢»), and the week's weather, which lives in its strip, went with it. The agenda address still
-  // opens it expanded and scrolls to it.
-  const atCalendar = cur.view === "agenda" || cur.category === "agenda";
-  const main = document.getElementById("main"), inDeck = !!document.activeElement?.closest("#main .qcard");
-  // Draw into a list, then swap it in (2026-11-30): a builder that throws half-way used to leave #main emptied, so one
-  // bad node in the drawer's "also on this" line turned a click into a blank page. Now the page a moment ago stays.
-  const previous = [...main.childNodes];
-  main.textContent = "";
-  const entries = threadEntries().filter(entry => !isDone(entry)), counts = threadCounts(), waiting = entries.filter(entry => !agentBusy(entry));
-  approvalUndoBar();
-  // Who waits (the head's faces, the night chart) and the index's candidates are not the same set: the due list can
-  // be shorter than the page, so the queue fills the four lines.
-  // The rows are ordered by the owner's rule (work first, then days), so the face the head lights and the detail the
-  // page opens follow the first line, not the deck's own order.
-  const groups = todayGroups(waiting), cards = deckOrder(todayCandidateGroups(groups, waiting)), rows = todayRowGroups(cards), first = rows[0]?.group.r.path;
-  const ticked = groups.length < shownCount;
-  shownCount = groups.length;
-  let parts;
-  try {
-    parts = [...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, first, ticked), workStrip(),
-      todayNextLine(), taskQuestionSection(),
-      el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || first, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
-      todayCalendar(), staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean)];
-  } catch (error) {
-    main.replaceChildren(...previous);   // a draw that fails puts back what was there, never a blank page
-    throw error;
-  }
-  main.append(...parts);
-  if (atCalendar || document.querySelector("#main .today-cal .cal-scroll")) tcalScroll();
-  if (inDeck) focusRaisedCard();  // a redraw (a save confirmed, new mail) never takes the keyboard out of the deck
+  const entries = threadEntries().filter(entry => !isDone(entry) && !openSessionDone.has(doneKey(entry))
+    && waitingOnYou(entry) && recentWaiting(entry) && waitingVisible(entry));
+  const waiting = dedupOpenEntries(entries).sort(waitingOrder);
+  const events = REM.shared ? [] : agOnDay(agendaEntries(), agToday()).filter(event => event.kind === "event")
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const counts = threadCounts();
+  const parts = [todayCrumb(), REM.shared ? "" : t(events.length === 1 ? "1 meeting today" : "{n} meetings today", { n: events.length }),
+    t("{n} need your reply", { n: counts.mine })].filter(Boolean);
+  const main = document.getElementById("main");
+  main.replaceChildren(el("article", { class: "home-brief" }, [...whyNotes(), sentNote(),
+    el("header", { class: "home-heading" }, [el("h1", { text: parts.join(" · ") }),
+      REM.as_of ? el("time", { datetime: REM.as_of, text: t("Updated {time}", { time: calendarDay(new Date().toISOString()) === agToday() ? agTime(REM.as_of) : fmtTime(REM.as_of) }) }) : null]),
+    homeSourceHealth(), REM.shared ? null : homeMeetings(events),
+    el("section", { class: "home-waiting" }, [el("header", {}, [el("h2", { text: t("Waiting on you today") }),
+      el("a", { class: "home-link", href: "#view=open", text: t("All to-dos ({n}) →", { n: counts.mine }) })]),
+      waiting.length ? el("ul", { class: "waiting-list" }, waiting.slice(0, 5).map(entry => waitingRow(entry, true)))
+        : el("p", { class: "quiet-line", text: t("Nothing waiting on you") })])]));
+  if (todayCal.expanded) tcalScroll();
 }
 function scheduleFailure() {
   const failure = REM.status?.schedule_failure;
@@ -1344,7 +1140,7 @@ function todayCrumb() {
   const day = calendarDay(REM.as_of), date = new Date(day + "T00:00:00Z"), locale = uiLanguage === "zh" ? "zh-CN" : "en-GB";
   const weekday = date.toLocaleDateString(locale, { weekday: "short", timeZone: "UTC" });
   const calendar = date.toLocaleDateString(locale, { day: "numeric", month: "long", timeZone: "UTC" });
-  return uiLanguage === "zh" ? calendar + " " + weekday : weekday + ", " + calendar;
+  return uiLanguage === "zh" ? weekday + " " + calendar : weekday + ", " + calendar;
 }
 // A face is a circle with initials; an overdue one wears a fuse ring burnt by overdue days / 14.
 const RING = 314.16;

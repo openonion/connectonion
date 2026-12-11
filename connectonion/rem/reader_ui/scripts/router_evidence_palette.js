@@ -68,6 +68,7 @@ function render() {
     });
     return;
   }
+  if (railActive() !== "today") todayCal.expanded = false;
   const curHash = location.hash;
   beginListRender(curHash, state);
   cacheChineseInterface();
@@ -684,14 +685,8 @@ function paletteResults(query, items) {
     .filter(row => row.score >= 0).sort((a, b) => b.score - a.score).slice(0, 12).map(row => row.item);
 }
 function onTodayCard(path, act) {
-  const run = () => {
-    dealCard(path);
-    const card = document.querySelector("#main .qcard.focal");
-    if (card?.dataset.path === path) act(card);
-  };
-  if (railActive() === "today") return run();
-  window.addEventListener("hashchange", run, { once: true });
-  location.hash = "";
+  const group = todayGroups(threadEntries().filter(entry => !isDone(entry))).find(group => group.r.path === path);
+  if (group) act(personCard(group, true, 1, 0));
 }
 // A closed dialog leaves the page in its "close" event, which the browser fires a task later. Until then its node is
 // still here: only an open one may stop a second ⌘K, or ⌘K right after a pick or Esc did nothing at all.
@@ -766,19 +761,22 @@ function openShortcuts() {
 function typingIn(target) {
   return !!target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']");
 }
-// J/K deal the next or previous card, S skips to the next, R replies. E closes the raised card when the focus is
-// in it or in the notice the last E left, so E, E, E works through the deck; from anywhere else it does nothing,
-// and nothing again while the card it closed is still leaving. Only on Today, never while typing.
+// Walk the same ordered requests on the keyboard as on screen.
 function todayKey(key) {
-  // J/K/S move through the list even with no drawer open: the list is the page's index now (owner, 2026-11-29).
-  if (key === "j" || key === "s") { dealNext(1); return true; }
-  if (key === "k") { dealNext(-1); return true; }
-  const card = document.querySelector("#main .qcard.focal");
-  if (!card) return false;
-  if (key === "r") card.reply();
-  else if (!card.classList.contains("leaving") && document.activeElement?.closest("#main .qcard.focal, #done-notice")) card.markDone();
-  else return false;
-  return true;
+  const rows = [...document.querySelectorAll(".home-waiting .waiting-row")];
+  if (!rows.length) return false;
+  const index = rows.findIndex(row => row.contains(document.activeElement));
+  if (["j", "k", "s"].includes(key)) {
+    const next = index < 0 ? (key === "k" ? rows.length - 1 : 0)
+      : (index + (key === "k" ? -1 : 1) + rows.length) % rows.length;
+    rows[next].querySelector(".waiting-subject").focus();
+    return true;
+  }
+  if (index < 0) return false;
+  const action = key === "e" ? rows[index].querySelector(".waiting-check:enabled")
+    : rows[index].querySelector(".waiting-action") || rows[index].querySelector(".waiting-subject");
+  action?.click();
+  return !!action;
 }
 document.addEventListener("keydown", event => {
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") { event.preventDefault(); openPalette(); return; }
@@ -1069,14 +1067,7 @@ document.addEventListener("keydown", ev => {
   if (document.querySelector("dialog[open]")) return;
   const cur = route();
   if (cur.view !== "open") return;
-  if (cur.item) {
-    openBatchQueue = null;
-    location.hash = openHref({ item: "" });
-  } else if (openMultiMode || openSelected.size > 0) {
-    openSelected.clear();
-    openMultiMode = false;
-    redrawKeepingScroll();
-  }
+  if (cur.item) location.hash = openHref({ item: "" });
 });
 
 document.addEventListener("click", followListLink);
@@ -1096,12 +1087,10 @@ window.addEventListener("resize", () => {
 // The privacy levels' page-wide wiring (#2840): close the menu, curtain whatever is drawn, lift a curtain.
 document.addEventListener("click", event => { if (!event.target.closest?.(".privacy-level-host")) document.querySelector(".privacy-menu") && togglePrivacyMenu(false); });
 document.addEventListener("click", event => {
-  if (!event.target.closest?.("#lang-progress")) document.querySelector(".lang-menu") && toggleLangMenu(false);
   if (!event.target.closest?.(".display-menu-host")) document.querySelector(".display-pop") && toggleDisplayMenu(false);
 });
 window.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
-  if (document.querySelector(".lang-menu")) toggleLangMenu(false);
   if (document.querySelector(".display-pop")) toggleDisplayMenu(false);
 });
 window.addEventListener("keydown", event => { if (event.key === "Escape" && document.querySelector(".privacy-menu")) togglePrivacyMenu(false); });

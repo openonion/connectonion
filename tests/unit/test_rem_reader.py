@@ -4996,11 +4996,9 @@ def test_the_day_plans_timed_proposals_are_todays_suggested_blocks():
       console.log(JSON.stringify({shown, dismissed: tcalSuggestions('2026-11-16').map(item => item.key), other: tcalSuggestions('2026-11-17')}));
     ''')
     assert result == {'shown': ['a'], 'dismissed': [], 'other': []}
-    # The cards first, then the calendar, then what is only read. #3470 gated the calendar to #view=agenda and the
-    # owner read that as the calendar deleted (#3603, 2026-12-01: «日历的 UI 为什么没有了呢»): it is always on Today.
     overview = page[page.index('function overview()'):page.index('function scheduleFailure()')]
-    assert 'showCalendar' not in overview
-    assert overview.index('class: "tgrid"') < overview.index('todayCalendar(), staleWidget(') < overview.index('todoSection()')
+    assert overview.index('homeMeetings(events)') < overview.index('class: "home-waiting"')
+    assert 'nightCard(' not in overview and 'todoSection(' not in overview
     assert 'yourDay()' not in page
 
 

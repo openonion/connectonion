@@ -413,6 +413,7 @@ function renderSettings() {
   skinRow.append(guide);
   foot.replaceChildren(
     row("Interface language", languageSwitch),
+    el("div", { id: "settings-lang-progress" }, langParts().parts),
     el("section", { class: "settings-appearance", "aria-labelledby": "appearance-title" }, [
       el("h3", { id: "appearance-title", text: t("Appearance") }), skinRow, row("Theme", themeSwitch), row("Reduce motion", motion)
     ]),
