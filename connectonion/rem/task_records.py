@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from .files import Notebook, RemError, atomic_write, maintenance_lock, read_json, state_path
+from .files import WRITE_WAIT_SECONDS, Notebook, RemError, atomic_write, maintenance_lock, read_json, state_path
 from .service import now
 
 VERBS = ('create', 'hand', 'ask', 'answer', 'context', 'done', 'ignore', 'reopen')
@@ -449,7 +449,7 @@ def _add_hand(root, plan, lines, key, receipt):
 
 
 def record_hand(root, receipt):
-    with maintenance_lock(root):
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         plan = _Plan(root)
         key = receipt['key']
         task_id = _add_hand(root, plan, {}, key, receipt)

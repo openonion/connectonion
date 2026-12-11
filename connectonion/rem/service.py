@@ -25,6 +25,7 @@ from httpx import RequestError
 from ..provider_credentials import ProviderCredentialError
 
 from .config import describe_levels, prepare, read_config, validate
+from .schedule import publish_after_round
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 from .mail import collect_mail
 from .mail_archive import archive_state, resume_stalled
@@ -84,7 +85,7 @@ MAX_LOOKBACK_DAYS = {"codex": 180, "claude-code": 180, "gmail": 730, "outlook": 
 READABLE = (*KINDS, *MAIL_KINDS, *CHAT_KINDS)
 
 
-def _is_default_owner_root(root: Path) -> bool:
+def is_default_owner_root(root: Path) -> bool:
     """True only for the owner's default ~/.co/rem notebook; custom/temp roots never inherit HOME defaults (#3375)."""
     return Path(root).expanduser().resolve() == (Path.home() / ".co" / "rem").resolve()
 
@@ -95,7 +96,7 @@ def subscriptions(root: Path) -> dict:
         raise RemError("Invalid subscriptions file; preserve it for diagnosis")
     since = (now() - timedelta(days=DEFAULT_LOOKBACK_DAYS)).isoformat()
     _home_wechat_ready = (Path.home() / ".co" / "wechat" / "keys.json").is_file()
-    _wechat_ready = _home_wechat_ready and _is_default_owner_root(root)
+    _wechat_ready = _home_wechat_ready and is_default_owner_root(root)
     defaults = {
         "codex": {"id": "codex", "kind": "codex", "root": str(codex_sessions_root()),
                   "project": None, "since": since, "max_lookback_days": MAX_LOOKBACK_DAYS["codex"],
@@ -131,7 +132,7 @@ def subscriptions(root: Path) -> dict:
     # enabled and consented on the default owner notebook or a notebook that already explicitly stored a
     # wechat subscription (#3281, #3375). An explicit `co rem sources remove wechat` stays off.
     wechat = defaults["wechat"] = {**wechat_defaults, **defaults["wechat"]}
-    if (_home_wechat_ready and (_is_default_owner_root(root) or "wechat" in saved)
+    if (_home_wechat_ready and (is_default_owner_root(root) or "wechat" in saved)
             and wechat.get("chats") == ["*"] and not wechat.get("unsubscribed")):
         wechat["enabled"] = True
         wechat["consented"] = True
@@ -441,6 +442,7 @@ def _active_scheduled_run(root: Path):
                  and record.get("host") == host and record.get("pid") and _run_alive(record, boot)), None)
 
 
+@publish_after_round
 def run_scheduled(root: Path, operation) -> dict | None:
     """Claim the whole scheduled round, including the gaps between its model turns."""
     if _scheduled_slot(root) is None:
@@ -484,9 +486,6 @@ def _finish_scheduled(root, slot, result):
         "last_scheduled_reason": reason, "last_scheduled_warning": maintenance.get("warning") or "",
         "last_scheduled_failure": next((row for row in maintenance.get("source_failures", [])
                                          if row.get("error") == reason), {})})
-    if result["outcome"] in ("completed", "partial"):
-        from .reader import refresh_remote
-        refresh_remote(root)
 
 
 def _wall_slot(day: datetime, value: str) -> datetime:

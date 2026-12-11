@@ -197,3 +197,13 @@ def test_stalled_import_requires_overdue_unimported_files_and_recovers_through_h
     assert post("codex") == (200, {"synced": True})
     assert refreshed == [("live", "full", "remote")]
     assert not any('Codex' in title for title in tasks(rows(tmp_path)))
+
+
+def test_connection_poll_and_layer_boundary():
+    from pathlib import Path
+    from connectonion.rem import connections
+    import inspect
+    script = Path(connections.__file__).with_name('reader_ui') / 'scripts/router_evidence_palette.js'
+    assert 'setInterval(refreshVisibleConnections, 60000)' in script.read_text()
+    assert 'cli.commands' not in inspect.getsource(connections.other_services)
+    assert 'service._' not in inspect.getsource(connections.rem_command)

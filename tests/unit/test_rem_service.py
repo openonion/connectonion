@@ -1924,7 +1924,12 @@ def test_scheduled_sync_and_native_round_refresh_remote_on_completion(tmp_path, 
     monkeypatch.setattr(schedule, '_exec_round', lambda *a, **kw: dict(done))
     monkeypatch.setattr(schedule, '_depth_slot', lambda *a, **kw: None)
     service.prepare(tmp_path)
-    service._finish_scheduled(tmp_path, datetime.now(timezone.utc), {'outcome': 'completed'})
+    monkeypatch.setattr(service, '_scheduled_slot', lambda root: datetime.now(timezone.utc))
+    def nested_round():
+        native.next_task(tmp_path)
+        schedule.exec_round(tmp_path, scheduled=False)
+        return {'outcome': 'completed'}
+    service.run_scheduled(tmp_path, nested_round)
     native.next_task(tmp_path)
     schedule.exec_round(tmp_path, scheduled=False)
-    assert seen == [('remote', 'full')] * 3
+    assert seen == [('remote',)] * 3

@@ -566,7 +566,7 @@ def test_completed_turn_requests_remote_after_receipt(tmp_path, monkeypatch):
     monkeypatch.setattr('connectonion.rem.reader.owner_changed', lambda root, builds: seen.append(
         (tuple(builds), read_json(state_path(root, 'last-turn.json'), {})['result'])))
     _turn_of(tmp_path, monkeypatch, [])
-    assert seen == [(('remote', 'full'), 'completed')]
+    assert seen == [(('remote',), 'completed')]
 
 
 def test_turn_publishes_readable_remote_generation_without_a_local_open(tmp_path, monkeypatch):
@@ -579,6 +579,8 @@ def test_turn_publishes_readable_remote_generation_without_a_local_open(tmp_path
 
     _turn_of(tmp_path, monkeypatch, [add_page])
     assert reader.page_path(tmp_path, 'live.html') is None
-    assert reader.saved(tmp_path, 'remote')['as_of'] == reader.saved(tmp_path, 'full')['as_of']
+    assert reader.saved(tmp_path, 'remote')['as_of'] and not reader.saved(tmp_path, 'full')
     assert '"mine": 1' in reader._read_page(tmp_path, reader.REMOTE_PAGE)
+    # Reading the remote shell requests any missing details through the normal cache path.
+    reader.cached_page(tmp_path, reader.REMOTE_PAGE)
     assert 'You owe Fern a review' in reader.page_record(tmp_path, 'people/fern.md')['record']['text']

@@ -82,7 +82,7 @@ def tally(root, outcomes):
     night = read_json(state_path(root, 'night.json'), {})
     saved = night.get('items', {})
     kinds = {key: entry['outcome']['kind'] for key, entry in saved.items()
-             if entry.get('day', night.get('date')) == night.get('date')}
+             if (entry.get('outcome') or {}).get('kind') and entry.get('day', night.get('date')) == night.get('date')}
     kinds.update({row['key']: row['kind'] for row in outcomes if row['key'] in kinds})
     return dict(Counter(kinds.values()))
 
@@ -172,22 +172,25 @@ def _outcomes(root, rows, candidates, existing, *, attempted, errors, stop):
     return items, list(selected.values())
 
 
-def legacy_marks(root, states):
-    """A saved pre-a17 verdict takes effect on first read only if its evidence still matches."""
-    saved = read_json(state_path(root, 'night.json'), {})
+def migrate_legacy_marks(root):
+    """Consume pre-a17 verdicts once, under the night writer lock."""
+    path = state_path(root, 'night.json')
+    saved = read_json(path, {})
     legacy = {key: entry for key, entry in saved.get('items', {}).items()
-              if entry['outcome']['kind'] == 'already_handled' and not entry.get('marked') and key not in states}
+              if (entry.get('outcome') or {}).get('kind') == 'already_handled' and not entry.get('marked')}
     if not legacy:
-        return {}
-    marks = {}
+        return
+    states = threads.listing(root)
     for row in today.queue(root, states=states):
         entry = legacy.get(row['key'])
-        if entry and entry['revision'] == _revision(row):
+        if entry and entry.get('revision') == _revision(row):
             for key in row['keys']:
                 if key not in states:
-                    marks[key] = {'state': 'done', 'device': 'REM', 'legacy': True, 'keys': row['keys'],
-                                  'at': entry['outcome'].get('prepared_at') or saved.get('date')}
-    return marks
+                    threads._set_state(root, key, 'done', keys=row['keys'], device='REM',
+                                       at=entry['outcome'].get('prepared_at') or saved.get('date'))
+    for entry in legacy.values():
+        entry['marked'] = True
+    write_json(path, saved)
 
 
 def undo_handled(root, keys):
@@ -195,8 +198,8 @@ def undo_handled(root, keys):
     changed = False
     for key in keys:
         entry = saved.get('items', {}).get(key)
-        if entry and entry['outcome']['kind'] == 'already_handled':
-            entry.update(marked=True, reopened=entry['revision'])
+        if entry and (entry.get('outcome') or {}).get('kind') == 'already_handled':
+            entry.update(marked=True, reopened=entry.get('revision'))
             changed = True
     if changed:
         write_json(state_path(root, 'night.json'), saved)
@@ -213,14 +216,14 @@ def _close_handled(root, items):
         if entry['outcome']['kind'] != 'already_handled':
             continue
         keys = entry['outcome']['keys']
-        if not prior.get('marked') or prior['revision'] != entry['revision']:
+        if not prior.get('marked') or prior.get('revision') != entry['revision']:
             for member in keys:
                 threads._set_state(root, member, 'done', keys=keys, device='REM')
         entry['marked'] = True
     # Retain the revision so Undo still wins a week later. Only today's receipt joins today's tally.
     marks = read_json(state_path(root, 'threads.json'), {})
     for key, entry in previous.items():
-        if key not in items and entry['outcome']['kind'] == 'already_handled' and marks.get(key, {}).get('device') == 'REM':
+        if key not in items and (entry.get('outcome') or {}).get('kind') == 'already_handled' and marks.get(key, {}).get('device') == 'REM':
             entry.setdefault('day', saved.get('date'))
             entry['marked'] = True
             items[key] = entry
@@ -231,9 +234,7 @@ def prepare(root, config, *, attempted=(), fetches=None, stop=''):
     from .store import refresh
     from .owner_today import refresh as owner_digest
     from .threads import migrate_marks
-    for key, mark in threads.listing(root).items():
-        if mark.get('legacy'):
-            threads._set_state(root, key, 'done', keys=mark['keys'], device='REM', at=mark['at'])
+    migrate_legacy_marks(root)
     migrate_marks(root)  # marks saved before they recorded their sources (#3174)
     owner_digest(root)   # .state/owner-today.md: what the owner did in the day, for every stage tonight
     fetches = {} if fetches is None else fetches
@@ -255,6 +256,6 @@ def failed(root, row, reason):
     saved = read_json(state_path(root, 'night.json'), {})
     keys = {threads.done_key(item['record'], item['text']) for item in row['obligations']}
     for entry in saved.get('items', {}).values():
-        if keys.intersection(entry['outcome']['keys']):
+        if keys.intersection((entry.get('outcome') or {}).get('keys', ())):
             entry['outcome'].update(kind='could_not_prepare', reason=reason)
     write_json(state_path(root, 'night.json'), saved)

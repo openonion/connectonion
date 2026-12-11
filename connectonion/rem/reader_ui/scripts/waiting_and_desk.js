@@ -332,6 +332,7 @@ function taskView(kind) {
         const question = history.find(m => m.kind === "ask" && m.q === answer.q);
         main.appendChild(el("p", {}, [question?.text, " · ", answer.text]));
       }
+      for (const failed of history.filter(m => m.retry)) main.appendChild(resumeFailure(failed));
       if (ask) main.appendChild(taskQuestionRow(ask, {compact: true, answered: render}));
       if (hand.key) main.appendChild(el("a", {href: openHref({item: hand.key}), text: t("Details →")}));
       return;

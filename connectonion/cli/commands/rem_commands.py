@@ -2165,7 +2165,7 @@ def make_rem_app(factory):
         _handle(ctx, operation, ["doctor"])
 
     @rem.command("headlines", cls=V("co rem headlines"))
-    def headlines(ctx: typer.Context, write: bool = typer.Option(False, "--write", help="Generate and save missing headlines")):
+    def headlines(ctx: typer.Context, write: bool = typer.Option(False, "--write", help="Generate and save missing headlines and Bot roles")):
         from ...rem.headlines import backfill
         def operation(root):
             report = backfill(root, write)

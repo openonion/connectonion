@@ -139,7 +139,8 @@ def test_conversation_shares_the_tasks_question_and_answer(root):
     assert messages[0]["task"] == task
     task_questions.answer(root, task, card["revision"], "Tuesday")
     assert not task_questions.pending(root)
-    assert bots.conversations(root)[bot][-1]["text"] == "Tuesday"
+    answer, failure = bots.conversations(root)[bot][-2:]
+    assert answer["text"] == "Tuesday" and failure["retry"]
     with pytest.raises(RemError):
         task_questions.answer(root, task, card["revision"], "Tuesday")
 
@@ -181,3 +182,33 @@ def test_chat_orders_receipt_steps_log_and_result_and_keeps_shared_projection_pr
     assert [m["kind"] for m in messages] == ["message", "started", "step", "completed"]
     assert messages[2]["text"] == "Reading files" and messages[-1]["text"] == "Reviewed the fern project"
     assert reader.snapshot(root)["bot_chats"] == {}
+
+
+@pytest.mark.parametrize('text,role', [('你答应 Michael 加看门狗、禁休眠并更新 HANDOFF.md','code'),
+                                      ('你答应 BREAD 合并 #2511 并纳入下一版本','code'),
+                                      ('Jiexuan 想让你审阅源码草稿并给出方向','code'),
+                                      ('Gabriella 想让你告知首选地点及地址用途','correspondence')])
+def test_owner_examples_and_preferred_role(root, text, role):
+    bots.provision(root)
+    cards = bots.active(root)
+    assert bots.recommend({'text': text}, cards) == 'bots/' + role
+    assert bots.recommend({'text': text, 'role': 'product'}, cards) == 'bots/product'
+
+
+def test_composer_failed_handoff_does_not_claim_sent(root, monkeypatch):
+    from connectonion.rem import tasks
+    bots.provision(root)
+    def busy(*args):
+        raise RemError('busy')
+    monkeypatch.setattr(tasks, 'start_handoff', busy)
+    with pytest.raises(RemError, match='busy'):
+        bots.send_message(root, 'bots/code', 'Hello')
+    assert not bots.conversations(root).get('bots/code')
+
+
+def test_choose_another_bot_while_queued(root):
+    from connectonion.rem import tasks
+    work = dict(key='item', keys=['item'], text='hello', title='hello')
+    first = tasks.reserve(root, work, bot='bots/code')
+    second = tasks.reserve(root, work, bot='bots/product', agent='claude')
+    assert (first['id'], 'bots/product', 'claude') == (second['id'], second['bot'], second['agent'])

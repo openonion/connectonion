@@ -24,7 +24,7 @@ Abstract — learn from pages
   abstract      Write decisions, settled knowledge, then principles from pages.
   decisions     Count decision and principle pages and decisions waiting. No model.
 Translate — put pages in your language
-  headlines     Preview or fill missing one-sentence to-do rows.
+  headlines     Preview or fill missing to-do headlines and Bot roles.
   translate     Translate every page not yet in your language, or one page.
 Tag — organise pages by tag
   tag           Tag every page that has no tag yet; a tag that names a person, organisation or project links to its page.
@@ -579,9 +579,9 @@ Preview missing obligation headlines in your reading language.
 Usage:    co rem headlines [--write]
 Example:  co rem headlines
           co rem headlines --write
-Options:  --write  Generate and save missing sentences in batches of 16 on the
+Options:  --write  Generate missing headlines and Bot roles in batches of 16 on the
                    notebook's translation model. Completed batches survive a retry.
-          Without --write, count missing headlines without a model call.
+          Without --write, count rows needing a headline or role without a model call.
 Back:     co rem --help
 ```
 

@@ -1579,7 +1579,7 @@ def test_writer_without_mail_index_renders_relative_notebook(notebook, monkeypat
         assert not view['drafts']
 
 
-def test_existing_handled_verdict_closes_on_first_read_and_undo_survives_next_turn(notebook, monkeypatch):
+def test_existing_handled_verdict_closes_at_migration_and_undo_survives_next_turn(notebook, monkeypatch):
     from connectonion.rem import threads, night, today
     from connectonion.rem.reader import snapshot
     from connectonion.rem.store import refresh
@@ -1589,6 +1589,8 @@ def test_existing_handled_verdict_closes_on_first_read_and_undo_survives_next_tu
     outcome = night._local_outcome(notebook, row)
     write_json(state_path(notebook, 'night.json'), {'date': service.notebook_today(notebook).isoformat(),
                'items': {row['key']: {'revision': night._revision(row), 'outcome': outcome}}})
+    assert not threads.listing(notebook)
+    night.migrate_legacy_marks(notebook)
     data = snapshot(notebook, local=True, today=True)
     assert data['threads'][row['key']]['device'] == 'REM'
     assert data['thread_counts']['mine'] == 0 and data['today_queue'][0]['closed']
@@ -1604,3 +1606,25 @@ def test_night_tally_keeps_a_draft_after_its_row_leaves_the_queue(notebook):
     data = snapshot(notebook, local=True, today=True)
     assert data['night_counts']['prepared'] == 1
     assert data['night_outcomes'] == []
+
+
+def test_legacy_verdict_only_closes_during_migration(notebook):
+    from connectonion.rem import night, today, threads
+    page = 'people/mara.md'
+    Notebook(notebook).write(page, '# Mara\n\n## Open threads\n- You owe Mara tea.\n')
+    row, = today.queue(notebook)
+    write_json(state_path(notebook, 'night.json'), {'items': {'broken': {}, row['key']: {
+        'outcome': {'kind': 'already_handled'}, 'revision': night._revision(row)}}})
+    assert not threads.listing(notebook)
+    night.migrate_legacy_marks(notebook)
+    assert threads.listing(notebook)[row['key']]['state'] == 'done'
+    threads.set_state(notebook, row['key'], 'open')
+    night.migrate_legacy_marks(notebook)
+    assert not threads.listing(notebook)
+
+
+def test_incomplete_verdict_can_be_counted_and_replaced(notebook):
+    from connectonion.rem import night
+    write_json(state_path(notebook, 'night.json'), {'items': {'broken': {}}})
+    assert night.tally(notebook, []) == {}
+    night._close_handled(notebook, {})

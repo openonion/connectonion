@@ -56,6 +56,6 @@ Open **Bots** to see the latest message and time in each conversation. A dot bes
 
 On an unfinished item, **Hand to 往来管家** sends the work to that Bot. **Other Bots** lists the other active cards. The Host reads the chosen card’s `harness` and records the Bot and runtime on the execution receipt. Existing cards without a harness use `codex`.
 
-A hand-off opens its Task in To-do. The chat shows the Bot’s progress, result and questions in time order. Answer a question in either place. Both views read the answer from the Task history. When the asking receipt has a reachable session, the Host runs the answer with that session’s runtime and working directory.
+A hand-off opens its Task in To-do. The chat shows the Bot’s progress, result and questions in time order. Answer a question in either place. Both views read the answer from the Task history. The reader posts the answer to `/rem/task-answer`. The Host waits for the asking run to finish, then resumes its session in the same runtime and working directory. If delivery fails, **Retry** on the Task or in the conversation uses the saved answer.
 
-Typing a message in the live reader adds it to `.state/bots/<slug>/messages.jsonl` and starts a free-text task. Owner snapshots carry the conversation and its results. Sending requires the live reader.
+Sending a message in the live reader starts a free-text task and then records the message in `.state/bots/<slug>/messages.jsonl`. Owner snapshots carry the conversation and its results. Sending requires the live reader.

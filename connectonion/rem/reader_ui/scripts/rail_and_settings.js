@@ -156,6 +156,7 @@ function botMessages(r) {
 }
 function botMessageText(m) {
   if (m.kind === "hand") return t("Over to you: {task}", {task: m.text});
+  if (m.retry && m.text) return m.text;
   if (m.kind === "started") return t("Started working.");
   if (m.kind === "done") return t("Done");
   if (["stopped", "timed-out", "failed"].includes(m.kind)) return t("I could not finish this time.");
@@ -205,13 +206,27 @@ function botCard(r) {
 function botTime(at) {
   return new Date(at).toLocaleString(uiLocale(), {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
 }
+function resumeFailure(m) {
+  const reason = el("span", {role: "status", text: m.text || t("I could not finish this time.")});
+  const retry = liveHere() ? el("button", {type: "button", class: "btn-quiet", text: t("Retry")}) : null;
+  if (retry) retry.onclick = async () => {
+    retry.disabled = true;
+    const reply = await hostPost("/rem/task", {id: m.receipt, action: "retry"});
+    if (!reply.ok || reply.result === "failed") {
+      retry.disabled = false;
+      reason.textContent = reply.reason || reply.error || t("Could not do that. Try again.");
+    }
+  };
+  return el("div", {}, [reason, retry]);
+}
 function botBubble(m, draw) {
   const owner = ["hand", "answer", "message"].includes(m.kind);
   const text = botMessageText(m);
   const body = m.kind === "hand" ? el("a", { href: "#view=open&" + new URLSearchParams({task: m.task}), text }) : el("span", {text});
   const question = m.kind === "ask" && REM.task_questions?.find(q => q.task === m.task && q.q === m.q);
+  const retry = m.retry ? resumeFailure(m) : null;
   return el("li", {class: "bot-bubble " + (owner ? "owner" : "bot")}, [
-    question ? taskQuestionRow(question, {compact: true, answered: draw}) : body,
+    question ? taskQuestionRow(question, {compact: true, answered: draw}) : retry || body,
     m.kind === "completed" ? seeResult({id: m.receipt, title: text, result: "completed", report: m.report})[0] : null,
     el("time", {datetime: m.at, text: botTime(m.at)})]);
 }

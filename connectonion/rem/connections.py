@@ -46,7 +46,7 @@ def account_rows(root):
 
 
 def rem_command(root):
-    return "co rem" if service._is_default_owner_root(root) else f"co rem --root {shlex.quote(str(root.resolve()))}"
+    return "co rem" if service.is_default_owner_root(root) else f"co rem --root {shlex.quote(str(root.resolve()))}"
 
 
 def local_rows(root, sources):
@@ -115,16 +115,16 @@ def connections(root, *, sources=None, stale=None):
 
 
 def other_services():
-    from ..cli.commands.status_commands import _selected_credential_values
+    from ..environment import process_environment, read_env_file, selected_env_file, configured_secret
     required = {"slack": ["SLACK_BOT_TOKEN"], "asana": ["ASANA_ACCESS_TOKEN"],
                 "notion": ["NOTION_API_KEY"], "feishu": ["FEISHU_APP_ID", "FEISHU_APP_SECRET"],
                 "lark": ["LARK_APP_ID", "LARK_APP_SECRET"]}
-    values = _selected_credential_values(tuple(key for keys in required.values() for key in keys))
+    sources = (process_environment(), read_env_file(selected_env_file()))
     encrypted = set(stored_names(global_config_dir()))
     notion = resolve_provider_credentials("notion")
     rows = []
     for key, keys in required.items():
-        saved = all(values.get(k) or k.lower() in encrypted for k in keys)
+        saved = all(k.lower() in encrypted or any(configured_secret(src.get(k)) for src in sources) for k in keys)
         if key == "notion":
             saved = saved or notion.get("ACCESS_TOKEN") or notion.get("REFRESH_TOKEN")
         fix = key + "_auth"

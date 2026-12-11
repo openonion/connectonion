@@ -76,8 +76,6 @@ def listing(root):
                 value.update(returned_at=max(row['time'] for row in newer), reason='new_mail', reopened_by=newer[-1])
             elif value['state'] == 'skipped' and put_off_over(value):
                 value['returned_at'] = value['until']
-    from .night import legacy_marks
-    found.update(legacy_marks(root, found))
     return found
 
 

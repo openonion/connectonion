@@ -159,24 +159,26 @@ def runtime(root, bot):
 
 
 ROLE_WORDS = (
-    ("correspondence", r"\b(reply|replies|email|correspondence|meeting|schedule)\b|回复|邮件|会议"),
-    ("code", r"\b(code|repo|repository|pr|bug|github|pull request)\b|代码|仓库"),
-    ("research", r"\b(research|investigate|compare|comparison)\b|研究|调查|比较"),
-    ("product", r"\b(product|spec|design)\b|产品|设计|需求"),
+    ("code", r"(?<![a-z])(?:code|repo(?:sitory)?|pr|merge|ci|handoff|deploy(?:ment)?|bug|github|pull request)(?![a-z])|#\d+|源码|代码|合并|仓库"),
+    ("correspondence", r"\b(reply|replies|respond|answer|confirm(?:ation)?|availability|available|email|meeting|schedule)\b|问|想知道|告知|回复|确认|约|邮件|会议"),
+    ("research", r"\b(research|investigate|compare|comparison)\b|调研|调查|对比|比较"),
+    ("product", r"\b(spec|specification|design)\b|产品决策|设计"),
 )
 
 
 def recommend(row, cards):
     if not cards:
         return None
+    by_role = {card.get("role"): card["record"] for card in reversed(cards)}
+    if preferred := by_role.get(row.get("role") or ""):
+        return preferred
     signals = [str(row.get("outcome", {}).get("kind", "")), str(row.get("kind", ""))]
     if row.get("outcome", {}).get("kind") == "prepared" or row.get("reply", {}).get("state") == "queued":
         signals.append("reply")
     if row.get("repository") or row.get("repo"):
         signals.append("repo")
-    signals.extend([" ".join(row.get("tags", [])), row.get("text", "")])
+    signals.extend([row.get("headline", ""), row.get("text", ""), " ".join(row.get("tags", []))])
     role = next((role for signal in signals for role, words in ROLE_WORDS if re.search(words, signal, re.I)), "")
-    by_role = {card.get("role"): card["record"] for card in reversed(cards)}
     return by_role.get(role) or by_role.get("context_manager") or cards[0]["record"]
 
 
@@ -189,12 +191,13 @@ def send_message(root, bot, text):
     key = "message:" + uuid4().hex
     work = {"key": key, "keys": [key], "title": text.splitlines()[0], "text": text, "task": {"prompt": text}}
     receipt = tasks.reserve(root, work, agent=agent, bot=bot)
+    started = tasks.start_handoff(root, receipt)
     path = state_path(root, bot + "/messages.jsonl")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as log:
         log.write(json.dumps({"kind": "message", "at": receipt["queued_at"], "text": text,
                               "receipt": receipt["id"]}, ensure_ascii=False) + "\n")
-    return tasks.start_handoff(root, receipt)
+    return started
 
 
 def _log(path):
@@ -236,6 +239,8 @@ def _receipt_messages(path, receipt, reports):
         result = receipt["result"]
         summary = tasks._project(receipt).get("summary", "")
         message = {"kind": result, "text": summary, "at": receipt["finished_at"], "receipt": receipt["id"]}
+        if result in tasks.FAILED and receipt.get("answer_q") and path.parent.parent.name != "history":
+            message.update(retry=True, text=receipt.get("reason", ""), task=receipt["decision_task"])
         if result == "completed" and reports:
             message["report"] = tasks._report(receipt)
         yield message

@@ -360,7 +360,7 @@ def test_old_obligation_folds_and_automated_candidate_is_excluded(tmp_path):
     prepare(tmp_path)
     book = Notebook(tmp_path)
     book.write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern slides due 2026-11-10.\n'
-               '- You owe Fern notes since 2026-11-11.\n')
+               '- You owe Fern notes since 2026-11-09.\n')
     book.write('people/notices.md', '# Notices\n- Correspondent classification: automated candidate; not verified as a person.\n'
                '\n## Open threads\n- You owe Notices an access review.\n')
     rows = today.queue(tmp_path, as_of=date(2026, 12, 11))
@@ -379,11 +379,11 @@ def test_relayed_notices_and_labelled_vendor_pitch_leave_personal_request(tmp_pa
     assert [row['text'] for row in queue(tmp_path)] == ['Fern asked you to send the report.']
 
 
-def test_recent_activity_does_not_put_past_event_on_home(tmp_path):
+def test_recent_activity_keeps_past_event_visible(tmp_path):
     from datetime import date
     from connectonion.rem.today import queue
     prepare(tmp_path)
     Notebook(tmp_path).write('people/fern.md', '# Fern\n\n## Open threads\n'
                              '- Fern asked you to attend the meeting on November 1, 2026; last moved 2026-12-09.\n')
     row = queue(tmp_path, as_of=date(2026, 12, 11))[0]
-    assert row['bucket'] == 'backlog' and not row['section']
+    assert row['bucket'] == 'mine' and row['section'] == 'morning'

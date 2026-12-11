@@ -24,14 +24,14 @@ co rem headlines
 co rem headlines --write
 ```
 
-The first command counts missing headlines without calling a model. The second uses
+The first command counts rows missing a headline or a suitable active Bot role without calling a model. The second uses
 the notebook’s configured translation model in batches of 16. It saves each complete
 batch, so rerunning picks up the remaining items. New obligations get their headline
 in the night’s page-writing turn. The backfill preserves the original pages.
 
 Waiting on others shows threads with a person or organisation. Session requests
 about a repository or project remain in Memory. Each waiting list folds items
-older than 30 days under its own Backlog.
+whose latest activity is older than 30 days under its own Backlog. Overdue and reopened items stay visible.
 
 ## Try Task storage in SQLite
 
@@ -2063,7 +2063,7 @@ pinned to that edge: it comes into view with the draft.
   Today's own **Gone quiet** fold leaves these promises out, so an item is one row on the page; Waiting's section
   lists them. A fold draws its rows when it is first opened. The Projects headline names
   only a live late promise in red and mentions stale ones in grey; both read the thread's last cited message.
-  An old due or event date can place a promise in Backlog even without a dated message. **Still open** is kept on this
+  Backlog uses the most recent activity date. Overdue promises and items reopened by new mail stay visible. **Still open** is kept on this
   device with its day and holds for another 60 days, then Today asks again. Stale promises are counted with the
   quiet threads everywhere else too: not in the Waiting count, not red on **Waiting on you** or the People list.
   **The night chart gives its row back** when the last three nights hold fewer
@@ -2072,8 +2072,10 @@ pinned to that edge: it comes into view with the draft.
   in Today*, the same count as the side line) and the people waiting take the row.
 </details>
 
-- **Hand to [Bot name]** starts work on an unfinished row. REM suggests an active Bot using the row’s prepared work, repository, tags and words. **Other Bots** lets you choose a different colleague.
-  The live reader posts `{"action":"run","key":"…","bot":"bots/correspondence"}` to `/rem/task`. The Host reads the card’s `harness`, which defaults to `codex`. The receipt keeps the Bot and runtime together. Older pages can still send `agent`, and notebooks with no active Bots retain the two runtime choices.
+- **Hand to [Bot name]** starts work on an unfinished row. The nightly headline and `co rem headlines --write` save the active Bot role that fits the obligation. When that role is unavailable, REM uses the prepared work, repository, tags and wording. **Other Bots** lets you choose a different colleague.
+  The owner reader posts the Task ID, question revision and selected option to `/rem/task-answer`. It saves the answer and continues the asking Bot session once its run finishes. Failed continuations can be retried from the Task or the Bot conversation.
+
+  The live reader posts `{"action":"run","key":"…","bot":"bots/correspondence"}` to `/rem/task`. Set `harness: codex` or `harness: claude` in the Bot card’s YAML header to choose its runtime. The Host uses `codex` when the `harness` field is absent. The receipt keeps the Bot and runtime together. Older pages can still send `agent`, and notebooks with no active Bots retain the two runtime choices.
   The row names the Bot while it works. **See result** opens its report, and **Take back** returns the item to you. In a saved snapshot (no Host, or a `file://` page) the
   closes and hand-offs are still shown but disabled, since nothing would carry a snapshot's mark to the notebook:
   each button says why when pointed at, and each card, band and fold says once, in words, *This is an offline

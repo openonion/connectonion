@@ -144,7 +144,7 @@ def _items(records, found, first, language):
         labels = headlines.page_headlines(record['text'], language)
         for text in census.threads(record['text']):
             if census.direction(text, first) != 'third':
-                yield {**record, 'title': title}, text, census._thread_sources(record['text']), labels.get(text, '')
+                yield {**record, 'title': title}, text, census._thread_sources(record['text']), labels.get(text, {})
 
 
 def _source_day(source, db, contexts):
@@ -175,22 +175,34 @@ def _entries(root, records, today, contexts, states, db, found):
         times = [_source_day(sources.get(n, ''), db, contexts) for n in census.CITATION.findall(text)]
         times = [day for day in times if day and _valid_day(day) and day <= today.isoformat()]
         returned = states.get(key, {}).get('returned_at')
-        since = returned[:10] if returned else max(times, default='') or since
+        since = max(since, *times, (returned or '')[:10])
         direction = census.direction(text, first)
         quiet = bool(not returned and since and not due and (today - date.fromisoformat(since)).days > 60)
-        activity = due or event or since or found[record['path']].get('last', '')
-        backlog = direction in ('mine', 'theirs') and activity and activity < (today - timedelta(days=30)).isoformat()
+        activity = max(due, event, since, found[record['path']].get('last') or '')
+        backlog = (direction in ('mine', 'theirs') and not returned and not (due and due < today.isoformat())
+                   and activity and activity < (today - timedelta(days=30)).isoformat())
         bucket = 'backlog' if backlog else 'quiet' if quiet else 'other' if direction == 'plain' else direction
         rows.append({'bucket': bucket, 'key': key, 'keys': [key], 'record': record['path'], 'text': text, 'title': record['title'],
-                     'headline': headline, 'dir': direction, 'since': since, 'due': due, 'quiet': quiet,
+                     'headline': headline.get('headline', ''), 'role': headline.get('role', ''), 'dir': direction, 'since': since, 'due': due, 'quiet': quiet,
                      'closed': threads.blocked(root, key, states=states),
                      'reply': _reply(root, sources, text, addresses, db, direction), 'sources': sources,
                      'sender': _offered(senders, addresses, notices)})
     rows = _grouped(rows, owner, first)
     _waiting_counterparts(rows, records, found, owner, first)
+    from .bots import parse_card
+    active_roles = set()
+    for record in records:
+        if record['path'].startswith('bots/'):
+            fields = record.get('bot') or parse_card(record['text'])[0]
+            if fields.get('status', 'active') == 'active':
+                active_roles.add(fields.get('role'))
     for row in rows:
-        if not row['headline']:
-            row['headline'] = saved.get(headlines.cache_key(row), '')
+        cached = saved.get(headlines.cache_key(row), {})
+        if isinstance(cached, str):
+            cached = {'headline': cached}
+        row['headline'] = row['headline'] or cached.get('headline', '')
+        if row['role'] not in active_roles:
+            row['role'] = cached.get('role', '')
     return rows
 
 

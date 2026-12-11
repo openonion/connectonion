@@ -1150,5 +1150,5 @@ if (REM?.live) {
   window.addEventListener("focus", refreshVisibleConnections);
   window.addEventListener("hashchange", refreshVisibleConnections);
   setTimeout(refreshVisibleConnections, 0);
-  setInterval(refreshVisibleConnections, 10000);
+  setInterval(refreshVisibleConnections, 60000);
 }

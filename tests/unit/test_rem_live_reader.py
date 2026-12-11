@@ -1078,9 +1078,12 @@ def test_first_paint_dates_the_html_when_manifest_has_advanced(host, cache, cloc
     from datetime import datetime, timezone
     old = datetime.fromtimestamp(clock[0] - 3600, timezone.utc).isoformat()
     fresh = datetime.fromtimestamp(clock[0], timezone.utc).isoformat()
+    reader._publish(host.root, {'live': reader._render(host.root, 'live', old)}, reader.reader_version(host.root))
+    old_manifest = reader._manifest(host.root)
     reader._publish(host.root, {'live': reader._render(host.root, 'live', fresh)}, reader.reader_version(host.root))
-    old_html = reader._render(host.root, 'live', old)[0]['live.html']
-    monkeypatch.setattr(reader, '_saved_page', lambda root, name: old_html)
+    new_manifest = reader._manifest(host.root)
+    manifests = iter([old_manifest])
+    monkeypatch.setattr(reader, '_manifest', lambda root: next(manifests, new_manifest))
     page, _ = reader.cached_page(host.root, 'live.html')
     assert 'id="rem-build-time"' in page.partition('<div class="app">')[0]
 
@@ -1111,3 +1114,12 @@ def test_bot_handoff_and_composer_use_the_card_and_leave_a_conversation(host, mo
     assert message["prompt"] == "Find an earlier slot" and message["agent"] == "claude"
     assert "Find an earlier slot" in (host.root / ".state/bots/correspondence/messages.jsonl").read_text()
     assert [m["kind"] for m in bots.conversations(host.root)[bot]] == ["hand", "message"]
+
+
+def test_live_build_time_uses_published_generation(host, cache, clock):
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(clock[0] - 3600, timezone.utc).isoformat()
+    html = '<body>const REM = {"as_of":"2099-01-01T00:00:00Z"}</body>'
+    reader._publish(host.root, {'live': ({'live.html': html}, stamp, 1)}, reader.reader_version(host.root))
+    page, _ = reader.cached_page(host.root, 'live.html')
+    assert stamp in page

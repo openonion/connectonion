@@ -98,3 +98,48 @@ def test_real_help_passes_cli_audit():
     output = CliRunner().invoke(app, ['rem', 'headlines', '--help'])
     page = audit.Page(output.exit_code, output.stdout)
     assert audit.check(name, page, {name: page}) == []
+
+
+def test_recent_evidence_overdue_and_returned_stay_visible(tmp_path):
+    from connectonion.rem import threads
+    prepare(tmp_path)
+    page = 'people/fern.md'
+    texts = ['You owe Fern an invoice due 2026-10-15.',
+             'You owe Fern slides for meeting on 2026-10-16 [1].',
+             'You owe Fern a quote since 2026-09-01.']
+    Notebook(tmp_path).write(page, '# Fern\n\n## Open threads\n- ' + '\n- '.join(texts) +
+                             '\n\n## Sources\n- [1] gmail:chase\n')
+    rows = today.queue(tmp_path, contexts={'gmail:chase': {'time': '2026-12-11'}},
+                       states={threads.done_key(page, texts[2]): {'state': 'done', 'returned_at': '2026-10-01'}},
+                       as_of=date(2026, 12, 12))
+    assert {r['text']: r['bucket'] for r in rows} == dict.fromkeys(texts, 'mine')
+
+
+def test_role_backfills_existing_headline_once(tmp_path, monkeypatch):
+    import json
+    from connectonion.rem import bots, headlines, runner
+    prepare(tmp_path)
+    bots.provision(tmp_path)
+    book = Notebook(tmp_path)
+    book.write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern a patch.\n  <!-- headline[en]: Send patch -->\n')
+    def run(directory, prompt, config, stage):
+        assert 'code' in prompt and 'correspondence' in prompt
+        (directory / 'headlines.json').write_text(json.dumps({'0': {'headline': 'Different', 'role': 'code'}}))
+    monkeypatch.setattr(runner, 'run_task', run)
+    assert headlines.backfill(tmp_path, write=True)['written'] == 1
+    row, = today.queue(tmp_path)
+    assert (row['headline'], row['role']) == ('Send patch', 'code')
+    assert headlines.backfill(tmp_path, write=True)['written'] == 0
+    book.write('people/fern.md', book.read('people/fern.md') + '  <!-- role: correspondence -->\n')
+    assert today.queue(tmp_path)[0]['role'] == 'correspondence'
+
+
+def test_backfill_replaces_retired_inline_role(tmp_path, monkeypatch):
+    from connectonion.rem import bots, headlines
+    prepare(tmp_path)
+    bots.provision(tmp_path)
+    Notebook(tmp_path).write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern a patch.\n'
+                             '  <!-- headline[en]: Send patch -->\n  <!-- role: retired_role -->\n')
+    monkeypatch.setattr(headlines, 'generate', lambda *args: [{'headline': 'Send patch', 'role': 'code'}])
+    assert headlines.backfill(tmp_path, write=True)['written'] == 1
+    assert headlines.backfill(tmp_path, write=True)['written'] == 0
