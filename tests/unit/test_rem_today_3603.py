@@ -117,15 +117,22 @@ def test_a_night_of_runs_with_no_token_count_does_not_say_no_model_call():
 
 def test_todays_second_row_design_is_gone_from_the_page():
     page = TEMPLATE.read_text()
-    # One builder for a waiting item, used by both places.
-    assert 'function bauRow(' in page and page.count('bauRow(entry, {') >= 2
-    assert 'function todayLine(' in page and 'todayLine(row, i, rows.length)' in page
-    for gone in ('function compactRow(', 'function rowMenu(', 'function rowAction(', 'function rowAsk(',
-                 '.today-brief .row-who', '.today-brief .row-ask', '.today-brief .src-box', '.today-brief .row-acts', '.today-brief .row-menu'):
-        assert gone not in page, gone
-    # The calendar is a part of Today again, not something drawn only at the agenda address.
-    assert 'showCalendar ? todayCalendar() : null' not in page
-    assert re.search(r'\n\s*todayCalendar\(\), staleWidget\(', page)
+    assert 'waitingRow(entry, true)' in page and 'entries.map(entry => waitingRow(entry))' in page
+    start = page.index('function waitingRow(')
+    row = page[start:page.index('function bauRenderDetail', start)]
+    for removed in ('bau-selbox', 'taskStatusNode', 'bau-snip', 'Batch select'):
+        assert removed not in row
+    assert 'todayCal.expanded ? todayCalendar() : null' in page
+
+
+def test_waiting_order_and_backlog_follow_the_notebook_bucket():
+    result = _run_reader_js(_functions('waitingOrder', 'inBacklog') + """
+      const item = (id, due, since, bucket) => ({id, row: {bucket}, t: {dir: 'mine', due, since}});
+      const list = [item('new', '', '23', 'mine'), item('due', '05', '24', 'mine'),
+        item('first', '03', '29', 'mine'), item('saved', '', '08', 'backlog'), item('fresh', '', '27', 'mine')];
+      console.log(JSON.stringify(list.filter(row => !inBacklog(row)).sort(waitingOrder).map(row => row.id)));
+    """)
+    assert result == ['first', 'due', 'fresh', 'new']
 
 
 def _notebook(root: Path) -> None:
@@ -153,77 +160,25 @@ def _notebook(root: Path) -> None:
         weather.get_json = real
 
 
-ROW_SHAPE = """sel => {
-  const row = document.querySelector(sel);
-  if (!row) return null;
-  const css = (node, ...keys) => { const s = getComputedStyle(node); return keys.map(key => s[key]).join('|'); };
-  const main = row.querySelector('.bau-main'), what = row.querySelector('.what');
-  return {classes: [...row.classList].filter(name => name.startsWith('bau-') || name === 'thread').sort().join(' '),
-    parts: ['.bau-circle', '.bau-main', '.what', '.bau-who a', '.bau-right', '.bau-rest', '.bau-rest .when', '.bau-hover-acts']
-      .filter(part => row.querySelector(part)),
-    acts: [...row.querySelectorAll('.bau-hover-acts button')].map(button => button.textContent.trim()),
-    shown: getComputedStyle(row.querySelector('.bau-hover-acts')).visibility,
-    list: !!row.closest('.bau-group.task-band') && !!row.closest('ul.bau-list'),
-    shadow: getComputedStyle(row.closest('.bau-group')).boxShadow !== 'none',
-    type: css(what, 'fontSize', 'fontWeight', 'lineHeight', 'color'), circle: css(row.querySelector('.bau-circle'), 'width', 'height', 'borderRadius'),
-    who: css(row.querySelector('.bau-who'), 'height', 'backgroundColor', 'fontSize'), height: Math.round(row.getBoundingClientRect().height)};
-}"""
-
-
-def test_today_rows_are_waiting_rows_and_the_calendar_and_weather_are_on_today(tmp_path):
+def test_home_opens_the_week_and_shares_its_rows_with_to_do(tmp_path):
     root = tmp_path / "rem"
     _notebook(root)
     html_path = tmp_path / "reader.html"
     html_path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
     pw, browser, page = _open_rendered(html_path, 1440, 900)
     try:
-        page.evaluate("() => { REM.live = true; location.hash = '#'; render(); }", isolated_context=False)
-        page.locator("#main .today-brief .today-row[data-path]").first.wait_for()
-        today = page.evaluate(ROW_SHAPE, "#main .today-brief .today-row[data-path]", isolated_context=False)
-        around = page.evaluate("""() => ({
-          rows: document.querySelectorAll('#main .today-brief .today-row[data-path]').length,
-          old: document.querySelectorAll('#main .today-brief .row-who, #main .today-brief .row-acts, #main .today-brief .src-box').length,
-          reason: document.querySelector('#main .today-brief .today-row .row-reason')?.textContent || '',
-          calendar: !!document.getElementById('today-calendar'),
-          below: (document.getElementById('today-calendar')?.getBoundingClientRect().top || 0) > document.querySelector('.today-brief').getBoundingClientRect().bottom - 1,
-          strip: document.querySelectorAll('#today-calendar .tcal-strip .cal-jump').length,
-          stripWeather: document.querySelectorAll('#today-calendar .tcal-strip .cal-wx').length,
-          side: !!document.querySelector('.tgrid .side .tnext'),
-          sideWeather: document.querySelector('.tnext .tnext-wx')?.textContent || '',
-          sideDays: document.querySelectorAll('.tnext .tnext-strip .tnext-day .cal-wx').length,
-          overflow: document.documentElement.scrollWidth > innerWidth})""", isolated_context=False)
-        # Hover adds Snooze and Details in the place the row keeps for them; the row does not change height.
-        first = page.locator("#main .today-brief .today-row[data-path]").first
-        first.hover()
-        hovered = page.evaluate(ROW_SHAPE, "#main .today-brief .today-row[data-path]", isolated_context=False)
-        # The line's sentence opens its thread beside the list, as the row always did.
-        path = first.get_attribute("data-path")
-        first.locator(".today-row-open").click()
-        page.wait_for_timeout(300)
-        opened = page.evaluate("() => document.querySelector('#today-detail .qcard')?.getAttribute('data-path') || null", isolated_context=False)
-        page.evaluate("() => { location.hash = '#view=open'; }", isolated_context=False)
-        page.locator("#main .bau-open .bau-row").first.wait_for()
-        waiting = page.evaluate(ROW_SHAPE, "#main .bau-open .bau-row", isolated_context=False)
+        page.locator(".home-meetings .home-link").click()
+        assert page.locator("#today-calendar .agenda-week").is_visible()
+        page.locator(".home-meetings .home-link").click()
+        assert page.locator("#today-calendar").count() == 0
+        assert page.locator(".night-card, .tgrid, .tnext, .deal").count() == 0
+        page.locator(".home-waiting .home-link").click()
+        assert page.get_by_role("tab").count() == 2
+        assert page.locator(".waiting-row").first.is_visible()
+        assert page.locator(".waiting-row .bau-snip, .bau-selbox").count() == 0
     finally:
         browser.close()
         pw.stop()
-
-    assert around['rows'] >= 2 and around['old'] == 0, around
-    # The same row: the same parts in the same list, drawn by the same rules. Today's has no batch box, so it says
-    # bau-solo and nothing else differs.
-    assert today['classes'].replace(' bau-solo', '') == waiting['classes'], (today, waiting)
-    assert today['parts'] == waiting['parts'] and today['acts'] == waiting['acts'] and len(today['acts']) == 2, (today, waiting)
-    assert today['list'] and waiting['list'] and today['shadow'] and waiting['shadow']
-    assert (today['type'], today['circle'], today['who']) == (waiting['type'], waiting['circle'], waiting['who']), (today, waiting)
-    assert today['shown'] == 'hidden' and hovered['shown'] == 'visible' and hovered['height'] == today['height'], (today, hovered)
-    assert around['reason'], 'the grey line that says why it is up here is part of the shared row'
-    assert opened == path
-    # The calendar is under the cards again, with the week's weather in its strip; the side card says today's
-    # weather once and each day's high under its dots.
-    assert around['calendar'] and around['below'] and around['strip'] == 7, around
-    assert around['stripWeather'] >= 5 and around['side'] and around['sideDays'] >= 5, around
-    assert 'Wellington' in around['sideWeather'] and '°' in around['sideWeather'], around
-    assert not around['overflow']
 
 
 def test_ready_and_old_failure_are_not_failed_work_tonight():

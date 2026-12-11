@@ -66,12 +66,7 @@ def test_owner_record_falls_back_by_owner_email_when_marker_absent(tmp_path, mon
 
 
 def test_bauhaus_waiting_two_screen_and_today_strip_in_template(tmp_path):
-    """Rendered snapshot carries self-healed owner and Bauhaus two-screen Waiting hooks.
-
-    Today's numbered flipper (`bauTodayStrip`) went on 2026-11-29 with the deck it flipped: the page's
-    index is now the four-row list (`today-rows`), and a second numbered hierarchy over the same items
-    was the duplication the art-director review named. Waiting keeps its own two-screen strip.
-    """
+    """Home shares its actionable rows with the two-tab To-do view."""
     root = tmp_path / "rem"
     _build_invented_notebook(root)
     html = render(root, live=False)
@@ -79,5 +74,7 @@ def test_bauhaus_waiting_two_screen_and_today_strip_in_template(tmp_path):
     assert "function bauRenderDetail(" in html
     assert '"thread_counts":' in html
     assert "function bauTodayStrip(" not in html
-    assert 'class: "threads bau-list today-rows"' in html   # the Waiting-for-you list, on Today (#3603)
+    assert 'class: "threads bau-list today-rows"' not in html
+    assert 'waiting.map(entry => waitingRow(entry, true))' in html
+    assert 'entries.map(entry => waitingRow(entry))' in html
     assert ".deck:has(.qcard ~ .qcard)::before" not in html

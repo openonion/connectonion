@@ -1,9 +1,4 @@
-"""Opening a Today row must never blank the page — on a snapshot most of all.
-
-Owner, 2026-11-30: on a rendered snapshot, clicking the first row's 「打开这一条」 left `#main` empty, the sidebar alone,
-every time. The row's thread and draft opening beside the list is the whole point of the compact index (owner,
-2026-11-29), so a row that is a white screen is a broken page, not a slow one.
-"""
+"""An offline Home opens the selected request even when two people share a project."""
 
 from pathlib import Path
 
@@ -15,7 +10,7 @@ from test_rem_ui_truth_rc33 import _open_rendered
 
 
 def _two_asks_one_topic(root: Path) -> None:
-    """Two people whose asks name the same project page: one line, with an "also on this" name under it."""
+    """Two people have distinct requests about the same project."""
     prepare(root)
     book = Notebook(root)
     book.stub_project("projects/atlas.md", "Atlas rollout", [])
@@ -27,7 +22,9 @@ def _two_asks_one_topic(root: Path) -> None:
                "## Sources\n- [1] outlook:fixture-tomas — 2026-11-22\n")
 
 
-def test_opening_a_row_that_shares_a_topic_keeps_the_page_and_opens_its_thread(tmp_path):
+def test_opening_a_row_that_shares_a_topic_keeps_the_page_and_opens_its_thread(tmp_path, monkeypatch):
+    from datetime import date
+    monkeypatch.setattr("connectonion.rem.today.notebook_today", lambda root: date(2026, 12, 1))
     root = tmp_path / "rem"
     _two_asks_one_topic(root)
     html_path = tmp_path / "reader.html"
@@ -35,46 +32,17 @@ def test_opening_a_row_that_shares_a_topic_keeps_the_page_and_opens_its_thread(t
 
     pw, browser, page = _open_rendered(html_path, 1440, 900)
     try:
-        before = page.evaluate("""() => {
-          REM.live = false;                       // the snapshot page the owner reads offline
-          location.hash = '#';
-          render();
-          const rows = [...document.querySelectorAll('#main .today-row[data-path]')];
-          return {rows: rows.length, also: document.querySelectorAll('#main .today-row').length,
-                  main: document.getElementById('main').children.length};
-        }""", isolated_context=False)
-        assert before['rows'] >= 1, "fixture did not reach the list"
-        first = page.locator("#main .today-row[data-path]").first
-        path = first.get_attribute("data-path")
-        first.locator(".today-row-open").click()
-        page.wait_for_timeout(300)
-
-        after = page.evaluate("""() => {
-          const detail = document.getElementById('today-detail');
-          return {
-            main: !!document.getElementById('main'),
-            children: document.getElementById('main')?.children.length || 0,
-            html: document.getElementById('main')?.innerHTML.length || 0,
-            detail: !!detail,
-            card: detail?.querySelector('.qcard')?.getAttribute('data-path') || null,
-            items: detail?.querySelectorAll('.qcard .qitems > li').length || 0,
-            acts: detail?.querySelectorAll('.qcard .card-acts').length || 0,
-            close: !!detail?.querySelector('.qclose'),
-            also: detail?.querySelector('.today-detail-also')?.textContent || null,
-            text: (detail?.textContent || '').slice(0, 200),
-            enabled: [...(detail?.querySelectorAll('button') || [])].filter(b => !b.disabled).map(b => b.textContent.trim()),
-            rows: document.querySelectorAll('#main .today-row[data-path]').length};
-        }""", isolated_context=False)
-        # The page is still the page: #main holds content, the list is still above the drawer.
-        assert after['main'] and after['children'] > 0 and after['html'] > 0, after
-        assert after['rows'] == before['rows'], after
-        # And the drawer is this row's own card, one click from the line: its thread, its also-on names, its actions.
-        assert after['detail'] and after['card'] == path, after
-        assert after['items'] >= 1 and after['close'] and after['acts'] >= 1, after
-        assert after['also'] == 'Also on this: Tomás Reyes', after
-        assert 'Ines' in after['text'], after
-        # A snapshot can show the work but not do it: no verb there is live, only Close and Show more answer.
-        assert all(word in ('Close', 'Show more') for word in after['enabled']), after
+        rows = page.locator(".home-waiting .waiting-row")
+        assert rows.count() == 2
+        first = rows.first.locator(".waiting-subject")
+        item = first.get_attribute("href")
+        title = first.inner_text()
+        first.click()
+        assert page.locator(".bau-detail .bau-ptitle").inner_text() == title
+        assert page.evaluate("location.hash") == item
+        assert page.locator(".bau-detail .bau-cta").is_visible()
+        page.go_back()
+        assert rows.count() == 2
     finally:
         browser.close()
         pw.stop()
