@@ -103,7 +103,7 @@ def test_a_night_of_runs_with_no_token_count_does_not_say_no_model_call():
       out.old = nightUsage(asOf).summary[0];
       segments = [];
       out.none = nightUsage(asOf).summary[0];
-      segments = [{end: asOf - 3600e3, list: [run('completed', {harness: 'codex', tokens: {input_tokens: 1200, cached_input_tokens: 0, output_tokens: 300}})]}];
+      segments = [{end: asOf - 3600e3, list: [run('completed', {harness: 'codex', tokens: {input_tokens: 1200, cached_input_tokens: 1000, output_tokens: 300}}), run('completed')]}];
       out.counted = nightUsage(asOf).summary[0];
       console.log(JSON.stringify(out));
     '''
@@ -112,7 +112,7 @@ def test_a_night_of_runs_with_no_token_count_does_not_say_no_model_call():
     assert result['unrecorded'] == '2 runs · tokens not recorded'
     assert result['old'] == '1 run · tokens not recorded'
     assert result['none'] == 'No model calls recorded'
-    assert '1.5K tokens' in result['counted'] or '1,500' in result['counted'] or '1.5' in result['counted']
+    assert '200 uncached input' in result['counted'] and '1/2 runs measured' in result['counted']
 
 
 def test_todays_second_row_design_is_gone_from_the_page():
@@ -224,3 +224,45 @@ def test_today_rows_are_waiting_rows_and_the_calendar_and_weather_are_on_today(t
     assert around['stripWeather'] >= 5 and around['side'] and around['sideDays'] >= 5, around
     assert 'Wellington' in around['sideWeather'] and '°' in around['sideWeather'], around
     assert not around['overflow']
+
+
+def test_ready_and_old_failure_are_not_failed_work_tonight():
+    script = _functions('taskStatus', 'workRows') + """
+      const AGENT_NAMES = {codex:'Codex'}, ACTIVE_TASK = ['queued', 'running'];
+      const summaryHere = () => '', taskFailure = () => 'failed', clockNow = () => Date.parse('2026-12-11');
+      const threadEntries = () => [{t:{}, task:{result:'failed', finished_at:'2026-11-09'}}];
+      const isDone = () => false, handed = () => true, rowTask = e => e.task, localDay = v => new Date(v).toISOString().slice(0,10);
+      console.log(JSON.stringify([taskStatus({status:'ready'}), workRows().length]));
+    """
+    assert _run_reader_js(script) == ['Ready to hand over', 0]
+
+
+def test_night_tally_counts_private_and_blocked_without_naming_private_pages():
+    script = _functions('nightTally') + """
+      const NIGHT_DONE = [['prepared','one','many']], REM = {night_outcomes: [
+        {key:'a',kind:'prepared',record:'private'}, {key:'b',kind:'prepared',record:'public'}],
+        approval_outcomes:[{keys:['b'],blocked:true}]};
+      const byPath = path => ({path, private:path==='private'});
+      const tally = nightTally();
+      console.log(JSON.stringify([tally.n, tally.kinds[0].records.map(r => r.path)]));
+    """
+    assert _run_reader_js(script) == [2, ['public']]
+
+
+def test_night_heading_names_dates_across_midnight():
+    script = _functions('nightHeading') + """
+      const start = Date.parse('2026-12-10T22:00Z'), end = Date.parse('2026-12-11T14:00Z');
+      const hypnoScale = () => ({runs:[start,end]}), runTime = r => r, runEnd = r => r;
+      const calendarDay = s => s.slice(0,10), localHour = s => Number(s.slice(11,13));
+      console.log(JSON.stringify(nightHeading(end)));
+    """
+    assert _run_reader_js(script) == '2026-12-10 – 2026-12-11'
+
+
+def test_old_failure_on_current_card_names_its_date():
+    script = _functions('taskStatus') + """
+      const ACTIVE_TASK = [], AGENT_NAMES = {codex:'Codex'}, clockNow = () => Date.parse('2026-12-11');
+      const summaryHere = () => '', taskFailure = () => 'failed', calendarDay = s => s.slice(0,10);
+      console.log(JSON.stringify(taskStatus({result:'failed', finished_at:'2026-11-09T10:00:00Z'})));
+    """
+    assert '2026-11-09' in _run_reader_js(script)

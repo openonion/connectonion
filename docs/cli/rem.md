@@ -781,6 +781,25 @@ The local HTTP reader waits for its Host to start and refreshes `live.html` and
 that self-contained snapshot. Thread marks and language requests save immediately
 without rebuilding the notebook; translation progress polls only while a job runs.
 
+If the saved live build is at least 30 minutes old or comes from a previous day in the
+notebook’s time zone, its first screen is dimmed and dated. The page swaps to the fresh
+build when it arrives. An O Chat snapshot shows its build time at the top. A completed
+background turn requests a new owner snapshot even when the local reader is closed.
+
+**Waiting on you** in Home, To-do, the owner snapshot and `co rem status` uses one
+grouped list. In a shared or public view, the count includes its scope, for example
+**31 of 43 · 12 hidden**. To-do keeps old obligations under **Backlog**. A due date
+takes precedence, followed by an explicit event date and then the last known activity. Items over 30 days old
+leave the Home shortlist. Automated notices and identified sales pitches also leave
+the obligations list. An **already handled** finding closes all copies of the item
+with a **Marked done by REM** entry. **Undo** reopens it.
+
+Source health uses the mailbox header ledger’s `through` time and includes enabled,
+consented Codex and Claude Code sessions. Status JSON reports `mail_backlog` separately
+when at least 100 listed messages are waiting. A prepared task says **Ready to hand
+over**. Home omits failures older than seven days from its work summary and dates old
+failure receipts on individual cards.
+
 Cited attachments appear under Documents and in the source drawer. Locally saved
 PDFs and raster images preview inline in the HTTP reader, including scanned PDFs
 with no extracted text. Spreadsheet and document excerpts preserve table rows and
@@ -1811,6 +1830,11 @@ pinned to that edge: it comes into view with the draft.
   stays awake. The line above the curve counts the runs the curve draws; when their runner kept no token count it
   says "N runs · tokens not recorded", never "No model calls recorded".
 
+  The chart heading uses the dates the runs span in the notebook’s time zone. The usage line
+  subtracts cached input for each measured run and gives coverage, for example **6/170 runs
+  measured**. A run missing either input or cache usage contributes to the denominator only.
+  The night tally includes blocked and private drafts. Private names stay out of the list.
+
   **Every action on a card moves on.** Mark done, Not now, Ignore, Send and
   Hand to Codex / Claude all take the item off the deck at the click, and the
   card that followed it comes forward. When the card still has other rows for
@@ -2035,7 +2059,7 @@ pinned to that edge: it comes into view with the draft.
   which an undated thread goes quiet), is not counted among the people waiting
   and has no red. It is triage of the past, so it is not in the side column: one folded grey line under the
   desk, **N have gone quiet for a long time · Look** (N 件很久没动静 · 看看), opens in place, each row with the strip every Today row carries (**Mark done** · **Not now** · **Ignore**,
-  then the hand-offs) and, beside the name, **Still open**, which brings it back to the count, and **Mark all N done**
+  then the hand-offs) and, beside the name, **Still open**, which records a request to keep it open, and **Mark all N done**
   (都标为完成（N）, N counting the ones the fold does not show too) closes every one of them, each as its own mark
   (never linked as one thread), with one notice and one **Undo** that reopens only the marks the notebook kept;
   any it refused get one *Not saved · Try again* for just those;
@@ -2043,7 +2067,7 @@ pinned to that edge: it comes into view with the draft.
   Today's own **Gone quiet** fold leaves these promises out, so an item is one row on the page; Waiting's section
   lists them. A fold draws its rows when it is first opened. The Projects headline names
   only a live late promise in red and mentions stale ones in grey; both read the thread's last cited message.
-  A promise with no dated message stays live. **Still open** is kept on this
+  An old due or event date can place a promise in Backlog even without a dated message. **Still open** is kept on this
   device with its day and holds for another 60 days, then Today asks again. Stale promises are counted with the
   quiet threads everywhere else too: not in the Waiting count, not red on **Waiting on you** or the People list.
   **The night chart gives its row back** when the last three nights hold fewer

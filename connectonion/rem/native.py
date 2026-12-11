@@ -537,6 +537,9 @@ def next_task(root, *, scheduled=False, discard=False, own=False, in_round=False
             calendar = calendar_round(root, native=True)
             if calendar is not None:
                 result['calendar'] = calendar
+        if result.get('reason') == 'round done' and not in_round and not os.environ.get('CO_REM_TURN_ID'):
+            from .reader import refresh_remote
+            refresh_remote(root)
         return result
 
 

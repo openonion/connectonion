@@ -479,7 +479,11 @@ def exec_round(root, *, scheduled=True, stage=None, say=None):
     try:
         with round_lock(root), resume(root, scheduled=scheduled):
             result = _exec_round(root, scheduled=scheduled, stage=stage, say=say)
-            return finish_exec(root, result, stage=stage, say=say)
+            result = finish_exec(root, result, stage=stage, say=say)
+            if result.get('reason') == 'round done':
+                from .reader import refresh_remote
+                refresh_remote(root)
+            return result
     except NotebookBusy:
         return {"outcome": "busy", "reason": BUSY}
 

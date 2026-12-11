@@ -594,10 +594,13 @@ function taskStatus(task, entry = null) {
   const level = /[\[［]sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]personal[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
   if (level && pLevel === "public") return "";
   const agent = AGENT_NAMES[task.agent || 'codex'];
+  if ((task.result || task.status) === 'ready') return t('Ready to hand over');
   if (ACTIVE_TASK.includes(task.result)) return t('{agent} is working', { agent }) + ' · ' + taskElapsed(task.started_at || task.queued_at) + (taskStep(task) && !(level === "sensitive" && pLevel === "cover") ? ' · ' + taskStep(task) : '');
   // State in words first (owner: words for state), then what it found in one line (#3436: never leak sensitive summary at cover/public).
   const sum = level === "sensitive" && pLevel === "cover" ? "" : summaryHere(task.summary);
-  return task.result === 'completed' ? t('{agent} finished', { agent }) + (sum ? ' · ' + sum : '') : taskFailure(task);
+  if (task.result === 'completed') return t('{agent} finished', { agent }) + (sum ? ' · ' + sum : '');
+  const ended = task.finished_at || task.started_at || task.queued_at;
+  return taskFailure(task) + (ended && clockNow() - Date.parse(ended) > 7 * 86400e3 ? ' · ' + calendarDay(ended) : '');
 }
 function taskStatusNode(task, entry = null) {
   const pLevel = typeof privacyLevel === "string" ? privacyLevel : "all";
@@ -651,7 +654,10 @@ function workRows() {
     .filter(({ entry, task }) => {
       if (!handed(task)) return false;
       if (pLevel === "public" && (/[\[［](?:personal|sensitive)[\]］]/i.test([entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || ""].join(" ")) || entry?.r?.private)) return false;
-      return ACTIVE_TASK.includes(task.result) || task.result !== "completed" || task.finished_at && localDay(task.finished_at) === localDay(clockNow());
+      if (ACTIVE_TASK.includes(task.result)) return true;
+      if (task.result === "completed") return task.finished_at && localDay(task.finished_at) === localDay(clockNow());
+      const age = clockNow() - Date.parse(task.finished_at || task.started_at || task.queued_at);
+      return age >= 0 && age <= 7 * 86400e3;
     });
 }
 function workSummary(rows) {

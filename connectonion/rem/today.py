@@ -1,6 +1,7 @@
 """The owner's Today order, shared by the snapshot and the night's draft budget."""
 
 import copy
+import hashlib
 import re
 import sqlite3
 import time
@@ -43,7 +44,9 @@ def _dates(text, today):
     days = [day for day in re.findall(census.DAY, dated) if _valid_day(day) and day != due and day <= today.isoformat()]
     moved = moved if moved and _valid_day(moved[1]) else None
     requested = requested if requested and _valid_day(requested[1]) else None
-    return (moved[1] if moved else requested[1] if requested else max(days, default='')), due
+    event = after(r'(?:event|meeting|appointment|interview|webinar)(?:\s+(?:on|date))?')
+    event = event[1] if event and _valid_day(event[1]) else ''
+    return (moved[1] if moved else requested[1] if requested else max(days, default='')), due, event
 
 
 def _owner_words(body):
@@ -151,34 +154,51 @@ def _source_day(source, db, contexts):
     return stamp[:10]
 
 
-def _entries(root, records, today, contexts, states, db):
+def _entries(root, records, today, contexts, states, db, found):
     from .store_messages import owner_addresses
     mapped = read_json(state_path(root, 'map.json'), {})
     owner = (mapped.get('owner') or {}).get('record')
     title = next((record['text'].splitlines()[0].lstrip('# ') for record in records if record['path'] == owner), '')
     first, addresses = (title.split() or [''])[0], owner_addresses(root)
-    found = census.pages(root, records=records)
+    found = census.pages(root, records=records) if found is None else found
     ignored, notices = threads.ignored_senders(root), _notices(mapped)
     rows = []
     for record, text, sources in _items(records, found, first):
         senders = _senders(sources, text, addresses, db)
-        # Only when every cited sender is ignored: a newsletter cited beside a person keeps her item.
-        if senders and senders <= set(ignored):
+        if _notice_thread(record['text'], text, senders, ignored, notices):
             continue
         key = threads.done_key(record['path'], text)
-        since, due = _dates(text, today)
+        since, due, event = _dates(text, today)
         times = [_source_day(sources.get(n, ''), db, contexts) for n in census.CITATION.findall(text)]
         times = [day for day in times if day and _valid_day(day) and day <= today.isoformat()]
         returned = states.get(key, {}).get('returned_at')
         since = returned[:10] if returned else max(times, default='') or since
         direction = census.direction(text, first)
         quiet = bool(not returned and since and not due and (today - date.fromisoformat(since)).days > 60)
-        rows.append({'key': key, 'keys': [key], 'record': record['path'], 'text': text, 'title': record['title'],
+        activity = due or event or since or found[record['path']].get('last', '')
+        backlog = direction == 'mine' and activity and activity < (today - timedelta(days=30)).isoformat()
+        bucket = 'backlog' if backlog else 'quiet' if quiet else 'other' if direction == 'plain' else direction
+        rows.append({'bucket': bucket, 'key': key, 'keys': [key], 'record': record['path'], 'text': text, 'title': record['title'],
                      'dir': direction, 'since': since, 'due': due, 'quiet': quiet,
                      'closed': threads.blocked(root, key, states=states),
                      'reply': _reply(root, sources, text, addresses, db, direction), 'sources': sources,
                      'sender': _offered(senders, addresses, notices)})
-    return _grouped(rows)
+    return _grouped(rows, owner, first)
+
+
+def _notice_thread(page, text, senders, ignored, notices):
+    from .mail import AUTOMATED_SENDER
+    from .map import BULK
+    if '- Correspondent classification: automated candidate;' in page:
+        return True
+    if re.search(r'\b(?:automated notice|sales pitch|vendor pitch)\b|\[(?:automated|marketing)\]', text, re.I):
+        return True
+    if re.search(r'\b\d+% (?:offer|discount) (?:is )?(?:valid|available) (?:through|until)\b', text, re.I):
+        return True
+    if re.search(r'\bdrive access\b', text, re.I) and re.search(r'\bdrive (?:lines|requests) are automated', page, re.I):
+        return True
+    return bool(senders) and all(address in ignored or address in notices or AUTOMATED_SENDER.search(address)
+                                 or BULK.search(address) for address in senders)
 
 
 def _notices(mapped):
@@ -221,7 +241,7 @@ def _offered(senders, owner, notices):
     return address if EMAIL.fullmatch(address) and not shared and machine else ''
 
 
-def _grouped(rows):
+def _grouped(rows, owner='', first=''):
     rows.sort(key=lambda row: row['since'], reverse=True)
     rows.sort(key=lambda row: row['due'] or '9999')
     grouped = census._thread_groups([({'path': row['record']}, row['text'], row['sources']) for row in rows])
@@ -229,7 +249,11 @@ def _grouped(rows):
     result = []
     for group in grouped:
         members = [lookup[threads.done_key(record['path'], text)] for record, text, _ in group]
-        chosen = sorted(members, key=lambda row: (row['dir'] != 'plain', row['since'] or row['due'], len(row['text'])), reverse=True)[0]
+        open_members = [row for row in members if not row['closed']] or members
+        chosen = sorted(open_members, key=lambda row: (row['dir'] != 'plain', row['since'] or row['due'], len(row['text'])), reverse=True)[0]
+        chosen = next((member for member in open_members if any(census._thread_counterpart(
+            ({'path': other['record']}, other['text'], {}), {'path': member['record'], 'title': member['title']},
+            owner, first) for other in members)), chosen)
         result.append({**chosen, 'keys': [row['key'] for row in members], 'closed': all(row['closed'] for row in members)})
     return result
 
@@ -289,7 +313,22 @@ def queue(root, *, records=None, contexts=None, states=None, as_of=None):
     return _queue(root, records=records, contexts=contexts, states=states, as_of=as_of)
 
 
-def _queue(root, *, records=None, contexts=None, states=None, as_of=None):
+def _waiting_bucket(root, row):
+    from .drafts import path as draft_path
+    from .tasks import directory, identity
+    task = read_json(directory(root, identity(row['key'])) / 'receipt.json', {})
+    if task.get('result') in ('queued', 'starting', 'running') and not task.get('dismissed'):
+        return 'busy'
+    reply = row['reply']
+    if reply.get('thread'):
+        draft_id = hashlib.sha256(reply['thread'].encode()).hexdigest()[:32]
+        draft = read_json(draft_path(root, draft_id), {})
+        if draft.get('version') == reply.get('source') and draft.get('status') in ('sent', 'held'):
+            return 'answered'
+    return 'mine'
+
+
+def _queue(root, *, records=None, contexts=None, states=None, as_of=None, found=None):
     today = as_of or notebook_today(root)
     if records is None:
         book = Notebook(root)
@@ -301,13 +340,16 @@ def _queue(root, *, records=None, contexts=None, states=None, as_of=None):
     with (closing(sqlite3.connect(database.absolute().as_uri() + '?mode=ro', uri=True)) if has_message_index(database) else nullcontext(None)) as db:
         if db is not None:
             db.row_factory = sqlite3.Row
-        rows = _entries(root, records, today, contexts, states, db)
+        rows = _entries(root, records, today, contexts, states, db, found)
+    for row in rows:
+        if row['bucket'] == 'mine':
+            row['bucket'] = _waiting_bucket(root, row)
     soon = (today + timedelta(days=3)).isoformat()
-    due = [row for row in rows if not row['quiet'] and not row['closed'] and row['dir'] == 'mine'
+    due = [row for row in rows if not row['closed'] and row['bucket'] == 'mine'
            and (row['due'] <= soon if row['due'] else row['since'] == today.isoformat())]
     pages, morning = set(), []
     for row in rows:
-        if row not in due and not row['quiet'] and not row['closed'] and row['dir'] == 'mine' and row['record'] not in pages and not _named_elsewhere(row, records):
+        if row not in due and not row['closed'] and row['bucket'] == 'mine' and row['record'] not in pages and not _named_elsewhere(row, records):
             morning.append(row)
             pages.add(row['record'])
             if len(morning) == 3:

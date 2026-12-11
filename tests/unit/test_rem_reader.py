@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+from datetime import datetime
 from urllib.parse import unquote
 
 import pytest
@@ -1525,7 +1526,9 @@ def test_done_threads_filter_today_and_counts_without_changing_record_threads(bl
         make('You owe the draft', 'mine', '2026-10-20'), make('They owe a link', 'theirs', '', '2026-10-20'),
         make('Old thread', 'mine', '', '2026-10-19'), make('Future thread', 'mine', '2026-10-23'),
         {...make('Quiet thread', 'theirs', '2026-09-01'), t: {text: 'Quiet thread', dir: 'theirs', due: '2026-09-01', quiet: true}}];
-      const threadEntries = () => entries;
+      const threadEntries = () => entries, agentBusy = () => false;
+      REM.thread_counts = {mine:4, theirs:1, other:0, quiet:1, open:5};
+      entries.forEach(e => e.row = {bucket:e.t.quiet ? 'quiet' : e.t.dir, closed:false});
       REM.today_queue = [0, 1, 2, 4].map(i => ({key: doneKey(entries[i]), section: 'today'}));
       (async () => {
         const before = todayEntries(entries).length;
@@ -3888,7 +3891,7 @@ def _cached_reader(tmp_path, monkeypatch):
     return reader
 
 
-class _Clock:
+class _Clock(datetime):
     """The render time the page shows, set by the test."""
     from datetime import datetime as real
     at = None
@@ -3941,6 +3944,7 @@ def test_a_changed_notebook_opens_the_last_page_at_once_and_rebuilds_it_behind(t
     prepare(root)
     Notebook(root).write("people/alice.md", "# Alice Example\n")
     _Clock.at = datetime(2026, 11, 9, 8, 15, tzinfo=timezone.utc)
+    _Clock.seconds = _Clock.at.timestamp()
     first = open(reader.open_snapshot(root, launch=False)["page"], encoding="utf-8").read()
     assert '"as_of": "2026-11-09T08:15:00+00:00"' in first
 
@@ -3955,6 +3959,7 @@ def test_a_changed_notebook_opens_the_last_page_at_once_and_rebuilds_it_behind(t
     assert "being built" in stale["note"]
 
     _Clock.at = datetime(2026, 11, 9, 9, 40, tzinfo=timezone.utc)
+    _Clock.seconds = _Clock.at.timestamp()
     reader.refresh(root, ["file"])                                     # explicit snapshot refresh
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: pytest.fail("a rebuild made itself stale"))
     fresh = open(reader.open_snapshot(root, launch=False)["page"], encoding="utf-8").read()
@@ -4436,7 +4441,7 @@ def test_a_stop_between_the_manifest_and_the_stable_link_is_repaired_on_read(tmp
     assert "Bruno Example" in offline
 
 
-class _Ticking:
+class _Ticking(datetime):
     """A wall clock that moves a second each time it is read: a loaded CI runner."""
     from datetime import datetime as real, timezone
     at = real(2026, 11, 9, 8, 0, tzinfo=timezone.utc)
@@ -5009,7 +5014,7 @@ def test_day_plan_reader_hides_closed_grouped_items_and_restores_undo():
     function = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in ['dayPlanVisible', 'closedMark', 'putOffOver', 'clockNow'])
     result = _run_reader_js(function + r'''
       let threadStates = {};
-      const REM = {today_queue: [{key: 'one', keys: ['one', 'two'], closed: false, reply: {state: 'queued'}}]};
+      const REM = {thread_counts: {mine: 1}, today_queue: [{key: 'one', keys: ['one', 'two'], closed: false, reply: {state: 'queued'}}]};
       const item = {kind: 'proposal', key: 'one', keys: ['one', 'two']};
       const before = dayPlanVisible(item);
       threadStates = {one: {state: 'done'}, two: {state: 'ignored'}};
@@ -5018,9 +5023,11 @@ def test_day_plan_reader_hides_closed_grouped_items_and_restores_undo():
       const undo = dayPlanVisible(item);
       REM.today_queue[0].reply.state = 'replied';
       const replied = dayPlanVisible(item);
-      console.log(JSON.stringify({before, closed, undo, replied, event: dayPlanVisible({kind: 'event'})}));
+      REM.today_queue[0].reply = {}; REM.today_queue[0].bucket = 'backlog';
+      const backlog = dayPlanVisible(item); REM.today_queue = [];
+      console.log(JSON.stringify({before, closed, undo, replied, backlog, removed: dayPlanVisible(item), event: dayPlanVisible({kind: 'event'})}));
     ''')
-    assert result == dict(before=True, closed=False, undo=True, replied=False, event=True)
+    assert result == dict(before=True, closed=False, undo=True, replied=False, backlog=False, removed=False, event=True)
 
 
 def _source_band_js(script):

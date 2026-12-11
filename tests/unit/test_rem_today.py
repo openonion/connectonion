@@ -556,7 +556,7 @@ def test_the_owners_unnamed_rows_never_take_one_of_todays_five_places():
     owner's own row never becomes a Today group.
     """
     result = _run_reader_js(reader_functions('personGroups', 'answered', 'waitingOnYou', 'todayGroups', 'homeEntries') + r'''
-      const REM = {owner: 'people/owner.md'};
+      const REM = {owner: 'people/owner.md'}, todayRow = () => ({bucket:'mine'}), agentBusy = () => false;
       const row = (path, n) => ({r: {path, title: path}, t: {text: 'ask ' + n}});
       const ranked = [row('people/owner.md', 0), ...[1, 2, 3, 4, 5, 6].map(n => row('people/p' + n + '.md', n))];
       const todayEntries = () => ranked, morningEntries = () => [], threadDraft = () => null, ownerCounterpart = () => null, staleEntry = () => false;

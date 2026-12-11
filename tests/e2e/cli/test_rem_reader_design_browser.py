@@ -6141,15 +6141,16 @@ def test_today_says_what_rem_did_overnight_beside_who_is_waiting(reader, width):
     page.evaluate("""() => {
       const people = REM.records.filter(r => r.category === 'people' && r.path !== REM.owner).slice(0, 2);
       const o = (kind, r, n) => ({key: r.path + n, record: r.path, title: r.title, kind});
+      REM.night_counts = {prepared: 2, no_reply: 1};
       REM.night_outcomes = [o('prepared', people[0], 1), o('prepared', people[0], 1), o('prepared', people[1], 2), o('no_reply', people[1], 3)];
       render();
     }""", isolated_context=False)
     done = page.locator("#night-sheet .night-done")
     # In the night block on a wide screen since sprint T3; on a phone it follows the queue, so Send stays in reach (D-10).
     line = page.locator(".night-card .closed, .side .closed").first
-    assert line.inner_text().startswith("REM handled 3 things overnight")
+    assert line.inner_text().startswith("REM handled 3 things")
     line.locator(".link-btn").click()
-    assert page.locator("#night-title").inner_text() == "What REM did overnight"
+    assert page.locator("#night-title").inner_text() == "What REM handled"
     # Each line counts items, so the lines add up to the side line's number (sprint 13); the people are named.
     assert done.locator("li b").all_inner_texts() == ["2 things have a reply drafted", "1 thing needs no reply"]
     assert done.locator("li").first.locator("a").count() == 2

@@ -254,7 +254,7 @@ def build(calendar, items, config, moment):
 def _eligible(row, day):
     old = (day - timedelta(days=60)).isoformat()
     stale = bool(row.get('due') and row.get('since') and row['due'] < old and row['since'] < old)
-    return (row['dir'] == 'mine' and not row['closed'] and not row['quiet'] and not stale
+    return (row.get('bucket', row['dir']) == 'mine' and not row['closed'] and not row['quiet'] and not stale
             and row.get('reply', {}).get('state') != 'replied')
 
 

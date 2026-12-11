@@ -559,3 +559,26 @@ def test_exec_turn_reports_a_deferred_round_instead_of_completed(tmp_path, monke
     receipt = _turn_of(tmp_path, monkeypatch, [_cli(tmp_path, monkeypatch, ['next', '--scheduled'], result)])
     assert receipt['result'] == expected and receipt['reason'] == reason
     assert receipt['accepted'] == 0
+
+
+def test_completed_turn_requests_remote_after_receipt(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr('connectonion.rem.reader.owner_changed', lambda root, builds: seen.append(
+        (tuple(builds), read_json(state_path(root, 'last-turn.json'), {})['result'])))
+    _turn_of(tmp_path, monkeypatch, [])
+    assert seen == [(('remote', 'full'), 'completed')]
+
+
+def test_turn_publishes_readable_remote_generation_without_a_local_open(tmp_path, monkeypatch):
+    from connectonion.rem import reader
+    from connectonion.rem.files import Notebook
+    monkeypatch.setattr(reader, '_spawn_refresh', reader.refresh)
+
+    def add_page():
+        Notebook(tmp_path).write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern a review.\n')
+
+    _turn_of(tmp_path, monkeypatch, [add_page])
+    assert reader.page_path(tmp_path, 'live.html') is None
+    assert reader.saved(tmp_path, 'remote')['as_of'] == reader.saved(tmp_path, 'full')['as_of']
+    assert '"mine": 1' in reader._read_page(tmp_path, reader.REMOTE_PAGE)
+    assert 'You owe Fern a review' in reader.page_record(tmp_path, 'people/fern.md')['record']['text']

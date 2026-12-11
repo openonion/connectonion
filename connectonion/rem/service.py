@@ -484,6 +484,9 @@ def _finish_scheduled(root, slot, result):
         "last_scheduled_reason": reason, "last_scheduled_warning": maintenance.get("warning") or "",
         "last_scheduled_failure": next((row for row in maintenance.get("source_failures", [])
                                          if row.get("error") == reason), {})})
+    if result["outcome"] in ("completed", "partial"):
+        from .reader import refresh_remote
+        refresh_remote(root)
 
 
 def _wall_slot(day: datetime, value: str) -> datetime:
@@ -948,8 +951,10 @@ def _status(root: Path, *, include_quota: bool = False, include_coverage: bool =
     from .day_plan import status as day_plan_status
     # Counted once: the Budget line and the Investigate line's hold say the same number.
     budget = _quota_status(config, logs) if include_quota else None
+    stages = stage_status(root, config, logs, budget=budget)
+    backlog = next((row["waiting"] for row in stages if row["name"] == "Collect"), 0)
     return {"state": state, "tonight": night_summary(root),
-            "stages": stage_status(root, config, logs, budget=budget),
+            "stages": stages, **({"mail_backlog": backlog} if backlog >= 100 else {}),
             "calendar": calendar_status(root, config),
             "day_plan": day_plan_status(root, str(today)),
             "tasks": {"auto": config["tasks"]["auto"]},
@@ -1056,16 +1061,13 @@ STALE_SOURCE_DAYS = 2
 
 
 def stale_sources(root: Path, logs: list[dict] | None = None) -> list[dict]:
-    """Each read source (mail, chat) that brought no new item for STALE_SOURCE_DAYS: since when, and why if known.
-
-    The evidence is the run log itself, the same record `co rem logs` prints: the newest run whose batch
-    carried items from that source. A source that never brought anything is measured from its consent."""
-    from .chat import CHAT_KINDS
+    """Mail is fresh through its listed window. For chats, sessions and older mailboxes use batch receipts."""
+    headers = read_json(state_path(root, "mail/headers.json"), {})
     logs = run_logs(root) if logs is None else logs
     held = read_json(state_path(root, "round-held.json"), {}).get("reason", "")
     rows = []
     for name, source in subscriptions(root).items():
-        if source.get("kind") not in (*MAIL_KINDS, *CHAT_KINDS) or not source.get("enabled") or not source.get("consented"):
+        if source.get("kind") not in READABLE or source.get("unsubscribed") or not source.get("enabled") or not source.get("consented"):
             continue
         last, failure = None, None
         for run in logs:  # newest first
@@ -1075,6 +1077,8 @@ def stale_sources(root: Path, logs: list[dict] | None = None) -> list[dict]:
                 break
             if failure is None:
                 failure = next((row for row in run.get("source_failures") or [] if row.get("source") == name), None)
+        if source["kind"] in MAIL_KINDS:
+            last = headers.get(name, {}).get("through") or last
         since = last or source.get("consented_at") or source.get("since")
         if not since:
             continue

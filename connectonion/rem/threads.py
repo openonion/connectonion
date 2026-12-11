@@ -76,6 +76,8 @@ def listing(root):
                 value.update(returned_at=max(row['time'] for row in newer), reason='new_mail', reopened_by=newer[-1])
             elif value['state'] == 'skipped' and put_off_over(value):
                 value['returned_at'] = value['until']
+    from .night import legacy_marks
+    found.update(legacy_marks(root, found))
     return found
 
 
@@ -278,6 +280,9 @@ def set_state(root, key, state, *, device=None, versions=None, keys=None, until=
     with maintenance_lock(root):
         keys = list(dict.fromkeys(item for requested_key in requested for item in _matching_keys(root, requested_key)))
         stamp = now().isoformat()
+        if state == 'open':
+            from .night import undo_handled
+            undo_handled(root, keys)
         for item in keys:
             value = _set_state(root, item, state, device=device, versions=versions, at=stamp, keys=keys, until=until)
         from . import owner_today

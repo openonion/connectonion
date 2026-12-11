@@ -340,3 +340,50 @@ def test_a_human_assistant_or_a_name_like_a_company_word_stays_a_person(title, r
     from connectonion.rem.census import non_person
     text = f"# {title}\n\n## Facts\n- Email: someone@kiln.example\n{role}\n"
     assert not non_person(title, text, ["someone@kiln.example"], None, set())
+
+
+def test_public_and_owner_share_waiting_total_without_private_words(tmp_path):
+    from connectonion.rem import census, reader
+    prepare(tmp_path)
+    Notebook(tmp_path).write("people/fern.md", "# Fern\n\n## Open threads\n"
+                             "- You owe Fern a review.\n- You owe Fern the secret budget [personal].\n")
+    owner = reader.snapshot(tmp_path, local=True)
+    shared = reader.snapshot(tmp_path, public_only=True)
+    assert owner['thread_counts']['mine'] == shared['thread_counts']['mine'] == census.open_threads(tmp_path)['mine'] == 2
+    assert shared['public_thread_counts']['mine'] == 1
+    assert 'secret budget' not in str(shared['today_queue'])
+
+
+def test_old_obligation_folds_and_automated_candidate_is_excluded(tmp_path):
+    from datetime import date
+    from connectonion.rem import today
+    prepare(tmp_path)
+    book = Notebook(tmp_path)
+    book.write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern slides due 2026-11-10.\n'
+               '- You owe Fern notes since 2026-11-11.\n')
+    book.write('people/notices.md', '# Notices\n- Correspondent classification: automated candidate; not verified as a person.\n'
+               '\n## Open threads\n- You owe Notices an access review.\n')
+    rows = today.queue(tmp_path, as_of=date(2026, 12, 11))
+    assert [(r['bucket'], bool(r['section'])) for r in rows] == [('mine', True), ('backlog', False)]
+
+
+def test_relayed_notices_and_labelled_vendor_pitch_leave_personal_request(tmp_path):
+    from connectonion.rem.today import queue
+    prepare(tmp_path)
+    Notebook(tmp_path).write('people/fern.md', '# Fern\n\n## Open threads\n'
+        '- Fern asked you for Drive access to the cover. The Drive lines are automated notices.\n'
+        '- Fern asked you for Drive access to the preview.\n'
+        '- Fern asked you to book a sales demo [marketing].\n'
+        '- Fern asked you to compare packages; the current 20% offer is valid through Friday.\n'
+        '- Fern asked you to send the report.\n')
+    assert [row['text'] for row in queue(tmp_path)] == ['Fern asked you to send the report.']
+
+
+def test_recent_activity_does_not_put_past_event_on_home(tmp_path):
+    from datetime import date
+    from connectonion.rem.today import queue
+    prepare(tmp_path)
+    Notebook(tmp_path).write('people/fern.md', '# Fern\n\n## Open threads\n'
+                             '- Fern asked you to attend the meeting on November 1, 2026; last moved 2026-12-09.\n')
+    row = queue(tmp_path, as_of=date(2026, 12, 11))[0]
+    assert row['bucket'] == 'backlog' and not row['section']

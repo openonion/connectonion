@@ -323,6 +323,9 @@ def _run_locked(root, run, lock_fd):
             receipt['usage'] = usage
         write_json(directory / f'{name}.json', receipt)
         write_json(state_path(root, 'last-turn.json'), receipt)
+        if outcome in ('completed', 'partial'):
+            from .reader import refresh_remote
+            refresh_remote(root)
 
     return outcome
 

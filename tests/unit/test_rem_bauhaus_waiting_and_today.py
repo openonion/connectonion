@@ -77,7 +77,7 @@ def test_bauhaus_waiting_two_screen_and_today_strip_in_template(tmp_path):
     html = render(root, live=False)
     assert '"owner": "people/owner-casey.md"' in html
     assert "function bauRenderDetail(" in html
-    assert "function dedupOpenEntries(" in html
+    assert '"thread_counts":' in html
     assert "function bauTodayStrip(" not in html
     assert 'class: "threads bau-list today-rows"' in html   # the Waiting-for-you list, on Today (#3603)
     assert ".deck:has(.qcard ~ .qcard)::before" not in html

@@ -67,31 +67,6 @@ function openSubjectTitle(lead, quote) {
   const han = /\p{Script=Han}/u.test(lead), base = lead.replace(/[.。]$/, "");
   return { title: base + (han ? "：" : ": ") + (quote || t("content not recorded")), quote: "" };
 }
-function dedupOpenEntries(items) {
-  const byNorm = new Map(), out = [];
-  for (const entry of items) {
-    const cites = [...entry.t.text.matchAll(/\[(W?\d{1,3})\]/g)].map(m => citationId(entry.r, m[1])).filter(Boolean);
-    const words = obligationWords(entry.t.originalText || entry.t.text).slice(0, 72);
-    const sig = cites[0] ? "src:" + cites[0] + "|" + words.slice(0, 32) : "txt:" + words;
-    const prev = byNorm.get(sig);
-    if (prev && prev.entry !== entry) {
-      prev.merged.push(entry);
-      continue;
-    }
-    const bucket = { entry, merged: [entry] };
-    byNorm.set(sig, bucket);
-    out.push(bucket);
-  }
-  return out.map(({ entry, merged }) => {
-    if (merged.length === 1) return entry;
-    const preferred = merged.find(e => e.r.path !== REM.owner && e.r.category === "people")
-      || merged.find(e => e.r.path !== REM.owner) || merged[0];
-    const others = merged.filter(e => e !== preferred);
-    const also = [...(preferred.also || []), ...others.map(e => e.r)]
-      .filter((r, i, arr) => r && r.path !== preferred.r.path && arr.findIndex(x => x.path === r.path) === i);
-    return { ...preferred, also, members: [...new Set([...(preferred.members || [preferred]), ...merged])], mergedCount: merged.length };
-  });
-}
 function openPrimaryGroup(entry) {
   const tags = openTags(entry).filter(c => !c.id.startsWith("state:"));
   return tags[0] ? { id: tags[0].id, label: tags[0].label } : { id: "other", label: t("Other") };
@@ -365,23 +340,21 @@ function taskView(kind) {
   main.append(...whyNotes());
   const all = threadEntries(), open = all.filter(entry => !isDone(entry) || openSessionDone.has(doneKey(entry)));
   const curRoute = route(), tag = curRoute.tag, activeItem = curRoute.item;
-  if (!open.length) {
-    main.appendChild(emptyState("Nothing open"));
-    const done = markedDone(all);
-    if (done) main.appendChild(done);
-    return;
-  }
-  const visibleUnderPrivacy = row => !(privacyLevel === "public" && entryPrivacyLevel(row));
-  // The rows Public only leaves out are counted in the page's "hidden" line with its passages (#3586).
-  const leftOut = privacyLevel === "public" ? dedupOpenEntries(open.filter(row => !visibleUnderPrivacy(row) && !row.t.quiet && !staleEntry(row) && (row.t.dir !== "mine" || waitingOnYou(row)))).length : 0;
-  const byDirRaw = dir => open.filter(row => visibleUnderPrivacy(row) && (dir === "mine" ? waitingOnYou(row) : row.t.dir === dir && !row.t.quiet && !staleEntry(row)));
+  const visible = open.filter(e => privacyLevel !== "public" || e.row?.public);
+  const byBucket = bucket => visible.filter(e => e.row?.bucket === bucket);
+  const counts = threadCounts();
   const dirDefs = [
-    { id: "mine", title: "Waiting on you", items: dedupOpenEntries(byDirRaw("mine")) },
-    { id: "theirs", title: "Waiting on others", items: dedupOpenEntries(byDirRaw("theirs")) },
-    { id: "plain", title: "Other open context", items: dedupOpenEntries(byDirRaw("plain")) },
+    { id: "mine", title: "Waiting on you", items: byBucket("mine").filter(waitingOnYou) },
+    { id: "theirs", title: "Waiting on others", items: byBucket("theirs") },
+    { id: "plain", title: "Other open context", items: byBucket("other") },
   ];
-  const activeDir = dirDefs.some(d => d.id === curRoute.dir && d.items.length) ? curRoute.dir
-    : (dirDefs.find(d => d.items.length)?.id || "mine");
+  for (const d of dirDefs) {
+    const key = d.id === "plain" ? "other" : d.id;
+    d.hidden = (privacyLevel === "public" || REM.public_threads_only) ? REM.thread_counts[key] - REM.public_thread_counts[key] : 0;
+    d.count = counts[key];
+  }
+  const activeDir = dirDefs.some(d => d.id === curRoute.dir && (d.items.length || d.hidden)) ? curRoute.dir
+    : (dirDefs.find(d => d.items.length || d.hidden)?.id || "mine");
   const dirBucket = dirDefs.find(d => d.id === activeDir) || dirDefs[0];
   const entries = tag ? dirBucket.items.filter(entry => openTagged(entry, tag)) : dirBucket.items;
 
@@ -452,9 +425,10 @@ function taskView(kind) {
   } else {
     const dirbar = el("div", { class: "bau-dirbar" });
     const dirs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
-      el("a", { class: "bau-dir control-tab" + (d.id === activeDir ? " on" : ""), role: "tab", "aria-selected": String(d.id === activeDir),
+      el("a", { class: "bau-dir control-tab" + (d.id === activeDir ? " on" : ""), role: "tab", "data-hidden": d.hidden || null, "aria-selected": String(d.id === activeDir),
         href: openHref({ dir: d.id, tag: "", item: "" }) }, [
-        t(d.title), el("span", { class: "bau-dir-n", text: String(d.items.filter(e => !openSessionDone.has(doneKey(e))).length) })
+        t(d.title), el("span", { class: "bau-dir-n", text: d.hidden ? t("{shown} of {total} · {hidden} hidden",
+          {shown: d.count, total: d.count + d.hidden, hidden: d.hidden}) : String(d.count) })
       ])));
     const multiBtn = el("button", { type: "button", class: "bau-mode-btn control-choice", "aria-pressed": "false", text: "□ " + t("Batch select") });
     multiBtn.onclick = () => { openMultiMode = true; redrawKeepingScroll(); };
@@ -527,7 +501,7 @@ function taskView(kind) {
   }
 
   main.appendChild(shell);
-  if (leftOut) main.appendChild(el("p", { class: "privacy-count", "data-n": String(leftOut), text: t(leftOut === 1 ? "1 passage hidden" : "{n} passages hidden", { n: leftOut }) }));
+  if (!open.length && !dirDefs.some(d => d.hidden)) main.appendChild(emptyState("Nothing open"));
 
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
   document.querySelector(".bau-toast")?.remove();
@@ -544,6 +518,11 @@ function taskView(kind) {
   if (quiet) main.appendChild(quiet);
   const done = markedDone(all);
   if (done) main.appendChild(done);
+  const backlog = byBucket("backlog");
+  if (backlog.length) main.appendChild(el("details", {class: "done-details"}, [
+    el("summary", {text: t("Backlog ({n})", {n: backlog.length})}),
+    el("ul", {class: "threads"}, backlog.map(({r, t, also}) => threadRow(r, t, true, also)))
+  ]));
 }
 // Filters over the open list (#3072: «你也没用上标签…学生的事我想一键全选标完成»). A chip is a tag in words with its
 // count; one tap filters, a second clears. Pages carry no tags of their own yet, so the chips are built from what
@@ -654,6 +633,7 @@ function todayCards(list, groups, counts = null) {
   // A redraw asked for by Undo or a close brings that item back in front, so it opens again.
   if (todayLead && groups.some(group => group.r.path === todayLead)) todayOpen = todayLead;
   todayLead = null;
+  if (!groups.length && !sent && (REM.public_threads_only || privacyLevel === "public") && REM.thread_counts?.mine) return null;
   if (!groups.length && !sent) return el("section", { class: "today-brief", "aria-label": t("Needs you") },
     [el("p", { class: "quiet-line", text: t("Nothing is due in the next three days.") })]);
   let rows = list;
@@ -1144,6 +1124,7 @@ function dayPlanVisible(item) {
   const keys = item.keys || [item.key], states = typeof threadStates === "undefined" ? REM.threads || {} : threadStates;
   if (keys.every(key => closedMark(states[key]))) return false;
   const current = REM.today_queue?.find(row => keys.includes(row.key) || row.keys?.some(key => keys.includes(key)));
+  if ((REM.thread_counts && !current) || (current?.bucket && current.bucket !== "mine")) return false;
   if (current && (current.closed || current.quiet || current.reply?.state === "replied")) return false;
   if (typeof threadEntries === "function") {
     const entry = threadEntries().find(entry => keys.includes(doneKey(entry)) || entry.members?.some(member => keys.includes(doneKey(member))));
@@ -1371,6 +1352,9 @@ function faceStrip(groups, current) {
 // their place and size say so, and the line "start with these N people" went (owner, 2026-11-13, #2994).
 function countLine(ticked, cards = 0) {
   const mine = threadCounts().mine;
+  const hidden = (REM.public_threads_only || privacyLevel === "public") && REM.thread_counts.mine - REM.public_thread_counts.mine;
+  if (hidden) return el("h1", {class: "count-line", text: t("{shown} of {total} · {hidden} hidden",
+    {shown: mine, total: mine + hidden, hidden})});
   if (!mine) {
     const message = REM.task_questions?.length ? "No open threads waiting on you today." : "Nobody is waiting on you today.";
     return el("h1", { class: "count-line" }, [el("b", { class: "count", text: "0" }),
@@ -1429,14 +1413,16 @@ function deskHead(groups, current, ticked, rows = 0) {
   return el("div", { class: "desk-head" }, [waitingLine(groups, current, ticked, rows)]);
 }
 function nightUsage(asOf) {
-  const rows = recentNightSegments(asOf).flatMap(segment => segment.list.map(run => run.model_usage).filter(Boolean));
+  const runs = hypnoScale(asOf).segments.flatMap(segment => segment.list);
+  const rows = runs.map(run => run.model_usage).filter(Boolean);
   const tokenFields = ["input_tokens", "cached_input_tokens", "output_tokens"];
   const tokens = Object.fromEntries(tokenFields.map(key => {
     const values = rows.map(row => row.tokens[key]).filter(Number.isFinite);
     return [key, values.length ? values.reduce((total, value) => total + value, 0) : null];
   }));
-  const partial = rows.some(row => row.tokens.input_tokens == null || row.tokens.output_tokens == null);
-  const total = tokens.input_tokens == null && tokens.output_tokens == null ? null : (tokens.input_tokens ?? 0) + (tokens.output_tokens ?? 0);
+  const partial = runs.some(run => tokenFields.some(key => !Number.isFinite(run.model_usage?.tokens[key])));
+  const measured = rows.filter(row => Number.isFinite(row.tokens.input_tokens) && Number.isFinite(row.tokens.cached_input_tokens));
+  const uncached = measured.reduce((n, row) => n + Math.max(0, row.tokens.input_tokens - row.tokens.cached_input_tokens), 0);
   const names = { codex: "Codex", "claude-code": "Claude Code" };
   const allowance = Object.entries(names).flatMap(([runner, name]) => {
     const usage = rows.filter(row => row.harness === runner);
@@ -1454,10 +1440,10 @@ function nightUsage(asOf) {
   // A night of runs whose runner kept no token count is not a night with no model calls (#3603: «没有记录到模型调用»
   // sat over a curve of ninety runs). The line counts the runs the curve under it draws, whatever their age, and
   // says that their tokens were not recorded.
-  const ran = hypnoScale(asOf).segments.reduce((n, segment) => n + segment.list.filter(run => runBand(run) !== "awake").length, 0);
+  const ran = runs.filter(run => runBand(run) !== "awake").length;
   const status = !rows.length ? (ran ? t(ran === 1 ? "{n} run · tokens not recorded" : "{n} runs · tokens not recorded", { n: ran }) : t("No model calls recorded"))
-    : total == null ? t("Token count unavailable")
-    : t(partial ? "{n} tokens recorded · partial" : "{n} tokens", { n: compact.format(total) });
+    : [measured.length ? t("{n} uncached input tokens", {n: compact.format(uncached)}) : t("Token count unavailable"),
+       t("{n}/{runs} runs measured", {n: measured.length, runs: runs.length})].join(" · ");
   return { summary: [status, ...allowance], tokens, partial };
 }
 function nightUsageDetails(usage) {
@@ -1487,15 +1473,13 @@ function nightLogPopover(asOf, gap, stall, usage) {
   }
   return pop;
 }
-// 昨夜 names the night that ended this morning (#3517: the owner read 「昨夜」 over an axis of 14:00–22:00, runs
-// started by hand that afternoon). When every run on the curve began today after 09:00 local, the card says 今天.
+// The heading covers the actual start and end days, including a run that crossed midnight.
 function nightHeading(asOf) {
   const runs = hypnoScale(asOf).runs, today = calendarDay(new Date(asOf).toISOString());
-  const daytime = runs.length && runs.every(run => {
-    const at = new Date(runTime(run)).toISOString();
-    return calendarDay(at) === today && localHour(at) >= 9;
-  });
-  return daytime ? "Today" : "Last night";
+  if (!runs.length) return "Last night";
+  const day = ms => calendarDay(new Date(ms).toISOString());
+  const first = day(Math.min(...runs.map(runTime))), last = day(Math.max(...runs.map(runEnd)));
+  return first === last ? (last === today ? "Today" : last) : first + " – " + last;
 }
 // A notebook with no timezone draws its clock in UTC, and says so beside the curve (#3517).
 function zoneNote() {
@@ -1527,7 +1511,7 @@ const SOURCE_MAIL = new Set(["gmail", "outlook"]);
 const SOURCE_FIX = { gmail_auth: ["重新连接 Gmail", "Reconnect Gmail"], outlook_auth: ["重新连接 Outlook", "Reconnect Outlook"],
   key_capture: ["补全微信", "Complete WeChat"] };
 function staleGroups(rows) {
-  const zone = REM.status?.timezone || undefined;
+  const zone = REM.timezone || (REM.status?.timezone?.startsWith("Unknown") ? "UTC" : REM.status?.timezone) || "UTC";
   const day = iso => iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: zone }) : "";
   const groups = new Map();
   for (const row of rows) {
@@ -1539,7 +1523,7 @@ function staleGroups(rows) {
   return [...groups.values()].sort((a, b) => b.days - a.days);
 }
 function staleSentence(group, zh, scheduled) {
-  const zone = REM.status?.timezone || undefined;
+  const zone = REM.timezone || (REM.status?.timezone?.startsWith("Unknown") ? "UTC" : REM.status?.timezone) || "UTC";
   const names = group.kinds.map(kind => SOURCE_NAMES[kind] || kind);
   const who = zh ? names.join("和") : names.join(" and ");
   const mail = group.kinds.every(kind => SOURCE_MAIL.has(kind)), chat = group.kinds.every(kind => !SOURCE_MAIL.has(kind));
@@ -1912,7 +1896,7 @@ function staleMore(n) {
 // Either shape carries the same id: an Undo that brings approvals back draws it again in place.
 function othersWidget(counts) {
   const outcomes = (REM.approval_outcomes || []).length, problems = approvalProblems();
-  if (!counts.theirs && !counts.mine && !outcomes && !problems)
+  if (!counts.theirs && !counts.mine && !outcomes && !problems && !REM.thread_counts?.open)
     return el("p", { id: "today-others", class: "quiet-line nothing-open", text: t("Nothing is open between you and anyone right now.") });
   // What others owe is a list to read, so it is a worded link to that list, not a big number to stare at.
   const cell = counts.theirs ? el("a", { class: "pair-cell waiting-more", href: openHref({ dir: "theirs", tag: "" }), text: t("See the {n} you are waiting on others for →", { n: counts.theirs }) })
@@ -1923,18 +1907,18 @@ function othersWidget(counts) {
   return el("section", { id: "today-others", class: "widget others" }, [title ? el("div", { class: "wt" }, [icon("clock"), el("span", { text: t(title) })]) : null,
     el("div", { class: "pair" }, [cell, outcomes || REM.live ? approvalHeader() : problems])]);
 }
-// What REM did overnight, as one quiet line; 看 opens the list with every name.
+// What REM handled, as one quiet line; 看 opens the list with every name.
 function nightLine() {
   const tally = nightTally(), done = nightDone(tally), n = tally.n;
   if (!done) return null;
   const look = el("button", { type: "button", class: "link-btn", text: t("See") });
   look.onclick = () => openNightSheet(done);
-  return el("div", { class: "closed" }, [n ? icon("check") : null, el("span", { text: n ? t(n === 1 ? "REM handled 1 thing overnight" : "REM handled {n} things overnight", { n }) : t("What REM did overnight") }), look]);
+  return el("div", { class: "closed" }, [n ? icon("check") : null, el("span", { text: n ? t(n === 1 ? "REM handled 1 thing" : "REM handled {n} things", { n }) : t("What REM handled") }), look]);
 }
 function openNightSheet(done) {
   const close = dismissControl();
   const dialog = el("dialog", { id: "night-sheet", class: "n3-sheet", "aria-labelledby": "night-title" }, [
-    el("div", { class: "sheet-head" }, [el("h2", { id: "night-title", text: t("What REM did overnight") }), close]), done]);
+    el("div", { class: "sheet-head" }, [el("h2", { id: "night-title", text: t("What REM handled") }), close]), done]);
   close.onclick = () => dialog.close();
   dialog.addEventListener("click", event => {
     if (event.target === dialog || event.target.closest?.('a[href^="#"]')) dialog.close();

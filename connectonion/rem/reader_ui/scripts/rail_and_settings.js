@@ -703,7 +703,7 @@ function overnightChange(claim) {
       claim.before ? " → " : "", claimValue(claim, r, true, true)]),
     el("a", { href: href(r) + "&h=src-" + (claim.sources || [""])[0].toLowerCase(), text: t("source"), title: t("Supported by the cited source") })]);
 }
-// What REM did overnight, one line per kind of work, each naming whom it was for.
+// What REM handled, one line per kind of work, each naming whom it was for.
 const NIGHT_DONE = [["prepared", "1 thing has a reply drafted", "{n} things have a reply drafted"],
   ["task", "Prepared 1 task", "Prepared {n} tasks"], ["no_reply", "1 thing needs no reply", "{n} things need no reply"],
   ["already_handled", "1 thing was already handled", "{n} things were already handled"],
@@ -713,14 +713,10 @@ const NIGHT_DONE = [["prepared", "1 thing has a reply drafted", "{n} things have
 // while the section below spoke only of reworded pages. Every kind counts items, so the lines add up to the
 // number; the people are named beside them. What REM could not draft is listed but is not "handled".
 function nightTally() {
-  // One number for what can go now: an item the owner must unblock is not counted here, so this tally and
-  // "Approve the {n} REM prepared" add up (owner, 2026-11-29: 6+4 next to a button saying 9).
-  const blocked = new Set((REM.approval_outcomes || []).filter(item => item.blocked).flatMap(item => item.keys || []));
-  const outcomes = [...new Map((REM.night_outcomes || []).map(o => [o.key, o])).values()]
-    .filter(o => !blocked.has(o.key)).filter(o => byPath(o.record) && !byPath(o.record).private);
+  const outcomes = [...new Map((REM.night_outcomes || []).map(o => [o.key, o])).values()];
   const kinds = NIGHT_DONE.map(([kind, one, many]) => {
-    const items = outcomes.filter(o => o.kind === kind), records = [...new Set(items.map(o => o.record))].filter(path => path !== REM.owner).map(byPath);
-    return { kind, records, text: n => t(n === 1 ? one : many, { n }), n: kind === "could_not_prepare" ? records.length : items.length };
+    const items = outcomes.filter(o => o.kind === kind), records = [...new Set(items.map(o => o.record))].filter(path => path !== REM.owner).map(byPath).filter(r => r && !r.private);
+    return { kind, records, text: n => t(n === 1 ? one : many, { n }), n: REM.night_counts ? (REM.night_counts[kind] || 0) : items.length };
   });
   // Replies REM sent itself after the 10-minute hold (direct send).
   const sent = [...new Set((REM.sent_by_rem || []).map(row => row.title).filter(Boolean))];
@@ -733,7 +729,7 @@ function nightDone(tally = nightTally()) {
   if (sent.length) rows.unshift(el("li", { "data-kind": "sent" }, [el("b", { text: t(sent.length === 1 ? "Replied to 1 person for you" : "Replied to {n} people for you", { n: sent.length }) }),
     el("span", { class: "who", text: sent.join(uiLanguage === "zh" ? "、" : ", ") })]));
   if (!rows.length) return null;
-  return el("section", { class: "night-done", "aria-label": t("What REM did overnight") }, [el("h2", { text: t("What REM did overnight") }), el("ul", {}, rows)]);
+  return el("section", { class: "night-done", "aria-label": t("What REM handled") }, [el("h2", { text: t("What REM handled") }), el("ul", {}, rows)]);
 }
 // The same tally as one sentence: "REM handled 6 things overnight: 3 things have a reply drafted; …".
 function nightTallyLine(tally = nightTally()) {
@@ -742,7 +738,7 @@ function nightTallyLine(tally = nightTally()) {
   const parts = [...(tally.sent.length ? [t(tally.sent.length === 1 ? "Replied to 1 person for you" : "Replied to {n} people for you", { n: tally.sent.length })] : []),
     ...tally.kinds.filter(kind => kind.kind !== "could_not_prepare" && kind.n).map(kind => kind.text(kind.n))].map(lower);
   const zh = uiLanguage === "zh";
-  return el("p", { class: "night-tally" }, [t(tally.n === 1 ? "REM handled 1 thing overnight" : "REM handled {n} things overnight", { n: tally.n })
+  return el("p", { class: "night-tally" }, [t(tally.n === 1 ? "REM handled 1 thing" : "REM handled {n} things", { n: tally.n })
     + (zh ? "：" : ": ") + parts.join(zh ? "，" : "; ") + (zh ? "。" : ".")]);
 }
 function nightNames(records) {
