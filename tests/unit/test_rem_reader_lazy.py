@@ -100,6 +100,7 @@ def test_offline_startup_finishes_details_without_navigation():
 def test_today_renders_a_usable_first_row_without_parsing_detail(tmp_path, monkeypatch, language):
     monkeypatch.setattr('connectonion.rem.service.mail_available', lambda kind: False)
     prepare(tmp_path)
+    monkeypatch.setattr('connectonion.rem.connections.connections', lambda *a, **kw: [])
     # Ten days late: overdue and red, not yet the stale promise Today only asks about (STALE_DAYS).
     late = (date.today() - timedelta(days=10)).isoformat()
     Notebook(tmp_path).write('people/alice.md', f'''# Alice

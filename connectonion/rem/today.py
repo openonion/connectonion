@@ -168,7 +168,7 @@ def _entries(root, records, today, contexts, states, db, found):
     saved = read_json(headlines.cache_path(root, language), {})
     for record, text, sources, headline in _items(records, found, first, language):
         senders = _senders(sources, text, addresses, db)
-        if _notice_thread(record['text'], text, senders, ignored, notices):
+        if _notice_thread(record['text'], text, senders, ignored, notices, addresses):
             continue
         key = threads.done_key(record['path'], text)
         since, due, event = _dates(text, today)
@@ -242,9 +242,9 @@ def _waiting_counterparts(rows, records, found, owner, first):
             row['bucket'] = 'other'
 
 
-def _notice_thread(page, text, senders, ignored, notices):
+def _notice_thread(page, text, senders, ignored, notices, addresses):
     from .mail import AUTOMATED_SENDER
-    from .map import BULK
+    from .map import BULK, RELAY
     if '- Correspondent classification: automated candidate;' in page:
         return True
     if re.search(r'\b(?:automated notice|sales pitch|vendor pitch)\b|\[(?:automated|marketing)\]', text, re.I):
@@ -253,8 +253,12 @@ def _notice_thread(page, text, senders, ignored, notices):
         return True
     if re.search(r'\bdrive access\b', text, re.I) and re.search(r'\bdrive (?:lines|requests) are automated', page, re.I):
         return True
-    return bool(senders) and all(address in ignored or address in notices or AUTOMATED_SENDER.search(address)
-                                 or BULK.search(address) for address in senders)
+    # A shared notification address can carry a person's request. Without a
+    # known owner we cannot even tell whether the sender is the owner.
+    return bool(senders) and all(address in ignored or (
+        addresses and not RELAY.search(address) and not SHARED_NOTIFICATIONS.search(address)
+        and (address in notices or AUTOMATED_SENDER.search(address) or BULK.search(address))
+    ) for address in senders)
 
 
 def _notices(mapped):

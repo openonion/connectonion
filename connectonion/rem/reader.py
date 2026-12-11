@@ -1855,14 +1855,11 @@ def pair_link(root: Path, url: str) -> dict:
     """The live link with a one-time code in its fragment, for a phone or browser this Host has
     never seen (#3699). Not opened here: this computer's browser is already allowed."""
     import sys
-    import qrcode
+    from ..terminal_qr import terminal_qr
     from .pairing import PAIR_TTL, mint
 
     link = f"{url}#pair={mint(root)}"
-    code = qrcode.QRCode(border=2)
-    code.add_data(link)
-    code.make(fit=True)
-    code.print_ascii(out=sys.stderr, invert=True)
+    print(terminal_qr(link, border=2), file=sys.stderr, end="")
     return {"page": url, "link": link, "launched": False,
             "pair": (f"Open this link on the phone or browser to allow it; it works once, "
                      f"for {PAIR_TTL // 60} minutes, and makes that browser an administrator of this Host")}

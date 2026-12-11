@@ -28,6 +28,7 @@ def waiting_views(payload):
       const el = (tag, attrs, children = []) =>
         '<' + tag + ' class="' + (attrs.class || '') + '">' + (attrs.text ?? children.join('')) + '</' + tag + '>';
       const liveHere = () => REM.live, threadEntries = () => REM.today_queue.map(row => ({row,t:{dir:row.bucket}}));
+      const taskQuestionSection = noop;
       const whyNotes = list, sentNote = noop, todayCrumb = noop, waitingVisible = always, waitingOnYou = always;
       const inBacklog = noop, waitingOrder = noop, newestWaiting = noop, isDone = noop, answered = noop, agentBusy = noop;
       const openSessionDone = new Set(), doneKey = noop, waitingRow = () => '<li>Thread</li>';

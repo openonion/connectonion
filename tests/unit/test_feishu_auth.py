@@ -59,6 +59,14 @@ class TestTheScan:
         out = capsys.readouterr().out
         assert "https://open.feishu.cn/page/cli?user_code=ABC" in out
 
+    def test_the_link_still_works_without_a_qr_encoder(self, rig, monkeypatch, capsys):
+        monkeypatch.setattr("connectonion.terminal_qr.find_spec", lambda _: None)
+        monkeypatch.setattr("connectonion.terminal_qr.which", lambda _: None)
+        run(FakeRegistration(), monkeypatch)
+        out = capsys.readouterr().out
+        assert "https://open.feishu.cn/page/cli?user_code=ABC" in out
+        assert "Waiting for approval" in out
+
     def test_a_qr_code_is_drawn(self, rig, monkeypatch, capsys):
         register = FakeRegistration()
         run(register, monkeypatch)
