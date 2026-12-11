@@ -37,7 +37,7 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
-Preview **1.9.8a15** gives you five Bots out of the box, each with its own Home, and moves agent sessions into Memory. [Preview notes](releases/1.9.8a15.md).
+Preview **1.9.8a16** makes the logo Home and puts your To-do list first in the rail. [Preview notes](releases/1.9.8a16.md).
 
 Preview **1.9.8a10** makes WeChat and Mail tags on a person, so People filters by one row of chips. [Preview notes](releases/1.9.8a10.md).
 
