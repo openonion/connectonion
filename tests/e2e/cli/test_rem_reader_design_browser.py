@@ -1328,7 +1328,7 @@ def test_changes_and_open_threads_are_actionable_destinations(reader):
     page.locator(".claim-card a").first.click()
     page.get_by_role("heading", name="Mara Ostrowski", exact=True).wait_for()
     page.goto(uri + "#view=open")
-    assert page.get_by_role("heading", name="Open threads").is_visible()
+    assert page.get_by_role("heading", name="To-do").is_visible()
     assert page.locator(".task-band .thread").count() >= 2
     assert page.locator(".task-band a[href*='people']").count() >= 1
 

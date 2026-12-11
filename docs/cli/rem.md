@@ -1756,7 +1756,7 @@ then a Chinese browser language, then English.
 Older notebooks without saved language detection read your own sent mail and
 typed sessions on opening, without writing to the notebook. Configured
 languages still take precedence. Page prose stays as written. On phones the sidebar's places sit in a floating tab bar at the bottom edge
-(Home, Bots, Memory, Search, More); **More** opens the sheet with Settings and you. Today's Send is not
+(Home, To-do, Bots, Memory, Search, More); **More** opens the sheet with Settings and you. Today's Send is not
 pinned to that edge: it comes into view with the draft.
 
 - **Home** is a morning brief, read top to bottom. A date line and one
@@ -2140,12 +2140,15 @@ pinned to that edge: it comes into view with the draft.
 - **The reader's pictures are two published sets, never drawn by hand**: interface icons are Lucide
   0.468.0 (ISC) and service marks are Simple Icons 16.34.0 (CC0), copied from the published files;
   `connectonion/_licenses/rem-reader-icons.txt` names every key, its source and both notices.
-- **The rail** (#3669, DD-084; owner, 2026-12-07: "我们只需要有三个部分就够了") is three
-  places, each a picture with its word under it: **Home** (首页), **Bots** and
+- **The rail** (#3669, DD-084; owner, 2026-12-07: "我们只需要有三个部分就够了"; 2026-12-11:
+  "点击 Logo 就是首页", "第一个标签应该是 To Do List") is the mark, then three
+  places, each a picture with its word under it: **To-do** (待办), **Bots** and
   **Memory** (记忆). At the foot are **Settings** and your face.
-  - **Home** is Today and what waits on you; the mark at the top of the rail
-    opens it, and its cell carries the one number, what is waiting on you.
-    `#view=open` and the calendar's old addresses open as before and light Home.
+  - **Home** is Today: the mark at the top of the rail opens it and is the
+    current page there. Home has no cell of its own. The calendar's old
+    addresses open as before and light the mark.
+  - **To-do** (`#view=open`) is every open thread and task in one list, and its
+    cell carries the rail's one number, what is waiting on you.
   - **Bots** (`#view=bots`, #3707; owner, 2026-12-10) holds our Bots, laid
     out as Orca's Bots list: one row a Bot, with its picture, its name, one line
     on where its work stands (what needs you, what it is working on, what is
@@ -2160,9 +2163,9 @@ pinned to that edge: it comes into view with the draft.
     Opportunities, Works · Skills and Agent sessions, each with its count, and
     Memory changes last. Every page of those lights Memory: an imported Codex or
     Claude Code session is memory material, not a Bot.
-  - **Which places show.** Memory and Bots always. Home once anything has
-    waited on you (a thread or a task, open or done, so clearing every ask keeps
-    Home and its empty state). With no Home, the mark opens Memory. Inside
+  - **Which places show.** Memory and Bots always. Home and To-do once anything
+    has waited on you (a thread or a task, open or done, so clearing every ask
+    keeps them and their empty states). With no Home, the mark opens Memory. Inside
     Memory the rail's old rule holds: People, Organisations, Projects,
     Knowledge and Skills are always listed (their empty states say what they
     will hold); Decisions, Principles, Opportunities, Works and Agent sessions
@@ -2173,8 +2176,8 @@ pinned to that edge: it comes into view with the draft.
   - Every old `#c=` and `#view=` address still opens its page.
   Tab moves through the mark, the places, then Settings and you; the current
   place is announced as the current page (`aria-current`). Your face opens
-  your own page. On a phone the rail gives way to the tab bar (Home, Bots,
-  Memory, Search, More); **More** opens the sheet with Settings and you. There is
+  your own page. On a phone, which has no mark, the rail gives way to the tab
+  bar (Home, To-do, Bots, Memory, Search, More); **More** opens the sheet with Settings and you. There is
   no **Questions & connections** entry any more, as with Activity;
   `#reviews=1` still opens it, and **Memory changes** carries its one quiet
   link, beside **REM activity**.

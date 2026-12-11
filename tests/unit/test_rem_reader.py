@@ -3618,15 +3618,15 @@ def test_the_graph_and_the_old_all_records_address_land_on_knowledge():
 
 # The drawings the owner could not read (#2953): a rounded square, a triangle, three linked dots, two sliders.
 RETIRED_RAIL_DRAWINGS = ['M8.5 4h7A4.5 4.5 0 0 1 20 8.5v7', 'M12 4.5 20.5 19h-17z', 'M8.2 7.2l7.5 0.6', '<circle cx="9" cy="8" r="2.2"/>']
-# Three places (#3669, owner 2026-12-07): Home, Bots, Memory, then Settings. #3152: the calendar is part of Today
-# (Home), so it has no place of its own; Keys moved into Settings.
-RAIL_LINKS = ['#', '#view=bots', '#view=memory']
-RAIL_PICTURES = ['house', 'bot', 'brain', 'settings']
+# Three places under the logo (#3669, owner 2026-12-07 and 2026-12-11): the logo is Home, then To-do, Bots, Memory,
+# then Settings. #3152: the calendar is part of Today (Home), so it has no place of its own; Keys moved into Settings.
+RAIL_LINKS = ['#view=open', '#view=bots', '#view=memory']
+RAIL_PICTURES = ['list-todo', 'bot', 'brain', 'settings']
 RAIL = {
-    'en': {'names': ['Home', 'Bots', 'Memory', 'Settings'], 'words': ['Home', 'Bots', 'Memory', 'Settings'],
-           'you': 'You · Ada Example', 'tabs': ['Home', 'Bots', 'Memory', 'Search', 'More']},
-    'zh': {'names': ['首页', 'Bots', '记忆', '设置'], 'words': ['首页', 'Bots', '记忆', '设置'],
-           'you': '你 · Ada Example', 'tabs': ['首页', 'Bots', '记忆', '搜索', '更多']},
+    'en': {'names': ['To-do', 'Bots', 'Memory', 'Settings'], 'words': ['To-do', 'Bots', 'Memory', 'Settings'],
+           'you': 'You · Ada Example', 'tabs': ['Home', 'To-do', 'Bots', 'Memory', 'Search', 'More']},
+    'zh': {'names': ['待办', 'Bots', '记忆', '设置'], 'words': ['待办', 'Bots', '记忆', '设置'],
+           'you': '你 · Ada Example', 'tabs': ['首页', '待办', 'Bots', '记忆', '搜索', '更多']},
 }
 
 
@@ -3673,7 +3673,7 @@ def _rail(language, room=2000, active='skills', filled=True):
         badge: child(entry, 'n')?.text ?? null});
       const cells = [...nodes.nav.children, ...nodes['rail-end'].children].filter(shown);
       const menu = nodes.nav.children.find(n => n.id === 'rail-more');
-      const tabs = [...nodes.tabbar.children.slice(0, 4), {children: toggle.children}];
+      const tabs = [...nodes.tabbar.children.slice(0, 5), {children: toggle.children}];
       console.log(JSON.stringify({cells: cells.map(cell), menu: menu.children.map(a => a.href),
         menuCurrent: menu.children.filter(a => a['aria-current'] === 'page').map(a => a.href),
         tabs: tabs.map(tab => [picture(tab), tab.children.find(c => c.tag === 'span' && c.text && !c.class)?.text]),
@@ -3699,7 +3699,7 @@ def test_every_rail_entry_is_a_picture_with_its_word_under_it(language):
     assert you['title'] is None  # its name shows beside it on hover and keyboard focus (#2961), not in a title
     assert [cell['picture'] for cell in cells] == RAIL_PICTURES
     assert not [drawing for drawing in RETIRED_RAIL_DRAWINGS if drawing in rail['drawings']]
-    assert [cell['badge'] for cell in cells] == ['2', None, None, None]  # what waits on you is counted on Home
+    assert [cell['badge'] for cell in cells] == ['2', None, None, None]  # what waits on you is counted on To-do
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
@@ -3730,16 +3730,16 @@ def test_bots_and_memory_always_show_and_home_once_something_waited():
     """#3707 (owner, 2026-12-10): Bots holds our Bots and is always one of the three places; its empty state says
     how they come. Memory always shows. Home once anything has waited on you (docs/cli/rem.md)."""
     empty = [cell['href'] for cell in _rail('en', filled=False)['cells'][:-2]]
-    assert empty == ['#', '#view=bots', '#view=memory']
+    assert empty == ['#view=open', '#view=bots', '#view=memory']
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_calendar_has_no_rail_place_it_is_part_of_today(language):
     """#3152 (owner, 2026-11-19): the calendar is a component of Today, not its own category; since #3669 Today and
-    Waiting are both Home."""
+    Waiting are both Home; since 2026-12-11 Waiting is the To-do place."""
     rail = _rail(language)
     hrefs = [cell['href'] for cell in rail['cells']]
-    assert '#c=agenda' not in hrefs and '#view=open' not in hrefs and hrefs[:3] == RAIL_LINKS
+    assert '#c=agenda' not in hrefs and hrefs[:3] == RAIL_LINKS
     # The phone sheet reuses these cells and displays their full data-name in CSS.
     assert '.rail[data-open="true"] .nav::after { content: attr(data-name);' in TEMPLATE.read_text()
 
@@ -3836,7 +3836,7 @@ def test_an_empty_to_do_section_says_one_thing_and_never_no_to_dos_over_an_unrea
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_phone_tab_bar_uses_the_rail_pictures_and_keeps_its_words(language):
-    assert _rail(language)['tabs'] == list(map(list, zip(['house', 'bot', 'brain', 'search', 'ellipsis'], RAIL[language]['tabs'])))
+    assert _rail(language)['tabs'] == list(map(list, zip(['house', 'list-todo', 'bot', 'brain', 'search', 'ellipsis'], RAIL[language]['tabs'])))
 
 
 def test_the_mark_is_the_sleeping_face():

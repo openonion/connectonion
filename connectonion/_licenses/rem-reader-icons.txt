@@ -12,6 +12,7 @@ drawn at 20/24 of the box so they match the outline icons optically.
 
    ICONS key -> Lucide name
    house -> house
+   list-todo -> list-todo
    bot -> bot
    brain -> brain
    sun -> sun
