@@ -9,19 +9,22 @@ A role pack (bot_packs/<role>.md, shipped with the package) is the template a ca
 on the first pass, as the owner asked (2026-12-01: "we create them, the user doesn't"); the other two wait to be
 asked for. A card that exists is never rewritten here: a rename, a note or a retirement is the owner's.
 
-Integration: reader.py shows the header as `bot` on the record and the body as its text, plus `bot_work` (each
-Bot's tasks) for its Home; `co rem bots` and the night run call `provision`.
+The reader assembles each conversation from its Tasks, execution receipts and owner messages.
+`co rem bots` and the night run call `provision`.
 """
 
+import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import yaml
 
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 
 PACKS = Path(__file__).with_name("bot_packs")
-FIELDS = ("role", "pack", "status", "icon", "skills", "automations", "device", "model", "id")
+FIELDS = ("role", "pack", "status", "icon", "skills", "automations", "device", "model", "harness", "id")
 STATUSES = ("active", "paused", "retired")
 DONE_SHOWN = 10
 
@@ -59,7 +62,7 @@ def card(pack: dict) -> str:
     """A new Bot's card from its pack: the header code reads, then what the Bot reads as its standing context."""
     automations = [{"name": a["name"], "when": a["when"], "on": False} for a in pack.get("automations") or []]
     header = {"role": pack["role"], "pack": pack["version"], "status": "active", "icon": pack["icon"],
-              "skills": pack["skills"], "automations": automations}
+              "harness": pack["harness"], "skills": pack["skills"], "automations": automations}
     front = yaml.safe_dump(header, allow_unicode=True, sort_keys=False, default_flow_style=None, width=10_000)
     notes = "## Notes\n\nThe owner's corrections and standing rules for this Bot. It reads them before every task.\n"
     return f"---\n{front}---\n# {pack['name']} · {pack['title']}\n\n{pack['body']}\n\n{notes}"
@@ -137,3 +140,125 @@ def bot_work(root: Path) -> dict:
         done = [row for row in rows if row["state"] == "done"][DONE_SHOWN:]
         work[record] = [row for row in rows if row not in done]
     return work
+
+
+def active(root):
+    return [{**row, "record": row["record"].removesuffix(".md"), "name": row["name"].split(" · ")[0]}
+            for row in listing(root) if row.get("status", "active") == "active"]
+
+
+def runtime(root, bot):
+    from .tasks import AGENTS
+    card = next((row for row in active(root) if row["record"] == bot), None)
+    if card is None:
+        raise RemError("Choose an active Bot.")
+    harness = card.get("harness", "codex")
+    if harness not in AGENTS:
+        raise RemError("This Bot's runtime is unavailable.")
+    return harness
+
+
+ROLE_WORDS = (
+    ("correspondence", r"\b(reply|replies|email|correspondence|meeting|schedule)\b|回复|邮件|会议"),
+    ("code", r"\b(code|repo|repository|pr|bug|github|pull request)\b|代码|仓库"),
+    ("research", r"\b(research|investigate|compare|comparison)\b|研究|调查|比较"),
+    ("product", r"\b(product|spec|design)\b|产品|设计|需求"),
+)
+
+
+def recommend(row, cards):
+    if not cards:
+        return None
+    signals = [str(row.get("outcome", {}).get("kind", "")), str(row.get("kind", ""))]
+    if row.get("outcome", {}).get("kind") == "prepared" or row.get("reply", {}).get("state") == "queued":
+        signals.append("reply")
+    if row.get("repository") or row.get("repo"):
+        signals.append("repo")
+    signals.extend([" ".join(row.get("tags", [])), row.get("text", "")])
+    role = next((role for signal in signals for role, words in ROLE_WORDS if re.search(words, signal, re.I)), "")
+    by_role = {card.get("role"): card["record"] for card in reversed(cards)}
+    return by_role.get(role) or by_role.get("context_manager") or cards[0]["record"]
+
+
+def send_message(root, bot, text):
+    from . import tasks
+    agent = runtime(root, bot)
+    if not isinstance(text, str) or not text.strip():
+        raise RemError("Write a message first.")
+    text = text.strip()
+    key = "message:" + uuid4().hex
+    work = {"key": key, "keys": [key], "title": text.splitlines()[0], "text": text, "task": {"prompt": text}}
+    receipt = tasks.reserve(root, work, agent=agent, bot=bot)
+    path = state_path(root, bot + "/messages.jsonl")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as log:
+        log.write(json.dumps({"kind": "message", "at": receipt["queued_at"], "text": text,
+                              "receipt": receipt["id"]}, ensure_ascii=False) + "\n")
+    return tasks.start_handoff(root, receipt)
+
+
+def _log(path):
+    if path.is_file():
+        with path.open(encoding="utf-8") as lines:
+            for line in lines:
+                if line.endswith("\n"):
+                    yield json.loads(line)
+
+
+def _task_messages(task):
+    bot = ""
+    questions = {}
+    for event in task["history"]:
+        fields = dict(event["keys"])
+        kind = event["verb"]
+        if kind == "hand":
+            bot = fields.get("bot", bot).removesuffix(".md")
+        if kind == "hand" and fields.get("key", "").startswith("message:"):
+            continue
+        if not bot or kind not in ("hand", "ask", "answer", "done"):
+            continue
+        if kind == "ask":
+            questions[fields["q"]] = bot
+        target = questions.get(fields.get("q"), bot)
+        text = (fields.get("headline") or task["title"]) if kind == "hand" else fields.get("text") or fields.get("value", "")
+        yield target, {"kind": kind, "at": event["at"], "task": task["id"], "text": text,
+                       "q": fields.get("q"), "receipt": fields.get("receipt"), "key": fields.get("key")}
+
+
+def _receipt_messages(path, receipt, reports):
+    from . import tasks
+    if receipt.get("started_at"):
+        yield {"kind": "started", "text": "", "at": receipt["started_at"]}
+    for step in _log(path.with_name("events.jsonl")):
+        if step.get("summary"):
+            yield {"kind": "step", "at": step["at"], "text": step["summary"]}
+    if receipt.get("finished_at"):
+        result = receipt["result"]
+        summary = tasks._project(receipt).get("summary", "")
+        message = {"kind": result, "text": summary, "at": receipt["finished_at"], "receipt": receipt["id"]}
+        if result == "completed" and reports:
+            message["report"] = tasks._report(receipt)
+        yield message
+
+
+def conversations(root, *, only=None, reports=False):
+    from . import task_records
+    chats = {}
+    for task in task_records.listing(root):
+        for bot, message in _task_messages(task):
+            if only is None or only == bot:
+                chats.setdefault(bot, []).append(message)
+    for path in state_path(root, "bots").glob("*/messages.jsonl"):
+        bot = "bots/" + path.parent.name
+        if only is None or only == bot:
+            chats.setdefault(bot, []).extend(_log(state_path(root, bot + "/messages.jsonl")))
+    folder = state_path(root, "tasks")
+    for pattern in ("do-*/receipt.json", "history/do-*/receipt.json"):
+        for path in folder.glob(pattern):
+            receipt = read_json(path, {})
+            bot = receipt.get("bot")
+            if bot and (only is None or only == bot):
+                chats.setdefault(bot, []).extend(_receipt_messages(path, receipt, reports))
+    for messages in chats.values():
+        messages.sort(key=lambda m: datetime.fromisoformat(m["at"].replace("Z", "+00:00")))
+    return chats

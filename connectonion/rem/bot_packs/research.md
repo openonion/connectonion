@@ -1,5 +1,6 @@
 ---
 role: research
+harness: codex
 version: 1
 default: true
 name: 深度研究员

@@ -150,9 +150,10 @@ function waitingRow(entry, home = false) {
   return el("li", { class: "waiting-row" + (done ? " checked" : ""), "data-path": who.path }, [
     avatar(name), el("div", { class: "waiting-copy" }, [el("a", { class: "waiting-name", href: href(who), text: name }), subject]),
     el("div", { class: "waiting-meta" }, [
-      task ? el("span", { class: "waiting-state", text: t((task.result || task.status) === "ready" ? "Ready to hand over" : task.result === "completed" ? "Ready for review" : "Needs attention") }) : null,
+      task ? el("span", { class: "waiting-state", text: task.bot ? taskStatus(task, entry) : t((task.result || task.status) === "ready" ? "Ready to hand over" : task.result === "completed" ? "Ready for review" : "Needs attention") }) : null,
       el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
-    action,
+    action, REM.active_bots?.length && !done && !handed(task) ? el("div", {class: "waiting-handoff"},
+      handChoices(entry, redrawKeepingScroll, el("span"), "task")) : null,
     home && draft ? null : check, home ? null : waitingMore(entry, detail)]);
 }
 function bauRenderDetail(main, current, visibleList, dir, tag) {
@@ -248,11 +249,7 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
     const st = taskStatusNode(existingTask, current);
     if (st) agentBox.appendChild(st);
   }
-  const codexAct = el("button", { type: "button", class: "bau-dact soft", disabled: !liveHere() ? "" : null }, [el("span", { text: t("Hand to Codex") }), el("span", { text: "→" })]);
-  codexAct.onclick = () => handOver(current, "codex", () => redrawKeepingScroll(), null, agentStatus);
-  const claudeAct = el("button", { type: "button", class: "bau-dact soft", disabled: !liveHere() ? "" : null }, [el("span", { text: t("Hand to Claude") }), el("span", { text: "→" })]);
-  claudeAct.onclick = () => handOver(current, "claude", () => redrawKeepingScroll(), null, agentStatus);
-  agentBox.append(codexAct, claudeAct);
+  agentBox.append(...handChoices(current, redrawKeepingScroll, agentStatus, "task"));
   const talk = liveHere() ? talkMenu(current, agentStatus) : null;
   if (talk) agentBox.appendChild(talk);
   if (!liveHere()) agentBox.appendChild(el("span", { class: "bau-dbox-k", text: t("Live reader required") }));
@@ -324,6 +321,22 @@ function taskView(kind) {
     const current = list.find(entry => matchesOpenItem(entry, activeItem));
     if (current) return bauRenderDetail(main, current, list, dir.id, tag);
   }
+  const linked = curRoute.task;
+  if (linked) {
+    const history = Object.values(REM.bot_chats || {}).flat().filter(m => m.task === linked);
+    const hand = history.find(m => m.kind === "hand");
+    if (hand) {
+      main.appendChild(el("h2", {text: hand.text}));
+      const ask = REM.task_questions?.find(q => q.task === linked);
+      for (const answer of history.filter(m => m.kind === "answer")) {
+        const question = history.find(m => m.kind === "ask" && m.q === answer.q);
+        main.appendChild(el("p", {}, [question?.text, " · ", answer.text]));
+      }
+      if (ask) main.appendChild(taskQuestionRow(ask, {compact: true, answered: render}));
+      if (hand.key) main.appendChild(el("a", {href: openHref({item: hand.key}), text: t("Details →")}));
+      return;
+    }
+  }
   const setup = connectionTasks();
   const setupRows = dir.id === "mine" && !tag ? setup.map(connectionTaskRow) : [];
   const tabs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
@@ -332,6 +345,10 @@ function taskView(kind) {
         text: waitingCount(d.id, counts[d.id]) })])));
   main.appendChild(el("div", { class: "bau-open quiet-todo" }, [tabs,
     entries.length || setupRows.length ? el("ul", { class: "waiting-list" }, [...setupRows, ...entries.map(entry => waitingRow(entry))]) : emptyState(hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
+  if (dir.id === "mine" && !tag && privacyLevel !== "public") {
+    const questions = taskQuestionSection((REM.task_questions || []).filter(card => card.bot));
+    if (questions) main.appendChild(questions);
+  }
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
   document.querySelector(".bau-toast")?.remove();
   if (openSessionDone.size) {
@@ -960,19 +977,28 @@ Object.assign(UI.zh, {
   "Choose one of the options shown on this question.": "请选择这条问题上显示的选项。",
   "Could not save the answer. Try again.": "回答未保存，请重试。"
 });
-function taskQuestionRow(card) {
+function taskQuestionRow(card, {compact = false, answered} = {}) {
   const status = el("p", { role: "status", tabindex: "-1" });
   const choices = el("div", { class: "task-question-choices" });
-  const item = el("li", { class: "task-question" }, [
-    el("strong", { text: card.title }), el("p", { text: card.question }), choices, status
+  const item = el(compact ? "div" : "li", { class: "task-question" }, [
+    compact ? null : el("strong", { text: card.title }), el("p", { text: card.question }), choices, status
   ]);
-  for (const option of REM.live ? card.options : []) {
-    const button = el("button", { type: "button", class: "btn-quiet", text: option });
+  const input = card.options.length ? null : el("input", {class: "control-field", "aria-label": t("Your message"), disabled: !liveHere()});
+  if (input) choices.append(input);
+  for (const label of input ? [t("Send")] : card.options) {
+    const button = el("button", { type: "button", class: "btn-quiet", text: label });
+    button.disabled = !liveHere();
     button.onclick = async () => {
+      const option = input ? input.value.trim() : label;
+      if (!option) return;
       for (const choice of choices.children) choice.disabled = true;
       const reply = await hostPost("/rem/task-answer", { task: card.task, revision: card.revision, option });
       if (reply.ok) {
         REM.task_questions = REM.task_questions.flatMap(row => row.task === card.task ? (reply.question ? [reply.question] : []) : [row]);
+        if (card.bot && REM.bot_chats?.[card.bot]) {
+          REM.bot_chats[card.bot].push({kind: "answer", text: option, task: card.task, q: card.q, at: reply.at});
+          if (answered) { answered(); return; }
+        }
         if (reply.question) {
           const next = taskQuestionRow(reply.question);
           item.replaceWith(next);
@@ -991,12 +1017,11 @@ function taskQuestionRow(card) {
   }
   return item;
 }
-function taskQuestionSection() {
-  const cards = REM.task_questions || [];
+function taskQuestionSection(cards = REM.task_questions || []) {
   if (REM.shared || !cards.length) return null;
   return el("section", { class: "day-plan", "aria-label": t("Questions for you") }, [
     el("h2", { text: t("Questions for you") }),
-    el("ul", { class: "day-plan-list task-questions" }, cards.map(taskQuestionRow))
+    el("ul", { class: "day-plan-list task-questions" }, cards.map(card => taskQuestionRow(card)))
   ]);
 }
 

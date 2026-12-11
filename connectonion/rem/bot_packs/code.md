@@ -1,5 +1,6 @@
 ---
 role: code
+harness: codex
 version: 1
 default: true
 name: 代码高手

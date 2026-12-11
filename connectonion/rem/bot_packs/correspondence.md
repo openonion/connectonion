@@ -1,5 +1,6 @@
 ---
 role: correspondence
+harness: codex
 version: 1
 default: true
 name: 往来管家

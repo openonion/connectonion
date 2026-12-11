@@ -1833,7 +1833,7 @@ pinned to that edge: it comes into view with the draft.
   The night tally includes blocked and private drafts. Private names stay out of the list.
 
   **Every action on a card moves on.** Mark done, Not now, Ignore, Send and
-  Hand to Codex / Claude all take the item off the deck at the click, and the
+  Hand to the recommended Bot all take the item off the deck at the click, and the
   card that followed it comes forward. When the card still has other rows for
   the same person it stays in front with the next row moved up; it is never
   the first card dealt again (before sprint 22 the deck went back to its first
@@ -1892,7 +1892,7 @@ pinned to that edge: it comes into view with the draft.
   from the same receipts the rows carry (`.state/tasks/do-<id>/receipt.json`);
   there is no second store. The card of a row an agent is working on is out of
   the deck until the run ends; the count still includes it, and this line says
-  so. **Hand to Codex** no longer waits for the Host before moving on: the row
+  so. **Hand to the recommended Bot** no longer waits for the Host before moving on: the row
   is the agent's from the click, and if the Host refuses, the card comes back in
   front and says why in red (*Codex did not take this: REM is not answering
   right now. Try again in a moment.*). A page that can no longer reach REM at
@@ -1906,8 +1906,7 @@ pinned to that edge: it comes into view with the draft.
   Held until … · Undo*), not in this strip.
 
   **Show more** (更多背景) is the last control of every row's strip, where
-  **More ▾** was: *Mark done · Not now · Ignore · Hand to Codex · Hand to
-  Claude · Show more*, the row's lead still in bold. It opens the item's second
+  **More ▾** was: *Mark done · Not now · Ignore · Hand to the recommended Bot · Other Bots · Show more*, the row's lead still in bold. It opens the item's second
   level without leaving the card: a panel at the right of a wide page, a sheet
   from the foot of a phone. It holds **Why it is here** (the whole line, its
   due date and since when the person has waited, and the put-off note),
@@ -1965,7 +1964,7 @@ pinned to that edge: it comes into view with the draft.
   with their time zone. You can also enter a time. Check the wording in the
   letter before pressing **Send**. **Edit in Gmail/Outlook drafts** creates an
   unsent provider draft. The card keeps **Mark done**, **Not now**, **Ignore**
-  and both agent hand-offs in view. **Not now** lets you choose when the item
+  and the Bot hand-off in view. **Not now** lets you choose when the item
   returns. New mail can bring it back sooner.
   Done and Not now offer **Undo** for five seconds; the record page keeps Undo
   available later, including a collapsed history if the original thread text
@@ -2073,24 +2072,9 @@ pinned to that edge: it comes into view with the draft.
   in Today*, the same count as the side line) and the people waiting take the row.
 </details>
 
-- **Hand to Codex / Hand to Claude** (交给 Codex / 交给 Claude, D-100) sit as two
-  quiet text buttons on every unfinished row: Today's cards, its long-quiet and **Gone quiet** folds, all three
-  bands of **Waiting on you** (yours, on others, other open context) and its **Gone quiet** section, whether or
-  not the night prepared it. A click posts `{"action": "run", "key": <the item's key>, "agent": "codex" | "claude"}`
-  to `/rem/task`; a row the night did not prepare gets its task reserved on the
-  spot from the row itself (its page, its text, its source), with the same
-  receipt, prompt shape, Stop, Take back and status as a prepared one. The row then
-  says where the work is, in place (on a Today card the row instead leaves the
-  deck at the click and shows under **work in hand**, see **Today's order**
-  above), and follows it by itself: **Codex is
-  working · Stop · Take back from Codex**, then **Codex finished · See result ·
-  Take back from Codex**; **See result** opens what the agent wrote (its
-  deliverable, else its last message, `{"action": "result", "id"}`) under the
-  row, and **Take back from Codex** (从 Codex 撤回交办) removes the work and
-  brings the two buttons back; it never reads **Undo**, which undoes the item.
-  The strip carries the row's three ways to close it, as words on screen, never an icon, before and after a
-  hand-off, in one order everywhere (Today, its folds, Waiting on you): **Mark done** · **Not now** · **Ignore** ·
-  **Hand to Codex** · **Hand to Claude** · **Show more** (**More** until sprint 22). In a saved snapshot (no Host, or a `file://` page) the
+- **Hand to [Bot name]** starts work on an unfinished row. REM suggests an active Bot using the row’s prepared work, repository, tags and words. **Other Bots** lets you choose a different colleague.
+  The live reader posts `{"action":"run","key":"…","bot":"bots/correspondence"}` to `/rem/task`. The Host reads the card’s `harness`, which defaults to `codex`. The receipt keeps the Bot and runtime together. Older pages can still send `agent`, and notebooks with no active Bots retain the two runtime choices.
+  The row names the Bot while it works. **See result** opens its report, and **Take back** returns the item to you. In a saved snapshot (no Host, or a `file://` page) the
   closes and hand-offs are still shown but disabled, since nothing would carry a snapshot's mark to the notebook:
   each button says why when pointed at, and each card, band and fold says once, in words, *This is an offline
   snapshot; open REM to mark it.* (这是离线快照，打开 REM 后才能标记), with **Open the live reader** when this
@@ -2131,10 +2115,10 @@ pinned to that edge: it comes into view with the draft.
   without a hover or a tap, on a desktop and a phone alike; the notes under it (also on, the draft's reason,
   a task's result) still open on hover or tap. Since sprint 14 each card has one primary, chosen by what the
   item is: a ready reply's **Send**, else the card's green step (**Draft now**, **Approve**, a mark of several
-  handled rows), else one row's control in bold: **Hand to Codex** for a debt the night prepared as a task, or
+  handled rows), else one row's control in bold: **Hand to the recommended Bot** for a debt the night prepared as a task, or
   **Mark done**. **Open** *name* is no longer a step (the name already opens the page). On Today the row strip is
-  *Mark done · Not now · Ignore · Hand to Codex · Hand to Claude · Show more*, the lead among them in bold: the closes
-  and the two hand-offs stay visible words (D-100), and **Talk it over** sits in the item's second level, behind
+  *Mark done · Not now · Ignore · Hand to the recommended Bot · Other Bots · Show more*, the lead among them in bold: the closes
+  and the hand-off and Bot menu stay visible (D-100), and **Talk it over** sits in the item's second level, behind
   **Show more** (更多背景; it folded under a worded **More** from sprint 14 to sprint 22). On a phone the three closes are the first line and the hand-offs and More the second. The card
   head's **S** button is **Next card** (下一张), shown with its word beside the glyph (the multi-row tick reads
   **Mark all done**): it only deals the next card and records nothing. A snapshot keeps Mark
@@ -2145,21 +2129,7 @@ pinned to that edge: it comes into view with the draft.
   and no answer to try again shortly. In a snapshot the buttons are disabled and
   the page's one snapshot line says why, with a link to the live reader on this
   computer when it has one. Nothing in the reader says a task is recorded but not run.
-- **Talk it over ▾** (聊一聊 ▾) ends the same line, *Hand to Codex · Hand to Claude ·
-  Talk it over ▾* (since sprint 22 its two choices are in the **Show more** panel of the row, on Today and in
-  Waiting on you alike), and opens the agent choice (**With Codex**, **With Claude**;
-  和 Codex 聊这件事). A choice opens a conversation under the row: REM gives the
-  agent the item (page, text, project folder, a work folder of its own), its
-  first answer shows in the page, and the box under it sends the next message as
-  one more turn of the same agent session (`POST /rem/talk`, actions `begin`,
-  `say`, `read`; the page polls while the agent answers). Each turn runs through
-  co ai's harness like a task, with the same access and the same "never push,
-  merge, send or post" line. Replies, and **See result**, render as the
-  notebook's own Markdown (paragraphs, lists, inline code, fenced code as a code
-  block, links), escaped first so no HTML from the model runs; the transcript is kept at `.state/talks/ID/talk.json`.
-  Opening it again returns the same conversation. When the live reader loads a
-  newer page, the open conversation returns under its row with its context,
-  replies and any unsent message; its composer continues the same agent session.
+- **Talk it over** opens the recommended Bot’s conversation from the row’s **Show more** panel. Notebooks without active Bots retain the existing per-item conversations through `/rem/talk`.
 - **The reader's pictures are two published sets, never drawn by hand**: interface icons are Lucide
   0.468.0 (ISC) and service marks are Simple Icons 16.34.0 (CC0), copied from the published files;
   `connectonion/_licenses/rem-reader-icons.txt` names every key, its source and both notices.
@@ -2172,15 +2142,7 @@ pinned to that edge: it comes into view with the draft.
     addresses open as before and light the mark.
   - **To-do** (`#view=open`) is every open thread and task in one list, and its
     cell carries the rail's one number, what is waiting on you.
-  - **Bots** (`#view=bots`, #3707; owner, 2026-12-10) holds our Bots, laid
-    out as Orca's Bots list: one row a Bot, with its picture, its name, one line
-    on where its work stands (what needs you, what it is working on, what is
-    planned, or the last thing it finished) and the time. A Bot's page is its
-    Home, in Orca's order: Needs you, In progress, Planned, Done (its tasks,
-    from `tasks/` handed to it), then its Automations, then its card: the role
-    and your notes, which it reads before every task. With no Bot yet the place
-    says so and offers one action, **Create the default Bots** (the saved copy
-    names `co rem bots provision`). See [REM Bots](rem-bots.md) and `co rem bots --help`.
+  - **Bots** (`#view=bots`) shows the last message, its time and a dot for an outstanding question. Open a conversation to read the hand-offs, progress, results and replies. Click a hand-off to open its Task in To-do. The Bot’s name opens its role, notes, automations and runtime. With an empty notebook, **Create the default Bots** provisions the cards. See [REM Bots](rem-bots.md).
   - **Memory** (`#view=memory`) has search and the knowledge graph on top, then
     People, Organisations, Projects · Knowledge, Decisions, Principles,
     Opportunities, Works · Skills and Agent sessions, each with its count, and

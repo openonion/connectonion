@@ -1,5 +1,6 @@
 ---
 role: product
+harness: codex
 version: 1
 default: true
 name: 产品大师

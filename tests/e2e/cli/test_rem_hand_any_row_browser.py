@@ -60,7 +60,7 @@ def _host(root, identity):
 
 
 @pytest.fixture
-def live(tmp_path, monkeypatch):
+def live(tmp_path, monkeypatch, request):
     from patchright.sync_api import sync_playwright
     from connectonion.rem import live_host
     monkeypatch.setenv("CODEX_CMD", str(NATIVE / "fake_codex_app_server.py"))
@@ -71,6 +71,13 @@ def live(tmp_path, monkeypatch):
     root, identity = tmp_path / "rem", tmp_path / "co"
     identity.mkdir()
     _notebook(root)
+    if getattr(request, "param", None) == "bots":
+        from connectonion.rem import bots
+        from connectonion.rem.files import Notebook
+        bots.provision(root)
+        book = Notebook(root)
+        path = "projects/fernhill.md"
+        book.write(path, book.read(path).replace("## Open threads\n", "## Open threads\n- You owe Fern a reply about Tuesday.\n"))
     cookie = "co_rem=" + live_host.reader_token(identity)
     call, errors = _host(root, identity), []
 
@@ -89,6 +96,7 @@ def live(tmp_path, monkeypatch):
         page.on("pageerror", lambda error: errors.append(str(error)))
         context.route("http*://**/*", serve)
         page.goto(BASE + "/rem#view=open")
+        page.evaluate("setPrivacy('cover')", isolated_context=False)
         page.get_by_role("heading", name="To-do").wait_for()
         try:
             yield page, root
@@ -181,3 +189,26 @@ def test_agent_text_is_markdown_and_no_html_from_the_model_runs(live):
     assert shown['items'][1] == 'docs' and shown['link'] == 'https://docs.connectonion.com'
     assert shown['scripts'] == 0 and shown['js'] == 0 and shown['pwned'] == 0
     assert '<script>window.pwned = 1</script>' in shown['text']
+
+
+@pytest.mark.parametrize("live", ["bots"], indirect=True)
+def test_provisioned_bot_owns_the_handoff_and_both_views_share_its_answer(live):
+    from connectonion.rem import task_records
+    from patchright.sync_api import expect
+    page, root = live
+    row = page.locator(".waiting-row").filter(has_text="reply about Tuesday")
+    expect(row.get_by_role("button", name="Hand to 往来管家")).to_be_visible()
+    row.get_by_text("Other Bots").click()
+    expect(row.get_by_role("button", name="Hand to 代码高手")).to_be_visible()
+    with page.expect_response(lambda response: response.url.endswith("/rem/task") and response.request.method == "POST"):
+        row.get_by_role("button", name="Hand to 往来管家").click()
+    task, = [t for t in task_records.listing(root) if t["bot"] == "bots/correspondence"]
+    task_records.ask(root, task["id"], task["bot"], "Which day?", options=["Tuesday", "Thursday"])
+    page.goto(BASE + "/rem#r=bots%2Fcorrespondence.md")
+    chat = page.locator(".bot-home")
+    expect(chat.get_by_text("Over to you:", exact=False)).to_be_visible()
+    chat.get_by_role("button", name="Tuesday").click()
+    expect(chat.locator(".owner").filter(has_text="Tuesday").last).to_be_visible()
+    chat.locator(".owner a").first.click()
+    expect(page.get_by_text("Which day? · Tuesday")).to_be_visible()
+    assert len([e for e in task_records.read(root, task["id"])["history"] if e["verb"] == "answer"]) == 1

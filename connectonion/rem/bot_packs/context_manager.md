@@ -1,5 +1,6 @@
 ---
 role: context_manager
+harness: codex
 version: 1
 default: true
 name: 工作总管

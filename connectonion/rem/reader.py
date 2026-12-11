@@ -24,7 +24,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import STAGE_LEVELS
-from .bots import bot_work, parse_card
+from . import bots
+from .bots import parse_card
 from .files import CATEGORIES, MAP_DAYS, Notebook, RemError, read_json, state_path
 from .reader_template import ReaderTemplatePath
 from .service import run_logs, seen_outcome, status, subscriptions
@@ -562,8 +563,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "public_projects": _public_projects(root) if local and not public_only else [],
             # The owner's own addresses, so the reader can tell mail said to him from a list or Bcc copy.
             "owner_addresses": sorted(owner_addresses(root)) if local else [],
-            # Each Bot's tasks for its Home (#3707): needs you, in progress, planned, done; the owner's reader only.
-            "bot_work": bot_work(root) if local and not public_only else {}}
+            # Private conversations live in the full reader payload.
+            "bot_chats": bots.conversations(root, reports=True) if local and not public_only and not today else {}}
     from .project_data import enrich_records
     data['inferred_projects'] = enrich_records(root, records, contexts, local=local, states=data['threads'], owner=owner)
     from .task_questions import pending as task_questions
@@ -613,13 +614,27 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     from .fetch_stalls import last_night
     # Why nights read nothing: the mailbox, the reason and the pages set aside. Only on the owner's own reader.
     data['night_stall'] = last_night(root) if local else None
+    cards = bots.active(root) if local and not public_only else []
+    data['active_bots'] = [{key: card[key] for key in ('record', 'name', 'icon') if key in card} for card in cards]
+    repositories = {r['path'] for r in records if r.get('repository')}
     outcomes = {row['key']: row for row in data['night_outcomes']}
     for row in data['today_queue']:
         if row['key'] in outcomes:
             row['outcome'] = outcomes[row['key']]
+        if cards and not row['closed']:
+            row['recommended_bot'] = bots.recommend({**row, 'repo': row['record'] in repositories}, cards)
         # A row the owner handed to an agent from any list carries its run, prepared by the night or not.
         if local and row.get('outcome', {}).get('kind') != 'task' and (receipt := receipt_for(root, row['key'])):
             row['task'] = receipt
+    if cards:
+        from .threads import done_key
+        picks = {key: row['recommended_bot'] for row in data['today_queue'] if row.get('recommended_bot')
+                 for key in row['keys']}
+        for record in records:
+            for item in record.get('open', []):
+                key = done_key(record['path'], item['text'])
+                item['recommended_bot'] = picks.get(key) or bots.recommend(
+                    {**item, 'repo': record['path'] in repositories, 'tags': record.get('tags', [])}, cards)
     from . import approvals
     data['approval_outcomes'] = approvals.outcomes(root, rows=data['today_queue'], prepared=data['drafts']) if local else []
     data['approval_pending'] = approvals.pending(root) if local else []
@@ -693,7 +708,7 @@ def _today_data(data: dict) -> dict:
                        and not (r.get('needs_review') or r.get('service'))])
     ids.update(source for draft in data['drafts'] for source in draft.get('sources', []))
     shell = {key: value for key, value in data.items() if key not in
-             ('records', 'source_context', 'conversations', 'logs', 'contact_candidates', 'contact_coverage', 'reviews', 'graph')}
+             ('records', 'source_context', 'conversations', 'bot_chats', 'logs', 'contact_candidates', 'contact_coverage', 'reviews', 'graph')}
     shell.update(records=records, source_context={key: value for key, value in data['source_context'].items() if key in ids})
     # The brief needs pass counts and changed-page ids, never run transcripts.
     shell['brief_logs'] = [{key: run[key] for key in ('id', 'started_at', 'finished_at', 'outcome', 'phase', 'items', 'changed', 'sources')

@@ -1,5 +1,6 @@
 ---
 role: creator_ops
+harness: codex
 version: 1
 default: false
 name: 自媒体主编

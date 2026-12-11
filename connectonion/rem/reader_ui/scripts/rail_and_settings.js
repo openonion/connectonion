@@ -3,7 +3,7 @@ function route() {
   const hash = typeof location !== "undefined" ? location.hash : "";
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   return { record: params.get("r"), category: params.get("c"), query: params.get("q"), related: params.get("related") || "", heading: params.get("h"),
-    view: params.get("view"), project: params.get("project"), reviews: params.has("reviews"),
+    view: params.get("view"), task: params.get("task"), project: params.get("project"), reviews: params.has("reviews"),
     ...Object.fromEntries(["find", "agent", "when", "from", "to", "person", "tag", "outcome", "dir", "item"].map(key => [key, params.get(key) || ""])) };
 }
 function railActive() {
@@ -149,27 +149,29 @@ function memoryHub() {
   const changes = el("a", { href: "#view=changes", class: "hub-link" }, [icon("activity"), el("span", { class: "hub-name", text: t("Memory changes") })]);
   hubPage(t("Memory"), MEMORY_SECTIONS, [el("div", { class: "hub-top" }, [find, graph])], [changes]);
 }
-// Bots (#3707, #3636), laid out as Orca's Bots list (owner, 2026-12-10): one row a Bot, its picture, its name and one
-// line on where its work stands (what needs you, what it is working on, or what it did last), with the time. None yet
-// is said plainly, with how they come, rather than an empty list.
-const BOT_STATES = [["needs_you", "Needs you"], ["in_progress", "In progress"], ["planned", "Planned"], ["done", "Done"]];
-function botWork(r) { return (REM.bot_work || {})[r.path] || []; }
+// Each card opens one conversation. Task decisions are shared with To-do.
+function botId(r) { return r.path.replace(/\.md$/, ""); }
+function botMessages(r) {
+  return (REM.bot_chats?.[botId(r)] || []).filter(m => privacyLevel !== "public" || !hasPrivacy(m.text));
+}
+function botMessageText(m) {
+  if (m.kind === "hand") return t("Over to you: {task}", {task: m.text});
+  if (m.kind === "started") return t("Started working.");
+  if (m.kind === "done") return t("Done");
+  if (["stopped", "timed-out", "failed"].includes(m.kind)) return t("I could not finish this time.");
+  return m.kind === "step" ? taskStep({step: {summary: m.text}}) : m.text;
+}
 function botAvatar(r) { return el("span", { class: "bot-avatar bot-" + (r.bot?.role || "custom"), "aria-hidden": "true" }, [icon(r.bot?.icon || "bot")]); }
-// The one line under a Bot's name, as Orca's: what needs you first, then what it is doing, then the last thing done.
 function botLine(r) {
-  const work = botWork(r), count = state => work.filter(row => row.state === state).length;
-  const status = r.bot?.status || "active";
-  if (status !== "active") return [t(status === "paused" ? "Paused" : "Retired"), ""];
-  const parts = [["needs_you", "{n} needs you"], ["in_progress", "{n} working"], ["planned", "{n} planned"]]
-    .filter(([state]) => count(state)).map(([state, words]) => t(words, { n: count(state) }));
-  const last = work.find(row => row.state === "done");
-  return [parts.join(" · ") || last?.title || t("Ready"), (work[0]?.at || "").slice(0, 10)];
+  const last = botMessages(r).at(-1);
+  return [last ? botMessageText(last) : t("Ready"), last?.at || ""];
 }
 // The chief of staff first, then the specialists in the packs' order; a Bot of the owner's own making after them.
 const BOT_ROLES = ["context_manager", "correspondence", "research", "product", "code", "marketing", "creator_ops"];
 function botOrder(r) { const i = BOT_ROLES.indexOf(r.bot?.role); return i < 0 ? BOT_ROLES.length : i; }
 function botsHub() {
-  const bots = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
+  const lastTime = r => Date.parse(botMessages(r).at(-1)?.at) || 0;
+  const bots = [...inCategory("bots")].sort((a, b) => lastTime(b) - lastTime(a) || botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
   const main = document.getElementById("main");
   if (!bots.length) {
     const make = el("button", { type: "button", class: "btn-act", "data-action": "", text: t("Create the default Bots") });
@@ -196,27 +198,69 @@ function botCard(r) {
   const [line, when] = botLine(r), status = r.bot?.status || "active";
   return el("li", { class: "bot-card" + (status === "active" ? "" : " " + status) }, [
     el("a", { href: "#r=" + encodeURIComponent(r.path), class: "bot-row" }, [botAvatar(r),
-      el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: r.title }), el("span", { class: "bot-line", text: line })]),
-      when ? el("span", { class: "bot-when", title: calendarDate(when), text: skillAgo(when) }) : null].filter(Boolean))]);
+      el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: r.title.split(" · ")[0] }), el("span", { class: "bot-line", text: line })]),
+      REM.task_questions?.some(q => q.bot === botId(r)) ? el("span", {class: "bot-waiting", role: "img", "aria-label": t("Needs you")}) : null,
+      when ? el("time", { class: "bot-when", datetime: when, title: when, text: botTime(when) }) : null].filter(Boolean))]);
 }
-// A Bot's page is its Home, in Orca's order: what needs you, what it is doing, what is planned, what it finished; then
-// its automations; then its card, the role and the owner's notes it reads before every task.
+function botTime(at) {
+  return new Date(at).toLocaleString(uiLocale(), {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+}
+function botBubble(m, draw) {
+  const owner = ["hand", "answer", "message"].includes(m.kind);
+  const text = botMessageText(m);
+  const body = m.kind === "hand" ? el("a", { href: "#view=open&" + new URLSearchParams({task: m.task}), text }) : el("span", {text});
+  const question = m.kind === "ask" && REM.task_questions?.find(q => q.task === m.task && q.q === m.q);
+  return el("li", {class: "bot-bubble " + (owner ? "owner" : "bot")}, [
+    question ? taskQuestionRow(question, {compact: true, answered: draw}) : body,
+    m.kind === "completed" ? seeResult({id: m.receipt, title: text, result: "completed", report: m.report})[0] : null,
+    el("time", {datetime: m.at, text: botTime(m.at)})]);
+}
 function botHome(r) {
-  const work = botWork(r), [line] = botLine(r);
-  const head = el("header", { class: "page-head bot-head" }, [botAvatar(r), el("div", {}, [el("h1", { text: r.title }), el("p", { class: "bot-line", text: line })])]);
-  const sections = BOT_STATES.map(([state, name]) => [name, work.filter(row => row.state === state)]).filter(([, rows]) => rows.length)
-    .map(([name, rows]) => el("section", { class: "bot-section" }, [el("h2", { class: "section", text: t(name) }),
-      el("ul", { class: "bot-items" }, rows.map(row => el("li", { class: "bot-item state-" + row.state }, [el("span", { class: "bot-dot", "aria-hidden": "true" }), el("span", { class: "bot-item-title", text: row.title }),
-        row.at ? el("span", { class: "bot-when", text: skillAgo(row.at.slice(0, 10)) }) : null].filter(Boolean))))]));
-  const automations = (r.bot?.automations || []).map(a => el("li", { class: "bot-item" }, [icon("clock"), el("span", { class: "bot-item-title", text: a.name }),
-    el("span", { class: "bot-when", text: a.when + " · " + t(a.on ? "On" : "Off") })]));
-  return el("article", { class: "bot-home" }, [
-    el("div", { class: "mobile-back" }, [el("a", { "data-list-back": "← ", href: "#view=bots" }, ["← " + t("Bots")])]), head,
-    ...(sections.length ? sections : [el("p", { class: "bot-empty", text: t("Nothing handed to this Bot yet.") })]),
-    automations.length ? el("section", { class: "bot-section" }, [el("h2", { class: "section", text: t("Automations") }), el("ul", { class: "bot-items" }, automations)]) : null,
-    el("section", { class: "bot-section bot-card-body" }, [el("h2", { class: "section", text: t("Notes and role") }),
-      el("div", { class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path) })])].filter(Boolean));
+  const bot = botId(r), name = r.title.split(" · ")[0], live = liveHere();
+  const details = el("details", {class: "bot-details"}, [
+    el("summary", {}, [botAvatar(r), el("h1", {text: name})]),
+    el("div", {class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path)}),
+    ...(r.bot?.automations || []).map(a => el("p", {text: a.name + " · " + a.when + " · " + t(a.on ? "On" : "Off")})),
+    el("small", {text: t("Runs on {runtime}", {runtime: r.bot?.harness === "claude" ? "Claude" : "Codex"})})]);
+  const list = el("ol", {class: "bot-messages", "aria-label": t("Conversation")});
+  const draw = () => list.replaceChildren(...(botMessages(r).length ? botMessages(r).map(message => botBubble(message, draw)) :
+    [el("li", {class: "bot-empty", text: t("Nothing handed to this Bot yet.")})]));
+  draw();
+  const enabled = live && (r.bot?.status || "active") === "active";
+  const input = el("textarea", {rows: 2, disabled: !enabled, placeholder: t("Your message"), "aria-label": t("Your message")});
+  const send = el("button", {type: "submit", class: "btn-act", disabled: !enabled, text: t("Send")});
+  const status = el("p", {role: "status", text: live ? "" : t("Send messages in the live reader.")});
+  const form = el("form", {class: "bot-composer"}, [input, send, status]);
+  const refresh = async () => {
+    const reply = await hostPost("/rem/bots", {action: "conversation", bot});
+    if (!reply.ok || !list.isConnected) return;
+    if (JSON.stringify(reply.messages) === JSON.stringify(botMessages(r)) && JSON.stringify(reply.questions) === JSON.stringify(REM.task_questions)) return;
+    REM.bot_chats ||= {};
+    REM.bot_chats[bot] = reply.messages;
+    REM.task_questions = reply.questions;
+    draw();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!input.value.trim() || send.disabled) return;
+    send.disabled = input.disabled = true;
+    const reply = await hostPost("/rem/bots", {action: "message", bot, text: input.value.trim()});
+    if (reply.ok) { input.value = ""; await refresh(); }
+    status.textContent = reply.ok ? "" : t(reply.error || "Could not do that. Try again.");
+    send.disabled = input.disabled = false;
+    input.focus();
+  };
+  if (live) setTimeout(async function follow() {
+    if (!list.isConnected) return;
+    await refresh();
+    if (list.isConnected) setTimeout(follow, 5000);
+  }, 5000);
+  return el("article", {class: "bot-home"}, [
+    el("div", {class: "mobile-back"}, [el("a", {href: "#view=bots", text: "← " + t("Bots")})]), details, list, form]);
 }
+Object.assign(UI.zh, {"{n} Bots": "{n} 个 Bot", "Over to you: {task}": "交给你：{task}", "Started working.": "开始处理了。", "Conversation": "对话",
+  "I could not finish this time.": "这次未能完成，可以重试。", "Runs on {runtime}": "运行在 {runtime}",
+  "Send messages in the live reader.": "请在实时阅读器里发送消息。"});
 function railCell(tag, attrs, picture, name, word = name, badge = null) {
   const spoken = name.startsWith(word) ? name : word + " · " + name;
   return el(tag, { ...attrs, "aria-label": spoken, "data-name": name, ...(word === name ? {} : { title: name }) },

@@ -513,14 +513,30 @@ function oneAction(status, primary, keep, rest) {
   }
   return [...(status ? [status] : []), ...dotted([primary, ...keep.filter(node => node !== primary), more])];
 }
+function botName(bot) {
+  return REM.active_bots?.find(card => card.record === bot)?.name ||
+    REM.records?.find(card => card.path === bot + ".md")?.title.split(" · ")[0] || bot.split("/").pop();
+}
+function handChoices(entry, show, status, lead, draftFooter = false) {
+  const cards = REM.active_bots || [];
+  const recommended = todayRow(entry)?.recommended_bot || cards.find(card => card.record === "bots/context-manager")?.record || cards[0]?.record;
+  const buttonFor = (target, name) => {
+    const button = el("button", { type: "button", class: "btn-quiet" + (lead === "task" && target === (recommended || "codex") ? " strip-lead" : ""),
+      "data-agent": target, "data-action": draftFooter ? "secondary" : null,
+      text: t(entry.ask && !recommended ? "Ask {agent} to look" : "Hand to {agent}", { agent: name }),
+      ...snapshotWhy("Handing work to an agent happens in the live reader.") });
+    button.onclick = event => handOver(entry, target, show, event?.currentTarget?.closest(".qcard"), status);
+    return button;
+  };
+  if (!cards.length) return Object.entries(AGENT_NAMES).map(([id, name]) => buttonFor(id, draftFooter && id === "claude" ? "Claude Code" : name));
+  const others = cards.filter(card => card.record !== recommended);
+  return [buttonFor(recommended, botName(recommended)), ...(others.length ? [el("details", { class: "row-more" }, [
+    el("summary", { class: "row-more-btn", text: t("Other Bots") }),
+    el("div", { class: "row-more-menu" }, others.map(card => buttonFor(card.record, card.name)))])] : [])];
+}
 function handButtons(entry, show, panel, mark, lead, draftFooter = false) {
   const status = el("span", { class: "handoff-status", role: "status" });
-  const buttons = Object.entries(AGENT_NAMES).map(([agent, name]) => {
-    const button = el("button", { type: "button", class: "btn-quiet" + (lead === "task" && agent === "codex" ? " strip-lead" : ""), "data-agent": agent, "data-action": draftFooter ? "secondary" : null,
-      text: t(entry.ask ? "Ask {agent} to look" : "Hand to {agent}", { agent: draftFooter && agent === "claude" ? "Claude Code" : name }), ...snapshotWhy("Handing work to an agent happens in the live reader.") });
-    button.onclick = event => handOver(entry, agent, show, event?.currentTarget?.closest(".qcard"), status);
-    return button;
-  });
+  const buttons = handChoices(entry, show, status, lead, draftFooter);
   const talk = entry.ask ? null : talkMenu(entry, panel), closes = stripDone(entry, mark, lead === "done");
   if (draftFooter) return [el("div", {class: "triage-row"}, closes), el("div", {class: "triage-row"}, buttons),
     moreButton(entry, talk), status].filter(Boolean);
@@ -543,17 +559,18 @@ function handRefusal(code) {
 function handOver(entry, agent, show, card, status) {
   const key = obligationKey(entry), onDeck = card && railActive() === "today";
   const redraw = () => onDeck && railActive() === "today" ? redrawKeepingScroll() : refreshHandoff(entry, show);
+  const target = agent.startsWith("bots/") ? { bot: agent } : { agent };
   HAND_FAILED.delete(key);
-  if (!todayRow(entry)) status.textContent = taskStatus({ result: "starting", agent });  // a row the queue does not hold keeps its words in place
-  keepTask(entry, { result: "starting", agent, queued_at: new Date(clockNow()).toISOString(), sending: true });
+  if (!todayRow(entry)) status.textContent = taskStatus({ result: "starting", ...target });  // a row the queue does not hold keeps its words in place
+  keepTask(entry, { result: "starting", ...target, queued_at: new Date(clockNow()).toISOString(), sending: true });
   if (onDeck) { workOpen = true; leadAfter(card, card.querySelectorAll(".qitem").length); }
   redraw();
-  return hostPost("/rem/task", { action: "run", key, agent }).then(({ ok, code, ...task }) => {
+  return hostPost("/rem/task", { action: "run", key, ...target }).then(({ ok, code, ...task }) => {
     // The row turned at the click; any answer but a run takes it back and says why (a Host that never answered,
     // code 0, included), so a card never sits on "working" for a hand-off that did not happen.
     // A gateway's 502-504 may come after the Host started the run (Codex's app-server is slow to answer, #3147):
     // the row stays turned and asks the Host, three times; anything else takes it back at once.
-    const refuse = why => { keepTask(entry, null); HAND_FAILED.set(key, { agent, why }); if (onDeck) todayLead = card.dataset.path;
+    const refuse = why => { keepTask(entry, null); HAND_FAILED.set(key, { ...target, why }); if (onDeck) todayLead = card.dataset.path;
       if (!todayRow(entry)) status.textContent = t(why); redraw(); };
     if (ok) keepTask(entry, { ...rowTask(entry), ...task, sending: false, agent: task.agent || agent });
     else if ([502, 503, 504].includes(code)) return confirmHandoff(entry, redraw, () => refuse(handRefusal(code)));
@@ -576,8 +593,9 @@ function taskElapsed(at) {
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 function taskFailure(task) {
+  if (task.bot) return t("{bot} could not finish this time. Try again.", {bot: botName(task.bot)});
   if (task.failure) return task.failure;
-  const agent = AGENT_NAMES[task.agent || 'codex'];
+  const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || 'codex'];
   if (task.reason?.includes('Operation not permitted') && agent === 'Codex') return 'Codex 当时无法启动（已修复），可以重试';
   return task.result === 'timed-out' ? `${agent} 超时了，可以重试` : task.result === 'stopped' ? `${agent} 已停止，可以重试` : `${agent} 这次未能完成，可以重试`;
 }
@@ -593,7 +611,7 @@ function taskStatus(task, entry = null) {
   const rawCtx = [entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || "", task?.reply || "", task?.step?.summary || ""].join(" ");
   const level = /[\[［]sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]personal[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
   if (level && pLevel === "public") return "";
-  const agent = AGENT_NAMES[task.agent || 'codex'];
+  const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || 'codex'];
   if ((task.result || task.status) === 'ready') return t('Ready to hand over');
   if (ACTIVE_TASK.includes(task.result)) return t('{agent} is working', { agent }) + ' · ' + taskElapsed(task.started_at || task.queued_at) + (taskStep(task) && !(level === "sensitive" && pLevel === "cover") ? ' · ' + taskStep(task) : '');
   // State in words first (owner: words for state), then what it found in one line (#3436: never leak sensitive summary at cover/public).
@@ -608,7 +626,7 @@ function taskStatusNode(task, entry = null) {
   const level = /[\[［]sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]personal[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
   if (level && pLevel === "public") return null;
   if (ACTIVE_TASK.includes(task.result)) startTaskClock();
-  const agent = AGENT_NAMES[task.agent || 'codex'], sum = summaryHere(task.summary);
+  const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || 'codex'], sum = summaryHere(task.summary);
   if (task.result === 'completed' && sum && level === 'sensitive' && pLevel === 'cover') {
     return el('span', { class: 'handed', role: 'status' }, [
       t('{agent} finished', { agent }) + ' · ',
@@ -617,13 +635,13 @@ function taskStatusNode(task, entry = null) {
   }
   return el('span', { class: 'handed' + (level ? ' private' : ''), ...(level ? { 'data-level': level } : {}), role: 'status', text: taskStatus(task, entry),
     ...(ACTIVE_TASK.includes(task.result) ? { 'data-task-start': task.started_at || task.queued_at || new Date(clockNow()).toISOString(),
-      'data-task-agent': task.agent || 'codex', 'data-task-step': level === 'sensitive' && pLevel === 'cover' ? '' : taskStep(task) } : {}) });
+      'data-task-agent': agent, 'data-task-step': level === 'sensitive' && pLevel === 'cover' ? '' : taskStep(task) } : {}) });
 }
 // The running rows' elapsed clocks tick once a second, started by the first running row drawn (not at load).
 function startTaskClock() {
   if (startTaskClock.timer || typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
   startTaskClock.timer = setInterval(() => document.querySelectorAll('[data-task-start]').forEach(node => {
-    node.textContent = t('{agent} is working', { agent: AGENT_NAMES[node.dataset.taskAgent] }) + ' · ' + taskElapsed(node.dataset.taskStart) + (node.dataset.taskStep ? ' · ' + node.dataset.taskStep : '');
+    node.textContent = t('{agent} is working', { agent: node.dataset.taskAgent }) + ' · ' + taskElapsed(node.dataset.taskStart) + (node.dataset.taskStep ? ' · ' + node.dataset.taskStep : '');
   }), 1000);
 }
 
@@ -635,7 +653,7 @@ function refreshHandoff(entry, fallback) {
 
 function handFailedNote(entry) {
   const failed = HAND_FAILED.get(obligationKey(entry));
-  return failed ? el("p", { class: "hand-failed", role: "alert", text: t("{agent} did not take this: {why}", { agent: AGENT_NAMES[failed.agent], why: t(failed.why) }) }) : null;
+  return failed ? el("p", { class: "hand-failed", role: "alert", text: t("{agent} did not take this: {why}", { agent: failed.bot ? botName(failed.bot) : AGENT_NAMES[failed.agent], why: t(failed.why) }) }) : null;
 }
 // An agent holds the row: handed over and not finished. Such a row is out of the deck and in the work strip.
 function agentBusy(entry) { return ACTIVE_TASK.includes(rowTask(entry)?.result); }
@@ -661,10 +679,10 @@ function workRows() {
     });
 }
 function workSummary(rows) {
-  const count = (agent, test) => rows.filter(({ task }) => (task.agent || "codex") === agent && test(task)).length;
-  const say = (n, one, many, agent, more = "") => n ? t(n === 1 ? one : many, { n, agent: AGENT_NAMES[agent] }) + more : null;
-  return Object.keys(AGENT_NAMES).flatMap(agent => {
-    const first = rows.filter(({ task }) => (task.agent || "codex") === agent && ACTIVE_TASK.includes(task.result))
+  const count = (agent, test) => rows.filter(({ task }) => (task.bot || task.agent || "codex") === agent && test(task)).length;
+  const say = (n, one, many, agent, more = "") => n ? t(n === 1 ? one : many, { n, agent: AGENT_NAMES[agent] || botName(agent) }) + more : null;
+  return [...new Set(rows.map(({task}) => task.bot || task.agent || "codex"))].flatMap(agent => {
+    const first = rows.filter(({ task }) => (task.bot || task.agent || "codex") === agent && ACTIVE_TASK.includes(task.result))
       .map(({ task }) => task.started_at || task.queued_at).filter(Boolean).sort()[0];
     return [say(count(agent, task => ACTIVE_TASK.includes(task.result)), "{agent} is working on 1 thing", "{agent} is working on {n} things", agent, first ? " · " + taskElapsed(first) : ""),
       say(count(agent, task => task.result === "completed"), "{agent} finished 1 thing", "{agent} finished {n} things", agent),
@@ -682,7 +700,7 @@ function taskStep(task) {
 }
 // Watch the running session in Terminal, or carry on with the finished one in its agent: on this computer only.
 function terminalButtons(entry, task, active) {
-  const agent = AGENT_NAMES[task.agent || "codex"] || task.agent;
+  const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || "codex"] || task.agent;
   const want = active ? (task.tmux ? "watch" : null) : (task.session_id ? "resume" : null);
   if (!want) return [];
   if (!liveHere()) return [el("span", { class: "handoff-status", text: t("Watching and continuing happen on your computer.") })];
@@ -696,7 +714,7 @@ function terminalButtons(entry, task, active) {
   return [button];
 }
 function workRow({ entry, task }) {
-  const agent = AGENT_NAMES[task.agent || "codex"] || task.agent, active = ACTIVE_TASK.includes(task.result), who = entry.who || entry.r;
+  const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || "codex"] || task.agent, active = ACTIVE_TASK.includes(task.result), who = entry.who || entry.r;
   // The snapshot cannot stop or take back a run: it says who holds the row and since when, nothing to press.
   if (!liveHere()) return el("li", { class: "work-row" }, [el("a", { href: href(who), text: threadWho(who) }),
     wordsLine("work-what", morningWords(entry.t.text, entry.r, entry.t).words, entry.r, []),
@@ -824,7 +842,7 @@ function openContext(entry, talk) {
 // Codex is working · Stop · Take back, then Codex finished · See result · Take back; it follows the run by itself.
 // The three closes stay first, as before the hand-off (D-100's order).
 function handState(entry, show, panel, mark, compact = false) {
-  const task = rowTask(entry), agent = AGENT_NAMES[task.agent || "codex"] || task.agent, active = ACTIVE_TASK.includes(task.result);
+  const task = rowTask(entry), agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || "codex"] || task.agent, active = ACTIVE_TASK.includes(task.result);
   const status = taskStatusNode(task, entry);
   const act = (action, label) => {
     const button = el("button", { type: "button", class: "btn-quiet", text: label });
@@ -859,7 +877,7 @@ function handState(entry, show, panel, mark, compact = false) {
 // 让 Codex 查 (#2909): automatic investigations skip a private project, so the owner asks here. The same
 // /rem/task run as 交给 Codex, keyed by the project's own page; its progress and result show in place.
 function investigateRequest(r) {
-  if (!REM.live) return liveReaderLine("This is a snapshot: ask Codex to look from the live reader.");
+  if (!REM.live) return liveReaderLine(REM.active_bots?.length ? "Handing work to an agent happens in the live reader." : "This is a snapshot: ask Codex to look from the live reader.");
   // Its own row: r.investigation is the Investigate button's state (#3105), and sharing it crashed the page.
   r.codex_look ||= { keys: [r.path], task: r.task || null };
   return handOff({ key: r.path, row: r.codex_look, ask: true });
@@ -911,6 +929,10 @@ function seeResult(task) {
   if (task.has_output === false || (task.result !== 'completed' && !task.has_output)) return [null, null];
   const button = el('button', { type: 'button', class: 'btn-quiet', text: t('See result') });
   button.onclick = async () => {
+    if (task.report) {
+      openTaskPanel(task.title || t('Task result'), taskReport(task.report, task), button);
+      return;
+    }
     const reply = await hostPost('/rem/task', { id: task.id, action: 'result' });
     openTaskPanel(task.title || t('Task result'), reply.ok ? taskReport(reply.text || reply.reason || '', task) : el('p', { text: reply.error || t('Could not do that. Try again.') }), button);
   };
@@ -982,6 +1004,10 @@ function wireTaskSources(box) {
 }
 // 和 Codex 聊这件事: a real conversation with the agent about this row, under it, in this page.
 function talkMenu(entry, panel) {
+  if (REM.active_bots?.length) {
+    const bot = rowTask(entry)?.bot || todayRow(entry)?.recommended_bot || REM.active_bots[0].record;
+    return el("a", { href: "#r=" + encodeURIComponent(bot + ".md"), text: t("Talk with {bot}", { bot: botName(bot) }) });
+  }
   const menu = el("details", { class: "talk-menu" }, [el("summary", {}, [t("Talk it over"), " ", el("span", { class: "caret", "aria-hidden": "true", text: "▾" })])]);
   menu.append(el("div", { class: "talk-choices" }, Object.entries(AGENT_NAMES).map(([agent, name]) => {
     const button = el("button", { type: "button", class: "btn-quiet", "data-talk": agent, text: t("With {agent}", { agent: name }),
@@ -1124,7 +1150,7 @@ function rowReason(row, next) {
   // Why this line is up here (owner, 2026-11-30): a line with work says the work, never only how long it waited.
   if (next.step === "send") return withSame(t("Draft ready — about 30 seconds to send."));
   if (next.step === "approve") return withSame(t("REM prepared this — it only needs your yes/no."));
-  const finished = rowTask(entry), agent = (typeof AGENT_NAMES === "undefined" ? "" : AGENT_NAMES[finished?.agent || "codex"]) || "Codex";
+  const finished = rowTask(entry), agent = finished?.bot ? botName(finished.bot) : (typeof AGENT_NAMES === "undefined" ? "" : AGENT_NAMES[finished?.agent || "codex"]) || "Codex";
   if (finished?.result === "completed") return withSame(agentDone(agent, finished));
   if (group.entries.length > 1) return withSame(t("{n} asks on the same thing.", { n: group.entries.length }));
   if (overdueDays(entry.t)) return withSame(t("Promised, and {n} days late.", { n: overdueDays(entry.t) }));
@@ -1408,3 +1434,8 @@ function groupNeedsRecheck(group) {
   });
 }
 
+
+Object.assign(UI.zh, {
+  "Other Bots": "换一个", "Talk with {bot}": "和{bot}聊聊",
+  "{bot} could not finish this time. Try again.": "{bot} 这次未能完成，可以重试"
+});
