@@ -1328,7 +1328,7 @@ def test_changes_and_open_threads_are_actionable_destinations(reader):
     page.locator(".claim-card a").first.click()
     page.get_by_role("heading", name="Mara Ostrowski", exact=True).wait_for()
     page.goto(uri + "#view=open")
-    assert page.get_by_role("heading", name="Open threads").is_visible()
+    assert page.get_by_role("heading", name="To-do").is_visible()
     assert page.locator(".task-band .thread").count() >= 2
     assert page.locator(".task-band a[href*='people']").count() >= 1
 
@@ -1363,7 +1363,7 @@ def test_empty_and_partial_waiting_states_show_only_open_counts(reader, mine, th
         page.locator('.others .waiting-more').click()
     else:
         page.evaluate("location.hash = 'view=open'", isolated_context=False)
-    page.get_by_role('heading', name='Open threads', exact=True).wait_for()
+    page.get_by_role('heading', name='To-do', exact=True).wait_for()
     assert 'Nothing here.' not in page.locator('#main').inner_text()
     assert '0 waiting' not in page.locator('#main').inner_text()
     assert page.locator('.task-band').count() == bool(mine) + bool(theirs)
@@ -2217,7 +2217,7 @@ def test_the_rail_counts_only_what_waits_on_you_and_shows_every_place_it_has_roo
     # Only what waits on you carries a number, on Home (#3669); a category's size is not a task.
     counted = page.locator('#nav a').evaluate_all("rows => rows.filter(row => row.querySelector('.n')).map(row => row.getAttribute('href'))")
     assert counted == ['#']
-    assert int(page.locator('#nav a[href="#"] .n.waiting').inner_text()) > 0
+    assert int(page.locator('#nav a[href="#view=open"] .n.waiting').inner_text()) > 0
     style = rows.evaluate_all("""rows => rows.map(row => {
       const s = getComputedStyle(row);
       return {current: row.getAttribute('aria-current'), color: s.color, shadow: s.boxShadow, width: row.getBoundingClientRect().width};
@@ -2250,7 +2250,7 @@ def test_the_settings_sheet_names_the_release_and_keeps_every_switch(reader):
     foot.locator('.language-switch').get_by_role('button', name='中文', exact=True).click()
     page.wait_for_function('document.documentElement.lang === "zh"')
     assert page.locator('#foot .version').inner_text() == 'co ' + __version__  # en and zh the same
-    assert page.locator('#nav a[href="#"]').inner_text().startswith('首页')
+    assert page.locator('#nav a[href="#view=open"]').inner_text().startswith('待办')
     page.locator('#foot .language-switch').get_by_role('button', name='EN', exact=True).click()
     page.wait_for_function('document.documentElement.lang === "en"')
     # Privacy is the top bar's control now (#2840), not a settings switch: one control, not two.
@@ -2596,13 +2596,13 @@ def test_shared_thread_appears_once_on_home_and_open_with_also_on(reader, tmp_pa
     page.screenshot(path=str(tmp_path / 'deduped-home.png'), full_page=True)
     # Hash navigation preserves the injected notebook records.
     page.evaluate("location.hash = 'view=open'", isolated_context=False)
-    page.get_by_role('heading', name='Open threads', exact=True).wait_for()
+    page.get_by_role('heading', name='To-do', exact=True).wait_for()
     rows = page.locator('.task-band .thread.mine')
     shared = rows.filter(has_text='Letter of Support draft')
     assert shared.count() == 1
     assert shared.locator('.who a').inner_text() == 'Mara Ostrowski'
     assert shared.locator('.also-on').inner_text() == 'Also on Tomás Reyes'
-    assert page.locator('#nav a[href="#"] .n.waiting').inner_text() == str(rows.count())  # on Home (#3669)
+    assert page.locator('#nav a[href="#view=open"] .n.waiting').inner_text() == str(rows.count())  # on To-do (#3712)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.screenshot(path=str(tmp_path / 'deduped-open.png'), full_page=True)
     shared.locator('.also-on a').click()
@@ -3774,7 +3774,7 @@ def test_audited_lists_keep_chrome_concise_and_prose_as_written(reader, width, l
     if language == 'zh':
         assert '等你处理' in page.locator('.lede').inner_text()
         assert 'Newest' not in page.locator('.lede').inner_text()
-        assert page.locator('#nav a[href="#"]').inner_text().startswith('首页')  # what waits on you is Home's (#3669)
+        assert page.locator('#nav a[href="#view=open"]').inner_text().startswith('待办')  # what waits on you is To-do's (#3712)
     # The date sits beside the body on a desktop; on a phone it goes under the title so the body
     # keeps the full width (polish, 1.9.3).
     assert page.locator('.task-band .thread').first.evaluate(r'''(node, wide) => {
@@ -4196,14 +4196,14 @@ def test_round7_a_snapshot_row_keeps_its_mailbox_link_and_says_why_it_cannot_be_
     page, uri = reader
     page.goto(uri + '#view=open')
     target = page.locator('.task-band .thread').filter(has_text='Data-sharing addendum').first
-    before = int(page.locator('#nav a[href="#"] .n').inner_text())
+    before = int(page.locator('#nav a[href="#view=open"] .n').inner_text())
     done = target.get_by_role('button', name='Mark done', exact=True)
     assert done.count() == 1 and done.is_disabled()
     assert target.get_by_role('link', name='Open the Gmail thread', exact=True).count() == 1
     assert target.get_by_role('button', name='Copy prompt').count() == 0
     band = page.locator('.task-band').filter(has=page.locator('.thread', has_text='Data-sharing addendum'))
     assert 'This is an offline snapshot; open REM to mark it.' in band.inner_text()
-    assert int(page.locator('#nav a[href="#"] .n').inner_text()) == before
+    assert int(page.locator('#nav a[href="#view=open"] .n').inner_text()) == before
     assert page.locator('.done-details').count() == 0
 
 

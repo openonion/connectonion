@@ -105,7 +105,7 @@ function render() {
   quietLaterPrimaries(document.getElementById("main"));
   tidyText(document.getElementById("main"));
   document.title = (reviews ? t("Questions & connections") : closed && r ? label(closed) : r ? (privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
-    view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
+    view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
   for (const link of document.querySelectorAll("#nav a.active")) link.setAttribute("aria-current", "page");
   const viewKey = r || c || view || (reviews ? "reviews" : query ? "search" : "today");
   if (viewKey !== entranceView) document.querySelectorAll("#main .fresh-label, #main .updated-label, #main .changed-value").forEach(node => node.classList.add("memory-enter"));
@@ -119,7 +119,7 @@ function render() {
 function renderCrumb({ record: r, category: c, query, view, reviews }) {
   const page = r && byPath(r);
   const rCat = !page && r ? r.split("/")[0] : "";
-  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("Open threads") : view === "changes" ? t("Memory changes")
+  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes")
     : view === "activity" || c === "logs" || c === "notes" ? t("Activity") : view === "agenda" ? label("agenda") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : rCat && CATEGORY_LABEL[rCat] ? label(rCat) : todayCrumb();
   document.getElementById("crumb").replaceChildren(page ? el("a", { "data-list-back": "", href: categoryHref(page.category), text: page.category === "notes" ? label("notes") : categoryName(page.category) }) : name);
 }

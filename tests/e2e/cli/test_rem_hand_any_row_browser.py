@@ -89,7 +89,7 @@ def live(tmp_path, monkeypatch):
         page.on("pageerror", lambda error: errors.append(str(error)))
         context.route("http*://**/*", serve)
         page.goto(BASE + "/rem#view=open")
-        page.get_by_role("heading", name="Open threads").wait_for()
+        page.get_by_role("heading", name="To-do").wait_for()
         try:
             yield page, root
         finally:

@@ -1,6 +1,7 @@
-"""The rail is three places (#3669, owner 2026-12-07), in a real browser (opt in).
+"""The rail is three places under the logo (#3669, owner 2026-12-07 and 2026-12-11), in a real browser (opt in).
 
-The owner: "我们只需要有三个部分就够了". Home is Today and what waits on you, and the logo opens it; Bots holds
+The owner: "我们只需要有三个部分就够了", then "首页应该跟我们的 Logo 合成一个，点击 Logo 就是首页" and "我们的第一个
+标签应该是 To Do List". The logo is Home (Today) and is lit there; the To-do list is the first place; Bots holds
 our Bots, the role instances with their cards (#3707, #3636); Memory holds everything the notebook knows, agent
 sessions included, with search and the graph on top. Bots and Memory always show; Home once anything has waited on
 you. Every old address still opens its page, and the rail marks the place it now lives in. Keys, devices and agents
@@ -23,9 +24,9 @@ pytestmark = pytest.mark.skipif(os.environ.get("CO_REM_BROWSER_TEST") != "1",
                                 reason="opt in with CO_REM_BROWSER_TEST=1; requires installed Chrome")
 
 FROZEN = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
-ORDER = ["#", "#view=bots", "#view=memory"]
+ORDER = ["#view=open", "#view=bots", "#view=memory"]
 # Every old address, and the place that now holds it.
-OLD = {"#": "#", "#view=open": "#", "#c=agenda": "#",
+OLD = {"#": "#", "#view=open": "#view=open", "#c=agenda": "#",
        "#c=people": "#view=memory", "#c=orgs": "#view=memory", "#c=projects": "#view=memory",
        "#c=knowledge": "#view=memory", "#view=graph": "#view=memory", "#c=decisions": "#view=memory",
        "#c=principles": "#view=memory", "#c=opportunities": "#view=memory", "#c=works": "#view=memory",
@@ -103,13 +104,19 @@ RAIL = """() => {
 }"""
 
 
-def test_the_rail_is_home_bots_and_memory_with_settings_and_you_at_the_foot(browser, tmp_path, monkeypatch):
+def test_the_logo_is_home_and_the_rail_is_to_do_bots_and_memory(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
     rail = page.evaluate(RAIL)
-    assert rail["places"] == ORDER and rail["words"] == ["Home", "Bots", "Memory"]
-    assert rail["inside"] and not rail["sideways"] and rail["brand"] == "#" and rail["current"] == ["#"]
+    assert rail["places"] == ORDER and rail["words"] == ["To-do", "Bots", "Memory"]
+    assert rail["inside"] and not rail["sideways"] and rail["brand"] == "#" and rail["current"] == ["#"]  # the logo is lit
     assert page.locator(".rail .settings-open").is_visible() and page.locator(".rail .nav.you").count() == 1
-    assert page.locator('#nav a[href="#"] .n.waiting').count() == 1  # what waits on you is counted on Home
+    assert page.locator('#nav a[href="#view=open"] .n.waiting').count() == 1  # what waits on you is counted on To-do
+    page.locator('#nav a[href="#view=open"]').click()
+    page.get_by_role("heading", name="To-do").wait_for()
+    assert page.evaluate(RAIL)["current"] == ["#view=open"]
+    page.locator(".rail .brand").click()
+    page.wait_for_function("location.hash === '' || location.hash === '#'")
+    assert page.evaluate(RAIL)["current"] == ["#"]
 
 
 def test_the_keyboard_walks_the_rail_in_the_order_you_see(browser, tmp_path, monkeypatch):
@@ -203,12 +210,13 @@ def test_a_place_shows_once_it_has_something_and_memory_always(browser, tmp_path
     assert {"#c=people", "#c=orgs", "#c=projects", "#c=knowledge", "#c=skills"} <= set(sections) and "#c=works" not in sections
     page.evaluate("() => { threadEntries = () => []; render(); }", isolated_context=False)
     rail = page.evaluate(RAIL)
-    assert rail["places"] == ["#view=bots", "#view=memory"] and rail["brand"] == "#view=memory"
+    assert rail["places"] == ["#view=bots", "#view=memory"] and rail["brand"] == "#view=memory" and rail["current"] == ["#view=memory"]
 
 
-def test_the_phone_tab_bar_is_home_bots_memory_and_search(browser, tmp_path, monkeypatch):
+def test_the_phone_tab_bar_is_home_to_do_bots_memory_and_search(browser, tmp_path, monkeypatch):
+    """The phone has no rail and no logo to tap, so its tab bar names Home first."""
     page = _page(browser, _open(tmp_path, monkeypatch), 390, 844, phone=True)
-    assert [text.split()[-1] for text in page.locator("#tabbar .tab").all_inner_texts()][:4] == ["Home", "Bots", "Memory", "Search"]
+    assert [text.split()[-1] for text in page.locator("#tabbar .tab").all_inner_texts()][:5] == ["Home", "To-do", "Bots", "Memory", "Search"]
     page.locator('#tabbar a[href="#view=memory"]').click()
     page.wait_for_selector('#tabbar a[href="#view=memory"][aria-current="page"]')
     page.goto(page.url.split("#")[0] + "#c=decisions")
@@ -219,7 +227,7 @@ def test_the_phone_tab_bar_is_home_bots_memory_and_search(browser, tmp_path, mon
 def test_the_rail_speaks_chinese(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
     page.evaluate("() => { setInterfaceLanguage('zh'); render(); }", isolated_context=False)
-    assert page.evaluate(RAIL)["words"] == ["首页", "Bots", "记忆"]
+    assert page.evaluate(RAIL)["words"] == ["待办", "Bots", "记忆"]
 
 
 def test_the_live_reader_shows_bots_on_home_before_the_full_notebook_loads(browser, tmp_path, monkeypatch):

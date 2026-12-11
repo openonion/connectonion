@@ -358,7 +358,7 @@ function taskView(kind) {
     main.appendChild(el("a", { class: "rem-activity", href: "#reviews=1", text: t("Questions & connections →") }));
     return;
   }
-  main.appendChild(el("h1", { text: t("Open threads") }));
+  main.appendChild(el("h1", { text: t("To-do") }));
   approvalUndoBar(false);
   const snapshot = snapshotLine();
   if (snapshot) main.appendChild(snapshot);

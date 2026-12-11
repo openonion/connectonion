@@ -32,6 +32,7 @@ function nightlyUpdatesOff() {
 // every radius attribute. connectonion/_licenses/rem-reader-icons.txt lists each key's source.
 const ICONS = {
   house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  "list-todo": '<path d="M4 5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
   bot: '<path d="M12 8V4H8"/><path d="M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
   brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"/><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M19.938 10.5a4 4 0 0 1 .585.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/><path d="M19.967 17.484A4 4 0 0 1 18 18"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
@@ -102,23 +103,26 @@ const CATEGORY_ICON = { agents: "agent", devices: "layers", bots: "bot", knowled
 // [key, picture, name, link, word, group]. The word is the name unless the English name is wider than the cell;
 // then the name is one hover away and in the accessible name, which starts with the word you see (WCAG 2.5.3:
 // saying "Orgs" finds Orgs · Organisations). The phone sheet reads data-name.
+// The logo is Home (owner, 2026-12-11: "首页应该跟我们的 Logo 合成一个，点击 Logo 就是首页"), so the rail's first place
+// is the To-do list ("我们的第一个标签应该是 To Do List"), then Bots and Memory.
+function homePlace() { return ["today", "house", t("Home"), "#", undefined, 0]; }
 function railPlaces(active) {
-  return [["today", "house", t("Home"), "#", undefined, 0],
+  return [["open", "list-todo", t("To-do"), "#view=open", undefined, 0],
     ["bots", "bot", t("Bots"), "#view=bots", undefined, 0],
     ["memory", "brain", t("Memory"), "#view=memory", undefined, 0]].filter(([key]) => railHas(key));
 }
 // Which places show (owner, 2026-12-07, 2026-12-10): Memory and Bots always, Bots' empty state saying how Bots come;
-// Home once anything has waited on you (a thread or a task, open or done, so clearing every ask keeps Home and its
-// empty state).
+// Home and the To-do list once anything has waited on you (a thread or a task, open or done, so clearing every ask
+// keeps them and their empty states).
 function railHas(key) {
-  return key === "today" ? threadEntries().length > 0 : true;
+  return key === "today" || key === "open" ? threadEntries().length > 0 : true;
 }
-// Which of the three places holds a route (#3707): Today and what waits on you are Home; our Bots are Bots; agent
-// sessions are memory like everything else the notebook knows; Keys, devices and agents are machinery in Settings
-// and light no place, like search and the skin guide.
-const HOME_KEYS = ["today", "open"], BOT_KEYS = ["bots"], NO_PLACE = ["keys", "devices", "agents", "search", "skin-guide"];
+// Which place holds a route (#3707): Today is Home, lit on the logo; what waits on you is the To-do list; our Bots
+// are Bots; agent sessions are memory like everything else the notebook knows; Keys, devices and agents are
+// machinery in Settings and light no place, like search and the skin guide.
+const BOT_KEYS = ["bots"], NO_PLACE = ["today", "open", "keys", "devices", "agents", "search", "skin-guide"];
 function railPlace(key) {
-  return HOME_KEYS.includes(key) ? "today" : BOT_KEYS.includes(key) ? "bots" : NO_PLACE.includes(key) ? key : "memory";
+  return BOT_KEYS.includes(key) ? "bots" : NO_PLACE.includes(key) ? key : "memory";
 }
 // Memory and Bots as pages (#3669): what used to be rail places, in the rail's old order, by the rail's old rule:
 // People, Organisations, Projects, Knowledge and Skills are always listed, so their empty states stay one click
@@ -262,14 +266,18 @@ function renderRail(routeKey) {
     const current = active === key && !ownerOpen;
     return railCell("a", { href: link, class: "nav" + (current ? " active" : "") + (i && group !== places[i - 1][5] ? " group" : ""),
       ...(current ? { "aria-current": "page" } : {}) }, picture, name, word,
-      key === "today" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null);
+      key === "open" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null);
   });
-  // The mark opens Home; with no Home yet, it opens Memory, the place that is always there.
-  document.querySelector(".rail .brand")?.setAttribute("href", places.some(([key]) => key === "today") ? "#" : "#view=memory");
+  // The mark is Home and is lit there; with no Home yet, it opens Memory, the place that is always there.
+  const brand = document.querySelector(".rail .brand"), home = railHas("today");
+  brand?.setAttribute("href", home ? "#" : "#view=memory");
+  if (home && active === "today" && !ownerOpen) brand?.setAttribute("aria-current", "page");
+  else brand?.removeAttribute("aria-current");
   nav.replaceChildren(...cells, ...railMore([], active));
   fitRail();
   renderRailEnd(ownerOpen, routeKey === "skin-guide");
-  renderTabbar(ownerOpen ? "owner" : active, places.slice(0, 3), mine);
+  // The phone has no rail mark, so its tab bar names Home first.
+  renderTabbar(ownerOpen ? "owner" : active, (railHas("today") ? [homePlace()] : []).concat(places).slice(0, 4), mine);
   renderLangToggle();
   renderPrivacyControl();
   renderDisplayMenu();
@@ -298,8 +306,8 @@ function renderTabbar(active, places, mine) {
   const bar = document.getElementById("tabbar"), toggle = bar.querySelector(".nav-toggle");
   const tabs = places.map(([key, picture, name, link]) => el("a", {
     href: link, class: "tab" + (active === key ? " active" : ""), "aria-current": active === key ? "page" : null,
-    "aria-label": key === "today" && mine ? name + " · " + mine : name
-  }, [icon(picture), key === "today" && mine ? el("span", { class: "n", text: String(mine) }) : null, el("span", { text: name })]));
+    "aria-label": key === "open" && mine ? name + " · " + mine : name
+  }, [icon(picture), key === "open" && mine ? el("span", { class: "n", text: String(mine) }) : null, el("span", { text: name })]));
   const search = el("button", { type: "button", class: "tab tab-search", "aria-current": active === "search" ? "location" : null }, [icon("search"), el("span", { text: t("Search") })]);
   search.onclick = () => { document.body.classList.add("searching"); document.getElementById("q").focus(); };
   const close = dismissControl("ibtn", { existing: document.querySelector(".rail-dismiss") });
