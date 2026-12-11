@@ -324,12 +324,14 @@ function taskView(kind) {
     const current = list.find(entry => matchesOpenItem(entry, activeItem));
     if (current) return bauRenderDetail(main, current, list, dir.id, tag);
   }
+  const setup = connectionTasks();
+  const setupRows = dir.id === "mine" && !tag ? setup.map(connectionTaskRow) : [];
   const tabs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
     el("a", { class: "bau-dir control-tab" + (d === dir ? " on" : ""), role: "tab", "data-hidden": hiddenWaiting(d.id) || null, "aria-selected": String(d === dir),
       href: openHref({ dir: d.id, tag: "" }) }, [t(d.title), el("span", { class: "bau-dir-n",
-        text: waitingCount(d.id, counts[d.id]) })])));
+        text: waitingCount(d.id, counts[d.id] + (d.id === "mine" ? setup.length : 0)) })])));
   main.appendChild(el("div", { class: "bau-open quiet-todo" }, [tabs,
-    entries.length ? el("ul", { class: "waiting-list" }, entries.map(entry => waitingRow(entry))) : emptyState(hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
+    entries.length || setupRows.length ? el("ul", { class: "waiting-list" }, [...setupRows, ...entries.map(entry => waitingRow(entry))]) : emptyState(hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
   document.querySelector(".bau-toast")?.remove();
   if (openSessionDone.size) {
@@ -1080,9 +1082,10 @@ function homeSourceHealth() {
   return el("div", { class: "source-quiet", role: "status" }, sources.map(row => {
     const name = SOURCE_NAMES[row.kind] || row.source || row.kind;
     const action = SOURCE_FIX[row.fix];
-    const recovery = action ? sourceFixButton(row.fix, action[uiLanguage === "zh" ? 0 : 1], row.command || "")
-      : el("button", { type: "button", class: "link-btn source-quiet-fix", text: t("Settings") });
-    if (!action) recovery.onclick = openSettings;
+    const service = REM.connections?.find(service => service.id === row.kind);
+    const recovery = service ? connectionAction(service, t("Reconnect {service}", { service: t(service.name) }))
+      : action ? sourceFixButton(row.fix, action[uiLanguage === "zh" ? 0 : 1], row.command || "")
+      : el("a", { class: "link-btn source-quiet-fix", href: "#view=connections&from=" + encodeURIComponent(row.kind), text: t("Connections") });
     return el("span", { class: "source-quiet-line", title: row.error || row.held || "" }, [
       t("{source} needs attention", { source: name }), " · ",
       recovery]);
@@ -1401,7 +1404,9 @@ function sourceFixButton(kind, label, command) {
     button.disabled = true;
     const reply = await hostPost("/rem/source-fix", { fix: kind });
     button.disabled = false;
-    if (!(reply.ok && reply.opened)) show(reply.command || command);
+    if (reply.ok && reply.opened) {
+      button.textContent = t("Continue in Terminal");
+    } else show(reply.command || command);
   };
   return button;
 }

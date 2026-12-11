@@ -1548,13 +1548,13 @@ has no button (it is `investigate me`). In a file snapshot the button is off,
 with the snapshot line pointing at the live reader. A name in a mail card with no
 page has no "create and investigate" yet: `co rem stub` can make the page.
 
-**Models in Settings (#3496 PR 2).** The Settings sheet now carries the model
+**Models in Settings (#3496 PR 2).** Settings → Advanced carries the model
 mapping, which used to be reachable only through `co rem config set`: a runner
 row — Codex, Claude Code, ConnectOnion, each with the one thing it cannot do
 ("Runs its own model catalogue; a local model cannot run here.") — then one row
 per level showing `provider · model at effort` and a picker built from
-`GET /rem/models` (the same document as `co rem models --json`, asked when the
-sheet opens, never during a page build). A stage can be given its own model
+`GET /rem/models` (the same document as `co rem models --json`, asked when
+Advanced opens, never during a page build). A stage can be given its own model
 (`route.<stage>`) from the row it belongs to, and the row then says
 "translate uses ollama/x, the rest of level 1 uses ollama/y". Two one-click
 switches apply atomically — *Use Ollama for every level* (which also moves the
@@ -1773,10 +1773,24 @@ When pages already exist but no background schedule is authorized, its status
 says **Background updates off** and offers `co rem start`; the written pages
 remain available. A wholly empty notebook still says **Not started**.
 The foot of the rail holds **Settings** and your own face. **Settings** opens one
-sheet: **EN · 中文**, **Auto · Light · Dark**, Reduce motion, Hide labelled
-passages, the notebook's languages, REM's state in words, the legend, and last
-the release (**co 1.9.3**, read from the installed package and the same in both
-languages) with the snapshot time and **Keyboard shortcuts**. The primary
+sheet. Its first row opens **Connections** (`#view=connections`). Below it are
+**Interface language** with translation progress and **Theme** (Auto, Light,
+Dark). Open **Advanced** for skins, reduced motion, notebook language settings,
+models, providers, maintenance information and keyboard shortcuts.
+
+Connections shows Gmail, Outlook, both calendars, Teams, WeChat, WhatsApp,
+Codex, Claude Code, Slack, Asana, Notion, Feishu and Lark. Mail and calendar
+grants are checked separately. Slack, Asana, Notion, Feishu and Lark show
+**Credentials saved** when their local credential is present. A stalled source shows the last read date when known.
+Click **Connect** or **Reconnect** on the live reader to start the CLI flow in
+Terminal on the Host computer. If the Host cannot open a window, or you open
+a saved copy, the row gives the command to run there.
+
+On a fresh notebook **To-do → Waiting on you** offers a mailbox and a calendar.
+Choose either to see the providers for that task. A failed or stale source
+gets its own recovery row. The live list checks again when you return to it
+and while it stays open. The task disappears when the underlying state recovers.
+Signing in and approving which sources the notebook reads are separate steps. The primary
 language control is the one-click button at the top right of every page (in the
 phone header too): it names the language it switches to (**EN** while in
 Chinese, **中** while in English), saves the same choice as **EN · 中文**, and

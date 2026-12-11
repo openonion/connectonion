@@ -193,6 +193,9 @@ async def handle_rem_http(scope, receive, send, routes):
             ACTIVE_READER_SEEN[str(root)] = now_m
         payload = {**await asyncio.to_thread(latest, root), "active_reader_age_s": age_s}
         await _reply(send, 200, json.dumps(payload), "application/json")
+    elif scope["method"] == "GET" and scope["path"] == "/rem/connections":
+        from ...rem.connections import connections
+        await _reply(send, 200, json.dumps(await asyncio.to_thread(connections, root)), "application/json")
     elif scope["method"] == "GET" and scope["path"] == "/rem/models":
         # Settings → Models (#3496 PR 2): the same document as `co rem models --json`, so the
         # sheet reads one shape and the CLI cannot drift from it. Asking every provider is a
