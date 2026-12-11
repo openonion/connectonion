@@ -1575,6 +1575,7 @@ Object.assign(UI.zh, {
   "{source} needs attention": "{source} 读取异常", "Open draft": "看草稿", "Ready for review": "待确认", "Needs attention": "需处理",
   "1 needs your reply": "1 件要你回",
   "What REM finished overnight": "昨晚 REM 做完的", "Draft ready": "草稿已备好", "Item closed": "事项已完成",
+  "Completed: ": "已办完：", "Drafted reply: ": "已起草回复：",
   "No overnight results": "昨晚没有新结果", "No replies pending": "目前没有在等的回复", "No visible items": "没有可显示的事项",
   "Full schedule": "完整日程", "Today's meetings": "今日会议", "No meetings today": "今天没有会议",
   "1 meeting today": "今天 1 个会", "{n} meetings today": "今天 {n} 个会", "{n} need your reply": "{n} 件要你回", "Back to to-do": "返回待办",

@@ -160,7 +160,7 @@ def test_shared_thread_census_excludes_third_parties_skills_and_quiet(tmp_path):
         "people/me.md": "# Ellis Yew\n",
         "people/mara.md": "# Mara\n\n## Open threads\n"
         "- The user owes Mara: reply since 2026-10-15.\n"
-        "- The user asked Mara: answer since 2026-08-17.\n"  # exactly 60 days stays active
+        "- The user asked Mara: answer since 2026-08-17.\n"  # older than 30 days folds into backlog
         "- Mara owes the user: deck since 2026-08-16.\n"
         "- Yu owes Corin: funds since 2026-10-15.\n"
         "- The user owes Mara: contract since 2026-08-01, due 2026-10-17.\n"
@@ -178,7 +178,7 @@ def test_shared_thread_census_excludes_third_parties_skills_and_quiet(tmp_path):
     found = {record: {"category": record.split('/')[0], "held": record == "people/held.md",
                       "service": False, "duplicate": False} for record in records}
     assert open_threads(tmp_path, found, as_of=date(2026, 10, 16)) == {
-        "mine": 3, "theirs": 2, "other": 1, "quiet": 2, "open": 6}
+        "mine": 3, "theirs": 1, "other": 1, "quiet": 2, "open": 5}
 
 
 

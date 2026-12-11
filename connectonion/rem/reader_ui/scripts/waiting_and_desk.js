@@ -1,6 +1,8 @@
 const openSessionDone = new Set();
 
 function openCounterpart(entry) {
+  const named = entry.row?.counterpart && byPath(entry.row.counterpart);
+  if (named && (!named.private || privacyLevel === "all")) return named;
   if (entry.r.path !== REM.owner) return entry.r;
   const direct = ownerCounterpart(entry);
   if (direct) return direct;
@@ -125,6 +127,11 @@ function waitingSubject(entry, title, detail) {
   subject.querySelectorAll("a").forEach(link => link.replaceWith(...link.childNodes));
   return subject;
 }
+function waitingTitle(entry) {
+  if (!entry.row?.headline) return openDisplayTitle(entry).title;
+  const level = entryPrivacyLevel(entry);
+  return entry.row.headline + (level ? " [" + level + "]" : "");
+}
 function waitingRow(entry, home = false) {
   const who = openCounterpart(entry), name = threadWho(who), done = openSessionDone.has(doneKey(entry));
   const detail = openHref({ dir: entry.t.dir, tag: "", item: openItemId(entry) });
@@ -132,7 +139,7 @@ function waitingRow(entry, home = false) {
   const check = el("button", { type: "button", class: "waiting-check", ...(home ? snapshotWhy("This is an offline snapshot; open REM to mark it.") : {}), text: done ? t("Undo") : t("Done"),
     "aria-label": t(done ? "Undo" : "Done") });
   check.onclick = () => home ? setDone(entry, true) : bauCloseEntry(entry, !done);
-  const title = openDisplayTitle(entry).title;
+  const title = waitingTitle(entry);
   const subject = waitingSubject(entry, title, detail);
   const task = rowTask(entry);
   const action = draft && !done ? el("button", { type: "button", class: "waiting-action", text: t("Open draft") }) : null;
@@ -183,9 +190,10 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
       whoOrg ? el("span", { class: "bau-porg", text: "· " + whoOrg }) : null]),
     el("span", { class: "when reader-status" + (late ? " overdue reader-warning" : ""), text: threadAge(current.t) })
   ]));
-  paper.appendChild(el("h2", { class: "bau-ptitle", html: inline(title, current.r.path) }));
+  paper.appendChild(el("h2", { class: "bau-ptitle", html: inline(current.row?.headline ? waitingTitle(current) : title, current.r.path) }));
+  if (current.row?.headline) paper.appendChild(el("p", { html: inline(current.t.text, current.r.path) }));
 
-  if (quote && !(quoteLevel && privacyLevel === "public")) {
+  if (!current.row?.headline && quote && !(quoteLevel && privacyLevel === "public")) {
     const qvNode = el("div", { class: "bau-qv" + (quoteLevel ? " private" : ""), ...(quoteLevel ? { "data-level": quoteLevel } : {}), text: "“" + quote + "”" });
     if (quoteLevel) applyPrivacy(qvNode);
     paper.appendChild(el("div", { class: "bau-quote" + (quoteLevel ? " private-item" : "") }, [
@@ -302,13 +310,13 @@ function taskView(kind) {
   const all = threadEntries().filter(waitingVisible);
   const visible = all.filter(entry => !isDone(entry) || openSessionDone.has(doneKey(entry)));
   const curRoute = route(), tag = curRoute.tag, activeItem = curRoute.item;
-  const backlog = visible.filter(inBacklog);
   const dirDefs = [
     { id: "mine", title: "Waiting on you", items: visible.filter(waitingOnYou).sort(waitingOrder) },
     { id: "theirs", title: "Waiting on others", items: visible.filter(entry => entry.row.bucket === "theirs").sort(newestWaiting) }
   ];
   const counts = threadCounts();
   const dir = dirDefs[curRoute.dir === "theirs" ? 1 : 0];
+  const backlog = visible.filter(entry => inBacklog(entry) && entry.t.dir === dir.id && (!tag || openTagged(entry, tag)));
   const entries = tag ? dir.items.filter(entry => openTagged(entry, tag)) : dir.items;
   if (activeItem) {
     const list = [entries, backlog].find(group => group.some(entry => matchesOpenItem(entry, activeItem)))
@@ -1105,7 +1113,8 @@ function overview() {
   const open = all.filter(entry => !isDone(entry) && !openSessionDone.has(doneKey(entry)));
   const waiting = open.filter(waitingOnYou).sort(waitingOrder);
   const others = open.filter(entry => entry.row.bucket === "theirs").sort(newestWaiting);
-  const backlog = open.filter(inBacklog);
+  const backlog = open.filter(entry => inBacklog(entry) && entry.t.dir === "mine");
+  const olderReplies = open.filter(entry => inBacklog(entry) && entry.t.dir === "theirs");
   const calendar = REM.shared ? [] : agendaEntries().filter(event => event.kind === "event")
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const events = agOnDay(calendar, agToday());
@@ -1126,7 +1135,8 @@ function overview() {
       backlog.length ? waitingBacklog(backlog, true) : null]),
     el("section", { class: "home-others" }, [el("h2", { text: t("Waiting on others") }),
       others.length ? el("ul", { class: "waiting-list" }, others.map(entry => waitingRow(entry, true)))
-        : el("p", { class: "quiet-line", text: t(hiddenWaiting("theirs") ? "No visible items" : "No replies pending") })]),
+        : el("p", { class: "quiet-line", text: t(hiddenWaiting("theirs") ? "No visible items" : "No replies pending") }),
+      olderReplies.length ? waitingBacklog(olderReplies, true) : null]),
     REM.shared ? null : homeNightResults(all)]));
   if (todayCal.expanded) tcalScroll();
 }
@@ -1140,8 +1150,8 @@ function homeNightResults(entries) {
     if (isDone(entry) !== closed || !closed && !preparedReply(entry)) continue;
     const at = outcome.prepared_at, day = calendarDay(at), hour = localHour(at);
     if (!(day === yesterday && hour >= 22 || day === today && hour < 11) || Date.parse(at) > Date.parse(REM.as_of)) continue;
-    rows.push(el("li", {}, [el("span", { text: t(closed ? "Item closed" : "Draft ready") }), " · ",
-      waitingSubject(entry, openDisplayTitle(entry).title, openHref({ dir: "mine", tag: "", item: openItemId(entry) }))]));
+    rows.push(el("li", {}, [el("span", { text: t(closed ? "Completed: " : "Drafted reply: ") }),
+      waitingSubject(entry, waitingTitle(entry), openHref({ dir: "mine", tag: "", item: openItemId(entry) }))]));
   }
   return el("section", { class: "home-results" }, [el("h2", { text: t("What REM finished overnight") }),
     rows.length ? el("ul", {}, rows) : el("p", { class: "quiet-line", text: t("No overnight results") })]);

@@ -652,7 +652,7 @@ def _thread_data(root, records, public, originals):
              and _privacy_kind(r['path'], originals.get(r['path'], r['text'])) != 'private_page'}
     keys = {threads.done_key(path, text) for path, page in texts.items() for text in census.threads(page)}
     for row in rows:
-        row['public'] = row['key'] in keys
+        row['public'] = row['key'] in keys and (not row.get('counterpart') or row['counterpart'] in texts)
     visible = [row for row in rows if row['public']]
     if public:
         # Copy keys carry the original page text. Only copies that survive redaction may travel.

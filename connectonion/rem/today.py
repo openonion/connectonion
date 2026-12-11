@@ -10,7 +10,7 @@ from contextlib import closing, nullcontext
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import census, threads
+from . import census, headlines, threads
 from .files import Notebook, read_json, state_path
 from .service import notebook_today
 
@@ -135,15 +135,16 @@ def _unanswered(words):
     return bool(re.search(r'[?？]|\b(?:not|never|haven[’\x27]t|hasn[’\x27]t|didn[’\x27]t)\b|还没|尚未|未完成', words, re.I))
 
 
-def _items(records, found, first):
+def _items(records, found, first, language):
     for record in records:
         entry = found.get(record['path'])
         if not entry or not census.listed(entry) or entry['category'] not in census.THREAD_KINDS:
             continue
         title = record.get('title') or record['text'].splitlines()[0].lstrip('# ')
+        labels = headlines.page_headlines(record['text'], language)
         for text in census.threads(record['text']):
             if census.direction(text, first) != 'third':
-                yield {**record, 'title': title}, text, census._thread_sources(record['text'])
+                yield {**record, 'title': title}, text, census._thread_sources(record['text']), labels.get(text, '')
 
 
 def _source_day(source, db, contexts):
@@ -163,7 +164,9 @@ def _entries(root, records, today, contexts, states, db, found):
     found = census.pages(root, records=records) if found is None else found
     ignored, notices = threads.ignored_senders(root), _notices(mapped)
     rows = []
-    for record, text, sources in _items(records, found, first):
+    language = headlines.owner_language(root) or 'en'
+    saved = read_json(headlines.cache_path(root, language), {})
+    for record, text, sources, headline in _items(records, found, first, language):
         senders = _senders(sources, text, addresses, db)
         if _notice_thread(record['text'], text, senders, ignored, notices):
             continue
@@ -176,14 +179,55 @@ def _entries(root, records, today, contexts, states, db, found):
         direction = census.direction(text, first)
         quiet = bool(not returned and since and not due and (today - date.fromisoformat(since)).days > 60)
         activity = due or event or since or found[record['path']].get('last', '')
-        backlog = direction == 'mine' and activity and activity < (today - timedelta(days=30)).isoformat()
+        backlog = direction in ('mine', 'theirs') and activity and activity < (today - timedelta(days=30)).isoformat()
         bucket = 'backlog' if backlog else 'quiet' if quiet else 'other' if direction == 'plain' else direction
         rows.append({'bucket': bucket, 'key': key, 'keys': [key], 'record': record['path'], 'text': text, 'title': record['title'],
-                     'dir': direction, 'since': since, 'due': due, 'quiet': quiet,
+                     'headline': headline, 'dir': direction, 'since': since, 'due': due, 'quiet': quiet,
                      'closed': threads.blocked(root, key, states=states),
                      'reply': _reply(root, sources, text, addresses, db, direction), 'sources': sources,
                      'sender': _offered(senders, addresses, notices)})
-    return _grouped(rows, owner, first)
+    rows = _grouped(rows, owner, first)
+    _waiting_counterparts(rows, records, found, owner, first)
+    for row in rows:
+        if not row['headline']:
+            row['headline'] = saved.get(headlines.cache_key(row), '')
+    return rows
+
+
+def _waiting_counterparts(rows, records, found, owner, first):
+    contacts, projects = [], []
+    for record in records:
+        path = record['path']
+        if path == owner or path not in found or found[path]['category'] not in census.THREAD_KINDS:
+            continue
+        project = path.startswith('projects/')
+        if project or census.listed(found[path]):
+            title = record.get('title') or record['text'].splitlines()[0].lstrip('# ')
+            (projects if project else contacts).append({'path': path, 'title': title})
+    # People are often named by first name in a promise, including on the owner's page.
+    first_names = {}
+    for contact in contacts:
+        if contact['path'].startswith('people/'):
+            given = contact['title'].partition(' ')[0]
+            first_names[given] = None if given in first_names else contact['path']
+    contacts.extend({'path': path, 'title': name} for name, path in first_names.items() if path)
+    for row in rows:
+        if row['dir'] != 'theirs':
+            continue
+        item = ({'path': row['record']}, row['text'], {})
+        # A project can be the named recipient even on a person's page. Conversely
+        # a project page can explicitly record a debt owed by a real contact.
+        named_project = any(census._thread_counterpart(item, p, owner, first) for p in projects)
+        named_channel = re.match(r'^(?:the user|you|user) (?:asked|requested|reminded) (?:#[^\s]+|'
+                                 r'(?:the )?(?:channel|repository|repo)\b|[\w.-]+/[\w.-]+|你的页面)',
+                                 row['text'].replace('**', ''), re.I)
+        if row['record'] != owner and not row['record'].startswith('projects/') and not (named_project or named_channel):
+            continue
+        contact = next((p for p in contacts if census._thread_counterpart(item, p, owner, first)), None)
+        if contact:
+            row['counterpart'] = contact['path']
+        else:
+            row['bucket'] = 'other'
 
 
 def _notice_thread(page, text, senders, ignored, notices):

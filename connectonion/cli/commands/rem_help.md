@@ -24,6 +24,7 @@ Abstract — learn from pages
   abstract      Write decisions, settled knowledge, then principles from pages.
   decisions     Count decision and principle pages and decisions waiting. No model.
 Translate — put pages in your language
+  headlines     Preview or fill missing one-sentence to-do rows.
   translate     Translate every page not yet in your language, or one page.
 Tag — organise pages by tag
   tag           Tag every page that has no tag yet; a tag that names a person, organisation or project links to its page.
@@ -567,6 +568,20 @@ Effects:  Reads pages and changes none; --pair writes only the code's hash
           version. Only the default notebook has a live reader. Message
           listeners stay off; no extra chat tab opens.
 Next:     co rem show PAGE   (to read one page in the terminal)
+Back:     co rem --help
+```
+
+## co rem headlines
+
+```
+Preview missing obligation headlines in your reading language.
+
+Usage:    co rem headlines [--write]
+Example:  co rem headlines
+          co rem headlines --write
+Options:  --write  Generate and save missing sentences in batches of 16 on the
+                   notebook's translation model. Completed batches survive a retry.
+          Without --write, count missing headlines without a model call.
 Back:     co rem --help
 ```
 

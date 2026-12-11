@@ -13,6 +13,26 @@ also available through `co rem --help` and each subcommand's `--help` page.
 Old command names (`unfinished`, `people`, `daily`, `subscribe`, `subscriptions`,
 `unsubscribe`, `route`, `usage`) remain compatibility aliases and print their new name.
 
+## One sentence per to-do
+
+Today and To-do show a short headline in the notebook owner’s reading language. Open
+the row to see its full obligation and citations. Overnight results use the same
+headline. Rows awaiting a headline show their existing text.
+
+```bash
+co rem headlines
+co rem headlines --write
+```
+
+The first command counts missing headlines without calling a model. The second uses
+the notebook’s configured translation model in batches of 16. It saves each complete
+batch, so rerunning picks up the remaining items. New obligations get their headline
+in the night’s page-writing turn. The backfill preserves the original pages.
+
+Waiting on others shows threads with a person or organisation. Session requests
+about a repository or project remain in Memory. Each waiting list folds items
+older than 30 days under its own Backlog.
+
 ## Try Task storage in SQLite
 
 Run these commands against a copy of the notebook:

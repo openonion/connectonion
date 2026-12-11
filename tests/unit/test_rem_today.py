@@ -596,6 +596,7 @@ def test_home_scrolls_from_first_five_through_all_open_work():
       const entries = Array.from({length: 8}, (_, i) => ({id: i, row:{bucket:'mine'}, t: {dir: 'mine', due: '', since: String(i)}}));
       entries.push({id: 99, row: {bucket: 'backlog'}, t: {dir: 'mine', due: '01', since: '22'}});
       entries.push(...['theirs','third','theirs'].map((bucket,i) => ({id: 10+i,row:{bucket},t:{dir:bucket,since:String(i)}})));
+      entries.push({id: 98, row: {bucket:'backlog'}, t:{dir:'theirs'}});
       entries[0].t.due = '12';
       const events = Array.from({length: 5}, (_, i) => ({kind: 'event', start: '2026-12-11T0' + i + ':00Z'}));
       const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
@@ -613,7 +614,7 @@ def test_home_scrolls_from_first_five_through_all_open_work():
       const section = name => view.children.find(node => node?.class === name);
       console.log(JSON.stringify({rows: section('home-waiting').children[1].children,
         fold: section('home-waiting').children.at(-1), others: section('home-others').children[1].children,
-        meetings: section('home-meetings').children[1].children, week: section('home-meetings').children[2].children.length, sections: view.children.filter(n => n?.tag === 'section').map(n => n.class)}));
+        olderReplies: section('home-others').children.at(-1), meetings: section('home-meetings').children[1].children, week: section('home-meetings').children[2].children.length, sections: view.children.filter(n => n?.tag === 'section').map(n => n.class)}));
     """
     result = _run_reader_js(script)
     assert result['rows'][:5] == [0, 7, 6, 5, 4]
@@ -622,6 +623,8 @@ def test_home_scrolls_from_first_five_through_all_open_work():
     assert fold['tag'] == 'details' and 'open' not in fold
     assert fold['children'][1]['children'] == [99]
     assert result['others'] == [12, 10]
+    assert result['olderReplies']['tag'] == 'details' and 'open' not in result['olderReplies']
+    assert result['olderReplies']['children'][1]['children'] == [98]
     assert result['week'] == 6
     assert len(result['meetings']) == 5
     assert result['sections'] == ['home-meetings', 'home-waiting', 'home-others', 'home-results']
@@ -637,7 +640,7 @@ def test_open_draft_requires_a_prepared_reply(status, body, ready):
 
 
 def test_home_night_results_link_current_drafts_and_closed_items_only():
-    script = reader_functions('homeNightResults') + r"""
+    script = reader_functions('homeNightResults', 'waitingTitle') + r"""
       const REM = {as_of:'2026-12-12T18:00Z'}, agToday = () => '2026-12-12', agDay = () => '2026-12-11';
       const calendarDay = at => at.slice(0,10), localHour = at => +at.slice(11,13);
       const el = (tag,attrs,children=[]) => ({tag,...attrs,children});

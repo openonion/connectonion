@@ -2164,6 +2164,16 @@ def make_rem_app(factory):
 
         _handle(ctx, operation, ["doctor"])
 
+    @rem.command("headlines", cls=V("co rem headlines"))
+    def headlines(ctx: typer.Context, write: bool = typer.Option(False, "--write", help="Generate and save missing headlines")):
+        from ...rem.headlines import backfill
+        def operation(root):
+            report = backfill(root, write)
+            next_step = ["headlines", "--write"] if report["pending"] and not write else ["open"]
+            return report, next_step
+
+        _handle(ctx, operation, ["headlines"])
+
     @rem.command("translate", cls=V("co rem translate"))
     def translate_page(ctx: typer.Context, page: str = typer.Argument(""),
                        to: str = typer.Option("", "--to", help="Language tag; defaults to the language you read REM in"),
@@ -3545,7 +3555,7 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map collect investigate deepen enrich muse abstract decisions translate tag catchup open list show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
+    order = ("init map collect investigate deepen enrich muse abstract decisions headlines translate tag catchup open list show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
              "advanced scan backfill map-skills stub merge person reflect reflections propose review capture "
              "unfinished people daily subscriptions subscribe unsubscribe route usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))
