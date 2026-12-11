@@ -115,7 +115,7 @@ function railPlaces(active) {
 // Home and the To-do list once anything has waited on you (a thread or a task, open or done, so clearing every ask
 // keeps them and their empty states).
 function railHas(key) {
-  if (key === "open" && connectionTasks().length) return true;
+  if ((key === "today" || key === "open") && connectionTasks().length) return true;
   return key === "today" || key === "open" ? threadEntries().length > 0 : true;
 }
 // Which place holds a route (#3707): Today is Home, lit on the logo; what waits on you is the To-do list; our Bots
@@ -261,7 +261,7 @@ function renderRail(routeKey) {
   // Activity and review are reached from Memory changes.
   const active = railPlace(["activity", "reviews", "logs", "notes"].includes(routeKey) ? "changes" : routeKey);
   const nav = document.getElementById("nav"), places = railPlaces(active);
-  const mine = threadCounts().mine + connectionTasks().length;
+  const mine = threadCounts().mine;
   const ownerOpen = REM.owner && route().record === REM.owner;
   const cells = places.map(([key, picture, name, link, word, group], i) => {
     const current = active === key && !ownerOpen;

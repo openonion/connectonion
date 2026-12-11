@@ -1060,14 +1060,56 @@ def _mailbox_lines(root: Path) -> dict:
 STALE_SOURCE_DAYS = 2
 
 
+def _session_import_issue(name, sub, progress, errors):
+    from .source import session_paths
+    row = {"source": name, "kind": sub["kind"], "fix": "session_import", "days": 0}
+    error = errors.get(name)
+    if error:
+        return {**row, "error": error}
+    if not sub.get("root"):
+        return None
+    directory = Path(sub["root"])
+    if directory.is_symlink() or not directory.is_dir():
+        return None
+    moment = now()
+    cutoff = moment - timedelta(days=STALE_SOURCE_DAYS)
+    last = progress.get("advanced_at", {}).get(name) or sub.get("consented_at")
+    if last and timestamp(last) > cutoff:
+        return None
+    files = progress.get("files", {})
+    # Format-5 notebooks predating advanced_at still have each imported file's mtime.
+    if not progress.get("advanced_at", {}).get(name) and any(
+            path.startswith(str(directory) + os.sep) and entry.get("mtime_ns", 0) > cutoff.timestamp() * 1e9
+            for path, entry in files.items()):
+        return None
+    start = moment - timedelta(days=progress.get("settings", {}).get("days", 180))
+    for path in session_paths(directory, sub["kind"]):
+        if path.is_symlink() or not path.is_file():
+            continue
+        stat = path.stat()
+        old = files.get(str(path), {})
+        if start.timestamp() <= stat.st_mtime <= cutoff.timestamp() and (
+                old.get("size"), old.get("mtime_ns")) != (stat.st_size, stat.st_mtime_ns):
+            return {**row, "last": last, "days": (moment - datetime.fromtimestamp(stat.st_mtime, timezone.utc)).days}
+    return None
+
+
 def stale_sources(root: Path, logs: list[dict] | None = None) -> list[dict]:
-    """Mail is fresh through its listed window. For chats, sessions and older mailboxes use batch receipts."""
+    """Session imports, mail headers and chat batches each have their own evidence."""
     headers = read_json(state_path(root, "mail/headers.json"), {})
     logs = run_logs(root) if logs is None else logs
     held = read_json(state_path(root, "round-held.json"), {}).get("reason", "")
     rows = []
+    session_progress = None
     for name, source in subscriptions(root).items():
         if source.get("kind") not in READABLE or source.get("unsubscribed") or not source.get("enabled") or not source.get("consented"):
+            continue
+        if source["kind"] in KINDS:
+            if session_progress is None:
+                session_progress = read_json(state_path(root, "sessions.json"), {})
+                import_errors = read_json(state_path(root, "session-import-errors.json"), {})
+            if issue := _session_import_issue(name, source, session_progress, import_errors):
+                rows.append(issue)
             continue
         last, failure = None, None
         for run in logs:  # newest first

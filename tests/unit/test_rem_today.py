@@ -600,7 +600,7 @@ def test_home_scrolls_from_first_five_through_all_open_work():
       entries[0].t.due = '12';
       const events = Array.from({length: 5}, (_, i) => ({kind: 'event', start: '2026-12-11T0' + i + ':00Z'}));
       const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
-      const waitingVisible = () => true, whyNotes = () => [], sentNote = () => null, homeSourceHealth = () => null, waitingRow = entry => entry.id;
+      const waitingVisible = () => true, whyNotes = () => [], sentNote = () => null, connectionTasks = () => [], connectionTaskRow = row => row, waitingRow = entry => entry.id;
       const threadEntries = () => entries, threadCounts = () => ({mine: 8}), waitingOnYou = e => e.row.bucket === 'mine';
       const doneKey = e => e.id, openSessionDone = new Set(), isDone = () => false, staleEntry = () => false;
       const daysSince = Number, todayCrumb = () => 'Friday';
@@ -660,17 +660,3 @@ def test_home_night_results_link_current_drafts_and_closed_items_only():
       console.log(JSON.stringify(result.children[1].children.map(row => row.children.at(-1).href)));
     """
     assert _run_reader_js(script) == ['#item=draft', '#item=closed']
-
-
-def test_home_source_alert_requires_a_failure_and_includes_its_recovery():
-    script = reader_functions('homeSourceHealth') + r"""
-      const REM = {status:{stale_sources:[{kind:'outlook',days:4}]}};
-      const SOURCE_NAMES = {outlook:'Outlook'}, SOURCE_FIX = {outlook_auth:['重新连接','Reconnect']};
-      const el = (tag,attrs,children=[]) => ({tag,...attrs,children});
-      const sourceFixButton = (fix,label,command) => ({fix,label,command});
-      const quiet = homeSourceHealth();
-      REM.status.stale_sources.push({kind:'outlook', error:'expired', fix:'outlook_auth', command:'recover'});
-      const alerts = homeSourceHealth().children;
-      console.log(JSON.stringify([quiet, alerts.length, alerts[0].children.at(-1)]));
-    """
-    assert _run_reader_js(script) == [None, 1, {'fix': 'outlook_auth', 'label': 'Reconnect', 'command': 'recover'}]

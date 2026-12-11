@@ -1143,7 +1143,7 @@ Promise.all([readerStorage("co-rem-ui-language"), readerStorage("co-rem-theme"),
 });
 
 function refreshVisibleConnections() {
-  if (document.visibilityState === "visible" && (["connections", "open"].includes(route().view) || document.getElementById("settings").open))
+  if (document.visibilityState === "visible" && (["today", "open", "connections"].includes(railActive()) || document.getElementById("settings").open))
     refreshConnections();
 }
 if (REM?.live) {

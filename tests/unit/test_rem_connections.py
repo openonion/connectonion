@@ -47,10 +47,10 @@ def test_settings_order_and_disclosure():
     assert js.index('el("details"') < js.index("modelsSection()")
 
 
-def test_connections_page_renders_scoped_stall_date_and_command(tmp_path):
+def test_connections_page_renders_scoped_import_stall_and_absolute_command(tmp_path):
     from connectonion.rem.connections import connections
     services = connections(tmp_path, sources={}, stale=[
-        {"source": "codex-about-roadmap", "kind": "codex", "last": "2026-12-04T12:00Z", "days": 8}])
+        {"source": "codex-about-roadmap", "kind": "codex", "last": "2026-12-04T12:00Z", "days": 8, "fix": "session_import"}])
     result = _run_reader_js(reader_functions("connectionsPage", "connectionAction") + """
       const REM = {connections: """ + json.dumps(services) + """};
       const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
@@ -61,7 +61,7 @@ def test_connections_page_renders_scoped_stall_date_and_command(tmp_path):
         [name.children[0].text, name.children[1].text, action.text])));
     """)
     assert len(result) == len(services)
-    assert ["Codex", "Stale since 2026-12-04", f"co rem --root {shlex.quote(str(tmp_path.resolve()))} sync --source codex-about-roadmap"] in result
+    assert ["Codex", "Session files waiting for import", f"co rem --root {shlex.quote(str(tmp_path.resolve()))} sync --source codex-about-roadmap"] in result
     assert ["Gmail", "Not connected", "co auth google"] in result
 
 
@@ -108,3 +108,92 @@ def test_owner_host_refreshes_grants_without_a_notebook_rebuild(tmp_path, monkey
     monkeypatch.setenv("GOOGLE_SCOPES", "gmail.readonly calendar.readonly")
     monkeypatch.setenv("GOOGLE_ACCESS_TOKEN", "fixture")
     assert tasks(get()) == []
+
+
+def session_source(root):
+    directory = root / 'transcripts'
+    directory.mkdir()
+    write_json(state_path(root, 'subscriptions.json'), {'codex': {
+        'kind': 'codex', 'root': str(directory), 'enabled': True, 'consented': True,
+        'consented_at': '2026-01-01T00:00:00+00:00'}})
+    return directory
+
+
+def test_session_import_progress_without_mapping_needs_no_recovery(tmp_path):
+    from connectonion.rem import service, sessions
+    service.prepare(tmp_path)
+    directory = session_source(tmp_path)
+    for i in range(2):
+        (directory / f'rollout-{i}.jsonl').write_text('{}\n')
+        sessions.import_sessions(tmp_path, consented_only=True)
+        assert not any(issue['kind'] == 'codex' for issue in service.stale_sources(tmp_path))
+        assert not any('Codex' in title for title in tasks(rows(tmp_path)))
+
+
+def test_failed_session_import_has_live_sync_and_snapshot_explanation(tmp_path, monkeypatch):
+    import pytest
+    from connectonion.rem import service, sessions
+    service.prepare(tmp_path)
+    directory = session_source(tmp_path)
+    (directory / 'rollout-one.jsonl').write_text('{}\n')
+    def fail(*args, **kwargs):
+        raise OSError('unreadable transcript')
+    with monkeypatch.context() as patch:
+        patch.setattr(sessions, '_import_file', fail)
+        with pytest.raises(OSError):
+            sessions.import_sessions(tmp_path, consented_only=True)
+    services = rows(tmp_path)
+    result = _run_reader_js(reader_functions("connectionTasks", "connectionTaskRow", "connectionAction", "sourceFixButton") + """
+        const REM = {connections: """ + json.dumps(services) + """};
+        const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
+        let live = true;
+        const liveHere = () => live;
+        const task = connectionTasks().find(task => task.row?.id === 'codex');
+        const button = connectionTaskRow(task); live = false;
+        console.log(JSON.stringify([button, connectionTaskRow(task)]));
+    """)
+    live, snapshot = result
+    assert live['children'][-1]['tag'] == 'button' and live['children'][-1]['text'] == 'Sync now'
+    assert 'live reader' in str(snapshot)
+    assert 'co rem' not in str(result)
+    sessions.import_sessions(tmp_path, consented_only=True)
+    assert not any('Codex' in title for title in tasks(rows(tmp_path)))
+
+
+def test_stalled_import_requires_overdue_unimported_files_and_recovers_through_host(tmp_path, monkeypatch):
+    import asyncio
+    import os
+    from datetime import timedelta
+    from connectonion.network.host.rem_http import handle_rem_http
+    from connectonion.rem import service
+    from connectonion.rem.live_host import reader_token
+
+    service.prepare(tmp_path)
+    directory = session_source(tmp_path)
+    path = directory / "rollout-pending.jsonl"
+    path.write_text("{}\n")
+    assert not any(row['kind'] == 'codex' for row in service.stale_sources(tmp_path))
+    overdue = (service.now() - timedelta(days=3)).timestamp()
+    os.utime(path, (overdue, overdue))
+    row = next(row for row in rows(tmp_path) if row['id'] == 'codex')
+    assert row['fix'] == 'session_import' and row['source'] == 'codex'
+
+    scope = {"method": "POST", "path": "/rem/source-fix", "client": ("127.0.0.1", 1),
+             "headers": [(b"host", b"localhost"), (b"content-type", b"application/json"),
+                         (b"cookie", f"co_rem={reader_token(tmp_path)}".encode())]}
+
+    def post(name):
+        sent = []
+        async def receive():
+            return {"type": "http.request", "body": json.dumps({"fix": "session_import", "source": name}).encode()}
+        async def send(event):
+            sent.append(event)
+        asyncio.run(handle_rem_http(scope, receive, send, {"rem_root": tmp_path, "identity_dir": tmp_path}))
+        return sent[0]["status"], json.loads(sent[-1]["body"])
+
+    refreshed = []
+    monkeypatch.setattr("connectonion.rem.reader.owner_changed", lambda root, builds: refreshed.append(builds))
+    assert post("claude-code")[0] == 400  # no consent
+    assert post("codex") == (200, {"synced": True})
+    assert refreshed == [("live", "full", "remote")]
+    assert not any('Codex' in title for title in tasks(rows(tmp_path)))

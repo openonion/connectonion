@@ -84,7 +84,7 @@ def test_a_failed_open_falls_back_and_an_unknown_fix_is_refused(tmp_path):
         rem_coverage.open_fix("rm -rf ~", session=lambda: "Aqua")
 
 
-def test_the_endpoint_takes_a_fix_kind_never_a_command(monkeypatch):
+def test_the_endpoint_takes_a_fix_kind_never_a_command(tmp_path, monkeypatch):
     import asyncio
     import json
     from connectonion.network.host import rem_http
@@ -98,7 +98,7 @@ def test_the_endpoint_takes_a_fix_kind_never_a_command(monkeypatch):
 
         async def send(message):
             sent.append(message)
-        await rem_http._source_fix(receive, send, {"content-type": "application/json"})
+        await rem_http._source_fix(receive, send, {"content-type": "application/json"}, tmp_path)
     asyncio.run(go({"fix": "key_capture"}))
     assert sent[0]["status"] == 200 and b"co wechat key capture" in sent[-1]["body"]
     sent.clear()

@@ -489,3 +489,8 @@ def thread_counts(rows):
             counts['quiet'] += 1
     counts['open'] = counts['mine'] + counts['theirs'] + counts['other']
     return counts
+
+
+def waiting_counts(threads, services):
+    tasks = sum(bool(row.get("task")) for row in services)
+    return {**threads, "mine": threads["mine"] + tasks, "open": threads["open"] + tasks}

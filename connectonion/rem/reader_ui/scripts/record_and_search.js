@@ -1246,7 +1246,7 @@ const LOCAL_PATH = /(?:\/Users|\/home|\/private|\/var\/folders|~)\/[^\s<>"'`ï¼Œã
 function shortenPaths(root) {
   const hasPath = text => { LOCAL_PATH.lastIndex = 0; return LOCAL_PATH.test(text); };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: node =>
-    hasPath(node.nodeValue) && !node.parentElement.closest("a, pre, textarea, input, .local-path") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    hasPath(node.nodeValue) && !node.parentElement.closest("a, pre, textarea, input, .source-quiet-command, .local-path") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {

@@ -227,7 +227,7 @@ async def handle_rem_http(scope, receive, send, routes):
     elif scope["method"] == "POST" and scope["path"] in ("/rem/keys/add", "/rem/keys/reveal", "/rem/keys/import", "/rem/keys/env"):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
-        await _source_fix(receive, send, headers)
+        await _source_fix(receive, send, headers, root)
     elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
         await _action(scope, receive, send, root, headers)
     else:
@@ -515,11 +515,8 @@ async def _action(scope, receive, send, root, headers):
     await _reply(send, 200, json.dumps(result or {"state": "saved"}), "application/json")
 
 
-async def _source_fix(receive, send, headers):
-    """Today's 补全微信 button (#3353): start a fix that needs the owner in his own Terminal, or hand back the command.
-
-    Like every /rem route only this computer reaches it, with the page's cookie. The body names a fix kind from a
-    fixed list (rem.coverage.FIX_COMMANDS), never a command, so nothing the page sends is ever run."""
+async def _source_fix(receive, send, headers, root):
+    """Retry a consented session import or launch a predefined connection repair on the owner Host."""
     from ...rem.coverage import open_fix
     from ...rem.files import RemError
     if headers.get("content-type", "").split(";")[0].strip() != "application/json":
@@ -532,7 +529,17 @@ async def _source_fix(receive, send, headers):
         return
     kind = body.get("fix") if isinstance(body, dict) and isinstance(body.get("fix"), str) else ""
     try:
-        result = await asyncio.to_thread(open_fix, kind)
+        if kind == "session_import":
+            from ...rem.reader import owner_changed
+            from ...rem.sessions import import_sessions
+            name = body.get("source")
+            if not isinstance(name, str) or not name:
+                raise RemError("Session source unavailable")
+            await asyncio.to_thread(import_sessions, root, consented_only=True, only_source=name)
+            await asyncio.to_thread(owner_changed, root, builds=("live", "full", "remote"))
+            result = {"synced": True}
+        else:
+            result = await asyncio.to_thread(open_fix, kind)
     except RemError as error:
         await _reply(send, 400, json.dumps({"error": str(error)}), "application/json")
         return

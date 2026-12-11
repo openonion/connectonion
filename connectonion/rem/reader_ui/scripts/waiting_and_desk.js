@@ -329,7 +329,7 @@ function taskView(kind) {
   const tabs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
     el("a", { class: "bau-dir control-tab" + (d === dir ? " on" : ""), role: "tab", "data-hidden": hiddenWaiting(d.id) || null, "aria-selected": String(d === dir),
       href: openHref({ dir: d.id, tag: "" }) }, [t(d.title), el("span", { class: "bau-dir-n",
-        text: waitingCount(d.id, counts[d.id] + (d.id === "mine" ? setup.length : 0)) })])));
+        text: waitingCount(d.id, counts[d.id]) })])));
   main.appendChild(el("div", { class: "bau-open quiet-todo" }, [tabs,
     entries.length || setupRows.length ? el("ul", { class: "waiting-list" }, [...setupRows, ...entries.map(entry => waitingRow(entry))]) : emptyState(hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
@@ -1076,21 +1076,6 @@ function putOffNote(entry) {
   return el("p", { class: "put-off-note", text: t(mail ? "You put this off on {date}; new mail brought it back." : "You put this off on {date}; it is back as you asked.",
     { date: new Date(value.at).toLocaleDateString(uiLocale(), { day: "numeric", month: "short" }) }) });
 }
-function homeSourceHealth() {
-  const sources = (REM.status?.stale_sources || []).filter(row => row.error || row.fix);
-  if (!sources.length) return null;
-  return el("div", { class: "source-quiet", role: "status" }, sources.map(row => {
-    const name = SOURCE_NAMES[row.kind] || row.source || row.kind;
-    const action = SOURCE_FIX[row.fix];
-    const service = REM.connections?.find(service => service.id === row.kind);
-    const recovery = service ? connectionAction(service, t("Reconnect {service}", { service: t(service.name) }))
-      : action ? sourceFixButton(row.fix, action[uiLanguage === "zh" ? 0 : 1], row.command || "")
-      : el("a", { class: "link-btn source-quiet-fix", href: "#view=connections&from=" + encodeURIComponent(row.kind), text: t("Connections") });
-    return el("span", { class: "source-quiet-line", title: row.error || row.held || "" }, [
-      t("{source} needs attention", { source: name }), " · ",
-      recovery]);
-  }));
-}
 function homeMeetings(events, calendar) {
   const rows = events.map(event => {
     const row = nextRow(event, event.allDay ? t("All day") : agTime(event.start));
@@ -1122,7 +1107,9 @@ function overview() {
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   const events = agOnDay(calendar, agToday());
   const counts = threadCounts();
+  const setup = connectionTasks();
   const replyCount = hiddenWaiting("mine") ? t("Waiting on you") + " · " + waitingCount("mine", counts.mine)
+    : setup.length ? t(counts.mine === 1 ? "1 needs your attention" : "{n} need your attention", { n: counts.mine })
     : t(counts.mine === 1 ? "1 needs your reply" : "{n} need your reply", { n: counts.mine });
   const parts = [todayCrumb(), REM.shared ? "" : t(events.length === 1 ? "1 meeting today" : "{n} meetings today", { n: events.length }),
     replyCount].filter(Boolean);
@@ -1130,10 +1117,10 @@ function overview() {
   main.replaceChildren(el("article", { class: "home-brief" }, [...whyNotes(), sentNote(),
     el("header", { class: "home-heading" }, [el("h1", { text: parts.join(" · ") }),
       REM.as_of ? el("time", { datetime: REM.as_of, text: t("Updated {time}", { time: calendarDay(new Date().toISOString()) === agToday() ? agTime(REM.as_of) : fmtTime(REM.as_of) }) }) : null]),
-    homeSourceHealth(), REM.shared ? null : homeMeetings(events, calendar),
+    REM.shared ? null : homeMeetings(events, calendar),
     el("section", { class: "home-waiting" }, [el("header", {}, [el("h2", { text: t("Waiting on you") }),
       el("a", { class: "home-link", href: "#view=open", text: t("All to-dos ({n}) →", { n: counts.mine }) })]),
-      waiting.length ? el("ul", { class: "waiting-list" }, waiting.map(entry => waitingRow(entry, true)))
+      setup.length || waiting.length ? el("ul", { class: "waiting-list" }, [...setup.map(connectionTaskRow), ...waiting.map(entry => waitingRow(entry, true))])
         : el("p", { class: "quiet-line", text: t(hiddenWaiting("mine") ? "No visible items" : "Nothing waiting on you") }),
       backlog.length ? waitingBacklog(backlog, true) : null]),
     el("section", { class: "home-others" }, [el("h2", { text: t("Waiting on others") }),
@@ -1369,6 +1356,8 @@ function staleSentence(group, zh, scheduled) {
   const zone = REM.timezone || (REM.status?.timezone?.startsWith("Unknown") ? "UTC" : REM.status?.timezone) || "UTC";
   const names = group.kinds.map(kind => SOURCE_NAMES[kind] || kind);
   const who = zh ? names.join("和") : names.join(" and ");
+  if (group.fix === "session_import")
+    return who + (group.error ? (zh ? " 会话导入失败。" : " session import failed.") : (zh ? " 有会话等待导入。" : " has sessions waiting to be imported."));
   const mail = group.kinds.every(kind => SOURCE_MAIL.has(kind)), chat = group.kinds.every(kind => !SOURCE_MAIL.has(kind));
   const news = zh ? (mail ? "新邮件" : chat ? "新消息" : "新内容") : (mail ? "new mail" : chat ? "new messages" : "anything new");
   const last = group.last ? new Date(group.last).toLocaleDateString(zh ? "zh-CN" : "en-GB", { month: "numeric", day: "numeric", timeZone: zone }) : "";
@@ -1389,17 +1378,19 @@ function staleSources() {
   const zh = uiLanguage === "zh", scheduled = Boolean(REM.status?.next_run);
   return el("div", { class: "source-quiet", role: "status" }, staleGroups(rows).map(group => {
     const words = SOURCE_FIX[group.fix];
-    const action = words ? sourceFixButton(group.fix, zh ? words[0] : words[1], group.command || "") : null;
+    const action = words ? sourceFixButton(group.fix, zh ? words[0] : words[1], "", group.kind) : null;
     return el("p", { class: "source-quiet-line", title: group.error || group.held || "" },
       [icon("clock"), el("span", { text: staleSentence(group, zh, scheduled) }), action].filter(Boolean));
   }));
 }
 // The owner's own fix, through the existing /rem/source-fix route (a fixed kind, never a command). Away from this
-// computer, or when the Host can't open a window, it shows the exact command to run instead.
-function sourceFixButton(kind, label, command) {
+// this computer, point to Connections. Only that settings page supplies a command fallback.
+function sourceFixButton(kind, label, command, service) {
   const button = el("button", { type: "button", class: "link-btn source-quiet-fix", text: label });
   button.onclick = async () => {
-    const show = command => { button.replaceWith(el("code", { class: "source-quiet-command", text: command })); };
+    const show = fallback => button.replaceWith(!command
+      ? el("a", { class: "link-btn", href: "#view=connections&from=" + encodeURIComponent(service), text: t("Connections") })
+      : el("code", { class: "source-quiet-command", text: fallback }));
     if (typeof liveHere !== "function" || !liveHere()) return show(command);
     button.disabled = true;
     const reply = await hostPost("/rem/source-fix", { fix: kind });

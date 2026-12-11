@@ -1908,7 +1908,7 @@ def test_header_scan_and_session_staleness_are_independent_of_mail_backlog(tmp_p
                for k in ('outlook', 'codex', 'claude-code')}
     monkeypatch.setattr(service, 'subscriptions', lambda root: sources)
     write_json(state_path(tmp_path, 'mail/headers.json'), {'outlook': {'through': service.now().isoformat()}})
-    assert {s['source'] for s in service.stale_sources(tmp_path, [])} == {'codex', 'claude-code'}
+    assert service.stale_sources(tmp_path, []) == []
     write_json(state_path(tmp_path, 'progress.json'), {'outlook': {'pending': {'mail': list(range(788))}}})
     assert service.status(tmp_path)['mail_backlog'] == 788
 

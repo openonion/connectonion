@@ -1195,6 +1195,9 @@ function waitingOnYou(entry) {
 function threadCounts() {
   const limited = REM.public_threads_only || privacyLevel === "public";
   const counts = {...(limited ? REM.public_thread_counts : REM.thread_counts)};
+  const tasks = REM.shared ? 0 : (REM.connections || []).filter(row => row.task).length;
+  counts.mine += tasks;
+  counts.open += tasks;
   // Apply only changes made since this build (Done, Undo, or a handoff on this tab).
   for (const entry of threadEntries()) {
     const row = entry.row;

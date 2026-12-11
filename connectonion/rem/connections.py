@@ -83,17 +83,35 @@ def connections(root, *, sources=None, stale=None):
     rows = account_rows(root) + local_rows(root, sources)
     for row in rows:
         key = row["id"]
-        issue = next((s for s in stale if s.get("kind") == key), None)
+        session = key in service.KINDS
+        issue = next((s for s in stale if s.get("kind") == key and
+                      (not session or s.get("fix") == "session_import")), None)
         if issue and row["state"] != "Expired":
             source = sources.get(issue["source"], {})
             since = issue.get("last") or source.get("consented_at") or source.get("since") or ""
-            if key in ("codex", "claude-code"):
-                row["command"] = f"{rem_command(root)} sync --source {shlex.quote(issue['source'])}"
-            row.update(state="Expired" if expired_read(issue) else "Stale", since=since[:10], days=issue["days"])
+            if session:
+                row.update(fix="session_import", source=issue["source"],
+                           command=f"{rem_command(root)} sync --source {shlex.quote(issue['source'])}")
+                state = "Read failed" if issue.get("error") else "Stale"
+            else:
+                state = "Expired" if expired_read(issue) else "Stale"
+            row.update(state=state, since=since[:10], days=issue["days"])
         source = sources.get(key, {})
         row["removed"] = bool(source.get("unsubscribed")) and not issue
         row["expected"] = bool(source.get("consented") and source.get("enabled"))
-    return rows + other_services()
+    rows += other_services()
+    for row in rows:
+        broken = row["state"] in ("Expired", "Stale", "Read failed")
+        if row["id"] not in service.KINDS:
+            broken |= row.get("expected", False) and row["state"] == "Not connected"
+        if broken and not row.get("removed"):
+            row["task"] = "Sync {service}" if row["fix"] == "session_import" else "Reconnect {service}"
+    for group, title in (("mail", "Connect your mailbox"), ("calendar", "Connect a calendar")):
+        choices = [row for row in rows if row.get("group") == group and not row.get("removed")]
+        if choices and all(row["state"] == "Not connected" and not row["expected"] for row in choices):
+            choices[0]["task"] = title
+            choices[0]["setup"] = group
+    return rows
 
 
 def other_services():

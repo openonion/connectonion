@@ -10,26 +10,34 @@ function connectionSummary() {
 
 function connectionTasks() {
   const rows = REM.shared ? [] : REM.connections || [];
-  const tasks = [];
-  for (const [group, title] of [["mail", "Connect your mailbox"], ["calendar", "Connect a calendar"]]) {
-    const choices = rows.filter(row => row.group === group && !row.removed);
-    if (choices.length && choices.every(row => row.state === "Not connected" && !row.expected))
-      tasks.push({ title: t(title), group });
-  }
-  for (const row of rows.filter(row => !row.removed && (["Expired", "Stale", "Read failed"].includes(row.state) || (row.expected && row.state === "Not connected"))))
-    tasks.push({ title: t("Reconnect {service}", { service: t(row.name) }), row });
-  return tasks;
+  return rows.filter(row => row.task).map(row => ({
+    title: t(row.task, { service: t(row.name) }), group: row.setup, row: row.setup ? null : row
+  }));
 }
 
-function connectionAction(row, label) {
-  if (!row.fix || !liveHere()) return el("code", { class: "source-quiet-command", text: row.command });
-  return sourceFixButton(row.fix, label, row.command);
+function connectionAction(row, label, settings = false) {
+  if (!settings && !liveHere())
+    return el("span", { class: "set-note", text: t("Use the live reader to fix this.") });
+  if (row.fix === "session_import" && liveHere()) {
+    const button = el("button", { type: "button", class: "link-btn source-quiet-fix", text: t("Sync now") });
+    button.onclick = async () => {
+      button.disabled = true;
+      button.textContent = t("Syncing…");
+      const reply = await hostPost("/rem/source-fix", { fix: row.fix, source: row.source });
+      button.disabled = false;
+      button.textContent = t(reply.ok && reply.synced ? "Synced" : "Retry sync");
+      await refreshConnections();
+    };
+    return button;
+  }
+  if (settings && (!row.fix || !liveHere())) return el("code", { class: "source-quiet-command", text: row.command });
+  return sourceFixButton(row.fix, label, settings ? row.command : "", row.id);
 }
 
 function connectionTaskRow(task) {
   if (!task.row) return el("li", { class: "set-row" }, [
     el("a", { href: "#view=connections&from=" + task.group, text: task.title })]);
-  return el("li", { class: "set-row" }, [el("span", { text: task.title }), connectionAction(task.row, t("Reconnect"))]);
+  return el("li", { class: "set-row source-quiet-line" }, [el("span", { text: task.title }), connectionAction(task.row, t("Reconnect"))]);
 }
 
 function connectionsPage(main) {
@@ -42,11 +50,11 @@ function connectionsPage(main) {
   main.replaceChildren(back, el("h1", { text: t("Connections") }));
   for (const row of rows) {
     const label = row.state === "Not connected" ? "Connect" : "Reconnect";
-    const state = row.state !== "Stale" ? t(row.state) : row.since
+    const state = row.state !== "Stale" ? t(row.state) : row.fix === "session_import" ? t("Session files waiting for import") : row.since
       ? t("Stale since {date}", { date: row.since }) : t("No new reads for {n} days", { n: row.days });
     main.appendChild(el("div", { class: "set-row connection-service", id: "connection-" + row.id }, [
       el("div", {}, [el("strong", { text: t(row.name) }), el("div", { class: "set-note", text: state })]),
-      connectionAction(row, t(label) + " " + t(row.name))]));
+      connectionAction(row, t(label) + " " + t(row.name), true)]));
   }
   if (filtered.length) main.appendChild(el("a", { href: "#view=connections", text: t("All connections") }));
 }
@@ -63,6 +71,8 @@ async function refreshConnections() {
 }
 
 Object.assign(UI.zh, {
+  "Session files waiting for import": "有会话文件等待导入", "Sync {service}": "同步 {service}", "Sync now": "立即同步", "Syncing…": "正在同步…", "Synced": "已同步", "Retry sync": "重试同步",
+  "Use the live reader to fix this.": "请在实时阅读器中处理。", "{n} need your attention": "{n} 件等你处理", "1 needs your attention": "1 件等你处理",
   "Continue in Terminal": "请在终端中继续", "All connections": "全部连接", "Connections": "连接", "No services connected": "尚未连接服务", "Advanced": "高级", "Connect your mailbox": "连接你的邮箱",
   "Connect a calendar": "连接日历", "Reconnect {service}": "重新连接 {service}", "Connected": "已连接",
   "Not connected": "未连接", "Expired": "授权已失效", "Credentials saved": "已保存凭据", "Source available": "来源可用",
