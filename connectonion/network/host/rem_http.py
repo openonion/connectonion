@@ -332,7 +332,7 @@ async def _action(scope, receive, send, root, headers):
         await _reply(send, 415, "application/json required")
         return
     try:
-        body = json.loads(await read_body(receive, 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/review") else 4096) or b"{}")
+        body = json.loads(await read_body(receive, 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
     except (ValueError, UnicodeDecodeError):
         await _reply(send, 400, json.dumps({"error": "Invalid JSON"}), "application/json")
         return
@@ -352,10 +352,12 @@ async def _action(scope, receive, send, root, headers):
         action = body.get("action", "status")
         if action == "run":
             # 交给 Codex / 交给 Claude on any pending item: {"key": obligation key, "agent": "codex"|"claude"}.
-            if not isinstance(body.get("key"), str) or body.get("agent", "codex") not in tasks.AGENTS:
+            if (not isinstance(body.get("key"), str) or "bot" in body and not isinstance(body["bot"], str)
+                    or "bot" not in body and body.get("agent", "codex") not in tasks.AGENTS):
                 await _reply(send, 400, json.dumps({"error": "Expected the item key and agent codex or claude"}), "application/json")
                 return
-            operation = lambda: tasks.dispatch(root, body["key"], agent=body.get("agent", "codex"))
+            operation = (lambda: tasks.dispatch(root, body["key"], bot=body["bot"])) if "bot" in body else (
+                lambda: tasks.dispatch(root, body["key"], agent=body.get("agent", "codex")))
         elif action == "status" and isinstance(body.get("key"), str):
             operation = lambda: tasks.status(root, tasks.identity(body["key"]))
         elif action == "clear_failed":
@@ -461,12 +463,18 @@ async def _action(scope, receive, send, root, headers):
             return
         operation = lambda: models.apply(root, body)
     elif scope["path"] == "/rem/bots":
-        # The Bots place's one action (#3707): create the default Bots that are missing, as co rem bots provision does.
-        if body.get("action") != "provision":
-            await _reply(send, 400, json.dumps({"error": "Expected action provision"}), "application/json")
+        from ...rem import bots
+        if body.get("action") == "message" and isinstance(body.get("bot"), str):
+            operation = lambda: bots.send_message(root, body["bot"], body.get("text"))
+        elif body.get("action") == "conversation" and isinstance(body.get("bot"), str):
+            from ...rem import task_questions
+            operation = lambda: {"messages": bots.conversations(root, only=body["bot"]).get(body["bot"], []),
+                                 "questions": task_questions.pending(root)}
+        elif body.get("action") == "provision":
+            operation = lambda: bots.provision_now(root)
+        else:
+            await _reply(send, 400, json.dumps({"error": "Expected provision or a message to a Bot"}), "application/json")
             return
-        from ...rem.bots import provision_now as provision
-        operation = lambda: provision(root)
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
         operation = lambda: request_language(root, body.get("language"))
@@ -507,8 +515,10 @@ async def _action(scope, receive, send, root, headers):
             or scope["path"] == "/rem/investigate" and (body.get("action", "status") == "run"
                                                         or body.get("action", "status") == "status"
                                                         and (result or {}).get("result") == "running")
+            or scope["path"] == "/rem/bots" and body.get("action") == "conversation"
             or scope["path"] in ("/rem/talk", "/rem/translate-all")):
-        if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request", "/rem/task-answer"):
+        if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request") or (
+                scope["path"] == "/rem/task-answer" and not result.get("bot")):
             await asyncio.to_thread(owner_changed, root, builds=("live",))
         else:
             await asyncio.to_thread(owner_changed, root)

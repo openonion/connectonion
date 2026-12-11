@@ -1,5 +1,6 @@
 ---
 role: marketing
+harness: codex
 version: 1
 default: false
 name: 营销策划

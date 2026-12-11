@@ -88,7 +88,7 @@ def _parse_line(text: str) -> dict:
 
 def _order(line: dict) -> tuple:
     """By time; at the same moment a task is created before anything happens to it."""
-    return line['at'], line['verb'] != 'create', line['text']
+    return line['at'], {'create': 0, 'hand': 1, 'ask': 2, 'answer': 3}.get(line['verb'], 4), line['text']
 
 
 def _block_text(block: dict) -> str:
@@ -434,6 +434,32 @@ def _policy_asks(root: Path, plan: _Plan, lines: dict) -> int:
     return len(flow.pending(root))
 
 
+def _add_hand(root, plan, lines, key, receipt):
+    bot = receipt.get('bot') or (f"bots/{receipt['agent']}" if receipt.get('agent') else None)
+    fields = {'headline': receipt.get('headline'), 'key': key} if receipt.get('bot') else {'result': receipt.get('result')}
+    if receipt.get('bot'):
+        fields['attempt'] = receipt.get('attempt')
+        task_id = plan.task(key if key.startswith('message:') else _line_source(receipt['record'], receipt['text']),
+                            receipt.get('headline') or receipt['text'], [receipt['record']] if receipt['record'] else [])
+    else:
+        task_id = _for_key(plan, lines, key)
+    plan.add(task_id, receipt.get('by') or 'owner', 'hand',
+             _when(root, 'tasks', receipt, 'queued_at', 'started_at'), bot=bot, receipt=receipt.get('id'), **fields)
+    return task_id
+
+
+def record_hand(root, receipt):
+    with maintenance_lock(root):
+        plan = _Plan(root)
+        key = receipt['key']
+        task_id = _add_hand(root, plan, {}, key, receipt)
+        plan.finish()
+        entry = plan.tasks[task_id]
+        if entry['lines']:
+            _save(root, {**entry['task'], 'history': entry['task']['history'] + entry['lines']})
+        return task_id
+
+
 def _plan(root: Path) -> tuple:
     plan, lines = _Plan(root), _open_thread_lines(root)
     counts = dict.fromkeys(('open_threads', 'marks', 'approvals', 'receipts', 'questions'), 0)
@@ -459,13 +485,10 @@ def _plan(root: Path) -> tuple:
             plan.add(_for_key(plan, lines, key), approval.get('by') or 'owner', verb, at, **keys)
         counts['approvals'] += 1
     for receipt in receipts:
-        for key in receipt.get('keys') or [receipt.get('key')]:
+        for key in ([receipt.get('key')] if receipt.get('bot') else receipt.get('keys') or [receipt.get('key')]):
             if key:
-                # A receipt names its runner (codex, claude); as a Bot that is bots/<runner>, a stable slug.
-                bot = f"bots/{receipt['agent']}" if receipt.get('agent') else None
-                plan.add(_for_key(plan, lines, key), receipt.get('by') or 'owner', 'hand',
-                         _when(root, 'tasks', receipt, 'queued_at', 'started_at'), bot=bot, receipt=receipt.get('id'),
-                         result=receipt.get('result'))
+                if not key.startswith(('message:', 'answer:')):
+                    _add_hand(root, plan, lines, key, receipt)
         counts['receipts'] += 1
     reviews = read_json(state_path(root, 'reviews.json'), [])
     for review in reviews if isinstance(reviews, list) else []:

@@ -9,6 +9,7 @@ every task.
 role: correspondence
 pack: 1
 status: active          # active | paused | retired
+harness: codex          # codex | claude, defaults to codex
 icon: mail
 skills: [rem-reply-draft, rem-correspondent]
 automations:
@@ -51,16 +52,10 @@ Seven packs ship inside the package (`connectonion/rem/bot_packs/`), each versio
 
 ## In the reader
 
-The Bots place follows Orca's Bots list (stablyai/orca, used as a reference for the structure only):
+Open **Bots** to see the latest message and time in each conversation. A dot beside a name means a Task has a question for you. Open the name in the conversation header for the role, notes, automations and runtime.
 
-- one row a Bot: its picture, its name, where its work stands, and the time;
-- a Bot's page is its Home: Needs you, In progress, Planned and Done, drawn from tasks handed to it; then its
-  automations; then its card.
+On an unfinished item, **Hand to 往来管家** sends the work to that Bot. **Other Bots** lists the other active cards. The Host reads the chosen card’s `harness` and records the Bot and runtime on the execution receipt. Existing cards without a harness use `codex`.
 
-Imported Codex and Claude Code sessions are memory material and live in Memory, under Agent sessions. Devices and
-agents are machinery and live in Settings.
+A hand-off opens its Task in To-do. The chat shows the Bot’s progress, result and questions in time order. Answer a question in either place. Both views read the answer from the Task history. When the asking receipt has a reachable session, the Host runs the answer with that session’s runtime and working directory.
 
-## Not yet
-
-- Choosing which packs to create from the owner's work. That is the planner in #3601; v1 creates the five defaults.
-- Binding a Bot to a device session and handing it tasks. That is #3600 and #3636.
+Typing a message in the live reader adds it to `.state/bots/<slug>/messages.jsonl` and starts a free-text task. Owner snapshots carry the conversation and its results. Sending requires the live reader.

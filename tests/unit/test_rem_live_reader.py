@@ -1083,3 +1083,31 @@ def test_first_paint_dates_the_html_when_manifest_has_advanced(host, cache, cloc
     monkeypatch.setattr(reader, '_saved_page', lambda root, name: old_html)
     page, _ = reader.cached_page(host.root, 'live.html')
     assert 'id="rem-build-time"' in page.partition('<div class="app">')[0]
+
+
+def test_bot_handoff_and_composer_use_the_card_and_leave_a_conversation(host, monkeypatch):
+    from connectonion.rem import bots, tasks, task_records
+    from connectonion.rem.files import Notebook
+    bots.provision(host.root)
+    book = Notebook(host.root)
+    path = "bots/correspondence.md"
+    book.write(path, book.read(path).replace("harness: codex", "harness: claude"))
+    key = "people/fern.md\nReply to Fern"
+    work = dict(key=key, keys=[key], record="people/fern.md", title="Fern", text="Reply to Fern")
+    monkeypatch.setattr(tasks, "unfinished", lambda root, k: work)
+    monkeypatch.setattr(tasks, "start", lambda root, id, agent=None: tasks.status(root, id))
+    monkeypatch.setattr(reader, "owner_changed", Mock())
+    bot = "bots/correspondence"
+    def post(path, **body):
+        status, _, data = call(host.routes, "POST", path, cookie=f"co_rem={host.token}",
+                               body=json.dumps(dict(bot=bot, **body)).encode())
+        assert status == 200, data
+        return json.loads(data)
+    receipt = post("/rem/task", action="run", key=key)
+    assert (receipt["bot"], receipt["agent"]) == (bot, "claude")
+    task, = task_records.listing(host.root)
+    assert task["bot"] == bot
+    message = post("/rem/bots", action="message", text="Find an earlier slot")
+    assert message["prompt"] == "Find an earlier slot" and message["agent"] == "claude"
+    assert "Find an earlier slot" in (host.root / ".state/bots/correspondence/messages.jsonl").read_text()
+    assert [m["kind"] for m in bots.conversations(host.root)[bot]] == ["hand", "message"]

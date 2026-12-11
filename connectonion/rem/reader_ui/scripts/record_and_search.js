@@ -1593,7 +1593,7 @@ function cacheChineseInterface() {
 let entranceView = "";
 let detailLoad = null, detailReady = !REM?.deferred_details && !REM?.detail_url;
 function needsDetails(state) {
-  return state.record || state.category || state.query || state.reviews || ["activity", "changes", "graph", "memory", "bots"].includes(state.view);
+  return state.record || state.task || state.category || state.query || state.reviews || ["activity", "changes", "graph", "memory", "bots"].includes(state.view);
 }
 function offlineDetails() {
   const detail = JSON.parse(document.getElementById("rem-detail").textContent);
@@ -1617,7 +1617,7 @@ function loadDetails() {
     const records = new Map(REM.records.map(r => [r.path, r]));
     // The Today shell can be newer after an owner action that did not rebuild the full notebook.
     const state = {};
-    for (const key of ['connections', 'drafts', 'threads', 'today_queue', 'thread_counts', 'public_thread_counts', 'ignored_senders', 'language', 'owner_language',
+    for (const key of ['connections', 'drafts', 'threads', 'active_bots', 'task_questions', 'today_queue', 'thread_counts', 'public_thread_counts', 'ignored_senders', 'language', 'owner_language',
                        'your_languages', 'languages_from', 'as_of', 'day_plan', 'night_outcomes', 'night_counts', 'approval_outcomes']) {
       if (key in REM) state[key] = REM[key];
     }

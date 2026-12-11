@@ -498,3 +498,21 @@
 .task-question p { margin: 0.25rem 0; white-space: pre-line; }
 .task-question [role="status"]:empty { display: none; }
 .task-question-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.bot-details > summary { display: flex; align-items: center; gap: .8rem; cursor: pointer; }
+.bot-details > summary h1 { margin: 0; font-size: 1.55rem; }
+.bot-details > summary::after { content: "⌄"; color: var(--grey); }
+.bot-details[open] > summary { margin-bottom: 1rem; }
+.bot-messages { list-style: none; padding: 0; margin: 2rem 0; display: flex; flex-direction: column; gap: .8rem; }
+.bot-bubble { align-self: flex-start; max-width: min(85%, 34rem); padding: .65rem 1rem; border-radius: .9rem; background: var(--well); overflow-wrap: anywhere; white-space: pre-line; }
+.bot-bubble.owner { align-self: flex-end; border: 1px solid var(--rule); }
+.bot-bubble time { display: block; color: var(--grey); font-size: .75rem; margin-top: .25rem; }
+.bot-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .5rem; }
+.bot-composer textarea { padding: .65rem; font: inherit; color: inherit; background: transparent; border: 1px solid var(--rule); border-radius: .5rem; resize: vertical; }
+.bot-composer [role=status] { grid-column: 1 / -1; margin: 0; color: var(--grey); }
+.bot-waiting { width: .55rem; height: .55rem; background: var(--accent, currentColor); border-radius: 50%; flex-shrink: 0; }
+
+.waiting-handoff { display: flex; align-items: baseline; flex-wrap: wrap; gap: .45rem; }
+@media (max-width: 640px) {
+  .waiting-row .waiting-handoff { grid-column: 2 / -1; grid-row: 3; }
+}

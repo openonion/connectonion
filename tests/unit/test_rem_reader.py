@@ -3476,7 +3476,7 @@ def test_today_card_never_answers_an_existing_thread_with_a_new_mail():
     assert result == {'unrecordedSubject': 'live', 'noThread': 'write'}
 
 HAND = ['todayRow', 'obligationKey', 'rowTask', 'keepTask', 'handed', 'hostPost', 'liveHere', 'handOff', 'oneAction',
-        'handButtons', 'handOver', 'handRefusal', 'handFailedNote', 'putOffNote', 'putOffOver', 'clockNow', 'todayStrip', 'moreButton', 'handState', 'taskStep', 'terminalButtons', 'followTask', 'seeResult', 'taskPrimary', 'summaryHere', 'taskStatus', 'taskStatusNode', 'startTaskClock', 'taskElapsed', 'taskFailure', 'confirmHandoff', 'refreshHandoff', 'dotted', 'talkMenu', 'snapshotWhy', 'stripDone']
+        'botName', 'handChoices', 'handButtons', 'handOver', 'handRefusal', 'handFailedNote', 'putOffNote', 'putOffOver', 'clockNow', 'todayStrip', 'moreButton', 'handState', 'taskStep', 'terminalButtons', 'followTask', 'seeResult', 'taskPrimary', 'summaryHere', 'taskStatus', 'taskStatusNode', 'startTaskClock', 'taskElapsed', 'taskFailure', 'confirmHandoff', 'refreshHandoff', 'dotted', 'talkMenu', 'snapshotWhy', 'stripDone']
 
 
 def _hand_js(body):
@@ -5262,3 +5262,60 @@ def test_scheduling_slot_buttons_respect_calendar_evidence_and_remain_editable()
     assert result['ordinary'] == [0, 0, 0]
     assert result['disabled'] and result['expired'] == result['shared'] == 0
     assert result['alternatives'] == ['邮件附件', '共享文件夹']
+
+
+def test_recommended_bot_button_names_the_colleague_and_posts_its_record():
+    result = _hand_js(r"""
+      const REM = {live:true, today_queue:[{key:"row", keys:["row"], recommended_bot:"bots/correspondence"}],
+        active_bots:[{record:"bots/code",name:"代码高手"},{record:"bots/correspondence",name:"往来管家"}]};
+      const requests = [];
+      globalThis.fetch = async (url, opts) => {requests.push(JSON.parse(opts.body)); return {ok:true,json:async()=>({})};};
+      const nodes = handButtons({key:"row"}, ()=>{}, el("div"), ()=>{}, "task");
+      const button = nodes.find(n => n?.text === "Hand to 往来管家");
+      const menu = nodes.find(n => n?.tag === "details");
+      button.onclick().then(() => console.log(JSON.stringify([button.text, JSON.stringify(menu), requests[0]])));
+    """)
+    assert result[0] == "Hand to 往来管家"
+    assert "代码高手" in result[1] and "Codex" not in result[1]
+    assert result[2] == {"action": "run", "key": "row", "bot": "bots/correspondence"}
+
+
+def test_bot_chat_renders_turns_and_posts_only_from_the_live_composer():
+    page = TEMPLATE.read_text()
+    names = ["botId", "botMessages", "botMessageText", "botAvatar", "botLine", "botCard", "botTime",
+             "botBubble", "botHome", "taskQuestionRow"]
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0] for name in names
+                     if name not in ("botId", "botAvatar"))
+    code += "\n" + "\n".join(re.search(r"function " + name + r"\(.*", page)[0] for name in ("botId", "botAvatar"))
+    result = _run_reader_js(code + r"""
+      const requests = [], icon = s => s, markdown = s => s, setTimeout = () => {};
+      function el(tag, attrs = {}, children = []) {
+        return {tag, ...attrs, children:children.flat(Infinity).filter(Boolean), focus(){}, isConnected:true,
+          append(n){this.children.push(n)}, replaceChildren(...nodes){this.children=nodes}};
+      }
+      function nodes(n) {return n && typeof n === "object" ? [n, ...n.children.flatMap(nodes)] : [];}
+      const bot = "bots/correspondence", r = {path:bot+".md", title:"往来管家 · Assistant", text:"# 往来管家",
+        bot:{status:"active",harness:"claude"}}, at="2026-12-10T10:00:00Z";
+      const messages = [{kind:"hand", task:"t-1", text:"Reply to Fern", at},
+        {kind:"ask", task:"t-1", q:"q1", text:"Which day?", at}];
+      const REM = {live:false, bot_chats:{[bot]:messages},task_questions:[{bot,task:"t-1",q:"q1",
+        revision:"first",title:"Reply",question:"Which day?",options:["Tuesday"]}]};
+      const liveHere = () => REM.live;
+      const hostPost = async (url,body) => {requests.push([url,body]); return body.action === "message" ? {ok:true} :
+        {ok:true,messages:[...messages,{kind:"message",text:"Find a slot",at}],questions:REM.task_questions};};
+      const preview = nodes(botHome(r)), card = nodes(botCard(r)), chat = preview.find(n=>n.tag==="ol");
+      const snapshot = [chat.children.map(n=>n.class),nodes(chat).find(n=>n.tag==="a").href,
+        preview.find(n=>n.tag==="textarea").disabled,preview.find(n=>n.text==="Tuesday").disabled,
+        card.find(n=>n.class==="bot-line").text,!!card.find(n=>n.class==="bot-waiting")];
+      REM.live=true;
+      const live=nodes(botHome(r)), input=live.find(n=>n.tag==="textarea");
+      input.value="Find a slot";
+      live.find(n=>n.tag==="form").onsubmit({preventDefault(){}}).then(()=>{
+        console.log(JSON.stringify([snapshot,requests[0],REM.bot_chats[bot].at(-1).text,input.value]));
+      });
+    """)
+    assert result == [
+        [["bot-bubble owner", "bot-bubble bot"], "#view=open&task=t-1", True, True, "Which day?", True],
+        ["/rem/bots", {"action": "message", "bot": "bots/correspondence", "text": "Find a slot"}],
+        "Find a slot", "",
+    ]
