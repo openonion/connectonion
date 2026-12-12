@@ -1196,7 +1196,8 @@ function waitingOnYou(entry) {
 function threadCounts() {
   const limited = REM.public_threads_only || privacyLevel === "public";
   const counts = {...(limited ? REM.public_thread_counts : REM.thread_counts)};
-  const tasks = REM.shared ? 0 : (REM.connections || []).filter(row => row.task).length;
+  // Connection tasks are the owner's own machinery: never counted on a shared or public view, where they do not show.
+  const tasks = REM.shared || limited ? 0 : (REM.connections || []).filter(row => row.task).length;
   counts.mine += tasks;
   counts.open += tasks;
   // Apply only changes made since this build (Done, Undo, or a handoff on this tab).

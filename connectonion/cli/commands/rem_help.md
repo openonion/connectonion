@@ -75,7 +75,8 @@ Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
 Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, reflect,
-              reflections, propose, review, capture, projects, policy, headlines)
+              reflections, propose, review, capture, projects, policy, headlines,
+              privacy-migrate)
 Old names:    unfinished, people, daily, subscriptions, subscribe, unsubscribe, route
               and usage remain compatibility aliases and print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem collect
@@ -635,6 +636,7 @@ Example:  co rem privacy-migrate --undo
 
 Options:
   --undo    Restore the original pages when they still match the migration.
+Back:     co rem advanced
 ```
 
 ## co rem tag
@@ -1242,6 +1244,7 @@ Build by hand
   stub          Create one empty page by hand, with every section marked Unknown.
 Manage pages
   headlines     Preview or fill missing to-do headlines and Bot roles.
+  privacy-migrate  Move old privacy labels into page tags (the night runs it once); --undo restores.
   merge         Fold one page into another; archive the old page and keep its name as an alias.
   person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
   policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.

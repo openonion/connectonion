@@ -1285,6 +1285,12 @@ def _release() -> str:
     return version_on_disk()
 
 
+def _outgoing() -> bool:
+    """This process runs a release other than the installed one: an upgrade replaced its files."""
+    import connectonion
+    return connectonion.__version__ != _release()
+
+
 def _reader_install():
     from .reader_template import part_stamp, ui_parts
     fingerprint = hashlib.sha256(json.dumps(part_stamp(ui_parts())).encode()).hexdigest()
@@ -1641,7 +1647,12 @@ def _first_page(root: Path, name: str, version: list, say) -> tuple[str, dict]:
                             version = reader_version(root)
                         together = [build]
                         as_of = datetime.fromtimestamp(_now(), timezone.utc).isoformat(timespec="seconds")  # one time for the set
-                        _publish(root, {b: _render(root, b, as_of) for b in together}, version)
+                        rendered = {b: _render(root, b, as_of) for b in together}
+                        if _outgoing():
+                            # A Host left behind by an upgrade serves this one request and saves nothing
+                            # (#3721): its build would mix two releases; the replacement publishes.
+                            return rendered[build][0][name], {"as_of": rendered[build][1], "release": version[2]}
+                        _publish(root, rendered, version)
                         text, row = _saved_generation(root, name)
                     return text, row
             text, row = _saved_generation(root, name)
