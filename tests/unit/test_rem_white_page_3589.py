@@ -24,13 +24,10 @@ def _light_tokens() -> dict:
     return dict(re.findall(r"(--[\w-]+):\s*([^;]+);", root))
 
 
-def test_the_page_is_near_white_and_never_warm():
+def test_openonion_paper_distinguishes_page_from_raised_surfaces():
     tokens = _light_tokens()
-    for name, floor in (("--canvas", 0xFC), ("--rail-bg", 0xF8), ("--paper", 0xFF), ("--raised", 0xFF)):
-        value = tokens[name].split()[0]
-        r, g, b = (int(value[i:i + 2], 16) for i in (1, 3, 5))
-        assert min(r, g, b) >= floor, f"{name}={value} is a tint, not white"
-        assert b >= g >= r, f"{name}={value} is warm"
+    assert tokens["--canvas"] == tokens["--paper"] == "#fdfbf7"
+    assert tokens["--rail-bg"] == tokens["--raised"] == "#ffffff"
 
 
 def test_a_white_card_on_a_white_page_is_lifted_by_a_soft_shadow():

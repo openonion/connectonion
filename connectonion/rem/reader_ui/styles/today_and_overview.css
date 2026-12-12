@@ -484,6 +484,7 @@
 .task-questions .task-question { padding: 0.75rem 0; overflow-wrap: anywhere; }
 .task-question p { margin: 0.25rem 0; white-space: pre-line; }
 .task-question [role="status"]:empty { display: none; }
+.task-question-choices .btn-quiet { border: var(--hair) solid var(--grey); padding-inline: var(--u3); }
 .task-question-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
 /* The shell supplies the available height, including its top bar and phone tabs. */
@@ -590,7 +591,7 @@
   background: var(--raised); color: var(--ink); padding: var(--u4) var(--u4) 0;
   border: var(--hair) solid var(--rule); border-radius: var(--r-card); overflow-wrap: anywhere;
 }
-.mail-confirm::backdrop { background: color-mix(in srgb, var(--ink) 32%, transparent); }
+.mail-confirm::backdrop { background: var(--scrim); }
 .mail-confirm h2 { margin: 0; font-size: var(--s-head); }
 .mail-confirm dl { display: grid; grid-template-columns: minmax(6.5em, 26%) minmax(0, 1fr); gap: var(--u2); }
 .mail-confirm dt, .mail-confirm p { color: var(--grey); }

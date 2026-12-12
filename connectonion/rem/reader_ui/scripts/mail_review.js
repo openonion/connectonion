@@ -4,9 +4,9 @@ function editableMail(draft) {
 }
 // Keep local edits in this tab only. Files and Bcc never go into browser storage.
 const mailEdits = new Map();
-window.addEventListener("beforeunload", event => {
+function warnUnsavedMail(event) {
   if (mailEdits.size) { event.preventDefault(); event.returnValue = ""; }
-});
+}
 function confirmMail(edit, sender, files, count, held) {
   const title = t("Send to {count} recipients?", {count});
   const dialog = el("dialog", {class:"mail-confirm", "aria-label":title});
@@ -59,6 +59,7 @@ function mailReview(draft, onSent) {
     const input = fields[key];
     const selection = input && {key, start:input.selectionStart, end:input.selectionEnd};
     const log = form.closest(".bot-log");
+    window.addEventListener("beforeunload", warnUnsavedMail);
     mailEdits.set(keyForDraft, {revision, values:values(), files:[...files], selection, scroll:log?.scrollTop});
   }
   if (cached) {
@@ -131,7 +132,7 @@ function mailReview(draft, onSent) {
       status.textContent = saved.error || t("Could not update draft");
       if (saved.code === 409) {
         discard.textContent = t("Discard edits and reload");
-        discard.onclick = () => { mailEdits.delete(keyForDraft); location.reload(); };
+        discard.onclick = () => { mailEdits.delete(keyForDraft); reloadOnto(); };
         form.append(discard);
       }
       return;

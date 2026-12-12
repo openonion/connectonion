@@ -351,7 +351,7 @@ async function botRefresh(r, name, log) {
 }
 function botDraw(name, log, view) {
   const items = view.messages.map(m => botMessage({...m, text:botVisibleText(m.text)}));
-  if (!items.length && !view.running) {
+  if (!items.length && !view.running && !log.questions?.length) {
     items.push(botEmpty(name));
     if (liveHere() && privacyLevel !== "public") {
       const picks = threadEntries().filter(e => waitingOnYou(e) && !e.t?.quiet && !todayRow(e)?.quiet && !handed(rowTask(e))
