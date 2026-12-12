@@ -1800,16 +1800,18 @@ function changedValue(node, r, label) {
 }
 function weekChanges() {
   const asOf = new Date(REM.as_of).getTime() || Date.now(), since = asOf - 7 * DAY_MS, seen = new Map();
-  for (const run of REM.logs || REM.brief_logs || []) {
-    if (!(runTime(run) >= since)) continue;
-    const day = new Date(runTime(run)).toISOString().slice(0, 10);
-    for (const path of run.changed || []) { const r = byPath(path); if (r && (!seen.has(path) || seen.get(path).day < day)) seen.set(path, { r, day }); }
+  const visible = new Map(listedRecords().map(r => [r.path, r]));
+  for (const run of REM.week_additions || REM.logs || REM.brief_logs || []) {
+    const time = runTime(run);
+    if (!(time >= since && time < asOf + 1000)) continue;
+    const day = calendarDay(time);
+    for (const [path, count] of Object.entries(run.added_lines || {})) {
+      if (!visible.has(path) || !Number.isInteger(count) || count <= 0) continue;
+      const prior = seen.get(path);
+      seen.set(path, { r: visible.get(path), count: count + (prior?.count || 0), day: prior && prior.day > day ? prior.day : day });
+    }
   }
-  for (const r of listedRecords()) {
-    const m = /\b(?:investigated|updated|written)\s+(\d{4}-\d{2}-\d{2})/.exec((STAMP.exec(r.text) || [""])[0]);
-    if (m && new Date(m[1] + "T00:00:00").getTime() >= since && (!seen.has(r.path) || seen.get(r.path).day < m[1])) seen.set(r.path, { r, day: m[1] });
-  }
-  return [...seen.values()].filter(x => !x.r.catalog_parent && x.r.path !== "skills/catalog/index.md").sort((a, b) => b.day.localeCompare(a.day) || byActivity(a.r, b.r));
+  return [...seen.values()].sort((a, b) => b.day.localeCompare(a.day) || byActivity(a.r, b.r));
 }
 function listWords(words) {
   if (uiLanguage === "zh") return words.join("、");

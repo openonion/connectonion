@@ -1740,7 +1740,7 @@ EDITING_NOTE = ("Editing round: an edit of the page, not an investigation. There
                 "its facts, quotes and every citation (the ask, the date, who owes what); a doubt that changes "
                 "the user's next step becomes an Open threads line or a question under Uncertainties (five "
                 "there at most). Never delete a line, the lead, a paragraph, a quote or a cited fact. Add no claim, no source and no new "
-                "line about what is not evidenced. Then end. NO CHANGE is not an answer to this round.\n\n{lines}")
+                "line about what is not evidenced. Retire a cited line only with a Superseded entry naming its exact key, reason and source.\n\n{lines}")
 QUOTE_NOTE = ("Quote round: an edit, not an investigation. The page has {quotes} quotes from {messages} cited "
               "messages and {insight} Insight bullets. For each cited message that holds an ask, offer, term, "
               "decision, refusal or how someone asks to be reached, put the speaker's exact words on the line "
@@ -1752,21 +1752,11 @@ QUOTE_NOTE = ("Quote round: an edit, not an investigation. The page has {quotes}
 
 # #3105: the task for a page investigated before. The rewrite cost grew with the page, not
 # with what was new, and lost lines: "the rewrite dropped 4 quotes the page had".
-APPEND_NOTE = ("Update, not a rewrite: this page was last investigated {last}. The material in this turn is only "
-               "what arrived since then (and, where a new mail answers an older one, that older original for "
-               "comparison). Your task is additions and corrections, nothing else.\n"
-               "- Add what the new material establishes: new facts, asks, offers, decisions and outcomes, each "
-               "with its date and citation, quoting the speaker's exact words for an ask, offer, term, refusal "
-               "or decision. Put each where it belongs: a new History line, a new Open threads line, a new "
-               "bullet in its section, or a Facts value.\n"
-               "- Correct a line the new material contradicts in place, and keep the old value with when it "
-               "stopped being true: \"Role: Head of Design [9] (was Senior Designer until 2026-10-01 [3])\". "
-               "A thread that the new material settles keeps its line, with the outcome and its date added; "
-               "move it to History only with that outcome.\n"
-               "- Never remove a line, a quote, a citation or a source. Never reword, merge or reorder a line "
-               "the new material does not touch. Do not edit the page whole, tidy it or shorten it: the "
-               "program compares your draft with this page and puts back every cited line you drop.\n"
-               "- The lead may change only to say what is live now; keep its quotes.\n"
+from .page_review import PATCH_NOTE
+
+APPEND_NOTE = ("This page was last investigated {last}. Read the new material and the earlier original "
+               "when it answers an older thread. " + PATCH_NOTE + "\n"
+               "Date the new finding. Quote the speaker's exact words for an ask, offer, term, refusal or decision.\n"
                "- Older threads and attachments the new material continues are in the notebook's own archive: "
                "mail under {archive}/mail/messages (search with rg -il for the subject line, the thread or the "
                "sender) and attachments under {archive}/attachments. Read what the new mail points to there "
@@ -1856,7 +1846,7 @@ def quote_pass(runner, notebook: Notebook, record: str, parts: list[list[dict]],
     page = notebook.read(record)
     out = quote_turn(runner, notebook, record, parts, counts, config, stage_progress, context,
                      insight_target=insight_target)
-    reason, _ = _keep_unless_lost(notebook, record, page, out.get("refuted_claims", []))
+    reason, _ = _round_loss(notebook, record, page, out.get("refuted_claims", []))
     refused = [out["refused"]] if out.get("refused") else []
     if reason:
         _restore_page(notebook, record, page, out.get("refuted_claims", []))
@@ -1907,27 +1897,19 @@ def editing_turn(runner, notebook: Notebook, record: str, config: dict, stage_pr
         out = runner(notebook, items, config, stage="investigate")
     except RunFailed as error:
         out = {"usage": error.usage, "refused": str(error), "changed": []}
-    if _cut_too_much(page, notebook.read(record)):
+    from .page_review import dropped, retention_errors
+    edited = notebook.read(record)
+    losses = retention_errors(page, edited) + dropped(page, edited)
+    if losses:
+        notebook.write(record, page)
+        out = {**out, "refused": "; ".join(losses), "changed": []}
+    elif _cut_too_much(page, edited):
         # Corin Marsh, 2026-10-15: told it could delete a hedged line, the turn took
         # the lead, the term-sheet paragraph and its Signing entity: 6.6k -> 3.9k.
         notebook.write(record, page)
         out = {**out, "refused": "Editing round cut the lead or a third of the page; kept the page before it",
                "changed": []}
-    else:
-        # A hedge is rewritten, never deleted with what it cited: three trial runs of
-        # this turn lost 0-4 quotes and 3-11 sources across eight pages (2026-10-20).
-        kept = keep_editing(page, notebook.read(record))
-        if kept != notebook.read(record):
-            notebook.write(record, kept)
     return before, hedged_lines(notebook.read(record)), out
-
-
-def keep_editing(page, edited):
-    from .page_review import fold_history, hedged_lines, restore_dropped, strip_hedge
-    kept = restore_dropped(page, edited)
-    hedged = {line for _, line in hedged_lines(kept)}
-    return fold_history("\n".join(strip_hedge(line) if line.strip() in hedged else line
-                                 for line in kept.split("\n")))
 
 
 def _cut_too_much(before: str, after: str) -> bool:
@@ -1944,7 +1926,7 @@ def _round_room(record: str, owner: bool, fixed: list[dict]) -> int:
     return max(INLINE_LIMIT - used, 20_000)
 
 
-def _keep_unless_lost(notebook: Notebook, record: str, before: str, refuted=()) -> tuple[str, list[str]]:
+def _round_loss(notebook: Notebook, record: str, before: str, refuted=()) -> tuple[str, list[str]]:
     """Keep carried evidence: connectonion's sixth round paraphrased all fifteen
     owner quotes away; oo-api's synthesis gutted eight rounds' work (2026-10-15)."""
     from .page_review import KEEP_SHARE, QUOTE, drop_claims, enumeration_only, prose, shrinkage
@@ -2057,17 +2039,15 @@ def run_rounds(runner, notebook: Notebook, record: str, page_item, context: list
             for key, value in (error.usage or {}).items():
                 usage[key] = usage.get(key, 0) + value
             continue
-        reason, lost = _keep_unless_lost(notebook, record, before, out.get("refuted_claims", []))
-        if lost:
-            # First put the dropped quoted lines back beside the rewrite, as project
-            # quote turns and upkeep do; only what that cannot place costs a turn.
-            from .page_review import restore_dropped
-            notebook.write(record, restore_dropped(before, notebook.read(record), claims=append))
-            reason, lost = _keep_unless_lost(notebook, record, before, out.get("refuted_claims", []))
+        if append:
+            from .page_review import retention_errors
+            reason, lost = "; ".join(retention_errors(before, notebook.read(record))), []
+        else:
+            reason, lost = _round_loss(notebook, record, before, out.get("refuted_claims", []))
         if lost:
             repaired += 1
             out = _repair_quotes(runner, notebook, record, page_item, context, before, lost, out, config, stage_progress)
-            reason, _ = _keep_unless_lost(notebook, record, before, out.get("refuted_claims", []))
+            reason, _ = _round_loss(notebook, record, before, out.get("refuted_claims", []))
         for key, value in (out.get("usage") or {}).items():
             usage[key] = usage.get(key, 0) + value
         threads += out.get("threads", [])
@@ -2087,7 +2067,7 @@ def run_rounds(runner, notebook: Notebook, record: str, page_item, context: list
     before, after, edit = ([], [], None) if append else editing_turn(runner, notebook, record, config,
                                                                       stage_progress, context)
     if edit is not None:
-        reason, _ = _keep_unless_lost(notebook, record, page, edit.get("refuted_claims", []))
+        reason, _ = _round_loss(notebook, record, page, edit.get("refuted_claims", []))
         for key, value in (edit.get("usage") or {}).items():
             usage[key] = usage.get(key, 0) + value
         if edit.get("refused"):
@@ -2509,9 +2489,9 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
     from .service import notebook_today
     coverage.append(f"Requested investigation window: {days} days ending {notebook_today(root).isoformat()}")
     last = last_investigated(notebook.read(record))
-    # Your own page keeps its whole-page pass from your recent work; skills and topics have no append yet.
+    # A mapped stub gets its first full page. Explicit rewrites remain available.
     append = (bool(last) and mode != "rewrite" and not sent_only
-              and record.startswith(("people/", "orgs/", "projects/")))
+              and record.startswith(("people/", "orgs/", "projects/", "knowledge/", "skills/", "principles/", "decisions/")))
     # Read from everything gathered, before anything is filtered, laid out in
     # files or sampled: the turn searches files for what it thinks to look for,
     # and Corin's phone sat in a signature it never opened (#2068). A mail the
@@ -2754,7 +2734,7 @@ def investigate(root: Path, record: str, subject: str, handles: list[str], *, da
                if append else f"The page as it stands, at {record}. Fill its Unknowns, update what "
                               "has moved, keep what is right:")
         return {"role": "page", "record": record, **({"owner": True} if sent_only else {}),
-                **({"append": True} if append else {}),
+                **({"append": True} if append else {}), **({"rewrite": True} if mode == "rewrite" else {}),
                 "text": f"{ask}\n\n{normalize(record, text, owner=sent_only)}",
                 "timestamp": now, "source": "investigation:page"}
 

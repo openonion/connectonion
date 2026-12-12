@@ -29,7 +29,7 @@ def _round(notebook, items, config):
                 for line in item["text"].split("\n\n## Sources\n", 1)[0].splitlines()[1:])
     try:
         result = runner.run_stage(notebook, items, config, stage="abstract", maintenance_lock_held=True)
-        row = {"read": count, "changed": result["changed"], "refused": result.get("refusals", []),
+        row = {"read": count, "changed": result["changed"], "added_lines": result.get("added_lines", {}), "refused": result.get("refusals", []),
                "usage": result.get("usage"), "threads": result.get("threads", []), "reason": "",
                "report": result.get('report', '')}
     except runner.RunFailed as error:

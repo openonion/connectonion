@@ -445,9 +445,14 @@ def _logged(root, record, phase, call, quiet=False):
         detail = f" ({processed}/{total})" if processed is not None and total is not None else ""
         turn.stage(f"{stage}{detail}")
 
+    from ...rem.files import Notebook
+    from ...rem.page_runs import added_counts
+    book = Notebook(root)
+    before = {record: book.read(record)} if book.exists(record) else {}
     try:
         with turn:
             result = call(update)
+        run["added_lines"] = added_counts(book, before, [record] if record in (result.get("changed") or []) else [])
         run.update(outcome="completed", usage=result.get("usage"), usage_by_stage=result.get("usage_by_stage") or {},
                    changed=result.get("changed") or [], items=result.get("items", 0),
                    chars_in=result.get("chars_gathered") or 0, coverage=result.get("coverage") or [],

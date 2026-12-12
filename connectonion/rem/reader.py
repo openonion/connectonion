@@ -505,6 +505,19 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         current_status.pop('day_plan', None)
     logs = run_logs(root)
     shown_logs = logs[:20]
+    # Busy notebooks can finish twenty turns in a morning. Keep a week of counts without copying their reports.
+    as_of = datetime.now(timezone.utc)
+    week_start = (as_of - timedelta(days=7)).timestamp()
+    visible = {r["path"] for r in records}
+    week_additions = []
+    for run in logs:
+        if not run.get("added_lines"):
+            continue
+        at = run.get("finished_at") or run["started_at"]
+        if datetime.fromisoformat(at).timestamp() >= week_start:
+            additions = {path: n for path, n in run["added_lines"].items() if path in visible}
+            if additions:
+                week_additions.append({"started_at": at, "added_lines": additions})
     translation = next((log for log in logs if log.get("phase") in ("init-translation", "daily-translation")), None)
     if translation and translation not in shown_logs:
         shown_logs.append(translation)
@@ -522,7 +535,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             # The interface's language, the same rule drafts and the night's translation use.
             "owner_language": owner_language(root),
             "languages_from": "set" if languages["from"].startswith("set") else "detected",
-            "root_display": display, "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "root_display": display, "as_of": as_of.isoformat(timespec="seconds"),
             # The release that drew this page: after an upgrade the open page compares it with the Host's.
             "release": _release(),
             # The sidebar footer names the release ("co 1.9.3"), so a report can say which one it was.
@@ -545,7 +558,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "first_run_at": logs[-1].get("started_at") if logs else None,
             # The whole last pass for Today's curve (#3391): `logs` keeps only the latest 21 runs, so on a busy
             # night the curve began 90 minutes before dawn and a stuck stretch at 01:12 fell off its left edge.
-            "night_runs": night_runs(logs, root=root),
+            "night_runs": night_runs(logs, root=root), "week_additions": week_additions,
             # Which level each stage runs at (config.STAGE_LEVELS): the curve draws a run at its work's depth (#3504).
             "stage_levels": dict(STAGE_LEVELS),
             # Investigations a night really completes (median of the last nights that ran), or None (#3420).

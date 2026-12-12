@@ -886,25 +886,10 @@ correction: …`); the task's instructions file lists up to five in full. Two
 audit refusals are the same reason only when they fail the same claims: the
 sentence above the findings is the same for every audit, so comparing it
 parked a page whose second refusal was about something else (#3083).
-One refusal is settled without parking. When the refusal that would park a
-page names nothing but lost quotes or sources (`Dropped quote the page had`,
-`Dropped source id the page had`), review puts the lines that cited them back
-unchanged beside the rewrite and accepts the page, as enrich and muse do. The
-repair before it asks for the sentence that cited each one, with its citation:
-a Sources entry no sentence cites is removed again, so adding the id alone was
-refused for the same ids until the page parked (2026-11-17). The submit says
-how many lines came back, and the run record keeps the count
-(`restored_lines`). A line the worker removed on purpose is back too: review
-cannot tell a deliberate cut from a lost one. A page accepted this way has no
-cited-claim audit; its `review.json` says `not automatically assessed`.
-A source counts as one the page had only when a sentence of the old page
-cites it. An id that was merely listed, or cited only inside a diagram, is
-removed from every candidate as uncited, so no repair could keep it and the
-restore had no line to bring back: a real run put 4 lines back and still
-parked the page for one such id (2026-11-17). It is no longer refused.
-The restore runs only when every error left is a dropped quote or source; a
-refusal that also names another error (a capture's format, a quote not in its
-source) is repaired by the worker and parked on the usual count.
+A refusal for lost evidence names the missing line, quote or source. The canonical
+page stays available while the worker repairs the candidate. Listing a source
+without the sentence it supports does not repair a missing claim.
+
 A cited mail deleted from the mailbox (Graph or Gmail 404/410), for its body or
 its attachments, is that mail's gap and never the page's (#3101): a copy REM saved
 is read from the archive; otherwise the mail is left out of the page's material
@@ -1258,22 +1243,30 @@ project page that has never been investigated is written whole from its
 sources, as before. A page investigated before is **appended to**: the writer
 gets the page, only the material since the page's last investigation, and a
 note pointing at the saved mail archive and attachments, so it can search the
-older threads the new mail continues. Its task is additions and corrections in
-place that keep the old value ("Role: CEO (was CTO until 2026-10-01)"); it
-removes nothing. Append runs no whole-page synthesis, hedge-editing or quote
-round, because those rewrite lines the update did not touch. Your own page
-(`investigate me`) is still written whole from your recent work.
+older threads the new mail continues. It returns a section patch. Existing tag pages, knowledge, skills,
+principles and decisions also use patches. First writes produce complete pages.
 
-The append rule is checked by the program, not trusted to the prompt. Before
-the page is saved, review compares the draft with the page it started from:
-every `“…”` quote, every cited source id and every cited line outside the lead,
-`History` and `Uncertainties` must still be on the page, word for word or
-extended, or be marked corrected (a line close to the old one that says "was",
-"until", "previously" or "corrected"). Facts lines keep their own guard. A draft
-that drops one is sent back for repair with "Dropped claim line the page had:";
-what the repair still drops is put back beside the new work, as dropped quotes
-and sources already are. The lead, `History` (folded by the program at sixteen
-lines) and `Uncertainties` (questions that get answered) are excluded on purpose.
+For example, a correction to a cited delivery date can include:
+
+```markdown
+## History
+- Superseded: Delivery is due on 12 December — The carrier confirmed a new date [4]
+- Delivery is due on 14 December. [4]
+
+## Sources
+- [4] gmail:delivery-update
+```
+
+Use the words of the old line as its key. Leave out the bullet, citations and
+privacy marks. Put new findings under their section headings and lead additions
+under `## Lead`. An empty patch keeps the page. The merger keeps untouched lines,
+including their privacy marks and History entries. A missing cited line without
+a cited retirement is a refusal. Tag pages use source numbers supplied with the
+task, and code builds their Sources and member lists.
+
+**Pages added to this week** on Home shows each page's count of newly added
+lines. Edits to Tags, investigation stamps and title marks do not contribute.
+Translations reuse unchanged sections when a new finding arrives.
 
 A page over the 20,000-character limit keeps every line too. Before the size
 check, the program moves the page's oldest dated `History` lines, word for word,
@@ -1415,10 +1408,8 @@ register it, or remove the citation and any claim resting on it alone). On
 2026-11-16 a muse run with five insights rated good was refused for this, and
 neither the Skill nor the repair text said what a capture was (#3083).
 
-Both send dropped `“…”` quotes or pre-existing `Sources` ids back for repair;
-if one repair cannot restore them, the lost lines are put back as they were,
-with citations renumbered, so the page keeps its new work. A quote the page
-had that is not in its cited source is not guarded.
+Both send dropped quotes and sources back for repair. An unresolved loss
+leaves the previous page in place.
 
 Both print whether the page changed and its size before and after, record a
 run in `co rem logs` (with usage, counted in the separate deepening budget),

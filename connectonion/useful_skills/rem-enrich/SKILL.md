@@ -6,7 +6,7 @@ description: Find the leads a page has not followed — links, attachments, name
 # Enrich one page
 
 Input: a written page, its reading ledger and search coverage.
-Output: the page with new cited facts, and a lead list in your final reply.
+Output: a Markdown patch containing the new cited bullets under their section headings, and a lead list in your final reply.
 Follow the page kind's `rem-page-*` rules and `rem-investigate`'s quote and
 evidence rules unchanged.
 
@@ -124,11 +124,10 @@ Most promising first: what could change the lead, Open threads or Facts.
 - What is already right stays as written. Do not reorganise, merge pages or
   draw conclusions across pages — that is `rem-muse`. The lead changes only
   when a new fact changes what is live; even then keep its quotes.
-- Never delete or swap out a quote, an owner instruction or a cited fact
-  because you found a different one; add yours beside it. Never remove a
-  line. When a source contradicts a line, correct it in place and keep the old
-  value with when it stopped being true ("Head of Design [9] (was Senior
-  Designer until 2026-10-01 [3])"), and say which in your reply.
+- When a source contradicts an existing line, write
+  `- Superseded: <line key> — <reason> [n]` under its section. Follow it with
+  the new cited fact. Include the old value and when it stopped being true
+  where the date matters. Keep the passage's privacy marks.
 - Cite with the id on the material's `Source:` line (`gmail:` or `outlook:`
   plus 12 hex characters), never a provider's raw message id or thread id.
 - The owner is `the user`, never their name, even when mail is signed with it.
@@ -152,12 +151,10 @@ Everything a lead established goes on the page in the section it belongs to: car
 organisations in `Who they are`, terms in `Our relationship`, threads in `History` and `Open threads`.
 A lead that gave nothing new goes in your reply as followed.
 
-Before you finish, compare your page with the page you were given: every
-`“…”` quote and every `Sources` id it had must still be on the page, and every
-`[n]` in the text must be defined under `Sources`. Restore any you dropped.
-A dropped quote or source id is refused and sent back for repair. So is a
-dropped cited line outside the lead, History and Uncertainties: it must still
-be on the page, or be corrected in place with its old value kept.
+Before you finish, compare each proposed bullet with the original page. Omit
+rewordings. Use `## Lead` for an addition to the opening paragraph and
+`## Sources` for new definitions with unused numbers. Leave the patch empty
+when the evidence adds nothing.
 
 ## Final reply
 
