@@ -103,6 +103,24 @@ def safe_path(root: Path, relative: str) -> Path:
     return path
 
 
+def _page_newlines(previous: str, content: str) -> str:
+    """A text-mode reader normalizes CRLF. Keep original line endings on surviving rows."""
+    if "\r" not in previous or "\r" in content:
+        return content
+    if previous.count("\n") == previous.count("\r\n") == previous.count("\r"):
+        return content.replace("\n", "\r\n")
+    from difflib import SequenceMatcher
+    old, new = previous.splitlines(keepends=True), content.splitlines(keepends=True)
+    matches = SequenceMatcher(None, [row.rstrip("\r\n") for row in old],
+                              [row.rstrip("\r\n") for row in new], autojunk=False)
+    for a, b, size in matches.get_matching_blocks():
+        for offset in range(size):
+            prior = old[a + offset]
+            if prior.endswith(("\n", "\r")):
+                new[b + offset] = prior
+    return "".join(new)
+
+
 def atomic_write(path: Path, text: str) -> None:
     """Replace one file, not the notebook; this is not a snapshot/version store."""
     if path.is_symlink():
@@ -758,6 +776,10 @@ class Notebook:
         content = numbered(self.root, record, content, previous)
         if previous == content:
             return False
+        if previous:
+            from .translate import index_legacy
+            index_legacy(self.root, record, previous)
+            content = _page_newlines(path.read_bytes().decode("utf-8"), content)
         atomic_write(path, content)
         self._invalidate_held(record)
         return True

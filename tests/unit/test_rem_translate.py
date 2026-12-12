@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 from connectonion.cli.main import app
 from connectonion.rem import translate as tr
 from connectonion.rem.config import prepare
-from connectonion.rem.files import RemError
+from connectonion.rem.files import Notebook, RemError
 
 PAGE = "# Avery Lin\n\n## Facts\n- Role: founder [1]\n\n## Sources\n- [1] gmail:abc — intro mail\n"
 CHINESE = "# Avery Lin\n\n## Facts\n- Role: 创始人 [1]\n\n## Sources\n- [1] gmail:abc — intro mail\n"
@@ -53,8 +53,10 @@ def test_a_changed_page_makes_its_translation_stale_and_it_is_made_again(noteboo
     (notebook / "people" / "avery-lin.md").write_text(PAGE.replace("founder", "CEO"))
     assert tr.cached(notebook, "people/avery-lin.md", "zh") is None
     assert tr.cached_languages(notebook, "people/avery-lin.md") == {}
-    tr.translate(notebook, "people/avery-lin.md", "zh")
-    assert len(calls) == 2 and "CEO" in calls[1]["page"]
+    monkeypatch.setattr("connectonion.rem.runner.run_task", model("## Facts\n- Role: 首席执行官 [1]\n", calls))
+    translated = tr.translate(notebook, "people/avery-lin.md", "zh")
+    assert len(calls) == 2 and calls[1]["page"] == "## Facts\n- Role: CEO [1]\n"
+    assert translated == CHINESE.replace("创始人", "首席执行官")
 
 
 @pytest.mark.parametrize('target,changed', [
@@ -653,3 +655,60 @@ def test_a_names_title_left_as_written_is_current_and_so_is_a_statement_titled_b
     (notebook / record).write_text("# co-rem-v2\n\nWe ship it [1].\n")
     _cache(notebook, record, "# co-rem-v2\n\nWe ship it [1].\n", "# co-rem-v2\n\n我们发布它 [1]。\n")
     assert tr.current(notebook, record, "zh")
+
+
+def test_legacy_translation_reuses_unchanged_sections_after_an_addition(notebook):
+    record = "people/avery-lin.md"
+    path = tr.translation_path(notebook, record, "zh")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"<!-- co rem translation of {record} sha256:{tr.digest(PAGE)} -->\n" + CHINESE)
+    assert tr.cached(notebook, record, "zh") == CHINESE
+    Notebook(notebook).write(record, PAGE.replace("## Sources", "## History\n- Signed [1]\n\n## Sources"))
+    task = tr.prepare(notebook, record, "zh", directory=notebook)
+    assert task["prose"] == "## History\n- Signed [1]\n"
+    result = tr.check(task, {"result": "## History\n- 已签署 [1]\n"})
+    assert "创始人" in result and "已签署" in result
+
+
+def test_first_page_edit_migrates_legacy_cache_and_translates_only_one_changed_section(notebook):
+    record = "people/avery-lin.md"
+    original = PAGE.replace("## Sources", "## History\n- Agreed [1]\n\n## Sources")
+    (notebook / record).write_text(original)
+    _cache(notebook, record, original, original.replace("founder", "创始人").replace("Agreed", "已同意"))
+    revised = original.replace("- Agreed [1]", "- Agreed [1]\n- Signed [1]")
+    Notebook(notebook).write(record, revised)
+    task = tr.prepare_batch(notebook, [record], "zh", directory=notebook)
+    page, = task["pages"]
+    assert (notebook / "pages/p1/page.md").read_text() == "## History\n- Agreed [1]\n- Signed [1]\n"
+    translation = tr.check(page, {"result": "## History\n- 已同意 [1]\n- 已签字 [1]\n"})
+    assert translation == revised.replace("founder", "创始人").replace("Agreed", "已同意").replace("Signed", "已签字")
+
+
+def test_source_mask_and_stamp_edits_reuse_translation_with_current_metadata(notebook):
+    record = "people/avery-lin.md"
+    task = tr.prepare(notebook, record, "zh", directory=notebook)
+    tr.check(task, {"result": CHINESE.partition("## Sources")[0].rstrip() + "\n"})
+    edited = PAGE.replace("# Avery Lin\n", "# Avery Lin\nMasked: 4\n").replace("intro mail", "intro thread")
+    edited += "\nInvestigation: investigated 2026-12-12\n"
+    (notebook / record).write_text(edited)
+    assert tr.cached(notebook, record, "zh") == edited.replace("founder", "创始人")
+
+
+def test_a_native_translation_prepared_before_section_hashes_can_finish(notebook):
+    record = "people/avery-lin.md"
+    page = PAGE.replace("# Avery Lin\n", "# Avery Lin\nMasked: 3\n")
+    (notebook / record).write_text(page)
+    prose, sources = page.split("## Sources\n")
+    pending = {"root": str(notebook), "record": record, "language": "zh", "before": {record: page},
+               "prose": prose.rstrip() + "\n", "sources": "## Sources\n" + sources, "stamp": ""}
+    answer = pending["prose"].replace("founder", "创始人")
+    assert tr.check(pending, {"result": answer}) == page.replace("founder", "创始人")
+    assert tr.cached(notebook, record, "zh") == page.replace("founder", "创始人")
+
+
+def test_literal_source_heading_in_fence_is_part_of_the_changed_section(notebook):
+    record = "people/avery-lin.md"
+    example = "## Example\n```markdown\n## Sources\nexample content\n```\n\n"
+    task = tr.prepare(notebook, record, "zh", directory=notebook, text=PAGE.replace("## Sources", example + "## Sources"))
+    assert example.rstrip() in task["prose"]
+    assert "gmail:abc" not in task["prose"]

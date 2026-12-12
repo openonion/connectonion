@@ -2133,6 +2133,8 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
         if record["outcome"] == "completed" and record.get("changed"):
             from .claim_changes import material_changes
             after = {page: notebook.read(page) for page in record["changed"] if notebook.path(page).is_file()}
+            from .page_runs import added_counts
+            record["added_lines"] = added_counts(notebook, before, after)
             record["claim_changes"] = material_changes(before, after, record["changed"])
         record["quota"]["after"] = quota.read(config)
         record["seconds"] = round((datetime.fromisoformat(record["finished_at"])

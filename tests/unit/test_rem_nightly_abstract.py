@@ -355,7 +355,7 @@ def test_abstract_promotes_twenty_sourced_pages_and_updates_existing_question(bo
     book.write('decisions/existing.md', DECISION)
     prepared = task(book, tmp_path)
     output = Notebook(Path(prepared['task_root']))
-    output.write('decisions/existing.md', DECISION.replace('Inspectability.', 'Inspectability and portability.'))
+    output.write('decisions/existing.md', '## Why\n- Portability also mattered. [1]\n')
     for index in range(18):
         output.write(f'decisions/choice-{index}.md', DECISION)
     output.write('principles/inspection.md', '# Prefer inspection\n\nDrawn from:\n'
@@ -364,7 +364,7 @@ def test_abstract_promotes_twenty_sourced_pages_and_updates_existing_question(bo
     runner.check(prepared, {}, native=True)
     assert len(book.list('decisions')) == 19
     assert book.list('principles') == ['principles/inspection.md']
-    assert 'portability' in book.read('decisions/existing.md')
+    assert 'Inspectability. [1]\n- Portability also mattered. [1]' in book.read('decisions/existing.md')
 
 
 def test_abstract_refuses_twenty_one_pages(book, tmp_path):
@@ -534,7 +534,7 @@ def test_offered_sections_are_oldest_first_changed_and_crash_retry(book, monkeyp
 
 def test_existing_unquoted_decision_can_be_maintained():
     original = DECISION.replace(f'“{WORDS}”', 'Use Markdown for inspectability.')
-    candidate = original.replace('## Why\nInspectability.', '## Why\nInspectability and portability.')
+    candidate = original.replace('## Why\n', '## Why\n- Portability also mattered. [1]\n')
     assert validate('decisions/legacy.md', candidate, original, [{'source': SOURCE, 'text': WORDS}]) == []
 
 

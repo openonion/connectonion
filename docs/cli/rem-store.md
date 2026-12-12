@@ -84,9 +84,9 @@ Cache sync runs independently of the page group:
   `attachments.extract_text(path, limit=20_000)`, then again only when size or
   nanosecond mtime changes. Hidden fetch markers are excluded.
 - `.state/translations/<lang>/<record>` follows the translation writer's exact
-  layout. Only translations with a current source hash and matching source
-  citations are cached, without the hash header. Editing or removing the
-  original page also invalidates its translations.
+  layout. The store caches the assembled translation when all its prose sections
+  match the page, with current source definitions and metadata. Cache headers
+  stay out of the reader text.
 - `.state/research/*/*.json` caches each dated capture separately. Privacy-marked
   capture text is omitted by default when reading the cache.
 

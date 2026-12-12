@@ -154,6 +154,7 @@ def test_tag_pages_runs_turns_of_twenty_and_records_the_run(book, monkeypatch):
     report = tag_stage.tag_pages(book.root, run=run)
     assert calls == [("tag", 20), ("tag", 7)]
     assert report["tagged"] == 27 and report["failed"] == 0 and report["waiting"] == 0
+    assert report["changed"] and report["added_lines"] == {}
     assert report["usage"] == {"input_tokens": 200} and report["outcome"] == "completed"
     assert read_json(state_path(book.root, f"runs/{report['id']}.json"), {})["phase"] == "tag"
     assert tags.page_tags(book.read("people/p03.md")) == ["student"]

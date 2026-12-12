@@ -1066,7 +1066,7 @@ def test_promotion_compares_resolved_mail_sources(notebook, tmp_path, monkeypatc
     notebook.write(record, original)
     text = original.replace(raw, digest).replace('[23]', '[1]')
     if promotion.startswith('raw-'):
-        text = text.replace(digest, raw).replace('- Location: Sydney [1]', '- Location: Unknown')
+        text = text.replace(digest, raw)
     items = [{'source': digest, 'text': 'Avery Lin builds small research tools in Sydney.'}]
     reviewed = []
     validate = page_review.validate
@@ -1199,7 +1199,7 @@ def test_owner_ties_use_only_each_lines_numbered_originals(notebook, monkeypatch
     assert tied.intersection(lines) == {lines[0], lines[2], lines[3]}
 
 
-def test_a_restored_carried_line_also_replaces_the_owner_name(notebook, tmp_path, monkeypatch):
+def test_last_resort_refuses_to_drop_a_carried_line(notebook, tmp_path, monkeypatch):
     """2026-10-21: last-resort evidence restoration must not reintroduce the owner's name."""
     from connectonion.rem.files import state_path, write_json
     from connectonion.rem import reader_model
@@ -1218,15 +1218,14 @@ def test_a_restored_carried_line_also_replaces_the_owner_name(notebook, tmp_path
     candidate.write_text(original.replace('- Changed: Mara handed Avery Lin the deck. [1]',
                                           '- Now: Avery Lin reviewed the Lantern interface. [2]')
                          .replace('- [1] gmail:mara-deck', '- [2] github:acme/lantern#12'))
-    runner._promote_candidate(notebook, record, candidate, original,
-                              [{'source': 'gmail:mara-deck'}, {'source': 'github:acme/lantern#12'}],
-                              tmp_path, None, carried=original, last_resort=True)
-    page = notebook.read(record)
-    assert '- Changed: The user handed Avery Lin the deck.' in page
-    assert 'gmail:mara-deck' in page and 'github:acme/lantern#12' in page
+    with pytest.raises(RunFailed, match="Mara handed Avery Lin the deck"):
+        runner._promote_candidate(notebook, record, candidate, original,
+                                  [{'source': 'gmail:mara-deck'}, {'source': 'github:acme/lantern#12'}],
+                                  tmp_path, None, carried=original, last_resort=True)
+    assert notebook.read(record) == original
 
 
-def test_upkeep_puts_back_a_quote_the_turn_dropped(notebook, tmp_path):
+def test_upkeep_refuses_a_quote_the_turn_dropped(notebook, tmp_path):
     """2026-10-20 upkeep A/B: one-page upkeep dropped 1-2 of a page's quotes per run, with no repair turn."""
     record = 'people/avery.md'
     notebook.stub_person(record, 'Avery Lin', ['avery@example.com'], email='avery@example.com')
@@ -1243,9 +1242,9 @@ def test_upkeep_puts_back_a_quote_the_turn_dropped(notebook, tmp_path):
     for r, text in before.items():
         working.write(r, text)
     working.write(record, page.replace(quoted, '- Avery asked for the deck by Friday [1].'))
-    assert runner._promote_maintenance(notebook, working, before, items, tmp_path, None, False) == []
-    assert '“Could you send the deck by Friday?”' in notebook.read(record)
-    assert json.loads((tmp_path / 'review.json').read_text())['repairs'][record]['restored_lines'] == 1
+    [refusal] = runner._promote_maintenance(notebook, working, before, items, tmp_path, None, False)
+    assert any('Could you send the deck by Friday?' in error for error in refusal['errors'])
+    assert notebook.read(record) == page
 
 
 def test_a_finished_people_page_waits_for_backfill_before_its_claim_audit(tmp_path, monkeypatch):
@@ -1329,7 +1328,7 @@ def test_unretained_original_records_unverified_status_without_refusal(notebook,
 
 
 @pytest.mark.parametrize('stage', ['enrich', 'muse'])
-def test_runner_restores_dropped_line_after_one_unsuccessful_repair(notebook, tmp_path, stage):
+def test_runner_refuses_dropped_line_after_one_unsuccessful_repair(notebook, tmp_path, stage):
     from connectonion.rem.page_review import dropped
     record = 'people/avery.md'
     notebook.stub_person(record, 'Avery')
@@ -1350,19 +1349,17 @@ def test_runner_restores_dropped_line_after_one_unsuccessful_repair(notebook, tm
         return {'usage': {'input_tokens': 1}, 'result': 'done'}
 
     result = {}
-    runner.promote_with_repairs(notebook, record, candidate, original,
-        [{'source': 'codex:invented', 'text': 'Builds small research tools.'}], tmp_path, result,
-        workdir=tmp_path, config={}, stage=stage, run=run, repairs=runner.DEEPEN_REPAIRS)
+    with pytest.raises(RunFailed, match="Small tools travel far"):
+        runner.promote_with_repairs(notebook, record, candidate, original,
+            [{'source': 'codex:invented', 'text': 'Builds small research tools.'}], tmp_path, result,
+            workdir=tmp_path, config={}, stage=stage, run=run, repairs=runner.DEEPEN_REPAIRS)
     saved = notebook.read(record)
     assert result['repairs'] == len(prompts) == 1
     assert all('Dropped quote the page had:' in prompt
                and 'Dropped source id the page had: https://profile.example.test' in prompt
                for prompt in prompts)
-    assert 'Builds small research tools. [1]' in saved
-    assert lost.replace('[56][57]', '[2][3]') in saved
-    assert dropped(original, saved) == []
-    review = json.loads((tmp_path / 'review.json').read_text())
-    assert review['accepted'] and review['restored_lines'] == 1
+    assert saved == original
+    assert json.loads((tmp_path / 'review.json').read_text())['accepted'] is False
 
 
 def test_a_fact_whose_only_citation_is_dropped_loses_that_part_instead_of_failing_the_page(tmp_path):
@@ -2064,3 +2061,74 @@ def test_rem_children_archive_codex_traces_without_changing_parent_environment(m
     monkeypatch.delenv("CO_REM_CODEX_ARCHIVE", raising=False)
     assert runner.child_env(default_config())["CO_REM_CODEX_ARCHIVE"] == "1"
     assert "CO_REM_CODEX_ARCHIVE" not in os.environ
+
+
+def test_prepared_append_starts_empty_and_preserves_canonical_bytes(notebook, tmp_path):
+    record = 'decisions/lantern.md'
+    before = '# Lantern\n\n## History\n- Avery signed the pilot. [1]  \n\n## Sources\n- [1] gmail:first\n'
+    notebook.write(record, before)
+    items = [{'role': 'page', 'record': record, 'text': before, 'append': True},
+             {'role': 'user', 'source': 'gmail:next', 'text': 'The shipment arrived.'}]
+    folder = tmp_path / 'turn'
+    folder.mkdir()
+    task = runner.prepare(notebook, items, default_config(), stage='investigate', directory=folder)
+    candidate = Path(task['candidate'])
+    assert candidate.read_text() == ''
+    candidate.write_text('## History\n- The shipment arrived. [2]\n\n## Sources\n- [2] gmail:next\n')
+    runner.check(task, {'result': 'DONE'}, automatic_repairs=False)
+    assert notebook.read(record) == before.replace('  \n\n', '  \n- The shipment arrived. [2]\n\n') + '- [2] gmail:next\n'
+
+
+@pytest.mark.parametrize('prior', ['Unknown', 'Designer [1] [sensitive]'])
+def test_facts_patch_fills_unknown_or_explicitly_retires_role(notebook, tmp_path, prior):
+    from connectonion.rem import facts
+    record = 'people/avery.md'
+    notebook.stub_person(record, 'Avery')
+    before = notebook.read(record).replace('- Role: Unknown', '- Role: ' + prior)
+    before = before.replace('- Unknown — not investigated yet', '- Unknown')
+    if prior != 'Unknown':
+        before = before.replace('- (none yet)', '- [1] gmail:previous')
+    notebook.write(record, before)
+    task_dir = tmp_path / 'supplement'
+    task_dir.mkdir()
+    items = [{'role': 'page', 'record': record, 'append': True, 'text': before},
+             {'source': 'gmail:promotion', 'text': 'Avery is now Director.'}]
+    items[0]['one_page'] = True
+    task = runner.prepare(notebook, items, default_config(), stage='maintain', directory=task_dir)
+    retired = '- Superseded: Role: Designer — Promoted [2]\n' if prior != 'Unknown' else ''
+    updated = '- Role: Director [2]' + (' [sensitive]' if retired else '')
+    Path(task['candidate']).write_text('## Facts\n' + retired + updated + '\n## Sources\n- [2] gmail:promotion\n')
+    runner.check(task, {}, automatic_repairs=False)
+    saved = notebook.read(record)
+    assert [row['value'] for row in facts.parse(saved, record)['Role']] == ['Director [sensitive]' if retired else 'Director']
+    assert saved.count('- Role: ') == 1
+    if retired:
+        assert '- Superseded: Role: Designer — Promoted [2] [sensitive]' in saved
+        assert updated in saved
+
+
+def test_retiring_a_known_role_without_a_replacement_leaves_unknown(notebook):
+    from connectonion.rem.page_review import merge_patch, validate
+    record = 'people/avery.md'
+    notebook.stub_person(record, 'Avery')
+    before = notebook.read(record).replace('- Role: Unknown', '- Role: Designer [1] [sensitive]')
+    before = before.replace('- (none yet)', '- [1] gmail:previous')
+    before = before.replace('Unknown — not investigated yet', 'Unknown')
+    patch = '## Facts\n- Superseded: Role: Designer — Namesake [2]\n## Sources\n- [2] gmail:correction\n'
+    updated = merge_patch(before, patch)
+    assert '- Role: Unknown' in updated
+    assert '- Superseded: Role: Designer — Namesake [2] [sensitive]' in updated
+    assert validate(record, updated, before, [{'source': 'gmail:correction'}], supplement=True) == []
+
+
+def test_seventeenth_history_addition_keeps_prior_entries_and_size_guard():
+    from connectonion.rem.page_review import PAGE_REFUSED, merge_patch, validate
+    before = "# Pilot\n\n## History\n" + "".join(f"- 2026-10-{day:02}: Sent sample {day} [1]\n" for day in range(1, 17))
+    before += "\n## Sources\n- [1] gmail:pilot\n"
+    patch = "## History\n- 2026-10-17: Pilot confirmed [1]\n"
+    after = merge_patch(before, patch)
+    assert after == before.replace("16 [1]\n", "16 [1]\n- 2026-10-17: Pilot confirmed [1]\n")
+    assert merge_patch(after, patch) == after
+    assert not any("History has" in error for error in validate("people/pilot.md", after, before, [], supplement=True))
+    oversized = after.replace("Pilot confirmed", "A" * PAGE_REFUSED)
+    assert any("characters" in error for error in validate("people/pilot.md", oversized, before, [], supplement=True))

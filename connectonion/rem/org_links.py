@@ -74,7 +74,7 @@ def _existing(notebook) -> dict[str, str]:
     return found
 
 
-def link_orgs(notebook, record: str, text: str) -> list[dict]:
+def link_orgs(notebook, record: str, text: str, *, before="") -> list[dict]:
     """Create the linked organisation pages that do not exist and put the person in each one's People here.
 
     A link to a new slug for an organisation the notebook already has (the same name, loosely) is pointed
@@ -84,10 +84,13 @@ def link_orgs(notebook, record: str, text: str) -> list[dict]:
     title = re.search(r'^# (.+)$', text, re.M)
     person = f"[{title[1].strip() if title else record}](../{record})"
     existing, links = _existing(notebook), _links(text)
+    carried = set(before.splitlines(keepends=True))
     for org, name in list(links.items()):
         same = existing.get(_key(name))
         if not notebook.exists(org) and same and same != org:
-            text = text.replace(f"](../{org})", f"](../{same})").replace(f"]({org})", f"]({same})")
+            text = "".join(line if line in carried else
+                           line.replace(f"](../{org})", f"](../{same})").replace(f"]({org})", f"]({same})")
+                           for line in text.splitlines(keepends=True))
             links.setdefault(same, links.pop(org))
     if links != _links(notebook.read(record)) and notebook.exists(record):
         notebook.write(record, text)

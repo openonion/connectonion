@@ -162,32 +162,22 @@ def test_numbered_card_source_hover_shows_escaped_text_and_keeps_typed_context()
     assert 'original not in this snapshot' in result[2] and ' missing' in result[2]
 
 
-def test_this_week_project_rows_strip_the_now_label():
+def test_weekly_row_uses_the_visible_title_count_and_no_private_excerpt():
     page = TEMPLATE.read_text(encoding="utf-8")
-    parsing = page[page.index("const UNKNOWN_LINE ="):page.index("function mappedContact(")]
-    functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0)
-                          for name in ["splitTrailers", "plainLine", "displayLine", "summaryLine", "pageWords"])
-    week = page[page.index("  const week = weekChanges();"):page.index("  const recent = listedRecords()")] + "  main.appendChild(weekPages);\n"
-    script = "\n".join([
-        parsing, functions,
-        'const youify = text => text;',
-        'const translationPending = () => false; const el = (tag, attrs, children = []) => ({tag, ...attrs, children});',
-        'const shortDate = day => day, moon = () => null, href = r => r.path;',
-        'const singular = () => "project", sectionHead = text => ({text});',
-        'let r; const weekChanges = () => [{r, day: "2026-10-16"}];',
-        'const rows = [], main = {appendChild: node => rows.push(node)};',
-        'const updatedMarker = () => null, firstBuild = () => false, translationNotice = () => null;',
-        'for (const [i, line] of ["Now: waiting on review", "**Now:** waiting on review"].entries()) {',
-        'r = {path: `projects/pilot-${i}.md`, title: "Pilot", category: "projects",',
-        'text: "# Pilot\\n\\n## Insight\\n- " + line};',
-        week, '}', 'console.log(JSON.stringify(rows));',
-    ])
-    rows = _run_reader_js(script)
-    for details in rows:
-        week_list = details["children"][1]
-        summary = next(child["text"] for child in week_list["children"][0]["children"][2]["children"]
-                       if child and child.get("class") == "s")
-        assert summary == "waiting on review"
+    fold = re.search(r"function weeklyPagesFold\(.*?\n\}", page, re.S)[0]
+    result = _run_reader_js(fold + """
+        const r = {path: "knowledge/pilot.md", title: "Private pilot", category: "knowledge"};
+        const weekChanges = () => [{r, day: "2026-12-11", count: 2}];
+        const shortDate = day => day, moon = () => null, href = r => r.path;
+        const known = () => ({status: "Investigated", summary: "Private delivery details"});
+        const pageName = () => "Personal item 1", updatedMarker = () => null;
+        const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
+        console.log(JSON.stringify(weeklyPagesFold()));
+    """)
+    row = result["children"][1]["children"][0]["children"][2]
+    assert row["children"][0]["text"] == "Personal item 1"
+    assert row["children"][-1]["text"] == "2 lines added"
+    assert "Private" not in json.dumps(result)
 
 
 def test_empty_highlight_terms_finish_and_keep_literal_text():
@@ -5344,3 +5334,49 @@ def test_completed_run_folds_its_own_steps_while_another_run_is_still_working():
         ["hand", False, None], ["step", True, ["Took 2 steps", "Read mail", "Draft reply"]],
         ["step", False, None], ["completed", False, None], ["answer", False, None], ["ask", True, None],
     ]
+
+
+def test_metadata_edits_add_no_lines():
+    from connectonion.rem.page_runs import _added
+    assert _added("# Pilot\nTags: kiln\nInvestigation: mapped\n",
+                  "# Pilot [personal]\nTags: kiln, new\nInvestigation: investigated\n") == []
+
+
+def test_week_changes_counts_only_logged_additions_on_visible_pages():
+    script = re.search(r'function weekChanges\(\).*?\n\}', TEMPLATE.read_text(), re.S)[0]
+    values = _run_reader_js(script + """
+      const DAY_MS = 86400000, runTime = r => Date.parse(r.started_at), calendarDay = t => new Date(t).toISOString().slice(0, 10);
+      const r = {path:'knowledge/design.md'}, stamp = {path:'knowledge/tags.md', text:'Investigation: updated 2026-12-12'};
+      const listedRecords = () => [r, stamp], byPath = path => listedRecords().find(r => r.path === path);
+      const byActivity = () => 0, STAMP = /^Investigation:.*$/m;
+      const REM = {as_of:'2026-12-12', logs: [
+        {started_at:'2026-12-12', changed:[stamp.path]},
+        {started_at:'2026-12-11', added_lines:{[r.path]:2,'hidden.md':4}},
+        {started_at:'2026-12-10', added_lines:{[r.path]:1}},
+        {started_at:'2026-12-04', added_lines:{[r.path]:7}}
+      ]};
+      console.log(JSON.stringify(weekChanges()));
+    """)
+    assert values == [{'r': {'path': 'knowledge/design.md'}, 'day': '2026-12-11', 'count': 3}]
+
+
+def test_home_keeps_this_weeks_additions_beyond_latest_twenty_reports(tmp_path):
+    from datetime import timedelta, timezone
+    from connectonion.rem.files import state_path, write_json
+    from connectonion.rem.reader import snapshot
+
+    prepare(tmp_path)
+    path = "knowledge/kiln.md"
+    Notebook(tmp_path).write(path, "# Kiln\n\n## Findings\n- Shared the test results. [1]\n")
+    now = datetime.now(timezone.utc)
+    for hour in range(24):
+        run = {"id": f"run_{hour:032x}", "phase": "tag", "outcome": "completed",
+               "started_at": (now - timedelta(hours=hour + 1)).isoformat(), "changed": [path]}
+        if hour == 22:
+            run.update(phase="investigate", added_lines={path: 1})
+        write_json(state_path(tmp_path, f"runs/{run['id']}.json"), run)
+    for brief in (True, False):
+        data = snapshot(tmp_path, today=brief)
+        [record] = data["week_additions"]
+        assert record["added_lines"] == {path: 1}
+        assert len(data["brief_logs" if brief else "logs"]) == 20

@@ -279,7 +279,7 @@ def tag_pages(root: Path, *, limit: int = 200, run=None, say=None, only=None) ->
         raise RemError(f"{problem}; run `{fix}` and tag again")
     rows, started = (list(only) if only else candidates(root)[:limit]), time.monotonic()
     record = {"id": "run_" + uuid.uuid4().hex, "phase": "tag", "started_at": service.now().isoformat(),
-              "outcome": "running", "runner_attempts": 0, "changed": [], "items": len(rows), "tagged": 0,
+              "outcome": "running", "runner_attempts": 0, "changed": [], "added_lines": {}, "items": len(rows), "tagged": 0,
               "failed": 0, "refused": [], "errors": [], "usage": {}, "model": settings["model"]}
     path = state_path(root, f"runs/{record['id']}.json")
     for offset in range(0, len(rows), BATCH):

@@ -18,7 +18,7 @@ def waiting_views(payload):
     functions = reader_functions(
         'overview', 'taskView', 'renderRail', 'threadCounts', 'connectionTasks',
         'connectionTaskRow', 'connectionAction', 'sourceFixButton', 'waitingCount',
-        'hiddenWaiting', 'snapshotLine', 'liveReaderLine')
+        'hiddenWaiting', 'snapshotLine', 'liveReaderLine', 'weeklyPagesFold')
     return _run_reader_js(functions + '\nconst REM = ' + json.dumps(payload) + r""";
       const noop = () => null, list = () => [], always = () => true;
       const cells = {}, main = {appendChild: n => main.html += n, append: noop,
@@ -33,7 +33,7 @@ def waiting_views(payload):
       const inBacklog = noop, waitingEntries = entries => entries.filter(waitingOnYou), newestWaiting = noop, isDone = noop, answered = noop, agentBusy = noop;
       const openSessionDone = new Set(), doneKey = noop, waitingRow = () => '<li>Thread</li>';
       const agendaEntries = list, agOnDay = list, agToday = noop, calendarDay = noop, agTime = noop, fmtTime = noop;
-      const todayCal = {}, homeMeetings = noop, homeNightResults = noop;
+      const todayCal = {}, homeMeetings = noop, homeNightResults = noop, weekChanges = list;
       const railPlace = x => x, railPlaces = () => [['open']], railCell = (...args) => args.at(-1);
       const railHas = noop, railMore = list, fitRail = noop, renderRailEnd = noop, renderTabbar = noop;
       const renderLangToggle = noop, renderPrivacyControl = noop, renderDisplayMenu = noop, renderSettings = noop;

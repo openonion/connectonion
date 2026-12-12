@@ -1149,7 +1149,7 @@ def test_native_unavailable_original_is_logged_after_round_cleanup(trial, monkey
     _candidate(trial, task, record, source)
     candidate = Path(task['candidate'])
     candidate.write_text(candidate.read_text().replace('Budget pending. [22]',
-                                                       'Budget approval unconfirmed. [1][22]'))
+                                                       'Budget pending. [22]\n- Budget approval unconfirmed. [1][22]'))
     audit = native.submit(trial, task['id'])
     assert audit['stage'] == 'claim-audit'
     assert '1 unavailable (not verified): [22]' in audit['audit_progress']
@@ -2926,21 +2926,18 @@ def test_a_dropped_source_repair_says_to_restore_the_sentence_that_cited_it(tria
     assert 'back where it was' not in corrections
 
 
-def test_a_page_refused_only_for_dropped_sources_is_restored_instead_of_parked(trial):
+def test_lost_claim_is_parked_if_the_repair_changes_nothing(trial):
     record, first, task = _rewrite_dropping_a_source(trial)
     assert native.submit(trial, task['id'])['outcome'] == 'refused'
     result = _submit(trial, task)  # the repair turn changed nothing: this refusal would park the page
-    assert result['outcome'] == 'accepted', result
+    assert result['outcome'] == 'parked', result
     page = Notebook(trial).read(record)
-    assert 'Avery Lin runs the pilot.' in page and 'Avery Lin requested a pilot review.' in page
+    assert 'Avery Lin runs the pilot.' in page and 'Avery Lin requested a pilot review.' not in page
     assert first in page.partition('## Sources')[2]
-    assert any('1 line the rewrite removed was put back' in notice and 'removed on purpose is back too' in notice
-               for notice in result['notices'])
     assert not native.pending(trial)
 
 
-def test_a_restored_page_is_not_parked_for_a_source_no_sentence_of_the_old_page_cited(trial):
-    """2026-11-17: the restore put 4 lines back and the page parked for a remaining dropped id."""
+def test_repaired_page_can_drop_a_source_only_a_code_sample_cited(trial):
     record, source = _feedback(trial)
     book = Notebook(trial)
     book.write(record, book.read(record)
@@ -2954,6 +2951,10 @@ def test_a_restored_page_is_not_parked_for_a_source_no_sentence_of_the_old_page_
     refused = native.submit(trial, task['id'])
     assert refused['outcome'] == 'refused' and f'Dropped source id the page had: {OLD_SOURCE}' in refused['reason']
     assert 'codex:fixture:8' not in refused['reason']
+    repaired = book.read(record).replace('request -> review [2]', 'request -> review')
+    repaired = repaired.replace('- [2] codex:fixture:8', f'- [2] {source}')
+    repaired = repaired.replace('Avery Lin runs the pilot. [1]', 'Avery Lin runs the pilot. [1]\n- Avery Lin requested a pilot review. [2]')
+    Path(task['candidate']).write_text(repaired, encoding='utf-8')
     result = _submit(trial, task)
     assert result['outcome'] == 'accepted', result
     page = book.read(record)

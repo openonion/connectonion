@@ -1056,7 +1056,8 @@ def _prepare_job(root, cursor, config, directory):
     task["draft_only"] = True
     task["draft_before"] = state.get("draft", state["before"])
     task["prior_items"] = [item for part in state["parts"][:state["number"] - 1] for item in part]
-    Path(task["candidate"]).write_text(state.get("draft", state["before"]), encoding="utf-8")
+    if not task.get("patch"):
+        Path(task["candidate"]).write_text(state.get("draft", state["before"]), encoding="utf-8")
     task["input_paths"] = task_inputs
     if state.get("findings_path"):
         task["prompt"] += f"\nRead inquiry findings at {state['findings_path']}."
@@ -1161,8 +1162,14 @@ def _final_investigation(book, cursor, config, directory, state):
     task = runner.prepare(book, items, config, stage="investigate", directory=directory, native=True)
     task["before"] = {record: state["before"]}
     task["input_paths"] = state.get("input_paths", [])
-    Path(task["candidate"]).write_text(state["draft"], encoding="utf-8")
-    task["prompt"] = f"Investigation rounds are complete. Submit {task['candidate']} for the final claim audit. " + runner.today_note(book.root)
+    if task.get("patch"):
+        task["draft_before"] = state["draft"]
+        task["audit_draft"] = True
+        task["prompt"] = f"The drafted additions are ready. Submit the empty {task['candidate']} to audit the merged page."
+    else:
+        Path(task["candidate"]).write_text(state["draft"], encoding="utf-8")
+        task["prompt"] = f"Investigation rounds are complete. Submit {task['candidate']} for the final claim audit."
+    task["prompt"] += " " + runner.today_note(book.root)
     return {**_task("runner", task, cursor, stage="investigate", record=record,
                    number=state["number"], operation="investigation"), "pass": "final"}
 
@@ -1230,6 +1237,7 @@ def check_task(root, task, output):
     if handler == "sessions":
         result = sessions.check(prepared, output)
         plan = sessions.prepare_summaries(root, result["summaries"], read_config(root))
+        result["added_lines"] = sessions.summary_additions(root, plan)
         result["changed"] = [entry["snapshot"]["record"] for entry in plan["entries"]]
         return _commit(root, task, plan, result)
     if handler == "inquiry":
@@ -1260,8 +1268,6 @@ def check_task(root, task, output):
         candidate = Path(prepared["candidate"])
         if candidate.is_file() and investigate._cut_too_much(before, candidate.read_text(encoding="utf-8")):
             raise runner.RunFailed("Editing round cut the lead or a third of the page; fix the candidate")
-        if candidate.is_file():
-            candidate.write_text(investigate.keep_editing(before, candidate.read_text(encoding="utf-8")), encoding="utf-8")
     if handler == "project":
         result = project_pages.check(prepared, output, lock_held=True, native=True)
     else:
@@ -1272,7 +1278,8 @@ def check_task(root, task, output):
         return {"changed": [], "no_change": True, "report": output["result"]}
     if prepared.get("draft_only"):
         from .evidence import additional_research
-        return {"changed": [], "draft": Path(prepared["candidate"]).read_text(encoding="utf-8"),
+        draft = Path(prepared["directory"]) / "merged.md" if prepared.get("patch") else Path(prepared["candidate"])
+        return {"changed": [], "draft": draft.read_text(encoding="utf-8"),
                 "research": additional_research(root, Path(task["directory"]), prepared["items"]), "report": output["result"]}
     record = task["record"]
     receipt = read_json(Path(task["directory"]) / "promotion.json", {})

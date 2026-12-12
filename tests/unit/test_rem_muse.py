@@ -994,7 +994,7 @@ def test_failed_github_search_records_coverage(project, monkeypatch):
 
 @pytest.mark.parametrize('stage', ['enrich', 'muse'])
 @pytest.mark.parametrize('repair', [True, False])
-def test_carried_losses_are_repaired_or_restored_after_one_repair(notebook, monkeypatch, stage, repair):
+def test_carried_losses_are_repaired_or_refused_after_one_repair(notebook, monkeypatch, stage, repair):
     # Isolate retention from page shape and source audits; promotion still runs its transformations.
     monkeypatch.setattr(page_review, 'validate', lambda *a, **kw: [])
     monkeypatch.setattr(page_review, 'misquoted', lambda *a, **kw: [])
@@ -1023,12 +1023,10 @@ def test_carried_losses_are_repaired_or_restored_after_one_repair(notebook, monk
         assert len(calls) == 1
         assert page_review.dropped(PAGE, notebook.read(RECORD)) == []
     else:
-        runner.promote_with_repairs(*args, **kwargs)
-        assert len(calls) == 1
-        assert 'They said A paraphrase. [1]' in notebook.read(RECORD)
-        assert page_review.dropped(PAGE, notebook.read(RECORD)) == []
-        review = json.loads((directory / 'review.json').read_text())
-        assert review['accepted'] and review['restored_lines'] == 1
+        with pytest.raises(runner.RunFailed, match='Dropped quote'):
+            runner.promote_with_repairs(*args, **kwargs)
+        assert len(calls) == 1 and notebook.read(RECORD) == PAGE
+        assert json.loads((directory / 'review.json').read_text())['accepted'] is False
 
 
 def test_periods_budget_whole_months_oldest_first():

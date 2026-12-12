@@ -7,7 +7,7 @@ import pytest
 from connectonion.rem.runner import MAX_REPAIRS
 
 from connectonion.rem.config import default_config, prepare
-from connectonion.rem.files import Notebook
+from connectonion.rem.files import Notebook, RemError
 from connectonion.rem.page_review import normalize, normalize_numbered_sources, repair_project_overview, validate
 from connectonion.rem.runner import RunFailed, run_stage, task_prompt
 
@@ -1658,7 +1658,6 @@ def test_resolved_mail_spelling_is_not_dropped_or_restored(tmp_path, monkeypatch
     resolved = page_review.resolve_sources(tmp_path, 'people/avery.md', before)
 
     assert page_review.dropped(resolved, after) == []
-    assert page_review.restore_dropped(resolved, after) == after
     assert page_review.shrinkage(resolved, after) == ''
     assert page_review.dropped(resolved, after.replace(digest, 'gmail:different')) == [
         f'Dropped source id the page had: {digest}']
@@ -1678,84 +1677,11 @@ def test_dropped_reports_exact_quote_and_source_losses():
     assert dropped(before, renumbered) == []
 
 
-def test_restore_dropped_uses_current_numbers_and_keeps_before_order():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    before = ('# Avery\n\n## Who they are\n'
-              '- “Small tools travel far”. [56][W2]\n- “Keep the interface quiet”. [56]\n\n'
-              '## Sources\n- [56] https://profile.example.test — profile\n'
-              '- [W2] gmail:avery — 2026-10-01\n')
-    after = ('# Avery\n\n## Who they are\nNew work. [1]\n\n## Insight\nA useful connection. [3]\n\n'
-             '## Sources\n- [1] codex:new\n- [3] https://profile.example.test — existing\n'
-             '- [W1] gmail:avery — 2026-10-01\n')
-    restored = restore_dropped(before, after)
-    assert ('New work. [1]\n- “Small tools travel far”. [3][W1]\n'
-            '- “Keep the interface quiet”. [3]\n\n## Insight') in restored
-    assert restored.count('https://profile.example.test') == 1
-    assert dropped(before, restored) == []
-    assert restore_dropped(before, restored) == restored
-
-
-@pytest.mark.parametrize('separator', [' ', ': ', ':'])
-def test_restore_dropped_appends_full_source_definition_for_a_lost_id(separator):
-    from connectonion.rem.page_review import dropped, restore_dropped
-    before = ('# Avery\n\n## Insight\nA profile detail. [56][57]\n\n## Sources\n'
-              f'  - [56]{separator}https://profile.example.test — profile captured 2026-10-01\n'
-              '- [57] gmail:avery — original message\n')
-    after = '# Avery\n\n## Insight\nNew work. [2]\n\n## Sources\n- [2] gmail:avery — kept\n'
-    restored = restore_dropped(before, after)
-    assert 'A profile detail. [3][2]' in restored
-    assert f'  - [3]{separator}https://profile.example.test — profile captured 2026-10-01\n' in restored
-    assert dropped(before, restored) == []
-    assert restore_dropped(before, restored) == restored
-
-
-def test_restore_dropped_places_missing_section_lines_before_sources_once():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    before = ('# Avery\n\n## Old section\n- “Keep useful details”. [7]\n'
-              '- “Keep useful details”. [7]\n\n## Another old section\nA second detail. [8]\n\n'
-              '## Sources\n- [7] gmail:avery\n- [8] https://other.example.test\n')
-    after = '# Avery\n\n## Insight\nNew work. [1]\n\n## Sources\n- [1] codex:new\n'
-    restored = restore_dropped(before, after)
-    assert ('- “Keep useful details”. [2]\nA second detail. [3]\n\n## Sources') in restored
-    assert restored.count('Keep useful details') == 1
-    assert '## Old section' not in restored
-    assert dropped(before, restored) == []
-
-
-def test_restore_dropped_adds_sources_when_candidate_has_none():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    before = '# Avery\n\n“Keep useful details”. [W3]\n\n## Sources\n- [W3] https://profile.example.test — profile\n'
-    restored = restore_dropped(before, '# Avery\n\nNew work.\n')
-    assert '“Keep useful details”. [1]\n\n## Sources\n- [1] https://profile.example.test — profile' in restored
-    assert dropped(before, restored) == []
-
-
-def test_restore_dropped_keeps_numeric_markdown_links():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    before = ('# Avery\n\n## Insight\n- “Use [1](https://example.test) simple tool”. [7]\n\n'
-              '## Sources\n- [7] gmail:avery\n')
-    after = '# Avery\n\n## Insight\nNew work. [1]\n\n## Sources\n- [1] codex:new\n'
-    restored = restore_dropped(before, after)
-    assert '- “Use [1](https://example.test) simple tool”. [2]' in restored
-    assert dropped(before, restored) == []
-
-
 def test_project_timeline_is_not_a_citable_original():
     candidate = '# Lantern\n\nStarted in March. [1]\n\n## Sources\n- [1] investigation:timeline\n'
     errors = validate('projects/lantern.md', candidate, '# Lantern\n', [
         {'role': 'timeline', 'source': 'investigation:timeline', 'text': 'Project history'}])
     assert 'Project timeline is a reading guide, not a citable original: 1' in errors
-
-
-def test_a_restored_line_keeps_the_writer_rewrite_and_adds_missing_evidence_beside_it():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    before = ('# Avery Lin\n\n## Who they are\nAvery leads Lantern [1]. Her profile says “building in Sydney,” [2]\n\n'
-              '## Sources\n- [1] gmail:aaaaaaaaaaaa\n- [2] https://example.com/avery\n')
-    after = '# Avery Lin\n\n## Who they are\nAvery leads Lantern [1].\n\n## Sources\n- [1] gmail:aaaaaaaaaaaa\n'
-    restored = restore_dropped(before, after)
-    assert dropped(before, restored) == []
-    assert ('Avery leads Lantern [1].\n'
-            'Avery leads Lantern [1]. Her profile says “building in Sydney,” [2]') in restored
 
 
 @pytest.mark.parametrize('heading', ['History', 'Key decisions'])
@@ -1817,35 +1743,9 @@ def test_insight_dedupe_keeps_a_quote_missing_from_the_longer_bullet(wording, co
     assert sort_history(result) == result
 
 
-def test_restore_keeps_rewrite_with_new_sources_and_restores_lost_evidence():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    before = ('# Avery Lin\n\n## Who they are\n'
-              'Avery leads Lantern. “Keep small tools” [7]. Her profile says “building in Sydney” [8].\n\n'
-              '## Sources\n- [7] gmail:aaaaaaaaaaaa\n- [8] https://example.com/avery\n')
-    rewrite = 'Avery leads Lantern. “Keep small tools” [1][3].'
-    after = (f'# Avery Lin\n\n## Who they are\n{rewrite}\n\n## Sources\n'
-             '- [1] gmail:aaaaaaaaaaaa\n- [3] github:acme/lantern#12\n')
-    result = restore_dropped(before, after)
-    assert rewrite + '\nAvery leads Lantern.' in result
-    assert 'Her profile says “building in Sydney” [4].' in result
-    assert '- [3] github:acme/lantern#12' in result
-    assert dropped(before, result) == []
-    assert restore_dropped(before, result) == result
-
-
-def test_restore_checks_loss_again_after_each_line_to_avoid_repeating_shared_quote():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    before = ('# Avery Lin\n\n## Insight\n- First: “Keep small tools”. [7]\n'
-              '- Second: “Keep small tools”. [7]\n\n## Sources\n- [7] gmail:aaaaaaaaaaaa\n')
-    after = '# Avery Lin\n\n## Insight\nNew work. [1]\n\n## Sources\n- [1] github:acme/lantern#12\n'
-    result = restore_dropped(before, after)
-    assert result.count('“Keep small tools”') == 1
-    assert dropped(before, result) == []
-
-
 @pytest.mark.parametrize('wording,count', [('“Keep small tools”', 1), ('Keep small tools', 2)])
 def test_history_dedupe_merges_only_a_line_whose_quotes_the_longer_keeps(wording, count):
-    from connectonion.rem.page_review import dropped, restore_dropped, sort_history
+    from connectonion.rem.page_review import dropped, sort_history
     short = '- 2026-10-20: Avery Lin said “Keep small tools” for Lantern. [1]'
     long = f'- 2026-10-20: Avery Lin said {wording} for Lantern and shipped the smaller interface. [2]'
     page = (f'# Lantern\n\n## Key decisions\n{short}\n{long}\n\n## Sources\n'
@@ -1854,35 +1754,7 @@ def test_history_dedupe_merges_only_a_line_whose_quotes_the_longer_keeps(wording
     assert result.count('- 2026-10-20:') == count
     assert '“Keep small tools”' in result
     assert dropped(page, result) == []
-    assert restore_dropped(page, result) == result
     assert sort_history(result) == result
-
-
-def test_restore_never_replaces_rewrite_citing_new_id_even_when_number_was_reused():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    before = ('# Avery Lin\n\n## Insight\nAvery leads Lantern. “Keep small tools”. [1]\n\n'
-              '## Sources\n- [1] gmail:aaaaaaaaaaaa\n')
-    rewrite = 'Avery leads Lantern. [1]'
-    after = f'# Avery Lin\n\n## Insight\n{rewrite}\n\n## Sources\n- [1] github:acme/lantern#12\n'
-    result = restore_dropped(before, after)
-    assert rewrite + '\nAvery leads Lantern. “Keep small tools”. [2]' in result
-    assert '- [1] github:acme/lantern#12' in result
-    assert dropped(before, result) == []
-
-
-def test_restore_cannot_lose_an_earlier_quote_when_another_quote_is_retained_elsewhere():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    prefix = 'Avery Lin leads Lantern in Sydney and keeps its tools small. '
-    first = prefix + '“Stay calm”. [1]'
-    second = prefix + '“Keep small tools” and file the request. [1][2]'
-    before = (f'# Avery Lin\n\n## Insight\n{first}\n{second}\n\n## Sources\n'
-              '- [1] gmail:aaaaaaaaaaaa\n- [2] github:acme/lantern#12\n')
-    after = (f'# Avery Lin\n\n## Insight\n{first}\nThey said “Keep small tools”. [1]\n\n'
-             '## Sources\n- [1] gmail:aaaaaaaaaaaa\n')
-    result = restore_dropped(before, after)
-    assert first + '\n' + second in result
-    assert dropped(before, result) == []
-    assert restore_dropped(before, result) == result
 
 
 @pytest.mark.parametrize("line, fixed", [
@@ -2001,34 +1873,14 @@ def test_a_facts_label_the_turn_left_out_comes_back_from_the_page_before():
     assert fixed.index("- Phone:") < fixed.index("- Location:")
 
 
-def test_a_restored_facts_line_takes_its_own_emptied_field_never_another():
-    """2026-10-20 upkeep A/B: a dropped First contact line was restored over `- Location: Unknown`."""
-    from connectonion.rem.page_review import restore_dropped
-    before = ("# Avery Lin\n\n## Facts\n- Location: Unknown\n- First contact: 2026-08-11 (earliest mail found) [2]\n"
-              "- Last contact: 2026-08-12 [1]\n\n## Sources\n- [1] gmail:a — 2026-08-12\n- [2] gmail:b — 2026-08-11\n")
-    after = before.replace("2026-08-11 (earliest mail found) [2]", "Unknown").replace("- [2] gmail:b — 2026-08-11\n", "")
-    assert restore_dropped(before, after) == before
-
-
-def test_a_restored_line_does_not_replace_a_short_row_inside_a_code_fence():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    diagram = '## Overview\n```text\nUser\n  v\nLantern\n```\n'
-    before = (f'# Lantern\n\n{diagram}\n## Uncertainties\n- A request to delete “zero-risk things” names no subject [1].\n\n'
-              '## Sources\n- [1] codex:s:1 — 2026-10-12\n')
-    after = f'# Lantern\n\n{diagram}\n## Uncertainties\nUnknown\n\n## Sources\n- [1] codex:s:1 — 2026-10-12\n'
-    restored = restore_dropped(before, after)
-    assert dropped(before, restored) == [] and '  v\n' in restored
-
-
 def test_a_carried_quote_that_is_not_in_its_source_is_not_guarded():
-    from connectonion.rem.page_review import dropped, restore_dropped
+    from connectonion.rem.page_review import dropped
     before = ('# Avery Lin\n\n## Who they are\nAvery signs as “Avery | Founder of Lantern.” [1]\n\n'
               '## Sources\n- [1] gmail:aaaaaaaaaaaa\n')
     after = ('# Avery Lin\n\n## Who they are\nAvery signs off as “Avery” and “Founder, Lantern” [1].\n\n'
              '## Sources\n- [1] gmail:aaaaaaaaaaaa\n')
     exempt = frozenset({'Avery | Founder of Lantern.'})
     assert dropped(before, after, exempt) == []
-    assert restore_dropped(before, after, exempt) == after
     assert dropped(before, after) != []
 
 
@@ -2038,16 +1890,6 @@ def test_unclear_whether_and_its_chinese_forms_are_hedges_the_editing_turn_remov
     from connectonion.rem.page_review import hedged_lines
     page = f"# Avery Lin\n\nAvery is a tester [1].\n\n## History\n{line}\n\n## Uncertainties\n- Unknown\n"
     assert hedged_lines(page)
-
-
-def test_a_restored_line_keeps_an_unverifiable_quote_as_plain_words():
-    """2026-10-20 upkeep: a restored line carried a name quote its source did not hold; the update was refused."""
-    from connectonion.rem.page_review import restore_dropped
-    line = "- Theo writes as “Theo P.” and asks “Could you review it?” (2026-10-01) [1]"
-    before = f"# Theo Park\n\n## How they communicate\n{line}\n\n## Sources\n- [1] gmail:a — 2026-10-01\n"
-    after = before.replace(line + "\n", "").replace("- [1] gmail:a — 2026-10-01\n", "")
-    restored = restore_dropped(before, after, frozenset({"Theo P."}))
-    assert "as Theo P. and asks “Could you review it?”" in restored
 
 
 def test_the_lead_ends_with_its_sentences_and_old_pages_still_date_the_person():
@@ -2080,18 +1922,6 @@ def test_the_lead_ends_with_its_sentences_and_old_pages_still_date_the_person():
 def test_a_hedge_clause_goes_and_its_citations_stay(line, stripped):
     from connectonion.rem.page_review import strip_hedge
     assert strip_hedge(line) == stripped
-
-
-def test_restored_history_lines_are_folded_back_under_sixteen():
-    """2026-10-21: lines put back took History from 11 to 17 lines and the update was refused."""
-    from connectonion.rem.page_review import fold_history, history_errors, restore_dropped
-    old = [f"- 2025-0{m}-01: Thread {m} — closed, “ok {m}” [{m}]" for m in range(1, 7)]
-    new = [f"- 2026-{m:02d}-01: Thread {m} — closed [{m + 6}]" for m in range(1, 12)]
-    sources = "".join(f"- [{n}] gmail:{n:012x} — 2026-01-01\n" for n in range(1, 18))
-    before = "# Avery Lin\n\n## History\n" + "\n".join(new + old) + "\n\n## Sources\n" + sources
-    after = "# Avery Lin\n\n## History\n" + "\n".join(new) + "\n\n## Sources\n" + sources
-    restored = fold_history(restore_dropped(before, after))
-    assert not history_errors(restored, after) and "“ok 3”" in restored
 
 
 def test_section_dedupe_keeps_entries_that_differ_only_by_date_or_month():
@@ -2282,12 +2112,9 @@ def test_restoring_what_a_rewrite_dropped_leaves_nothing_the_dropped_check_refus
     """2026-11-17: the last resort put 4 lines back and the page was still parked for a
     "Dropped source id the page had". The check counted every listed id, while only an id a
     sentence cites can be put back, by the restore or by any repair."""
-    from connectonion.rem.page_review import drop_uncited_sources, dropped, restore_dropped
+    from connectonion.rem.page_review import drop_uncited_sources, dropped
     before = _fern_before(body, sources)
     assert "Dropped source id the page had: gmail:aaaaaaaaaaaa" in dropped(before, REWRITE)
-    restored = drop_uncited_sources(restore_dropped(before, REWRITE))
-    assert "Avery ran the first pilot." in restored and "gmail:aaaaaaaaaaaa" in restored
-    assert dropped(before, restored) == []
     assert "gmail:bbbbbbbbbbbb" not in " ".join(dropped(before, REWRITE))
 
 
@@ -2308,40 +2135,29 @@ def test_claims_dropped_names_a_cited_line_an_append_removed():
         'Dropped claim line the page had: - Avery prefers calls on Fridays.']
 
 
-def test_claims_survive_renumbering_extension_moves_and_marked_corrections():
+def test_extensions_and_corrections_need_explicit_retirement():
     from connectonion.rem.page_review import dropped
     renumbered = (APPEND_BEFORE.replace('[1]', '[9]').replace('[2]', '[8]')
                   .replace('- [9] gmail:aaaaaaaaaaaa', '- [9] gmail:aaaaaaaaaaaa').replace(
                       '- Avery leads design at Lantern. [9]',
                       '- Avery leads design at Lantern, and since October its research too. [9][3]'))
     renumbered = renumbered.replace('## Sources\n', '## Sources\n- [3] gmail:cccccccccccc — 2026-10-02\n')
-    assert dropped(APPEND_BEFORE, renumbered, claims=True) == []
+    assert "Avery leads design" in dropped(APPEND_BEFORE, renumbered, claims=True)[0]
     corrected = APPEND_BEFORE.replace('- Avery prefers calls on Fridays. [2]',
                                       '- Avery prefers calls on Mondays (was Fridays until 2026-10-02). [2][3]')
     corrected = corrected.replace('## Sources\n', '## Sources\n- [3] gmail:cccccccccccc — 2026-10-02\n')
-    assert dropped(APPEND_BEFORE, corrected, claims=True) == []
+    assert "Avery prefers calls" in dropped(APPEND_BEFORE, corrected, claims=True)[0]
 
 
-def test_claims_leave_the_lead_history_and_uncertainties_to_their_own_rules():
+def test_cited_history_and_lead_are_guarded():
     from connectonion.rem.page_review import dropped
     after = (APPEND_BEFORE.replace('Avery runs the Lantern pilot with the user. [1]', 'Avery and the user run Lantern. [1]')
              .replace('- 2026-09-01: Pilot started. [1]\n', '- 2026-09: Pilot. [1]\n')
              .replace('- Will the pilot extend?\n', ''))
-    assert dropped(APPEND_BEFORE, after, claims=True) == []
+    assert len(dropped(APPEND_BEFORE, after, claims=True)) == 2
 
 
-def test_restore_dropped_puts_a_lost_claim_line_back_beside_the_new_work():
-    from connectonion.rem.page_review import dropped, restore_dropped
-    after = APPEND_BEFORE.replace('- Avery prefers calls on Fridays. [2]\n', '- Avery joined the board. [3]\n').replace(
-        '## Sources\n', '## Sources\n- [3] gmail:cccccccccccc — 2026-10-02\n')
-    restored = restore_dropped(APPEND_BEFORE, after, claims=True)
-    assert '- Avery joined the board. [3]' in restored
-    assert '- Avery prefers calls on Fridays. [2]' in restored
-    assert dropped(APPEND_BEFORE, restored, claims=True) == []
-    assert restore_dropped(APPEND_BEFORE, after) == after  # without claims, nothing was lost
-
-
-def test_an_append_draft_that_drops_a_cited_line_is_refused_then_restored_at_the_last_resort(tmp_path):
+def test_even_the_last_resort_refuses_a_dropped_cited_line(tmp_path):
     """#3105: the program, not the prompt, keeps an append's lines."""
     from connectonion.rem import runner
     from connectonion.rem.config import prepare
@@ -2370,10 +2186,10 @@ def test_an_append_draft_that_drops_a_cited_line_is_refused_then_restored_at_the
         runner._promote_candidate(notebook, record, path, original, [*page, *items], tmp_path, None,
                                   carried=original)
     assert notebook.read(record) == original
-    runner._promote_candidate(notebook, record, path, original, [*page, *items], tmp_path, None,
-                              carried=original, last_resort=True)
-    saved = notebook.read(record)
-    assert 'Atlas exports a weekly report to the board.' in saved and 'Atlas now also tracks hiring.' in saved
+    with pytest.raises(runner.RunFailed, match="Atlas exports a weekly report"):
+        runner._promote_candidate(notebook, record, path, original, [*page, *items], tmp_path, None,
+                                  carried=original, last_resort=True)
+    assert notebook.read(record) == original
 
 
 # 2026-11-19: a person page already over the size limit could never be appended to: the append keeps every
@@ -2464,3 +2280,61 @@ def test_an_append_to_an_over_limit_page_is_saved_with_its_oldest_history_archiv
     assert 'also covered area 15' in saved and 'ran part 13 of the pilot' in saved
     for i in range(16):  # every History line is on the page or in the archive
         assert f'Thread {i} ended' in saved or f'Thread {i} ended' in archive
+
+
+def test_supplement_merges_additions_without_repeating_a_rephrased_line():
+    from connectonion.rem.page_review import merge_patch
+    before = "# Pilot\n\n## History\n- Lena signed the pilot contract on Friday. [1] [sensitive]  \n"
+    patch = "## History\n- On Friday, Lena signed the pilot contract. [1]\n- The first shipment arrived. [2]\n"
+    assert merge_patch(before, patch) == before + "- The first shipment arrived. [2]\n"
+
+
+def test_validation_names_silent_history_drop_and_removed_privacy_mark():
+    before = "# Pilot\n\n## History\n- Lena signed on Friday. [1] [sensitive]\n"
+    for candidate in (before.split("- Lena")[0], before.replace(" [sensitive]", "")):
+        assert any("Lena signed on Friday" in error for error in validate("knowledge/pilot.md", candidate, before, []))
+
+
+def test_superseded_names_exact_line_in_its_section_and_keeps_privacy():
+    from connectonion.rem.page_review import merge_patch, retention_errors
+    before = "# Pilot\n\n## Terms\n- Fee is $20. [1] [sensitive]\n"
+    patch = "## Terms\n- Superseded: Fee is $20 — Signed amendment [2]\n- Fee is $25. [2]\n"
+    result = merge_patch(before, patch)
+    assert result == ("# Pilot\n\n## Terms\n- Superseded: Fee is $20 — Signed amendment [2] [sensitive]\n"
+                      "- Fee is $25. [2] [sensitive]\n")
+    assert retention_errors(before, result) == []
+    assert merge_patch(result, patch) == result
+    with pytest.raises(RemError, match="Fee is \\$20"):
+        merge_patch(before, patch.replace("## Terms", "## History"))
+
+
+def test_patch_preserves_code_examples_spacing_and_existing_source_numbers():
+    from connectonion.rem.page_review import merge_patch
+    before = "# Test\n\n## Notes\n```\n## History\n```\n\n## Sources\n- [1] gmail:old\n"
+    patch = "## History\n- Signed. [1]\n"
+    assert merge_patch(before, patch).startswith(before.partition("## Sources")[0])
+    with pytest.raises(RemError, match="Source number already defined"):
+        merge_patch(before, "## Sources\n- [1] gmail:new")
+
+
+def test_mixed_line_endings_survive_a_supplement_saved_by_notebook(tmp_path):
+    from connectonion.rem.page_review import merge_patch
+    book, record = Notebook(tmp_path), "knowledge/pilot.md"
+    before = b"# Pilot\r\n\n## History\r\n- Signed. [1]  \r\n"
+    book.write(record, before.decode())
+    book.write(record, merge_patch(book.read(record), "## History\n- Delivered. [2]"))
+    assert book.path(record).read_bytes() == before + b"- Delivered. [2]\n"
+
+
+def test_ambiguous_reordering_of_a_private_claim_is_refused_by_name():
+    from connectonion.rem.page_review import merge_patch
+    before = "# Lease\n\n## History\n- Theo signed the lease on Friday. [1] [sensitive]\n"
+    patch = "## History\n- The lease was signed by Theo on Friday. [1]\n"
+    with pytest.raises(RemError, match="Theo signed the lease"):
+        merge_patch(before, patch)
+
+
+def test_distinct_new_claim_can_cite_the_same_source_as_a_private_claim():
+    from connectonion.rem.page_review import merge_patch
+    before = "# Lease\n\n## History\n- Theo signed the lease on Friday. [1] [sensitive]\n"
+    assert merge_patch(before, "## History\n- The kiln arrived on Monday. [1]") == before + "- The kiln arrived on Monday. [1]\n"

@@ -248,20 +248,27 @@ DATED_SOURCE = re.compile(r"^[ \t]*- \[(\d+)\][ \t]+([a-z][\w-]*:\S+) — (\d{4}
 LAST_ACTIVITY = re.compile(r"^- Last activity:[ \t]*(.*)$", re.M)
 
 
+def last_activity(text):
+    """Return the newest dated source on a project page as a cited Facts value."""
+    from .project_obligations import iso_day
+    sources = text.partition("\n## Sources\n")[2]
+    dated = [(day, number) for number, source, day in DATED_SOURCE.findall(sources) if iso_day(day)]
+    if dated:
+        day, number = max(dated)
+        return f"{day} [{number}]"
+    return ""
+
+
 def settle_last_activity(root: Path, text: str, items=()) -> str:
     """Compute Last activity from the newest dated source, independent of the model."""
     from .facts import _bounds
-    from .project_obligations import iso_day
     span = _bounds(text, "Facts")
     line = LAST_ACTIVITY.search(text, *span) if span else None
-    if not line:
+    value = last_activity(text) if line else ""
+    if not value:
         return text
-    sources = text.partition("\n## Sources\n")[2]
-    dated = [(day, number) for number, source, day in DATED_SOURCE.findall(sources) if iso_day(day)]
-    if not dated:
-        return text
-    day, number = max(dated)
-    after = text[:line.start()] + f"- Last activity: {day} [{number}]" + text[line.end():]
+    day = value.split()[0]
+    after = text[:line.start()] + f"- Last activity: {value}" + text[line.end():]
     # A model's old "quiet since" claim contradicts newer evidence; do not infer
     # another status from a date alone. Only touch this narrowly dated claim.
     span = _bounds(after, "Facts")
@@ -744,8 +751,7 @@ def prepare_quotes(notebook, record, items, counts, *, directory, config, native
 
 def _project_quote_turn(notebook, record, page, items, counts, config, run, workdir, turn, progress):
     """Edit the saved page with at most one repair, then remove the task's private material."""
-    from .investigate import _keep_unless_lost
-    from .page_review import quotes, restore_dropped
+    from .page_review import dropped, shrinkage
     from .runner import language_note, promote_with_repairs, scrub_task, today_note
     directory = Path(tempfile.mkdtemp(prefix="projects-quotes-", dir=workdir))
     try:
@@ -758,13 +764,8 @@ def _project_quote_turn(notebook, record, page, items, counts, config, run, work
         turn.update(run(workdir, text, config, "investigate"))
         promote_with_repairs(notebook, record, candidate, page, quote_items, directory, turn,
                              workdir=workdir, config=config, stage="investigate", run=run, repairs=1)
-        # A quote the edit dropped is put back beside its rewrite, as upkeep does;
-        # discarding the whole edit threw away four of six (2026-10-20).
-        edited = restore_dropped(page, notebook.read(record))
-        notebook.write(record, edited)
-        reason, _ = _keep_unless_lost(notebook, record, page)
-        # A quote edit must keep even the small losses the general maintenance guard tolerates.
-        lost = bool(reason or quotes(page) - quotes(notebook.read(record)))
+        edited = notebook.read(record)
+        lost = dropped(page, edited, claims=True) or shrinkage(page, edited)
         if lost:
             notebook.write(record, page)
         write_json(directory / "result.json", {"stage": "projects-quotes", "record": record,

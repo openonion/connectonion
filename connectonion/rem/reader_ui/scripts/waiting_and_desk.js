@@ -1167,7 +1167,7 @@ function overview() {
       others.length ? el("ul", { class: "waiting-list" }, others.map(entry => waitingRow(entry, true)))
         : el("p", { class: "quiet-line", text: t(hiddenWaiting("theirs") ? "No visible items" : "No replies pending") }),
       olderReplies.length ? waitingBacklog(olderReplies, true) : null]),
-    REM.shared ? null : homeNightResults(all)]));
+    REM.shared ? null : homeNightResults(all), weeklyPagesFold()]));
   if (todayCal.expanded) tcalScroll();
 }
 function homeNightResults(entries) {
@@ -1805,16 +1805,19 @@ function openNightSheet(done) {
 }
 // Below the desk, folded: what changed overnight, a connection to judge, quiet threads, this week's pages,
 // how the last pass ran and maintenance. All of it was on the old front page; none of it is gone.
-function todayFolds(entries, counts) {
+function weeklyPagesFold() {
   const week = weekChanges();
-  const weekPages = week.length ? el("details", { id: "week-pages", class: "week-details fold" }, [el("summary", { text: t(firstBuild() ? "Pages written in the first build ({n})" : "Pages rewritten this week ({n})", { n: week.length }) }),
-    el("ol", { class: "week" }, week.slice(0, 8).map(({ r, day }) => el("li", {}, [
+  return week.length ? el("details", { id: "week-pages", class: "week-details fold" }, [el("summary", { text: uiLanguage === "zh" ? `本周补充的页面（${week.length}）` : `Pages added to this week (${week.length})` }),
+    el("ol", { class: "week" }, week.map(({ r, day, count }) => el("li", {}, [
       el("span", { class: "d mono", text: shortDate(day) }), moon(known(r).status),
-      el("span", { class: "w" }, [el("a", { href: href(r), text: r.title }), updatedMarker(r), el("span", { class: "meta", text: singular(r.category) }),
-        known(r).summary ? el("span", { class: "s", text: summaryLine(known(r).summary) }) : null])])))]) : null;
+      el("span", { class: "w" }, [el("a", { href: href(r), text: pageName(r) }), updatedMarker(r), el("span", { class: "meta", text: uiLanguage === "zh" ? `新增 ${count} 行` : `${count} ${count === 1 ? "line" : "lines"} added` })])])))]) : null;
+}
+
+function todayFolds(entries, counts) {
+  const weekPages = weeklyPagesFold();
   const recent = listedRecords().filter(r => ["people", "orgs", "projects"].includes(r.category) && known(r).status !== "Mapped" && !/\(automated candidate\)$/.test(r.title))
     .sort(byActivity).slice(0, 6);
-  const recentFold = recent.length && !week.length ? el("details", { class: "week-details recent-details fold" }, [
+  const recentFold = recent.length && !weekPages ? el("details", { class: "week-details recent-details fold" }, [
     el("summary", { text: t("Recently active") }), el("ul", { class: "hits cols" }, recent.map(r => row(r, { kind: true })))]) : null;
   const processing = el("details", { id: "processing", class: "night-details fold" }, [el("summary", { text: t("How co rem processed the last pass") }), passSummary()]);
   return el("div", { class: "desk-more" }, [morningBrief(), connectionReview(), quietThreads(entries, true), weekPages, recentFold, processing,

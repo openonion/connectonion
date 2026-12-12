@@ -51,7 +51,7 @@ MULTI = ("Email", "Phone", "Links", "Handles", "Also known as")
 RESTORABLE = ("Email", "Phone", "Links", "First contact", "Last contact")
 INSIGHT_KINDS = ("Now", "Changed", "At stake", "Pattern", "Inference")
 LEGACY = "Contact"
-CITES = re.compile(r"((?:\s*\[W?\d+\])*)\s*$")
+CITES = re.compile(r"((?:\s*\[W?\d+\])*)((?:\s*\[(?:personal|sensitive)\])*)\s*$", re.I)
 QUALIFIER = re.compile(r"(?<!\])\s*\(([^()]+)\)$")
 
 
@@ -80,7 +80,7 @@ def _lines(text: str) -> dict[str, str]:
     found = {}
     for line in text[span[0]:span[1]].splitlines():
         match = re.match(r"^- ([^:\n]+):[ \t]*(.*)$", line)
-        if match:
+        if match and match[1] != "Superseded":
             label = "Unit" if match[1] == "Team" else match[1]
             if label in REPEATABLE and label in found:
                 found[label] += "; " + match[2].strip()
@@ -114,7 +114,7 @@ def values(raw: str) -> list[dict]:
             continue
         part = part.rstrip(" .")   # `… [9].`: a sentence's full stop after its citation
         cites = CITES.search(part)
-        body = part[:cites.start()].strip()
+        body = (part[:cites.start()] + cites[2]).strip()
         qualifier = QUALIFIER.search(body)
         result.append({"value": body[:qualifier.start()].strip() if qualifier else body,
                        "qualifier": qualifier[1].strip() if qualifier else "",
@@ -334,7 +334,7 @@ def drop_foreign_labels(record: str, text: str, original: str = "") -> tuple[str
     body, dropped = [], []
     for line in text[span[0]:span[1]].splitlines(keepends=True):
         label = re.match(r"^- ([^:\n]{1,40}):", line)
-        if label and label[1] not in labels and label[1] not in kept and label[1] != LEGACY:
+        if label and label[1] not in labels and label[1] not in kept and label[1] not in (LEGACY, "Superseded"):
             dropped.append(label[1])
             continue
         body.append(line)
