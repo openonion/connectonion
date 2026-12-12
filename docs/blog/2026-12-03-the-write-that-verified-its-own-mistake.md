@@ -1,0 +1,13 @@
+# The write that verified its own mistake
+
+The file-writing tool has a commendable habit: after writing, it reads the file back and compares the bytes, and only then says "successfully wrote N bytes, verified on disk". That check exists because of a real incident, recorded in the docstring — three unattended runs reported a write while the file kept its old modification time, and the log could not say where the bytes went. So the success message became its own proof: the resolved path, the size, the mtime.
+
+The check was built out of the same assumption as the write. Text mode turns every newline into the platform separator, so the expected bytes were computed as `content.replace("\n", os.linesep)` — and the content itself went to `write_text()` untouched, which performs that same translation a second time. On Windows, a file whose content already used CRLF came out with `\r\r\n` on every line.
+
+Nothing flagged it, because both halves of the comparison had made the same conversion. The expectation was doubled and the disk was doubled, so they matched exactly, and the tool reported "Successfully wrote 22 bytes … (verified on disk)" over a file that had gained a carriage return on every line. A verification that shares the bug of the thing it verifies is not a weaker check; it is a stronger claim about a wrong result.
+
+The fix collapses `\r\n` to `\n` before the write, so text mode's translation *restores* the ending the caller asked for instead of stacking another one on top. Two cases have to keep working, and they do: a plain `\n` on Windows still lands as CRLF, because that is what the tool has always promised and what its callers depend on; and a lone `\r` — how a progress line rewrites itself, not a line ending at all — is left exactly where it was. On a platform whose separator has no carriage return there is nothing to collapse, so the content is written byte for byte as before, which is why this only ever went wrong on one platform.
+
+The same two lines were in the diff-writer, which ends by calling the same `confirm_written`, so it had the same doubling. Both now go through one helper, and the helper is the only place that knows how text becomes bytes.
+
+What is still unproven: I have only run this on Windows, which is the platform where the bug lives; the POSIX path is unchanged by construction but I have not executed it. There is also a pre-existing test in this repository that fails on Windows for an unrelated reason — it asserts a seven-byte size for a file whose newline becomes two bytes there — and I left it alone rather than fold a second, different fix into this one.
