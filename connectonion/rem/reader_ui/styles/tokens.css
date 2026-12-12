@@ -124,6 +124,7 @@
     --e-green: 0 2px 0 rgba(13, 19, 21, .24); /* tactile typewriter keycap lift */
 
     /* motion: it explains a change of state, never decorates */
+    --t-active: 2000ms;
     --t-press: 150ms; /* hover, colour */
     --t-state: 250ms; /* lift, menu pop, switch */
     --t-draw: 500ms; /* a card or widget rises */
@@ -413,7 +414,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .settings-skin-swatch,
-    :root { --t-press: 0ms; --t-state: 0ms; --t-draw: 0ms; --t-stagger: 0ms; --t-burn: 0ms; --t-ember: 0ms; --t-night: 0ms; --t-spin: 0ms; }
+    :root { --t-active: 0ms; --t-press: 0ms; --t-state: 0ms; --t-draw: 0ms; --t-stagger: 0ms; --t-burn: 0ms; --t-ember: 0ms; --t-night: 0ms; --t-spin: 0ms; }
   }
   /* A phone's display element is 36. */
   @media (max-width: 640px) { .settings-skin-swatch, :root { --s-display: 36px; } }

@@ -23,6 +23,7 @@ const SKIN_GUIDE_TOKEN_GROUPS = [
     "--font": "Text family", "--mono": "Code and path family", "--s-display": "Display size",
     "--s-head": "Heading size", "--s-title": "Title size", "--s-lead": "Lead size",
     "--s-body": "Body size", "--s-ui": "Label size", "--s-meta": "Caption size",
+    "--heading": "Heading family", "--w-display": "Heading weight",
     "--w-regular": "Regular weight", "--w-bold": "Emphasis weight", "--track-display": "Display tracking",
     "--lh-tight": "Display leading", "--lh-head": "Heading leading", "--lh-ui": "Label leading",
     "--lh-body": "Body leading", "--lh-read": "Reading leading"
@@ -50,6 +51,7 @@ const SKIN_GUIDE_TOKEN_GROUPS = [
     "--frost-grain": "Privacy cover texture", "--frost-grain-size": "Privacy grain size", "--frost-blur": "Privacy blur"
   }],
   ["motion", "Motion", {
+    "--t-active": "Running Bot pulse duration",
     "--t-press": "Press duration", "--t-state": "State transition duration", "--t-draw": "Draw duration",
     "--t-stagger": "Stagger interval", "--t-burn": "Fuse animation duration", "--t-ember": "Pulse duration",
     "--t-night": "Night animation duration", "--t-spin": "Spinner duration", "--ease-out": "Ease out",

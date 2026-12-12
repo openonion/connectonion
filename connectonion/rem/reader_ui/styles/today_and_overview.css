@@ -565,7 +565,7 @@
 }
 .mail-review {
   display: grid; gap: var(--u3); margin: var(--u3) 0; padding: var(--u4); min-width: 0;
-  border: var(--hair) solid var(--rule); border-radius: var(--radius); color: var(--ink); background: var(--paper);
+  border: var(--hair) solid var(--rule); border-radius: var(--r-card); color: var(--ink); background: var(--raised);
 }
 .mail-review label { display: grid; gap: var(--u1); color: var(--grey); min-width: 0; }
 .mail-review input, .mail-review textarea { width: 100%; min-width: 0; box-sizing: border-box; color: var(--ink); resize: vertical; }
@@ -583,7 +583,7 @@
 
 @keyframes bot-active { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: no-preference) {
-  .bot-running, .bot-face.working::after { animation: bot-active 2s ease-in-out infinite; }
+  .bot-running, .bot-face.working::after { animation: bot-active var(--t-active) var(--ease-out) infinite; }
 }
 #main h1, .mail-confirm h2 {
   font-family: var(--heading); font-weight: var(--w-display); font-stretch: 85%; letter-spacing: -.02em;
@@ -602,7 +602,12 @@
   display: flex; justify-content: flex-end; gap: var(--u2); position: sticky; bottom: 0;
   padding: var(--u3) 0; background: var(--raised); border-top: var(--hair) solid var(--rule);
 }
-.mail-review { background: var(--raised); border-radius: var(--r-card); }
+:root:not(.hide-private) .mail-review.private[data-level] { text-decoration: none; }
+.mail-review legend { padding: 0 var(--u2); color: var(--grey); font-size: var(--s-ui); }
+@media (max-width: 480px) {
+  .hub-top { flex-direction: column; align-items: stretch; }
+  .hub-find { width: 100%; }
+}
 :is(.mail-review, .bot-settings) :is(input:not([type=file]), textarea, select) {
   min-height: 48px; border: var(--hair) solid var(--grey); border-radius: var(--radius);
   padding: var(--u2); font-size: var(--s-body);

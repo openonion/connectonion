@@ -175,7 +175,7 @@ function botVisibleText(text) {
 }
 function botAvatar(r) {
   const role = r.bot?.role || "custom";
-  const glyph = {research: "search", code: "terminal", correspondence: "mail", product: "layers", context_manager: "list-todo"};
+  const glyph = {research: "book", code: "terminal", correspondence: "mail", product: "layers", context_manager: "list-todo"};
   return el("span", {class: "bot-avatar bot-" + role, "aria-hidden": "true"}, [icon(glyph[role] || r.bot?.icon || "bot")]);
 }
 // The chief of staff first, then the specialists in the packs' order; a Bot of the owner's own making after them.
@@ -333,8 +333,14 @@ async function botRefresh(r, name, log) {
   if (!view.ok) { log.replaceChildren(el("li", {class: "bot-note", text: view.error || t(HOST_LOST_WORDS)})); return; }
   const waiting = view.running || log.botSentAt && Date.now() - log.botSentAt < 120000 && botReplies(view) <= log.botRepliesBefore;
   if (view.questions) {
-    log.questions = view.questions;
-    REM.task_questions = [...(REM.task_questions || []).filter(q => q.bot !== botId(r)), ...view.questions];
+    log.questions = view.questions.map(q => ({...q, bot:botId(r)}));
+    REM.task_questions = [...(REM.task_questions || []).filter(q => q.bot !== botId(r)), ...log.questions];
+    const current = log.closest(".bot-page")?.querySelector(".bot-side [aria-current]");
+    if (current) {
+      const row = botCard({...r, bot:{...r.bot, running:view.running}}).querySelector(".bot-row");
+      current.replaceChildren(...row.childNodes);
+    }
+    log.closest(".bot-chat")?.querySelector(".bot-face")?.classList.toggle("working", !!view.running && !log.questions.length);
   }
   if (log.pending && !view.messages.slice(log.before).some(m => m.role === "user" && m.text === log.pending)) {
     view.messages.push({role: "user", text: log.pending});
