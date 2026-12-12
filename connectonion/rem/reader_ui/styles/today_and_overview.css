@@ -595,7 +595,7 @@
 }
 .mail-confirm::backdrop { background: color-mix(in srgb, var(--ink) 32%, transparent); }
 .mail-confirm h2 { margin: 0; font-size: var(--s-head); }
-.mail-confirm dl { display: grid; grid-template-columns: minmax(0, 26%) minmax(0, 1fr); gap: var(--u2); }
+.mail-confirm dl { display: grid; grid-template-columns: minmax(6.5em, 26%) minmax(0, 1fr); gap: var(--u2); }
 .mail-confirm dt, .mail-confirm p { color: var(--grey); }
 .mail-confirm dd { margin: 0; white-space: pre-wrap; }
 .mail-confirm footer {
@@ -605,6 +605,8 @@
 :root:not(.hide-private) .mail-review.private[data-level] { text-decoration: none; }
 .mail-review legend { padding: 0 var(--u2); color: var(--grey); font-size: var(--s-ui); }
 @media (max-width: 480px) {
+  .mail-confirm dl { grid-template-columns: minmax(0, 1fr); gap: var(--u1); }
+  .mail-confirm dt { margin-top: var(--u2); font-size: var(--s-ui); }
   .hub-top { flex-direction: column; align-items: stretch; }
   .hub-find { width: 100%; }
 }
