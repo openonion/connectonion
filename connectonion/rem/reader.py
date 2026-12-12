@@ -1430,6 +1430,13 @@ def _refresh_once(root: Path, builds):
             manifest = _manifest(root)
             rows = {build: manifest["rows"].get(build, {}) for build in wanted}
             stale = [build for build in wanted if index_rebuilt or _behind(rows[build], version, started, build)]
+            # A failed JSON read invalidates just that generation. A newer publish
+            # between the failure and this worker already satisfies the request.
+            for build, name in (("full", "data.json"), ("remote", "remote-data.json")):
+                if build in wanted and build not in stale:
+                    invalid = _read(_cached(root, "invalid-" + build))
+                    if invalid and invalid == manifest["files"].get(name):
+                        stale.append(build)
             if "file" in wanted and "file" not in stale and _file_generation_missing(manifest):
                 stale.append("file")
             index_rebuilt = False

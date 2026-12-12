@@ -167,10 +167,15 @@ async def handle_rem_http(scope, receive, send, routes):
         await _reply(send, 303, "", headers=[[b"location", b"/rem"], [b"set-cookie", cookie.encode()]])
         return
     if not _same(_cookie(headers.get("cookie", "")), token):
+        if scope["path"].startswith("/rem/api/v1/"):
+            await _reply(send, 401, json.dumps({"code": "unauthorized", "error": "Owner session required."}), "application/json")
+            return
         # D-60: no command here either; the page speaks the browser's language and offers one button.
         await _reply(send, 401, _session_ended(headers), "text/html")
         return
-    if scope["method"] == "GET" and scope["path"] in ("/rem", "/rem/data.json"):
+    if scope["path"].startswith("/rem/api/v1/"):
+        await _reader_api(scope, send, root)
+    elif scope["method"] == "GET" and scope["path"] in ("/rem", "/rem/data.json"):
         from ...rem.reader import cached_page
         # The saved page at once; a stale one is rebuilt by a detached process
         # and the open page reloads when /rem/version names a newer render.
@@ -233,6 +238,25 @@ async def handle_rem_http(scope, receive, send, routes):
         await _action(scope, receive, send, root, headers, routes)
     else:
         await _reply(send, 404, "not found")
+
+
+async def _reader_api(scope, send, root):
+    from ...rem.reader_api import APIError, openapi, read
+
+    name = scope["path"].removeprefix("/rem/api/v1/")
+    try:
+        if scope["method"] != "GET":
+            raise APIError(405, "method", "GET required.")
+        raw = parse_qs(scope.get("query_string", b"").decode("utf-8", errors="replace"), keep_blank_values=True)
+        if any(len(values) != 1 for values in raw.values()):
+            raise APIError(400, "invalid", "Duplicate query parameter.")
+        params = {key: values[0] for key, values in raw.items()}
+        result = openapi() if name == "openapi.json" else await asyncio.to_thread(read, root, name, params, remote=False)
+    except APIError as error:
+        await _reply(send, error.status, json.dumps({"code": error.code, "error": str(error)}), "application/json")
+        return
+    await _reply(send, 200, json.dumps(result, ensure_ascii=False), "application/json",
+                 accept_encoding=_headers(scope).get("accept-encoding", ""))
 
 
 async def _query(scope, send, root):

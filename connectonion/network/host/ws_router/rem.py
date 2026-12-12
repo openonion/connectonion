@@ -38,6 +38,18 @@ async def handle_rem_read(data, send_msg, conn, routes):
             response["error"] = "co rem is available only to the Host owner"
         elif root is None or not root.is_dir():
             response["error"] = "co rem is not available on this Host"
+        elif data.get("op") == "reader":
+            from ....rem.reader_api import APIError, read
+
+            try:
+                if type(data.get("version")) is not int or data["version"] != 1:
+                    raise APIError(400, "version", "Expected REM API version 1.")
+                result = await asyncio.to_thread(read, root, data.get("resource"), data.get("params", {}), remote=True)
+                if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_WIKI_BYTES:
+                    raise APIError(413, "size", "Reader result exceeds the frame limit.")
+                response.update(ok=True, result=result)
+            except APIError as error:
+                response.update(code=error.code, error=str(error))
         elif data.get("op") == "page":
             # One page of the remote reader, opened on another device (#3699).
             from ....rem.files import RemError
