@@ -514,6 +514,7 @@
 .bot-settings label { display: grid; grid-template-columns: minmax(6em, 1fr) 2fr; align-items: center; gap: var(--u2); margin: var(--u2) 0; }
 .bot-settings :is(input, select) { min-width: 0; padding: var(--u2); color: var(--ink); background: var(--paper); border: var(--hair) solid var(--rule); border-radius: var(--radius); }
 .bot-log { flex: 1; list-style: none; margin: 0; padding: var(--u4) 0; display: flex; flex-direction: column; gap: var(--u4); }
+.bot-log > li { scroll-margin-bottom: calc(var(--control-size) * 3); }
 .bot-msg { max-width: 100%; color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-read) var(--font); }
 .bot-msg .note > :first-child { margin-top: 0; }
 .bot-msg .note > :last-child { margin-bottom: 0; }
