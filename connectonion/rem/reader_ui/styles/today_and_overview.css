@@ -522,7 +522,9 @@
   .bot-side { display: none; }
   .bot-back { display: inline; }
   .bot-compose { position: fixed; left: var(--u4); right: var(--u4); bottom: calc(var(--control-size) + var(--u6)); padding: var(--u2) 0; }
-  .bot-log { padding-bottom: calc(var(--control-size) * 3); }
+  /* The composer and the tab bar float over the end of the chat: keep the last line above both. */
+  .bot-log { padding-bottom: calc(var(--control-size) * 5); }
+  .bot-log > li { scroll-margin-bottom: calc(var(--control-size) * 5); }
 }
 .bot-running { width: .55rem; height: .55rem; border: 2px solid var(--green); border-radius: var(--round); flex-shrink: 0; }
 .bot-waiting { width: .55rem; height: .55rem; background: var(--amber); border-radius: var(--round); flex-shrink: 0; }
