@@ -496,7 +496,17 @@
 .bot-row[aria-current="page"] { background: var(--well); }
 .bot-chat { display: flex; flex-direction: column; max-width: var(--bot-measure); width: 100%; margin: 0 auto; min-height: 0; }
 .bot-head { display: flex; align-items: center; gap: var(--u3); padding: var(--u3) 0; border-bottom: var(--hair) solid var(--rule); }
-.bot-head h1 { flex: 1; margin: 0; font: var(--w-bold) var(--s-head)/var(--lh-head) var(--font); }
+.bot-who { flex: 1; display: flex; flex-direction: column; align-items: flex-start; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.bot-who h1 { margin: 0; font: var(--w-bold) var(--s-head)/var(--lh-head) var(--font); }
+.bot-sub { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+/* Grok Bot shows a Bot's state on its picture, not in a status line (#3726 D9.4). */
+.bot-face { position: relative; display: inline-flex; }
+.bot-face.working::after { content: ""; position: absolute; right: calc(var(--u1) * -1); bottom: calc(var(--u1) * -1); width: var(--u3); height: var(--u3);
+  border: 2px solid var(--paper); border-radius: var(--round); background: var(--green); }
+.bot-memory { margin: 0; padding-left: var(--u4); display: grid; gap: var(--u2); }
+.bot-memory li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u3); }
+.bot-remember { width: 100%; margin-top: var(--u2); padding: var(--u2); color: var(--ink); background: var(--paper); border: var(--hair) solid var(--rule); border-radius: var(--radius); }
+.bot-memory-wrap h2 { margin: 0 0 var(--u2); font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
 .bot-back { display: none; color: var(--grey); text-decoration: none; }
 .bot-panel { display: grid; gap: var(--u3); padding: var(--u3) 0; border-bottom: var(--hair) solid var(--rule); }
 .bot-panel[hidden] { display: none; }

@@ -361,10 +361,14 @@ def configure_bot_sessions(routes, storage, registry, directory, address):
     routes.update(bot_turn=partial(bot_turn, routes, storage, registry), ensure_bot_owner=ensure_owner,
                   claim_bot_session=claim,
                   bot_storage=storage, bot_registry=registry, bot_trust_dir=trust._co_dir)
+    if not root.is_dir():
+        return
+    # A Bot's one session is its file in the notebook (#3726 D9): this Host reads and writes `bot-<slug>` there.
+    storage.bot_root = root
     owner = bots.host_owner(trust._co_dir)
-    if owner and root.is_dir() and trust.is_admin(owner):
-        for card in bots.listing(root):
-            bots.seed(storage, "bot-" + Path(card["record"]).stem, owner, root)
+    owner = owner if owner and trust.is_admin(owner) else None
+    # An a17/a18 card and the session this Host kept for it become the Bot's file once; then each Bot gets its owner.
+    bots.provision(root, defaults=False, storage=storage, owner=owner)
 
 
 def local_bot_sender(routes, *, retry=False):
@@ -551,6 +555,11 @@ async def _action(scope, receive, send, root, headers, routes):
             directory = routes.get("bot_trust_dir")
             operation = lambda: bots.provision_now(root, storage=routes.get("bot_storage"),
                                                    owner=bots.host_owner(directory) if directory else None)
+        elif body.get("action") in ("remember", "forget") and isinstance(body.get("bot"), str):
+            # The owner edits a Bot's memory from its profile (#3726 D9); the Bot reads it at its next native session.
+            slug = body["bot"].removeprefix("bots/")
+            operation = (lambda: {"memory": bots.remember(root, slug, body.get("text"), body.get("kind", "rule"))}) \
+                if body["action"] == "remember" else (lambda: {"memory": bots.forget(root, slug, body.get("number"))})
         elif body.get("action") in ("session", "say") and isinstance(body.get("bot"), str) and routes.get("bot_turn"):
             # A Bot's page is its session, read and written here on the owner's own Host (#3726 D8).
             session_id = "bot-" + body["bot"].removeprefix("bots/").removesuffix(".md")
@@ -569,7 +578,7 @@ async def _action(scope, receive, send, root, headers, routes):
                 operation = lambda: bots.session_view(
                     storage.get(session_id), (active := registry.get(session_id)) and active.status == "running")
         else:
-            await _reply(send, 400, json.dumps({"error": "Expected provision, configure, session or say"}), "application/json")
+            await _reply(send, 400, json.dumps({"error": "Expected provision, configure, session, say, remember or forget"}), "application/json")
             return
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
@@ -613,7 +622,7 @@ async def _action(scope, receive, send, root, headers, routes):
                                                         and (result or {}).get("result") == "running")
             or scope["path"] in ("/rem/talk", "/rem/translate-all")
             # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
-            or scope["path"] == "/rem/bots" and body.get("action") in ("session", "say")):
+            or scope["path"] == "/rem/bots" and body.get("action") in ("session", "say", "remember", "forget")):
         if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
             await asyncio.to_thread(owner_changed, root, builds=("live",))

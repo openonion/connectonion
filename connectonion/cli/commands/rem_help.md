@@ -1912,13 +1912,14 @@ Back:     co rem projects --help
 ## co rem bots
 
 ```
-Your Bots: the role instances REM works through, one card each in bots/<slug>.md.
+Your Bots: one Bot, one session, one chat, one file each in bots/<slug>.json.
 No model. Nothing is sent.
 
 Words:
-  Bot           A long-lived session on one of your devices, with a card: its role, its skills,
-                its automations, and your notes it reads before every task.
-  role pack     The template a Bot's card is made from. Seven ship with REM: five are created
+  Bot           One conversation you have with it, its memory, its job and its runtime
+                (Codex or Claude Code), all in its file. It runs as a native session of
+                that runtime and resumes it each time you write.
+  role pack     The template a new Bot is made from. Seven ship with REM: five are created
                 for you on the first pass (工作总管, 往来管家, 深度研究员, 产品大师, 代码高手);
                 营销策划 and 自媒体主编 wait until you ask for them.
 
@@ -1928,6 +1929,9 @@ Commands:
   list          Every Bot with its role, status and pack version.
   packs         Every role pack: what it does, and whether it is a default.
   provision     Create the default Bots that are missing, and any pack you name.
+  memory        What one Bot remembers, numbered.
+  remember      Add one thing to a Bot's memory.
+  forget        Drop one thing from a Bot's memory, by its number.
 
 With no command: list.
 
@@ -1984,16 +1988,64 @@ Options:
   --role        A role key from co rem bots packs; repeat for more.
   --only        Create only the --role packs, not the defaults.
 
-Output:   Created: the new cards. Kept: the cards that were already there.
-Effects:  Writes bots/SLUG.md for each Bot that is missing. A card that exists is never
-          rewritten: a rename, a note or a retirement stays yours. The night does the same
-          once, when a notebook has no Bot yet, so you never have to.
-Undo:     Delete the card (rm ~/.co/rem/bots/SLUG.md), or set status: retired in its header.
+Output:   Created: the new Bots. Kept: the Bots that were already there.
+Effects:  Writes bots/SLUG.json for each Bot that is missing. A Bot that exists is never
+          rewritten. An older card (bots/SLUG.md) becomes its file once, with its notes as
+          memory; the card stays beside it as SLUG.md.migrated. The night does the same once,
+          when a notebook has no Bot yet, so you never have to.
+Undo:     Delete the Bot's file (rm ~/.co/rem/bots/SLUG.json).
 
 Example: co rem bots provision
          co rem bots provision --role creator_ops --only
          co rem --root /tmp/mara-rem bots provision
 Next: co rem bots list
+Back: co rem bots --help
+```
+
+## co rem bots memory
+
+```
+What one Bot remembers: its rules, your preferences, facts and its work log, numbered.
+No model. Nothing is sent.
+
+Usage: co rem [--root DIR] [--json] bots memory SLUG
+
+Example: co rem bots memory correspondence
+Next: co rem bots forget SLUG N
+Back: co rem bots --help
+```
+
+## co rem bots remember
+
+```
+Add one thing to a Bot's memory. The Bot reads its memory each time a new native session
+starts, and runs this itself when you tell it to remember something.
+
+Usage: co rem [--root DIR] [--json] bots remember SLUG TEXT [--kind KIND]
+
+Options:
+  --kind        rule, preference, fact or log (default rule).
+
+Effects:  Adds one line to bots/SLUG.json. Nothing else changes.
+Undo:     co rem bots forget SLUG N
+
+Example: co rem bots remember correspondence "Write to Mara in English"
+Next: co rem bots memory SLUG
+Back: co rem bots --help
+```
+
+## co rem bots forget
+
+```
+Drop one thing from a Bot's memory, by its number in co rem bots memory.
+
+Usage: co rem [--root DIR] [--json] bots forget SLUG N
+
+Effects:  Removes that one line from bots/SLUG.json.
+Undo:     co rem bots remember SLUG TEXT
+
+Example: co rem bots forget correspondence 2
+Next: co rem bots memory SLUG
 Back: co rem bots --help
 ```
 

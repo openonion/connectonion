@@ -25,7 +25,6 @@ from pathlib import Path
 
 from .config import STAGE_LEVELS
 from . import bots
-from .bots import parse_card
 from .files import CATEGORIES, MAP_DAYS, Notebook, RemError, read_json, state_path
 from .reader_template import ReaderTemplatePath
 from .service import run_logs, seen_outcome, status, subscriptions
@@ -291,7 +290,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             numbers = set(CITATION.findall("\n".join(removed)))
             covered_sources.update(source for number, source in SOURCE.findall(raw) if number in numbers)
     for record in paths:
-        if record in private_targets:
+        # A Bot is its file, not a page (#3726 D9); `_bot_data` lists it. An a17/a18 card awaits its migration.
+        if record in private_targets or record.startswith("bots/"):
             continue
         raw_text = raw_texts[record] if strip_public else notebook.read(record)
         text = _without_covered_sources(projected[record], covered_sources) if strip_public else raw_text
@@ -300,13 +300,10 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         levels = page_privacy(record, raw_text, legacy=legacy)
         private_topic = record.startswith("knowledge/") and bool(levels)
         updated = datetime.fromtimestamp(notebook.path(record).stat().st_mtime, timezone.utc)
-        # A Bot card's YAML header is for code; the reader shows it as fields and the body as the page (#3707).
-        card, text = parse_card(text) if record.startswith("bots/") else ({}, text)
         mask_no = _masked.number(raw_text) if private_topic else None
         records.append({"path": record, "category": record.split("/")[0],
                         "title": _title(record, text) + (" (automated candidate)" if "- Correspondent classification: automated candidate;" in text else ""), "text": text,
                         "updated": updated.isoformat(timespec="seconds"),
-                        **({'bot': card} if record.startswith('bots/') else {}),
                         **({'private': True, 'privacy_tags': sorted(levels)} if levels else {}),
                         **({'masked_number': mask_no} if mask_no else {})})
     # Held for review (#1844): still linkable, left off the contents until promoted.
@@ -774,23 +771,30 @@ def _today_text(text: str) -> str:
 
 
 def _bot_data(root, records, *, public):
-    from ..network.host.session.storage import SessionStorage
+    """Each Bot from its one file (#3726 D9): listed with the records so the reader's Bots place and pages find it,
+    with its last words and whether it is working, read from the same file its session lives in."""
     from ..network.trust.tools import get_self_address
     from .store_build import PRIVATE
-    cards = [row for row in records if row["category"] == "bots"]
-    if not cards:
+    rows = bots.listing(root)
+    if not rows:
         return {}
+    for row in rows:
+        bot = bots.read_bot(root, row["slug"])
+        messages = [m for m in bot.get("session", {}).get("messages", []) if m.get("role") in ("user", "assistant")
+                    and not m.get("internal") and isinstance(m.get("content"), str)]
+        last = messages[-1]["content"] if messages else ""
+        if public:
+            last = "\n".join("1 passage hidden" if PRIVATE.search(line) else line for line in last.splitlines())
+        stamp = bots.bot_file(root, row["slug"]).stat().st_mtime
+        records.append({"path": row["record"], "category": "bots", "title": f"{row['name']} · {row['title']}".rstrip(" ·"),
+                        "text": row["instructions"],
+                        "updated": datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds"),
+                        "bot": {key: row[key] for key in ("role", "status", "icon", "skills", "automations", "harness",
+                                                          "provider", "model") if key in row}
+                               | {"memory": [] if public else row["memory"], "last": bots.preview(last, 240),
+                                  "running": (bot.get("host") or {}).get("status") == "running",
+                                  "at": stamp if last else None}})
     binding = bots.host_binding(root)
-    path = Path(binding.get("directory", root.parent)) / "session_results.jsonl"
-    storage = SessionStorage(path) if path.is_file() else None
-    for card in cards:
-        record = storage.get("bot-" + Path(card["path"]).stem) if storage else None
-        if record:
-            last, running = storage.bot_preview(record)
-            if public:
-                last = "\n".join("1 passage hidden" if PRIVATE.search(line) else line for line in last.splitlines())
-            card["bot"].update(last=bots.preview(last, 240), running=running,
-                               at=record.updated_at if last else None)
     return {"bot_host": binding.get("address") or get_self_address(root.parent),
             "bot_work": {} if public else bots.bot_work(root)}
 

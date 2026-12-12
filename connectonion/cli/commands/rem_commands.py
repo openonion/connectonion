@@ -2913,6 +2913,34 @@ def make_rem_app(factory):
                     f"Kept: {', '.join(value['kept']) or 'none'}")
         _handle(ctx, lambda root: (provision(root, role, defaults=not only), ["bots", "list"]), ["bots", "packs"], draw=draw)
 
+    def _memory_lines(value):
+        return "\n".join(f"{i}. ({m['kind']}) {m['text']}" for i, m in enumerate(value["memory"], 1)) or "Nothing remembered yet."
+
+    @bots_app.command("memory", cls=V("co rem bots memory"))
+    def bots_memory(ctx: typer.Context, slug: str = typer.Argument(...)):
+        from ...rem.bots import read_bot
+        from ...rem.files import RemError
+
+        def show(root):
+            bot = read_bot(root, slug)
+            if bot is None:
+                raise RemError("Unknown Bot.")
+            return {"memory": bot.get("memory", [])}, ["bots", "remember", slug, "TEXT"]
+        _handle(ctx, show, ["bots", "--help"], draw=_memory_lines)
+
+    @bots_app.command("remember", cls=V("co rem bots remember"))
+    def bots_remember(ctx: typer.Context, slug: str = typer.Argument(...), text: str = typer.Argument(...),
+                      kind: str = typer.Option("rule", "--kind")):
+        from ...rem.bots import remember
+        _handle(ctx, lambda root: ({"memory": remember(root, slug, text, kind)}, ["bots", "memory", slug]),
+                ["bots", "--help"], draw=_memory_lines)
+
+    @bots_app.command("forget", cls=V("co rem bots forget"))
+    def bots_forget(ctx: typer.Context, slug: str = typer.Argument(...), number: int = typer.Argument(...)):
+        from ...rem.bots import forget
+        _handle(ctx, lambda root: ({"memory": forget(root, slug, number)}, ["bots", "memory", slug]),
+                ["bots", "--help"], draw=_memory_lines)
+
     # ----------------------------------------------------------------- Policy
 
     policy_app = factory(help="co rem policy", no_args_is_help=False)

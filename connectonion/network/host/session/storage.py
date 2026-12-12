@@ -131,6 +131,39 @@ class SessionStorage:
         self.path.parent.mkdir(exist_ok=True)
         self._lock_state = threading.local()
         self._ensure_sync_epoch()
+        # A Bot's one session lives in its own file in the REM notebook (connectonion#3726 D9), not in this log: set
+        # by the Host that serves REM. None means every session is in the log.
+        self.bot_root: Path | None = None
+
+    def _bot(self, session_id) -> str | None:
+        """The Bot slug when this id is a Bot's session kept in the notebook, else None."""
+        if self.bot_root is None or not isinstance(session_id, str) or not session_id.startswith("bot-"):
+            return None
+        from ....rem.bots import bot_file
+        slug = session_id[4:]
+        return slug if bot_file(self.bot_root, slug).is_file() else None
+
+    def _bot_record(self, slug: str) -> Session:
+        from ....rem.bots import read_bot
+        bot = read_bot(self.bot_root, slug)
+        host = {key: value for key, value in (bot.get("host") or {}).items() if key in Session.model_fields}
+        return Session(**{"status": "done", "prompt": "", **host, "session_id": "bot-" + slug,
+                          "session": {**bot.get("session", {}), "session_id": "bot-" + slug},
+                          "metadata": {**host.get("metadata", {}), "bot": True, "title": bot.get("name", slug)}})
+
+    def _bot_write(self, slug: str, session: Session) -> None:
+        from ....rem.bots import update_bot
+        dump = session.model_dump(mode="json")
+        host = {key: value for key, value in dump.items() if key not in ("session_id", "session")}
+        update_bot(self.bot_root, slug, lambda bot: {**bot, "session": dump.get("session") or {}, "host": host})
+
+    def legacy_get(self, session_id: str) -> "Session | None":
+        """The record this log held before a Bot moved into its file (a17/a18), for migration only."""
+        root, self.bot_root = self.bot_root, None
+        try:
+            return self._latest_record(session_id)
+        finally:
+            self.bot_root = root
 
     @property
     def _lock_path(self) -> Path:
@@ -231,6 +264,9 @@ class SessionStorage:
         return last, record.status == "running"
 
     def _append_locked(self, session: Session) -> None:
+        if slug := self._bot(session.session_id):
+            self._bot_write(slug, session)
+            return
         with self.path.open("a+b") as file:
             file.seek(0, os.SEEK_END)
             if file.tell():
@@ -242,6 +278,8 @@ class SessionStorage:
 
     def _latest_record(self, session_id: str) -> Session | None:
         """Newest valid record shape for an id, including expired history."""
+        if slug := self._bot(session_id):
+            return self._bot_record(slug)
         if not self.path.exists():
             return None
         for raw in self._lines_from_the_end():
@@ -336,6 +374,8 @@ class SessionStorage:
                 yield tail
 
     def get(self, session_id: str) -> Session | None:
+        if slug := self._bot(session_id):
+            return self._bot_record(slug)     # a Bot's one session never expires
         if not self.path.exists():
             return None
         now = time.time()

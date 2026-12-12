@@ -5243,13 +5243,14 @@ def test_a_bot_page_is_its_chat_inside_rem_in_snapshots_and_live():
     on the live page; no OO Chat link anywhere."""
     page = TEMPLATE.read_text()
     code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
-                     for name in ["botSettings", "botHome", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote"])
+                     for name in ["botSettings", "botHome", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote", "botMemory", "botForget"])
     result = _run_reader_js(code + r"""
       const REM = {}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
       const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
       const botOrder = () => 0, inCategory = () => [card], botCard = r => ({tag:"li", children:[{tag:"a", class:"bot-row",
         setAttribute(k, v) { this[k] = v; }, children:[]}], querySelector() { return this.children[0]; }});
-      const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean)});
+      const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean),
+        replaceChildren(...more) { this.children = more; }});
       function nodes(n) {return typeof n === "object" ? [n,...n.children.flatMap(nodes)] : [];}
       let live = false, asked = [];
       const liveHere = () => live, hostPost = (...args) => { asked.push(args); return new Promise(() => {}); };
@@ -5364,7 +5365,7 @@ def test_on_the_remote_link_a_bot_chat_goes_through_o_chat():
     page = TEMPLATE.read_text()
     code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
                      for name in ["botSettings", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote",
-                                  "botDraw", "botMessage", "botStepsLine"])   # botRemote's match runs on through botFollow
+                                  "botDraw", "botMessage", "botStepsLine", "botMemory", "botForget"])   # botRemote's match runs on through botFollow
     result = _run_reader_js(code + r"""
       const REM = {page_query: true}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
       const posted = [], parent = {postMessage: message => posted.push(message)}, window = {addEventListener() {}};

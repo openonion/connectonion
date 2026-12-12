@@ -24,43 +24,100 @@ def test_seven_packs_ship_five_of_them_defaults_with_the_chief_of_staff_first():
         assert pack["title"] and pack["icon"] and pack["version"] == 1 and "## First useful result" in pack["body"]
 
 
-def test_provision_creates_the_defaults_once_and_never_rewrites_a_card(root):
+def edit(root, slug, **fields):
+    return bots.update_bot(root, slug, lambda bot: {**bot, **fields})
+
+
+def test_provision_creates_the_defaults_once_and_never_rewrites_a_bot(root):
+    """#3726 D9: one Bot, one file — its identity, runtime, job, memory and its one conversation."""
     first = bots.provision(root)
-    assert first == {"created": [f"bots/{bots.slug(role)}.md" for role in DEFAULTS], "kept": []}
-    notebook = Notebook(root)
-    renamed = notebook.read("bots/correspondence.md").replace("# 往来管家", "# 我的邮件助手")
-    notebook.write("bots/correspondence.md", renamed)
+    assert first == {"created": [f"bots/{bots.slug(role)}" for role in DEFAULTS], "kept": []}
+    edit(root, "correspondence", name="我的邮件助手")
     again = bots.provision(root)
     assert again["created"] == [] and len(again["kept"]) == 5
-    assert notebook.read("bots/correspondence.md") == renamed
+    assert bots.read_bot(root, "correspondence")["name"] == "我的邮件助手"
 
 
 def test_an_optional_pack_comes_only_when_asked_and_an_unknown_one_is_refused(root):
-    assert bots.provision(root, ["creator_ops"], defaults=False) == {"created": ["bots/creator-ops.md"], "kept": []}
+    assert bots.provision(root, ["creator_ops"], defaults=False) == {"created": ["bots/creator-ops"], "kept": []}
     with pytest.raises(RemError, match="No role pack 'designer'"):
         bots.provision(root, ["designer"])
 
 
-def test_a_card_is_a_header_for_code_and_a_body_for_the_bot(root):
+def test_a_bot_is_one_file_with_its_memory_and_its_one_session(root):
     bots.provision(root, ["correspondence"], defaults=False)
-    fields, body = bots.parse_card(Notebook(root).read("bots/correspondence.md"))
-    assert fields["role"] == "correspondence" and fields["pack"] == 1 and fields["status"] == "active"
-    assert fields["automations"] == [{"name": "Draft replies to what waits on you", "when": "Each night", "on": False}]
-    assert body.startswith("# 往来管家 · Executive Assistant") and "## Notes" in body and "role:" not in body
-    assert bots.parse_card("# Just a page\n") == ({}, "# Just a page\n")
+    bot = bots.read_bot(root, "correspondence")
+    assert (bot["id"], bot["name"], bot["title"], bot["role"], bot["status"]) == (
+        "bot-correspondence", "往来管家", "Executive Assistant", "correspondence", "active")
+    assert bot["runtime"] == {"harness": "codex", "provider": "", "model": ""} and bot["memory"] == []
+    assert bot["automations"] == [{"name": "Draft replies to what waits on you", "when": "Each night", "on": False}]
+    assert bot["session"] == {"session_id": "bot-correspondence", "messages": [], "trace": []}
+    assert "## First useful result" in bot["instructions"] and not list((root / "bots").glob("*.md"))
+
+
+def test_an_older_card_and_its_session_become_the_bots_file_once(root, tmp_path):
+    """An a17/a18 card (bots/<slug>.md) with notes, and the session the Host kept for it, move into the file."""
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.network.host.session.storage import Session
+    card = ("---\nrole: correspondence\npack: 1\nstatus: active\nicon: mail\nharness: claude\nmodel: opus\n---\n"
+            "# 往来管家 · Executive Assistant\n\nDrafts replies.\n\n## Notes\n\n- Write to Mara in English\n")
+    (root / "bots").mkdir()
+    (root / "bots/correspondence.md").write_text(card)
+    storage = SessionStorage(tmp_path / "sessions.jsonl")
+    storage.save(Session(session_id="bot-correspondence", status="done", prompt="",
+                         session={"messages": [{"role": "user", "content": "你好"}], "trace": []}))
+    storage.bot_root = root
+    bots.provision(root, defaults=False, storage=storage)
+    bot = bots.read_bot(root, "correspondence")
+    assert bot["runtime"] == {"harness": "claude", "provider": "", "model": "opus"} and bot["instructions"] == "Drafts replies."
+    assert [m["text"] for m in bot["memory"]] == ["Write to Mara in English"]
+    assert bot["session"]["messages"] == [{"role": "user", "content": "你好"}]
+    assert (root / "bots/correspondence.md.migrated").is_file() and not (root / "bots/correspondence.md").exists()
+    assert storage.get("bot-correspondence").session["messages"] == [{"role": "user", "content": "你好"}]
+    assert bots.provision(root, defaults=False, storage=storage) == {"created": [], "kept": []}
+
+
+def test_the_host_keeps_a_bots_session_in_its_file_and_out_of_the_log(root, tmp_path):
+    """D9: no second copy. The Host's storage reads and writes `bot-<slug>` in the Bot's file; O Chat's list of
+    sessions (the log) never shows a Bot."""
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.network.host.session.storage import Session
+    bots.provision(root, ["code"], defaults=False)
+    storage = SessionStorage(tmp_path / "sessions.jsonl")
+    storage.bot_root = root
+    storage.save(Session(session_id="bot-code", status="done", prompt="hi",
+                         session={"messages": [{"role": "user", "content": "hi"}], "trace": []}))
+    storage.atomic_update("bot-code", lambda record: record.model_copy(update={"status": "running"}))
+    assert bots.read_bot(root, "code")["session"]["messages"] == [{"role": "user", "content": "hi"}]
+    assert bots.read_bot(root, "code")["host"]["status"] == "running"
+    assert storage.get("bot-code").status == "running" and storage.get("bot-code").metadata["title"] == "代码高手"
+    assert not (tmp_path / "sessions.jsonl").exists() or "bot-code" not in (tmp_path / "sessions.jsonl").read_text()
+    assert [s.session_id for s in storage.list()] == []
+
+
+def test_memory_is_remembered_and_forgotten_and_the_bot_reads_it(root):
+    bots.provision(root, ["research"], defaults=False)
+    bots.remember(root, "research", "Cite the primary source", "rule")
+    bots.remember(root, "research", "The owner reads Chinese", "preference")
+    fields, body, revision = bots.session_card(root, "bot-research")
+    assert "- Cite the primary source" in body and "co rem bots remember research" in body
+    assert [m["text"] for m in bots.forget(root, "research", 1)] == ["The owner reads Chinese"]
+    assert bots.session_card(root, "bot-research")[2] != revision
+    with pytest.raises(RemError):
+        bots.forget(root, "research", 5)
 
 
 def test_the_night_creates_the_defaults_once_and_a_deleted_bot_stays_deleted(root):
     assert len(bots.first_pass(root)["created"]) == 5
-    Notebook(root).delete("bots/code.md")
+    bots.bot_file(root, "code").unlink()
     assert bots.first_pass(root) is None
-    assert not (root / "bots/code.md").exists()
+    assert not bots.bot_file(root, "code").exists()
 
 
 def test_the_night_leaves_a_notebook_that_already_has_a_bot_alone(root):
     bots.provision(root, ["research"], defaults=False)
     assert bots.first_pass(root) is None
-    assert [row["record"] for row in bots.listing(root)] == ["bots/research.md"]
+    assert [row["record"] for row in bots.listing(root)] == ["bots/research"]
 
 
 def test_each_bots_work_reads_needs_you_in_progress_planned_and_done(root):
@@ -73,22 +130,21 @@ def test_each_bots_work_reads_needs_you_in_progress_planned_and_done(root):
     task_records.append(root, working, "bots/code", "context", at="2026-12-01T09:03:00Z", name="c1")
     task_records.append(root, finished, "bots/code", "done", at="2026-12-01T09:04:00Z")
     task_records.create(root, "Nobody's", at="2026-12-01T09:05:00Z")
-    states = {row["title"]: row["state"] for row in bots.bot_work(root)["bots/code.md"]}
+    states = {row["title"]: row["state"] for row in bots.bot_work(root)["bots/code"]}
     assert states == {"Asks": "needs_you", "Works": "in_progress", "Waits": "planned", "Finished": "done"}
 
 
-def test_the_reader_shows_a_card_header_as_fields_and_its_body_as_the_page(root):
-    from connectonion.rem import store
+def test_the_reader_lists_each_bot_from_its_file(root):
     from connectonion.rem.reader import snapshot
     bots.provision(root, ["code"], defaults=False)
-    row = next(r for r in snapshot(root, local=True)["records"] if r["path"] == "bots/code.md")
-    assert row["bot"]["role"] == "code" and row["title"] == "代码高手 · The Maintainer" and "role:" not in row["text"]
-    store.refresh(root)
-    page = store.get_record(root, "bots/code.md")
-    assert page["bot"]["role"] == "code" and "role:" not in page["text"]
+    bots.remember(root, "code", "Run the tests first")
+    row = next(r for r in snapshot(root, local=True)["records"] if r["path"] == "bots/code")
+    assert row["category"] == "bots" and row["title"] == "代码高手 · The Maintainer" and "## First useful result" in row["text"]
+    assert row["bot"]["role"] == "code" and row["bot"]["harness"] == "codex"
+    assert [m["text"] for m in row["bot"]["memory"]] == ["Run the tests first"]
 
 
-def test_the_command_lists_packs_creates_the_defaults_and_names_the_next_step(root):
+def test_the_command_lists_packs_creates_the_defaults_and_keeps_memory(root):
     from typer.testing import CliRunner
     from connectonion.cli.main import app
     run = lambda *args: CliRunner().invoke(app, ["rem", "--root", str(root), "bots", *args])  # noqa: E731
@@ -96,14 +152,16 @@ def test_the_command_lists_packs_creates_the_defaults_and_names_the_next_step(ro
     assert empty.exit_code == 0 and "No Bots yet" in empty.output and "co rem bots provision" in empty.output
     assert "creator_ops  自媒体主编 · Managing Editor  optional" in run("packs").output
     made = run("provision")
-    assert made.exit_code == 0 and "Created: bots/context-manager.md" in made.output and "bots list" in made.output
+    assert made.exit_code == 0 and "Created: bots/context-manager" in made.output and "bots list" in made.output
     assert "Created: none" in run("provision").output
     listed = run("list").output.splitlines()
-    assert listed[0].startswith("bots/context-manager.md  工作总管") and len([line for line in listed if line.startswith("bots/")]) == 5
+    assert listed[0].startswith("bots/context-manager  工作总管") and len([line for line in listed if line.startswith("bots/")]) == 5
     assert run("provision", "--role", "nobody").exit_code != 0
+    assert "1. (rule) Reply in English" in run("remember", "correspondence", "Reply in English").output
+    assert "Nothing remembered yet." in run("forget", "correspondence", "1").output
 
 
-def test_handoff_roles_and_runtime_follow_active_cards(root):
+def test_handoff_roles_and_runtime_follow_active_bots(root):
     assert bots.recommend({"kind": "reply"}, []) is None
     bots.provision(root)
     cards = bots.active(root)
@@ -111,18 +169,15 @@ def test_handoff_roles_and_runtime_follow_active_cards(root):
                       ({"tags": ["research"]}, "research"), ({"text": "design decision"}, "product"),
                       ({}, "context-manager")]:
         assert bots.recommend(row, cards) == "bots/" + slug
-    book = Notebook(root)
-    path = "bots/code.md"
-    card = book.read(path)
-    book.write(path, card.replace("harness: codex", "harness: claude"))
+    edit(root, "code", runtime={"harness": "claude", "provider": "", "model": ""})
     assert bots.runtime(root, "bots/code") == "claude"
-    book.write(path, card.replace("harness: codex\n", ""))
+    edit(root, "code", runtime={"harness": "codex", "provider": "", "model": ""})
     assert bots.runtime(root, "bots/code") == "codex"
-    book.write(path, card.replace("status: active", "status: paused"))
+    edit(root, "code", status="paused")
     assert bots.recommend({"repo": "fern"}, bots.active(root)) == "bots/context-manager"
     with pytest.raises(RemError, match="active Bot"):
         bots.runtime(root, "bots/code")
-    book.delete("bots/context-manager.md")
+    bots.bot_file(root, "context-manager").unlink()
     assert bots.recommend({"repo": "fern"}, bots.active(root)) == "bots/correspondence"
 
 
@@ -183,13 +238,14 @@ def test_recent_bot_message_and_card_in_shell(root, public):
     from connectonion.network.host.session.storage import SessionStorage
     from connectonion.rem.reader import snapshot
     storage = SessionStorage(root.parent / "session_results.jsonl")
+    storage.bot_root = root      # the Host that serves REM keeps a Bot's session in its file (#3726 D9)
     bots.provision(root, ["code"], defaults=False, storage=storage, owner="fern")
     session = storage.get("bot-code")
     session.session["messages"] = [{"role": "assistant", "content": "Visible\nSecret [private]"}]
     session.status = "running"
     storage.save(session)
     shell = snapshot(root, local=True, today=True, public_only=public)
-    card = next(r for r in shell["records"] if r["path"] == "bots/code.md")
+    card = next(r for r in shell["records"] if r["path"] == "bots/code")
     assert card["bot"]["running"] and "Visible" in card["bot"]["last"]
     assert ("Secret" in card["bot"]["last"]) != public
     assert "Investigates, reviews, patches and tests" in card["text"]

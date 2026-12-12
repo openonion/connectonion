@@ -1092,9 +1092,7 @@ def test_bot_handoff_retries_busy_session_and_removes_reader_messaging(host, mon
     from connectonion.rem import bots, tasks, task_records
     from connectonion.rem.files import Notebook
     bots.provision(host.root)
-    book = Notebook(host.root)
-    path = "bots/correspondence.md"
-    book.write(path, book.read(path).replace("harness: codex", "harness: claude"))
+    bots.configure(host.root, "bots/correspondence", "claude-code", "", "")
     key = "people/fern.md\nReply to Fern"
     work = dict(key=key, keys=[key], record="people/fern.md", title="Fern", text="Reply to Fern")
     monkeypatch.setattr(tasks, "unfinished", lambda root, k: work)
@@ -1200,7 +1198,7 @@ def test_a_bot_page_reads_and_writes_its_session(host, tmp_path, monkeypatch):
         return status, json.loads(data)
 
     status, view = post(action="session", bot="bots/correspondence")
-    assert status == 200 and view["title"] == "往来管家" and not view["running"]
+    assert status == 200 and not view["running"]
     assert view["messages"] == [{"role": "user", "text": "你好，你是谁？"}, {"role": "assistant", "text": "我是你的往来管家。"}]
     assert view["steps"] == [{"status": "completed", "provider": "codex"}]
     status, reply = post(action="say", bot="bots/correspondence", text="  明天下午有空吗？ ")
@@ -1208,3 +1206,19 @@ def test_a_bot_page_reads_and_writes_its_session(host, tmp_path, monkeypatch):
     assert post(action="say", bot="bots/correspondence", text=" ")[0] == 400
     assert post(action="session", bot="bots/nobody")[0] == 404
     reader.owner_changed.assert_not_called()                  # a chat rebuilds no notebook page
+
+
+def test_a_bots_memory_is_edited_from_its_profile(host, monkeypatch):
+    """#3726 D9: memory lives in the Bot; the owner adds and drops lines from its profile."""
+    from connectonion.rem import bots
+    monkeypatch.setattr(reader, "owner_changed", Mock())
+    bots.provision(host.root, ["research"], defaults=False)
+
+    def post(**body):
+        status, _, data = call(host.routes, "POST", "/rem/bots", cookie=f"co_rem={host.token}", body=json.dumps(body).encode())
+        return status, json.loads(data)
+
+    assert post(action="remember", bot="bots/research", text="Cite the primary source")[1]["memory"][0]["text"] == "Cite the primary source"
+    assert post(action="forget", bot="bots/research", number=1) == (200, {"memory": []})
+    assert post(action="forget", bot="bots/research", number="1")[0] == 409
+    reader.owner_changed.assert_not_called()

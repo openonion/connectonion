@@ -235,13 +235,16 @@ function botChat(r, name) {
   const talks = liveHere() || botRemote();
   const log = el("ol", {class: "bot-log", "aria-live": "polite"},
     talks ? [] : [botEmpty(name, t("Talking to a Bot happens in REM on your Mac or from your paired phone."))]);
-  const panel = el("div", {class: "bot-panel", hidden: true}, [botSettings(r),
-    el("details", {}, [el("summary", {text: t("Role and notes")}), el("div", {class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path)})]),
-    botTasks(r)].filter(Boolean));
-  const gear = el("button", {type: "button", class: "ibtn", "aria-expanded": "false", "aria-label": t("Settings"), title: t("Settings")}, [icon("settings")]);
-  gear.onclick = () => { panel.hidden = !panel.hidden; gear.setAttribute("aria-expanded", String(!panel.hidden)); };
+  // Grok Bot's way (#3726 D9.4): the Bot's name opens its profile — who it is, what it runs on, its job and memory.
+  const panel = el("div", {class: "bot-panel", id: "bot-profile", hidden: true}, [botSettings(r),
+    el("details", {}, [el("summary", {text: t("Job")}), el("div", {class: "note", html: markdown(r.text, r.path)})]),
+    botMemory(r), botTasks(r)].filter(Boolean));
+  const who = el("button", {type: "button", class: "bot-who", "aria-expanded": "false", "aria-controls": "bot-profile",
+    title: t("Profile")}, [el("h1", {text: name}), el("span", {class: "bot-sub", text: r.title.split(" · ")[1] || ""})]);
+  who.onclick = () => { panel.hidden = !panel.hidden; who.setAttribute("aria-expanded", String(!panel.hidden)); };
+  const face = el("span", {class: "bot-face" + (r.bot?.running ? " working" : "")}, [botAvatar(r)]);
   const head = el("header", {class: "bot-head"}, [el("a", {href: "#view=bots", class: "bot-back", "aria-label": t("Bots"), text: "←"}),
-    botAvatar(r), el("h1", {text: name}), gear]);
+    face, who]);
   const chat = el("section", {class: "bot-chat", "aria-label": name}, [head, panel, log, botComposer(r, name, log)]);
   chat.botRefresh = () => botRefresh(r, name, log);
   if (liveHere()) chat.botRefresh();
@@ -252,6 +255,28 @@ function botTasks(r) {
   const work = (REM.bot_work?.[r.path] || []).filter(task => task.state !== "done");
   return work.length ? el("section", {}, [el("h2", {text: t("Open tasks")}), el("ul", {}, work.map(task => el("li", {}, [
     el("a", {href: "#view=open&task=" + encodeURIComponent(task.id), text: botVisibleText(task.title)})])))]) : null;
+}
+// What the Bot remembers, numbered as `co rem bots memory` numbers it; the owner drops a line or adds one here.
+function botMemory(r) {
+  const list = el("ol", {class: "bot-memory"}), memory = r.bot?.memory || [];
+  const draw = items => list.replaceChildren(...(items.length ? items.map((m, i) => el("li", {}, [
+    el("span", {text: m.text}), liveHere() ? botForget(r, i + 1, draw) : null])) : [el("li", {class: "bot-note", text: t("Nothing remembered yet.")})]));
+  draw(memory);
+  const add = el("input", {type: "text", class: "bot-remember", placeholder: t("Remember…"), "aria-label": t("Remember…")});
+  add.onkeydown = async event => {
+    if (event.key !== "Enter" || !add.value.trim()) return;
+    const reply = await hostPost("/rem/bots", {action: "remember", bot: botId(r), text: add.value.trim()});
+    if (reply.ok) { add.value = ""; r.bot.memory = reply.memory; draw(reply.memory); }
+  };
+  return el("section", {class: "bot-memory-wrap"}, [el("h2", {text: t("Memory")}), list, liveHere() ? add : null]);
+}
+function botForget(r, number, draw) {
+  const drop = el("button", {type: "button", class: "btn-quiet", text: t("Forget")});
+  drop.onclick = async () => {
+    const reply = await hostPost("/rem/bots", {action: "forget", bot: botId(r), number});
+    if (reply.ok) { r.bot.memory = reply.memory; draw(reply.memory); }
+  };
+  return drop;
 }
 function botEmpty(name, line) {
   return el("li", {class: "bot-empty"}, [el("p", {class: "bot-ask", text: t("{bot} · What should I do today?", {bot: name})}),
@@ -326,7 +351,8 @@ function botComposer(r, name, log) {
 Object.assign(UI.zh, {"Handed to {bot}": "已交给{bot}", "Queued for {bot}": "等待{bot}接手", "Running": "运行中", "Role and notes": "职责和备注", "Runtime": "运行环境",
   "Provider": "服务提供方", "Model": "模型", "Open tasks": "未完成的任务", "Send": "发送", "Message {bot}": "给{bot}发消息",
   "{bot} is working…": "{bot}正在处理…", "{bot} · What should I do today?": "{bot} · 今天要我做什么？", "Worked through 1 run": "做完了 1 轮",
-  "Worked through {n} runs": "做完了 {n} 轮", "Talking to a Bot happens in REM on your Mac or from your paired phone.": "在 Mac 上的 REM 或已配对的手机里和 Bot 对话。"});
+  "Worked through {n} runs": "做完了 {n} 轮", "Talking to a Bot happens in REM on your Mac or from your paired phone.": "在 Mac 上的 REM 或已配对的手机里和 Bot 对话。",
+  "Job": "职责", "Memory": "记忆", "Remember…": "记住一件事…", "Forget": "忘掉", "Nothing remembered yet.": "还没有记住任何事。", "Profile": "资料"});
 function railCell(tag, attrs, picture, name, word = name, badge = null) {
   const spoken = name.startsWith(word) ? name : word + " · " + name;
   return el(tag, { ...attrs, "aria-label": spoken, "data-name": name, ...(word === name ? {} : { title: name }) },

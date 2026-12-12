@@ -192,16 +192,21 @@ def test_bot_card_selects_runtime_and_refreshes_resumed_thread(tmp_path, monkeyp
     monkeypatch.setattr(coding_agents, '_run_codex', run)
     factory = host_agent_factory(tmp_path, tmp_path, model='claude-code')
     storage = SessionStorage(tmp_path / 'sessions.jsonl')
+    storage.bot_root = root        # the Bot's one session is its file (#3726 D9)
     for prompt in ('first', 'second', 'third'):
         if prompt == 'third':
-            with (root / 'bots/correspondence.md').open('a') as card:
-                card.write('Prefer afternoons.')
+            bots.remember(root, 'correspondence', 'Prefer afternoons.')
         input_handler(factory, storage, prompt, 3600, {'session_id': 'bot-correspondence'},
                       requester={'address': 'owner', 'level': 'admin'}, is_admin=True)
-    assert '## Notes' in calls[0]['prompt']
+    # D9.5: a new native session reads the Bot's job and memory; later turns resume it with just the words; a memory
+    # change is read again on the same native thread.
+    assert calls[0]['prompt'].startswith('# 往来管家') and calls[0]['prompt'].endswith('first')
     assert calls[1]['prompt'] == 'second'
     assert 'Prefer afternoons.' in calls[2]['prompt']
     assert [call['session_id'] for call in calls] == ['', 'thread-1', 'thread-1']
+    assert [m['content'] for m in bots.read_bot(root, 'correspondence')['session']['messages']
+            if m['role'] == 'user' and not m.get('internal')][-1] == 'third'
+    assert not (tmp_path / 'sessions.jsonl').exists() or 'bot-correspondence' not in (tmp_path / 'sessions.jsonl').read_text()
 
 
 def test_codex_bot_accepts_input_at_native_turn_boundary(tmp_path, monkeypatch):

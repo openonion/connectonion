@@ -192,13 +192,8 @@ def _entries(root, records, today, contexts, states, db, found):
                      'sender': _offered(senders, addresses, notices)})
     rows = _grouped(rows, owner, first)
     _waiting_counterparts(rows, records, found, owner, first)
-    from .bots import parse_card
-    active_roles = set()
-    for record in records:
-        if record['path'].startswith('bots/'):
-            fields = record.get('bot') or parse_card(record['text'])[0]
-            if fields.get('status', 'active') == 'active':
-                active_roles.add(fields.get('role'))
+    from .bots import active
+    active_roles = {bot.get('role') for bot in active(root)}   # from the Bot files (#3726 D9)
     for row in rows:
         cached = saved.get(headlines.cache_key(row), {})
         if isinstance(cached, str):

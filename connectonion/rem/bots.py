@@ -1,16 +1,20 @@
-"""Bots: the owner's role instances, one card each at bots/<slug>.md (#3636, #3601, #3707).
+"""Bots: one file each, bots/<slug>.json — one Bot, one session, one chat, its memory inside (#3726 D9).
 
-A Bot is a long-lived session on one of the owner's devices; its card is the part that lives in the notebook. The
-card is Markdown with a YAML header that code reads (role, pack version, status, skills, automations, and once bound
-the device, model and session id) and a body the Bot reads as its standing context: what it does, and the owner's
-notes.
+The owner, 2026-12-12: «每一个 BOT 就是一个 session……只有一个 session、一个 chat、一个 BOT。那 memory 也是在里面。»
+A Bot file holds, in our own Agent session structure:
 
-A role pack (bot_packs/<role>.md, shipped with the package) is the template a card is made from. Five are created
-on the first pass, as the owner asked (2026-12-01: "we create them, the user doesn't"); the other two wait to be
-asked for. A card that exists is never rewritten here: a rename, a note or a retirement is the owner's.
+    id, slug, name, title, avatar, role, pack, status        who it is
+    runtime {harness, provider, model}                         what it runs on, the owner's choice
+    instructions                                               its job, from the role pack, the owner may edit
+    memory [{kind, text, at}]                                  rules, preferences, facts and its work log
+    skills, automations
+    session {messages, trace, requester, ...}                  its one conversation
+    host {status, prompt, result, revision, ...}               the Host's own bookkeeping for that session
 
-OO Chat opens the ordinary Host session for each card.
-`co rem bots` and the night run call `provision`.
+At run time the Host converts the file into a native Codex or Claude Code session and resumes it by the native id its
+trace recorded (D9.5); the file stays the long-term record. The Host's SessionStorage reads and writes `bot-<slug>`
+here, so no second copy exists. A role pack (bot_packs/<role>.md) is the template a new Bot is made from; five are
+created on the first pass, the other two on request. A Bot that exists is never rewritten by provisioning.
 """
 
 import hashlib
@@ -60,23 +64,77 @@ def slug(role: str) -> str:
     return role.replace("_", "-")
 
 
-def card(pack: dict) -> str:
-    """A new Bot's card from its pack: the header code reads, then what the Bot reads as its standing context."""
-    automations = [{"name": a["name"], "when": a["when"], "on": False} for a in pack.get("automations") or []]
-    header = {"role": pack["role"], "pack": pack["version"], "status": "active", "icon": pack["icon"],
-              "harness": pack["harness"], "skills": pack["skills"], "automations": automations}
-    front = yaml.safe_dump(header, allow_unicode=True, sort_keys=False, default_flow_style=None, width=10_000)
-    notes = "## Notes\n\nThe owner's corrections and standing rules for this Bot. It reads them before every task.\n"
-    return f"---\n{front}---\n# {pack['name']} · {pack['title']}\n\n{pack['body']}\n\n{notes}"
+SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def bot_file(root, slug_: str) -> Path:
+    if not SLUG.fullmatch(slug_ or ""):
+        raise RemError("Invalid Bot.")
+    return Path(root) / "bots" / f"{slug_}.json"
+
+
+def read_bot(root, slug_: str) -> dict | None:
+    path = bot_file(root, slug_)
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def update_bot(root, slug_: str, change) -> dict:
+    """Read, change and write one Bot file under its own lock; `change` gets the current dict (or None)."""
+    import fcntl
+    path = bot_file(root, slug_)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(f".{slug_}.lock").open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+        data = change(current)
+        if data is not current or not path.is_file():
+            temp = path.with_name(f".{slug_}.json.tmp")
+            temp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            temp.replace(path)
+        return data
+
+
+def new_bot(pack: dict) -> dict:
+    """A new Bot from its role pack: identity, runtime, job, empty memory, an empty conversation."""
+    slug_ = slug(pack["role"])
+    return {"id": "bot-" + slug_, "slug": slug_, "name": pack["name"], "title": pack["title"], "avatar": pack["icon"],
+            "role": pack["role"], "pack": pack["version"], "status": "active",
+            "runtime": {"harness": pack["harness"], "provider": "", "model": ""},
+            "instructions": pack["body"], "memory": [], "skills": pack["skills"],
+            "automations": [{"name": a["name"], "when": a["when"], "on": False} for a in pack.get("automations") or []],
+            "session": {"session_id": "bot-" + slug_, "messages": [], "trace": []}, "host": {}}
+
+
+def _from_card(raw: str, pack: dict | None, slug_: str) -> dict:
+    """An a17/a18 card (bots/<slug>.md) as a Bot file: its header, its job, and its Notes as standing rules."""
+    fields, body = parse_card(raw)
+    head = next((line[2:].strip() for line in body.splitlines() if line.startswith("# ")), slug_)
+    name, _, title = head.partition(" · ")
+    job, _, notes = body.split("\n", 1)[-1].partition("## Notes")
+    rules = [line.strip()[2:].strip() for line in notes.splitlines() if line.strip().startswith("- ")]
+    bot = new_bot(pack) if pack else {"id": "bot-" + slug_, "slug": slug_, "memory": [], "skills": [], "automations": [],
+                                       "session": {"session_id": "bot-" + slug_, "messages": [], "trace": []}, "host": {}}
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return {**bot, "name": name.strip(), "title": title.strip() or bot.get("title", ""), "instructions": job.strip(),
+            "avatar": fields.get("icon", bot.get("avatar", "bot")), "role": fields.get("role", bot.get("role", "")),
+            "status": fields.get("status", "active"), "skills": fields.get("skills", bot.get("skills", [])),
+            "runtime": {"harness": fields.get("harness", bot.get("runtime", {}).get("harness", "codex")),
+                        "provider": fields.get("provider", ""), "model": fields.get("model", "")},
+            "memory": [{"kind": "rule", "text": rule, "at": stamp} for rule in rules]}
 
 
 def session_card(root, session_id):
-    slug = session_id.removeprefix("bot-")
-    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-        raise RemError("Invalid Bot session.")
-    raw = Notebook(root).read(f"bots/{slug}.md")
-    fields, body = parse_card(raw)
-    return fields, body, hashlib.sha256(raw.encode()).hexdigest()
+    """(runtime fields, what the Bot reads first, its revision) for a native session (#3726 D9.5)."""
+    bot = read_bot(root, session_id.removeprefix("bot-"))
+    if bot is None:
+        raise RemError("Unknown Bot.")
+    memory = "\n".join(f"- {m['text']}" for m in bot.get("memory", []))
+    body = f"# {bot['name']}\n\n{bot.get('instructions', '')}" + (f"\n\n## What you remember\n{memory}" if memory else "")
+    body += ("\n\n## Your memory\nTo remember something for later, run `co rem bots remember "
+             f"{bot['slug']} \"...\"`; to drop it, `co rem bots forget {bot['slug']} N` (N from `co rem bots memory {bot['slug']}`).")
+    runtime_ = bot.get("runtime", {})
+    fields = {key: value for key, value in runtime_.items() if value}
+    return fields, body, hashlib.sha256(body.encode() + json.dumps(runtime_, sort_keys=True).encode()).hexdigest()
 
 
 def configure(root, bot, harness, provider, model):
@@ -88,18 +146,29 @@ def configure(root, bot, harness, provider, model):
             raise RemError("Unknown Codex provider.")
     if harness == "claude-code" and provider not in ("", "anthropic", "bedrock", "vertex", "foundry"):
         raise RemError("Unknown Claude Code provider.")
-    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
-        if bot not in [row["record"].removesuffix(".md") for row in listing(root)]:
-            raise RemError("Unknown Bot.")
-        book = Notebook(root)
-        raw = book.read(bot + ".md")
-        header, sep, body = raw.removeprefix("---\n").partition("\n---\n")
-        fields = yaml.safe_load(header) if raw.startswith("---\n") and sep else None
-        if not isinstance(fields, dict):
-            fields, body = {}, raw
-        fields.update(harness=harness, provider=provider.strip(), model=model.strip())
-        book.write(bot + ".md", "---\n" + yaml.safe_dump(fields, allow_unicode=True, sort_keys=False) + "---\n" + body)
-    return fields
+    slug_ = str(bot).removeprefix("bots/")
+    if read_bot(root, slug_) is None:
+        raise RemError("Unknown Bot.")
+    runtime_ = {"harness": harness, "provider": provider.strip(), "model": model.strip()}
+    return update_bot(root, slug_, lambda data: {**data, "runtime": runtime_})["runtime"]
+
+
+def remember(root, slug_: str, text: str, kind: str = "rule") -> list:
+    if kind not in ("rule", "preference", "fact", "log") or not isinstance(text, str) or not text.strip():
+        raise RemError("Say what to remember.")
+    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if read_bot(root, slug_) is None:
+        raise RemError("Unknown Bot.")
+    return update_bot(root, slug_, lambda data: {**data, "memory": [*data.get("memory", []),
+                                                                     {"kind": kind, "text": text.strip(), "at": stamp}]})["memory"]
+
+
+def forget(root, slug_: str, number: int) -> list:
+    bot = read_bot(root, slug_)
+    if bot is None or not isinstance(number, int) or not 1 <= number <= len(bot.get("memory", [])):
+        raise RemError("No such memory.")
+    return update_bot(root, slug_, lambda data: {**data, "memory": [m for i, m in enumerate(data["memory"], 1)
+                                                                     if i != number]})["memory"]
 
 
 def _legacy_replies(root, bot, receipt_id):
@@ -133,30 +202,28 @@ def _legacy_messages(root, path):
 
 
 def seed(storage, session_id, owner, root=None):
+    """Give a Bot's one session its owner, and fold an a17 chat log (`.state/bots/<slug>/messages.jsonl`) into it once."""
     from ..network.host.session.storage import Session, session_owner
-    session = {"session_id": session_id, "requester": {"address": owner, "level": "admin"},
-               "messages": [], "trace": []}
     path = state_path(root, "bots/" + session_id[4:] + "/messages.jsonl") if root else None
 
-    def migrate(existing):
-        record = existing or Session(session_id=session_id, status="done", prompt="", session=session,
-                                     metadata={"bot": True, "title": session_id})
-        if path and path.is_file() and session_owner(record) != owner:
-            raise RemError("Cannot migrate messages into a session belonging to another owner.")
+    def claim(existing):
+        record = existing or Session(session_id=session_id, status="done", prompt="",
+                                     session={"session_id": session_id, "messages": [], "trace": []},
+                                     metadata={"bot": True})
+        if not session_owner(record):
+            record = record.model_copy(update={"session": {**record.session,
+                                                           "requester": {"address": owner, "level": "admin"}}})
         if path and path.is_file() and not record.metadata.get("a17_messages"):
-            return record.model_copy(update={
+            if session_owner(record) != owner:
+                raise RemError("Cannot migrate messages into a session belonging to another owner.")
+            record = record.model_copy(update={
                 "session": {**record.session, "messages": _legacy_messages(root, path) + record.session.get("messages", [])},
                 "metadata": {**record.metadata, "a17_messages": True}})
         return record
 
-    record = storage.atomic_update(session_id, migrate)
+    record = storage.atomic_update(session_id, claim)
     if path and path.is_file() and record.metadata.get("a17_messages"):
-        # The session commit survives a crash before rename. Serialize concurrent seeders, too.
-        def archive(committed):
-            if path.is_file():
-                path.replace(path.with_suffix(".migrated"))
-            return committed
-        storage.atomic_update(session_id, archive)
+        path.replace(path.with_suffix(".migrated"))
     return record
 
 
@@ -179,7 +246,7 @@ def host_owner(directory):
 
 
 def session_view(record, running=False) -> dict:
-    """What a Bot's page shows: its session as a chat (#3726 D8). The owner's and the Bot's own words in order,
+    """What a Bot's page shows: its one session as a chat (#3726 D8, D9). The owner's and the Bot's own words in order,
     each run's steps beside the reply they led to; the system prompt and internal reminders stay out."""
     session = (record.session if record else None) or {}
     messages = [{"role": m["role"], "text": m["content"]} for m in session.get("messages", [])
@@ -190,32 +257,45 @@ def session_view(record, running=False) -> dict:
         if event.get("type") == "provider_invocation" and event.get("invocationId"):
             steps.setdefault(event["invocationId"], {}).update(
                 {key: event[key] for key in ("status", "provider", "currentSummary", "elapsedMs") if key in event})
-    return {"messages": messages, "steps": list(steps.values()), "running": bool(running),
-            "title": (record.metadata or {}).get("title", "") if record else ""}
+    return {"messages": messages, "steps": list(steps.values()), "running": bool(running)}
+
+
+def _migrate_card(root, slug_: str, pack: dict | None, storage=None) -> bool:
+    """An a17/a18 card and its Host session become the Bot's one file; the card is kept beside it as `.md.migrated`."""
+    card_path = Path(root) / "bots" / f"{slug_}.md"
+    if not card_path.is_file() or bot_file(root, slug_).is_file():
+        return False
+    bot = _from_card(card_path.read_text(encoding="utf-8"), pack, slug_)
+    old = storage.legacy_get("bot-" + slug_) if storage is not None and hasattr(storage, "legacy_get") else None
+    if old is not None:
+        bot["session"] = {**(old.session or {}), "session_id": "bot-" + slug_}
+        bot["host"] = {key: value for key, value in old.model_dump(mode="json").items() if key not in ("session_id", "session")}
+    update_bot(root, slug_, lambda _: bot)
+    card_path.replace(card_path.with_suffix(".md.migrated"))
+    return True
 
 
 def provision(root: Path, roles=(), *, defaults: bool = True, storage=None, owner=None) -> dict:
-    """Create the cards that are missing: the default packs, plus any role asked for. Idempotent."""
+    """Create the Bots that are missing: the default packs, plus any role asked for. Idempotent. An a17/a18 card is
+    migrated into its Bot file instead of being created anew."""
     known = {pack["role"]: pack for pack in packs()}
     unknown = [role for role in roles if role not in known]
     if unknown:
         raise RemError(f"No role pack {unknown[0]!r}; choose from {', '.join(known)}")
     wanted = [role for role, pack in known.items() if defaults and pack["default"] or role in roles]
-    notebook, created, kept = Notebook(root), [], []
-    if storage is None:
-        from ..network.host.session.storage import SessionStorage
-        binding = host_binding(root)
-        directory = Path(binding.get("directory", root.parent))
-        owner = owner or host_owner(binding.get("trust_directory", root.parent))
-        if owner:
-            storage = SessionStorage(directory / "session_results.jsonl")
+    created, kept = [], []
+    for card_path in sorted((Path(root) / "bots").glob("*.md")):
+        _migrate_card(root, card_path.stem, known.get(card_path.stem.replace("-", "_")), storage)
     for role in wanted:
-        record = f"bots/{slug(role)}.md"
-        (kept if notebook.path(record).exists() else created).append(record)
-        if record in created:
-            notebook.write(record, card(known[role]))
-        if owner and storage is not None:
-            seed(storage, "bot-" + slug(role), owner, root)
+        slug_ = slug(role)
+        if bot_file(root, slug_).is_file():
+            kept.append(f"bots/{slug_}")
+        else:
+            update_bot(root, slug_, lambda current, pack=known[role]: current or new_bot(pack))
+            created.append(f"bots/{slug_}")
+    if owner and storage is not None:
+        for row in listing(root):
+            seed(storage, "bot-" + row["slug"], owner, root)
     return {"created": created, "kept": kept}
 
 
@@ -226,10 +306,13 @@ def provision_now(root: Path, roles=(), *, defaults: bool = True, **host) -> dic
 
 
 def first_pass(root: Path) -> dict | None:
-    """The night's step: create the default Bots once, the first time a notebook has none. Never again after that,
-    so a Bot the owner deleted stays deleted; `co rem bots provision` still brings one back on request."""
+    """The night's step: create the default Bots once, the first time a notebook has none (and migrate a17/a18 cards
+    the first time it meets them). A Bot the owner deleted stays deleted; `co rem bots provision` brings one back."""
     marker = state_path(root, "bots.json")
-    if read_json(marker, {}).get("provisioned") or Notebook(root).list("bots"):
+    folder = Path(root) / "bots"
+    if any(folder.glob("*.md")):
+        return provision(root, defaults=False)
+    if read_json(marker, {}).get("provisioned") or any(folder.glob("*.json")):
         return None
     result = provision(root)
     write_json(marker, {"provisioned": datetime.now(timezone.utc).isoformat(timespec="seconds"), **result})
@@ -237,13 +320,15 @@ def first_pass(root: Path) -> dict | None:
 
 
 def listing(root: Path) -> list[dict]:
-    """Every Bot card: its record, name line, and header fields."""
-    notebook = Notebook(root)
+    """Every Bot, from its file: its record (`bots/<slug>`), name and the fields code reads."""
     rows = []
-    for record in notebook.list("bots"):
-        fields, body = parse_card(notebook.read(record))
-        name = next((line[2:].strip() for line in body.splitlines() if line.startswith("# ")), Path(record).stem)
-        rows.append({"record": record, "name": name, **fields})
+    for path in sorted((Path(root) / "bots").glob("*.json")):
+        bot = json.loads(path.read_text(encoding="utf-8"))
+        rows.append({"record": f"bots/{bot['slug']}", "slug": bot["slug"], "name": bot["name"], "title": bot.get("title", ""),
+                     "role": bot.get("role", ""), "status": bot.get("status", "active"), "icon": bot.get("avatar", "bot"),
+                     "skills": bot.get("skills", []), "automations": bot.get("automations", []),
+                     "memory": bot.get("memory", []), "instructions": bot.get("instructions", ""),
+                     **{key: value for key, value in bot.get("runtime", {}).items() if value}})
     order = lambda row: ROLE_ORDER.index(row["role"]) if row.get("role") in ROLE_ORDER else len(ROLE_ORDER)
     return sorted(rows, key=lambda row: (order(row), row["record"]))
 
@@ -259,14 +344,14 @@ def _state(task: dict, bot: str) -> str:
 
 
 def bot_work(root: Path) -> dict:
-    """{bots/<slug>.md: [{id, title, state, at}]} for every task handed to a Bot, newest first; done ones capped."""
+    """{bots/<slug>: [{id, title, state, at}]} for every task handed to a Bot, newest first; done ones capped."""
     from .task_records import listing as tasks
     work = {}
     for task in tasks(root):
         bot = task.get("bot")
         if not bot:
             continue
-        record = bot if bot.endswith(".md") else bot + ".md"
+        record = bot.removesuffix(".md")
         history = task.get("history", [])
         work.setdefault(record, []).append({"id": task["id"], "title": task["title"], "state": _state(task, record),
                                             "at": history[-1]["at"] if history else ""})
