@@ -219,23 +219,92 @@ function botSettings(r) {
     ...[["Runtime", harness], ["Provider", provider], ["Model", model]].map(([label, control]) =>
       el("label", {}, [t(label), control])), liveHere() && save, status]);
 }
+// A Bot's page is its session (#3726 D8, owner 2026-12-12: «这个 BOT 它就是一个 session……跟 Grok bot 或者 ORCA 类似的那种
+// 结构»): the Bots on the left as Orca lists them, this Bot's conversation on the right as Grok shows one — the owner's
+// words in a bubble, the Bot's in plain text, the composer pinned below. Read and sent on the owner's Host.
 function botHome(r) {
-  const slug = botId(r).slice(5), work = (REM.bot_work?.[r.path] || []).filter(task => task.state !== "done");
-  const chat = REM.bot_host && el("a", {href: "https://chat.openonion.ai/" + encodeURIComponent(REM.bot_host) +
-    "/bot-" + encodeURIComponent(slug), target: "_blank", rel: "noopener noreferrer", class: "btn-act", text: t("Open chat")});
-  return el("article", {class: "bot-home"}, [
-    el("a", {href: "#view=bots", text: "← " + t("Bots")}),
-    el("h1", {}, [botAvatar(r), r.title.split(" · ")[0]]),
-    chat || el("p", {text: t("Connect your Host to open chat.")}),
-    botSettings(r),
-    el("details", {}, [el("summary", {text: t("Role and notes")}),
-      el("div", {class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path)})]),
-    work.length ? el("section", {}, [el("h2", {text: t("Open tasks")}),
-      el("ul", {}, work.map(task => el("li", {}, [el("a", {href: "#view=open&task=" + encodeURIComponent(task.id),
-        text: botVisibleText(task.title)})])))]) : null]);
+  const name = r.title.split(" · ")[0], others = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b));
+  const side = el("nav", {class: "bot-side", "aria-label": t("Bots")}, [el("ul", {class: "bot-cards"}, others.map(bot => {
+    const card = botCard(bot);
+    if (bot.path === r.path) card.querySelector(".bot-row").setAttribute("aria-current", "page");
+    return card;
+  }))]);
+  return el("div", {class: "bot-page"}, [side, botChat(r, name)]);
 }
-Object.assign(UI.zh, {"Handed to {bot}": "已交给{bot}", "Queued for {bot}": "等待{bot}接手", "Running": "运行中", "Open chat": "打开对话", "Role and notes": "职责和备注", "Runtime": "运行环境",
-  "Provider": "服务提供方", "Model": "模型", "Open tasks": "未完成的任务", "Connect your Host to open chat.": "连接主机后即可打开对话。"});
+function botChat(r, name) {
+  const log = el("ol", {class: "bot-log", "aria-live": "polite"},
+    liveHere() ? [] : [botEmpty(name, t("Talking to a Bot happens in REM on your Mac for now."))]);
+  const panel = el("div", {class: "bot-panel", hidden: true}, [botSettings(r),
+    el("details", {}, [el("summary", {text: t("Role and notes")}), el("div", {class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path)})]),
+    botTasks(r)].filter(Boolean));
+  const gear = el("button", {type: "button", class: "ibtn", "aria-expanded": "false", "aria-label": t("Settings"), title: t("Settings")}, [icon("settings")]);
+  gear.onclick = () => { panel.hidden = !panel.hidden; gear.setAttribute("aria-expanded", String(!panel.hidden)); };
+  const head = el("header", {class: "bot-head"}, [el("a", {href: "#view=bots", class: "bot-back", "aria-label": t("Bots"), text: "←"}),
+    botAvatar(r), el("h1", {text: name}), gear]);
+  const chat = el("section", {class: "bot-chat", "aria-label": name}, [head, panel, log, botComposer(r, name, log)]);
+  chat.botRefresh = () => botRefresh(r, name, log);
+  if (liveHere()) chat.botRefresh();
+  return chat;
+}
+function botTasks(r) {
+  const work = (REM.bot_work?.[r.path] || []).filter(task => task.state !== "done");
+  return work.length ? el("section", {}, [el("h2", {text: t("Open tasks")}), el("ul", {}, work.map(task => el("li", {}, [
+    el("a", {href: "#view=open&task=" + encodeURIComponent(task.id), text: botVisibleText(task.title)})])))]) : null;
+}
+function botEmpty(name, line) {
+  return el("li", {class: "bot-empty"}, [el("p", {class: "bot-ask", text: t("{bot} · What should I do today?", {bot: name})}),
+    line ? el("p", {class: "bot-note", text: line}) : null].filter(Boolean));
+}
+// One read of the session; while the Bot works, read again until its reply lands.
+async function botRefresh(r, name, log) {
+  if (log.botBusy) return;
+  log.botBusy = true;
+  const view = await hostPost("/rem/bots", {action: "session", bot: botId(r)});
+  log.botBusy = false;
+  if (!view.ok) { log.replaceChildren(el("li", {class: "bot-note", text: view.error || t(HOST_LOST_WORDS)})); return; }
+  const waiting = view.running || log.botSentAt && Date.now() - log.botSentAt < 120000 && botReplies(view) <= log.botRepliesBefore;
+  log.replaceChildren(...(view.messages.length ? view.messages.map(botMessage) : [botEmpty(name)]),
+    waiting ? el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}) : botStepsLine(view.steps));
+  log.lastElementChild?.scrollIntoView({block: "end"});
+  if (waiting && document.contains(log)) setTimeout(() => botRefresh(r, name, log), 1500);
+  else log.botSentAt = 0;
+}
+function botReplies(view) { return view.messages.filter(m => m.role === "assistant").length; }
+function botMessage(m) {
+  return m.role === "user" ? el("li", {class: "bot-msg mine"}, [el("p", {text: m.text})])
+    : el("li", {class: "bot-msg"}, [el("div", {class: "note", html: markdown(m.text, "")})]);
+}
+function botStepsLine(steps) {
+  const done = (steps || []).filter(step => step.status === "completed").length;
+  return done ? el("li", {class: "bot-steps", text: t(done === 1 ? "Worked through 1 run" : "Worked through {n} runs", {n: done})}) : null;
+}
+function botComposer(r, name, log) {
+  const box = el("textarea", {rows: 1, class: "bot-input", placeholder: t("Message {bot}", {bot: name}), "aria-label": t("Message {bot}", {bot: name}),
+    disabled: !liveHere()});
+  const go = el("button", {type: "button", class: "bot-send", "aria-label": t("Send"), title: t("Send"), disabled: true, text: "↑"});
+  const status = el("p", {class: "bot-note", role: "status"});
+  box.oninput = () => { go.disabled = !box.value.trim(); box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 200) + "px"; };
+  box.onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!go.disabled) go.click(); } };
+  go.onclick = async () => {
+    const text = box.value.trim();
+    go.disabled = box.disabled = true;
+    status.textContent = "";
+    log.botRepliesBefore = log.querySelectorAll(".bot-msg:not(.mine):not(.bot-thinking)").length;
+    log.querySelector(".bot-empty")?.remove();
+    log.append(botMessage({role: "user", text}), el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}));
+    const reply = await hostPost("/rem/bots", {action: "say", bot: botId(r), text});
+    box.disabled = false;
+    if (!reply.ok) { status.textContent = reply.error || t(HOST_LOST_WORDS); go.disabled = false; return; }
+    box.value = ""; box.oninput();
+    log.botSentAt = Date.now();
+    botRefresh(r, name, log);
+  };
+  return el("div", {class: "bot-compose"}, [el("div", {class: "bot-pill"}, [box, go]), status]);
+}
+Object.assign(UI.zh, {"Handed to {bot}": "已交给{bot}", "Queued for {bot}": "等待{bot}接手", "Running": "运行中", "Role and notes": "职责和备注", "Runtime": "运行环境",
+  "Provider": "服务提供方", "Model": "模型", "Open tasks": "未完成的任务", "Send": "发送", "Message {bot}": "给{bot}发消息",
+  "{bot} is working…": "{bot}正在处理…", "{bot} · What should I do today?": "{bot} · 今天要我做什么？", "Worked through 1 run": "做完了 1 轮",
+  "Worked through {n} runs": "做完了 {n} 轮", "Talking to a Bot happens in REM on your Mac for now.": "目前要在 Mac 上的 REM 里和 Bot 对话。"});
 function railCell(tag, attrs, picture, name, word = name, badge = null) {
   const spoken = name.startsWith(word) ? name : word + " · " + name;
   return el(tag, { ...attrs, "aria-label": spoken, "data-name": name, ...(word === name ? {} : { title: name }) },

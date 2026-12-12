@@ -487,13 +487,39 @@
 .task-question-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
 /* The shell supplies the available height, including its top bar and phone tabs. */
-.bot-home { max-width: var(--bot-measure); margin: var(--u4) auto; display: grid; gap: var(--u3); }
-.bot-home h1 { display: flex; align-items: center; gap: var(--u2); }
-.bot-home > .btn-act { justify-self: start; text-decoration: none; }
-.bot-home details { border-top: 1px solid var(--rule); padding-top: var(--u3); }
-.bot-home summary { cursor: pointer; font-weight: var(--w-bold); }
+/* A Bot's page is its session (#3726 D8): Orca's list on the left, Grok's conversation on the right. */
+.bot-page { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: var(--u4); min-height: calc(100vh - 120px); }
+.bot-side { border-right: var(--hair) solid var(--rule); padding-right: var(--u3); }
+.bot-side .bot-cards { padding: 0; }
+.bot-row[aria-current="page"] { background: var(--well); }
+.bot-chat { display: flex; flex-direction: column; max-width: var(--bot-measure); width: 100%; margin: 0 auto; min-height: 0; }
+.bot-head { display: flex; align-items: center; gap: var(--u3); padding: var(--u3) 0; border-bottom: var(--hair) solid var(--rule); }
+.bot-head h1 { flex: 1; margin: 0; font: var(--w-bold) var(--s-head)/var(--lh-head) var(--font); }
+.bot-back { display: none; color: var(--grey); text-decoration: none; }
+.bot-panel { display: grid; gap: var(--u3); padding: var(--u3) 0; border-bottom: var(--hair) solid var(--rule); }
+.bot-panel details summary { cursor: pointer; font-weight: var(--w-bold); }
 .bot-settings label { display: grid; grid-template-columns: minmax(6em, 1fr) 2fr; align-items: center; gap: var(--u2); margin: var(--u2) 0; }
-.bot-settings :is(input, select) { min-width: 0; padding: var(--u2); color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--radius); }
+.bot-settings :is(input, select) { min-width: 0; padding: var(--u2); color: var(--ink); background: var(--paper); border: var(--hair) solid var(--rule); border-radius: var(--radius); }
+.bot-log { flex: 1; list-style: none; margin: 0; padding: var(--u4) 0; display: flex; flex-direction: column; gap: var(--u4); }
+.bot-msg { max-width: 100%; color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-read) var(--font); }
+.bot-msg .note > :first-child { margin-top: 0; }
+.bot-msg .note > :last-child { margin-bottom: 0; }
+.bot-msg.mine { align-self: flex-end; max-width: 80%; padding: var(--u2) var(--u3); border-radius: var(--r-card); background: var(--well); }
+.bot-msg.mine p { margin: 0; white-space: pre-wrap; }
+.bot-thinking, .bot-steps, .bot-note { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
+.bot-empty { margin: auto 0; text-align: center; }
+.bot-ask { margin: 0; font: var(--w-bold) var(--s-display)/var(--lh-head) var(--font); color: var(--ink); }
+.bot-compose { position: sticky; bottom: 0; padding: var(--u3) 0 var(--u4); background: var(--paper); }
+.bot-pill { display: flex; align-items: flex-end; gap: var(--u2); padding: var(--u2) var(--u2) var(--u2) var(--u4); border: var(--hair) solid var(--rule); border-radius: var(--r-card); background: var(--paper); box-shadow: var(--e1); }
+.bot-input { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; padding: var(--u2) 0; background: transparent; color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
+.bot-send { flex: none; width: var(--control-size); height: var(--control-size); border: 0; border-radius: var(--round); background: var(--ink); color: var(--paper); font: var(--w-bold) var(--s-body)/1 var(--font); cursor: pointer; }
+.bot-send:disabled { background: var(--well); color: var(--grey); cursor: default; }
+@media (max-width: 860px) {
+  .bot-page { grid-template-columns: minmax(0, 1fr); }
+  .bot-side { display: none; }
+  .bot-back { display: inline; }
+  .bot-compose { bottom: calc(var(--control-size) + var(--u6)); }
+}
 .bot-running { width: .55rem; height: .55rem; border: 2px solid var(--green); border-radius: var(--round); flex-shrink: 0; }
 .bot-waiting { width: .55rem; height: .55rem; background: var(--amber); border-radius: var(--round); flex-shrink: 0; }
 

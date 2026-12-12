@@ -5238,25 +5238,36 @@ def test_recommended_bot_button_names_the_colleague_and_posts_its_record():
     assert result[2] == {"action": "run", "key": "row", "bot": "bots/correspondence"}
 
 
-def test_bot_page_links_to_the_same_session_in_snapshots_and_live():
+def test_a_bot_page_is_its_chat_inside_rem_in_snapshots_and_live():
+    """#3726 D8: the Bots beside the conversation, the conversation read from the session, a composer that sends only
+    on the live page; no OO Chat link anywhere."""
     page = TEMPLATE.read_text()
     code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
-                     for name in ["botSettings", "botHome"])
+                     for name in ["botSettings", "botHome", "botChat", "botTasks", "botEmpty", "botComposer"])
     result = _run_reader_js(code + r"""
-      const REM = {bot_host:"0xfern"}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
-      const botId = () => "bots/code", botAvatar = () => "icon", markdown = s => s;
+      const REM = {}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
+      const botOrder = () => 0, inCategory = () => [card], botCard = r => ({tag:"li", children:[{tag:"a", class:"bot-row",
+        setAttribute(k, v) { this[k] = v; }, children:[]}], querySelector() { return this.children[0]; }});
       const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean)});
       function nodes(n) {return typeof n === "object" ? [n,...n.children.flatMap(nodes)] : [];}
-      let live = false;
-      const liveHere = () => live;
+      let live = false, asked = [];
+      const liveHere = () => live, hostPost = (...args) => { asked.push(args); return new Promise(() => {}); };
+      const page = """ + json.dumps(page) + r""";
+      // botRefresh is async: take it whole, with its own keyword.
+      eval(page.match(/async function botRefresh\([\s\S]*?\n\}/)[0].replace("async function botRefresh", "botRefresh = async function"));
+      var botRefresh;
       console.log(JSON.stringify([false,true].map(value => {
-        live = value;
+        live = value; asked = [];
         const rendered = nodes(botHome(card));
-        const link = rendered.find(n => n.text === "Open chat");
-        return [link.href, link.target, rendered.some(n=>n.tag==="textarea"), rendered.find(n=>n.tag==="select").disabled];
+        return [rendered.some(n => n.href && String(n.href).includes("chat.openonion.ai")),
+                rendered.find(n => n.tag === "textarea").disabled || false,
+                rendered.find(n => n.tag === "nav")?.class, rendered.find(n => n.class === "bot-row")["aria-current"],
+                asked.map(([path, body]) => [path, body.action, body.bot])];
       })));
     """)
-    assert result == [["https://chat.openonion.ai/0xfern/bot-code", "_blank", False, disabled] for disabled in (True, False)]
+    assert result == [[False, True, "bot-side", "page", []],
+                      [False, False, "bot-side", "page", [["/rem/bots", "session", "bots/code"]]]]
 
 
 def test_bot_routes_open_in_public_from_shell():

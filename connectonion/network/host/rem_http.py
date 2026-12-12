@@ -551,8 +551,25 @@ async def _action(scope, receive, send, root, headers, routes):
             directory = routes.get("bot_trust_dir")
             operation = lambda: bots.provision_now(root, storage=routes.get("bot_storage"),
                                                    owner=bots.host_owner(directory) if directory else None)
+        elif body.get("action") in ("session", "say") and isinstance(body.get("bot"), str) and routes.get("bot_turn"):
+            # A Bot's page is its session, read and written here on the owner's own Host (#3726 D8).
+            session_id = "bot-" + body["bot"].removeprefix("bots/").removesuffix(".md")
+            if not routes["ensure_bot_owner"](session_id):
+                await _reply(send, 404, json.dumps({"error": "No such Bot"}), "application/json")
+                return
+            if body["action"] == "say":
+                text = body.get("text")
+                if not isinstance(text, str) or not text.strip():
+                    await _reply(send, 400, json.dumps({"error": "Write a message first"}), "application/json")
+                    return
+                say = local_bot_sender(routes)
+                operation = lambda: {"sent": say(session_id, text.strip()) is not False}
+            else:
+                registry, storage = routes["bot_registry"], routes["bot_storage"]
+                operation = lambda: bots.session_view(
+                    storage.get(session_id), (active := registry.get(session_id)) and active.status == "running")
         else:
-            await _reply(send, 400, json.dumps({"error": "Expected provision or configure"}), "application/json")
+            await _reply(send, 400, json.dumps({"error": "Expected provision, configure, session or say"}), "application/json")
             return
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
@@ -594,7 +611,9 @@ async def _action(scope, receive, send, root, headers, routes):
             or scope["path"] == "/rem/investigate" and (body.get("action", "status") == "run"
                                                         or body.get("action", "status") == "status"
                                                         and (result or {}).get("result") == "running")
-            or scope["path"] in ("/rem/talk", "/rem/translate-all")):
+            or scope["path"] in ("/rem/talk", "/rem/translate-all")
+            # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
+            or scope["path"] == "/rem/bots" and body.get("action") in ("session", "say")):
         if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
             await asyncio.to_thread(owner_changed, root, builds=("live",))

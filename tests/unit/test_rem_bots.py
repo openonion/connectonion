@@ -216,13 +216,15 @@ def test_owner_session_provision_and_configuration(root):
     assert not list(root.rglob('messages.jsonl'))
 
 
-def test_reader_uses_oo_chat(root):
+def test_the_bot_chat_is_inside_rem_and_reads_the_session(root):
+    """#3726 D8 (owner, 2026-12-12): «那个 BOT 不应该在 REM 里面吗？你为什么又打开了一个新的界面？» The Bot page talks to its
+    own session through the Host (`/rem/bots` session/say); it never sends the owner to OO Chat."""
     from connectonion.rem.reader import snapshot
     bots.provision(root)
     assert 'bot_chats' not in snapshot(root, today=True)
     script = (bots.PACKS.parent / 'reader_ui/scripts/rail_and_settings.js').read_text()
-    assert 'https://chat.openonion.ai/' in script
-    assert 'botComposer' not in script
+    assert 'https://chat.openonion.ai/' not in script
+    assert 'action: "session"' in script and 'action: "say"' in script
 
 
 def test_bot_session_question_answer(root):

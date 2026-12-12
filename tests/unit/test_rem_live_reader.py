@@ -1170,3 +1170,41 @@ def test_missing_generation_does_not_expose_unverified_file_link(host, cache):
     stable.write_text("previous release")
     (stable.parent / reader._manifest(host.root)["files"]["file.html"]).unlink()
     assert reader.page_path(host.root, "file.html") is None
+
+
+def test_a_bot_page_reads_and_writes_its_session(host, tmp_path, monkeypatch):
+    """#3726 D8 (owner, 2026-12-12): the Bot lives inside REM and its page is its session — the owner's words and the
+    Bot's replies, sent and read on the owner's own Host; no OO Chat window, no system prompt on the page."""
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.network.host.session.storage import Session
+    monkeypatch.setattr(reader, "owner_changed", Mock())
+    storage = SessionStorage(tmp_path / "sessions.jsonl")
+    storage.save(Session(session_id="bot-correspondence", status="done", prompt="", metadata={"title": "往来管家"},
+                         session={"messages": [{"role": "system", "content": "# Agent"},
+                                               {"role": "user", "content": "你好，你是谁？"},
+                                               {"role": "user", "content": "<system-reminder>Mode</system-reminder>", "internal": True},
+                                               {"role": "assistant", "content": "我是你的往来管家。"}],
+                                  "trace": [{"type": "provider_invocation", "invocationId": "codex:1", "status": "running"},
+                                            {"type": "provider_invocation", "invocationId": "codex:1", "status": "completed",
+                                             "provider": "codex"}],
+                                  "requester": {"address": "0x" + "a" * 64, "level": "admin"}}))
+    sent = []
+    def submit(session_id, prompt, *, local):
+        sent.append((session_id, prompt, local))
+        return True
+    host.routes.update(bot_turn=submit, ensure_bot_owner=lambda session_id: session_id == "bot-correspondence" and "0x",
+                       bot_storage=storage, bot_registry={})
+
+    def post(**body):
+        status, _, data = call(host.routes, "POST", "/rem/bots", cookie=f"co_rem={host.token}", body=json.dumps(body).encode())
+        return status, json.loads(data)
+
+    status, view = post(action="session", bot="bots/correspondence")
+    assert status == 200 and view["title"] == "往来管家" and not view["running"]
+    assert view["messages"] == [{"role": "user", "text": "你好，你是谁？"}, {"role": "assistant", "text": "我是你的往来管家。"}]
+    assert view["steps"] == [{"status": "completed", "provider": "codex"}]
+    status, reply = post(action="say", bot="bots/correspondence", text="  明天下午有空吗？ ")
+    assert status == 200 and reply == {"sent": True} and sent == [("bot-correspondence", "明天下午有空吗？", True)]
+    assert post(action="say", bot="bots/correspondence", text=" ")[0] == 400
+    assert post(action="session", bot="bots/nobody")[0] == 404
+    reader.owner_changed.assert_not_called()                  # a chat rebuilds no notebook page

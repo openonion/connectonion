@@ -166,12 +166,32 @@ def host_binding(root):
     return read_json(path, {}) if path else {}
 
 
+ADDRESS = re.compile(r"0x[0-9a-f]{64}")
+
+
 def host_owner(directory):
+    """The first real admin address: an admins.txt on a real Mac also held test leftovers like `0xadmintest`."""
     path = Path(directory) / "admins.txt"
     if path.is_file():
         return next((line.strip().lower() for line in path.read_text().splitlines()
-                     if line.strip() and not line.lstrip().startswith("#")), None)
+                     if ADDRESS.fullmatch(line.strip().lower())), None)
     return None
+
+
+def session_view(record, running=False) -> dict:
+    """What a Bot's page shows: its session as a chat (#3726 D8). The owner's and the Bot's own words in order,
+    each run's steps beside the reply they led to; the system prompt and internal reminders stay out."""
+    session = (record.session if record else None) or {}
+    messages = [{"role": m["role"], "text": m["content"]} for m in session.get("messages", [])
+                if m.get("role") in ("user", "assistant") and not m.get("internal")
+                and isinstance(m.get("content"), str) and m["content"].strip()]
+    steps = {}
+    for event in session.get("trace", []):
+        if event.get("type") == "provider_invocation" and event.get("invocationId"):
+            steps.setdefault(event["invocationId"], {}).update(
+                {key: event[key] for key in ("status", "provider", "currentSummary", "elapsedMs") if key in event})
+    return {"messages": messages, "steps": list(steps.values()), "running": bool(running),
+            "title": (record.metadata or {}).get("title", "") if record else ""}
 
 
 def provision(root: Path, roles=(), *, defaults: bool = True, storage=None, owner=None) -> dict:
