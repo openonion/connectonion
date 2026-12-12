@@ -158,7 +158,8 @@ function waitingRow(entry, home = false) {
   if (action) action.onclick = () => {
     if (recheck || !liveHere()) { location.hash = detail; return; }
     const panel = cardDraft(draft, { r: who, entries: [entry] });
-    panel.querySelector(".mail-write")?.click();
+    if (panel.querySelector(".mail-review")) openTaskPanel(draft.subject, panel, action);
+    else panel.querySelector(".mail-write")?.click();
   };
   return el("li", { class: "waiting-row" + (done ? " checked" : ""), "data-path": who.path }, [
     avatar(name), el("div", { class: "waiting-copy" }, [el("a", { class: "waiting-name", href: href(who), text: name }), subject]),
@@ -239,7 +240,9 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   const mailLink = mailboxLink(current);
   const cta = el("button", { type: "button", class: "bau-cta", text: t(draft ? "Open draft" : done ? "Undo" : "Done") });
   if (draft) cta.onclick = () => {
-    if (liveHere()) paper.querySelector(".mail-write").click();
+    const review = paper.querySelector(".mail-review");
+    if (review) review.scrollIntoView({block:"start"});
+    else if (liveHere()) paper.querySelector(".mail-write")?.click();
     else paper.querySelector(".qdraft").scrollIntoView();
   };
   else cta.onclick = () => { bauCloseEntry(current, !done); if (!done) advanceAfter(); };
@@ -257,8 +260,8 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   statusBox.append(laterBtn, ignoreBtn);
   side.appendChild(statusBox);
 
-  const agentBox = el("div", { class: "bau-dbox agent-dock" }, [
-    el("span", { class: "bau-dbox-k" }, [el("span", { class: "bau-dock-prompt", text: "> AGENT" }), el("span", { text: t("Delegate to agent") })])
+  const agentBox = el("div", { class: "bau-dbox bot-delegation" }, [
+    el("span", { class: "bau-dbox-k", text: t("Bots") })
   ]);
   const agentStatus = el("div", { class: "talk-slot" });
   const existingTask = rowTask(current);
@@ -339,12 +342,15 @@ function taskView(kind) {
     if (current) return bauRenderDetail(main, current, list, dir.id, tag);
   }
   const linked = curRoute.task;
-  if (linked) {
+  if (linked && privacyLevel !== "public") {
     const task = Object.values(REM.bot_work || {}).flat().find(row => row.id === linked);
     if (task) {
       main.appendChild(el("h2", {text: botVisibleText(task.title)}));
       const ask = REM.task_questions?.find(q => q.task === linked);
       if (ask) main.appendChild(taskQuestionRow(ask, {compact: true, answered: render}));
+      const owner = Object.keys(REM.bot_work).find(path => REM.bot_work[path].includes(task));
+      if (owner) main.appendChild(el("a", {href: "#r=" + encodeURIComponent(owner), text: t("Talk with {bot}", {bot: botName(owner)})}));
+      main.appendChild(el("a", {class: "hub-link", href: "#view=open", text: t("To-do")}));
       return;
     }
   }
@@ -609,6 +615,8 @@ function openApprovalSheet(items) {
   const sync = () => {confirm.disabled = busy || !rows.some(row => row.check.checked && !row.check.disabled);};
   for (const item of items) {
     if (item.kind === "flow") { list.appendChild(flowApprovalRow(item)); continue; }
+    const draft = item.kind === "reply" && REM.drafts?.find(d => d.id === item.draft_id);
+    if (editableMail(draft)) { list.appendChild(mailReview(draft)); continue; }
     const check = el("input", {type: "checkbox", "aria-label": item.to || item.title || item.kind});
     check.checked = !item.blocked;
     check.disabled = !!item.blocked;
@@ -989,6 +997,12 @@ Object.assign(UI.zh, {
   "Could not save the answer. Try again.": "回答未保存，请重试。"
 });
 function taskQuestionRow(card, {compact = false, answered} = {}) {
+  if (card.draft) {
+    const draft = REM.drafts?.find(d => d.id === card.draft.id && d.version === card.draft.version);
+    return el("li", {class:"task-question"}, [el("strong", {text:card.title}),
+      el("p", {text:card.question}), editableMail(draft) ? mailReview(draft, answered)
+        : el("p", {text: draft && ["sent","held"].includes(draft.status) ? approvalStatus(draft) : t("Draft unavailable")})]);
+  }
   const status = el("p", { role: "status", tabindex: "-1" });
   const choices = el("div", { class: "task-question-choices" });
   const item = el(compact ? "div" : "li", { class: "task-question" }, [
@@ -1005,7 +1019,7 @@ function taskQuestionRow(card, {compact = false, answered} = {}) {
       for (const choice of choices.children) choice.disabled = true;
       const reply = await hostPost("/rem/task-answer", { task: card.task, revision: card.revision, option });
       if (reply.ok) {
-        REM.task_questions = REM.task_questions.flatMap(row => row.task === card.task ? (reply.question ? [reply.question] : []) : [row]);
+        REM.task_questions = (REM.task_questions || []).flatMap(row => row.task === card.task ? (reply.question ? [reply.question] : []) : [row]);
         if (answered) { answered(); return; }
         if (reply.question) {
           const next = taskQuestionRow(reply.question);

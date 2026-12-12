@@ -544,3 +544,48 @@
 @media (max-width: 640px) {
   .waiting-row .waiting-handoff { grid-column: 2 / -1; grid-row: 3; }
 }
+
+/* One scrollable conversation. The composer occupies its own row on both screen sizes. */
+#main:has(> .bot-page) { max-width: 1080px; width: 100%; }
+.bot-page { height: calc(100dvh - 120px); min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.bot-chat { min-width: 0; }
+.bot-log, .bot-side { overflow-y: auto; min-height: 0; }
+.bot-panel { max-height: 48dvh; overflow-y: auto; }
+.bot-compose { position: static; flex: none; }
+.bot-log { padding-bottom: var(--u4); }
+.bot-log > li { flex: none; }
+.bot-log .task-question { border-top: var(--hair) solid var(--rule); padding: var(--u3) 0; }
+.bot-ask { font-size: var(--s-head); text-wrap: balance; }
+.bot-avatar { border-radius: var(--radius); width: 40px; height: 40px; color: var(--ink); background: var(--well); }
+.bot-correspondence { color: var(--green); background: var(--viridian-wash); }
+.bot-research { color: var(--ink); background: var(--fill-chip); }
+.bot-product { color: var(--amber); background: var(--tint-amber); }
+.bot-code { color: var(--grey); background: var(--well); }
+.bot-delegation .btn-quiet, .bot-delegation .row-more-btn { color: var(--ink); }
+.memory-recent, .connection-summary { display: flex; justify-content: space-between; align-items: center; gap: var(--u3); padding: var(--u3) 0; }
+.memory-recent span { color: var(--grey); flex: none; }
+.memory-recent strong { overflow-wrap: anywhere; }
+.connection-summary > div { flex: 1; }
+.connection-summary .set-note { white-space: normal; }
+.connection-group, .hub h2 { margin: var(--u4) 0 var(--u2); font-size: var(--s-body); }
+@media (max-width: 860px) {
+  .bot-page { height: calc(100dvh - 154px - env(safe-area-inset-bottom)); }
+  .bot-compose { padding-bottom: var(--u2); }
+}
+.mail-review {
+  display: grid; gap: var(--u3); margin: var(--u3) 0; padding: var(--u4); min-width: 0;
+  border: var(--hair) solid var(--rule); border-radius: var(--radius); color: var(--ink); background: var(--paper);
+}
+.mail-review label { display: grid; gap: var(--u1); color: var(--grey); min-width: 0; }
+.mail-review input, .mail-review textarea { width: 100%; min-width: 0; box-sizing: border-box; color: var(--ink); resize: vertical; }
+.mail-review div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--u2); overflow-wrap: anywhere; }
+.mail-review p:empty { display: none; }
+.bot-log .task-question { width: 100%; min-width: 0; }
+
+.bot-page .bot-chat { max-width: none; }
+.bot-side .bot-row[aria-current="page"] { border-inline-start: 3px solid var(--green); }
+.bot-side .bot-line { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@media (max-width: 860px) {
+  .bot-chat .bot-panel { max-height: none; }
+  .bot-panel:not([hidden]) ~ .bot-compose, .bot-panel:not([hidden]) ~ .bot-log { display: none; }
+}

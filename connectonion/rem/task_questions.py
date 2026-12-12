@@ -34,8 +34,10 @@ def _card(task):
     if not bot.startswith("bots/") and (ask["from"] != LOCAL or not ask["options"]):
         return None
     line = event["text"]
-    request = dict(event["keys"]).get("request")
-    return {**({"request": request} if request else {}),
+    fields = dict(event["keys"])
+    request = fields.get("request")
+    draft = {"kind": "email", "id": fields["draft_id"], "version": fields["version"]} if fields.get("draft_id") else None
+    return {**({"draft": draft} if draft else {}), **({"request": request} if request else {}),
             "session": session, "bot": bot if bot.startswith("bots/") else None, "q": ask["q"], "task": task["id"],
             "title": task["title"], "question": ask["text"], "options": ask["options"],
             "revision": hashlib.sha256(line.encode("utf-8")).hexdigest()}
@@ -46,7 +48,39 @@ def pending(root):
 
 
 def chat_question(root, session_id):
-    return next((q for q in pending(root) if q["session"] == session_id and not q.get("request")), None)
+    questions = [q for q in pending(root) if q["session"] == session_id and not q.get("request") and not q.get("draft")]
+    return questions[0] if len(questions) == 1 else None
+
+
+def sent_draft(root, saved):
+    """The mail lock is held. A held message is not delivered until the provider accepts it."""
+    if saved.get("channel", "mail") != "mail":
+        return
+    for card in pending(root):
+        if card.get("draft") != {"kind": "email", "id": saved["id"], "version": saved["version"]}:
+            continue
+        task = task_records.read(root, card["task"])
+        task["history"].append(task_records._history_line(None, "owner", "answer",
+                              {"q": card["q"], "value": "sent", "draft": saved["id"]}))
+        if not task_records._summary(task["history"])["asking"]:
+            task["history"].append(task_records._history_line(None, "owner", "done", {"draft": saved["id"]}))
+        task_records._save(root, task)
+
+
+def session_questions(root, session_id):
+    return [q for q in pending(root) if q["session"] == session_id]
+
+
+def say(root, session_id, text, send, task=None, revision=None):
+    # An explicit answer goes through the same durable outbox as To-do.
+    if task or revision:
+        card = next((q for q in session_questions(root, session_id)
+                     if q["task"] == task and q["revision"] == revision and not q.get("request")), None)
+        if not card:
+            raise RemError("This question has changed. Refresh the conversation.")
+        answer(root, task, revision, text, bot_turn=send)
+        return {"sent": True, "answered": task}
+    return {"sent": send(session_id, text) is not False}
 
 
 def answer_input(root, session_id, prompt):
@@ -107,6 +141,8 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
             if chat:
                 return None
             raise RemError("This question has changed or already been answered. Refresh Today.")
+        if card.get("draft"):
+            raise RemError("Review and send this email from the draft.")
         if not option.strip() or not chat and card["options"] and option not in card["options"]:
             raise RemError("Choose one of the options shown on this question.")
         latest = datetime.fromisoformat(task["history"][-1]["at"])

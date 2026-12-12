@@ -1,9 +1,11 @@
 function connectionSummary() {
   if (REM.shared || !REM.connections) return null;
-  const active = REM.connections.filter(row => row.state !== "Not connected");
-  const label = active.map(row => t(row.name) + " " + (["Expired", "Stale", "Read failed"].includes(row.state) ? "⚠" : "✓")).join(" · ");
+  const count = states => REM.connections.filter(row => states.includes(row.state)).length;
+  const label = [t("{n} verified", {n: REM.connections.filter(row => row.state === "Connected" && row.last_read).length}),
+    t("{n} need attention", {n: count(["Expired", "Stale", "Read failed"])}),
+    t("{n} available to add", {n: count(["Not connected"])})].join(" · ");
   const link = el("a", { class: "set-row connection-summary", href: "#view=connections" }, [
-    el("span", { class: "set-k", text: t("Connections") }), el("span", { class: "set-note", text: label || t("No services connected") }), icon("right")]);
+    el("div", {}, [el("strong", {text: t("Connections")}), el("div", {class: "set-note", text: label})]), el("strong", {text: t("Add source")}), icon("right")]);
   link.onclick = () => { document.getElementById("settings").close(); closeNav(); };
   return link;
 }
@@ -30,7 +32,10 @@ function connectionAction(row, label, settings = false) {
     };
     return button;
   }
-  if (settings && (!row.fix || !liveHere())) return el("code", { class: "source-quiet-command", text: row.command });
+  if (row.state === "Connected" && row.last_read) return el("span", {text:""});
+  if (settings && (!row.fix || !liveHere())) return el("details", {}, [
+    el("summary", {text:t(row.state === "Not connected" ? "Connect on computer" : "Reconnect on computer")}),
+    el("code", {class:"source-quiet-command", text:row.command})]);
   return sourceFixButton(row.fix, label, settings ? row.command : "", row.id);
 }
 
@@ -48,13 +53,23 @@ function connectionsPage(main) {
   const back = el("button", { type: "button", class: "link-btn", text: t("Settings") });
   back.onclick = openSettings;
   main.replaceChildren(back, el("h1", { text: t("Connections") }));
-  for (const row of rows) {
-    const label = row.state === "Not connected" ? "Connect" : "Reconnect";
-    const state = row.state !== "Stale" ? t(row.state) : row.fix === "session_import" ? t("Session files waiting for import") : row.since
-      ? t("Stale since {date}", { date: row.since }) : t("No new reads for {n} days", { n: row.days });
-    main.appendChild(el("div", { class: "set-row connection-service", id: "connection-" + row.id }, [
-      el("div", {}, [el("strong", { text: t(row.name) }), el("div", { class: "set-note", text: state })]),
-      connectionAction(row, t(label) + " " + t(row.name), true)]));
+  const section = row => ["Expired", "Stale", "Read failed"].includes(row.state) ? "Needs attention"
+    : ["mail", "calendar"].includes(row.group) ? "Mail and calendars"
+    : ["codex", "claude-code"].includes(row.id) ? "AI sessions"
+    : ["notion", "asana"].includes(row.id) ? "Work apps" : "Messaging";
+  for (const name of ["Needs attention", "Mail and calendars", "Messaging", "Work apps", "AI sessions"]) {
+    const groupRows = rows.filter(row => section(row) === name);
+    if (!groupRows.length) continue;
+    main.appendChild(el("h2", {class: "connection-group", text: t(name)}));
+    for (const row of groupRows) {
+      const label = row.state === "Not connected" ? "Connect" : "Reconnect";
+      const state = row.state === "Connected" && !row.last_read ? t("Credentials saved")
+        : row.state !== "Stale" ? t(row.state) : row.fix === "session_import" ? t("Session files waiting for import") : row.since
+        ? t("Stale since {date}", { date: row.since }) : t("No new reads for {n} days", { n: row.days });
+      main.appendChild(el("div", { class: "set-row connection-service", id: "connection-" + row.id }, [
+        el("div", {}, [el("strong", { text: t(row.name) }), el("div", { class: "set-note", text: row.last_read ? state + " · " + t("Last read") + " " + row.last_read.slice(0,10) : state })]),
+        connectionAction(row, t(label) + " " + t(row.name), true)]));
+    }
   }
   if (filtered.length) main.appendChild(el("a", { href: "#view=connections", text: t("All connections") }));
 }
@@ -71,7 +86,10 @@ async function refreshConnections() {
 }
 
 Object.assign(UI.zh, {
+  "{n} connected": "已连接 {n} 项", "{n} need attention": "{n} 项需处理", "{n} available to add": "可添加 {n} 项",
+  "Add source": "添加来源", "Mail and calendars": "邮件与日历", "Messaging": "聊天", "AI sessions": "智能体会话", "Work apps": "工作应用",
   "Session files waiting for import": "有会话文件等待导入", "Sync {service}": "同步 {service}", "Sync now": "立即同步", "Syncing…": "正在同步…", "Synced": "已同步", "Retry sync": "重试同步",
+  "Connect on computer": "在电脑上连接", "Reconnect on computer": "在电脑上重新连接",
   "Use the live reader to fix this.": "请在实时阅读器中处理。", "{n} need your attention": "{n} 件等你处理", "1 needs your attention": "1 件等你处理",
   "Continue in Terminal": "请在终端中继续", "All connections": "全部连接", "Connections": "连接", "No services connected": "尚未连接服务", "Advanced": "高级", "Connect your mailbox": "连接你的邮箱",
   "Connect a calendar": "连接日历", "Reconnect {service}": "重新连接 {service}", "Connected": "已连接",

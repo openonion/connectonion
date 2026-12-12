@@ -106,3 +106,9 @@ Exact last line: `159 passed in 20.31s`
 `git diff --check` and syntax checking the complete embedded reader JavaScript
 also passed. The final independent code recheck found no remaining significant
 issue in the reviewed changes; its rendered-coverage gap remains open.
+
+## Reviewing an email in the live reader
+
+A prepared email with a revision has its own Send action in the review sheet. Review the sender account, To, Cc, Bcc, subject, reply and outgoing attachments together. Retained files on the original message are separate. Select a file to include it in the reply. The reader accepts up to 3 MB total per draft.
+
+Save persists edits locally for owner review. Each save compares the revision of the displayed draft, including the recipient lists and file metadata. A stale page must reload. Send checks the revision again. A reply in the approval queue retains the ten-minute hold and Undo. Direct sends outside that queue do not have an undo window. The Host verifies the contents of each selected file before passing its path to the mail provider.

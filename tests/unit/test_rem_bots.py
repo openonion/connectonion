@@ -598,3 +598,61 @@ def test_a_bot_chat_is_not_titled_as_a_c_program():
         "Build and verify the requested C program"
     assert provider_task_title("compile hello.c and run it") == "Build and verify the requested C program"
     assert provider_task_title("write a C program that prints primes") == "Build and verify the requested C program"
+
+
+def test_chat_answer_and_done_share_the_handoff_history(root, monkeypatch):
+    from connectonion.rem import tasks, task_questions, threads
+    bots.provision(root)
+    Notebook(root).write("people/fern.md", "# Fern\n")
+    key = "people/fern.md\nResearch the options"
+    work = dict(key=key, keys=[key], record="people/fern.md", title="Fern", text="Research the options")
+    monkeypatch.setattr(tasks, "unfinished", lambda *args: work)
+    turns = []
+    send = lambda *args: turns.append(args)
+    run = tasks.dispatch(root, key, bot="bots/research", bot_turn=send)
+    task = run["decision_task"]
+    task_records.ask(root, task, "bots/research", "Where?", options=["PC", "Cloud"], from_="bot-research")
+    card, = task_questions.pending(root)
+    assert task_questions.say(root, "bot-research", "Other topic", send)["sent"]
+    assert task_questions.pending(root) == [card]
+    with pytest.raises(RemError):
+        task_questions.say(root, "bot-code", "PC", send, task, card["revision"])
+    task_questions.say(root, "bot-research", "PC", send, task, card["revision"])
+    with pytest.raises(RemError):
+        task_questions.say(root, "bot-research", "PC", send, task, card["revision"])
+    assert turns[1:] == [("bot-research", "Other topic"), ("bot-research", "PC")]
+    assert not task_questions.pending(root)
+    monkeypatch.setattr(threads, "_matching_keys", lambda root, key: [key])
+    threads.set_state(root, key, "done")
+    assert bots.bot_work(root)["bots/research"][0]["state"] == "done"
+    threads.set_state(root, key, "open")
+    assert [e["verb"] for e in task_records.read(root, task)["history"]] == [
+        "create", "hand", "ask", "answer", "done", "reopen"]
+
+
+def test_bot_refuses_unavailable_device(root):
+    from connectonion.rem.policy_own import this_device
+    bots.provision(root)
+    bots.configure(root, "bots/code", "codex", "", "", this_device())
+    with pytest.raises(RemError, match="Host"):
+        bots.configure(root, "bots/code", "codex", "", "", "devices/unknown")
+    assert bots.read_bot(root, "code")["runtime"]["device"] == this_device()
+
+
+def test_handoff_queues_during_maintenance_then_delivers_once(root, monkeypatch):
+    from connectonion.rem import tasks
+    from connectonion.rem.files import maintenance_lock
+    bots.provision(root)
+    key = "people/fern.md\nVerify dates"
+    work = dict(key=key, keys=[key], record="people/fern.md", title="Fern", text="Verify dates")
+    monkeypatch.setattr(tasks, "unfinished", lambda *args: work)
+    turns = []
+    send = lambda *args: turns.append(args)
+    with maintenance_lock(root):
+        for _ in range(2):
+            result = tasks.dispatch(root, key, bot="bots/research", bot_turn=send)
+            assert result["result"] == "queued" and "decision_task" not in result
+    assert not turns
+    tasks.retry_bot_queue(root, send)
+    tasks.retry_bot_queue(root, send)
+    assert len(turns) == 1 and turns[0][1].startswith("Task t-")

@@ -790,7 +790,8 @@ class Outlook:
 
     def reply(self, email_id: str, body: str, send_at: str = None, *,
               attachments: list = None, cc: str = None, bcc: str = None,
-              reply_all: bool = False, draft: bool = False, return_receipt: bool = False) -> str | dict:
+              reply_all: bool = False, draft: bool = False, return_receipt: bool = False,
+              to: str = None, subject: str = None) -> str | dict:
         """Reply to an email, immediately or at a scheduled time, or save the
         reply to Drafts in the same thread for the owner to finish and send.
 
@@ -838,6 +839,10 @@ class Outlook:
         # collection replaces it, so the original Cc is read and kept first.
         action = "replyAll" if reply_all else "reply"
         extra = {}
+        if to:
+            extra["toRecipients"] = self._recipients(to)
+        if subject:
+            extra["subject"] = subject
         if cc:
             kept = self._original_cc_without_me(email_id) if reply_all else []
             extra["ccRecipients"] = kept + self._recipients(cc)

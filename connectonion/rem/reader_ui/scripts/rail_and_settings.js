@@ -147,7 +147,20 @@ function memoryHub() {
   find.onkeydown = event => { if (event.key === "Enter" && find.value.trim()) location.hash = "q=" + encodeURIComponent(find.value.trim()); };
   const graph = el("a", { href: "#view=graph", class: "hub-graph" }, [icon("activity"), el("span", { text: t("Knowledge graph") })]);
   const changes = el("a", { href: "#view=changes", class: "hub-link" }, [icon("activity"), el("span", { class: "hub-name", text: t("Memory changes") })]);
-  hubPage(t("Memory"), MEMORY_SECTIONS, [el("div", { class: "hub-top" }, [find, graph])], [changes]);
+  const recent = weekChanges().slice(0, 3);
+  const activity = ["projects", "people"].flatMap(c => [...inCategory(c)].sort(byActivity).slice(0, 2));
+  const link = (row, detail) => el("a", {class: "memory-recent", href: href(row)}, [
+    el("strong", {text: row.title}), el("span", {text: detail})]);
+  const top = [el("div", {class: "hub-top"}, innerWidth <= 860 ? [find, graph] : [graph])];
+  if (recent.length) top.push(el("h2", {text: t("Pages updated this week")}),
+    ...recent.map(({r, day}) => link(r, day)));
+  if (!activity.length && !recent.length && !REM.shared)
+    top.push(el("a", {class:"btn-line", href:"#view=connections", text:t("Connect a source to start building memory") + " →"}));
+  top.push(changes);
+  if (activity.length) top.push(el("h2", {text: t("Recent activity")}),
+    ...activity.map(r => link(r, label(r.category))));
+  top.push(el("h2", {text: t("Browse memory")}));
+  hubPage(t("Memory"), MEMORY_SECTIONS, top);
 }
 // Each card opens one conversation. Task decisions are shared with To-do.
 function botId(r) { return r.path.replace(/\.md$/, ""); }
@@ -158,13 +171,16 @@ function botVisibleText(text) {
     return line;
   }).join("\n");
 }
-function botAvatar(r) { return el("span", { class: "bot-avatar bot-" + (r.bot?.role || "custom"), "aria-hidden": "true" }, [icon(r.bot?.icon || "bot")]); }
+function botAvatar(r) {
+  const role = r.bot?.role || "custom";
+  const glyph = {research: "search", code: "terminal", correspondence: "mail", product: "layers", context_manager: "list-todo"};
+  return el("span", {class: "bot-avatar bot-" + role, "aria-hidden": "true"}, [icon(glyph[role] || r.bot?.icon || "bot")]);
+}
 // The chief of staff first, then the specialists in the packs' order; a Bot of the owner's own making after them.
 const BOT_ROLES = ["context_manager", "correspondence", "research", "product", "code", "marketing", "creator_ops"];
 function botOrder(r) { const i = BOT_ROLES.indexOf(r.bot?.role); return i < 0 ? BOT_ROLES.length : i; }
 function botsHub() {
-  const lastTime = r => r.bot?.at || 0;
-  const bots = [...inCategory("bots")].sort((a, b) => lastTime(b) - lastTime(a) || botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
+  const bots = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
   const main = document.getElementById("main");
   if (!bots.length) {
     const make = el("button", { type: "button", class: "btn-act", "data-action": "", text: t("Create the default Bots") });
@@ -187,8 +203,13 @@ function botsArrive(tries = 0) {
     if (latest?.as_of && latest.as_of !== REM.as_of && !latest.building || tries > 30) reloadOnto(); else botsArrive(tries + 1);
   }, 1500);
 }
+const BOT_JOB = {
+  context_manager: "Organise tasks and follow up", correspondence: "Draft replies and arrange meetings",
+  research: "Compare sources and check facts", product: "Turn feedback into product decisions",
+  code: "Review code and investigate bugs"
+};
 function botCard(r) {
-  const line = botVisibleText(r.bot?.last) || t("Ready"), when = r.bot?.at && new Date(r.bot.at * 1000).toISOString(), status = r.bot?.status || "active";
+  const line = r.bot?.running ? t("Running") : botVisibleText(r.bot?.last) || t(BOT_JOB[r.bot?.role] || "Ready"), when = r.bot?.at && new Date(r.bot.at * 1000).toISOString(), status = r.bot?.status || "active";
   return el("li", { class: "bot-card" + (status === "active" ? "" : " " + status) }, [
     el("a", { href: "#r=" + encodeURIComponent(r.path), class: "bot-row" }, [botAvatar(r),
       el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: r.title.split(" · ")[0] }), el("span", { class: "bot-line", text: line })]),
@@ -203,20 +224,26 @@ function botSettings(r) {
   const harness = el("select", {disabled: !liveHere()}, [
     el("option", {value: "codex", text: "Codex"}), el("option", {value: "claude-code", text: "Claude Code"})]);
   harness.value = r.bot.harness === "claude" ? "claude-code" : r.bot.harness || "codex";
-  const field = key => el("input", {type: "text", value: r.bot[key] || "", disabled: !liveHere()});
+  const local = REM.bot_device || "";
+  const device = el("select", {disabled: !liveHere()}, [
+    el("option", {value: local, text: [local.split("/").pop(), t("This computer")].filter(Boolean).join(" · ")}),
+    ...(liveHere() ? inCategory("devices") : []).filter(d => d.path.replace(/(?:\.policy)?\.md$/, "") !== local)
+      .map(d => el("option", {value: d.path, disabled: true, text: d.title + " · " + t("Host unavailable")}))
+  ]);
+  const field = key => el("input", {type: "text", value: r.bot[key] || "", placeholder: t("Harness default"), disabled: !liveHere()});
   const provider = field("provider"), model = field("model");
   const status = el("span", {role: "status"});
   const save = el("button", {type: "button", class: "btn-quiet", text: t("Save")});
   save.onclick = async () => {
     save.disabled = true;
-    const settings = {harness: harness.value, provider: provider.value.trim(), model: model.value.trim()};
+    const settings = {device: device.value, harness: harness.value, provider: provider.value.trim(), model: model.value.trim()};
     const reply = await hostPost("/rem/bots", {action: "configure", bot: botId(r), ...settings});
     if (reply.ok) Object.assign(r.bot, settings);
     status.textContent = reply.ok ? t("Saved") : reply.error;
     save.disabled = false;
   };
   return el("details", {class: "bot-settings"}, [el("summary", {text: t("Settings")}),
-    ...[["Runtime", harness], ["Provider", provider], ["Model", model]].map(([label, control]) =>
+    ...[["Device", device], ["Harness", harness], ["Provider", provider], ["Model", model]].map(([label, control]) =>
       el("label", {}, [t(label), control])), liveHere() && save, status]);
 }
 // A Bot's page is its session (#3726 D8, owner 2026-12-12: «这个 BOT 它就是一个 session……跟 Grok bot 或者 ORCA 类似的那种
@@ -243,9 +270,17 @@ function botChat(r, name) {
     title: t("Profile")}, [el("h1", {text: name}), el("span", {class: "bot-sub", text: r.title.split(" · ")[1] || ""})]);
   who.onclick = () => { panel.hidden = !panel.hidden; who.setAttribute("aria-expanded", String(!panel.hidden)); };
   const face = el("span", {class: "bot-face" + (r.bot?.running ? " working" : "")}, [botAvatar(r)]);
+  const gear = el("button", {type: "button", class: "ibtn", title: t("Bot settings"), "aria-label": t("Bot settings")}, [icon("settings")]);
+  gear.onclick = () => {
+    if (!panel.hidden && panel.querySelector(".bot-settings").open) return who.click();
+    if (panel.hidden) who.click();
+    panel.querySelector(".bot-settings").open = true;
+    panel.querySelector("select").focus();
+  };
   const head = el("header", {class: "bot-head"}, [el("a", {href: "#view=bots", class: "bot-back", "aria-label": t("Bots"), text: "←"}),
-    face, who]);
+    face, who, gear]);
   const chat = el("section", {class: "bot-chat", "aria-label": name}, [head, panel, log, botComposer(r, name, log)]);
+  log.bot = botId(r);
   chat.botRefresh = () => botRefresh(r, name, log);
   if (liveHere()) chat.botRefresh();
   else if (botRemote()) botFollow(botId(r), view => botDraw(name, log, view));
@@ -290,14 +325,59 @@ async function botRefresh(r, name, log) {
   log.botBusy = false;
   if (!view.ok) { log.replaceChildren(el("li", {class: "bot-note", text: view.error || t(HOST_LOST_WORDS)})); return; }
   const waiting = view.running || log.botSentAt && Date.now() - log.botSentAt < 120000 && botReplies(view) <= log.botRepliesBefore;
+  if (view.questions) {
+    log.questions = view.questions;
+    REM.task_questions = [...(REM.task_questions || []).filter(q => q.bot !== botId(r)), ...view.questions];
+  }
+  if (log.pending && !view.messages.slice(log.before).some(m => m.role === "user" && m.text === log.pending)) {
+    view.messages.push({role: "user", text: log.pending});
+  } else log.pending = "";
   botDraw(name, log, {...view, running: waiting});
   if (waiting && document.contains(log)) setTimeout(() => botRefresh(r, name, log), 1500);
   else log.botSentAt = 0;
 }
 function botDraw(name, log, view) {
-  log.replaceChildren(...(view.messages.length ? view.messages.map(botMessage) : [botEmpty(name)]),
-    view.running ? el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}) : botStepsLine(view.steps));
-  log.lastElementChild?.scrollIntoView({block: "end"});
+  const items = view.messages.map(m => botMessage({...m, text:botVisibleText(m.text)}));
+  if (!items.length && !view.running) {
+    items.push(botEmpty(name));
+    if (liveHere() && privacyLevel !== "public") {
+      const picks = threadEntries().filter(e => waitingOnYou(e) && !e.t?.quiet && !todayRow(e)?.quiet && !handed(rowTask(e))
+        && todayRow(e)?.recommended_bot === log.bot && !todayRow(e).closed).slice(0, 3);
+      for (const entry of picks) {
+        const status = el("span", {role: "status"});
+        const button = el("button", {type: "button", class: "btn-line", text: waitingTitle(entry)});
+        button.onclick = () => {
+          button.disabled = true;
+          handOver(entry, log.bot, render, null, status);
+        };
+        items.push(el("li", {}, [button, status]));
+      }
+    }
+  }
+  if (view.running) items.push(el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}));
+  else if (!log.questions?.length) items.push(botStepsLine(view.steps));
+  const review = log.querySelector(".mail-review");
+  if (review && (review.dataset.dirty || review.disabled || review.contains(document.activeElement))) return;
+  for (const card of privacyLevel === "public" ? [] : log.questions || []) {
+    items.push(taskQuestionRow(card, {answered: () => log.closest(".bot-chat")?.botRefresh()}));
+  }
+  if (liveHere() && privacyLevel !== "public" && REM.drafts?.length) {
+    const seen = new Set((log.questions || []).map(q => q.draft?.id));
+    for (const entry of threadEntries()) {
+      if (rowTask(entry)?.bot !== log.bot || todayRow(entry)?.closed) continue;
+      const draft = threadDraft(entry);
+      if (editableMail(draft) && !seen.has(draft.id)) {
+        seen.add(draft.id);
+        items.push(el("li", {class:"task-question"}, [mailReview(draft)]));
+      }
+    }
+  }
+  const position = log.scrollTop;
+  log.replaceChildren(...items.filter(Boolean));
+  const first = log.querySelector(".mail-review");
+  if (!first) log.scrollTop = log.scrollHeight;
+  else if (review) log.scrollTop = position;
+  else first.closest("li").scrollIntoView({block:"start"});
 }
 // On the remote link the reader is a sandboxed frame in O Chat: O Chat holds the Bot's session with its own chat
 // hook (the same send and receive as its chat page) and posts each change here; the reader posts what the owner types.
@@ -313,6 +393,12 @@ function botFollow(bot, draw) {
 }
 function botReplies(view) { return view.messages.filter(m => m.role === "assistant").length; }
 function botMessage(m) {
+  const match = m.role === "user" && /^Task (t-[A-Z0-9]{26})\n\n/.exec(m.text);
+  if (match) {
+    const task = Object.values(REM.bot_work || {}).flat().find(row => row.id === match[1]);
+    const title = task ? botVisibleText(task.title) : t("View task");
+    return el("li", {class: "bot-msg mine"}, [el("a", {href: "#view=open&task=" + match[1], text: title})]);
+  }
   return m.role === "user" ? el("li", {class: "bot-msg mine"}, [el("p", {text: m.text})])
     : el("li", {class: "bot-msg"}, [el("div", {class: "note", html: markdown(m.text, "")})]);
 }
@@ -339,16 +425,43 @@ function botComposer(r, name, log) {
       box.value = ""; box.disabled = false; box.oninput();
       return;
     }
-    const reply = await hostPost("/rem/bots", {action: "say", bot: botId(r), text});
+    const matching = (log.questions || []).filter(q => !q.request && !q.draft && q.options.includes(text));
+    const question = matching.length === 1 ? matching[0] : null;
+    const answer = question ? {task: question.task, revision: question.revision} : {};
+    const reply = await hostPost("/rem/bots", {action: "say", bot: botId(r), text, ...answer});
     box.disabled = false;
-    if (!reply.ok) { status.textContent = reply.error || t(HOST_LOST_WORDS); go.disabled = false; return; }
+    if (!reply.ok || reply.sent === false) {
+      log.querySelector(".bot-thinking")?.remove();
+      log.lastElementChild?.remove();
+      status.textContent = reply.error || t("Message not sent. Try again.");
+      go.disabled = false;
+      return;
+    }
+    log.pending = text;
+    log.before = Math.max(0, log.querySelectorAll(".bot-msg:not(.bot-thinking)").length - 1);
     box.value = ""; box.oninput();
     log.botSentAt = Date.now();
     botRefresh(r, name, log);
   };
   return el("div", {class: "bot-compose"}, [el("div", {class: "bot-pill"}, [box, go]), status]);
 }
-Object.assign(UI.zh, {"Handed to {bot}": "已交给{bot}", "Queued for {bot}": "等待{bot}接手", "Running": "运行中", "Role and notes": "职责和备注", "Runtime": "运行环境",
+Object.assign(UI.zh, {
+  "Last read": "上次读取", "{n} verified": "已验证 {n} 项", "From": "发件人", "To": "收件人", "Cc": "抄送", "Bcc": "密送",
+  "Subject": "主题", "Attachments": "附件", "Original attachments": "原邮件附件", "Clear Cc": "清空抄送",
+  "Send to {count} recipients?": "发送给以下 {count} 位收件人？", "{count} recipients": "共 {count} 位收件人",
+  "No file attached. Send anyway?": "正文提到了附件，但还没有添加。仍要发送吗？",
+  "Attachments exceed 3 MB": "附件总大小超过 3 MB", "Draft unavailable": "草稿暂不可用", "Reply body": "正文",
+  "{agent} · 1 handoff": "{agent} · 1 项委派", "{agent} · {n} handoffs": "{agent} · {n} 项委派",
+  "Requesting handoff to {bot}": "正在请求{bot}接手", "{bot} needs your answer": "{bot}等你回答",
+  "Connect a source to start building memory": "连接数据源，开始积累记忆",
+  "This computer": "本机", "Device": "运行设备", "Harness": "执行工具", "Bot settings": "助手设置",
+  "Host unavailable": "尚未连接运行服务", "Harness default": "使用执行工具默认值", "Save": "保存",
+  "Knowledge graph": "知识图谱", "Recent activity": "最近动态", "Browse memory": "浏览记忆",
+  "Pages updated this week": "本周更新的页面", "View task": "查看任务", "Message not sent. Try again.": "消息未发出，请重试。",
+  "Organise tasks and follow up": "整理待办，跟进进度", "Draft replies and arrange meetings": "起草回复，协调会议",
+  "Compare sources and check facts": "比较方案，核对来源", "Turn feedback into product decisions": "整理反馈，梳理产品需求",
+  "Review code and investigate bugs": "审查代码，排查问题",
+  "Handed to {bot}": "已交给{bot}", "Queued for {bot}": "等待{bot}接手", "Running": "运行中", "Role and notes": "职责和备注", "Runtime": "运行环境",
   "Provider": "服务提供方", "Model": "模型", "Open tasks": "未完成的任务", "Send": "发送", "Message {bot}": "给{bot}发消息",
   "{bot} is working…": "{bot}正在处理…", "{bot} · What should I do today?": "{bot} · 今天要我做什么？", "Worked through 1 run": "做完了 1 轮",
   "Worked through {n} runs": "做完了 {n} 轮", "Talking to a Bot happens in REM on your Mac or from your paired phone.": "在 Mac 上的 REM 或已配对的手机里和 Bot 对话。",
@@ -570,7 +683,13 @@ function renderSettings() {
   advanced.ontoggle = () => {
     if (advanced.open && !advancedOpen && !MODELS_BUSY) askModels();
   };
-  foot.replaceChildren(...[summary, language, el("div", { id: "settings-lang-progress" }, langParts().parts), theme, advanced].filter(Boolean));
+  const botPrefs = liveHere() && inCategory("bots").length && el("details", {class: "bot-panel"}, [
+    el("summary", {text: t("Bots")}), ...inCategory("bots").map(bot => {
+      const editor = botSettings(bot);
+      editor.querySelector("summary").textContent = bot.title.split(" · ")[0];
+      return editor;
+    })]);
+  foot.replaceChildren(...[summary, botPrefs, language, el("div", { id: "settings-lang-progress" }, langParts().parts), theme, advanced].filter(Boolean));
   const state = document.getElementById("rem-state");
   state.replaceChildren(icon("moon"));
   state.setAttribute("aria-label", t("REM status") + " · " + words);

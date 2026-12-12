@@ -83,8 +83,9 @@ def _reply(root, item, body, release_at):
     write_json(drafts.path(root, saved['id']), {**saved, 'body': text, 'status': 'held'})
     receipt = None
     if saved['provider'] == 'outlook' and saved.get('channel', 'mail') == 'mail':
-        receipt = drafts.mail_client('outlook').reply(saved['in_reply_to'], text, cc=saved.get('cc') or None,
-                                                     send_at=release_at, return_receipt=True)
+        fields = drafts.envelope(root, saved)
+        client = drafts.mail_client('outlook', attachments=True) if fields.get("attachments") else drafts.mail_client('outlook')
+        receipt = client.reply(saved['in_reply_to'], text, **fields, send_at=release_at, return_receipt=True)
         if not isinstance(receipt, dict) or not receipt.get('id'):
             raise RemError('Outlook did not return a scheduled message id')
     return {**item, 'body': text, 'blocked': False, 'status': 'held', 'release_at': release_at, 'receipt': receipt}
@@ -179,9 +180,9 @@ def expire_asks(root, at=None):
                 for row in flow.expire(root, at) if row['ref'] in waiting]
 
 
-def approve(root, ids, *, bodies=None):
+def approve(root, ids, *, bodies=None, revisions=None):
     with maintenance_lock(root):
-        return _approve(root, ids, bodies=bodies)
+        return _approve(root, ids, bodies=bodies, revisions=revisions)
 
 
 def send_direct(root, draft_id):
@@ -212,7 +213,7 @@ def _waking_hours(root, moment):
     return local.replace(hour=WAKING, minute=0, second=0, microsecond=0).astimezone(moment.tzinfo) if local.hour < WAKING else moment
 
 
-def _approve(root, ids, *, bodies=None, by='owner', release_at=None):
+def _approve(root, ids, *, bodies=None, by='owner', release_at=None, revisions=None):
     release_at = (release_at or service.now() + timedelta(minutes=10)).isoformat()
     available = {item['id']: item for item in outcomes(root)}
     queue = read_json(state_path(root, 'approvals.json'), {})
@@ -227,6 +228,11 @@ def _approve(root, ids, *, bodies=None, by='owner', release_at=None):
         try:
             if item is None:
                 raise RemError('This outcome is no longer current; reload Today')
+            if item["kind"] == "reply":
+                saved = read_json(drafts.path(root, item["draft_id"]), {})
+                revision = (revisions or {}).get(key)
+                if (revision or saved.get("reviewed")) and revision != drafts.mail_revision(saved):
+                    raise RemError("The draft changed. Reload before sending.")
             value = ACTIONS[item['kind']](root, item, (bodies or {}).get(key), release_at)
             results.append(_save(root, queue, {**value, 'by': by}))
         except (RemError, ValueError, RequestException, HTTPError, HttpError) as error:
@@ -340,4 +346,6 @@ def _deliver(root, item, at):
     if saved.get('version') == item['version'] and saved.get('status') == 'held':
         write_json(drafts.path(root, item['draft_id']), {**saved, 'status': 'sent', 'sent_at': at.isoformat(),
                                                       'sent_receipt': item['receipt']})
+        from .task_questions import sent_draft
+        sent_draft(root, saved)
     return item['receipt']

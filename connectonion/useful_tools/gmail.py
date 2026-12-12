@@ -975,7 +975,8 @@ class Gmail(GmailMailbox):
         return f"Email sent successfully to {to}. Message ID: {sent_message['id']}"
 
     def reply(self, email_id: str, body: str, cc: str = None, bcc: str = None,
-              attachments: list = None, reply_all: bool = False, draft: bool = False) -> str | dict:
+              attachments: list = None, reply_all: bool = False, draft: bool = False, *,
+              to: str = None, subject: str = None) -> str | dict:
         """Reply to an email in its thread, optionally with CC, BCC, files, everyone, or as a draft.
 
         Args:
@@ -993,7 +994,8 @@ class Gmail(GmailMailbox):
         from contextlib import ExitStack
         from email.mime.text import MIMEText
 
-        recipient, subject, cc, threading, thread_id = self._reply_envelope(email_id, cc, reply_all)
+        recipient, original_subject, cc, threading, thread_id = self._reply_envelope(email_id, cc, reply_all)
+        recipient, subject = to or recipient, subject or original_subject
         if draft:
             self._require_draft_write_scope()
             message = self._reply_draft_message(body, attachments or [])

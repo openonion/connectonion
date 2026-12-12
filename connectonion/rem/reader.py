@@ -775,6 +775,7 @@ def _bot_data(root, records, *, public):
     with its last words and whether it is working, read from the same file its session lives in."""
     from ..network.trust.tools import get_self_address
     from .store_build import PRIVATE
+    from .policy_own import this_device
     rows = bots.listing(root)
     if not rows:
         return {}
@@ -790,12 +791,12 @@ def _bot_data(root, records, *, public):
                         "text": row["instructions"],
                         "updated": datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds"),
                         "bot": {key: row[key] for key in ("role", "status", "icon", "skills", "automations", "harness",
-                                                          "provider", "model") if key in row}
+                                                          "provider", "model", "device") if key in row}
                                | {"memory": [] if public else row["memory"], "last": bots.preview(last, 240),
                                   "running": (bot.get("host") or {}).get("status") == "running",
                                   "at": stamp if last else None}})
     binding = bots.host_binding(root)
-    return {"bot_host": binding.get("address") or get_self_address(root.parent),
+    return {"bot_device": None if public else this_device(), "bot_host": binding.get("address") or get_self_address(root.parent),
             "bot_work": {} if public else bots.bot_work(root)}
 
 

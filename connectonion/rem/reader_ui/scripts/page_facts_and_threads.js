@@ -624,6 +624,121 @@ function writerMessage(message) {
     el("div", { class: "writer-msg-head", text: [sourceSender(message), message.time && fmtTime(message.time), message.subject].filter(Boolean).join(" · ") }),
     el("div", { class: "writer-msg-text", text: message.excerpt ? message.excerpt + (message.truncated ? "…" : "") : t("Message text unavailable") })]);
 }
+function editableMail(draft) {
+  return draft?.revision && draft.status === "prepared" && !draft.channel_defect && liveHere() &&
+    !REM.shared && privacyLevel !== "public";
+}
+function mailReview(draft, onSent) {
+  const form = el("fieldset", {class: "mail-review private", "data-level": draft.private ? "sensitive" : "personal"});
+  const fields = {}, files = [...(draft.files || [])];
+  let revision = draft.revision;
+  for (const [key, label] of Object.entries({from:"From", to:"To", cc:"Cc", bcc:"Bcc", subject:"Subject", body:"Reply body"})) {
+    const input = fields[key] = el(["subject","from"].includes(key) ? "input" : "textarea",
+      {class:"control-field", rows:key === "body" ? 6 : 1, "aria-label":t(label)});
+    input.value = draft[key] || "";
+    input.readOnly = key === "from";
+    form.append(el("label", {}, [el("span", {text:t(label)}), input]));
+  }
+  const scope = el("strong", {role:"status"});
+  const recipients = () => ["to","cc","bcc"].flatMap(key => fields[key].value.split(",")).filter(s => s.trim());
+  function recount() {
+    for (const key of ["to","cc","bcc"]) fields[key].rows = Math.min(6, Math.ceil(fields[key].value.length / 38) || 1);
+    scope.textContent = t("{count} recipients", {count:recipients().length});
+  }
+  form.oninput = () => { form.dataset.dirty = "yes"; recount(); };
+  recount();
+  const clear = el("button", {type:"button", class:"btn-quiet", text:t("Clear Cc")});
+  clear.onclick = () => { fields.cc.value = ""; form.oninput(); };
+  form.append(el("div", {}, [scope, clear]));
+  const link = (file, source) => el("a", {target:"_blank", rel:"noopener", text:file.name + " · " + file.size + " B",
+    href:"/rem/attachment?id=" + encodeURIComponent(source)});
+  const originals = writerMail(draft).original?.files || [];
+  if (originals.length) form.append(el("div", {}, [el("strong", {text:t("Original attachments")}),
+    ...originals.map(file => link(file, file.source))]));
+  const list = el("div"), upload = el("input", {type:"file", multiple:"", "aria-label":t("Attachments")});
+  function drawFiles() {
+    list.replaceChildren(...files.map((file, i) => {
+      const remove = el("button", {type:"button", class:"btn-quiet", text:t("Remove")});
+      remove.onclick = () => { files.splice(i, 1); form.oninput(); drawFiles(); };
+      return el("div", {}, [file.id ? link(file, "draft:" + draft.id + ":" + file.id + ":" + file.name)
+        : el("span", {text:file.name + " · " + file.size + " B"}), remove]);
+    }));
+  }
+  upload.onchange = () => { form.oninput(); files.push(...upload.files); upload.value = ""; drawFiles(); };
+  drawFiles();
+  const status = el("p", {role:"status"});
+  const save = el("button", {type:"button", class:"btn-quiet", text:t("Save reply")});
+  const send = el("button", {type:"button", class:"btn-act", text:t("Send")});
+  form.append(el("label", {}, [el("span", {text:t("Attachments")}), upload]), list, el("div", {}, [save,send]), status);
+  async function submit(deliver) {
+    if (form.disabled) return;
+    if (files.reduce((sum, f) => sum + f.size, 0) > 3000000) return status.textContent = t("Attachments exceed 3 MB");
+    if (deliver) {
+      const summary = ["from","to","cc","bcc","subject"].filter(key => fields[key].value)
+        .map(key => fields[key].getAttribute("aria-label") + " · " + fields[key].value);
+      summary.push(t("Attachments") + " · " + (files.map(file => file.name).join(", ") || "0"));
+      if (!files.length && /attach|附件/i.test(fields.body.value)) summary.push(t("No file attached. Send anyway?"));
+      if (!confirm([t("Send to {count} recipients?", {count:recipients().length}), ...summary].join("\n"))) return;
+    }
+    form.disabled = true;
+    status.textContent = t("Working…");
+    const edit = {revision, files:[]};
+    for (const key of ["to","cc","bcc","subject","body"]) edit[key] = fields[key].value;
+    for (const file of files) {
+      if (file.id) { edit.files.push(file); continue; }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let raw = "";
+      for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      edit.files.push({name:file.name, data:btoa(raw)});
+    }
+    const saved = await hostPost("/rem/draft", {action:"save", id:draft.id, edit});
+    if (!saved.ok || !saved.revision) return status.textContent = saved.error || t("Could not update draft");
+    delete form.dataset.dirty;
+    revision = saved.revision;
+    Object.assign(draft, saved);
+    files.splice(0, files.length, ...saved.files);
+    drawFiles();
+    if (!deliver) return status.textContent = t("Reply saved for approval");
+    const item = (REM.approval_outcomes || []).find(i => i.kind === "reply" && i.draft_id === draft.id);
+    const response = item ? await hostPost("/rem/approve", {ids:[item.id], revisions:{[item.id]:revision}})
+      : await hostPost("/rem/draft", {action:"send", id:draft.id, revision});
+    const result = item ? response.results?.find(i => i.id === item.id) : {status:"sent"};
+    if (!response.ok || !["sent","held","scheduled"].includes(result?.status))
+      return status.textContent = response.error || result?.error || t("Could not update draft");
+    draft.status = result.status;
+    if (item) {
+      REM.approval_outcomes = REM.approval_outcomes.filter(i => i.id !== item.id);
+      REM.approval_pending = [...(REM.approval_pending || []), {...item, ...result}];
+    }
+    form.replaceChildren(el("p", {role:"status", text:(result.status === "sent" ? t("Sent") : approvalStatus(result)) + " · " + fields.to.value}));
+    if (result.status === "held") {
+      const undo = el("button", {type:"button", class:"btn-quiet", text:t("Undo")});
+      undo.onclick = async () => {
+        undo.disabled = true;
+        const response = await hostPost("/rem/approve", {action:"undo", ids:[item.id]});
+        const row = response.results?.[0];
+        if (row?.status !== "cancelled") {
+          undo.disabled = false;
+          status.textContent = row?.error || response.error || t("Could not update draft");
+          return;
+        }
+        REM.approval_pending = REM.approval_pending.filter(i => i.id !== item.id);
+        REM.approval_outcomes.push(item);
+        draft.status = "prepared";
+        form.replaceWith(mailReview(draft, onSent));
+      };
+      form.append(undo, status);
+      status.textContent = "";
+    }
+    if (result.status === "sent") onSent?.();
+  }
+  function run(deliver) {
+    submit(deliver).catch(error => { status.textContent = error.message; }).finally(() => { form.disabled = false; });
+  }
+  save.onclick = () => run(false);
+  send.onclick = () => run(true);
+  return form;
+}
 function openWriter(draft, who, onSend, onFix, answers = {}) {
   const to = mailbox(draft.to);
   // The letter is editable text with REM's open questions as chips in it, as on the card (#3312 F): a chip reads
@@ -972,6 +1087,8 @@ function remDid(draft) {
     : t("REM drafted this reply from the thread.");
 }
 function replyDraftCard(draft, onSent, person, extra = {}) {
+  if (editableMail(draft) && !draft.slots?.length) return el("div", {}, [
+    extra.ask ? el("p", {text:extra.ask}) : null, mailReview(draft, onSent), extra.triage || null]);
   const parts = draft.body.split(/(\[[^\]]*(?:\]|$)|［[^］]*(?:］|$)|【[^】]*(?:】|$))/g);
   const fills = {}, filled = () => parts.every((part, i) => !/^(?:\[|［|【)/.test(part) || fills[i])
     ? parts.map((part, i) => fills[i] ?? part).join("") : null;

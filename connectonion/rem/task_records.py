@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -247,7 +248,7 @@ def _next_q(history: list[dict]) -> str:
     return f'q{1 + max(numbers, default=0)}'
 
 
-def ask(root: Path, task_id: str, who: str, text: str, *, options=(), from_: str = '', at=None) -> str:
+def ask(root: Path, task_id: str, who: str, text: str, *, options=(), from_: str = '', at=None, draft_id=None) -> str:
     """Put one question to the owner, stored once in this task; returns its id, `t-…#q<n>`.
 
     `from_` is where the answer goes back to: the asking session's address. The session keeps no copy of the
@@ -256,7 +257,14 @@ def ask(root: Path, task_id: str, who: str, text: str, *, options=(), from_: str
     with maintenance_lock(root):
         task = read(root, task_id)
         q = _next_q(task['history'])
-        task['history'].append(_history_line(at, who, 'ask', {
+        draft = {}
+        if draft_id:
+            from . import drafts
+            saved = drafts._current(root, draft_id)
+            if saved.get('channel', 'mail') != 'mail' or saved.get('status') != 'prepared':
+                raise RemError('This email is not ready for review.')
+            draft = {'draft_id': draft_id, 'version': saved['version']}
+        task['history'].append(_history_line(at, who, 'ask', {**draft,
             'q': q, 'from': from_ or None, 'text': text, 'options': json.dumps(list(options), ensure_ascii=False)}))
         _save(root, task)
     return f'{task_id}#{q}'
@@ -447,6 +455,25 @@ def _add_hand(root, plan, lines, key, receipt):
     plan.add(task_id, receipt.get('by') or 'owner', 'hand',
              _when(root, 'tasks', receipt, 'queued_at', 'started_at'), bot=bot, receipt=receipt.get('id'), **fields)
     return task_id
+
+
+def sync_thread(root, keys, state):
+    """While holding the thread maintenance lock, project the owner's mark onto linked Tasks."""
+    from .tasks import directory, identity
+    verb = {"open": "reopen", "done": "done", "ignored": "ignore"}.get(state)
+    if not verb:
+        return
+    linked = {read_json(directory(root, identity(key)) / "receipt.json", {}).get("decision_task")
+              for key in keys}
+    for task_id in linked - {None}:
+        task = read(root, task_id)
+        if task["status"] == state:
+            continue
+        history = task["history"]
+        # Answers can have a logical timestamp ahead of wall time.
+        stamp = max(datetime.now(timezone.utc), datetime.fromisoformat(history[-1]["at"]) + timedelta(seconds=1))
+        history.append(_history_line(stamp.strftime("%Y-%m-%dT%H:%M:%SZ"), "owner", verb, {"via": "thread"}))
+        _save(root, task)
 
 
 def record_hand(root, receipt):

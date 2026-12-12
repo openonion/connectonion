@@ -55,10 +55,10 @@ def test_connections_page_renders_scoped_import_stall_and_absolute_command(tmp_p
       const REM = {connections: """ + json.dumps(services) + """};
       const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
       const liveHere = () => false, route = () => ({}), openSettings = () => {};
-      const main = {replaceChildren() {}, rows: [], appendChild(row) {this.rows.push(row.children);}};
+      const main = {replaceChildren() {}, rows: [], appendChild(row) {if (row.tag === "div") this.rows.push(row.children);}};
       connectionsPage(main);
       console.log(JSON.stringify(main.rows.map(([name, action]) =>
-        [name.children[0].text, name.children[1].text, action.text])));
+        [name.children[0].text, name.children[1].text, action.tag === "details" ? action.children[1].text : action.text])));
     """)
     assert len(result) == len(services)
     assert ["Codex", "Session files waiting for import", f"co rem --root {shlex.quote(str(tmp_path.resolve()))} sync --source codex-about-roadmap"] in result

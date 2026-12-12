@@ -58,9 +58,9 @@ def test_only_the_3d_graph_paints_with_the_kind_colours():
 
 def test_the_template_limits_external_navigation_and_loads_no_remote_assets():
     page = TEMPLATE.read_text(encoding="utf-8")
-    # External links open original mail and the Host session in OO Chat.
+    # Only original mail opens externally. Bot sessions now stay inside the reader.
     assert set(re.findall(r"https?://(?!www\.)[a-z0-9.-]+\.[a-z]{2,}", page)) == {
-        'https://mail.google.com', 'https://outlook.live.com', 'https://chat.openonion.ai'}
+        'https://mail.google.com', 'https://outlook.live.com'}
     assert not re.search(r'(?:src\s*=\s*["\']|fetch\(["\'])https?://', page)
     assert "@font-face" not in page and "@import" not in page
     # The one <link> is the tab icon, a data: drawing; a stylesheet or a font would be a fetch.

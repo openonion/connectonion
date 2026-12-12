@@ -655,7 +655,7 @@ def investigation(root, record):
             'text': f'Investigate {title}', 'task': {'prompt': prompt}}
 
 
-def start_handoff(root, receipt, agent=None, *, bot_turn=None):
+def start_handoff(root, receipt, agent=None, *, bot_turn=None, retrying=False):
     """Bind the claimed receipt to its decision Task before the worker reads it."""
     if receipt.get('bot'):
         from .task_records import record_hand
@@ -666,6 +666,11 @@ def start_handoff(root, receipt, agent=None, *, bot_turn=None):
             if new_session:
                 receipt['bot_session'] = 'bot-' + receipt['bot'].removeprefix('bots/')
             if new_session or not receipt.get('decision_task'):
+                # The Host already drains persisted Bot receipts. Leave the decision unbound until
+                # maintenance ends. The drain takes the actual lock even after a crashed owner's marker.
+                if bot_turn and not retrying and read_json(state_path(root, "maintenance-owner.json"), {}).get("pid"):
+                    write_json(folder / 'receipt.json', receipt)
+                    return receipt
                 receipt['decision_task'] = record_hand(root, receipt)
                 write_json(folder / 'receipt.json', receipt)
         if bot_turn is not None:
@@ -694,6 +699,9 @@ def retry_bot_queue(root, bot_turn):
     for path in state_path(root, 'tasks').glob('do-*/receipt.json'):
         run = read_json(path, {})
         if not run.get('bot_session') or run['result'] != 'queued':
+            continue
+        if not run.get('decision_task'):
+            start_handoff(root, run, bot_turn=bot_turn, retrying=True)
             continue
         if run.get('answer_q'):
             from . import task_records
