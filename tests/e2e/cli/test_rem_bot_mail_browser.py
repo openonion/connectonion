@@ -63,6 +63,7 @@ def test_review_email_from_a_bot_and_undo_before_delivery(host, browser, monkeyp
     # The ASGI test harness owns its event loop. Keep it separate from the browser loop.
     with ThreadPoolExecutor(max_workers=1) as pool:
         page = browser.new_page(viewport={"width": width, "height": 844}, locale="en-US")
+        page.set_default_timeout(8000)
         page.route("**/*", serve)
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto("http://127.0.0.1:8123/rem#r=bots%2Fcorrespondence")
