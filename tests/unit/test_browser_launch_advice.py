@@ -8,7 +8,15 @@ browser installed — the executable was simply not there.
 
 from unittest.mock import patch
 
+import pytest
+
 from connectonion.cli.browser_agent import daemon
+
+
+@pytest.fixture(autouse=True)
+def _no_real_launchctl(monkeypatch):
+    """A macOS CI runner's own session must not decide what these tests read."""
+    monkeypatch.setattr(daemon, "_macos_session", lambda: "")
 
 
 class TestTheAdviceMatchesTheFailure:
@@ -101,3 +109,36 @@ class TestTheLogIsAlwaysNamed:
                              "Target page or browser has been closed"):
                     assert "~/.co/browser.log" in daemon.launch_failure_advice(line), \
                         (system, line)
+
+
+
+class TestAShellWithoutAWindowSessionIsNamed:
+    """onionwright#77: a headed launch from a tmux server started outside the
+    login session died as a bare TargetClosedError, on both engines. launchd
+    calls that session Background, not Aqua, and --headless works from it."""
+
+    CLOSED = "BrowserType.launch_persistent_context: Target page, context or browser has been closed"
+
+    def test_a_background_session_is_named_and_headless_is_the_next_step(self):
+        with patch.object(daemon.platform, "system", return_value="Darwin"), \
+                patch.object(daemon, "_macos_session", return_value="Background"):
+            advice = daemon.launch_failure_advice(self.CLOSED)
+
+        assert "no window session" in advice and "Background" in advice
+        assert "co browser close && co browser --headless" in advice
+        assert "~/.co/browser.log" in advice
+
+    def test_a_window_session_keeps_the_terminal_advice(self):
+        with patch.object(daemon.platform, "system", return_value="Darwin"), \
+                patch.object(daemon, "_macos_session", return_value="Aqua"):
+            advice = daemon.launch_failure_advice(self.CLOSED)
+
+        assert "desktop Terminal" in advice and "no window session" not in advice
+
+    def test_a_headless_launch_is_never_told_to_go_headless(self):
+        with patch.object(daemon.platform, "system", return_value="Darwin"), \
+                patch.object(daemon, "_macos_session", return_value="Background") as asked:
+            advice = daemon.launch_failure_advice(self.CLOSED, headless=True)
+
+        assert "no window session" not in advice
+        asked.assert_not_called()

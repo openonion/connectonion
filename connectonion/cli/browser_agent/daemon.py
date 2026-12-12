@@ -22,6 +22,7 @@ import re
 import shlex
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -400,21 +401,43 @@ def _held_by_other(meta, caller: str) -> bool:
     return time.time() - (meta.get("claim_at") or 0) < GUARD_WINDOW
 
 
-def launch_failure_advice(first_line: str) -> str:
+def _macos_session() -> str:
+    """launchd's name for this shell's session: Aqua for a logged-in window session, else e.g. Background."""
+    try:
+        return subprocess.run(["launchctl", "managername"], capture_output=True, text=True,
+                              timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def launch_failure_advice(first_line: str, headless: bool = False) -> str:
     """What to tell someone whose browser would not start.
 
     Two different failures wear the same exception and the advice for one is
     nonsense for the other. A deployed agent on a Linux server was told to run
     `co browser` from a desktop Terminal, when what it needed was the browser
     installed — the executable was simply not on disk.
+
+    On macOS a headed launch from a shell outside the login window session (a
+    tmux server started elsewhere, ssh, launchd) dies as a bare
+    TargetClosedError: Chrome cannot reach the window server. launchd names
+    that session Background, not Aqua, and --headless works from it
+    (onionwright#77).
     """
     log = "Full log at ~/.co/browser.log."
     if "xecutable doesn't exist" in first_line:
         return ("No browser is installed for this user.\n"
                 f"Install it with:  patchright install chromium\n{log}")
     if platform.system() == "Darwin":
+        session = "" if headless else _macos_session()
+        if session and session != "Aqua":
+            return (f"This shell has no window session (launchctl managername: {session}; a tmux, ssh "
+                    "or launchd shell started outside the login window), so a browser with a window "
+                    "cannot open here. That is the shell, not a co browser bug.\n"
+                    "Next: co browser close && co browser --headless <command>, or run co browser "
+                    f"from a Terminal window.\n{log}")
         return ("Run `co browser` from a desktop Terminal (a logged-in window "
-                f"session), not over ssh/cron/detached.\n{log}")
+                f"session), not over ssh/cron/detached, or add --headless.\n{log}")
     display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
     if platform.system() == "Linux" and display and "has been closed" in first_line:
         # A headed launch against a display that is configured but dead fails
@@ -1000,9 +1023,10 @@ class BrowserDaemon:
                 # Chrome aborted at startup: str(exc) is a huge patchright "Call log".
                 # Keep the first line and point at the full log instead of dumping it.
                 first = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+                advice = launch_failure_advice(first, headless=self._headless)
                 return False, (
                     f"{type(exc).__name__}: {first}\n"
-                    f"Chrome failed to start. {launch_failure_advice(first)}"
+                    f"Chrome failed to start. {advice}"
                 )
             code = getattr(exc, "exit_code", None)
             if isinstance(code, int):
