@@ -359,12 +359,14 @@ def test_old_obligation_folds_and_automated_candidate_is_excluded(tmp_path):
     from connectonion.rem import today
     prepare(tmp_path)
     book = Notebook(tmp_path)
-    book.write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern slides due 2026-11-10.\n'
-               '- You owe Fern notes since 2026-11-09.\n')
+    # Overdue with a chase this month stays up front; overdue and quiet for 30 days folds like any old row
+    # (the owner's notebook led Home with an April due date nobody had touched since).
+    book.write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern slides due 2026-11-10; Fern chased 2026-12-09.\n'
+               '- You owe Fern notes since 2026-11-09.\n- You owe Fern the poster due 2026-11-05.\n')
     book.write('people/notices.md', '# Notices\n- Correspondent classification: automated candidate; not verified as a person.\n'
                '\n## Open threads\n- You owe Notices an access review.\n')
     rows = today.queue(tmp_path, as_of=date(2026, 12, 11))
-    assert [(r['bucket'], bool(r['section'])) for r in rows] == [('mine', True), ('backlog', False)]
+    assert [(r['bucket'], bool(r['section'])) for r in rows] == [('mine', True), ('backlog', False), ('backlog', False)]
 
 
 def test_relayed_notices_and_labelled_vendor_pitch_leave_personal_request(tmp_path):

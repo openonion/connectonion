@@ -179,7 +179,9 @@ def _entries(root, records, today, contexts, states, db, found):
         direction = census.direction(text, first)
         quiet = bool(not returned and since and not due and (today - date.fromisoformat(since)).days > 60)
         activity = max(due, event, since, found[record['path']].get('last') or '')
-        backlog = (direction in ('mine', 'theirs') and not returned and not (due and due < today.isoformat())
+        # An overdue row stays up front while it has life (a chase, a reply, a reopen in the last 30 days);
+        # one that went quiet months ago folds like any other (owner's real notebook: an April due date led Home).
+        backlog = (direction in ('mine', 'theirs') and not returned
                    and activity and activity < (today - timedelta(days=30)).isoformat())
         bucket = 'backlog' if backlog else 'quiet' if quiet else 'other' if direction == 'plain' else direction
         rows.append({'bucket': bucket, 'key': key, 'keys': [key], 'record': record['path'], 'text': text, 'title': record['title'],
