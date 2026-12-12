@@ -591,7 +591,7 @@ def test_the_queue_is_built_once_per_notebook_change(tmp_path, monkeypatch):
 
 
 def test_home_scrolls_from_first_five_through_all_open_work():
-    script = reader_functions('overview', 'homeMeetings', 'inBacklog', 'waitingOrder', 'newestWaiting', 'waitingBacklog', 'hiddenWaiting', 'waitingCount', 'homeNightResults') + r"""
+    script = reader_functions('overview', 'homeMeetings', 'inBacklog', 'waitingEntries', 'waitingOrder', 'newestWaiting', 'waitingBacklog', 'hiddenWaiting', 'waitingCount', 'homeNightResults') + r"""
       const REM = {as_of: '2026-12-11T08:02Z'};
       const entries = Array.from({length: 8}, (_, i) => ({id: i, row:{bucket:'mine'}, t: {dir: 'mine', due: '', since: String(i)}}));
       entries.push({id: 99, row: {bucket: 'backlog'}, t: {dir: 'mine', due: '01', since: '22'}});
@@ -600,7 +600,7 @@ def test_home_scrolls_from_first_five_through_all_open_work():
       entries[0].t.due = '12';
       const events = Array.from({length: 5}, (_, i) => ({kind: 'event', start: '2026-12-11T0' + i + ':00Z'}));
       const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
-      const waitingVisible = () => true, whyNotes = () => [], sentNote = () => null, connectionTasks = () => [], connectionTaskRow = row => row, waitingRow = entry => entry.id;
+      const preparedReply = () => null, waitingVisible = () => true, whyNotes = () => [], sentNote = () => null, connectionTasks = () => [], connectionTaskRow = row => row, waitingRow = entry => entry.id;
       const threadEntries = () => entries, threadCounts = () => ({mine: 8}), waitingOnYou = e => e.row.bucket === 'mine';
       const doneKey = e => e.id, openSessionDone = new Set(), isDone = () => false, staleEntry = () => false;
       const daysSince = Number, todayCrumb = () => 'Friday';

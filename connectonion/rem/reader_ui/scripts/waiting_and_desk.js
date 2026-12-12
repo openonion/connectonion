@@ -112,6 +112,14 @@ function preparedReply(entry) {
   const draft = threadDraft(entry);
   return draft?.status === "prepared" && draft.body ? draft : null;
 }
+function waitingEntries(entries) {
+  const ready = [], recheck = [];
+  for (const entry of entries.filter(waitingOnYou).sort(waitingOrder)) {
+    const draft = preparedReply(entry);
+    (draft && draftRecheck(entry, draft) ? recheck : ready).push(entry);
+  }
+  return ready.concat(recheck);
+}
 function waitingMore(entry, detail) {
   const more = el("details", { class: "waiting-more-menu" }, [
     el("summary", { title: t("More"), "aria-label": t("More"), text: "⋯" })]);
@@ -142,14 +150,17 @@ function waitingRow(entry, home = false) {
   const title = waitingTitle(entry);
   const subject = waitingSubject(entry, title, detail);
   const task = rowTask(entry);
+  const recheck = draft && draftRecheck(entry, draft);
   const action = draft && !done ? el("button", { type: "button", class: "waiting-action", text: t("Open draft") }) : null;
   if (action) action.onclick = () => {
+    if (recheck || !liveHere()) { location.hash = detail; return; }
     const panel = cardDraft(draft, { r: who, entries: [entry] });
     panel.querySelector(".mail-write")?.click();
   };
   return el("li", { class: "waiting-row" + (done ? " checked" : ""), "data-path": who.path }, [
     avatar(name), el("div", { class: "waiting-copy" }, [el("a", { class: "waiting-name", href: href(who), text: name }), subject]),
     el("div", { class: "waiting-meta" }, [
+      recheck ? el("span", { class: "waiting-state", "data-recheck": recheck.kind, text: t("Recheck") }) : null,
       task ? el("span", { class: "waiting-state", text: task.bot ? taskStatus(task, entry) : t((task.result || task.status) === "ready" ? "Ready to hand over" : task.result === "completed" ? "Ready for review" : "Needs attention") }) : null,
       el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
     action, REM.active_bots?.length && !done && !handed(task) ? el("div", {class: "waiting-handoff"},
@@ -213,7 +224,7 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
         ])))
     ]));
   }
-  if (draft) paper.appendChild(cardDraft(draft, { r: who, entries: [current] }));
+  if (draft) paper.appendChild(cardDraft(draft, { r: who, entries: [current] }, draftRecheck(current, draft)));
   if (mergedPages.length) {
     paper.appendChild(el("div", { class: "bau-rel-foot" }, [
       el("span", { class: "bau-rel-k", text: t("Related pages") }),
@@ -224,7 +235,10 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   const side = el("aside", { class: "bau-dside" });
   const mailLink = mailboxLink(current);
   const cta = el("button", { type: "button", class: "bau-cta", text: t(draft ? "Open draft" : done ? "Undo" : "Done") });
-  if (draft) cta.onclick = () => paper.querySelector(".mail-write").click();
+  if (draft) cta.onclick = () => {
+    if (liveHere()) paper.querySelector(".mail-write").click();
+    else paper.querySelector(".qdraft").scrollIntoView();
+  };
   else cta.onclick = () => { bauCloseEntry(current, !done); if (!done) advanceAfter(); };
   side.appendChild(cta);
 
@@ -308,7 +322,7 @@ function taskView(kind) {
   const visible = all.filter(entry => !isDone(entry) || openSessionDone.has(doneKey(entry)));
   const curRoute = route(), tag = curRoute.tag, activeItem = curRoute.item;
   const dirDefs = [
-    { id: "mine", title: "Waiting on you", items: visible.filter(waitingOnYou).sort(waitingOrder) },
+    { id: "mine", title: "Waiting on you", items: waitingEntries(visible) },
     { id: "theirs", title: "Waiting on others", items: visible.filter(entry => entry.row.bucket === "theirs").sort(newestWaiting) }
   ];
   const counts = threadCounts();
@@ -1125,7 +1139,7 @@ function overview() {
   document.querySelector(".bau-toast")?.remove();
   const all = threadEntries().filter(waitingVisible);
   const open = all.filter(entry => !isDone(entry) && !openSessionDone.has(doneKey(entry)));
-  const waiting = open.filter(waitingOnYou).sort(waitingOrder);
+  const waiting = waitingEntries(open);
   const others = open.filter(entry => entry.row.bucket === "theirs").sort(newestWaiting);
   const backlog = open.filter(entry => inBacklog(entry) && entry.t.dir === "mine");
   const olderReplies = open.filter(entry => inBacklog(entry) && entry.t.dir === "theirs");

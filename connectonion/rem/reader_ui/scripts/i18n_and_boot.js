@@ -1572,7 +1572,7 @@ function renderLangToggle() {
 }
 
 Object.assign(UI.zh, {
-  "{source} needs attention": "{source} 读取异常", "Open draft": "看草稿", "Ready for review": "待确认", "Needs attention": "需处理",
+  "{source} needs attention": "{source} 读取异常", "Open draft": "看草稿", "Recheck": "需复核", "Ready for review": "待确认", "Needs attention": "需处理",
   "1 needs your reply": "1 件要你回",
   "What REM finished overnight": "昨晚 REM 做完的", "Draft ready": "草稿已备好", "Item closed": "事项已完成",
   "Completed: ": "已办完：", "Drafted reply: ": "已起草回复：",

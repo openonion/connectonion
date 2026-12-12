@@ -24,7 +24,6 @@ Abstract — learn from pages
   abstract      Write decisions, settled knowledge, then principles from pages.
   decisions     Count decision and principle pages and decisions waiting. No model.
 Translate — put pages in your language
-  headlines     Preview or fill missing to-do headlines and Bot roles.
   translate     Translate every page not yet in your language, or one page.
 Tag — organise pages by tag
   tag           Tag every page that has no tag yet; a tag that names a person, organisation or project links to its page.
@@ -76,7 +75,7 @@ Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
 Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, reflect,
-              reflections, propose, review, capture, projects, policy)
+              reflections, propose, review, capture, projects, policy, headlines)
 Old names:    unfinished, people, daily, subscriptions, subscribe, unsubscribe, route
               and usage remain compatibility aliases and print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem collect
@@ -1230,6 +1229,7 @@ Build by hand
   import        Write one page per Codex / Claude Code session you typed in. No model.
   stub          Create one empty page by hand, with every section marked Unknown.
 Manage pages
+  headlines     Preview or fill missing to-do headlines and Bot roles.
   merge         Fold one page into another; archive the old page and keep its name as an alias.
   person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
   policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
