@@ -26,11 +26,12 @@ def _card(task):
         return None
     event = next(event for event in reversed(task["history"])
                 if event["verb"] == "ask" and dict(event["keys"]).get("q") == ask["q"])
-    bot = event["who"].removesuffix(".md")
+    session = ask["from"] if ask["from"].startswith("bot-") else None
+    bot = "bots/" + session[4:] if session else event["who"].removesuffix(".md")
     if not bot.startswith("bots/") and (ask["from"] != LOCAL or not ask["options"]):
         return None
     line = event["text"]
-    return {"bot": bot if bot.startswith("bots/") else None, "q": ask["q"], "task": task["id"],
+    return {"session": session, "bot": bot if bot.startswith("bots/") else None, "q": ask["q"], "task": task["id"],
             "title": task["title"], "question": ask["text"], "options": ask["options"],
             "revision": hashlib.sha256(line.encode("utf-8")).hexdigest()}
 
@@ -39,25 +40,38 @@ def pending(root):
     return [card for task in task_records.listing(root) if (card := _card(task))]
 
 
-def answer(root, task_id, revision, option):
+def answer_input(root, session_id, prompt):
+    card = next((q for q in pending(root) if q["session"] == session_id), None)
+    if card:
+        answer(root, card["task"], card["revision"], prompt, chat=True)
+
+
+def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None):
     """Save one answer. A Bot keeps its Task while it continues working."""
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         task = task_records.read(root, task_id)
         card = _card(task)
         if card is None or card["revision"] != revision:
+            if chat:
+                return None
             raise RemError("This question has changed or already been answered. Refresh Today.")
-        if not option.strip() or card["options"] and option not in card["options"]:
+        if not option.strip() or not chat and card["options"] and option not in card["options"]:
             raise RemError("Choose one of the options shown on this question.")
         latest = datetime.fromisoformat(task["history"][-1]["at"])
         at = max(datetime.now(timezone.utc), latest + timedelta(seconds=1))
         at = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         fields = {"q": card["q"], "value": option}
-        if card["bot"]:
+        if card["session"] and not chat and (bot_turn is None or (ensure_owner and not ensure_owner(card["session"]))):
+            raise RemError("Open this question on the Host to deliver the answer.")
+        if card["bot"] and not chat:
             from . import tasks
             key = f"answer:{task_id}#{card['q']}"
             work = {"key": key, "keys": [key], "text": option, "title": task["title"],
                     "task": {"prompt": f"{card['question']}\n{option}"},
                     "continuation": {"decision_task": task_id, "answer_q": card["q"], "answered_at": at}}
+            if card["session"]:
+                work["task"]["prompt"] = option
+                work["continuation"]["bot_session"] = card["session"]
             run = tasks.reserve(root, work, bot=card["bot"])
             fields["receipt"] = run["id"]
         task["history"].append(task_records._history_line(at, "owner", "answer", fields))
@@ -65,8 +79,8 @@ def answer(root, task_id, revision, option):
             task["history"].append(task_records._history_line(at, "owner", "done", {}))
         task_records._save(root, task)
         updated = task_records.read(root, task_id)
-    if card["bot"]:
-        deliver(root, run["id"])
+    if card["bot"] and not chat:
+        deliver(root, run["id"], bot_turn=bot_turn)
     return {"task": task_id, "bot": card["bot"], "at": at, "status": updated["status"], "question": _card(updated)}
 
 
@@ -138,12 +152,14 @@ def _claim(root, path, run):
     return True
 
 
-def deliver(root, task_id, *, retry=False):
+def deliver(root, task_id, *, retry=False, bot_turn=None):
     """The answer is saved. A launch failure belongs to its receipt, where the owner can retry."""
     from . import tasks
     folder = tasks.directory(root, task_id)
     path = folder / "receipt.json"
     run = read_json(path, {})
+    if run.get("bot_session"):
+        return tasks.deliver_bot(root, task_id, bot_turn)
     try:
         with tasks._lock(folder.parent, run["decision_task"] + ".delivery.lock"):
             run = read_json(path, {})

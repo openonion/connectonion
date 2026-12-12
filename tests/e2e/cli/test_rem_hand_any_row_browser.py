@@ -75,6 +75,7 @@ def live(tmp_path, monkeypatch, request):
         from connectonion.rem import bots
         from connectonion.rem.files import Notebook
         bots.provision(root)
+        (root.parent / "address.json").write_text('{"address":"0xfern"}')
         book = Notebook(root)
         path = "projects/fernhill.md"
         book.write(path, book.read(path).replace("## Open threads\n", "## Open threads\n- You owe Fern a reply about Tuesday.\n"))
@@ -192,8 +193,7 @@ def test_agent_text_is_markdown_and_no_html_from_the_model_runs(live):
 
 
 @pytest.mark.parametrize("live", ["bots"], indirect=True)
-def test_provisioned_bot_owns_the_handoff_and_both_views_share_its_answer(live):
-    from connectonion.rem import task_records
+def test_recommended_bot_card_opens_chat_and_saves_runtime(live):
     from patchright.sync_api import expect
     page, root = live
     row = page.locator(".waiting-row").filter(has_text="reply about Tuesday")
@@ -202,35 +202,13 @@ def test_provisioned_bot_owns_the_handoff_and_both_views_share_its_answer(live):
     expect(row.get_by_role("button", name="Hand to 代码高手")).to_be_visible()
     page.goto(BASE + "/rem#r=bots%2Fcorrespondence.md")
     chat = page.locator(".bot-home")
-    expect(chat.get_by_role("heading", name="What should I do today?")).to_be_visible()
-    send = chat.get_by_role("button", name="Send", exact=True)
-    expect(send).to_be_disabled()
-    input_box = chat.get_by_role("textbox", name="Your message")
-    input_box.fill("First line")
-    input_box.press("Shift+Enter")
-    input_box.press("x")
-    expect(input_box).to_have_value("First line\nx")
-    expect(send).to_be_enabled()
-    input_box.fill("  ")
-    expect(send).to_be_disabled()
-    picker = chat.get_by_role("button", name="Pick an open to-do")
-    picker.click()
-    expect(chat.locator(".bot-picker button").first).to_be_visible()
-    picker.press("Escape")
-    expect(chat.locator(".bot-picker")).to_be_hidden()
-    suggestions = chat.locator(".bot-suggestions button")
-    assert 1 <= suggestions.count() <= 3
-    with page.expect_response(lambda response: response.url.endswith("/rem/task") and response.request.method == "POST"):
-        suggestions.filter(has_text="Tuesday").click()
-    expect(chat.locator(".bot-bubble.owner").first).to_be_visible()
-    expect(chat.locator(".bot-prompt")).to_be_hidden()
-    task, = [t for t in task_records.listing(root) if t["bot"] == "bots/correspondence"]
-    task_records.ask(root, task["id"], task["bot"], "Which day?", options=["Tuesday", "Thursday"])
-    page.goto(BASE + "/rem#r=bots%2Fcorrespondence.md")
-    chat = page.locator(".bot-home")
-    expect(chat.get_by_text("Over to you:", exact=False)).to_be_visible()
-    chat.get_by_role("button", name="Tuesday").click()
-    expect(chat.locator(".owner").filter(has_text="Tuesday").last).to_be_visible()
-    chat.locator(".owner a").first.click()
-    expect(page.get_by_text("Which day? · Tuesday")).to_be_visible()
-    assert len([e for e in task_records.read(root, task["id"])["history"] if e["verb"] == "answer"]) == 1
+    link = chat.get_by_role("link", name="Open chat")
+    expect(link).to_have_attribute("href", "https://chat.openonion.ai/0xfern/bot-correspondence")
+    expect(link).to_have_attribute("target", "_blank")
+    expect(chat.locator("textarea")).to_have_count(0)
+    chat.locator(".bot-settings summary").click()
+    chat.get_by_label("Runtime").select_option("claude-code")
+    chat.get_by_label("Model").fill("sonnet")
+    chat.get_by_role("button", name="Save").click()
+    expect(chat.get_by_role("status")).to_have_text("Saved")
+    assert "model: sonnet" in (root / "bots/correspondence.md").read_text()

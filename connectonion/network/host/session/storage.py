@@ -494,7 +494,7 @@ class SessionStorage:
             prompt=str(session.get('user_prompt') or (earlier.prompt if earlier else '') or ''),
             session=session,
             created=(earlier.created if earlier and earlier.created else time.time()),
-            expires=time.time() + 86400,
+            expires=None if earlier and earlier.metadata.get("bot") else time.time() + 86400,
             metadata=(dict(earlier.metadata) if earlier else {}),
         )
         self.save(record)

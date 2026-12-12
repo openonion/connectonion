@@ -151,9 +151,6 @@ function memoryHub() {
 }
 // Each card opens one conversation. Task decisions are shared with To-do.
 function botId(r) { return r.path.replace(/\.md$/, ""); }
-function botMessages(r) {
-  return REM.bot_chats?.[botId(r)] || [];
-}
 function botVisibleText(text) {
   return String(text || "").split("\n").map(line => {
     if (line === "1 passage hidden") return t(line);
@@ -161,26 +158,12 @@ function botVisibleText(text) {
     return line;
   }).join("\n");
 }
-function botMessageText(m) {
-  const visible = botVisibleText(m.text);
-  if (m.text && visible !== m.text) return visible;
-  if (m.kind === "hand") return t("Over to you: {task}", {task: m.text});
-  if (m.retry && m.text) return m.text;
-  if (m.kind === "started") return t("Started working.");
-  if (m.kind === "done") return t("Done");
-  if (["stopped", "timed-out", "failed"].includes(m.kind)) return t("I could not finish this time.");
-  return m.kind === "step" ? taskStep({step: {summary: m.text}}) : m.text;
-}
 function botAvatar(r) { return el("span", { class: "bot-avatar bot-" + (r.bot?.role || "custom"), "aria-hidden": "true" }, [icon(r.bot?.icon || "bot")]); }
-function botLine(r) {
-  const last = botMessages(r).at(-1);
-  return [last ? botMessageText(last) : t("Ready"), last?.at || ""];
-}
 // The chief of staff first, then the specialists in the packs' order; a Bot of the owner's own making after them.
 const BOT_ROLES = ["context_manager", "correspondence", "research", "product", "code", "marketing", "creator_ops"];
 function botOrder(r) { const i = BOT_ROLES.indexOf(r.bot?.role); return i < 0 ? BOT_ROLES.length : i; }
 function botsHub() {
-  const lastTime = r => Date.parse(botMessages(r).at(-1)?.at) || 0;
+  const lastTime = r => r.bot?.at || 0;
   const bots = [...inCategory("bots")].sort((a, b) => lastTime(b) - lastTime(a) || botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
   const main = document.getElementById("main");
   if (!bots.length) {
@@ -205,168 +188,54 @@ function botsArrive(tries = 0) {
   }, 1500);
 }
 function botCard(r) {
-  const [line, when] = botLine(r), status = r.bot?.status || "active";
+  const line = botVisibleText(r.bot?.last) || t("Ready"), when = r.bot?.at && new Date(r.bot.at * 1000).toISOString(), status = r.bot?.status || "active";
   return el("li", { class: "bot-card" + (status === "active" ? "" : " " + status) }, [
     el("a", { href: "#r=" + encodeURIComponent(r.path), class: "bot-row" }, [botAvatar(r),
       el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: r.title.split(" · ")[0] }), el("span", { class: "bot-line", text: line })]),
-      REM.task_questions?.some(q => q.bot === botId(r)) ? el("span", {class: "bot-waiting", role: "img", "aria-label": t("Needs you")}) : null,
+      r.bot?.running ? el("span", {class: "bot-running", role: "img", title: t("Running"), "aria-label": t("Running")}) : null,
+      REM.task_questions?.some(q => q.bot === botId(r)) ? el("span", {class: "bot-waiting", role: "img", title: t("Needs you"), "aria-label": t("Needs you")}) : null,
       when ? el("time", { class: "bot-when", datetime: when, title: when, text: botTime(when) }) : null].filter(Boolean))]);
 }
 function botTime(at) {
   return new Date(at).toLocaleString(uiLocale(), {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
 }
-function resumeFailure(m) {
-  const reason = el("span", {role: "status", text: m.text || t("I could not finish this time.")});
-  const retry = liveHere() ? el("button", {type: "button", class: "btn-quiet", text: t("Retry")}) : null;
-  if (retry) retry.onclick = async () => {
-    retry.disabled = true;
-    const reply = await hostPost("/rem/task", {id: m.receipt, action: "retry"});
-    if (!reply.ok || reply.result === "failed") {
-      retry.disabled = false;
-      reason.textContent = reply.reason || reply.error || t("Could not do that. Try again.");
-    }
+function botSettings(r) {
+  const harness = el("select", {disabled: !liveHere()}, [
+    el("option", {value: "codex", text: "Codex"}), el("option", {value: "claude-code", text: "Claude Code"})]);
+  harness.value = r.bot.harness === "claude" ? "claude-code" : r.bot.harness || "codex";
+  const field = key => el("input", {type: "text", value: r.bot[key] || "", disabled: !liveHere()});
+  const provider = field("provider"), model = field("model");
+  const status = el("span", {role: "status"});
+  const save = el("button", {type: "button", class: "btn-quiet", text: t("Save")});
+  save.onclick = async () => {
+    save.disabled = true;
+    const settings = {harness: harness.value, provider: provider.value.trim(), model: model.value.trim()};
+    const reply = await hostPost("/rem/bots", {action: "configure", bot: botId(r), ...settings});
+    if (reply.ok) Object.assign(r.bot, settings);
+    status.textContent = reply.ok ? t("Saved") : reply.error;
+    save.disabled = false;
   };
-  return el("div", {}, [reason, retry]);
-}
-function botBubble(m, draw, avatar, progress) {
-  const owner = ["hand", "answer", "message"].includes(m.kind);
-  const text = botMessageText(m);
-  const question = m.kind === "ask" && REM.task_questions?.find(q => q.task === m.task && q.q === m.q && [q.question, ...q.options].every(s => botVisibleText(s) === s));
-  const body = m.kind === "hand" && m.task ? [el("span", {text}), el("a", {class: "bot-task-chip",
-    href: "#view=open&" + new URLSearchParams({task: m.task})}, [icon("list-todo"), t("To-do")])] :
-    question ? taskQuestionRow(question, {compact: true, answered: draw}) :
-    m.retry ? resumeFailure({...m, text}) : el("span", {text});
-  return el("li", {class: "bot-bubble " + (owner ? "owner" : "bot")}, [avatar,
-    el("div", {class: "bot-turn" + (["step", "started"].includes(m.kind) ? " progress" : "")}, [
-      progress || body, m.kind === "completed" && m.report ? seeResult({id: m.receipt, title: text, result: "completed", report: botVisibleText(m.report)})[0] : null])]);
-}
-function botTurns(r, draw) {
-  const messages = botMessages(r);
-  const finished = new Set(messages.filter(m => ["completed", "failed", "stopped", "timed-out"].includes(m.kind)).map(m => m.receipt));
-  const steps = new Map();
-  for (const m of messages) {
-    if (m.kind !== "step" || !m.receipt || !finished.has(m.receipt)) continue;
-    if (!steps.has(m.receipt)) steps.set(m.receipt, []);
-    steps.get(m.receipt).push(m);
-  }
-  let previousBot = false;
-  return messages.flatMap(m => {
-    const group = m.kind === "step" && steps.get(m.receipt);
-    if (group && group[0] !== m) return [];
-    const progress = group && el("details", {}, [el("summary", {text: t(group.length === 1 ? "Took one step" : "Took {n} steps", {n: group.length})}),
-      ...group.map(step => el("div", {text: botMessageText(step)}))]);
-    const owner = ["hand", "answer", "message"].includes(m.kind);
-    const avatar = !owner && !previousBot ? botAvatar(r) : null;
-    previousBot = !owner;
-    return [botBubble(m, draw, avatar, progress)];
-  });
-}
-function botTodos() {
-  return threadEntries().filter(entry => !isDone(entry) && !openSessionDone.has(doneKey(entry))
-    && !answered(entry) && !handed(rowTask(entry)));
-}
-function botComposer(r, refresh) {
-  const bot = botId(r), name = r.title.split(" · ")[0], live = liveHere();
-  const enabled = live && (r.bot?.status || "active") === "active";
-  const input = el("textarea", {rows: 1, disabled: !enabled, "data-keep": "bot-message:" + bot, placeholder: t("Ask {bot} to do something…", {bot: name}), "aria-label": t("Your message")});
-  const send = el("button", {type: "submit", class: "bot-send", disabled: true, "aria-label": t("Send"), text: "↑"});
-  const status = el("p", {role: "status", text: live ? "" : t("Send messages in the live reader.")});
-  const pickLabel = t("Pick an open to-do");
-  const plus = el("button", {type: "button", class: "bot-plus", disabled: !enabled, "aria-label": pickLabel,
-    "aria-expanded": "false", "aria-controls": "bot-picker", title: pickLabel, text: "+"});
-  const menu = el("div", {class: "bot-picker", id: "bot-picker", hidden: true});
-  const suggestions = el("div", {class: "bot-suggestions"});
-  function toggle(open) {
-    menu.hidden = !open;
-    plus.setAttribute("aria-expanded", String(open));
-  }
-  function choice(entry) {
-    const raw = entry.t?.originalText || entry.row?.text || "";
-    const title = botVisibleText(raw) !== raw ? botVisibleText(raw) : botVisibleText(waitingTitle(entry)) || t("Private to-do");
-    const button = el("button", {type: "button", disabled: !enabled, title}, [icon(r.bot?.icon || "list-todo"), el("span", {text: title})]);
-    button.onclick = () => {
-      if (handed(rowTask(entry))) return;
-      toggle(false);
-      handOver(entry, bot, () => {
-        const task = rowTask(entry);
-        rebuild();
-        status.textContent = task?.sending ? taskStatus(task) : t(HAND_FAILED.get(obligationKey(entry))?.why || "");
-        if (task && !task.sending) refresh();
-      }, null, status);
-    };
-    return button;
-  }
-  function rebuild() {
-    const entries = botTodos();
-    const picks = REM.bot_suggestions
-      ? (REM.bot_suggestions[bot] || []).map(text => el("button", {type: "button", disabled: true, text: botVisibleText(text)}))
-      : orderWaiting(entries.filter(e => todayRow(e)?.bucket === "mine" && todayRow(e).recommended_bot === bot && !agentBusy(e)))
-          .slice(0, 3).map(choice);
-    suggestions.replaceChildren(...picks);
-    if (menu.hidden) return;
-    menu.replaceChildren(el("strong", {text: pickLabel}), ...(entries.length ? entries.map(choice) : [el("p", {text: t("No open to-dos")})]));
-  }
-  rebuild();
-  plus.onclick = () => { toggle(menu.hidden); if (!menu.hidden) rebuild(); };
-  const form = el("form", {class: "bot-composer"}, [plus, input, send, menu]);
-  form.onfocusout = event => { if (!form.contains(event.relatedTarget)) toggle(false); };
-  form.onkeydown = event => { if (event.key === "Escape" && !menu.hidden) { toggle(false); plus.focus(); } };
-  input.oninput = () => { send.disabled = !enabled || !input.value.trim(); };
-  input.onkeydown = event => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
-    event.preventDefault();
-    if (!send.disabled) form.requestSubmit();
-  };
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (send.disabled || !input.value.trim()) return;
-    send.disabled = input.disabled = true;
-    const reply = await hostPost("/rem/bots", {action: "message", bot, text: input.value.trim()});
-    if (reply.ok) { input.value = ""; await refresh(); }
-    status.textContent = reply.ok ? "" : t(reply.error || "Could not do that. Try again.");
-    input.disabled = false;
-    input.oninput();
-    input.focus();
-  };
-  return el("div", {class: "bot-write"}, [form, status, suggestions]);
+  return el("details", {class: "bot-settings"}, [el("summary", {text: t("Settings")}),
+    ...[["Runtime", harness], ["Provider", provider], ["Model", model]].map(([label, control]) =>
+      el("label", {}, [t(label), control])), liveHere() && save, status]);
 }
 function botHome(r) {
-  const bot = botId(r), name = r.title.split(" · ")[0], live = liveHere();
-  const details = el("details", {class: "bot-details"}, [
-    el("summary", {}, [botAvatar(r), el("h1", {text: name})]),
-    el("div", {class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path)}),
-    ...(r.bot?.automations || []).map(a => el("p", {text: a.name + " · " + a.when + " · " + t(a.on ? "On" : "Off")})),
-    el("small", {text: t("Runs on {runtime}", {runtime: r.bot?.harness === "claude" ? "Claude" : "Codex"})})]);
-  const list = el("ol", {class: "bot-messages", "aria-label": t("Conversation")});
-  const draw = () => {
-    const atEnd = !list.children.length || list.scrollHeight - list.clientHeight - list.scrollTop < 48;
-    list.replaceChildren(...botTurns(r, draw));
-    if (atEnd) list.scrollTop = list.scrollHeight;
-  };
-  draw();
-  requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
-  const refresh = async () => {
-    const reply = await hostPost("/rem/bots", {action: "conversation", bot});
-    if (!reply.ok || !list.isConnected) return;
-    if (JSON.stringify(reply.messages) === JSON.stringify(botMessages(r)) && JSON.stringify(reply.questions) === JSON.stringify(REM.task_questions)) return;
-    REM.bot_chats ||= {};
-    REM.bot_chats[bot] = reply.messages;
-    REM.task_questions = reply.questions;
-    draw();
-  };
-  if (live) setTimeout(async function follow() {
-    if (!list.isConnected) return;
-    await refresh();
-    if (list.isConnected) setTimeout(follow, 5000);
-  }, 5000);
+  const slug = botId(r).slice(5), work = (REM.bot_work?.[r.path] || []).filter(task => task.state !== "done");
+  const chat = REM.bot_host && el("a", {href: "https://chat.openonion.ai/" + encodeURIComponent(REM.bot_host) +
+    "/bot-" + encodeURIComponent(slug), target: "_blank", rel: "noopener noreferrer", class: "btn-act", text: t("Open chat")});
   return el("article", {class: "bot-home"}, [
-    el("div", {class: "mobile-back"}, [el("a", {href: "#view=bots", text: "← " + t("Bots")})]), details, el("h2", {class: "bot-prompt", text: t("What should I do today?")}), list, botComposer(r, refresh)]);
+    el("a", {href: "#view=bots", text: "← " + t("Bots")}),
+    el("h1", {}, [botAvatar(r), r.title.split(" · ")[0]]),
+    chat || el("p", {text: t("Connect your Host to open chat.")}),
+    botSettings(r),
+    el("details", {}, [el("summary", {text: t("Role and notes")}),
+      el("div", {class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path)})]),
+    work.length ? el("section", {}, [el("h2", {text: t("Open tasks")}),
+      el("ul", {}, work.map(task => el("li", {}, [el("a", {href: "#view=open&task=" + encodeURIComponent(task.id),
+        text: botVisibleText(task.title)})])))]) : null]);
 }
-Object.assign(UI.zh, {"{n} Bots": "{n} 个 Bot", "Over to you: {task}": "交给你：{task}", "Started working.": "开始处理了。", "Conversation": "对话",
-  "I could not finish this time.": "这次未能完成，可以重试。", "Runs on {runtime}": "运行在 {runtime}",
-  "What should I do today?": "今天要我做什么？", "Ask {bot} to do something…": "让 {bot} 做点什么…",
-  "Pick an open to-do": "从待办里选一件", "No open to-dos": "没有待办事项", "Private to-do": "私密待办", "Took {n} steps": "做了 {n} 步", "Took one step": "做了 1 步",
-  "Send messages in the live reader.": "在实时页面里发送"});
+Object.assign(UI.zh, {"Handed to {bot}": "已交给{bot}", "Queued for {bot}": "等待{bot}接手", "Running": "运行中", "Open chat": "打开对话", "Role and notes": "职责和备注", "Runtime": "运行环境",
+  "Provider": "服务提供方", "Model": "模型", "Open tasks": "未完成的任务", "Connect your Host to open chat.": "连接主机后即可打开对话。"});
 function railCell(tag, attrs, picture, name, word = name, badge = null) {
   const spoken = name.startsWith(word) ? name : word + " · " + name;
   return el(tag, { ...attrs, "aria-label": spoken, "data-name": name, ...(word === name ? {} : { title: name }) },

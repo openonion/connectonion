@@ -5242,77 +5242,25 @@ def test_recommended_bot_button_names_the_colleague_and_posts_its_record():
     assert result[2] == {"action": "run", "key": "row", "bot": "bots/correspondence"}
 
 
-def test_bot_chat_renders_turns_and_posts_only_from_the_live_composer():
+def test_bot_page_links_to_the_same_session_in_snapshots_and_live():
     page = TEMPLATE.read_text()
-    names = ["botId", "botVisibleText", "botMessages", "botMessageText", "botAvatar", "botLine", "botCard", "botTime",
-             "botBubble", "botTurns", "botComposer", "botHome", "taskQuestionRow"]
-    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0] for name in names
-                     if name not in ("botId", "botAvatar"))
-    code += "\n" + "\n".join(re.search(r"function " + name + r"\(.*", page)[0] for name in ("botId", "botAvatar"))
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ["botSettings", "botHome"])
     result = _run_reader_js(code + r"""
-      const requests = [], icon = s => s, markdown = s => s, setTimeout = () => {};
-      function el(tag, attrs = {}, children = []) {
-        return {tag, ...attrs, children:children.flat(Infinity).filter(Boolean), focus(){}, isConnected:true,
-          append(n){this.children.push(n)}, replaceChildren(...nodes){this.children=nodes}};
-      }
-      function nodes(n) {return n && typeof n === "object" ? [n, ...n.children.flatMap(nodes)] : [];}
-      const bot = "bots/correspondence", r = {path:bot+".md", title:"往来管家 · Assistant", text:"# 往来管家",
-        bot:{status:"active",harness:"claude"}}, at="2026-12-10T10:00:00Z";
-      const messages = [{kind:"hand", task:"t-1", text:"Reply to Fern", at},
-        {kind:"ask", task:"t-1", q:"q1", text:"Which day?", at}];
-      const REM = {live:false, bot_chats:{[bot]:messages},task_questions:[{bot,task:"t-1",q:"q1",
-        revision:"first",title:"Reply",question:"Which day?",options:["Tuesday"]}]};
-      const liveHere = () => REM.live;
-      const hostPost = async (url,body) => {requests.push([url,body]); return body.action === "message" ? {ok:true} :
-        {ok:true,messages:[...messages,{kind:"message",text:"Find a slot",at}],questions:REM.task_questions};};
-      const requestAnimationFrame = () => {}, todayRow = e => e.row, plainLine = s => s, waitingTitle = e => e.title;
-      const agentBusy = () => false, orderWaiting = entries => entries;
-      const botTodos = () => [bot, "bots/code", bot, bot, bot].map((id, i) => ({row:{recommended_bot:id,bucket:i===0?"backlog":"mine"},title:"Task " + i}));
-      const preview = nodes(botHome(r)), card = nodes(botCard(r)), chat = preview.find(n=>n.tag==="ol");
-      const snapshot = [chat.children.map(n=>n.class),nodes(chat).find(n=>n.tag==="a").href,
-        preview.find(n=>n.tag==="textarea").disabled,preview.find(n=>n.text==="Tuesday").disabled,
-        card.find(n=>n.class==="bot-line").text,!!card.find(n=>n.class==="bot-waiting")];
-      privacyLevel = "public";
-      REM.bot_chats[bot] = [{kind:"message", at, text:"Ready\nA [private]\nB [personal]\nC [sensitive]"}];
-      const publicChat = nodes(botHome(r)), publicCard = nodes(botCard(r));
-      const hiddenText = publicCard.find(n=>n.class==="bot-line").text;
-      snapshot.push(hiddenText, publicChat.some(n=>n.text === hiddenText), publicChat.some(n=>n.tag === "textarea"));
-      REM.live=true;
-      REM.bot_chats[bot] = [];
-      const live=nodes(botHome(r)), input=live.find(n=>n.tag==="textarea");
-      const button=live.find(n=>n.class==="bot-send");
-      const emptySend=button.disabled;
-      input.value="Find a slot"; input.oninput();
-      live.find(n=>n.tag==="form").onsubmit({preventDefault(){}}).then(()=>{
-        console.log(JSON.stringify([snapshot,requests[0],REM.bot_chats[bot].at(-1).text,input.value,emptySend,button.disabled,
-          live.find(n=>n.class==="bot-prompt").text,live.find(n=>n.class==="bot-suggestions").children.map(b=>b.title)]));
-      });
+      const REM = {bot_host:"0xfern"}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const botId = () => "bots/code", botAvatar = () => "icon", markdown = s => s;
+      const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean)});
+      function nodes(n) {return typeof n === "object" ? [n,...n.children.flatMap(nodes)] : [];}
+      let live = false;
+      const liveHere = () => live;
+      console.log(JSON.stringify([false,true].map(value => {
+        live = value;
+        const rendered = nodes(botHome(card));
+        const link = rendered.find(n => n.text === "Open chat");
+        return [link.href, link.target, rendered.some(n=>n.tag==="textarea"), rendered.find(n=>n.tag==="select").disabled];
+      })));
     """)
-    assert result == [
-        [["bot-bubble owner", "bot-bubble bot"], "#view=open&task=t-1", True, True, "Which day?", True,
-         "Ready\n1 passage hidden\n1 passage hidden\n1 passage hidden", True, True],
-        ["/rem/bots", {"action": "message", "bot": "bots/correspondence", "text": "Find a slot"}],
-        "Find a slot", "", True, True, "What should I do today?", ["Task 2", "Task 3", "Task 4"],
-    ]
-
-
-def test_completed_run_folds_its_own_steps_while_another_run_is_still_working():
-    turns = re.search(r"function botTurns\(.*?\n\}", TEMPLATE.read_text(), re.S)[0]
-    result = _run_reader_js(turns + r"""
-      const el = (tag, attrs, children) => children || attrs.text, botAvatar = () => "avatar", botMessageText = m => m.text;
-      const botMessages = () => [
-        {kind:"hand"}, {kind:"step",receipt:"first",text:"Read mail"},
-        {kind:"step",receipt:"second",text:"Reading notes"}, {kind:"step",receipt:"first",text:"Draft reply"},
-        {kind:"completed",receipt:"first"}, {kind:"answer"}, {kind:"ask"}
-      ];
-      const botBubble = (m, draw, avatar, progress) => [m.kind, !!avatar, progress || null];
-      console.log(JSON.stringify(botTurns({}, () => {})));
-    """)
-    # Completed steps share a disclosure. The other run keeps its own progress line.
-    assert result == [
-        ["hand", False, None], ["step", True, ["Took 2 steps", "Read mail", "Draft reply"]],
-        ["step", False, None], ["completed", False, None], ["answer", False, None], ["ask", True, None],
-    ]
+    assert result == [["https://chat.openonion.ai/0xfern/bot-code", "_blank", False, disabled] for disabled in (True, False)]
 
 
 def test_bot_routes_open_in_public_from_shell():

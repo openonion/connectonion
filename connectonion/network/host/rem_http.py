@@ -229,7 +229,7 @@ async def handle_rem_http(scope, receive, send, routes):
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers, root)
     elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
-        await _action(scope, receive, send, root, headers)
+        await _action(scope, receive, send, root, headers, routes)
     else:
         await _reply(send, 404, "not found")
 
@@ -327,7 +327,55 @@ def _moment_or_none(value) -> bool:
         return False
 
 
-async def _action(scope, receive, send, root, headers):
+def configure_bot_sessions(routes, storage, registry, directory, address):
+    from functools import partial
+    from pathlib import Path
+    from ...rem import bots
+    from ...rem.files import write_json
+    from ...rem.reader import _cached
+    from .session.storage import session_owner
+    from .ws_router.agent_io import bot_turn
+    root, trust = routes["rem_root"], routes["trust_agent"]
+    if binding := _cached(root, "bot-host.json", optional=True):
+        write_json(binding, {"directory": str(directory), "trust_directory": str(trust._co_dir), "address": address})
+
+    def ensure_owner(session_id):
+        owner = session_owner(storage.get(session_id)) or bots.host_owner(trust._co_dir)
+        if not owner or not trust.is_admin(owner):
+            return None
+        cards = bots.listing(root) if root.is_dir() else []
+        if session_id not in {"bot-" + Path(card["record"]).stem for card in cards}:
+            return None
+        return session_owner(bots.seed(storage, session_id, owner))
+
+    routes.update(bot_turn=partial(bot_turn, routes, storage, registry), ensure_bot_owner=ensure_owner,
+                  bot_storage=storage, bot_registry=registry, bot_trust_dir=trust._co_dir)
+    owner = bots.host_owner(trust._co_dir)
+    if owner and root.is_dir() and trust.is_admin(owner):
+        for card in bots.listing(root):
+            bots.seed(storage, "bot-" + Path(card["record"]).stem, owner)
+
+
+def local_bot_sender(routes, *, retry=False):
+    loop = asyncio.get_running_loop()
+
+    async def submit(session_id, prompt):
+        if not routes.get("bot_turn"):
+            from ...rem.files import RemError
+            raise RemError("Bot sessions require a configured Host admin.")
+        if retry and (ensure := routes.get("ensure_bot_owner")) and not ensure(session_id):
+            return False
+        registry = routes.get("bot_registry")
+        if retry and registry and (active := registry.get(session_id)) and active.status != "connected":
+            return False
+        return routes["bot_turn"](session_id, prompt, local=True)
+
+    def send(session_id, prompt):
+        return asyncio.run_coroutine_threadsafe(submit(session_id, prompt), loop).result()
+    return send
+
+
+async def _action(scope, receive, send, root, headers, routes):
     if headers.get("content-type", "").split(";")[0].strip() != "application/json":
         await _reply(send, 415, "application/json required")
         return
@@ -341,12 +389,15 @@ async def _action(scope, receive, send, root, headers):
         return
     from ...rem.files import RemError
     from ...rem import drafts, threads, translate
+    bot_turn = local_bot_sender(routes)
     if scope["path"] == "/rem/task-answer":
         from ...rem import task_questions
         if not all(isinstance(body.get(key), str) for key in ("task", "revision", "option")):
             await _reply(send, 400, json.dumps({"error": "Expected task, revision and option"}), "application/json")
             return
-        operation = lambda: task_questions.answer(root, body["task"], body["revision"], body["option"])
+        operation = lambda: task_questions.answer(root, body["task"], body["revision"], body["option"],
+                                                 bot_turn=bot_turn if routes.get("bot_turn") else None,
+                                                 ensure_owner=routes.get("ensure_bot_owner"))
     elif scope["path"] == "/rem/task":
         from ...rem import tasks
         action = body.get("action", "status")
@@ -356,7 +407,11 @@ async def _action(scope, receive, send, root, headers):
                     or "bot" not in body and body.get("agent", "codex") not in tasks.AGENTS):
                 await _reply(send, 400, json.dumps({"error": "Expected the item key and agent codex or claude"}), "application/json")
                 return
-            operation = (lambda: tasks.dispatch(root, body["key"], bot=body["bot"])) if "bot" in body else (
+            if "bot" in body and ("bot_turn" not in routes or routes.get("ensure_bot_owner") and
+                                  not routes["ensure_bot_owner"]("bot-" + body["bot"].removeprefix("bots/"))):
+                await _reply(send, 403, json.dumps({"error": "This Bot requires a Host admin."}), "application/json")
+                return
+            operation = (lambda: tasks.dispatch(root, body["key"], bot=body["bot"], bot_turn=bot_turn)) if "bot" in body else (
                 lambda: tasks.dispatch(root, body["key"], agent=body.get("agent", "codex")))
         elif action == "status" and isinstance(body.get("key"), str):
             operation = lambda: tasks.status(root, tasks.identity(body["key"]))
@@ -365,6 +420,8 @@ async def _action(scope, receive, send, root, headers):
         elif not isinstance(body.get("id"), str) or action not in ("status", "stop", "undo", "result", "watch", "resume", "retry", "prepare_reply"):
             await _reply(send, 400, json.dumps({"error": "Expected task id and action status, stop, undo, result, watch or resume"}), "application/json")
             return
+        elif action == "retry":
+            operation = lambda: tasks.retry(root, body["id"], bot_turn=bot_turn)
         else:
             operation = lambda: getattr(tasks, action)(root, body['id'])
     elif scope["path"] == "/rem/investigate":
@@ -464,16 +521,15 @@ async def _action(scope, receive, send, root, headers):
         operation = lambda: models.apply(root, body)
     elif scope["path"] == "/rem/bots":
         from ...rem import bots
-        if body.get("action") == "message" and isinstance(body.get("bot"), str):
-            operation = lambda: bots.send_message(root, body["bot"], body.get("text"))
-        elif body.get("action") == "conversation" and isinstance(body.get("bot"), str):
-            from ...rem import task_questions
-            operation = lambda: {"messages": bots.conversations(root, only=body["bot"]).get(body["bot"], []),
-                                 "questions": task_questions.pending(root)}
+        if body.get("action") == "configure":
+            operation = lambda: bots.configure(root, body.get("bot"), body.get("harness"),
+                                                body.get("provider", ""), body.get("model", ""))
         elif body.get("action") == "provision":
-            operation = lambda: bots.provision_now(root)
+            directory = routes.get("bot_trust_dir")
+            operation = lambda: bots.provision_now(root, storage=routes.get("bot_storage"),
+                                                   owner=bots.host_owner(directory) if directory else None)
         else:
-            await _reply(send, 400, json.dumps({"error": "Expected provision or a message to a Bot"}), "application/json")
+            await _reply(send, 400, json.dumps({"error": "Expected provision or configure"}), "application/json")
             return
     elif scope["path"] == "/rem/language":
         from ...rem.config import request_language
@@ -515,7 +571,6 @@ async def _action(scope, receive, send, root, headers):
             or scope["path"] == "/rem/investigate" and (body.get("action", "status") == "run"
                                                         or body.get("action", "status") == "status"
                                                         and (result or {}).get("result") == "running")
-            or scope["path"] == "/rem/bots" and body.get("action") == "conversation"
             or scope["path"] in ("/rem/talk", "/rem/translate-all")):
         if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
@@ -650,7 +705,7 @@ def _progress(root, page: str, language: str) -> dict:
     return {"state": "ready", "text": task.result()}
 
 
-def approval_tick(root, create_agent, storage, result_ttl, extra_tick=None):
+def approval_tick(root, create_agent, storage, result_ttl, extra_tick=None, *, routes=None):
     """Attach durable REM outbox delivery to the Host's existing minute clock."""
     async def tick(at):
         from ...rem.approvals import expire_asks, release
@@ -660,6 +715,9 @@ def approval_tick(root, create_agent, storage, result_ttl, extra_tick=None):
             return host_dispatch(root, item)
 
         if root is not None and root.is_dir():
+            if routes and routes.get("bot_turn"):
+                from ...rem.tasks import retry_bot_queue
+                await asyncio.to_thread(retry_bot_queue, root, local_bot_sender(routes, retry=True))
             # An ask nobody answered in a day is a deny (DD-082); checked on the same clock as the outbox.
             await asyncio.to_thread(expire_asks, root, at)
             await asyncio.to_thread(release, root, at=at, dispatch=dispatch)

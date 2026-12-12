@@ -126,23 +126,16 @@ def test_handoff_roles_and_runtime_follow_active_cards(root):
     assert bots.recommend({"repo": "fern"}, bots.active(root)) == "bots/correspondence"
 
 
-def test_conversation_shares_the_tasks_question_and_answer(root):
+def test_chat_input_answers_only_its_bot(root):
     from connectonion.rem import task_questions
-    bots.provision(root)
-    bot = "bots/correspondence"
-    task = task_records.create(root, "Reply to Fern", at="2026-12-01T09:00:00Z")["id"]
-    task_records.append(root, task, "owner", "hand", bot=bot, at="2026-12-01T09:01:00Z")
-    task_records.ask(root, task, bot, "When?", options=["Tuesday"], at="2026-12-01T09:02:00Z")
-    card, = task_questions.pending(root)
-    messages = bots.conversations(root)[bot]
-    assert [(m["kind"], m["text"]) for m in messages] == [("hand", "Reply to Fern"), ("ask", "When?")]
-    assert messages[0]["task"] == task
-    task_questions.answer(root, task, card["revision"], "Tuesday")
+    task = task_records.create(root, "Reply to Fern")["id"]
+    task_records.ask(root, task, "bots/code", "When?", from_="bot-code", options=["Tuesday"])
+    task_questions.answer_input(root, "bot-research", "Later")
+    assert task_questions.pending(root)
+    task_questions.answer_input(root, "bot-code", "Tuesday after lunch")
     assert not task_questions.pending(root)
-    answer, failure = bots.conversations(root)[bot][-2:]
-    assert answer["text"] == "Tuesday" and failure["retry"]
-    with pytest.raises(RemError):
-        task_questions.answer(root, task, card["revision"], "Tuesday")
+    answer = task_records.read(root, task)["history"][-1]
+    assert answer["verb"] == "answer" and dict(answer["keys"])["value"] == "Tuesday after lunch"
 
 
 def test_answer_continues_the_asking_receipt_in_its_own_runtime_and_folder(root, monkeypatch):
@@ -166,27 +159,6 @@ def test_answer_continues_the_asking_receipt_in_its_own_runtime_and_folder(root,
     assert "Monday" in run["prompt"] and task_records.read(root, task["id"])["status"] == "open"
 
 
-def test_chat_orders_receipt_steps_log_and_result_and_keeps_shared_projection_private(root, monkeypatch):
-    from connectonion.rem import reader, tasks
-    from connectonion.rem.files import write_json
-    bots.provision(root)
-    bot = "bots/code"
-    monkeypatch.setattr(tasks, "start", lambda root, id, agent=None: tasks.status(root, id))
-    receipt = bots.send_message(root, bot, "Inspect the fern project")
-    folder = tasks.directory(root, receipt["id"])
-    receipt.update(started_at="2099-01-01T01:00:00Z", result="completed", finished_at="2099-01-01T02:00:00Z")
-    write_json(folder / "receipt.json", receipt)
-    (folder / "events.jsonl").write_text('{"at":"2099-01-01T01:01:00Z","summary":"Reading files"}\n')
-    (folder / "result.md").write_text("# Reviewed the fern project\nReviewed the report.")
-    messages = reader.snapshot(root, local=True)["bot_chats"][bot]
-    assert [m["kind"] for m in messages] == ["message", "started", "step", "completed"]
-    assert {m["receipt"] for m in messages} == {receipt["id"]}
-    assert messages[2]["text"] == "Reading files" and messages[-1]["text"] == "Reviewed the fern project"
-    shared = reader.snapshot(root)["bot_chats"][bot]
-    assert [m["text"] for m in shared] == [m["text"] for m in messages]
-    assert all(set(m) == {"kind", "at", "text"} for m in shared)
-
-
 @pytest.mark.parametrize('text,role', [('你答应 Michael 加看门狗、禁休眠并更新 HANDOFF.md','code'),
                                       ('你答应 BREAD 合并 #2511 并纳入下一版本','code'),
                                       ('Jiexuan 想让你审阅源码草稿并给出方向','code'),
@@ -198,17 +170,6 @@ def test_owner_examples_and_preferred_role(root, text, role):
     assert bots.recommend({'text': text, 'role': 'product'}, cards) == 'bots/product'
 
 
-def test_composer_failed_handoff_does_not_claim_sent(root, monkeypatch):
-    from connectonion.rem import tasks
-    bots.provision(root)
-    def busy(*args):
-        raise RemError('busy')
-    monkeypatch.setattr(tasks, 'start_handoff', busy)
-    with pytest.raises(RemError, match='busy'):
-        bots.send_message(root, 'bots/code', 'Hello')
-    assert not bots.conversations(root).get('bots/code')
-
-
 def test_choose_another_bot_while_queued(root):
     from connectonion.rem import tasks
     work = dict(key='item', keys=['item'], text='hello', title='hello')
@@ -218,24 +179,20 @@ def test_choose_another_bot_while_queued(root):
 
 
 @pytest.mark.parametrize("public", [False, True])
-def test_recent_bot_turns_and_card_in_shell(root, public):
+def test_recent_bot_message_and_card_in_shell(root, public):
+    from connectonion.network.host.session.storage import SessionStorage
     from connectonion.rem.reader import snapshot
-    bots.provision(root, ["code"], defaults=False)
-    import json
-    from connectonion.rem.files import state_path
-    log = state_path(root, "bots/code/messages.jsonl")
-    log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text("".join(json.dumps({"kind": "message", "at": f"2026-12-01T09:{i:02}:00Z",
-                                      "text": f"Visible {i}\nSecret {i} [private]"}) + "\n" for i in range(25)))
+    storage = SessionStorage(root.parent / "session_results.jsonl")
+    bots.provision(root, ["code"], defaults=False, storage=storage, owner="fern")
+    session = storage.get("bot-code")
+    session.session["messages"] = [{"role": "assistant", "content": "Visible\nSecret [private]"}]
+    session.status = "running"
+    storage.save(session)
     shell = snapshot(root, local=True, today=True, public_only=public)
     card = next(r for r in shell["records"] if r["path"] == "bots/code.md")
-    assert card["bot"]["icon"]
+    assert card["bot"]["running"] and "Visible" in card["bot"]["last"]
+    assert ("Secret" in card["bot"]["last"]) != public
     assert "Investigates, reviews, patches and tests" in card["text"]
-    messages = shell["bot_chats"]["bots/code"]
-    assert 0 < len(messages) < 25
-    assert "Visible 24" in messages[-1]["text"]
-    if public:
-        assert "Secret" not in str(messages)
 
 
 def test_public_bot_suggestion_has_no_private_title_or_action_key(root):
@@ -244,19 +201,156 @@ def test_public_bot_suggestion_has_no_private_title_or_action_key(root):
     Notebook(root).write("people/otis.md", "# Otis\n\n## Open threads\n"
                          "- You owe Otis a review of the brine-canary memo [private].\n")
     shell = snapshot(root, today=True, public_only=True)
-    assert shell["bot_suggestions"]["bots/code"] == ["1 passage hidden"]
+    assert "bot_suggestions" not in shell
     assert "brine-canary" not in str(shell)
 
 
-def test_shared_result_summary_preserves_privacy_past_the_preview_boundary(root, monkeypatch):
-    from connectonion.rem import reader, tasks
-    from connectonion.rem.files import write_json
-    bots.provision(root, ["code"], defaults=False)
-    monkeypatch.setattr(tasks, "start", lambda root, id, agent=None: tasks.status(root, id))
-    receipt = bots.send_message(root, "bots/code", "Run the checks")
-    folder = tasks.directory(root, receipt["id"])
-    receipt.update(result="completed", finished_at="2099-01-01T02:00:00Z")
-    write_json(folder / "receipt.json", receipt)
-    (folder / "result.md").write_text("Canary " + "x" * 250 + " [sensitive]\nAppendix")
-    shell = reader.snapshot(root, today=True, public_only=True)
-    assert shell["bot_chats"]["bots/code"][-1]["text"] == "1 passage hidden"
+def test_owner_session_provision_and_configuration(root):
+    from connectonion.network.host.session.storage import SessionStorage, session_owner
+    storage = SessionStorage(root.parent / 'session_results.jsonl')
+    bots.provision(root, storage=storage, owner='fern')
+    assert session_owner(storage.get('bot-correspondence')) == 'fern'
+    bots.configure(root, 'bots/correspondence', 'claude-code', 'bedrock', 'sonnet')
+    fields = bots.listing(root)[1]
+    assert (fields['provider'], fields['model'], fields['harness']) == ('bedrock', 'sonnet', 'claude-code')
+    assert not list(root.rglob('messages.jsonl'))
+
+
+def test_reader_uses_oo_chat(root):
+    from connectonion.rem.reader import snapshot
+    bots.provision(root)
+    assert 'bot_chats' not in snapshot(root, today=True)
+    script = (bots.PACKS.parent / 'reader_ui/scripts/rail_and_settings.js').read_text()
+    assert 'https://chat.openonion.ai/' in script
+    assert 'botComposer' not in script
+
+
+def test_bot_session_question_answer(root):
+    from connectonion.rem import task_questions
+    task_id = task_records.create(root, 'Plan lunch')['id']
+    task_records.ask(root, task_id, 'bots/code', 'When?', from_='bot-code')
+    calls = []
+    card, = task_questions.pending(root)
+    task_questions.answer(root, task_id, card['revision'], 'Noon',
+                          bot_turn=lambda *args: calls.append(args))
+    assert calls == [('bot-code', 'Noon')]
+    assert not task_questions.pending(root)
+
+
+def test_retry_stopped_todo_answer_returns_to_same_session(root):
+    from connectonion.rem import task_questions, tasks
+    bots.provision(root, ['code'])
+    task_id = task_records.create(root, 'Plan lunch')['id']
+    task_records.ask(root, task_id, 'bots/code', 'When?', from_='bot-code')
+    card, = task_questions.pending(root)
+    task_questions.answer(root, task_id, card['revision'], 'Noon', bot_turn=lambda *_: False)
+    receipt = tasks.receipt_for(root, f"answer:{task_id}#{card['q']}")
+    tasks.stop(root, receipt['id'])
+    calls = []
+    retried = tasks.retry(root, receipt['id'], bot_turn=lambda *args: calls.append(args))
+    assert retried['result'] == 'handed' and calls == [('bot-code', 'Noon')]
+
+
+def test_bot_turn_requires_admin_and_steers_running_owner(root):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from connectonion.network.host.ws_router.agent_io import bot_turn
+    from connectonion.network.host.session.storage import SessionStorage
+    storage = SessionStorage(root.parent / 'sessions.jsonl')
+    bots.provision(root, storage=storage, owner='fern')
+    routes = {'trust_agent': SimpleNamespace(is_admin=lambda who: who == 'fern'), 'rem_root': root}
+    running = SimpleNamespace(status='running', io=Mock(), owner='fern')
+    registry = Mock(get=lambda sid: running)
+    with pytest.raises(RemError):
+        bot_turn(routes, storage, registry, 'bot-code', 'hello', requester='outsider')
+    assert bot_turn(routes, storage, registry, 'bot-code', 'hello', requester='fern')
+    with pytest.raises(RemError):
+        bot_turn({}, storage, registry, 'bot-code', 'local but no admin', local=True)
+    frame = running.io.push_runtime_input.call_args.args[0]
+    assert (frame['type'], frame['prompt']) == ('RUNTIME_INPUT', 'hello')
+    running.io.push_runtime_input.return_value = False
+    assert not bot_turn(routes, storage, registry, 'bot-code', 'again', requester='fern')
+
+
+def test_todo_answer_runs_idle_host_turn_with_owner_and_session_history(root, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from connectonion.cli.co_ai.native_host import host_agent_factory
+    from connectonion.network.host.session.active import ActiveSessionRegistry
+    from connectonion.network.host.session.mode import HostPermissionPolicy
+    from connectonion.network.host.session.storage import SessionStorage
+    from connectonion.network.host.session.turn import input_handler
+    from connectonion.network.host.ws_router.agent_io import bot_turn
+    from connectonion.plugins import coding_agents
+    from connectonion.rem import task_questions
+    storage = SessionStorage(root.parent / 'session_results.jsonl')
+    bots.provision(root, owner='fern', storage=storage)
+    registry = ActiveSessionRegistry()
+    factory = host_agent_factory(root.parent, root.parent, model='codex')
+    monkeypatch.setattr(coding_agents, '_run_codex', lambda **kw: json.dumps(
+        {'session_id': 'native-1', 'last_message': 'Booked'}))
+
+    def ws_input(store, prompt, io, session, images, files, *, requester_address):
+        return input_handler(factory, store, prompt, 60, session, io, requester={'address': requester_address,
+                             'level': 'admin'}, is_admin=True, mode_policy=HostPermissionPolicy())
+
+    routes = {'trust_agent': SimpleNamespace(is_admin=lambda who: who == 'fern'), 'ws_input': ws_input}
+    task = task_records.create(root, 'Book a table')['id']
+    task_records.ask(root, task, 'bots/code', 'When?', from_='bot-code')
+    question, = task_questions.pending(root)
+    task_questions.answer(root, task, question['revision'], 'Noon',
+                          bot_turn=lambda sid, prompt: bot_turn(routes, storage, registry, sid, prompt, local=True))
+    registry.get('bot-code').thread.join(10)
+    record = storage.get('bot-code')
+    assert record.result == 'Booked' and record.expires is None
+    assert {'role': 'user', 'content': 'Noon'} in record.session['messages']
+    assert record.session['requester']['address'] == 'fern'
+    assert not task_questions.pending(root) and not list(root.rglob('messages.jsonl'))
+
+
+@pytest.mark.asyncio
+async def test_owner_input_in_oo_chat_answers_before_the_native_turn(root, monkeypatch):
+    import asyncio
+    import json
+    from types import SimpleNamespace
+    from connectonion.cli.co_ai.native_host import host_agent_factory
+    from connectonion.network.host.session import ActiveSessionRegistry, SessionStorage
+    from connectonion.network.host.session.mode import HostPermissionPolicy
+    from connectonion.network.host.session.turn import input_handler
+    from connectonion.network.host.ws_router import session as ws
+    from connectonion.plugins import coding_agents
+    from connectonion.rem import task_questions
+
+    storage = SessionStorage(root.parent / "session_results.jsonl")
+    bots.provision(root, storage=storage, owner="fern")
+    task = task_records.create(root, "Find a slot")["id"]
+    task_records.ask(root, task, "bots/correspondence", "Which day?", from_="bot-correspondence")
+    factory = host_agent_factory(root.parent, root.parent, model="claude-code")
+    frames = asyncio.Queue()
+    await frames.put({"type": "CONNECT"})
+    await frames.put({"type": "INPUT", "prompt": "Thursday"})
+
+    async def connect(data, send_msg, conn, *args, **kwargs):
+        conn.update(authenticated=True, agent_address="fern", session_id="bot-correspondence", session={})
+
+    def native(**kwargs):
+        assert not task_questions.pending(root)
+        assert kwargs["prompt"].endswith("Thursday")
+        return json.dumps({"session_id": "fern-thread", "last_message": "Thursday it is"})
+
+    async def send(frame):
+        if frame["type"] in ("OUTPUT", "ERROR"):
+            await frames.put(None)
+
+    def run(store, prompt, io, session, images, files, *, requester_address):
+        return input_handler(factory, store, prompt, 60, session, io, is_admin=True, mode_policy=HostPermissionPolicy(),
+                             requester={"level": "admin", "address": requester_address})
+
+    monkeypatch.setattr(ws, "handle_connect", connect)
+    monkeypatch.setattr(coding_agents, "_run_codex", native)
+    routes = {"ws_input": run, "bot_turn": True, "rem_root": root,
+              "trust_agent": SimpleNamespace(is_admin=lambda who: who == "fern", get_level=lambda who: "admin")}
+    await asyncio.wait_for(ws.run_ws_session(send, frames.get, route_handlers=routes, storage=storage,
+                           registry=ActiveSessionRegistry(), trust=None, enable_ping=False), timeout=10)
+    assert storage.get("bot-correspondence").result == "Thursday it is"
+    assert dict(task_records.read(root, task)["history"][-1]["keys"])["value"] == "Thursday"

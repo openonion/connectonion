@@ -340,18 +340,11 @@ function taskView(kind) {
   }
   const linked = curRoute.task;
   if (linked) {
-    const history = Object.values(REM.bot_chats || {}).flat().filter(m => m.task === linked);
-    const hand = history.find(m => m.kind === "hand");
-    if (hand) {
-      main.appendChild(el("h2", {text: hand.text}));
+    const task = Object.values(REM.bot_work || {}).flat().find(row => row.id === linked);
+    if (task) {
+      main.appendChild(el("h2", {text: botVisibleText(task.title)}));
       const ask = REM.task_questions?.find(q => q.task === linked);
-      for (const answer of history.filter(m => m.kind === "answer")) {
-        const question = history.find(m => m.kind === "ask" && m.q === answer.q);
-        main.appendChild(el("p", {}, [question?.text, " · ", answer.text]));
-      }
-      for (const failed of history.filter(m => m.retry)) main.appendChild(resumeFailure(failed));
       if (ask) main.appendChild(taskQuestionRow(ask, {compact: true, answered: render}));
-      if (hand.key) main.appendChild(el("a", {href: openHref({item: hand.key}), text: t("Details →")}));
       return;
     }
   }
@@ -1013,10 +1006,7 @@ function taskQuestionRow(card, {compact = false, answered} = {}) {
       const reply = await hostPost("/rem/task-answer", { task: card.task, revision: card.revision, option });
       if (reply.ok) {
         REM.task_questions = REM.task_questions.flatMap(row => row.task === card.task ? (reply.question ? [reply.question] : []) : [row]);
-        if (card.bot && REM.bot_chats?.[card.bot]) {
-          REM.bot_chats[card.bot].push({kind: "answer", text: option, task: card.task, q: card.q, at: reply.at});
-          if (answered) { answered(); return; }
-        }
+        if (answered) { answered(); return; }
         if (reply.question) {
           const next = taskQuestionRow(reply.question);
           item.replaceWith(next);

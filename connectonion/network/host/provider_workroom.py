@@ -82,7 +82,8 @@ def prepare_provider_workroom_turn(
         agent = None
         turn_lock = None
         try:
-            agent = create_agent()
+            from .session.turn import session_agent
+            agent = session_agent(create_agent, session_id)
             turn_lock = getattr(agent, "_host_turn_lock", None)
             if turn_lock is not None:
                 turn_lock.acquire()

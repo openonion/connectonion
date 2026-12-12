@@ -612,6 +612,8 @@ function taskStatus(task, entry = null) {
   const level = /[\[［]sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]personal[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
   if (level && pLevel === "public") return "";
   const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || 'codex'];
+  if (task.bot_session && task.result === "queued") return t("Queued for {bot}", {bot: agent});
+  if (task.result === "handed") return t("Handed to {bot}", {bot: agent});
   if ((task.result || task.status) === 'ready') return t('Ready to hand over');
   if (ACTIVE_TASK.includes(task.result)) return t('{agent} is working', { agent }) + ' · ' + taskElapsed(task.started_at || task.queued_at) + (taskStep(task) && !(level === "sensitive" && pLevel === "cover") ? ' · ' + taskStep(task) : '');
   // State in words first (owner: words for state), then what it found in one line (#3436: never leak sensitive summary at cover/public).
@@ -670,7 +672,7 @@ function workRows() {
   const pLevel = typeof privacyLevel === "string" ? privacyLevel : "all";
   return threadEntries().filter(entry => !isDone(entry)).map(entry => ({ entry, task: rowTask(entry) }))
     .filter(({ entry, task }) => {
-      if (!handed(task)) return false;
+      if (!handed(task) || task.result === "handed") return false;
       if (pLevel === "public" && (/[\[［](?:personal|sensitive)[\]］]/i.test([entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || ""].join(" ")) || entry?.r?.private)) return false;
       if (ACTIVE_TASK.includes(task.result)) return true;
       if (task.result === "completed") return task.finished_at && localDay(task.finished_at) === localDay(clockNow());
@@ -899,6 +901,7 @@ function followTask(entry, task, status, show) {
 }
 // One next step: prepare the proposed reply locally, close the item, or retry a failed run.
 function taskPrimary(entry, task, show) {
+  if (task.result === 'handed') return el('a', {href: '#r=' + encodeURIComponent(task.bot + '.md'), text: botName(task.bot)});
   const completed = task.result === 'completed', reply = completed && !!task.reply;
   // A finished run with no reply to draft has the strip's own Mark done as its next step; no second one.
   if (completed && !reply) return null;

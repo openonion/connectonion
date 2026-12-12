@@ -1664,7 +1664,7 @@ and a button back to 遮住敏感.
 | Place | At 只看公开 |
 |---|---|
 | Today (and its calendar) | closed; says how many items wait on you |
-| Bots and individual Bot chats | Bot names, pictures and composers stay visible. Each labelled message or to-do line shows a placeholder. |
+| Bots and individual Bot chats | Bot names, pictures and the Open chat link stay visible. Labelled preview lines show a placeholder. |
 | 等你处理 | closed; says how many items are open |
 | People, and every person page | closed; says how many people |
 | Keys, and every key page | closed; says how many keys |
@@ -2074,9 +2074,9 @@ pinned to that edge: it comes into view with the draft.
 </details>
 
 - **Hand to [Bot name]** starts work on an unfinished row. The nightly headline and `co rem headlines --write` save the active Bot role that fits the obligation. When that role is unavailable, REM uses the prepared work, repository, tags and wording. **Other Bots** lets you choose a different colleague.
-  The owner reader posts the Task ID, question revision and selected option to `/rem/task-answer`. It saves the answer and continues the asking Bot session once its run finishes. Failed continuations can be retried from the Task or the Bot conversation.
+  The owner reader posts the Task ID, question revision and selected option to `/rem/task-answer`. It saves the answer in Task history and submits it to the asking Bot’s Host session.
 
-  The live reader posts `{"action":"run","key":"…","bot":"bots/correspondence"}` to `/rem/task`. Set `harness: codex` or `harness: claude` in the Bot card’s YAML header to choose its runtime. The Host uses `codex` when the `harness` field is absent. The receipt keeps the Bot and runtime together. Older pages can still send `agent`, and notebooks with no active Bots retain the two runtime choices.
+  The live reader posts `{"action":"run","key":"…","bot":"bots/correspondence"}` to `/rem/task`. Set `harness: codex` or `harness: claude-code` in the Bot card’s YAML header to choose its runtime. The Host uses `codex` when the `harness` field is absent. The receipt keeps the Bot and runtime together. Older pages can still send `agent`, and notebooks with no active Bots retain the two runtime choices.
   The row names the Bot while it works. **See result** opens its report, and **Take back** returns the item to you. In a saved snapshot (no Host, or a `file://` page) the
   closes and hand-offs are still shown but disabled, since nothing would carry a snapshot's mark to the notebook:
   each button says why when pointed at, and each card, band and fold says once, in words, *This is an offline
@@ -2145,9 +2145,7 @@ pinned to that edge: it comes into view with the draft.
     addresses open as before and light the mark.
   - **To-do** (`#view=open`) is every open thread and task in one list, and its
     cell carries the rail's one number, what is waiting on you.
-  - **Bots** (`#view=bots`) shows the last message, its time and a dot for an outstanding question. Open a conversation to read the hand-offs, progress, results and replies. Click a hand-off to open its Task in To-do. The Bot’s name opens its role, notes, automations and runtime. With an empty notebook, **Create the default Bots** provisions the cards. See [REM Bots](rem-bots.md).
-
-    A direct Bot link such as `#r=bots/code.md` opens with up to 20 recent messages. The live conversation refreshes on its own. Its suggestions are the first three active **Waiting on you** items recommended for that Bot. Older backlog items stay in To-do. In Bot conversations, **Cover sensitive** and **Public only** replace lines marked `[private]`, `[personal]` or `[sensitive]` with a one-line notice. A shared snapshot carries the redacted conversation and a read-only composer.
+  - **Bots** (`#view=bots`) shows each Bot’s last message and its running and waiting indicators. Open a card for its role, notes, open Tasks and runtime settings. **Open chat** opens its ordinary Host session in OO Chat. The settings save `harness`, `provider` and `model` on the card. See [REM Bots](rem-bots.md).
 
   - **Memory** (`#view=memory`) has search and the knowledge graph on top, then
     People, Organisations, Projects · Knowledge, Decisions, Principles,

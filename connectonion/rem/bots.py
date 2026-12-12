@@ -9,22 +9,21 @@ A role pack (bot_packs/<role>.md, shipped with the package) is the template a ca
 on the first pass, as the owner asked (2026-12-01: "we create them, the user doesn't"); the other two wait to be
 asked for. A card that exists is never rewritten here: a rename, a note or a retirement is the owner's.
 
-The reader assembles each conversation from its Tasks, execution receipts and owner messages.
+OO Chat opens the ordinary Host session for each card.
 `co rem bots` and the night run call `provision`.
 """
 
-import json
+import hashlib
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from uuid import uuid4
 
 import yaml
 
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 
 PACKS = Path(__file__).with_name("bot_packs")
-FIELDS = ("role", "pack", "status", "icon", "skills", "automations", "device", "model", "harness", "id")
+FIELDS = ("role", "pack", "status", "icon", "skills", "automations", "device", "model", "harness", "provider", "id")
 STATUSES = ("active", "paused", "retired")
 DONE_SHOWN = 10
 
@@ -68,7 +67,57 @@ def card(pack: dict) -> str:
     return f"---\n{front}---\n# {pack['name']} · {pack['title']}\n\n{pack['body']}\n\n{notes}"
 
 
-def provision(root: Path, roles=(), *, defaults: bool = True) -> dict:
+def session_card(root, session_id):
+    slug = session_id.removeprefix("bot-")
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+        raise RemError("Invalid Bot session.")
+    raw = Notebook(root).read(f"bots/{slug}.md")
+    fields, body = parse_card(raw)
+    return fields, body, hashlib.sha256(raw.encode()).hexdigest()
+
+
+def configure(root, bot, harness, provider, model):
+    if harness not in ("codex", "claude-code") or not all(isinstance(v, str) for v in (model, provider)):
+        raise RemError("Choose a runtime, provider and model.")
+    if harness == "claude-code" and provider not in ("", "anthropic", "bedrock", "vertex", "foundry"):
+        raise RemError("Unknown Claude Code provider.")
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+        if bot not in [row["record"].removesuffix(".md") for row in listing(root)]:
+            raise RemError("Unknown Bot.")
+        book = Notebook(root)
+        raw = book.read(bot + ".md")
+        header, sep, body = raw.removeprefix("---\n").partition("\n---\n")
+        fields = yaml.safe_load(header) if raw.startswith("---\n") and sep else None
+        if not isinstance(fields, dict):
+            fields, body = {}, raw
+        fields.update(harness=harness, provider=provider.strip(), model=model.strip())
+        book.write(bot + ".md", "---\n" + yaml.safe_dump(fields, allow_unicode=True, sort_keys=False) + "---\n" + body)
+    return fields
+
+
+def seed(storage, session_id, owner):
+    from ..network.host.session.storage import Session
+    session = {"session_id": session_id, "requester": {"address": owner, "level": "admin"},
+               "messages": [], "trace": []}
+    return storage.atomic_update(session_id, lambda existing: existing or Session(
+        session_id=session_id, status="done", prompt="", session=session, metadata={"bot": True, "title": session_id}))
+
+
+def host_binding(root):
+    from .reader import _cached
+    path = _cached(root, "bot-host.json", optional=True)
+    return read_json(path, {}) if path else {}
+
+
+def host_owner(directory):
+    path = Path(directory) / "admins.txt"
+    if path.is_file():
+        return next((line.strip().lower() for line in path.read_text().splitlines()
+                     if line.strip() and not line.lstrip().startswith("#")), None)
+    return None
+
+
+def provision(root: Path, roles=(), *, defaults: bool = True, storage=None, owner=None) -> dict:
     """Create the cards that are missing: the default packs, plus any role asked for. Idempotent."""
     known = {pack["role"]: pack for pack in packs()}
     unknown = [role for role in roles if role not in known]
@@ -76,18 +125,27 @@ def provision(root: Path, roles=(), *, defaults: bool = True) -> dict:
         raise RemError(f"No role pack {unknown[0]!r}; choose from {', '.join(known)}")
     wanted = [role for role, pack in known.items() if defaults and pack["default"] or role in roles]
     notebook, created, kept = Notebook(root), [], []
+    if storage is None:
+        from ..network.host.session.storage import SessionStorage
+        binding = host_binding(root)
+        directory = Path(binding.get("directory", root.parent))
+        owner = owner or host_owner(binding.get("trust_directory", root.parent))
+        if owner:
+            storage = SessionStorage(directory / "session_results.jsonl")
     for role in wanted:
         record = f"bots/{slug(role)}.md"
         (kept if notebook.path(record).exists() else created).append(record)
         if record in created:
             notebook.write(record, card(known[role]))
+        if owner and storage is not None:
+            seed(storage, "bot-" + slug(role), owner)
     return {"created": created, "kept": kept}
 
 
-def provision_now(root: Path, roles=(), *, defaults: bool = True) -> dict:
+def provision_now(root: Path, roles=(), *, defaults: bool = True, **host) -> dict:
     """`provision` for the owner's command and the reader's button, waiting its turn behind the night's writes."""
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
-        return provision(root, roles, defaults=defaults)
+        return provision(root, roles, defaults=defaults, **host)
 
 
 def first_pass(root: Path) -> dict | None:
@@ -153,6 +211,8 @@ def runtime(root, bot):
     if card is None:
         raise RemError("Choose an active Bot.")
     harness = card.get("harness", "codex")
+    if harness == "claude-code":
+        harness = "claude"
     if harness not in AGENTS:
         raise RemError("This Bot's runtime is unavailable.")
     return harness
@@ -182,52 +242,6 @@ def recommend(row, cards):
     return by_role.get(role) or by_role.get("context_manager") or cards[0]["record"]
 
 
-def send_message(root, bot, text):
-    from . import tasks
-    agent = runtime(root, bot)
-    if not isinstance(text, str) or not text.strip():
-        raise RemError("Write a message first.")
-    text = text.strip()
-    key = "message:" + uuid4().hex
-    work = {"key": key, "keys": [key], "title": text.splitlines()[0], "text": text, "task": {"prompt": text}}
-    receipt = tasks.reserve(root, work, agent=agent, bot=bot)
-    started = tasks.start_handoff(root, receipt)
-    path = state_path(root, bot + "/messages.jsonl")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as log:
-        log.write(json.dumps({"kind": "message", "at": receipt["queued_at"], "text": text,
-                              "receipt": receipt["id"]}, ensure_ascii=False) + "\n")
-    return started
-
-
-def _log(path):
-    if path.is_file():
-        with path.open(encoding="utf-8") as lines:
-            for line in lines:
-                if line.endswith("\n"):
-                    yield json.loads(line)
-
-
-def _task_messages(task):
-    bot = ""
-    questions = {}
-    for event in task["history"]:
-        fields = dict(event["keys"])
-        kind = event["verb"]
-        if kind == "hand":
-            bot = fields.get("bot", bot).removesuffix(".md")
-        if kind == "hand" and fields.get("key", "").startswith("message:"):
-            continue
-        if not bot or kind not in ("hand", "ask", "answer", "done"):
-            continue
-        if kind == "ask":
-            questions[fields["q"]] = bot
-        target = questions.get(fields.get("q"), bot)
-        text = (fields.get("headline") or task["title"]) if kind == "hand" else fields.get("text") or fields.get("value", "")
-        yield target, {"kind": kind, "at": event["at"], "task": task["id"], "text": text,
-                       "q": fields.get("q"), "receipt": fields.get("receipt"), "key": fields.get("key")}
-
-
 def preview(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
@@ -236,47 +250,3 @@ def preview(text: str, limit: int) -> str:
     line_start = text.rfind("\n", 0, limit) + 1
     label = PRIVATE.search(text[line_start:].partition("\n")[0])
     return text[:limit] + "…" + (" " + label[0] if label else "")
-
-
-def _receipt_messages(path, receipt, reports):
-    from . import tasks
-    if receipt.get("started_at"):
-        yield {"kind": "started", "text": "", "at": receipt["started_at"], "receipt": receipt["id"]}
-    for step in _log(path.with_name("events.jsonl")):
-        if step.get("summary"):
-            yield {"kind": "step", "at": step["at"], "text": step["summary"], "receipt": receipt["id"]}
-    if receipt.get("finished_at"):
-        result = receipt["result"]
-        message = {"kind": result, "text": "", "at": receipt["finished_at"], "receipt": receipt["id"]}
-        if result in tasks.FAILED and receipt.get("answer_q") and path.parent.parent.name != "history":
-            message.update(retry=True, text=receipt.get("reason", ""), task=receipt["decision_task"])
-        if result == "completed":
-            report = tasks._report(receipt, first_line=not reports)
-            title = re.sub(r"^#+\s*", "", report.splitlines()[0]) if report else receipt["text"]
-            message["text"] = preview(title, 240)
-            if reports:
-                message["report"] = report
-        yield message
-
-
-def conversations(root, *, only=None, reports=False):
-    from . import task_records
-    chats = {}
-    for task in task_records.listing(root):
-        for bot, message in _task_messages(task):
-            if only is None or only == bot:
-                chats.setdefault(bot, []).append(message)
-    for path in state_path(root, "bots").glob("*/messages.jsonl"):
-        bot = "bots/" + path.parent.name
-        if only is None or only == bot:
-            chats.setdefault(bot, []).extend(_log(state_path(root, bot + "/messages.jsonl")))
-    folder = state_path(root, "tasks")
-    for pattern in ("do-*/receipt.json", "history/do-*/receipt.json"):
-        for path in folder.glob(pattern):
-            receipt = read_json(path, {})
-            bot = receipt.get("bot")
-            if bot and (only is None or only == bot):
-                chats.setdefault(bot, []).extend(_receipt_messages(path, receipt, reports))
-    for messages in chats.values():
-        messages.sort(key=lambda m: datetime.fromisoformat(m["at"].replace("Z", "+00:00")))
-    return chats

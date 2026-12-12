@@ -301,7 +301,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         records.append({"path": record, "category": record.split("/")[0],
                         "title": _title(record, text) + (" (automated candidate)" if "- Correspondent classification: automated candidate;" in text else ""), "text": text,
                         "updated": updated.isoformat(timespec="seconds"),
-                        **({'bot': card} if card else {}),
+                        **({'bot': card} if record.startswith('bots/') else {}),
                         **({'private': True} if (private_topic or raw_priv_org) else {}),
                         **({'masked_number': mask_no} if mask_no else {})})
     # Held for review (#1844): still linkable, left off the contents until promoted.
@@ -564,14 +564,13 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "public_projects": _public_projects(root) if local and not public_only else [],
             # The owner's own addresses, so the reader can tell mail said to him from a list or Bcc copy.
             "owner_addresses": sorted(owner_addresses(root)) if local else [],
-            # Reports stay in owner detail. Shared messages carry only their visible lines.
-            "bot_chats": _bot_chats(root, public=strip_public, reports=not today and not strip_public)}
+            **_bot_data(root, records, public=strip_public)}
     from .project_data import enrich_records
     data['inferred_projects'] = enrich_records(root, records, contexts, local=local, states=data['threads'], owner=owner)
     from .task_questions import pending as task_questions
     data['task_questions'] = task_questions(root) if local and not public_only else []
     cards = bots.active(root)
-    data.update(_thread_data(root, records, strip_public, raw_texts, cards))
+    data.update(_thread_data(root, records, strip_public, raw_texts))
     # Settings lists them so an ignored sender can be seen again; a shared page names no addresses.
     from .threads import ignored_senders
     data['ignored_senders'] = ignored_senders(root) if local else {}
@@ -659,7 +658,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     return _today_data(data) if today else data
 
 
-def _thread_data(root, records, public, originals, cards):
+def _thread_data(root, records, public, originals):
     from . import census, threads
     from .store_build import _privacy_kind, redact_text
     from .tags import item_tags
@@ -672,17 +671,8 @@ def _thread_data(root, records, public, originals, cards):
     keys = {threads.done_key(path, text) for path, page in texts.items() for text in census.threads(page)}
     for row in rows:
         row['public'] = row['key'] in keys and (not row.get('counterpart') or row['counterpart'] in texts)
-    suggestions = {}
     visible = [row for row in rows if row['public']]
     if public:
-        # A redacted suggestion has no action key: keys contain the original obligation.
-        repositories = {r['path'] for r in records if r.get('repository')}
-        waiting = sorted((r for r in rows if r['bucket'] == 'mine' and not r['closed']),
-                         key=lambda r: r['since'], reverse=True)
-        for row in sorted(waiting, key=lambda r: r['due'] or '9999'):
-            bot = bots.recommend({**row, 'repo': row['record'] in repositories}, cards)
-            if bot and len(suggestions.setdefault(bot, [])) < 3:
-                suggestions[bot].append(row['text'] if row['public'] else '1 passage hidden')
         # Copy keys carry the original page text. Only copies that survive redaction may travel.
         titles = {r['path']: r['title'] for r in records}
         fields = ('key', 'keys', 'record', 'text', 'dir', 'since', 'due', 'bucket', 'quiet', 'closed',
@@ -692,8 +682,7 @@ def _thread_data(root, records, public, originals, cards):
             row.update(keys=[key for key in row['keys'] if key in keys], title=titles[row['record']],
                        tags=item_tags(texts, row['record'], row['text']))
     return {'thread_counts': census.thread_counts(rows), 'public_thread_counts': census.thread_counts(visible),
-            'public_threads_only': public, 'today_queue': visible if public else rows,
-            **({'bot_suggestions': suggestions} if public else {})}
+            'public_threads_only': public, 'today_queue': visible if public else rows}
 
 
 def _today_text(text: str) -> str:
@@ -711,14 +700,28 @@ def _today_text(text: str) -> str:
                           '## Sources\n' + '\n'.join(lines), stamp[0] if stamp else ''])
 
 
-def _bot_chats(root, *, public, reports):
-    chats = bots.conversations(root, reports=reports)
-    if not public:
-        return chats
+def _bot_data(root, records, *, public):
+    from ..network.host.session.storage import SessionStorage
+    from ..network.trust.tools import get_self_address
     from .store_build import PRIVATE
-    return {bot: [{"kind": m["kind"], "at": m["at"], "text": "\n".join(
-        "1 passage hidden" if PRIVATE.search(line) else line for line in m["text"].splitlines())}
-                  for m in messages] for bot, messages in chats.items()}
+    cards = [row for row in records if row["category"] == "bots"]
+    if not cards:
+        return {}
+    binding = bots.host_binding(root)
+    path = Path(binding.get("directory", root.parent)) / "session_results.jsonl"
+    storage = SessionStorage(path) if path.is_file() else None
+    for card in cards:
+        record = storage.get("bot-" + Path(card["path"]).stem) if storage else None
+        if record:
+            messages = (record.session or {}).get("messages", [])
+            last = next((m["content"] for m in reversed(messages) if m.get("role") in ("user", "assistant")
+                         and isinstance(m.get("content"), str)), "")
+            if public:
+                last = "\n".join("1 passage hidden" if PRIVATE.search(line) else line for line in last.splitlines())
+            card["bot"].update(last=bots.preview(last, 240), running=record.status == "running",
+                               at=record.updated_at if last else None)
+    return {"bot_host": binding.get("address") or get_self_address(root.parent),
+            "bot_work": {} if public else bots.bot_work(root)}
 
 
 def _today_data(data: dict) -> dict:
@@ -733,7 +736,7 @@ def _today_data(data: dict) -> dict:
                        and not (r.get('needs_review') or r.get('service'))])
     ids.update(source for draft in data['drafts'] for source in draft.get('sources', []))
     shell = {key: value for key, value in data.items() if key not in
-             ('records', 'source_context', 'conversations', 'bot_chats', 'logs', 'contact_candidates', 'contact_coverage', 'reviews', 'graph')}
+             ('records', 'source_context', 'conversations', 'logs', 'contact_candidates', 'contact_coverage', 'reviews', 'graph')}
     shell.update(records=records, source_context={key: value for key, value in data['source_context'].items() if key in ids})
     # The brief needs pass counts and changed-page ids, never run transcripts.
     shell['brief_logs'] = [{key: run[key] for key in ('id', 'started_at', 'finished_at', 'outcome', 'phase', 'items', 'changed', 'sources')
@@ -743,10 +746,6 @@ def _today_data(data: dict) -> dict:
         brief['failure_reasons'] = _failure_reasons(str(run.get('error', '')))
         if 'translat' in run.get('phase', ''):
             brief['translation_failures'] = sum(page.get('outcome') == 'failed' for page in run.get('pages', []))
-    shell['bot_chats'] = {bot: [{**{k: v for k, v in m.items() if k not in ('report', 'key', 'text')},
-                                 'text': bots.preview(m['text'], 2000)}
-                                for m in messages[-20:]]
-                          for bot, messages in data.get('bot_chats', {}).items()}
     shell['reviews'] = data.get('reviews', [])
     return shell
 
@@ -935,7 +934,8 @@ def reader_version(root: Path) -> list:
     from .files import CHANGED
     state = root / ".state"
     paths = [root, *(root / name for name in CATEGORIES), state / CHANGED,
-             state / "rem.db", state / "rem.db-wal", root / "notebook.db", TEMPLATE]
+             state / "rem.db", state / "rem.db-wal", root / "notebook.db", TEMPLATE,
+             Path(bots.host_binding(root).get("directory", root.parent)) / "session_results.jsonl"]
     from .service import notebook_today
     # The Today queue and every "overdue" turn over at the notebook's midnight.
     key = [str(root.resolve()), str(TEMPLATE), *_reader_install(),
@@ -1025,7 +1025,7 @@ class CacheRefused(OSError):
     """The cache folder exists but is not this user's alone (a shared /tmp)."""
 
 
-def _cache_dir() -> Path:
+def _cache_dir(*, optional=False) -> Path | None:
     """One private folder per user in the temporary directory, never in the notebook.
     CONNECTONION_REM_CACHE names another folder (each test gets its own)."""
     path = Path(os.environ.get("CONNECTONION_REM_CACHE") or
@@ -1034,13 +1034,16 @@ def _cache_dir() -> Path:
     info = path.lstat()
     if (path.is_symlink() or not path.is_dir()
             or os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077)):
+        if optional:
+            return None
         raise CacheRefused(f"refusing a reader cache folder another user could change: {path}")
     return path
 
 
-def _cached(root: Path, name: str) -> Path:
+def _cached(root: Path, name: str, *, optional=False) -> Path | None:
     digest = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:12]
-    return _cache_dir() / f"{digest}-{name}"
+    directory = _cache_dir(optional=True) if optional else _cache_dir()
+    return directory / f"{digest}-{name}" if directory else None
 
 
 def _read(path: Path):

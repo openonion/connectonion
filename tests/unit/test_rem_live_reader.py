@@ -1088,7 +1088,7 @@ def test_first_paint_dates_the_html_when_manifest_has_advanced(host, cache, cloc
     assert 'id="rem-build-time"' in page.partition('<div class="app">')[0]
 
 
-def test_bot_handoff_and_composer_use_the_card_and_leave_a_conversation(host, monkeypatch):
+def test_bot_handoff_retries_busy_session_and_removes_reader_messaging(host, monkeypatch):
     from connectonion.rem import bots, tasks, task_records
     from connectonion.rem.files import Notebook
     bots.provision(host.root)
@@ -1106,14 +1106,33 @@ def test_bot_handoff_and_composer_use_the_card_and_leave_a_conversation(host, mo
                                body=json.dumps(dict(bot=bot, **body)).encode())
         assert status == 200, data
         return json.loads(data)
+    calls = []
+    def submit(session_id, prompt, *, local):
+        assert local
+        calls.append((session_id, prompt))
+        return len(calls) > 1
+    host.routes["bot_turn"] = submit
     receipt = post("/rem/task", action="run", key=key)
     assert (receipt["bot"], receipt["agent"]) == (bot, "claude")
     task, = task_records.listing(host.root)
     assert task["bot"] == bot
-    message = post("/rem/bots", action="message", text="Find an earlier slot")
-    assert message["prompt"] == "Find an earlier slot" and message["agent"] == "claude"
-    assert "Find an earlier slot" in (host.root / ".state/bots/correspondence/messages.jsonl").read_text()
-    assert [m["kind"] for m in bots.conversations(host.root)[bot]] == ["hand", "message"]
+    assert receipt["result"] == "queued"
+    assert dict(task["history"][-1]["keys"])["session"] == "bot-correspondence"
+    active = SimpleNamespace(status="running")
+    host.routes["bot_registry"] = {"bot-correspondence": active}
+    tick = rem_http.approval_tick(host.root, None, None, 60, routes=host.routes)
+    asyncio.run(tick(tasks.now()))
+    assert len(calls) == 1
+    active.status = "connected"
+    asyncio.run(tick(tasks.now()))
+    asyncio.run(tick(tasks.now()))
+    assert len(calls) == 2 and calls[1] == calls[0]
+    assert calls[0][0] == "bot-correspondence" and task["id"] in calls[0][1]
+    for action in ("message", "conversation"):
+        status, _, _ = call(host.routes, "POST", "/rem/bots", cookie=f"co_rem={host.token}",
+                            body=json.dumps({"action": action, "bot": bot}).encode())
+        assert status == 400
+    assert not list(host.root.rglob("messages.jsonl"))
 
 
 def test_live_build_time_uses_published_generation(host, cache, clock):

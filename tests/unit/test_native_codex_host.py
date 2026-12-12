@@ -175,3 +175,51 @@ def test_info_reports_the_model_the_native_cli_runs(tmp_path):
     assert agent.llm.model == 'claude-code/haiku'
     agent = host_agent_factory(tmp_path, _host_yaml(tmp_path, 'model: claude-code\n'))()
     assert agent.llm.model == 'claude-code (native account default)'
+
+
+def test_bot_card_selects_runtime_and_refreshes_resumed_thread(tmp_path, monkeypatch):
+    from connectonion.cli.co_ai.native_host import host_agent_factory
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.network.host.session.turn import input_handler
+    from connectonion.rem import bots
+    root = tmp_path / 'rem'
+    root.mkdir()
+    bots.provision(root)
+    calls = []
+    def run(**kwargs):
+        calls.append(kwargs)
+        return json.dumps({'session_id': 'thread-1', 'last_message': 'OK'})
+    monkeypatch.setattr(coding_agents, '_run_codex', run)
+    factory = host_agent_factory(tmp_path, tmp_path, model='claude-code')
+    storage = SessionStorage(tmp_path / 'sessions.jsonl')
+    for prompt in ('first', 'second', 'third'):
+        if prompt == 'third':
+            with (root / 'bots/correspondence.md').open('a') as card:
+                card.write('Prefer afternoons.')
+        input_handler(factory, storage, prompt, 3600, {'session_id': 'bot-correspondence'},
+                      requester={'address': 'owner', 'level': 'admin'}, is_admin=True)
+    assert '## Notes' in calls[0]['prompt']
+    assert calls[1]['prompt'] == 'second'
+    assert 'Prefer afternoons.' in calls[2]['prompt']
+    assert [call['session_id'] for call in calls] == ['', 'thread-1', 'thread-1']
+
+
+def test_codex_bot_accepts_input_at_native_turn_boundary(tmp_path, monkeypatch):
+    from connectonion.cli.co_ai.native_host import host_agent_factory
+    from connectonion.network.io import WebSocketIO
+    from connectonion.rem import bots
+    root = tmp_path / 'rem'
+    root.mkdir()
+    bots.provision(root)
+    agent = host_agent_factory(tmp_path, tmp_path, model='codex')('bot-code')
+    agent.io = WebSocketIO()
+    calls = []
+    def codex(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            assert agent.io.push_runtime_input({'id': 'extra', 'type': 'RUNTIME_INPUT', 'prompt': 'One more'})
+        return json.dumps({'session_id': 'native-1', 'last_message': 'OK'})
+    monkeypatch.setattr(coding_agents, '_run_codex', codex)
+    agent.input('Start')
+    assert calls[-1]['session_id'] == 'native-1' and calls[-1]['prompt'] == 'One more'
+    assert not agent.io.push_runtime_input({'prompt': 'too late'})

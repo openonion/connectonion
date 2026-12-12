@@ -214,13 +214,23 @@ def start_server(
     storage = SessionStorage(co_dir / "session_results.jsonl")
     storage.reconcile_interrupted()
 
-    def session_agent():
+    from .native_host import host_agent_factory
+    from ...environment import global_config_dir
+
+    def session_agent(session_id=None):
         # Every hosted conversation still gets its own Agent (#1874); the
         # watch store is the one thing they share, so a watch registered in
         # one turn is visible to the runtime that calls the session back.
-        created = create()
+        if session_id and session_id.startswith("bot-"):
+            factory = host_agent_factory(Path.cwd(), co_dir, rem_root=session_agent.rem_root)
+            created = configured(factory(session_id))
+        else:
+            created = create()
         created._watch_store = store
         return created
+
+    session_agent.per_session = True
+    session_agent.rem_root = global_config_dir() / 'rem'
 
     def run_watch_turn(event):
         record = storage.get(event["session_id"])
