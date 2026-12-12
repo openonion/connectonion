@@ -70,7 +70,10 @@ def rendered_html(tmp_path_factory) -> Path:
     root = tmp / "rem"
     _build_css_fixture(root)
     html_path = tmp / "reader.html"
-    html_path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
+    # This module fixture runs before the per-test cache isolation.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("CONNECTONION_REM_CACHE", str(tmp / "cache"))
+        html_path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
     return html_path
 
 

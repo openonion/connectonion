@@ -400,13 +400,12 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a17
-Preview 1.9.8a17 makes the REM reader one the owner wants to open: truthful
-counts and freshness, a quiet scrolling Home, one-line rows in the owner's
-language, work handed to Bots that choose their own runtime, Bot pages that are
-conversations, and a Connections page.
-See the [preview notes](docs/releases/1.9.8a17.md).
+## Current Version: 1.9.8a18
+REM can discover devices through Gmail and check selected peers overnight.
+Bots resume their own sessions, privacy follows tags, and updates preserve
+previous entries. See the [preview notes](docs/releases/1.9.8a18.md).
 
+- 1.9.8a18 (nightly device checks, Bot sessions, privacy tags and supplements, #3727, #3730).
 - 1.9.8a12 (the rail is three places: Home, Bots and Memory, #3669).
 - 1.9.8a13 (the live Home shows Bots before the full notebook loads, #3698).
 - 1.9.8a14 (remote co rem: pairing, named refusals, pages by query, #3699).

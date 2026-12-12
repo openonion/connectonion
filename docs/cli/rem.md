@@ -59,13 +59,40 @@ device's full address and the ID of its pending question in the notebook's
 
 The command creates or refreshes an unsent, recipient-free Gmail draft. It
 holds the device name, public key, Google account ID, and last published
-time. A new name or a scan after 24 hours refreshes your own card. This
+time. A new name or a scan after 12 hours refreshes your own card. This
 preview discovers candidates and records pending questions. Today approval,
 ownership and notebook storage permissions are separate steps.
 
 To remove your announcement, delete the “ConnectOnion REM device card
 (do not send)” draft whose body contains the address printed for your
-own card. Only explicit scans publish it. Pending Task records stay local.
+own card. Disable recurring scans first. Pending Task records stay local.
+
+### Check devices overnight
+
+Run `co rem devices scan --nightly` once on each Mac or Linux machine that
+should publish a card. Each machine scans at its configured local upgrade
+time plus 15 minutes (normally 01:15). The job runs even on days without
+a new version. A device can find a card while its peer sleeps.
+
+For a live test, confirm the peer address on that device and use a known SSH
+host with noninteractive login. Both machines need this preview. Gmail mode
+checks both signed cards against each machine's Google login and requires
+cards less than 36 hours old. Both machines initiate an encrypted challenge
+over one SSH connection.
+
+```sh
+co rem devices verify <peer-address> --ssh <host> --nightly
+co rem devices nightly status
+co rem devices nightly run
+```
+
+Omit `--nightly` for a single check. Add `--ssh-only` to verify keys without
+mailbox access on a server. The account result then stays unset. Only a
+successful explicit verification can enroll a route. A card cannot choose
+an SSH destination. No check grants admin rights or transfers notebook data.
+
+Use `co rem devices nightly disable` to remove the schedule and all saved
+routes. The latest report stays in `~/.co/device-last.json`.
 
 ## Paired project Markdown preview
 

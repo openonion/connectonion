@@ -58,7 +58,7 @@ def test_only_the_3d_graph_paints_with_the_kind_colours():
 
 def test_the_template_limits_external_navigation_and_loads_no_remote_assets():
     page = TEMPLATE.read_text(encoding="utf-8")
-    # Only original mail opens externally. Bot sessions now stay inside the reader.
+    # Bot sessions stay in the reader. Only original mail links leave it.
     assert set(re.findall(r"https?://(?!www\.)[a-z0-9.-]+\.[a-z]{2,}", page)) == {
         'https://mail.google.com', 'https://outlook.live.com'}
     assert not re.search(r'(?:src\s*=\s*["\']|fetch\(["\'])https?://', page)
