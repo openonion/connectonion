@@ -178,7 +178,8 @@ def _entries(root, records, today, contexts, states, db, found):
         since = max(since, *times, (returned or '')[:10])
         direction = census.direction(text, first)
         quiet = bool(not returned and since and not due and (today - date.fromisoformat(since)).days > 60)
-        activity = max(due, event, since, found[record['path']].get('last') or '')
+        # The row's own dates; the page's last rewrite only when the row has none (the night rewrites pages often).
+        activity = max(due, event, since) or found[record['path']].get('last') or ''
         # An overdue row stays up front while it has life (a chase, a reply, a reopen in the last 30 days);
         # one that went quiet months ago folds like any other (owner's real notebook: an April due date led Home).
         backlog = (direction in ('mine', 'theirs') and not returned
