@@ -232,8 +232,9 @@ function botHome(r) {
   return el("div", {class: "bot-page"}, [side, botChat(r, name)]);
 }
 function botChat(r, name) {
+  const talks = liveHere() || botRemote();
   const log = el("ol", {class: "bot-log", "aria-live": "polite"},
-    liveHere() ? [] : [botEmpty(name, t("Talking to a Bot happens in REM on your Mac for now."))]);
+    talks ? [] : [botEmpty(name, t("Talking to a Bot happens in REM on your Mac or from your paired phone."))]);
   const panel = el("div", {class: "bot-panel", hidden: true}, [botSettings(r),
     el("details", {}, [el("summary", {text: t("Role and notes")}), el("div", {class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path)})]),
     botTasks(r)].filter(Boolean));
@@ -244,6 +245,7 @@ function botChat(r, name) {
   const chat = el("section", {class: "bot-chat", "aria-label": name}, [head, panel, log, botComposer(r, name, log)]);
   chat.botRefresh = () => botRefresh(r, name, log);
   if (liveHere()) chat.botRefresh();
+  else if (botRemote()) botFollow(botId(r), view => botDraw(name, log, view));
   return chat;
 }
 function botTasks(r) {
@@ -263,11 +265,26 @@ async function botRefresh(r, name, log) {
   log.botBusy = false;
   if (!view.ok) { log.replaceChildren(el("li", {class: "bot-note", text: view.error || t(HOST_LOST_WORDS)})); return; }
   const waiting = view.running || log.botSentAt && Date.now() - log.botSentAt < 120000 && botReplies(view) <= log.botRepliesBefore;
-  log.replaceChildren(...(view.messages.length ? view.messages.map(botMessage) : [botEmpty(name)]),
-    waiting ? el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}) : botStepsLine(view.steps));
-  log.lastElementChild?.scrollIntoView({block: "end"});
+  botDraw(name, log, {...view, running: waiting});
   if (waiting && document.contains(log)) setTimeout(() => botRefresh(r, name, log), 1500);
   else log.botSentAt = 0;
+}
+function botDraw(name, log, view) {
+  log.replaceChildren(...(view.messages.length ? view.messages.map(botMessage) : [botEmpty(name)]),
+    view.running ? el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}) : botStepsLine(view.steps));
+  log.lastElementChild?.scrollIntoView({block: "end"});
+}
+// On the remote link the reader is a sandboxed frame in O Chat: O Chat holds the Bot's session with its own chat
+// hook (the same send and receive as its chat page) and posts each change here; the reader posts what the owner types.
+function botRemote() { return !!REM.page_query && typeof parent !== "undefined" && parent !== window; }
+let botFollowing = null;
+function botFollow(bot, draw) {
+  if (!botFollowing) window.addEventListener("message", event => {
+    const view = event.data;
+    if (event.source === parent && view?.type === "oo-rem-bot-view" && view.bot === botFollowing?.bot) botFollowing.draw(view);
+  });
+  botFollowing = {bot, draw};
+  parent.postMessage({type: "oo-rem-bot", bot}, "*");
 }
 function botReplies(view) { return view.messages.filter(m => m.role === "assistant").length; }
 function botMessage(m) {
@@ -280,7 +297,7 @@ function botStepsLine(steps) {
 }
 function botComposer(r, name, log) {
   const box = el("textarea", {rows: 1, class: "bot-input", placeholder: t("Message {bot}", {bot: name}), "aria-label": t("Message {bot}", {bot: name}),
-    disabled: !liveHere()});
+    disabled: !liveHere() && !botRemote()});
   const go = el("button", {type: "button", class: "bot-send", "aria-label": t("Send"), title: t("Send"), disabled: true, text: "↑"});
   const status = el("p", {class: "bot-note", role: "status"});
   box.oninput = () => { go.disabled = !box.value.trim(); box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 200) + "px"; };
@@ -292,6 +309,11 @@ function botComposer(r, name, log) {
     log.botRepliesBefore = log.querySelectorAll(".bot-msg:not(.mine):not(.bot-thinking)").length;
     log.querySelector(".bot-empty")?.remove();
     log.append(botMessage({role: "user", text}), el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}));
+    if (botRemote()) {
+      parent.postMessage({type: "oo-rem-bot-say", bot: botId(r), text}, "*");
+      box.value = ""; box.disabled = false; box.oninput();
+      return;
+    }
     const reply = await hostPost("/rem/bots", {action: "say", bot: botId(r), text});
     box.disabled = false;
     if (!reply.ok) { status.textContent = reply.error || t(HOST_LOST_WORDS); go.disabled = false; return; }
@@ -304,7 +326,7 @@ function botComposer(r, name, log) {
 Object.assign(UI.zh, {"Handed to {bot}": "已交给{bot}", "Queued for {bot}": "等待{bot}接手", "Running": "运行中", "Role and notes": "职责和备注", "Runtime": "运行环境",
   "Provider": "服务提供方", "Model": "模型", "Open tasks": "未完成的任务", "Send": "发送", "Message {bot}": "给{bot}发消息",
   "{bot} is working…": "{bot}正在处理…", "{bot} · What should I do today?": "{bot} · 今天要我做什么？", "Worked through 1 run": "做完了 1 轮",
-  "Worked through {n} runs": "做完了 {n} 轮", "Talking to a Bot happens in REM on your Mac for now.": "目前要在 Mac 上的 REM 里和 Bot 对话。"});
+  "Worked through {n} runs": "做完了 {n} 轮", "Talking to a Bot happens in REM on your Mac or from your paired phone.": "在 Mac 上的 REM 或已配对的手机里和 Bot 对话。"});
 function railCell(tag, attrs, picture, name, word = name, badge = null) {
   const spoken = name.startsWith(word) ? name : word + " · " + name;
   return el(tag, { ...attrs, "aria-label": spoken, "data-name": name, ...(word === name ? {} : { title: name }) },

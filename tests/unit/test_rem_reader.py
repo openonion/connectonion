@@ -5243,7 +5243,7 @@ def test_a_bot_page_is_its_chat_inside_rem_in_snapshots_and_live():
     on the live page; no OO Chat link anywhere."""
     page = TEMPLATE.read_text()
     code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
-                     for name in ["botSettings", "botHome", "botChat", "botTasks", "botEmpty", "botComposer"])
+                     for name in ["botSettings", "botHome", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote"])
     result = _run_reader_js(code + r"""
       const REM = {}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
       const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
@@ -5356,3 +5356,28 @@ def test_home_keeps_this_weeks_additions_beyond_latest_twenty_reports(tmp_path):
         [record] = data["week_additions"]
         assert record["added_lines"] == {path: 1}
         assert len(data["brief_logs" if brief else "logs"]) == 20
+
+
+def test_on_the_remote_link_a_bot_chat_goes_through_o_chat():
+    """#3726 D8: the remote reader is a sandboxed frame in O Chat with no network. Opening a Bot asks O Chat to follow
+    its session with O Chat's own chat hook, and sending hands the words to O Chat — no Host call from the frame."""
+    page = TEMPLATE.read_text()
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ["botSettings", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote",
+                                  "botDraw", "botMessage", "botStepsLine"])   # botRemote's match runs on through botFollow
+    result = _run_reader_js(code + r"""
+      const REM = {page_query: true}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const posted = [], parent = {postMessage: message => posted.push(message)}, window = {addEventListener() {}};
+      const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
+      const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean), style: {},
+        append(...more) { this.children.push(...more); }, querySelector() { return null; }, querySelectorAll() { return []; },
+        replaceChildren(...more) { this.children = more; }, set oninput(f) { this._in = f; }, get oninput() { return this._in || (() => {}); }});
+      function nodes(n) {return typeof n === "object" ? [n,...n.children.flatMap(nodes)] : [];}
+      const liveHere = () => false, hostPost = () => { throw Error("the frame has no network"); };
+      const chat = botChat(card, "Rin"), all = nodes(chat);
+      const box = all.find(n => n.tag === "textarea"), send = all.find(n => n.class === "bot-send");
+      box.value = "  明天下午有空吗  ";
+      send.onclick().then(() => console.log(JSON.stringify([box.disabled || false, posted])));
+    """)
+    assert result == [False, [{"type": "oo-rem-bot", "bot": "bots/code"},
+                              {"type": "oo-rem-bot-say", "bot": "bots/code", "text": "明天下午有空吗"}]]
