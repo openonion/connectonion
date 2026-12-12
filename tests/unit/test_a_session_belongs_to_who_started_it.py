@@ -303,3 +303,40 @@ class TestASquatterDoesNotDestroyIt:
         conn, _ = self._connect(B, storage, ActiveSessionRegistry())
 
         assert conn["session_id"] == SID
+
+
+class TestABotSessionBelongsToTheHost:
+    """A Bot's session (`bot-<slug>`) is the Host's, so every admin of the Host is its owner (#3726). The owner's
+    phone, paired from the remote link, has its own address: on 2026-12-12 it opened `bot-correspondence` and was
+    put in a fresh uuid session running the default agent instead of the Bot."""
+
+    def _connect(self, caller, storage, admins):
+        import asyncio
+
+        from connectonion.network.host.session import ActiveSessionRegistry
+        from connectonion.network.host.ws_router.connect import establish_connection
+
+        trust = MagicMock()
+        trust.is_admin.side_effect = lambda address: address in admins
+        conn = {"authenticated": False, "agent_address": None, "session_id": None, "session": None}
+
+        async def send_msg(msg):
+            pass
+
+        asyncio.run(establish_connection({"session_id": "bot-correspondence"}, caller, send_msg, conn, storage,
+                                         ActiveSessionRegistry(),
+                                         {"agent_metadata": {"name": "t"}, "bot_turn": object(), "trust_agent": trust}))
+        return conn
+
+    def _seed(self, storage, owner):
+        storage.save(Session(session_id="bot-correspondence", status="done", prompt="", result="",
+                             session={"messages": [], "iteration": 0, "updated": 1_000_000.0,
+                                      "requester": {"address": owner, "level": "admin"}}))
+
+    def test_a_second_admin_joins_the_same_bot_session(self, storage):
+        self._seed(storage, owner=A)
+        assert self._connect(B, storage, admins={A, B})["session_id"] == "bot-correspondence"
+
+    def test_a_caller_who_is_not_an_admin_gets_a_new_session(self, storage):
+        self._seed(storage, owner=A)
+        assert self._connect(B, storage, admins={A})["session_id"] != "bot-correspondence"
