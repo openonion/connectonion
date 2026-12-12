@@ -63,7 +63,7 @@
   .qcard .kind-badge { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; }
   .qcard .kind-badge.mail::before { content: none; }
   .qcard .blocker-tag { margin-left: 6px; color: var(--red); font-weight: var(--w-bold); }
-  .qdraft { display: none; margin: 12px 0 0 18px; }
+  .qcard .qdraft { display: none; margin: 12px 0 0 18px; }
   .qcard.open .qdraft { display: block; }
   .qdraft > .quiet-line { margin: 0 0 8px; font: var(--w-regular) var(--s-meta)/18px var(--font); color: var(--grey); }
   .card-acts { display: none; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 0 18px; }

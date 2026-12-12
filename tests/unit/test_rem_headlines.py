@@ -112,7 +112,10 @@ def test_recent_evidence_overdue_and_returned_stay_visible(tmp_path):
     rows = today.queue(tmp_path, contexts={'gmail:chase': {'time': '2026-12-11'}},
                        states={threads.done_key(page, texts[2]): {'state': 'done', 'returned_at': '2026-10-01'}},
                        as_of=date(2026, 12, 12))
-    assert {r['text']: r['bucket'] for r in rows} == dict.fromkeys(texts, 'mine')
+    # In the owner's notebook an April due date led Home after the thread had gone quiet.
+    assert {r['text']: r['bucket'] for r in rows} == {
+        texts[0]: 'backlog', texts[1]: 'mine', texts[2]: 'mine',
+    }
 
 
 def test_role_backfills_existing_headline_once(tmp_path, monkeypatch):
