@@ -89,7 +89,7 @@ def _writer_sources(root, db, draft, level_for, owners):
     if not saved or not isinstance(saved.get('body'), str):
         return {}
     sender = _address(saved.get('from'))
-    if not sender or sender in owners or _address(saved.get('reply_to') or sender) != draft['to'].casefold():
+    if not sender or sender in owners or _address(saved.get('reply_to') or sender) != draft.get('original_to', draft['to']).casefold():
         return {}
     # Unclassified originals can be revealed individually by their owner. A raw
     # archived message is always private in the reader's screen-sharing mode.
@@ -97,6 +97,18 @@ def _writer_sources(root, db, draft, level_for, owners):
     if level is None or draft.get('private') or _level(str(saved)):
         level = 'sensitive'
     original = _message(row, saved, level or 'personal', 16384)
+    from .attachments import attachment_path, attachment_type
+    short = sha256(draft["in_reply_to"].encode()).hexdigest()[:12] if draft.get("in_reply_to") else ""
+    files = []
+    folder = state_path(root, f"attachments/{draft['provider']}/{short}")
+    if short and folder.is_dir() and not folder.is_symlink():
+        for file in folder.iterdir():
+            source = f"{draft['provider']}:{short}:{file.name}"
+            if retained := attachment_path(root, source):
+                files.append({"source": source, "name": file.name, "size": retained.stat().st_size,
+                              "type": attachment_type(retained)[0]})
+    if files:
+        original["files"] = files
     return {'original': original, 'examples': _examples(root, db, draft['to'].casefold(), row['time'], level_for, owners)}
 
 

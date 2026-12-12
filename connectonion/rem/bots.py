@@ -132,12 +132,23 @@ def session_card(root, session_id):
     body = f"# {bot['name']}\n\n{bot.get('instructions', '')}" + (f"\n\n## What you remember\n{memory}" if memory else "")
     body += ("\n\n## Your memory\nTo remember something for later, run `co rem bots remember "
              f"{bot['slug']} \"...\"`; to drop it, `co rem bots forget {bot['slug']} N` (N from `co rem bots memory {bot['slug']}`).")
+    body += ("\n\nFor a Task that needs email review, use connectonion.rem.task_records.ask with the Task id, "
+             "your Bot path, the review question, from_=your session id and draft_id=the prepared REM draft id. "
+             "Leave sending to the owner in the reader.")
     runtime_ = bot.get("runtime", {})
+    check_device(runtime_.get("device"))
     fields = {key: value for key, value in runtime_.items() if value}
     return fields, body, hashlib.sha256(body.encode() + json.dumps(runtime_, sort_keys=True).encode()).hexdigest()
 
 
-def configure(root, bot, harness, provider, model):
+def check_device(device):
+    from .policy_own import this_device
+    if device and device != this_device():
+        raise RemError("This device has no connected execution Host. Select this computer.")
+
+
+def configure(root, bot, harness, provider, model, device=""):
+    check_device(device)
     if harness not in ("codex", "claude-code") or not all(isinstance(v, str) for v in (model, provider)):
         raise RemError("Choose a runtime, provider and model.")
     if harness == "codex" and provider not in ("", "openai", "ollama", "lmstudio"):
@@ -149,7 +160,7 @@ def configure(root, bot, harness, provider, model):
     slug_ = str(bot).removeprefix("bots/")
     if read_bot(root, slug_) is None:
         raise RemError("Unknown Bot.")
-    runtime_ = {"harness": harness, "provider": provider.strip(), "model": model.strip()}
+    runtime_ = {"harness": harness, "provider": provider.strip(), "model": model.strip(), "device": device}
     return update_bot(root, slug_, lambda data: {**data, "runtime": runtime_})["runtime"]
 
 
@@ -372,6 +383,7 @@ def runtime(root, bot):
     card = next((row for row in active(root) if row["record"] == bot), None)
     if card is None:
         raise RemError("Choose an active Bot.")
+    check_device(card.get("device"))
     harness = card.get("harness", "codex")
     if harness == "claude-code":
         harness = "claude"

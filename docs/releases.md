@@ -37,6 +37,8 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
+Preview **1.9.8a19** keeps answers with the Task that asked. Review a Bot’s reply and its attachments in the conversation. [Preview notes](releases/1.9.8a19.md).
+
 Preview **1.9.8a18** checks selected devices overnight. REM Bots keep their conversations, privacy follows tags, and page updates preserve earlier entries. [Preview notes](releases/1.9.8a18.md).
 
 Preview **1.9.8a17** makes REM a page worth opening: every count is true, Home is quiet, each to-do is one sentence, and work goes to your Bots, which you talk to like a chat. [Preview notes](releases/1.9.8a17.md).

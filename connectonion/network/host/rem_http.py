@@ -299,7 +299,15 @@ async def _attachment(scope, send, root):
     from ...rem.attachments import attachment_path, attachment_type
 
     source = parse_qs(scope.get("query_string", b"").decode("utf-8", errors="replace")).get("id", [""])[0]
-    path = attachment_path(root, source)
+    if source.startswith("draft:"):
+        from ...rem import drafts
+        import re
+        match = re.fullmatch(r"draft:([a-f0-9]{32}):([a-f0-9]{64}):(.+)", source)
+        saved = drafts.read_json(drafts.path(root, match[1]), {}) if match else {}
+        file = next((f for f in saved.get("files", []) if f["id"] == match[2] and f["name"] == match[3]), None)
+        path = drafts.outgoing_file(root, match[1], file) if file else None
+    else:
+        path = attachment_path(root, source)
     if path is None:
         await _reply(send, 404, "not found")
         return
@@ -395,7 +403,7 @@ async def _action(scope, receive, send, root, headers, routes):
         await _reply(send, 415, "application/json required")
         return
     try:
-        body = json.loads(await read_body(receive, 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
+        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] == "/rem/draft" else 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
     except (ValueError, UnicodeDecodeError):
         await _reply(send, 400, json.dumps({"error": "Invalid JSON"}), "application/json")
         return
@@ -477,13 +485,15 @@ async def _action(scope, receive, send, root, headers, routes):
         if (body.get("action", "approve") not in ("approve", "undo", "decline")
                 or not isinstance(body.get("ids"), list) or len(body["ids"]) > 500
                 or any(not isinstance(key, str) for key in body["ids"])
+                or not isinstance(body.get("revisions", {}), dict)
                 or not isinstance(body.get("bodies", {}), dict)
                 or any(not isinstance(k, str) or not isinstance(v, str) for k, v in body.get("bodies", {}).items())):
             await _reply(send, 400, json.dumps({"error": "Expected selected ids and reply bodies"}), "application/json")
             return
         operation = lambda: (approvals.undo(root, body["ids"]) if body.get("action") == "undo"
                              else approvals.decline(root, body["ids"]) if body.get("action") == "decline"
-                             else approvals.approve(root, body["ids"], bodies=body.get("bodies")))
+                             else approvals.approve(root, body["ids"], bodies=body.get("bodies"),
+                                                    **({"revisions": body["revisions"]} if "revisions" in body else {})))
     elif scope["path"] == "/rem/thread":
         if (not isinstance(body.get("key"), str) or "\n" not in body["key"]
                 or body.get("state") not in ("done", "skipped", "ignored", "open")
@@ -550,7 +560,7 @@ async def _action(scope, receive, send, root, headers, routes):
         from ...rem import bots
         if body.get("action") == "configure":
             operation = lambda: bots.configure(root, body.get("bot"), body.get("harness"),
-                                                body.get("provider", ""), body.get("model", ""))
+                                                body.get("provider", ""), body.get("model", ""), body.get("device", ""))
         elif body.get("action") == "provision":
             directory = routes.get("bot_trust_dir")
             operation = lambda: bots.provision_now(root, storage=routes.get("bot_storage"),
@@ -572,11 +582,17 @@ async def _action(scope, receive, send, root, headers, routes):
                     await _reply(send, 400, json.dumps({"error": "Write a message first"}), "application/json")
                     return
                 say = local_bot_sender(routes)
-                operation = lambda: {"sent": say(session_id, text.strip()) is not False}
+                from ...rem import task_questions
+                operation = lambda: task_questions.say(root, session_id, text.strip(), say,
+                                                        body.get("task"), body.get("revision"))
             else:
                 registry, storage = routes["bot_registry"], routes["bot_storage"]
-                operation = lambda: bots.session_view(
-                    storage.get(session_id), (active := registry.get(session_id)) and active.status == "running")
+                from ...rem.task_questions import session_questions
+
+                def operation():
+                    active = registry.get(session_id)
+                    view = bots.session_view(storage.get(session_id), active and active.status == "running")
+                    return {**view, "questions": session_questions(root, session_id)}
         else:
             await _reply(send, 400, json.dumps({"error": "Expected provision, configure, session, say, remember or forget"}), "application/json")
             return
@@ -591,11 +607,13 @@ async def _action(scope, receive, send, root, headers, routes):
         operation = lambda: translate.every_page(root, body.get("action", "status"), body.get("language", ""))
     elif scope["path"] == "/rem/translation-request":
         operation = lambda: translate.request(root, body.get("page"), body.get("language"))
+    elif scope["path"] == "/rem/draft" and body.get("action") == "save" and isinstance(body.get("edit"), dict):
+        operation = lambda: drafts.save_mail(root, body.get("id", ""), body["edit"])
     elif body.get("action") == "prepare" and isinstance(body.get("provider"), str) and isinstance(body.get("thread"), str):
         operation = lambda: drafts.prepare_now(root, body["provider"], body["thread"])
     elif (body.get("action") in ("open", "discard", "send", "redraft") and isinstance(body.get("id"), str)
           and isinstance(body.get("body"), (str, type(None))) and isinstance(body.get("channel"), (str, type(None)))):
-        operation = lambda: (drafts.send(root, body["id"], body.get("body")) if body["action"] == "send"
+        operation = lambda: (drafts.send(root, body["id"], body.get("body"), **({"revision": body["revision"]} if "revision" in body else {})) if body["action"] == "send"
                              else drafts.redraft(root, body["id"], body.get("channel") or "mail") if body["action"] == "redraft"
                              else {"open": drafts.open_provider, "discard": drafts.discard}[body["action"]](root, body["id"]))
     else:
@@ -622,7 +640,7 @@ async def _action(scope, receive, send, root, headers, routes):
                                                         and (result or {}).get("result") == "running")
             or scope["path"] in ("/rem/talk", "/rem/translate-all")
             # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
-            or scope["path"] == "/rem/bots" and body.get("action") in ("session", "say", "remember", "forget")):
+            or scope["path"] == "/rem/bots" and body.get("action") in ("session", "say", "remember", "forget") and not result.get("answered")):
         if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
             await asyncio.to_thread(owner_changed, root, builds=("live",))

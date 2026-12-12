@@ -2,7 +2,7 @@
      reads these over the older rules; the older pages still read the same tokens. */
   body { font: var(--s-body)/var(--lh-body) var(--font); }
   .icw { display: contents; }
-  .ic { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .ic { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
   .ic.solid { fill: currentColor; stroke: none; }
   .app { display: grid; grid-template-columns: 72px minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; height: 100dvh; }
   .stage { min-width: 0; background: var(--canvas); }
@@ -246,7 +246,7 @@
   /* One chosen state for every set of options: an Obsidian keycap (the Today mode switch had it first). It is the
      primary keycap's ink, so it turns porcelain at night as that does. A view switch that changes the whole page
      stays an ink underline; a menu row stays a tick. */
-  .theme-btn.active { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
+  .theme-btn.active { background: var(--ink); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   /* A switch is a 44px target; its track and knob are drawn inside it. */
   .switch { position: relative; width: 44px; height: 44px; border: 0; padding: 0; background: none; cursor: pointer; flex: none; }
   .switch::before { content: ""; position: absolute; left: 2px; top: 10px; width: 40px; height: 24px; border-radius: var(--r-pill); background: var(--rule);
@@ -325,9 +325,9 @@
   .wt { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
   .wt .ic { width: 15px; height: 15px; }
   .big { font: var(--w-bold) var(--s-head)/1.15 var(--font); letter-spacing: -0.02em; color: var(--ink); }
-  .btn-act { min-height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius); background: var(--green); color: var(--on-green) !important; box-shadow: var(--e-green);
+  .btn-act { min-height: 40px; padding: 0 16px; border: 0; border-radius: var(--radius); background: var(--ink); color: var(--on-green) !important; box-shadow: var(--e-green);
     font: var(--w-bold) var(--s-body)/1 var(--font); transition: transform var(--t-press) var(--spring); }
-  .btn-act:hover { background: var(--green); color: var(--on-green) !important; transform: translateY(-1px); }
+  .btn-act:hover { background: var(--ink); color: var(--on-green) !important; transform: translateY(-1px); }
   /* Green means the action is available: a disabled primary (a snapshot, an unanswered question) is a well. */
   /* aria-disabled: a Send waiting for a filled part looks unready but still answers a click with what is missing. */
   .btn-act:disabled, .btn-act:disabled:hover, .btn-act[aria-disabled="true"], .btn-act[aria-disabled="true"]:hover { background: var(--rule); color: var(--grey) !important; box-shadow: none; transform: none; }
@@ -590,7 +590,7 @@
   .bau-dir-r { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
   .bau-mode-btn { appearance: none; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--raised); color: var(--ink); padding: 6px 12px; font-size: var(--s-ui); font-weight: var(--w-bold); line-height: var(--lh-ui); font-family: var(--font); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: var(--e1); white-space: nowrap; }
   .bau-mode-btn:hover { background: var(--well); }
-  .bau-mode-btn[aria-pressed="true"] { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); border-color: var(--green); }
+  .bau-mode-btn[aria-pressed="true"] { background: var(--ink); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); border-color: var(--ink); }
 
   /* Top Batch Action Bar: Pure Obsidian slab, ONLY visible during multi-select */
   .bau-batchbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; background: var(--night); color: var(--night-ink); border-left: 3px solid var(--viridian-bright); border-radius: var(--radius); padding: 10px 16px; margin: 8px 0 14px; box-shadow: var(--e2); }
@@ -614,7 +614,7 @@
   .bau-tag-k { display: none; }
   .bau-tags .bau-tag { flex: none; }
   .bau-tagbar .bau-tag.chip:hover { color: var(--ink); }
-  .bau-tagbar .bau-tag.chip.on { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
+  .bau-tagbar .bau-tag.chip.on { background: var(--ink); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .bau-tagbar .bau-tag.chip .chip-n { font-family: var(--mono); font-size: var(--s-ui); color: var(--grey); }
   .bau-tagbar .bau-tag.chip.on .chip-n { color: inherit; font-weight: var(--w-bold); }
   .bau-tag-dd { position: relative; flex: none; }
@@ -691,7 +691,7 @@
   .bau-pill.merge { color: var(--grey); border-color: var(--rule); background: var(--well); }
   .bau-hbtn { appearance: none; height: 28px; padding: 0 10px; border: var(--hair) solid var(--rule); border-radius: var(--radius); background: var(--raised); color: var(--ink); font-size: var(--s-ui); font-weight: var(--w-bold); line-height: var(--lh-ui); font-family: var(--font); cursor: pointer; white-space: nowrap; box-shadow: var(--e1); }
   .bau-hbtn:hover { border-color: var(--ink); background: var(--well); }
-  .bau-hbtn.g { background: var(--green); border-color: var(--green); color: var(--on-green); }
+  .bau-hbtn.g { background: var(--ink); border-color: var(--ink); color: var(--on-green); }
   .bau-undo-btn { appearance: none; border: 0; background: transparent; color: var(--viridian); font-size: var(--s-ui); font-weight: var(--w-bold); line-height: var(--lh-ui); font-family: var(--mono); cursor: pointer; padding: 2px 4px; text-decoration: underline; }
 
   /* Bottom Session-Completed Toast */
@@ -726,7 +726,7 @@
   .bau-cn::before { content: ""; position: absolute; left: -20px; top: 6px; width: 8px; height: 8px; border-radius: var(--round); background: var(--raised); border: 1.5px solid var(--grey); }
   .bau-cn.now::before { background: var(--viridian); border-color: var(--viridian); }
   .bau-dside { display: flex; flex-direction: column; gap: 14px; }
-  .bau-cta { appearance: none; width: 100%; background: var(--green); color: var(--on-green); border: 0; border-radius: var(--radius); box-shadow: var(--e-green); padding: 14px 18px; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 4px; font-family: var(--font); text-decoration: none; transition: transform var(--t-press) var(--spring); }
+  .bau-cta { appearance: none; width: 100%; background: var(--ink); color: var(--on-green); border: 0; border-radius: var(--radius); box-shadow: var(--e-green); padding: 14px 18px; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 4px; font-family: var(--font); text-decoration: none; transition: transform var(--t-press) var(--spring); }
   .bau-cta:hover { transform: translateY(-1px); }
   .bau-cta-t { font-size: var(--s-body); font-weight: var(--w-bold); }
   .bau-cta-s { font-size: var(--s-ui); opacity: 0.85; }
@@ -816,7 +816,7 @@
   .qdraft .mail-row .k { color: var(--grey); }
   .qdraft .mail-channels { padding: 3px; border-radius: var(--r-pill); background: var(--well); }
   .qdraft .mail-channels .channel { border-radius: var(--r-pill); font: var(--w-regular) var(--s-meta)/1.4 var(--font); }
-  .qdraft .mail-channels .channel.active { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
+  .qdraft .mail-channels .channel.active { background: var(--ink); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .qdraft .mail-text { color: var(--ink); font: var(--w-regular) var(--s-body)/var(--lh-body) var(--font); }
   .qdraft .mail-actions { border: 0; background: none; padding: 12px 18px 14px; }
   .qdraft .mail-choices { border: 0; }
@@ -925,7 +925,7 @@
   ul.threads .thread:not(:hover):not(:focus-within) .what .cite { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
   .open-chips .chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: var(--r-pill); box-shadow: var(--e-ring);
     color: var(--ink); background: var(--raised); font: var(--w-regular) var(--s-ui)/var(--lh-body) var(--font); text-decoration: none; }
-  .open-chips .chip.on { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
+  .open-chips .chip.on { background: var(--ink); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .open-chips .chip-n { color: var(--grey); }
   /* Each chip row says what it filters (#3157): 来源 / 标签. */
   .open-chips .bar-label { align-self: center; margin-right: 4px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
@@ -1105,12 +1105,12 @@
   .inv { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; min-width: 0; }
   .gx-topic-head .inv { align-items: flex-start; margin-top: 12px; }
   /* .gx resets every button (background: none); the Investigate button keeps its own look on a tag page. */
-  .gx .inv-go { padding: 0 18px; background: var(--green); color: var(--on-green); font: var(--w-bold) var(--s-body)/var(--lh-tight) var(--font); }
+  .gx .inv-go { padding: 0 18px; background: var(--ink); color: var(--on-green); font: var(--w-bold) var(--s-body)/var(--lh-tight) var(--font); }
   .gx .inv-go:disabled { background: var(--well); color: var(--grey); }
   .gx-topic-head .inv-line { text-align: left; }
   .inv-row { display: inline-flex; align-items: center; gap: 6px; }
   .inv-go { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 18px; border: 0; border-radius: var(--r-pill);
-    background: var(--green); color: var(--on-green); font: var(--w-bold) var(--s-body)/var(--lh-tight) var(--font); box-shadow: var(--e-green);
+    background: var(--ink); color: var(--on-green); font: var(--w-bold) var(--s-body)/var(--lh-tight) var(--font); box-shadow: var(--e-green);
     cursor: pointer; transition: box-shadow var(--t-press) var(--ease-out), transform var(--t-press) var(--ease-out); white-space: nowrap; }
   .inv-go:hover:not(:disabled) { transform: translateY(-1px); }
   .inv-go .n { font-weight: var(--w-regular); }
@@ -1393,7 +1393,7 @@
   .pol-choice button:hover { color: var(--ink); }
   /* The chosen answer is an Obsidian keycap, as the Today mode switch is; "by itself" alone takes the green signal,
      because it is the one answer that lets something leave without him. */
-  .pol-choice button[aria-checked="true"] { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); cursor: default; }
+  .pol-choice button[aria-checked="true"] { background: var(--ink); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); cursor: default; }
   .pol-choice button[data-mode="auto"][aria-checked="true"] { box-shadow: var(--e-signal); }
   .pol-group[data-group="auto"] .pol-group-k { color: var(--viridian); }
   .r4-policy[aria-busy="true"] .pol-choice { opacity: .5; pointer-events: none; }

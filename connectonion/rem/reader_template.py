@@ -34,6 +34,7 @@ SCRIPT_PARTS: tuple[str, ...] = (
     "scripts/dismiss_control.js",
     "scripts/privacy_and_theme.js",
     "scripts/markdown_and_tags.js",
+    "scripts/mail_review.js",
     "scripts/page_facts_and_threads.js",
     "scripts/connections.js",
     "scripts/rail_and_settings.js",

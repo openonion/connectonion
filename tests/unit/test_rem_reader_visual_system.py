@@ -23,11 +23,11 @@ from pathlib import Path
 from connectonion.rem.reader import TEMPLATE
 
 DOC = Path(__file__).resolve().parents[2] / 'docs' / 'cli' / 'rem-visual-system.md'
-FAMILIES = {'var(--font)', 'var(--mono)', 'inherit'}
+FAMILIES = {'var(--font)', 'var(--heading)', 'var(--mono)', 'inherit'}
 # The scale, smallest first. --s-meta is the caption step: axis ticks and badges, never a sentence or a cell.
-SCALE = {'--s-meta': '11px', '--s-ui': '13px', '--s-body': '15px', '--s-lead': '17px', '--s-title': '20px',
+SCALE = {'--s-meta': '11px', '--s-ui': '13px', '--s-body': '16px', '--s-lead': '18px', '--s-title': '20px',
          '--s-head': '24px', '--s-display': '44px'}
-LEADING = {'--lh-tight': '1.05', '--lh-head': '1.25', '--lh-ui': '1.4', '--lh-body': '1.55', '--lh-read': '1.7'}
+LEADING = {'--lh-tight': '1.05', '--lh-head': '1.25', '--lh-ui': '1.4', '--lh-body': '1.6', '--lh-read': '1.7'}
 # First match wins; a rule is filed under the first selector class that names a place.
 PLACES = (('projects', r'\.pd\b|\.pd-|\.pa\b|\.pa-|\.project-|\.projects-view|\.record-focus\.projects'),
           ('people', r'\.r4-people|\.people-|\.rhythm|\.person-|\.contact-|\.rh-'),
@@ -103,7 +103,7 @@ def test_the_sheet_holds_the_written_scale_and_the_document_names_every_step():
     light, words = _sheet(), DOC.read_text(encoding='utf-8')
     assert {name: light[name] for name in light if name.startswith('--s-')} == SCALE
     assert {name: light[name] for name in light if name.startswith('--lh-')} == LEADING
-    for name in [*SCALE, *LEADING, '--font', '--mono', '--ink', '--grey', '--pencil', '--rule', '--well', '--paper',
+    for name in [*SCALE, *LEADING, '--heading', '--font', '--mono', '--ink', '--grey', '--pencil', '--rule', '--well', '--paper',
                  '--green', '--red', *(f'--heat-{n}' for n in range(5))]:
         assert name in light, name
         assert f'`{name}`' in words, f'{name} is in the sheet and not in the written system'

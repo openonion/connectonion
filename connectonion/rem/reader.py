@@ -5,6 +5,7 @@ that same full snapshot to an authenticated sibling endpoint.
 """
 
 import base64
+from functools import lru_cache
 import gzip
 import hashlib
 import html
@@ -775,6 +776,7 @@ def _bot_data(root, records, *, public):
     with its last words and whether it is working, read from the same file its session lives in."""
     from ..network.trust.tools import get_self_address
     from .store_build import PRIVATE
+    from .policy_own import this_device
     rows = bots.listing(root)
     if not rows:
         return {}
@@ -790,12 +792,12 @@ def _bot_data(root, records, *, public):
                         "text": row["instructions"],
                         "updated": datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds"),
                         "bot": {key: row[key] for key in ("role", "status", "icon", "skills", "automations", "harness",
-                                                          "provider", "model") if key in row}
+                                                          "provider", "model", "device") if key in row}
                                | {"memory": [] if public else row["memory"], "last": bots.preview(last, 240),
                                   "running": (bot.get("host") or {}).get("status") == "running",
                                   "at": stamp if last else None}})
     binding = bots.host_binding(root)
-    return {"bot_host": binding.get("address") or get_self_address(root.parent),
+    return {"bot_device": None if public else this_device(), "bot_host": binding.get("address") or get_self_address(root.parent),
             "bot_work": {} if public else bots.bot_work(root)}
 
 
@@ -957,6 +959,21 @@ def _deferred_detail(detail: dict, shell: dict) -> dict:
     return {**detail, 'records': records, 'source_context': {}}
 
 
+@lru_cache(maxsize=1)
+def _reader_fonts():
+    """Fontsource Variable 5.3.1 Latin subsets, embedded for file:// and offline Hosts."""
+    folder = Path(__file__).with_name("fonts")
+    styles = []
+    for name, weight in (("Plus Jakarta Sans", "200 800"), ("Bricolage Grotesque", "200 800"), ("JetBrains Mono", "100 800")):
+        slug = name.lower().replace(" ", "-")
+        data = base64.b64encode((folder / f"{slug}.woff2").read_bytes()).decode("ascii")
+        license_text = (folder / f"{slug}-OFL.txt").read_text(encoding="utf-8")
+        stretch = "font-stretch:75% 100%;" if name == "Bricolage Grotesque" else ""
+        styles.append(f"/* {license_text} */\n@font-face{{font-family:'{name}';font-weight:{weight};{stretch}"
+                      f"font-display:swap;src:url(data:font/woff2;base64,{data}) format('woff2')}}")
+    return "\n".join(styles)
+
+
 def _page(full: dict, *, live: bool, compact: bool = False, query_pages: bool = False) -> str:
     shell = full if live else _today_data(full)
     from .live_host import live_link
@@ -976,6 +993,7 @@ def _page(full: dict, *, live: bool, compact: bool = False, query_pages: bool = 
     template = TEMPLATE.read_text(encoding="utf-8")
     if PLACEHOLDER not in template:
         raise RuntimeError("reader.html has lost its data placeholder")
+    template = template.replace("/*__REM_FONTS__*/", _reader_fonts(), 1)
     page = template.replace(PLACEHOLDER, data, 1).replace('/*__REM_DETAIL__*/', detail, 1)
     if compact:
         from .service import notebook_zone

@@ -1,15 +1,12 @@
   /* fuse:tokens */
-  /* REM · "Porcelain & Viridian" (#3470, D-123): the whole token sheet. Outside it the reader may only
-   name these (tests/unit/test_rem_reader_style_sheet.py). Cold Porcelain canvas (B >= G >= R, never warm cream),
-   Pure Obsidian instrument slabs (--night, zero purple mud), Lucid Viridian structural signal, and <=1% Rose-Pink
-   quiet lever (--red / --rose-bright). Built-in pluggable skins sit under [data-skin="..."]. */
+  /* OpenOnion design 1cf1ec2. The default uses the shared palette. Explicit alternate skins retain their own colours. */
   .settings-skin-swatch,
   :root {
     color-scheme: light;
     --bot-measure: 760px;
-    --canvas: #fdfdfe; /* the page: white on white (#3589), a breath of blue so it is never warm (B >= G >= R) */
-    --rail-bg: #fafbfd; /* the rail: a hair off the page, told apart by its hairline (B >= G >= R) */
-    --paper: #ffffff; /* crisp Cold Porcelain page sheet */
+    --canvas: #fdfbf7;
+    --rail-bg: #ffffff;
+    --paper: #fdfbf7;
     /* The 3D knowledge graph's kinds (#3309): every mark there is a sphere, so colour carries what shape does in 2D.
        Four, desaturated, one lightness (OKLCH L .60); tag pages take the accent. Never a call to action. */
     --kind-people: #4f7ea8;
@@ -17,29 +14,28 @@
     --kind-projects: #7b6b8e;
     --kind-notes: #76848c;
     --raised: #ffffff; /* cards and sheets */
-    --ink: #0d1315; /* pure Obsidian ink (18.7:1 on paper) */
-    --grey: #4f5e66; /* second cool slate ink (6.7:1 on paper, 5.4:1 on rule) */
-    --pencil: #8b99a1; /* REM's inference: dashed borders, never solid text */
-    --rule: #dae3ec; /* crisp Cold Porcelain grounded sheet hairlines and ring tracks */
-    --well: #f3f6f9; /* porcelain insets on the white page (#3589): avatar discs, inputs, hover rows, segment tracks. Light enough
-       that an inset never reads as a grey-blue chip, cool enough to stay porcelain (B >= G >= R) */
+    --ink: #0f1411;
+    --grey: #5f625b;
+    --pencil: #a8aba4;
+    --rule: #e4e3de;
+    --well: #f4f3ef;
     /* The one primary action per screen (#3144): pure Obsidian keycap on paper, inverting cleanly at night. */
-    --green: #0d1315;
+    --green: #0b7a44;
     --on-green: #ffffff;
-    --red: #d41e63; /* crisp Onion Rose-Pink (replaces harsh alarm red; >=4.6:1 on paper & well) */
-    --amber: #9a5200; /* warm amber personal privacy marker (distinct from rose-pink sensitive; >=5.2:1 on paper) */
+    --red: #c62828;
+    --amber: #b45309;
     /* Pure unmuddied Obsidian instrument surfaces (.night-card, execution dock, batch bar — zero purple mix) */
-    --night: #0d1315;
+    --night: #0f1411;
     --night-2: #151e22;
     --night-ink: #eef4f6;
     --night-sub: #94a6ae;
     --night-rule: #222e33;
     --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
     /* Lucid Viridian structural signal & <=1% Rose-Pink dawn awakening pulse */
-    --viridian: #007a45;
-    --viridian-bright: #00ff85;
+    --viridian: #0b7a44;
+    --viridian-bright: #22d27a;
     --viridian-wash: #e8faf0;
-    --rose-bright: #ff5492;
+    --rose-bright: #f87171;
     --scrim: rgba(243, 246, 250, .8); /* behind sheets: a cool veil, so a white sheet still reads on the white page */
     /* Viridian activity heat (#3231): five steps mixed from viridian and paper, adapting automatically in dark mode. */
     --heat-0: var(--well);
@@ -68,25 +64,27 @@
 
 
     /* type: seven sizes, two weights, one family (Latin-first + CJK); fonts are local on purpose */
-    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Liberation Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+    --heading: "Bricolage Grotesque", "PingFang SC", sans-serif;
+    --font: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Liberation Sans", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
     /* The scale is seven steps (docs/cli/rem-visual-system.md, #3096). 15 is the smallest size for a sentence
        or a table cell, 13 the smallest for a label; 11 is a caption for axis ticks and badges only. */
     --s-display: 44px; /* the single display element per screen: a count or a name */
     --s-head: 24px; /* a card's subject, a widget's big number */
     --s-title: 20px; /* a page's name, a section that leads a page */
-    --s-lead: 17px; /* the one sentence a page opens with */
-    --s-body: 15px; /* sentences, letters, quotes, table cells */
+    --s-lead: 18px; /* the one sentence a page opens with */
+    --s-body: 16px; /* sentences, letters, quotes, table cells */
     --s-ui: 13px; /* labels, chips, dates beside a row; the smallest size for running Chinese */
     --s-meta: 11px; /* captions: axis ticks and badges, never a sentence or a table cell */
-    --mono: ui-monospace, "SF Mono", Menlo, monospace; /* code and paths only */
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace; /* code and paths only */
     --w-regular: 400;
     --w-bold: 600;
+    --w-display: 800;
     /* leading: five steps. Chinese has no descenders to borrow room from, so a paragraph reads at 1.7.
        A knowledge entry, a decision and a principle read at --lh-read too (#3097): one reading leading, not two. */
     --lh-tight: 1.05; /* display */
     --lh-head: 1.25; /* titles and heads */
     --lh-ui: 1.4; /* a label or a row of one line */
-    --lh-body: 1.55; /* sentences */
+    --lh-body: 1.6; /* sentences */
     --lh-read: 1.7; /* a paragraph, and any running Chinese */
     --track-display: -0.035em;
 
@@ -106,10 +104,10 @@
     --fuse: 6px; /* the one heavy mark of the older fuse views (org timeline) */
 
     /* shape: precision typewriter-atelier geometry (10px sheets, 6px keycaps, 4px rhythm cells; zero candy pills) */
-    --radius: 6px;
-    --r-card: 10px;
+    --radius: 14px;
+    --r-card: 24px;
     --r-inner: 6px;
-    --r-pill: 6px;
+    --r-pill: 999px;
     --round: 50%;
     --r-org: 24%; /* an organisation is a crisp rounded square */
     --r-cell: 3px; /* a day in the contact rhythm */
@@ -126,6 +124,7 @@
     --e-green: 0 2px 0 rgba(13, 19, 21, .24); /* tactile typewriter keycap lift */
 
     /* motion: it explains a change of state, never decorates */
+    --t-active: 2000ms;
     --t-press: 150ms; /* hover, colour */
     --t-state: 250ms; /* lift, menu pop, switch */
     --t-draw: 500ms; /* a card or widget rises */
@@ -144,78 +143,78 @@
     .settings-skin-swatch:not([data-theme="light"]),
     :root:not([data-theme="light"]) {
       color-scheme: dark;
-      --canvas: #080c0e;
-      --rail-bg: #0b1013;
-      --paper: #0b0f11;
+      --canvas: #0f1411;
+      --rail-bg: #161c18;
+      --paper: #0f1411;
       --kind-people: #83b2dc;
       --kind-orgs: #6fd1ad;
       --kind-projects: #b8a3cf;
       --kind-notes: #a6b4bc;
-      --raised: #11181b;
-      --ink: #edf3f5;
-      --grey: #a4b4bc;
+      --raised: #161c18;
+      --ink: #f4f3ef;
+      --grey: #a8aba4;
       --pencil: #65757d;
-      --rule: #35434b;
-      --well: #171f23;
-      --red: #ff5c97;
-      --amber: #f5b841;
+      --rule: #2a2e2a;
+      --well: #0a0e0b;
+      --red: #f87171;
+      --amber: #f0a23b;
       --night: #10191d;
       --night-2: #1b282f;
       --night-ink: #eef4f6;
       --night-sub: #95a5ad;
       --night-rule: #35464f;
       --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
-      --viridian: #00ff85;
-      --viridian-bright: #00ff85;
+      --viridian: #22d27a;
+      --viridian-bright: #22d27a;
       --viridian-wash: #0c2a1c;
-      --rose-bright: #ff5c97;
+      --rose-bright: #f87171;
       --e-fuse: inset 0 0 0 1.5px rgba(255, 92, 151, .34);
       --scrim: rgba(11, 15, 17, .68);
       --overlay: rgba(0, 0, 0, .58);
       --e1: 0 0 0 1px rgba(255, 255, 255, .08), 0 2px 6px rgba(0, 0, 0, .5);
       --e2: 0 0 0 1px rgba(255, 255, 255, .11), 0 12px 28px -8px rgba(0, 0, 0, .72);
       --e3: 0 0 0 1px rgba(255, 255, 255, .13), 0 16px 36px -10px rgba(0, 0, 0, .78);
-      --green: #edf3f5;
-      --on-green: #0d1315;
+      --green: #22d27a;
+      --on-green: #0f1411;
       --e-green: 0 2px 0 rgba(0, 0, 0, .65);
     }
   }
   .settings-skin-swatch[data-theme="dark"],
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --canvas: #080c0e;
-    --rail-bg: #0b1013;
-    --paper: #0b0f11;
+    --canvas: #0f1411;
+    --rail-bg: #161c18;
+    --paper: #0f1411;
     --kind-people: #83b2dc;
     --kind-orgs: #6fd1ad;
     --kind-projects: #b8a3cf;
     --kind-notes: #a6b4bc;
-    --raised: #11181b;
-    --ink: #edf3f5;
-    --grey: #a4b4bc;
+    --raised: #161c18;
+    --ink: #f4f3ef;
+    --grey: #a8aba4;
     --pencil: #65757d;
-    --rule: #35434b;
-    --well: #171f23;
-    --red: #ff5c97;
-    --amber: #f5b841;
+    --rule: #2a2e2a;
+    --well: #0a0e0b;
+    --red: #f87171;
+    --amber: #f0a23b;
     --night: #10191d;
     --night-2: #1b282f;
     --night-ink: #eef4f6;
     --night-sub: #95a5ad;
     --night-rule: #35464f;
     --night-amber: #f5b841; /* a warning on the always-dark night card (#3524): --amber is too dark there */
-    --viridian: #00ff85;
-    --viridian-bright: #00ff85;
+    --viridian: #22d27a;
+    --viridian-bright: #22d27a;
     --viridian-wash: #0c2a1c;
-    --rose-bright: #ff5c97;
+    --rose-bright: #f87171;
     --e-fuse: inset 0 0 0 1.5px rgba(255, 92, 151, .34);
     --scrim: rgba(11, 15, 17, .68);
     --overlay: rgba(0, 0, 0, .58);
     --e1: 0 0 0 1px rgba(255, 255, 255, .08), 0 2px 6px rgba(0, 0, 0, .5);
     --e2: 0 0 0 1px rgba(255, 255, 255, .11), 0 12px 28px -8px rgba(0, 0, 0, .72);
     --e3: 0 0 0 1px rgba(255, 255, 255, .13), 0 16px 36px -10px rgba(0, 0, 0, .78);
-    --green: #edf3f5;
-    --on-green: #0d1315;
+    --green: #22d27a;
+    --on-green: #0f1411;
     --e-green: 0 2px 0 rgba(0, 0, 0, .65);
   }
 
@@ -415,7 +414,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .settings-skin-swatch,
-    :root { --t-press: 0ms; --t-state: 0ms; --t-draw: 0ms; --t-stagger: 0ms; --t-burn: 0ms; --t-ember: 0ms; --t-night: 0ms; --t-spin: 0ms; }
+    :root { --t-active: 0ms; --t-press: 0ms; --t-state: 0ms; --t-draw: 0ms; --t-stagger: 0ms; --t-burn: 0ms; --t-ember: 0ms; --t-night: 0ms; --t-spin: 0ms; }
   }
   /* A phone's display element is 36. */
   @media (max-width: 640px) { .settings-skin-swatch, :root { --s-display: 36px; } }

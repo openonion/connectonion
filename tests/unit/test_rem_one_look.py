@@ -46,7 +46,7 @@ def _rule(selector: str) -> str:
 @pytest.mark.parametrize("selector", CHOSEN)
 def test_the_chosen_option_of_every_set_is_the_obsidian_keycap(selector):
     body = _rule(selector)
-    assert "background: var(--green)" in body, f"{selector} is chosen in a colour of its own: {body.strip()}"
+    assert "background: var(--ink)" in body, f"{selector} is chosen in a colour of its own: {body.strip()}"
     assert "color: var(--on-green)" in body, f"{selector}: {body.strip()}"
 
 
@@ -59,10 +59,8 @@ def test_an_inset_on_the_white_page_is_not_a_grey_blue_chip():
     sheet = (STYLES / "tokens.css").read_text(encoding="utf-8")
     root = re.search(r":root \{(.*?)\n  \}", sheet, re.S).group(1)
     value = re.search(r"--well:\s*(#[0-9a-fA-F]{6})", root).group(1)
-    r, g, b = (int(value[i:i + 2], 16) for i in (1, 3, 5))
-    assert min(r, g, b) >= 0xF2, f"--well={value} reads as a tinted chip on a white page"
-    assert b >= g >= r, f"--well={value} is warm"
-    assert (r, g, b) != (0xFF, 0xFF, 0xFF), "an inset must still be told from the paper"
+    assert value == "#f4f3ef"
+    assert value != re.search(r"--paper:\s*(#[0-9a-fA-F]{6})", root).group(1)
 
 
 def test_a_closed_place_sits_in_the_middle_of_the_page():

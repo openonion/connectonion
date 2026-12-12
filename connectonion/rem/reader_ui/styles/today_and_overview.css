@@ -271,7 +271,7 @@
   .agenda-bar button { font: var(--s-ui) var(--font); color: var(--ink); background: var(--paper); border: var(--hair) solid var(--rule); border-radius: var(--radius); min-height: 32px; padding: 4px 12px; cursor: pointer; }
   .agenda-bar .ag-step { min-inline-size: var(--control-size); padding-inline: var(--u2); }
   .agenda-bar .ag-views button { display: inline-flex; align-items: center; justify-content: center; }
-  .agenda-bar .ag-views button[aria-pressed="true"] { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
+  .agenda-bar .ag-views button[aria-pressed="true"] { background: var(--ink); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .agenda-bar .ag-views { margin-left: auto; }
   .ag-range { font: var(--w-bold) var(--s-body)/22px var(--font); margin-left: 6px; }
   .ag-source { font-size: var(--s-ui); color: var(--grey); margin-left: 12px; }
@@ -383,7 +383,7 @@
   .tcal-strip { display: grid; grid-template-columns: 72px repeat(7, minmax(56px, 1fr)); }
   .today-cal .cal-jump { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 64px; padding: 6px 0; border: 0; border-left: var(--hair) solid var(--rule); background: none; color: var(--ink); cursor: pointer; font: inherit; }
   .today-cal .cal-jump.weekend { background: var(--well); }
-  .today-cal .cal-jump.on { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
+  .today-cal .cal-jump.on { background: var(--ink); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .today-cal .cal-jump.on :is(.cal-wd, .cal-wx, .tcal-dots) { color: inherit; }
   .today-cal .cal-jump .cal-wx { margin: 0; order: 0; }
   .tcal-dots { min-height: 13px; color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-tight) var(--font); letter-spacing: 2px; }
@@ -470,8 +470,8 @@
 .bot-card.paused, .bot-card.retired { opacity: .6; }
 .bot-row { display: flex; align-items: center; gap: var(--u3); padding: var(--u3); border-radius: var(--radius); color: var(--ink); text-decoration: none; }
 .bot-row:hover, .bot-row:focus-visible { background: var(--well); }
-.bot-avatar { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-card); background: var(--well); color: var(--ink); }
-.bot-avatar .icw, .bot-avatar svg { width: 18px; height: 18px; }
+.bot-avatar { flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius); background: var(--well); color: var(--ink); }
+.bot-avatar .icw, .bot-avatar svg { width: 20px; height: 20px; }
 .bot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bot-name { font: var(--w-bold) var(--s-ui)/var(--lh-ui) var(--font); }
 .bot-line { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
@@ -484,6 +484,7 @@
 .task-questions .task-question { padding: 0.75rem 0; overflow-wrap: anywhere; }
 .task-question p { margin: 0.25rem 0; white-space: pre-line; }
 .task-question [role="status"]:empty { display: none; }
+.task-question-choices .btn-quiet { border: var(--hair) solid var(--grey); padding-inline: var(--u3); }
 .task-question-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
 /* The shell supplies the available height, including its top bar and phone tabs. */
@@ -501,8 +502,8 @@
 .bot-sub { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
 /* Grok Bot shows a Bot's state on its picture, not in a status line (#3726 D9.4). */
 .bot-face { position: relative; display: inline-flex; }
-.bot-face.working::after { content: ""; position: absolute; right: calc(var(--u1) * -1); bottom: calc(var(--u1) * -1); width: var(--u3); height: var(--u3);
-  border: 2px solid var(--paper); border-radius: var(--round); background: var(--green); }
+.bot-face.working::after { content: ""; position: absolute; right: calc(var(--u1) * -1); bottom: calc(var(--u1) * -1); width: var(--u2); height: var(--u2);
+  border-radius: var(--round); background: var(--viridian-bright); }
 .bot-memory { margin: 0; padding-left: var(--u4); display: grid; gap: var(--u2); }
 .bot-memory li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--u3); }
 .bot-remember { width: 100%; margin-top: var(--u2); padding: var(--u2); color: var(--ink); background: var(--paper); border: var(--hair) solid var(--rule); border-radius: var(--radius); }
@@ -532,15 +533,96 @@
   .bot-page { grid-template-columns: minmax(0, 1fr); }
   .bot-side { display: none; }
   .bot-back { display: inline; }
-  .bot-compose { position: fixed; left: var(--u4); right: var(--u4); bottom: calc(var(--control-size) + var(--u6)); padding: var(--u2) 0; }
-  /* The composer and the tab bar float over the end of the chat: keep the last line above both. */
-  .bot-log { padding-bottom: calc(var(--control-size) * 5); }
-  .bot-log > li { scroll-margin-bottom: calc(var(--control-size) * 5); }
 }
-.bot-running { width: .55rem; height: .55rem; border: 2px solid var(--green); border-radius: var(--round); flex-shrink: 0; }
-.bot-waiting { width: .55rem; height: .55rem; background: var(--amber); border-radius: var(--round); flex-shrink: 0; }
+.bot-running { width: var(--u2); height: var(--u2); background: var(--viridian-bright); border-radius: var(--round); flex-shrink: 0; }
+.bot-waiting { width: var(--u2); height: var(--u2); background: var(--amber); border-radius: var(--round); flex-shrink: 0; }
 
 .waiting-handoff { display: flex; align-items: baseline; flex-wrap: wrap; gap: .45rem; }
 @media (max-width: 640px) {
   .waiting-row .waiting-handoff { grid-column: 2 / -1; grid-row: 3; }
+}
+
+/* One scrollable conversation. The composer occupies its own row on both screen sizes. */
+#main:has(> .bot-page) { max-width: 1080px; width: 100%; }
+.bot-page { height: calc(100dvh - 120px); min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.bot-chat { min-width: 0; }
+.bot-log, .bot-side { overflow-y: auto; min-height: 0; }
+.bot-panel { min-height: 0; overflow-y: auto; }
+.bot-compose { position: static; flex: none; }
+.bot-log { padding-bottom: var(--u4); }
+.bot-log > li { flex: none; }
+.bot-log .task-question { border-top: var(--hair) solid var(--rule); padding: var(--u3) 0; }
+.bot-ask { font-size: var(--s-head); text-wrap: balance; }
+.bot-delegation .btn-quiet, .bot-delegation .row-more-btn { color: var(--ink); }
+.memory-recent, .connection-summary { display: flex; justify-content: space-between; align-items: center; gap: var(--u3); padding: var(--u3) 0; }
+.memory-recent span { color: var(--grey); flex: none; }
+.memory-recent strong { overflow-wrap: anywhere; }
+.connection-summary > div { flex: 1; }
+.connection-summary .set-note { white-space: normal; }
+.connection-group, .hub h2 { margin: var(--u4) 0 var(--u2); font-size: var(--s-body); }
+@media (max-width: 860px) {
+  .bot-page { height: calc(100dvh - 154px - env(safe-area-inset-bottom)); }
+  .bot-compose { padding-bottom: var(--u2); }
+}
+.mail-review {
+  display: grid; gap: var(--u3); margin: var(--u3) 0; padding: var(--u4); min-width: 0;
+  border: var(--hair) solid var(--rule); border-radius: var(--r-card); color: var(--ink); background: var(--raised);
+}
+.mail-review label { display: grid; gap: var(--u1); color: var(--grey); min-width: 0; }
+.mail-review input, .mail-review textarea { width: 100%; min-width: 0; box-sizing: border-box; color: var(--ink); resize: vertical; }
+.mail-review div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--u2); overflow-wrap: anywhere; }
+.mail-review p:empty { display: none; }
+.bot-log .task-question { width: 100%; min-width: 0; }
+
+.bot-page .bot-chat { max-width: none; }
+.bot-side .bot-row[aria-current="page"] { border-inline-start: 3px solid var(--green); }
+.bot-side .bot-line { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bot-panel:not([hidden]) ~ .bot-compose, .bot-panel:not([hidden]) ~ .bot-log { display: none; }
+
+@keyframes bot-active { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: no-preference) {
+  .bot-running, .bot-face.working::after { animation: bot-active var(--t-active) var(--ease-out) infinite; }
+}
+#main h1, .mail-confirm h2 {
+  font-family: var(--heading); font-weight: var(--w-display); font-stretch: 85%; letter-spacing: -.02em;
+}
+.mail-confirm {
+  box-sizing: border-box; width: min(560px, 94vw); max-height: 88dvh;
+  background: var(--raised); color: var(--ink); padding: var(--u4) var(--u4) 0;
+  border: var(--hair) solid var(--rule); border-radius: var(--r-card); overflow-wrap: anywhere;
+}
+.mail-confirm::backdrop { background: var(--scrim); }
+.mail-confirm h2 { margin: 0; font-size: var(--s-head); }
+.mail-confirm dl { display: grid; grid-template-columns: minmax(6.5em, 26%) minmax(0, 1fr); gap: var(--u2); }
+.mail-confirm dt, .mail-confirm p { color: var(--grey); }
+.mail-confirm dd { margin: 0; white-space: pre-wrap; }
+.mail-confirm footer {
+  display: flex; justify-content: flex-end; gap: var(--u2); position: sticky; bottom: 0;
+  padding: var(--u3) 0; background: var(--raised); border-top: var(--hair) solid var(--rule);
+}
+:root:not(.hide-private) .mail-review.private[data-level] { text-decoration: none; }
+.mail-review legend { padding: 0 var(--u2); color: var(--grey); font-size: var(--s-ui); }
+@media (max-width: 480px) {
+  .mail-confirm dl { grid-template-columns: minmax(0, 1fr); gap: var(--u1); }
+  .mail-confirm dt { margin-top: var(--u2); font-size: var(--s-ui); }
+  .hub-top { flex-direction: column; align-items: stretch; }
+  .hub-find { width: 100%; }
+}
+:is(.mail-review, .bot-settings) :is(input:not([type=file]), textarea, select) {
+  min-height: 48px; border: var(--hair) solid var(--grey); border-radius: var(--radius);
+  padding: var(--u2); font-size: var(--s-body);
+}
+:is(.bot-page, .mail-review, .mail-confirm, .bot-settings, .connection-group) :is(.btn-act, .btn-quiet) {
+  min-height: 36px; border-radius: var(--r-pill);
+}
+:is(.bot-page, .mail-review, .mail-confirm, .bot-settings, .connection-group) :focus-visible {
+  outline: 2px solid var(--ink); outline-offset: 3px;
+}
+@media (min-width: 721px) {
+  .mail-review label { grid-template-columns: minmax(0, 22%) minmax(0, 1fr); align-items: baseline; }
+}
+@media (max-width: 720px) {
+  .mail-review, .mail-confirm { padding: var(--u3); }
+  .mail-confirm { padding-bottom: 0; }
+  .hub > h1, #main:has(.connection-group) > h1 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 }

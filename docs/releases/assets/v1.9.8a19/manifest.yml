@@ -1,0 +1,16 @@
+version: v1.9.8a19
+images:
+- file: review.webp
+  alt: The research Bot needs an answer about an email draft
+  caption: Review a reply in the conversation that requested it.
+  scenario: Fictional notebook with a pending email question
+  viewport: 1440x900@1x
+  commit: ebf34a2a2
+  source_run: connectonion PR 3731 fixture capture
+- file: confirm.webp
+  alt: Confirmation with a missing attachment warning on a phone
+  caption: Check the recipients and attachments before confirming.
+  scenario: Fictional notebook, immediate delivery confirmation
+  viewport: 390x844@1x
+  commit: ebf34a2a2
+  source_run: connectonion PR 3731 fixture capture

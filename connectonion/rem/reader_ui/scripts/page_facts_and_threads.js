@@ -972,6 +972,8 @@ function remDid(draft) {
     : t("REM drafted this reply from the thread.");
 }
 function replyDraftCard(draft, onSent, person, extra = {}) {
+  if (editableMail(draft) && !draft.slots?.length) return el("div", {}, [
+    extra.ask ? el("p", {text:extra.ask}) : null, mailReview(draft, onSent), extra.triage || null]);
   const parts = draft.body.split(/(\[[^\]]*(?:\]|$)|［[^］]*(?:］|$)|【[^】]*(?:】|$))/g);
   const fills = {}, filled = () => parts.every((part, i) => !/^(?:\[|［|【)/.test(part) || fills[i])
     ? parts.map((part, i) => fills[i] ?? part).join("") : null;

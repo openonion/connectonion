@@ -1628,3 +1628,36 @@ def test_incomplete_verdict_can_be_counted_and_replaced(notebook):
     write_json(state_path(notebook, 'night.json'), {'items': {'broken': {}}})
     assert night.tally(notebook, []) == {}
     night._close_handled(notebook, {})
+
+
+@pytest.mark.parametrize("outcome", ["sent", "error"])
+def test_outlook_waits_for_sent_copy_before_completing_task(notebook, monkeypatch, outcome):
+    from connectonion.provider_credentials import ProviderCredentialError
+    from connectonion.rem import approvals, drafts, task_records, task_questions
+    from connectonion.useful_tools.outlook import Outlook
+
+    mail_thread(notebook, "outlook")
+    draft = drafts.queue(notebook)[0]
+    drafts.promote(notebook, {**draft, "body": "Friday works.", "sources": ["outlook:one"]})
+    task = task_records.create(notebook, "Reply to Fern")["id"]
+    task_records.ask(notebook, task, "bots/correspondence", "Send?", from_="bot-correspondence", draft_id=draft["id"])
+    client = object.__new__(Outlook)
+    client._require_scope = Mock()
+    stamp = service.now() + timedelta(minutes=11)
+    sent = {"id": "stable", "isDraft": False, "sentDateTime": stamp.isoformat()}
+    missing = ProviderCredentialError("provider_unavailable", "pending", "", status=404)
+    client._request = Mock(side_effect=[
+        {"id": "stable"}, {}, {}, missing, {"id": "stable", "isDraft": True},
+        sent if outcome == "sent" else ValueError("Mailbox unavailable")])
+    monkeypatch.setattr(drafts, "mail_client", lambda kind: client)
+    key = approvals.outcomes(notebook)[0]["id"]
+    assert approvals.approve(notebook, [key])["results"][0]["status"] == "held"
+    assert client._request.call_args_list[0].kwargs["headers"]["Prefer"] == 'IdType="ImmutableId"'
+    for minute in (0, 1):
+        assert approvals.release(notebook, at=stamp + timedelta(minutes=minute))[0]["status"] == "confirming"
+        assert task_questions.pending(notebook)
+        assert approvals.pending(notebook)[0]["status"] == "confirming"
+    assert approvals.release(notebook, at=stamp + timedelta(minutes=2))[0]["status"] == outcome
+    assert approvals.release(notebook, at=stamp + timedelta(minutes=3)) == []
+    assert task_records.read(notebook, task)["status"] == ("done" if outcome == "sent" else "open")
+    assert sum(call.args[1].endswith("/send") for call in client._request.call_args_list) == 1

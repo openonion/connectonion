@@ -155,3 +155,13 @@ when it is open and has choices. The live reader records the chosen option
 against the exact version displayed. It closes the Task after its last
 question. Local answers are kept in Task history. The reader leaves questions
 addressed to a native session or Bot on their existing paths.
+
+## Decisions in the live reader
+
+The delivery receipt identifies a handoff by `decision_task`. A queued receipt can lack that field while maintenance owns the notebook. The Host binds the Task before submitting the first turn. A handed receipt means the session accepted the prompt. The Task stays open until the owner completes the work.
+
+Bot session reads include the pending cards for that session. The reader submits a Task id and the revision of the exact question when answering from chat. An explicit answer uses the same durable queue as To-do. Other text is ordinary conversation. Runtime prompts still need their own approval controls. Done, Ignore and Undo on a linked thread also write the corresponding Task event.
+
+An email question can use `task_records.ask(root, task_id, "bots/correspondence", "Send this reply?", from_="bot-correspondence", draft_id=draft_id)`. The history carries the draft id and source version. The owner reads the current envelope from the local reader. Sending completes that question after delivery, provided it is still the active question for that Task.
+
+Bot settings are accessible from the gear in chat and from Settings → Bots. Only the local execution Host is selectable. A discovered machine with no execution binding stays disabled.

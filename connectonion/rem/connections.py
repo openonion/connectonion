@@ -41,7 +41,9 @@ def account_rows(root):
             state = "Expired"
         elif failure.get("error") or calendar_error:
             state = "Read failed"
-        rows.append(dict(id=key, name=name, state=state, group=group, fix=fix, command=fix_command(fix)))
+        last = failure.get("ok_at") or (failure.get("at") if not failure.get("error") else None)
+        rows.append(dict(id=key, name=name, state=state, group=group, fix=fix, command=fix_command(fix),
+                         **({"last_read": last} if last else {})))
     return rows
 
 
