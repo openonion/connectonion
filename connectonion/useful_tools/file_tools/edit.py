@@ -54,6 +54,16 @@ def edit(
 
     content = path.read_text(encoding="utf-8")
 
+    if not old_string:
+        # An empty search string matches every position, so `replace_all` would
+        # interleave new_string between every character and report success.
+        # multi_edit() already refuses this input ("Edit N missing 'old_string'");
+        # edit() did not, and silently rewrote the file (#1756 family).
+        return ToolFailure(
+            f"Error: old_string is empty in '{file_path}'. An empty search string "
+            "matches every position; use write() to replace the whole file."
+        )
+
     # Check if old_string exists
     count = content.count(old_string)
 
