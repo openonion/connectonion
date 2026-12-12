@@ -614,13 +614,14 @@ def test_chat_answer_and_done_share_the_handoff_history(root, monkeypatch):
     task_records.ask(root, task, "bots/research", "Where?", options=["PC", "Cloud"], from_="bot-research")
     card, = task_questions.pending(root)
     assert task_questions.say(root, "bot-research", "Other topic", send)["sent"]
+    assert task_questions.say(root, "bot-research", "PC", send)["sent"]
     assert task_questions.pending(root) == [card]
     with pytest.raises(RemError):
         task_questions.say(root, "bot-code", "PC", send, task, card["revision"])
     task_questions.say(root, "bot-research", "PC", send, task, card["revision"])
     with pytest.raises(RemError):
         task_questions.say(root, "bot-research", "PC", send, task, card["revision"])
-    assert turns[1:] == [("bot-research", "Other topic"), ("bot-research", "PC")]
+    assert turns[1:] == [("bot-research", "Other topic"), ("bot-research", "PC"), ("bot-research", "PC")]
     assert not task_questions.pending(root)
     monkeypatch.setattr(threads, "_matching_keys", lambda root, key: [key])
     threads.set_state(root, key, "done")

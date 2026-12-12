@@ -439,10 +439,8 @@ function botComposer(r, name, log) {
       box.value = ""; box.disabled = false; box.oninput();
       return;
     }
-    const matching = (log.questions || []).filter(q => !q.request && !q.draft && q.options.includes(text));
-    const question = matching.length === 1 ? matching[0] : null;
-    const answer = question ? {task: question.task, revision: question.revision} : {};
-    const reply = await hostPost("/rem/bots", {action: "say", bot: botId(r), text, ...answer});
+    // Only the question card can bind a reply to a Task, even if the message matches an option.
+    const reply = await hostPost("/rem/bots", {action: "say", bot: botId(r), text});
     box.disabled = false;
     if (!reply.ok || reply.sent === false) {
       log.querySelector(".bot-thinking")?.remove();

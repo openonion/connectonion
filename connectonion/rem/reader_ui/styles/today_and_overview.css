@@ -546,7 +546,7 @@
 .bot-page { height: calc(100dvh - 120px); min-height: 0; grid-template-rows: minmax(0, 1fr); }
 .bot-chat { min-width: 0; }
 .bot-log, .bot-side { overflow-y: auto; min-height: 0; }
-.bot-panel { max-height: 48dvh; overflow-y: auto; }
+.bot-panel { min-height: 0; overflow-y: auto; }
 .bot-compose { position: static; flex: none; }
 .bot-log { padding-bottom: var(--u4); }
 .bot-log > li { flex: none; }
@@ -576,10 +576,7 @@
 .bot-page .bot-chat { max-width: none; }
 .bot-side .bot-row[aria-current="page"] { border-inline-start: 3px solid var(--green); }
 .bot-side .bot-line { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-@media (max-width: 860px) {
-  .bot-chat .bot-panel { max-height: none; }
-  .bot-panel:not([hidden]) ~ .bot-compose, .bot-panel:not([hidden]) ~ .bot-log { display: none; }
-}
+.bot-panel:not([hidden]) ~ .bot-compose, .bot-panel:not([hidden]) ~ .bot-log { display: none; }
 
 @keyframes bot-active { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: no-preference) {
