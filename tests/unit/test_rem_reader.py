@@ -5243,7 +5243,7 @@ def test_a_bot_page_is_its_chat_inside_rem_in_snapshots_and_live():
     on the live page; no OO Chat link anywhere."""
     page = TEMPLATE.read_text()
     code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
-                     for name in ["botSettings", "botHome", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote", "botMemory", "botForget"])
+                     for name in ["botTitle", "botSettings", "botHome", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote", "botMemory", "botForget"])
     result = _run_reader_js(code + r"""
       const REM = {}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
       const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";

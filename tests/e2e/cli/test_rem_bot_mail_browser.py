@@ -53,23 +53,32 @@ def test_review_email_from_a_bot_and_undo_before_delivery(host, browser, monkeyp
                                       cookie=f"co_rem={host.token}").result()
         return route.fulfill(status=status, body=body, content_type="application/json")
 
-    def review(dialog):
-        confirmations.append(dialog.message)
-        dialog.accept()
+    def review():
+        form.locator(".btn-act").click()
+        dialog = page.locator(".mail-confirm")
+        confirmations.append(dialog.inner_text())
+        assert dialog.evaluate("d => d.scrollWidth <= d.clientWidth")
+        dialog.get_by_role("button", name="Confirm send").click()
 
     # The ASGI test harness owns its event loop. Keep it separate from the browser loop.
     with ThreadPoolExecutor(max_workers=1) as pool:
         page = browser.new_page(viewport={"width": width, "height": 844}, locale="en-US")
         page.route("**/*", serve)
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.on("dialog", review)
         page.goto("http://127.0.0.1:8123/rem#r=bots%2Fcorrespondence")
         form = page.locator(".mail-review").first
         form.locator("input[type=file]").set_input_files(dict(name="notes.txt", mimeType="text/plain", buffer=b"abc"))
         form.locator("[aria-label=Bcc]").fill("bcc@example.test")
+        page.goto("http://127.0.0.1:8123/rem#r=bots%2Fcode")
+        page.locator(".bot-chat").wait_for()
+        page.goto("http://127.0.0.1:8123/rem#r=bots%2Fcorrespondence")
+        assert form.locator("[aria-label=Bcc]").input_value() == "bcc@example.test"
         form.locator(".btn-act").click()
+        page.locator(".mail-confirm").wait_for()
+        page.keyboard.press("Escape")
+        review()
         form.get_by_text("Undo", exact=True).click()
-        form.locator(".btn-act").click()
+        review()
         form.get_by_text("Undo", exact=True).wait_for()
         assert page.evaluate("document.body.scrollWidth <= innerWidth")
         page.close()

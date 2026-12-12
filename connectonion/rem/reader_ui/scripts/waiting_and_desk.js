@@ -506,11 +506,11 @@ async function approvalRequest(payload) {
   return result;
 }
 function approvalProblems() {
-  const issues = (REM.approval_pending || []).filter(item => ["error", "sending", "scheduling", "dispatching"].includes(item.status));
+  const issues = (REM.approval_pending || []).filter(item => ["error", "confirming", "sending", "scheduling", "dispatching"].includes(item.status));
   if (!issues.length) return null;
   return el("section", {class: "approval-problems", "aria-label": t("Approval status")}, issues.map(item => {
     const row = el("p", {role: "status"}, [el("strong", {text: item.to || item.title || t("Task")}), " · ",
-      t(item.status === "dispatching" ? "Task dispatch is in progress." : "Delivery not confirmed. Check the provider before sending again."),
+      t(item.status === "confirming" ? "Waiting for Outlook to confirm sending." : item.status === "dispatching" ? "Task dispatch is in progress." : "Delivery not confirmed. Check the provider before sending again."),
       item.error ? " · " + item.error : ""]);
     return item.private ? privateFallback(el("div", {}, [el("div", {class: "private"}, [row])])) : row;
   }));
@@ -599,7 +599,7 @@ function flowApprovalRow(item) {
   return row;
 }
 function approvalStatus(value) {
-  return value.error || t({held: "Held for 10 minutes", done: "Marked done", queued: "Task queued", dispatched: "Task dispatched", sent: "Sent", cancelled: "Cancelled"}[value.status] || value.status);
+  return value.error || t({confirming: "Waiting for Outlook to confirm sending.", held: "Held for 10 minutes", done: "Marked done", queued: "Task queued", dispatched: "Task dispatched", sent: "Sent", cancelled: "Cancelled"}[value.status] || value.status);
 }
 function openApprovalSheet(items) {
   const bodies = {}, rows = [];
@@ -1001,7 +1001,7 @@ function taskQuestionRow(card, {compact = false, answered} = {}) {
     const draft = REM.drafts?.find(d => d.id === card.draft.id && d.version === card.draft.version);
     return el("li", {class:"task-question"}, [el("strong", {text:card.title}),
       el("p", {text:card.question}), editableMail(draft) ? mailReview(draft, answered)
-        : el("p", {text: draft && ["sent","held"].includes(draft.status) ? approvalStatus(draft) : t("Draft unavailable")})]);
+        : el("p", {text: draft && ["sent","held"].includes(draft.status) ? approvalStatus(REM.approval_pending?.find(i => i.draft_id === draft.id && i.version === draft.version) || draft) : t("Draft unavailable")})]);
   }
   const status = el("p", { role: "status", tabindex: "-1" });
   const choices = el("div", { class: "task-question-choices" });

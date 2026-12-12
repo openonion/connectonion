@@ -31,6 +31,8 @@ function nightlyUpdatesOff() {
 // Strokes come from .ic, never from here, and a Lucide rect is the same shape as a path, because the sheet owns
 // every radius attribute. connectonion/_licenses/rem-reader-icons.txt lists each key's source.
 const ICONS = {
+  "arrow-left": '<path d="M20 12H4m7-7-7 7 7 7"/>',
+  "arrow-up": '<path d="M12 20V4m-7 7 7-7 7 7"/>',
   house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   "list-todo": '<path d="M4 5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="m3 17 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
   bot: '<path d="M12 8V4H8"/><path d="M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
@@ -208,13 +210,18 @@ const BOT_JOB = {
   research: "Compare sources and check facts", product: "Turn feedback into product decisions",
   code: "Review code and investigate bugs"
 };
+function botTitle(r) {
+  const [name, role] = r.title.split(" · ");
+  return uiLanguage !== "zh" && role && /[\u4e00-\u9fff]/.test(name) ? role : name;
+}
 function botCard(r) {
-  const line = r.bot?.running ? t("Running") : botVisibleText(r.bot?.last) || t(BOT_JOB[r.bot?.role] || "Ready"), when = r.bot?.at && new Date(r.bot.at * 1000).toISOString(), status = r.bot?.status || "active";
+  const waiting = REM.task_questions?.some(q => q.bot === botId(r));
+  const line = waiting ? t("Needs you") : r.bot?.running ? t("Running") : botVisibleText(r.bot?.last) || t(BOT_JOB[r.bot?.role] || "Ready"), when = r.bot?.at && new Date(r.bot.at * 1000).toISOString(), status = r.bot?.status || "active";
   return el("li", { class: "bot-card" + (status === "active" ? "" : " " + status) }, [
     el("a", { href: "#r=" + encodeURIComponent(r.path), class: "bot-row" }, [botAvatar(r),
-      el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: r.title.split(" · ")[0] }), el("span", { class: "bot-line", text: line })]),
-      r.bot?.running ? el("span", {class: "bot-running", role: "img", title: t("Running"), "aria-label": t("Running")}) : null,
-      REM.task_questions?.some(q => q.bot === botId(r)) ? el("span", {class: "bot-waiting", role: "img", title: t("Needs you"), "aria-label": t("Needs you")}) : null,
+      el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: botTitle(r) }), el("span", { class: "bot-line", text: line })]),
+      !waiting && r.bot?.running ? el("span", {class: "bot-running", role: "img", title: t("Running"), "aria-label": t("Running")}) : null,
+      waiting ? el("span", {class: "bot-waiting", role: "img", title: t("Needs you"), "aria-label": t("Needs you")}) : null,
       when ? el("time", { class: "bot-when", datetime: when, title: when, text: botTime(when) }) : null].filter(Boolean))]);
 }
 function botTime(at) {
@@ -250,7 +257,7 @@ function botSettings(r) {
 // 结构»): the Bots on the left as Orca lists them, this Bot's conversation on the right as Grok shows one — the owner's
 // words in a bubble, the Bot's in plain text, the composer pinned below. Read and sent on the owner's Host.
 function botHome(r) {
-  const name = r.title.split(" · ")[0], others = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b));
+  const name = botTitle(r), others = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b));
   const side = el("nav", {class: "bot-side", "aria-label": t("Bots")}, [el("ul", {class: "bot-cards"}, others.map(bot => {
     const card = botCard(bot);
     if (bot.path === r.path) card.querySelector(".bot-row").setAttribute("aria-current", "page");
@@ -267,7 +274,7 @@ function botChat(r, name) {
     el("details", {}, [el("summary", {text: t("Job")}), el("div", {class: "note", html: markdown(r.text, r.path)})]),
     botMemory(r), botTasks(r)].filter(Boolean));
   const who = el("button", {type: "button", class: "bot-who", "aria-expanded": "false", "aria-controls": "bot-profile",
-    title: t("Profile")}, [el("h1", {text: name}), el("span", {class: "bot-sub", text: r.title.split(" · ")[1] || ""})]);
+    title: t("Profile")}, [el("h1", {text: name}), el("span", {class: "bot-sub", text: name === r.title.split(" · ")[1] ? "" : r.title.split(" · ")[1] || ""})]);
   who.onclick = () => { panel.hidden = !panel.hidden; who.setAttribute("aria-expanded", String(!panel.hidden)); };
   const face = el("span", {class: "bot-face" + (r.bot?.running ? " working" : "")}, [botAvatar(r)]);
   const gear = el("button", {type: "button", class: "ibtn", title: t("Bot settings"), "aria-label": t("Bot settings")}, [icon("settings")]);
@@ -277,7 +284,7 @@ function botChat(r, name) {
     panel.querySelector(".bot-settings").open = true;
     panel.querySelector("select").focus();
   };
-  const head = el("header", {class: "bot-head"}, [el("a", {href: "#view=bots", class: "bot-back", "aria-label": t("Bots"), text: "←"}),
+  const head = el("header", {class: "bot-head"}, [el("a", {href: "#view=bots", class: "bot-back", "aria-label": t("Bots")}, [icon("arrow-left")]),
     face, who, gear]);
   const chat = el("section", {class: "bot-chat", "aria-label": name}, [head, panel, log, botComposer(r, name, log)]);
   log.bot = botId(r);
@@ -357,7 +364,7 @@ function botDraw(name, log, view) {
   if (view.running) items.push(el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}));
   else if (!log.questions?.length) items.push(botStepsLine(view.steps));
   const review = log.querySelector(".mail-review");
-  if (review && (review.dataset.dirty || review.disabled || review.contains(document.activeElement))) return;
+  if (log.querySelector(".mail-review[data-dirty], .mail-review:disabled, .mail-review:focus-within")) return;
   for (const card of privacyLevel === "public" ? [] : log.questions || []) {
     items.push(taskQuestionRow(card, {answered: () => log.closest(".bot-chat")?.botRefresh()}));
   }
@@ -376,6 +383,7 @@ function botDraw(name, log, view) {
   log.replaceChildren(...items.filter(Boolean));
   const first = log.querySelector(".mail-review");
   if (!first) log.scrollTop = log.scrollHeight;
+  else if (first.restoreScroll != null) log.scrollTop = first.restoreScroll;
   else if (review) log.scrollTop = position;
   else first.closest("li").scrollIntoView({block:"start"});
 }
@@ -409,7 +417,7 @@ function botStepsLine(steps) {
 function botComposer(r, name, log) {
   const box = el("textarea", {rows: 1, class: "bot-input", placeholder: t("Message {bot}", {bot: name}), "aria-label": t("Message {bot}", {bot: name}),
     disabled: !liveHere() && !botRemote()});
-  const go = el("button", {type: "button", class: "bot-send", "aria-label": t("Send"), title: t("Send"), disabled: true, text: "↑"});
+  const go = el("button", {type: "button", class: "bot-send", "aria-label": t("Send"), title: t("Send"), disabled: true}, [icon("arrow-up")]);
   const status = el("p", {class: "bot-note", role: "status"});
   box.oninput = () => { go.disabled = !box.value.trim(); box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 200) + "px"; };
   box.onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!go.disabled) go.click(); } };
@@ -446,7 +454,11 @@ function botComposer(r, name, log) {
   return el("div", {class: "bot-compose"}, [el("div", {class: "bot-pill"}, [box, go]), status]);
 }
 Object.assign(UI.zh, {
-  "Last read": "上次读取", "{n} verified": "已验证 {n} 项", "From": "发件人", "To": "收件人", "Cc": "抄送", "Bcc": "密送",
+  "Discard local edits": "放弃本地修改", "Discard edits and reload": "放弃修改并重新加载",
+  "Draft changed. Copy your edits before reopening the latest version.": "草稿已更新。请先复制你的修改，再打开最新版本。",
+  "Confirm send": "确认发送", "Waiting for Outlook to confirm sending.": "等待 Outlook 确认发送。",
+  "Undo is available for 10 minutes.": "10 分钟内可以撤销。", "Sends immediately. Cannot undo.": "立即发送，无法撤销。",
+  "Needs you": "等你处理", "Last read": "上次读取", "{n} verified": "已验证 {n} 项", "From": "发件人", "To": "收件人", "Cc": "抄送", "Bcc": "密送",
   "Subject": "主题", "Attachments": "附件", "Original attachments": "原邮件附件", "Clear Cc": "清空抄送",
   "Send to {count} recipients?": "发送给以下 {count} 位收件人？", "{count} recipients": "共 {count} 位收件人",
   "No file attached. Send anyway?": "正文提到了附件，但还没有添加。仍要发送吗？",
@@ -686,7 +698,7 @@ function renderSettings() {
   const botPrefs = liveHere() && inCategory("bots").length && el("details", {class: "bot-panel"}, [
     el("summary", {text: t("Bots")}), ...inCategory("bots").map(bot => {
       const editor = botSettings(bot);
-      editor.querySelector("summary").textContent = bot.title.split(" · ")[0];
+      editor.querySelector("summary").textContent = botTitle(bot);
       return editor;
     })]);
   foot.replaceChildren(...[summary, botPrefs, language, el("div", { id: "settings-lang-progress" }, langParts().parts), theme, advanced].filter(Boolean));

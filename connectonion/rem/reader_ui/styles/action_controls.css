@@ -55,13 +55,13 @@
 
   :is([data-action="primary"], .btn-act[data-action=""]),
   .control-choice:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], [aria-current="true"], [aria-current="page"]) {
-    background: var(--green);
+    background: var(--ink);
     color: var(--on-green);
     border-color: transparent;
     font-weight: var(--w-bold);
   }
   :is([data-action="primary"], .btn-act[data-action=""]):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):hover {
-    background: var(--green);
+    background: var(--ink);
     box-shadow: var(--e1);
   }
   :is([data-action="primary"], .btn-act[data-action=""]):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):active {

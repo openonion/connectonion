@@ -237,19 +237,19 @@ def test_muted_text_and_focus_tokens_meet_contrast_on_reader_surfaces(theme):
             a, b = sorted([luminance(colors[token]), luminance(colors[surface])])
             assert (b + .05) / (a + .05) >= minimum, (theme, token, surface)
 
-    assert colors['--green'] == ('#0d1315' if theme == 'light' else '#edf3f5')  # the ink accent (#3144), light ink on dark
+    assert colors['--green'] == ('#0b7a44' if theme == 'light' else '#22d27a')
     for surface in ['--raised', '--well']:
         a, b = sorted([luminance(colors['--red']), luminance(colors[surface])])
         assert (b + .05) / (a + .05) >= 4.5, (theme, '--red', surface)
     # Red is text (overdue, danger), so it must read on the paper it sits on in both themes; in N3 a card is
     # --raised and its hover row --well (checked above), and --rule is only a hairline.
-    for surface, foreground in [('--green', '--on-green'), ('--paper', '--ink'), ('--rule', '--ink'), ('--paper', '--red')]:
+    for surface, foreground in [('--ink', '--on-green'), ('--paper', '--ink'), ('--rule', '--ink'), ('--paper', '--red')]:
         a, b = sorted([luminance(colors[foreground]), luminance(colors[surface])])
         assert (b + .05) / (a + .05) >= 4.5, (theme, foreground, surface)
     # Pencil is REM's inference drawn as a dashed mark; at under 4.5:1 it never colours text.
     assert not re.search(r'(?<![\w-])color:\s*var\(--pencil\)', css)
     button = re.search(r'\.btn-act \{([^}]+)\}', css).group(1)
-    assert 'background: var(--green)' in button and 'color: var(--on-green)' in button
+    assert 'background: var(--ink)' in button and 'color: var(--on-green)' in button
     # Hover must change something: N3's primary lifts (D-123); the older views' keys still turn over.
     lift = _rule(css, '.btn-act:hover')
     assert lift and 'translateY' in lift
@@ -257,8 +257,8 @@ def test_muted_text_and_focus_tokens_meet_contrast_on_reader_surfaces(theme):
     assert 'var(--green)' not in _rule(css, '.gx-open:hover') and 'var(--green)' not in re.search(r'\.gx-open \{([^}]+)\}', css).group(1)
     for selector in ['.sessions-view.r4 .btn-act:hover']:
         hover = _rule(css, selector)
-        assert hover and 'background: var(--on-green)' in hover and 'color: var(--green)' in hover, selector
-    a, b = sorted([luminance(colors['--green']), luminance(colors['--on-green'])])
+        assert hover and 'background: var(--on-green)' in hover and 'color: var(--ink)' in hover, selector
+    a, b = sorted([luminance(colors['--ink']), luminance(colors['--on-green'])])
     assert (b + .05) / (a + .05) >= 4.5, (theme, 'hovered primary label')
 
 

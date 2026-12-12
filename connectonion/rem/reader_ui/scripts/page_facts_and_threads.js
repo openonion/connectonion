@@ -628,14 +628,47 @@ function editableMail(draft) {
   return draft?.revision && draft.status === "prepared" && !draft.channel_defect && liveHere() &&
     !REM.shared && privacyLevel !== "public";
 }
+// Keep local edits in this tab only. Files and Bcc never go into browser storage.
+const mailEdits = new Map();
+window.addEventListener("beforeunload", event => {
+  if (mailEdits.size) { event.preventDefault(); event.returnValue = ""; }
+});
+function confirmMail(edit, sender, files, count, held) {
+  const title = t("Send to {count} recipients?", {count});
+  const dialog = el("dialog", {class:"mail-confirm", "aria-label":title});
+  const cancel = el("button", {type:"button", class:"btn-quiet", text:t("Cancel")});
+  const confirm = el("button", {type:"button", class:"btn-act", text:t("Confirm send")});
+  const details = el("dl");
+  for (const [label, value] of [["From",sender], ["To",edit.to], ["Cc",edit.cc], ["Bcc",edit.bcc],
+    ["Subject",edit.subject], ["Reply body",edit.body], ["Attachments",files.map(f => f.name + " · " + f.size + " B").join("\n") || "0"]]) {
+    if (value) details.append(el("dt", {text:t(label)}), el("dd", {text:value}));
+  }
+  dialog.append(el("h2", {text:title}), details);
+  if (!files.length && /attach|附件/i.test(edit.body))
+    dialog.append(el("strong", {role:"alert", text:t("No file attached. Send anyway?")}));
+  dialog.append(el("p", {text:t(held ? "Undo is available for 10 minutes." : "Sends immediately. Cannot undo.")}),
+    el("footer", {}, [cancel, confirm]));
+  cancel.onclick = () => dialog.close();
+  confirm.onclick = () => dialog.close("send");
+  document.body.append(dialog);
+  dialog.showModal();
+  cancel.focus({preventScroll:true});
+  dialog.scrollTop = 0;
+  return new Promise(resolve => {
+    dialog.onclose = () => { dialog.remove(); resolve(dialog.returnValue === "send"); };
+  });
+}
 function mailReview(draft, onSent) {
   const form = el("fieldset", {class: "mail-review private", "data-level": draft.private ? "sensitive" : "personal"});
-  const fields = {}, files = [...(draft.files || [])];
-  let revision = draft.revision;
+  const keyForDraft = draft.id + ":" + draft.version;
+  const cached = mailEdits.get(keyForDraft);
+  const fields = {}, files = [...(cached?.files || draft.files || [])];
+  let revision = cached?.revision ?? draft.revision;
   for (const [key, label] of Object.entries({from:"From", to:"To", cc:"Cc", bcc:"Bcc", subject:"Subject", body:"Reply body"})) {
     const input = fields[key] = el(["subject","from"].includes(key) ? "input" : "textarea",
       {class:"control-field", rows:key === "body" ? 6 : 1, "aria-label":t(label)});
-    input.value = draft[key] || "";
+    input.value = cached?.values[key] ?? draft[key] ?? "";
+    if (cached?.selection?.key === key) input.setSelectionRange(cached.selection.start, cached.selection.end);
     input.readOnly = key === "from";
     form.append(el("label", {}, [el("span", {text:t(label)}), input]));
   }
@@ -645,7 +678,27 @@ function mailReview(draft, onSent) {
     for (const key of ["to","cc","bcc"]) fields[key].rows = Math.min(6, Math.ceil(fields[key].value.length / 38) || 1);
     scope.textContent = t("{count} recipients", {count:recipients().length});
   }
-  form.oninput = () => { form.dataset.dirty = "yes"; recount(); };
+  const values = () => Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.value]));
+  function remember() {
+    const key = Object.keys(fields).find(k => fields[k] === document.activeElement);
+    const input = fields[key];
+    const selection = input && {key, start:input.selectionStart, end:input.selectionEnd};
+    const log = form.closest(".bot-log");
+    mailEdits.set(keyForDraft, {revision, values:values(), files:[...files], selection, scroll:log?.scrollTop});
+  }
+  if (cached) {
+    form.dataset.dirty = "yes";
+    form.restoreScroll = cached.scroll;
+  }
+  form.oninput = () => { form.dataset.dirty = "yes"; recount(); remember(); };
+  form.onselect = () => { if (form.dataset.dirty) remember(); };
+  requestAnimationFrame(() => {
+    const log = form.closest(".bot-log");
+    if (log) log.addEventListener("scroll", () => {
+      const edit = mailEdits.get(keyForDraft);
+      if (edit && form.isConnected) edit.scroll = log.scrollTop;
+    }, {passive:true});
+  });
   recount();
   const clear = el("button", {type:"button", class:"btn-quiet", text:t("Clear Cc")});
   clear.onclick = () => { fields.cc.value = ""; form.oninput(); };
@@ -664,27 +717,34 @@ function mailReview(draft, onSent) {
         : el("span", {text:file.name + " · " + file.size + " B"}), remove]);
     }));
   }
-  upload.onchange = () => { form.oninput(); files.push(...upload.files); upload.value = ""; drawFiles(); };
+  upload.onchange = () => { files.push(...upload.files); form.oninput(); upload.value = ""; drawFiles(); };
   drawFiles();
   const status = el("p", {role:"status"});
   const save = el("button", {type:"button", class:"btn-quiet", text:t("Save reply")});
   const send = el("button", {type:"button", class:"btn-act", text:t("Send")});
   form.append(el("label", {}, [el("span", {text:t("Attachments")}), upload]), list, el("div", {}, [save,send]), status);
+  const discard = el("button", {type:"button", class:"btn-quiet", text:t("Discard local edits")});
+  discard.onclick = () => {
+    mailEdits.delete(keyForDraft);
+    form.replaceWith(mailReview(draft, onSent));
+  };
+  if (cached && cached.revision !== draft.revision) {
+    status.textContent = t("Draft changed. Copy your edits before reopening the latest version.");
+    save.disabled = send.disabled = true;
+    form.append(discard);
+    return form;
+  }
+  const item = (REM.approval_outcomes || []).find(i => i.kind === "reply" && i.draft_id === draft.id);
   async function submit(deliver) {
     if (form.disabled) return;
     if (files.reduce((sum, f) => sum + f.size, 0) > 3000000) return status.textContent = t("Attachments exceed 3 MB");
-    if (deliver) {
-      const summary = ["from","to","cc","bcc","subject"].filter(key => fields[key].value)
-        .map(key => fields[key].getAttribute("aria-label") + " · " + fields[key].value);
-      summary.push(t("Attachments") + " · " + (files.map(file => file.name).join(", ") || "0"));
-      if (!files.length && /attach|附件/i.test(fields.body.value)) summary.push(t("No file attached. Send anyway?"));
-      if (!confirm([t("Send to {count} recipients?", {count:recipients().length}), ...summary].join("\n"))) return;
-    }
+    const edit = {...values(), revision, files:[]};
+    const snapshot = [...files];
     form.disabled = true;
+    if (deliver && !await confirmMail(edit, draft.from, snapshot, recipients().length, !!item)) return;
+    if (!form.isConnected) return;
     status.textContent = t("Working…");
-    const edit = {revision, files:[]};
-    for (const key of ["to","cc","bcc","subject","body"]) edit[key] = fields[key].value;
-    for (const file of files) {
+    for (const file of snapshot) {
       if (file.id) { edit.files.push(file); continue; }
       const bytes = new Uint8Array(await file.arrayBuffer());
       let raw = "";
@@ -692,14 +752,22 @@ function mailReview(draft, onSent) {
       edit.files.push({name:file.name, data:btoa(raw)});
     }
     const saved = await hostPost("/rem/draft", {action:"save", id:draft.id, edit});
-    if (!saved.ok || !saved.revision) return status.textContent = saved.error || t("Could not update draft");
+    if (!saved.ok || !saved.revision) {
+      status.textContent = saved.error || t("Could not update draft");
+      if (saved.code === 409) {
+        discard.textContent = t("Discard edits and reload");
+        discard.onclick = () => { mailEdits.delete(keyForDraft); location.reload(); };
+        form.append(discard);
+      }
+      return;
+    }
+    mailEdits.delete(keyForDraft);
     delete form.dataset.dirty;
     revision = saved.revision;
     Object.assign(draft, saved);
     files.splice(0, files.length, ...saved.files);
     drawFiles();
     if (!deliver) return status.textContent = t("Reply saved for approval");
-    const item = (REM.approval_outcomes || []).find(i => i.kind === "reply" && i.draft_id === draft.id);
     const response = item ? await hostPost("/rem/approve", {ids:[item.id], revisions:{[item.id]:revision}})
       : await hostPost("/rem/draft", {action:"send", id:draft.id, revision});
     const result = item ? response.results?.find(i => i.id === item.id) : {status:"sent"};
@@ -733,7 +801,11 @@ function mailReview(draft, onSent) {
     if (result.status === "sent") onSent?.();
   }
   function run(deliver) {
-    submit(deliver).catch(error => { status.textContent = error.message; }).finally(() => { form.disabled = false; });
+    if (form.disabled) return;
+    submit(deliver).catch(error => { status.textContent = error.message; }).finally(() => {
+      form.disabled = false;
+      if (form.isConnected && send.isConnected) (deliver ? send : save).focus({preventScroll:true});
+    });
   }
   save.onclick = () => run(false);
   send.onclick = () => run(true);

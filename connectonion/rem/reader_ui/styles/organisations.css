@@ -57,7 +57,7 @@
   .ov-find { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink); font-family: inherit; font-size: var(--s-meta); padding: 0; }
   .ov-tabs { display: flex; gap: 2px; padding: 3px; border-radius: var(--radius); background: var(--well); }
   .ov-tabs button { border: 0; background: none; font-family: inherit; font-size: var(--s-meta); font-weight: var(--w-regular); padding: 4px 10px; border-radius: var(--radius); color: var(--grey); cursor: pointer; white-space: nowrap; }
-  .ov-tabs button[aria-pressed="true"] { background: var(--green); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
+  .ov-tabs button[aria-pressed="true"] { background: var(--ink); color: var(--on-green); box-shadow: none; font-weight: var(--w-bold); }
   .ov-tabs i { font-style: normal; color: var(--grey); margin-left: 4px; }
   .ov h2.ov-grp { font-size: var(--s-meta); color: var(--grey); margin: 0; padding: 20px 4px 8px; }
   .ov-kind.unknown { font-style: normal; }
