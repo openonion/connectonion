@@ -75,7 +75,7 @@ Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
 Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, reflect,
-              reflections, propose, review, capture, projects, policy)
+              reflections, propose, review, capture, projects, policy, headlines)
 Old names:    unfinished, people, daily, subscriptions, subscribe, unsubscribe, route
               and usage remain compatibility aliases and print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem collect
@@ -567,6 +567,20 @@ Effects:  Reads pages and changes none; --pair writes only the code's hash
           version. Only the default notebook has a live reader. Message
           listeners stay off; no extra chat tab opens.
 Next:     co rem show PAGE   (to read one page in the terminal)
+Back:     co rem --help
+```
+
+## co rem headlines
+
+```
+Preview missing obligation headlines in your reading language.
+
+Usage:    co rem headlines [--write]
+Example:  co rem headlines
+          co rem headlines --write
+Options:  --write  Generate missing headlines and Bot roles in batches of 16 on the
+                   notebook's translation model. Completed batches survive a retry.
+          Without --write, count rows needing a headline or role without a model call.
 Back:     co rem --help
 ```
 
@@ -1215,6 +1229,7 @@ Build by hand
   import        Write one page per Codex / Claude Code session you typed in. No model.
   stub          Create one empty page by hand, with every section marked Unknown.
 Manage pages
+  headlines     Preview or fill missing to-do headlines and Bot roles.
   merge         Fold one page into another; archive the old page and keep its name as an alias.
   person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
   policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.

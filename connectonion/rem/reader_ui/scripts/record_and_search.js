@@ -1246,7 +1246,7 @@ const LOCAL_PATH = /(?:\/Users|\/home|\/private|\/var\/folders|~)\/[^\s<>"'`ï¼Œã
 function shortenPaths(root) {
   const hasPath = text => { LOCAL_PATH.lastIndex = 0; return LOCAL_PATH.test(text); };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: node =>
-    hasPath(node.nodeValue) && !node.parentElement.closest("a, pre, textarea, input, .local-path") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+    hasPath(node.nodeValue) && !node.parentElement.closest("a, pre, textarea, input, .source-quiet-command, .local-path") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {
@@ -1593,7 +1593,7 @@ function cacheChineseInterface() {
 let entranceView = "";
 let detailLoad = null, detailReady = !REM?.deferred_details && !REM?.detail_url;
 function needsDetails(state) {
-  return state.record || state.category || state.query || state.reviews || ["activity", "changes", "graph", "memory", "bots"].includes(state.view);
+  return state.record || state.task || state.category || state.query || state.reviews || ["activity", "changes", "graph", "memory", "bots"].includes(state.view);
 }
 function offlineDetails() {
   const detail = JSON.parse(document.getElementById("rem-detail").textContent);
@@ -1617,8 +1617,8 @@ function loadDetails() {
     const records = new Map(REM.records.map(r => [r.path, r]));
     // The Today shell can be newer after an owner action that did not rebuild the full notebook.
     const state = {};
-    for (const key of ['drafts', 'threads', 'today_queue', 'ignored_senders', 'language', 'owner_language',
-                       'your_languages', 'languages_from', 'as_of', 'day_plan', 'night_outcomes', 'approval_outcomes']) {
+    for (const key of ['connections', 'drafts', 'threads', 'active_bots', 'task_questions', 'today_queue', 'thread_counts', 'public_thread_counts', 'ignored_senders', 'language', 'owner_language',
+                       'your_languages', 'languages_from', 'as_of', 'day_plan', 'night_outcomes', 'night_counts', 'approval_outcomes']) {
       if (key in REM) state[key] = REM[key];
     }
     for (const r of data.records) {

@@ -262,6 +262,9 @@ const UI = {
     "Completed the requested program run": "程序跑完了", "The requested program run failed": "程序运行失败",
     "Compiling the requested C program": "正在编译", "Compiled the requested C program": "编译完成", "Could not compile the requested C program": "编译失败",
     "Compiling the requested C11 program": "正在编译", "Compiled the requested C11 program": "编译完成", "Could not compile the requested C11 program": "编译失败",
+    "Marked done by REM": "REM 已标为完成", "Ready to hand over": "已准备好，等你交出去", "Backlog ({n})": "积压 ({n})",
+    "{shown} of {total} · {hidden} hidden": "{shown} / {total} · {hidden} 件已隐藏",
+    "{n} uncached input tokens": "{n} 个未缓存输入 tokens", "{n}/{runs} runs measured": "{n}/{runs} 轮有记录",
     "Preparing workspace file changes": "正在改文件", "Workspace files updated": "文件改好了", "Workspace file change failed": "改文件失败了",
     "Inspecting workspace context": "正在读项目", "Workspace inspection completed": "读完了项目", "Completed the workspace inspection": "读完了项目",
     "Workspace inspection failed": "读项目失败", "The workspace inspection failed": "读项目失败",
@@ -322,7 +325,7 @@ const UI = {
     "Find": "查找",
     "Overnight": "昨夜",
     "REM drafted: ": "REM 已起草：",
-    "What REM did overnight": "昨夜 REM 处理情况", "Replied to 1 person for you": "替你回了 1 个人", "Replied to {n} people for you": "替你回了 {n} 个人", "1 thing has a reply drafted": "1 件起草好了回信", "{n} things have a reply drafted": "{n} 件起草好了回信",
+    "What REM handled": "REM 处理情况", "Replied to 1 person for you": "替你回了 1 个人", "Replied to {n} people for you": "替你回了 {n} 个人", "1 thing has a reply drafted": "1 件起草好了回信", "{n} things have a reply drafted": "{n} 件起草好了回信",
     "Prepared 1 task": "准备好 1 件任务", "Prepared {n} tasks": "准备好 {n} 件任务", "1 thing needs no reply": "1 件不用回", "{n} things need no reply": "{n} 件不用回",
     "1 thing was already handled": "1 件已经办完", "{n} things were already handled": "{n} 件已经办完",
     "Could not draft for 1 person": "有 1 个人没能起草", "Could not draft for {n} people": "有 {n} 个人没能起草",
@@ -1436,7 +1439,7 @@ const UI = {
     "{n} pages cite mail no longer in {provider}; REM stopped waiting for them": "{n} 页引用的邮件已不在 {provider}，不再等",
     "Around today": "今天的其他事",
     "Times in UTC: this notebook has no timezone set.": "时间按 UTC 显示：这本笔记还没有设定时区。",
-    "See": "看", "REM handled 1 thing overnight": "昨夜 REM 处理了 1 件待办", "REM handled {n} things overnight": "昨夜 REM 处理了 {n} 件待办",
+    "See": "看", "REM handled 1 thing": "REM 处理了 1 件待办", "REM handled {n} things": "REM 处理了 {n} 件待办",
     "Skip to the next card": "跳到下一张", "Contact rhythm": "往来节奏", "In Today · {n} days overdue": "今天 · 逾期 {n} 天", "Relationships": "关系",
     "source": "来源", "sources": "来源", "session mentions them": "次会话提到 TA", "sessions mention them": "次会话提到 TA", "{n} entries": "{n} 条",
     "Waiting on you, in the rail": "等你处理", "Organisations, in the rail": "组织",
@@ -1516,44 +1519,12 @@ function langParts() {
 function renderLangProgress() {
   const box = document.getElementById("lang-progress");
   if (!box) return;
-  const { parts, busy, left, job } = langParts();
-  // An open menu stays open while the count moves (the Host polls during a translation); only its words change.
-  const wasOpen = !!box.querySelector(".lang-menu");
-  refreshDisplayLang(parts);
-  if (!parts.length) { box.replaceChildren(); box.hidden = true; renderDisplayMenu(); return; }
-  // A small count beside the toggle; while it translates, its progress.
-  const badge = el("button", { type: "button", class: "lang-badge", "aria-haspopup": "menu", "aria-expanded": "false",
-    title: parts.map(part => part.textContent).join(" · ") }, langBadgeWords(busy && job.total != null ? job : null, left));
-  badge.onclick = event => { event.stopPropagation(); toggleLangMenu(); };
-  box.replaceChildren(badge);
-  box.hidden = false;
-  if (wasOpen) toggleLangMenu(true);
+  box.replaceChildren();
+  box.hidden = true;
+  const settings = document.getElementById("settings-lang-progress");
+  if (settings) settings.replaceChildren(...langParts().parts);
   renderDisplayMenu();
 }
-// The badge says what it counts, in words (rc35 check: a bare "373" pill beside 遮敏感 / EN read as nothing); a narrower
-// bar swaps to the short words, never to the number alone.
-Object.assign(UI.zh, { "{n} untranslated": "{n} 页待翻译", "{n} to do": "{n} 待译", "Translating {n}/{m}": "翻译中 {n}/{m}" });
-function langBadgeWords(job, left) {
-  if (job) return [el("span", { text: t("Translating {n}/{m}", { n: job.done, m: job.total }) })];
-  return [el("span", { class: "lb-long", text: t("{n} untranslated", { n: left }) }), el("span", { class: "lb-short", text: t("{n} to do", { n: left }) })];
-}
-function refreshDisplayLang(parts) {
-  const pop = document.querySelector(".display-pop");
-  if (!pop) return;
-  const shown = pop.querySelector(".dp-lang");
-  if (!parts.length) { shown?.remove(); return; }
-  const fresh = el("div", { class: "dp-lang" }, parts);
-  if (shown) shown.replaceWith(fresh); else pop.querySelector(".dp-row").after(fresh);
-}
-function toggleLangMenu(open) {
-  const box = document.getElementById("lang-progress"), badge = box.querySelector(".lang-badge"), shown = box.querySelector(".lang-menu");
-  if (shown || open === false) { shown?.remove(); badge?.setAttribute("aria-expanded", "false"); return; }
-  askTranslateStatus();
-  const menu = el("div", { class: "lang-menu", role: "menu", "aria-label": t("Language") }, langParts().parts);
-  box.appendChild(menu);
-  badge.setAttribute("aria-expanded", "true");
-}
-// The phone's one control (rc34 check): language, translation and privacy in one 显示 menu, nothing truncated.
 function renderDisplayMenu() {
   const button = document.getElementById("display-menu");
   if (!button) return;
@@ -1574,12 +1545,10 @@ function toggleDisplayMenu(open) {
     return item;
   });
   const levels = privacyMenuItems(toggleDisplayMenu, button);
-  const { parts } = langParts();
   const cmdBtn = el("button", { type: "button", role: "menuitem", class: "dp-cmd", style: "display:block;width:100%;min-height:44px;margin-top:6px;padding:8px 12px;border:0;border-radius:var(--radius);background:var(--well);color:var(--ink);font:inherit;text-align:left;cursor:pointer", text: "⌘K · " + t("Command palette") });
   cmdBtn.onclick = () => { toggleDisplayMenu(false); openPalette(); };
   const pop = el("div", { class: "display-pop", role: "menu", "aria-label": t("Display") }, [
     el("p", { class: "dp-h", text: t("Language") }), el("div", { class: "dp-row" }, lang),
-    parts.length ? el("div", { class: "dp-lang" }, parts) : null,
     el("p", { class: "dp-h", text: t("Privacy") }), ...levels, cmdBtn].filter(Boolean));
   host.appendChild(pop);
   button.setAttribute("aria-expanded", "true");
@@ -1601,3 +1570,15 @@ function renderLangToggle() {
     drawKeepingView(true);
   });
 }
+
+Object.assign(UI.zh, {
+  "{source} needs attention": "{source} 读取异常", "Open draft": "看草稿", "Recheck": "需复核", "Ready for review": "待确认", "Needs attention": "需处理",
+  "1 needs your reply": "1 件要你回",
+  "What REM finished overnight": "昨晚 REM 做完的", "Draft ready": "草稿已备好", "Item closed": "事项已完成",
+  "Completed: ": "已办完：", "Drafted reply: ": "已起草回复：",
+  "No overnight results": "昨晚没有新结果", "No replies pending": "目前没有在等的回复", "No visible items": "没有可显示的事项",
+  "Full schedule": "完整日程", "Today's meetings": "今日会议", "No meetings today": "今天没有会议",
+  "1 meeting today": "今天 1 个会", "{n} meetings today": "今天 {n} 个会", "{n} need your reply": "{n} 件要你回", "Back to to-do": "返回待办",
+  "Updated {time}": "更新于 {time}", "Waiting on you today": "要你回的", "Nothing waiting on you": "暂时没有要你回的事",
+  "All to-dos ({n}) →": "全部待办 ({n}) →", "Backlog ({n})": "积压 ({n})"
+});

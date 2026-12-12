@@ -130,12 +130,13 @@ function threadEntries() {
     const records = new Map(listedRecords().map(r => [r.path, r]));
     const entries = new Map([...records.values()].flatMap(r => threads(r).items.map(t => [doneKey({r, t}), {r, t}])));
     const rows = REM.today_queue.map(row => {
-      const chosen = entries.get(row.key);
+      const record = records.get(row.record);
+      const chosen = entries.get(row.key) || (record && {r: record, t: {text: row.text, originalText: row.text}});
       // A sender ignored since this page was built leaves at once; the next build leaves it out (today.py).
       if (!chosen || row.sender && REM.ignored_senders?.[row.sender]) return null;
       const members = row.keys.map(key => entries.get(key)).filter(Boolean);
       const also = [...new Map(members.filter(entry => entry.r.path !== chosen.r.path).map(entry => [entry.r.path, entry.r])).values()];
-      return {...chosen, t: {...chosen.t, since: row.since, due: row.due, quiet: row.quiet, dir: row.dir}, also, members};
+      return {...chosen, row, t: {...chosen.t, since: row.since, due: row.due, quiet: row.quiet, dir: row.dir}, also, members};
     }).filter(Boolean);
     if (threadEntries.cacheEnabled) { threadEntries.cached = rows; threadEntries.cachedKey = cacheKey; }
     return rows;
@@ -231,7 +232,7 @@ function threadStorageKey() {
   return "co-rem-threads:" + shortHash(REM.root || "");
 }
 function isDone(entry) {
-  return closedMark(threadStates[doneKey(entry)]);
+  return REM.shared ? !!entry.row?.closed : closedMark(threadStates[doneKey(entry)]);
 }
 // The reader's clock, in one place: a put-off's choices, when it is over, and what "today" a finished item belongs to.
 function clockNow() { return Date.now(); }
@@ -243,7 +244,8 @@ function closedMark(value) {
   return ["done", "skipped", "ignored"].includes(value?.state) && !value.returned_at && !putOffOver(value);
 }
 // What the owner did, in his words: 忽略 is its own state (ignored), so an ignored ad never reads 已完成.
-function stateWord(state) {
+function stateWord(state, device) {
+  if (state === "done" && device === "REM") return t("Marked done by REM");
   return t(state === "skipped" ? "Not now" : state === "ignored" ? "Ignored" : "Marked done");
 }
 // A closed list's summary says what is inside it: "Marked done · Ignored (3)", only the states it holds.
@@ -583,7 +585,7 @@ function threadActions(entry, onPage = false, strip = false) {
   }
   const primary = undo || draft?.status === "no_reply" ? null : primaryAction(entry, !strip);
   return el("div", { class: "thread-actions" }, [
-    undo ? el("span", { class: "done-tag reader-status", text: stateWord(threadStates[doneKey(entry)]?.state)
+    undo ? el("span", { class: "done-tag reader-status", text: stateWord(threadStates[doneKey(entry)]?.state, threadStates[doneKey(entry)]?.device)
       + " · " + fmtDate(calendarDay(threadStates[doneKey(entry)]?.at || REM.as_of)) }) : onPage ? quietOnly(primary) : primary,
     ...(entry.t.returnedAt ? [el("span", { class: "done-tag reader-status", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done]);
 }
@@ -1154,7 +1156,7 @@ function threadDecisionHistory(r) {
       const undo = el("button", { type: "button", class: "btn-quiet", text: t("Undo"), ...snapshotWhy("This is an offline snapshot; open REM to mark it.") });
       undo.onclick = () => setDone(entry, false);
       return el("li", {}, [privateFallback(el("span", { text: entry.t.text })), " · ",
-        el("span", { class: "done-tag reader-status", text: stateWord(value.state)
+        el("span", { class: "done-tag reader-status", text: stateWord(value.state, value.device)
           + " · " + fmtDate(calendarDay(value.at || REM.as_of)) }), undo]);
     }))]);
 }
@@ -1186,26 +1188,25 @@ function answered(entry) { return ["held", "sent"].includes(threadDraft(entry)?.
 // holds it and since when (#3518: 「11 件在等你」 over cards that said the owner could leave them). Once the run ends,
 // finished or stopped, the row needs him again and is counted again.
 function waitingOnYou(entry) {
-  return entry.t.dir === "mine" && !entry.t.quiet && !staleEntry(entry) && !answered(entry)
-    && !(typeof agentBusy === "function" && agentBusy(entry));
+  const row = todayRow(entry);
+  return row?.bucket === "mine" && (privacyLevel !== "public" || row.public)
+    && !answered(entry) && !agentBusy(entry);
 }
 function threadCounts() {
-  const counts = { mine: 0, theirs: 0, other: 0, quiet: 0, open: 0 };
-  const rows = { mine: [], theirs: [], other: [] };
-  // At Public only a labelled item is not on the list, so it is not in the badge either (#3586).
-  const shown = entry => !(privacyLevel === "public" && typeof entryPrivacyLevel === "function" && entryPrivacyLevel(entry));
-  for (const entry of threadEntries().filter(entry => !isDone(entry) && shown(entry))) {
-    const t = entry.t;
-    // A stale promise is counted with the quiet ones, never as waiting (staleEntry).
-    if (t.quiet || staleEntry(entry)) counts.quiet++;
-    else if (t.dir === "mine") { if (waitingOnYou(entry)) rows.mine.push(entry); }
-    else rows[t.dir === "plain" ? "other" : t.dir].push(entry);
+  const limited = REM.public_threads_only || privacyLevel === "public";
+  const counts = {...(limited ? REM.public_thread_counts : REM.thread_counts)};
+  const tasks = REM.shared ? 0 : (REM.connections || []).filter(row => row.task).length;
+  counts.mine += tasks;
+  counts.open += tasks;
+  // Apply only changes made since this build (Done, Undo, or a handoff on this tab).
+  for (const entry of threadEntries()) {
+    const row = entry.row;
+    if (!row || limited && !row.public || !["mine", "theirs", "other"].includes(row.bucket)) continue;
+    const closed = isDone(entry) || (row.bucket === "mine" && (answered(entry) || agentBusy(entry)));
+    const delta = Number(row.closed) - Number(closed);
+    counts[row.bucket] += delta;
+    counts.open += delta;
   }
-  // One count for the badge, the rail and every list: duplicates are merged the way each list merges them, or the
-  // side said 61 while the Waiting tab that opens it said 60 (owner, 2026-11-29: 跨页计数必须同源).
-  const merge = typeof dedupOpenEntries === "function" ? dedupOpenEntries : list => list;
-  for (const key of ["mine", "theirs", "other"]) counts[key] = merge(rows[key]).length;
-  counts.open = counts.mine + counts.theirs + counts.other;
   return counts;
 }
 function historyItems(text) {

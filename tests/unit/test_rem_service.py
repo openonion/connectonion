@@ -1896,3 +1896,40 @@ def test_source_read_preserves_credential_code_and_recovery(rem, monkeypatch, co
     service._record_source_read(root, "outlook", failure["error"])
     reason, _ = service._mailbox_read_failure(root, "outlook")
     assert code in reason and message in reason and fix in reason
+
+
+def test_header_scan_and_session_staleness_are_independent_of_mail_backlog(tmp_path, monkeypatch):
+    from connectonion.rem import service
+    from connectonion.rem.files import state_path, write_json
+    from datetime import datetime, timezone
+    service.prepare(tmp_path)
+    monkeypatch.setattr(service, 'now', lambda: datetime(2026, 12, 11, 12, tzinfo=timezone.utc))
+    sources = {k: dict(kind=k, enabled=True, consented=True, since='2026-12-01T00:00:00+00:00')
+               for k in ('outlook', 'codex', 'claude-code')}
+    monkeypatch.setattr(service, 'subscriptions', lambda root: sources)
+    write_json(state_path(tmp_path, 'mail/headers.json'), {'outlook': {'through': service.now().isoformat()}})
+    assert service.stale_sources(tmp_path, []) == []
+    write_json(state_path(tmp_path, 'progress.json'), {'outlook': {'pending': {'mail': list(range(788))}}})
+    assert service.status(tmp_path)['mail_backlog'] == 788
+
+
+def test_scheduled_sync_and_native_round_refresh_remote_on_completion(tmp_path, monkeypatch):
+    from connectonion.rem import service, native, schedule
+    from datetime import datetime, timezone
+    seen = []
+    monkeypatch.setattr('connectonion.rem.reader.owner_changed', lambda root, builds: seen.append(tuple(builds)))
+    done = {'outcome': 'done', 'reason': 'round done'}
+    monkeypatch.setattr(native, '_next_task', lambda *a, **kw: dict(done))
+    monkeypatch.setattr(schedule, 'calendar_round', lambda *a, **kw: {})
+    monkeypatch.setattr(schedule, '_exec_round', lambda *a, **kw: dict(done))
+    monkeypatch.setattr(schedule, '_depth_slot', lambda *a, **kw: None)
+    service.prepare(tmp_path)
+    monkeypatch.setattr(service, '_scheduled_slot', lambda root: datetime.now(timezone.utc))
+    def nested_round():
+        native.next_task(tmp_path)
+        schedule.exec_round(tmp_path, scheduled=False)
+        return {'outcome': 'completed'}
+    service.run_scheduled(tmp_path, nested_round)
+    native.next_task(tmp_path)
+    schedule.exec_round(tmp_path, scheduled=False)
+    assert seen == [('remote',)] * 3

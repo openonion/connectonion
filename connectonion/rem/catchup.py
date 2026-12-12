@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
+from .schedule import publish_after_round
 from .files import RemError, maintenance_lock, read_json, state_path, write_json
 
 _NIGHT = ContextVar('rem_catchup_night', default=None)
@@ -248,6 +249,7 @@ def _held(root, reason, meter):
             'resumes_at': datetime.fromtimestamp(resets).astimezone().isoformat() if resets else None}
 
 
+@publish_after_round
 def run(root, *, nights=1, progress=lambda number, row: None, stage=None, say=None, cut_short=lambda value: None):
     """One exec round including its deepen slot per productive, completed night.
 

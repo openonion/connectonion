@@ -1049,7 +1049,10 @@ def test_night_owner_verdict_task_prompt_and_private_snapshot(notebook, monkeypa
     assert len(tasks) == 2
     assert all(row['task']['status'] == 'ready' and row['text'] in row['task']['prompt'] for row in tasks)
     assert any("I'll review the pilot and send feedback tomorrow." in row['task']['prompt'] for row in tasks)
-    assert not threads.listing(notebook), 'completion still needs the morning confirmation'
+    assert threads.listing(notebook)[handled['key']]['device'] == 'REM'
+    assert next(row for row in data['today_queue'] if row['key'] == handled['key'])['closed']
+    threads.set_state(notebook, handled['key'], 'open')
+    assert not threads.listing(notebook).get(handled['key'])
     shared = snapshot(notebook, local=False)
     assert shared['night_outcomes'] == []
     assert all('outcome' not in row for row in shared['today_queue'])
@@ -1574,3 +1577,54 @@ def test_writer_without_mail_index_renders_relative_notebook(notebook, monkeypat
     for today in (True, False):
         view = reader.snapshot(Path(notebook.name), local=True, today=today)
         assert not view['drafts']
+
+
+def test_existing_handled_verdict_closes_at_migration_and_undo_survives_next_turn(notebook, monkeypatch):
+    from connectonion.rem import threads, night, today
+    from connectonion.rem.reader import snapshot
+    from connectonion.rem.store import refresh
+    night_item(notebook, 0, owner=True, body='I have sent the pilot review.')
+    refresh(notebook)
+    row = today.queue(notebook)[0]
+    outcome = night._local_outcome(notebook, row)
+    write_json(state_path(notebook, 'night.json'), {'date': service.notebook_today(notebook).isoformat(),
+               'items': {row['key']: {'revision': night._revision(row), 'outcome': outcome}}})
+    assert not threads.listing(notebook)
+    night.migrate_legacy_marks(notebook)
+    data = snapshot(notebook, local=True, today=True)
+    assert data['threads'][row['key']]['device'] == 'REM'
+    assert data['thread_counts']['mine'] == 0 and data['today_queue'][0]['closed']
+    threads.set_state(notebook, row['key'], 'open')
+    night.prepare(notebook, read_config(notebook), stop='test')
+    assert not today.queue(notebook)[0]['closed']
+
+
+def test_night_tally_keeps_a_draft_after_its_row_leaves_the_queue(notebook):
+    from connectonion.rem.reader import snapshot
+    write_json(state_path(notebook, 'night.json'), {'date': service.notebook_today(notebook).isoformat(),
+               'items': {'old': {'revision': 'old', 'outcome': {'key': 'old', 'kind': 'prepared'}}}})
+    data = snapshot(notebook, local=True, today=True)
+    assert data['night_counts']['prepared'] == 1
+    assert data['night_outcomes'] == []
+
+
+def test_legacy_verdict_only_closes_during_migration(notebook):
+    from connectonion.rem import night, today, threads
+    page = 'people/mara.md'
+    Notebook(notebook).write(page, '# Mara\n\n## Open threads\n- You owe Mara tea.\n')
+    row, = today.queue(notebook)
+    write_json(state_path(notebook, 'night.json'), {'items': {'broken': {}, row['key']: {
+        'outcome': {'kind': 'already_handled'}, 'revision': night._revision(row)}}})
+    assert not threads.listing(notebook)
+    night.migrate_legacy_marks(notebook)
+    assert threads.listing(notebook)[row['key']]['state'] == 'done'
+    threads.set_state(notebook, row['key'], 'open')
+    night.migrate_legacy_marks(notebook)
+    assert not threads.listing(notebook)
+
+
+def test_incomplete_verdict_can_be_counted_and_replaced(notebook):
+    from connectonion.rem import night
+    write_json(state_path(notebook, 'night.json'), {'items': {'broken': {}}})
+    assert night.tally(notebook, []) == {}
+    night._close_handled(notebook, {})

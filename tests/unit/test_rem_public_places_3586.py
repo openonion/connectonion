@@ -186,8 +186,8 @@ def test_at_public_only_the_badge_the_tab_and_the_hidden_line_count_the_same_ite
     before = page.evaluate("threadCounts().mine")
     _go(page, "view=open", "public", started=True)
     counts = page.evaluate("""() => ({ mine: threadCounts().mine, badge: Number(document.querySelector('#nav .n.waiting')?.textContent || 0),
-      rows: dedupOpenEntries(threadEntries().filter(e => !isDone(e) && waitingOnYou(e) && !entryPrivacyLevel(e) && !e.t.quiet && !staleEntry(e))).length,
-      hidden: Number(document.querySelector('#main > .privacy-count')?.dataset.n || 0) })""")
+      rows: threadEntries().filter(e => !isDone(e) && waitingOnYou(e)).length,
+      hidden: Number(document.querySelector('.bau-dir.on[data-hidden]')?.dataset.hidden || 0) })""")
     assert counts["badge"] == counts["mine"] == counts["rows"], counts
     assert counts["mine"] == before - 1, (before, counts)       # the labelled item left the list and the badge together
     assert counts["hidden"] >= 1, counts                         # and the page says a row is hidden

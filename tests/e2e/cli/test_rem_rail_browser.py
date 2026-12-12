@@ -155,32 +155,48 @@ def test_memory_lists_what_the_notebook_holds_with_counts_and_each_opens_its_pla
     page.wait_for_function("location.hash.startsWith('#q=')")
 
 
-def test_bots_lists_our_bots_with_where_their_work_stands_and_each_opens_its_home(browser, tmp_path, monkeypatch):
-    """Orca's Bots list (owner, 2026-12-10): a row a Bot, its picture, its name and one line on its work. Its page is
-    its Home: what needs you, what is planned, then its automations and its card."""
+def test_bots_lists_conversations_and_questions_and_opens_the_chat(browser, tmp_path, monkeypatch):
+    """The owner snapshot carries the conversation and shows where to send a reply."""
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900, "#view=bots")
+    page.evaluate("setPrivacy('cover')", isolated_context=False)
     rows = page.locator("#main .bots .bot-card")
     rows.first.wait_for()
-    assert rows.count() == 5 and "工作总管" in rows.first.inner_text()  # the chief of staff leads
+    assert rows.count() == 5 and "往来管家" in rows.first.inner_text()
     mine = rows.filter(has_text="往来管家")
     row = mine.inner_text()
-    assert "1 needs you" in row and "1 planned" in row and mine.locator(".bot-avatar").count() == 1
+    assert mine.locator(".bot-line").inner_text() and mine.locator(".bot-avatar").count() == 1
+    assert mine.locator(".bot-waiting").is_visible() and mine.locator("time").is_visible()
     assert page.locator('#main .bots a[href="#c=sessions"], #main .bots a[href="#c=devices"]').count() == 0
     assert page.evaluate(RAIL)["current"] == ["#view=bots"]
     mine.locator("a").click()
     page.wait_for_function("decodeURIComponent(location.hash).includes('bots/correspondence')")
     home = page.locator("#main .bot-home")
     home.wait_for()
-    sections = home.locator(".bot-section h2").all_inner_texts()
-    assert sections == ["Needs you", "Planned", "Automations", "Notes and role"]
-    text = home.inner_text()
-    assert "Reply to the Fernhill invitation" in text and "Follow up with Harbour" in text and "drafts replies" in text
-    assert "role: correspondence" not in text  # the header is for code, not the page
+    assert home.locator(".bot-bubble").count() == 3
+    owner, bot = home.locator(".bot-bubble.owner").first, home.locator(".bot-bubble.bot")
+    assert owner.evaluate("n => getComputedStyle(n).alignSelf") == "flex-end"
+    assert bot.evaluate("n => getComputedStyle(n).backgroundColor") == "rgba(0, 0, 0, 0)"
+    option = bot.get_by_role("button", name="Tue 10:00")
+    assert option.evaluate("n => parseFloat(getComputedStyle(n).borderRadius) >= n.offsetHeight / 2")
+    assert home.get_by_role("button", name="Send", exact=True).is_disabled()
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert home.locator(".bot-composer").bounding_box()["y"] > 500
+    assert home.locator(".bot-write").evaluate("n => n.getBoundingClientRect().bottom <= document.querySelector('.tabbar').getBoundingClientRect().top")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    assert home.get_by_role("button", name="Tue 10:00").is_disabled()
+    assert home.locator("textarea").is_disabled() and "live reader" in home.inner_text()
+    assert home.locator(".owner").filter(has_text="Over to you: Reply to the Fernhill invitation").locator("a").get_attribute("href").startswith("#view=open&task=")
+    assert "Follow up with Harbour" in home.inner_text() and home.locator(".bot-details").get_attribute("open") is None
+    page.evaluate("setInterfaceLanguage('zh')", isolated_context=False)
+    assert not any(runtime in home.inner_text() for runtime in ("Codex", "Claude"))
+    home.locator(".bot-details summary").click()
+    assert "运行在 Codex" in home.inner_text() and "Draft replies" in home.inner_text()
     assert page.evaluate(RAIL)["current"] == ["#view=bots"]
 
 
 def test_with_no_bot_yet_bots_says_so_and_how_they_come(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch, full=False), 1440, 900, "#view=bots")
+    page.evaluate("setPrivacy('cover')", isolated_context=False)
     empty = page.locator("#main .bots .bots-empty")
     empty.wait_for()
     assert "No Bots yet" in empty.inner_text() and "co rem bots provision" in empty.inner_text()

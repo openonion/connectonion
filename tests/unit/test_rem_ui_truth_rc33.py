@@ -51,8 +51,10 @@ def _open_rendered(html_path: Path, width: int = 1440, height: int = 900, locale
     return pw, browser, page
 
 
-def _build_rc33_notebook(root: Path) -> None:
-    build_fixture_notebook(root, datetime(2026, 11, 22, 14, 30, tzinfo=timezone.utc))
+def _build_rc33_notebook(root: Path, monkeypatch) -> None:
+    frozen = datetime(2026, 11, 22, 14, 30, tzinfo=timezone.utc)
+    monkeypatch.setattr("connectonion.rem.today.notebook_today", lambda root: frozen.date())
+    build_fixture_notebook(root, frozen)
     book = Notebook(root)
     book.write(
         "knowledge/caching-notes.md",
@@ -162,55 +164,50 @@ def test_3439_python_elapsed_appointment_demoted_in_day_plan_and_owner_today(tmp
     assert "elapsed" in digest.lower() and "mara@example.test" in digest, digest
 
 
-def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobile(tmp_path):
-    """#3479: Today reply cards show a visible localized 'Write full screen' / '全屏写' button beside Send/More."""
+def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobile(tmp_path, monkeypatch):
+    """#3479: A waiting row opens its reply detail with a visible localized 'Write full screen' / '全屏写' button beside Send/More."""
     root = tmp_path / "rem"
-    _build_rc33_notebook(root)
+    _build_rc33_notebook(root, monkeypatch)
     html_path = tmp_path / "reader.html"
     html_path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
 
     pw, browser, page = _open_rendered(html_path, 1440, 900)
     try:
         page.evaluate(
-            """() => {
+            """async () => {
+              await loadDetails();
               REM.live = true;
-              const entry = todayGroups(threadEntries().filter(e => !isDone(e)))[0];
-              const target = entry.entries[0];
-              const srcIds = [...obligationEvidence(target).ids].filter(id => !id.startsWith('thread:'));
               const provider = 'outlook', thread = 'mail:fixture:3479';
-              if (srcIds[0]) {
-                REM.source_context[srcIds[0]] = { ...(REM.source_context[srcIds[0]] || {}), source: provider, thread };
-              }
+              REM.source_context['outlook:3d5f7b9e1a0c'] = {source: provider, thread};
               REM.drafts = [{
                 id: 'draft-3479',
                 thread,
                 provider,
                 channel: 'mail',
                 status: 'prepared',
-                to: 'mara@fernhill.test',
+                to: 'ines@ledgerline.example',
                 from: 'owner@example.test',
                 subject: 'Re: Pilot notes',
-                body: 'Hi Mara,\\n\\nLet us meet 【需要你：周三 / 周四】 to review the pilot.\\n\\nBest',
+                body: 'Hi Ines,\\n\\nLet us meet 【需要你：周三 / 周四】 to review the pilot.\\n\\nBest',
                 gist: '确认周三或周四复盘。',
                 why: '确认具体时间。'
               }];
               setInterfaceLanguage('en');
-              location.hash = '#';
-              render();
-              openToday(entry.r.path);
             }""",
             isolated_context=False,
         )
-        page.locator("#today-detail .qcard .mail-write").wait_for()
+        row = page.locator(".home-waiting .waiting-row[data-path='people/ines-halvorsen.md']")
+        row.locator(".waiting-subject").click()
+        page.locator(".bau-detail .mail-write").wait_for()
 
         # Verify EN visible label directly next to Send / More, inline preview stays initial state
         en_info = page.evaluate(
             """() => {
-              const btn = document.querySelector('#today-detail .qcard .mail-write');
+              const btn = document.querySelector('.bau-detail .mail-write');
               const rect = btn.getBoundingClientRect();
               const actions = btn.closest('.mail-actions');
               const inMore = !!btn.closest('.more-menu');
-              const inlineBody = document.querySelector('#today-detail .qcard .mail-text');
+              const inlineBody = document.querySelector('.bau-detail .mail-text');
               const writerOpen = !!document.querySelector('dialog.writer[open]');
               return {
                 text: btn.innerText.trim(),
@@ -235,12 +232,11 @@ def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobil
         assert en_info["inlineVisible"] and not en_info["writerOpen"], en_info
         assert en_info["tabIndex"] >= 0, en_info
 
-        # Fill inline slot choice, then click "Write full screen" and verify answer is preserved
-        page.locator("#today-detail .qcard .owner-slot.choose button").first.click()
-        page.locator("#today-detail .qcard .mail-write").click()
+        # Opening the writer from the detail action keeps the answer chosen inline.
+        page.locator(".bau-detail .owner-slot.choose button").first.click()
+        page.locator(".bau-detail").get_by_role("button", name="Open draft", exact=True).click()
         page.locator("dialog.writer[open]").wait_for()
-        writer_text = page.locator("dialog.writer[open]").inner_text()
-        assert "周三" in writer_text, writer_text
+        assert page.locator("dialog.writer[open] .writer-body .slot-chip.filled").inner_text() == "周三"
         page.locator("dialog.writer[open] .writer-close, dialog.writer[open] button[aria-label='Close']").first.click()
 
         # Check all 4 skins in light & dark modes
@@ -250,7 +246,7 @@ def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobil
                     """([skin, theme]) => {
                       setSkin(skin);
                       setTheme(theme);
-                      const btn = document.querySelector('#today-detail .qcard .mail-write');
+                      const btn = document.querySelector('.bau-detail .mail-write');
                       const r = btn.getBoundingClientRect();
                       const cs = getComputedStyle(btn);
                       return { text: btn.innerText.trim(), w: r.width, h: r.height, color: cs.color, bg: cs.backgroundColor };
@@ -262,11 +258,13 @@ def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobil
 
         # Verify ZH localization ('全屏写') and mobile >= 44px touch target
         page.set_viewport_size({"width": 390, "height": 844})
-        page.evaluate("() => { setInterfaceLanguage('zh'); render(); }", isolated_context=False)
-        page.locator("#today-detail .qcard .mail-write").wait_for()
+        page.go_back()
+        page.evaluate("() => setInterfaceLanguage('zh')", isolated_context=False)
+        row.locator(".waiting-subject").click()
+        page.locator(".bau-detail .mail-write").wait_for()
         zh_mobile = page.evaluate(
             """() => {
-              const btn = document.querySelector('#today-detail .qcard .mail-write');
+              const btn = document.querySelector('.bau-detail .mail-write');
               const r = btn.getBoundingClientRect();
               return { text: btn.innerText.trim(), aria: btn.getAttribute('aria-label'), w: r.width, h: r.height };
             }""",
@@ -274,110 +272,68 @@ def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobil
         )
         assert zh_mobile["text"] == "全屏写" and zh_mobile["aria"] == "全屏写", zh_mobile
         assert zh_mobile["h"] >= 44 and zh_mobile["w"] >= 44, zh_mobile
+        page.locator(".bau-detail").get_by_role("button", name="看草稿", exact=True).click()
+        writer = page.locator("dialog.writer[open] .writer-body")
+        assert writer.is_editable()
+        assert "review the pilot" in writer.inner_text()
     finally:
         browser.close()
         pw.stop()
 
 
-def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path):
+def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path, monkeypatch):
     """End-to-end headless Chromium verification of #3439, #3438, #3437, and #3364."""
     root = tmp_path / "rem"
-    _build_rc33_notebook(root)
+    _build_rc33_notebook(root, monkeypatch)
     html_path = tmp_path / "reader.html"
     html_path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
 
     pw, browser, page = _open_rendered(html_path, 1440, 900)
     try:
         # ---- 1. #3439: Elapsed same-day appointment draft is demoted below current item & marked needs-recheck ----
-        result_3439 = page.evaluate(
-            r"""() => {
+        page.evaluate(
+            """async () => {
+              await loadDetails();
               REM.live = true;
-              const now = new Date();
-              const pad = n => String(n).padStart(2, '0');
-              const todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-              // Set local clock to 14:30 today so 10:00 today is guaranteed elapsed
-              const fixedNow = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 14, 30, 0);
-              REM.as_of = fixedNow.toISOString();
-              window.clockNow = () => fixedNow.getTime();
-              const groups = todayGroups(threadEntries().filter(e => !isDone(e)));
-              const firstEntry = groups[0].entries[0];
-              const secondEntry = groups[1].entries[0];
-              const firstRow = REM.today_queue.find(r => (r.keys || [r.key]).includes(doneKey(firstEntry)));
-              const secondRow = REM.today_queue.find(r => (r.keys || [r.key]).includes(doneKey(secondEntry)));
-              const bindThread = (entry, provider, thread) => {
-                const srcId = [...obligationEvidence(entry).ids].find(id => !id.startsWith('thread:'));
-                if (srcId) REM.source_context[srcId] = { ...(REM.source_context[srcId] || {}), source: provider, thread };
-                return { provider, thread };
-              };
-              const m1 = bindThread(firstEntry, 'outlook', 'mail:fixture:elapsed-1');
-              const m2 = bindThread(secondEntry, 'gmail', 'mail:fixture:current-2');
-              const firstCites = (firstEntry.t.text.match(/\[W?\d{1,3}\]/g) || ['[1]']).join(' ');
-              firstEntry.t.text = `Confirm today at 10:00 coffee with ${groups[0].r.title} ${firstCites}`;
-              firstEntry.t.originalText = firstEntry.t.text;
-              firstEntry.t.due = todayStr;
-              if (firstRow) firstRow.reply = { ...(firstRow.reply || {}), state: 'queued', provider: m1.provider, thread: m1.thread };
-              if (secondRow) secondRow.reply = { ...(secondRow.reply || {}), state: 'queued', provider: m2.provider, thread: m2.thread };
+              const now = new Date(2026, 10, 22, 14, 30);
+              REM.as_of = now.toISOString();
+              window.clockNow = () => now.getTime();
+              REM.source_context['outlook:3d5f7b9e1a0c'] = {source: 'outlook', thread: 'coffee'};
+              REM.source_context['outlook:e4a2c1907bd3'] = {source: 'outlook', thread: 'budget'};
+              const draft = {provider: 'outlook', channel: 'mail', status: 'prepared', from: 'owner@example.test'};
               REM.drafts = [
-                { id: 'd-elapsed', thread: m1.thread, provider: m1.provider, channel: 'mail', status: 'prepared',
-                  to: 'first@example.test', from: 'owner@example.test', subject: 'Re: Coffee today at 10:00',
-                  body: `Hi, confirming our ${todayStr} 10:00 meeting today.` },
-                { id: 'd-current', thread: m2.thread, provider: m2.provider, channel: 'mail', status: 'prepared',
-                  to: 'second@example.test', from: 'owner@example.test', subject: 'Re: Budget',
-                  body: 'Hi, here is the updated pilot budget.' }
+                {...draft, id: 'd-coffee', thread: 'coffee', to: 'ines@ledgerline.example',
+                  subject: 'Re: Coffee', body: 'Confirming coffee today at 10:00.'},
+                {...draft, id: 'd-budget', thread: 'budget', to: 'mara@fernhill.example',
+                  subject: 'Re: Budget', body: 'Here is the updated pilot budget.'}
               ];
-              todayLead = null;
+              REM.today_queue.find(r => r.record === 'people/ines-halvorsen.md').due = '2026-11-22';
+              REM.today_queue.find(r => r.record === 'people/mara-ostrowski.md' && r.bucket === 'mine').due = '2026-11-23';
+              forgetDerived();
               setInterfaceLanguage('en');
-              location.hash = '#';
-              render();
-              const cards = [...document.querySelectorAll('#main .today-brief .today-row[data-path]')];
-              openToday(groups[0].r.path);
-              const elapsedCard = document.querySelector('#today-detail .qcard');
-              const sendBtn = elapsedCard?.querySelector('.mail-actions button:last-child');
-              return {
-                firstPath: groups[0].r.path,
-                secondPath: groups[1].r.path,
-                renderedOrder: cards.map(c => c.dataset.path),
-                elapsedRecheckAttr: elapsedCard?.getAttribute('data-recheck'),
-                elapsedStep: elapsedCard?.getAttribute('data-step'),
-                bannerText: elapsedCard?.querySelector('.draft-recheck')?.textContent?.trim() || '',
-                sendBtnClass: sendBtn?.className || ''
-              };
             }""",
             isolated_context=False,
         )
-        assert result_3439["renderedOrder"][0] == result_3439["secondPath"], result_3439
-        assert result_3439["renderedOrder"].index(result_3439["firstPath"]) > 0, result_3439
-        assert result_3439["elapsedRecheckAttr"] == "elapsed", result_3439
-        assert result_3439["elapsedStep"] == "recheck", result_3439
-        assert "10:00" in result_3439["bannerText"] and "recheck" in result_3439["bannerText"].lower(), result_3439
-        assert "btn-act" not in result_3439["sendBtnClass"], result_3439
+        rows = page.locator(".home-waiting > .waiting-list > .waiting-row[data-path]")
+        ines = page.locator(".home-waiting > .waiting-list > .waiting-row[data-path='people/ines-halvorsen.md']")
+        assert rows.first.get_attribute("data-path") == "people/mara-ostrowski.md"
+        assert ines.locator("[data-recheck='elapsed']").inner_text() == "Recheck"
+        ines.locator(".waiting-subject").click()
+        alert = page.locator(".bau-detail .draft-recheck[role='alert']")
+        assert alert.is_visible() and alert.get_attribute("data-recheck") == "elapsed"
+        assert "10:00" in alert.inner_text() and "recheck" in alert.inner_text().lower()
+        send = page.locator(".bau-detail .mail-actions").get_by_role("button", name="Send", exact=True)
+        assert send.is_visible()
+        classes = send.get_attribute("class").split()
+        assert "btn-line" in classes and "btn-act" not in classes
 
-        # Non-bracket placeholder draft (TODO / {{...}}) is also demoted and marked. The row carries the mark
-        # (`data-recheck` and a visible Recheck chip): the index must not promise a ready send.
-        placeholder_3439 = page.evaluate(
-            """() => {
-              REM.drafts[0].body = 'Hi, please meet at {{LOCATION}} — TODO: confirm room.';
-              REM.drafts[0].subject = 'Re: Follow-up';
-              const g0 = todayGroups(threadEntries().filter(e => !isDone(e)));
-              for (const g of g0) for (const e of g.entries) {
-                if (e.t.text.includes('10:00')) { e.t.text = 'Follow up on room booking'; e.t.originalText = e.t.text; }
-              }
-              todayLead = null;
-              render();
-              const rows = [...document.querySelectorAll('#main .today-brief .today-row[data-path]')];
-              const phRow = rows.find(r => r.getAttribute('data-recheck') === 'placeholder');
-              return {
-                leadPath: rows[0]?.dataset.path,
-                phPath: phRow?.dataset.path,
-                phState: phRow?.querySelector('.bau-pill.kind')?.textContent?.trim() || '',   // the shared row's pill (#3603)
-                phChip: phRow?.getAttribute('data-recheck') || ''
-              };
-            }""",
-            isolated_context=False,
-        )
-        assert placeholder_3439["phPath"] and placeholder_3439["leadPath"] != placeholder_3439["phPath"], placeholder_3439
-        assert placeholder_3439["phState"] == "Recheck", placeholder_3439
-        assert placeholder_3439["phChip"] == "placeholder", placeholder_3439
+        page.go_back()
+        page.evaluate("""() => {
+          REM.drafts[0].body = 'Please meet at {{LOCATION}} — TODO: confirm room.';
+          render();
+        }""", isolated_context=False)
+        assert rows.first.get_attribute("data-path") == "people/mara-ostrowski.md"
+        assert ines.locator("[data-recheck='placeholder']").inner_text() == "Recheck"
 
         # ---- 2. #3438: Memory changes local-time window + never conflicts with rewritten list or Today ----
         changes_scenarios = page.evaluate(
@@ -494,7 +450,8 @@ def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path):
               translateAllJob = null;
               detailReady = false;
               renderLangProgress();
-              const preBadge = document.querySelector('#lang-progress .lb-long')?.textContent?.trim() || '';
+              const countText = () => document.querySelector('#settings-lang-progress span[title]').textContent.trim();
+              const preCount = countText();
 
               detailReady = true;
               const routes = ['#', '#c=knowledge', '#c=keys', '#c=people', '#r=' + encodeURIComponent('knowledge/caching-notes.md'), '#view=graph'];
@@ -502,27 +459,34 @@ def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path):
               for (const h of routes) {
                 location.hash = h;
                 render();
-                seen[h] = document.querySelector('#lang-progress .lb-long')?.textContent?.trim() || '';
+                seen[h] = {count: countText(), topHidden: document.getElementById('lang-progress').hidden};
               }
               // Settings translate-all button must also agree before and after Host job status arrives
               const settingsBefore = document.querySelector('#foot .ta-go')?.textContent?.trim() || '';
               translateAllJob = { state: 'idle', done: 10, total: 15 };
               for (const box of document.querySelectorAll('.translate-all')) drawTranslateAll(box);
               renderLangProgress();
-              const badgeAfterJob = document.querySelector('#lang-progress .lb-long')?.textContent?.trim() || '';
+              const countAfterJob = countText();
               const settingsAfterJob = document.querySelector('#foot .ta-go')?.textContent?.trim() || '';
               translateAllJob = null;
-              return { expected, preBadge, seen, settingsBefore, badgeAfterJob, settingsAfterJob };
+              renderLangProgress();
+              return { expected, preCount, seen, settingsBefore, countAfterJob, settingsAfterJob };
             }""",
             isolated_context=False,
         )
-        expected_str = f"{trans_truth['expected']} 页待翻译"
-        assert trans_truth["preBadge"] == expected_str, trans_truth
-        for route_hash, badge_text in trans_truth["seen"].items():
-            assert badge_text == expected_str, (route_hash, trans_truth)
-        assert f"({trans_truth['expected']}" in trans_truth["settingsBefore"] or str(trans_truth["expected"]) in trans_truth["settingsBefore"], trans_truth
-        assert trans_truth["badgeAfterJob"] == "5 页待翻译", trans_truth
-        assert "5" in trans_truth["settingsAfterJob"], trans_truth
+        page.route("**/rem/connections", lambda route: route.fulfill(json=[]))
+        page.locator(".rail .settings-open").click()
+        progress = page.locator("dialog[open] #settings-lang-progress")
+        progress.wait_for()
+        expected_str = f"{trans_truth['expected']} 页还没有中文版"
+        assert expected_str in progress.inner_text()
+        page.keyboard.press("Escape")
+        assert trans_truth["preCount"] == expected_str, trans_truth
+        for route_hash, state in trans_truth["seen"].items():
+            assert state == {"count": expected_str, "topHidden": True}, (route_hash, trans_truth)
+        assert trans_truth["settingsBefore"] == f"全部翻译成中文（{trans_truth['expected']} 页）", trans_truth
+        assert trans_truth["countAfterJob"] == "5 页还没有中文版", trans_truth
+        assert trans_truth["settingsAfterJob"] == "全部翻译成中文（5 页）", trans_truth
 
         # ---- 5. #3364 Part B: Keys page shows loading placeholder row while /rem/keys/env is in flight ----
         keys_loading = page.evaluate(

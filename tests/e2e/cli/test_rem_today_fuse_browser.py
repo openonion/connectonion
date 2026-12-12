@@ -528,9 +528,10 @@ def test_the_overnight_rail_says_who_rem_replied_to_only_when_it_did(today):
     page, _, _ = today
     rail = page.locator("#night-sheet .night-done")
     page.evaluate("""() => { REM.sent_by_rem = [{title: 'Ines Halvorsen'}, {title: 'Tomás Reyes'}, {title: 'Ines Halvorsen'}];
+      REM.night_counts = {prepared: 1};
       REM.night_outcomes = [{key: 'x', record: 'people/mara-ostrowski.md', title: 'Mara Ostrowski', kind: 'prepared'}]; render(); }""",
                   isolated_context=False)
-    assert page.locator(".closed").inner_text().startswith("REM handled 3 things overnight")
+    assert page.locator(".closed").inner_text().startswith("REM handled 3 things")
     page.locator(".closed .link-btn").click()
     assert rail.locator('li[data-kind="sent"] b').inner_text() == "Replied to 2 people for you"
     page.keyboard.press("Escape")

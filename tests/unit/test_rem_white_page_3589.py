@@ -54,9 +54,9 @@ def _page(tmp_path, width=1440, height=900):
     from patchright.sync_api import sync_playwright
 
     root = tmp_path / "rem"
-    build_fixture_notebook(root, datetime(2026, 11, 22, tzinfo=timezone.utc))
+    build_fixture_notebook(root, datetime.now(timezone.utc))
     html = tmp_path / "reader.html"
-    html.write_text(rem_reader.render(root), encoding="utf-8")
+    html.write_text(rem_reader.render(root, local=True), encoding="utf-8")
     cache = Path.home() / ".cache" / "ms-playwright"
     if cache.is_dir():
         os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(cache))
@@ -78,28 +78,27 @@ def _page(tmp_path, width=1440, height=900):
 
 
 ROW = """row => {
-  const box = el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; };
-  const shown = el => { const c = getComputedStyle(el); return c.display !== 'none' && c.visibility === 'visible'; };
-  const rest = row.querySelector('.bau-rest'), acts = row.querySelector('.bau-hover-acts');
-  return { height: row.offsetHeight, rest: box(rest), restShown: shown(rest), acts: box(acts), actsShown: shown(acts),
-           next: row.nextElementSibling ? Math.round(row.nextElementSibling.getBoundingClientRect().top) : null };
+  const rect = e => e.getBoundingClientRect().toJSON();
+  return [row, row.querySelector('.waiting-check'), row.querySelector('summary'), row.nextElementSibling].map(rect);
 }"""
 
 
-def test_hover_adds_to_a_waiting_row_and_moves_nothing(tmp_path):
+def test_hover_and_more_keep_the_waiting_row_in_place(tmp_path):
     pw, browser, page, html = _page(tmp_path)
     try:
         page.goto(html.as_uri() + "#view=open")
-        row = page.locator(".bau-open .bau-row.thread").first
+        row = page.locator(".quiet-todo .waiting-row").first
         row.wait_for()
         before = row.evaluate(ROW)
         row.hover()
-        page.wait_for_timeout(200)
-        after = row.evaluate(ROW)
-        assert before["restShown"] and after["restShown"], (before, after)
-        assert not before["actsShown"] and after["actsShown"], (before, after)
-        assert after["height"] == before["height"] and after["next"] == before["next"], (before, after)
-        assert after["rest"] == before["rest"] and after["acts"] == before["acts"], (before, after)
+        assert row.locator(".waiting-check").is_visible()
+        assert row.locator("summary").is_visible()
+        assert not row.locator(".waiting-menu").is_visible()
+        assert row.evaluate(ROW) == before
+        row.locator("summary").click()
+        assert row.get_by_role("button", name="Snooze").is_visible()
+        assert row.get_by_role("link", name="Details").is_visible()
+        assert row.evaluate(ROW) == before
     finally:
         browser.close()
         pw.stop()
@@ -107,12 +106,11 @@ def test_hover_adds_to_a_waiting_row_and_moves_nothing(tmp_path):
 
 EDGES = """() => {
   const main = document.querySelector('#main'), stage = document.querySelector('.stage').getBoundingClientRect();
-  const boxes = [...main.querySelectorAll(':scope > *, :scope > * > *')].map(e => e.getBoundingClientRect()).filter(r => r.width > 1);
+  const content = main.querySelector('.quiet-todo, .home-brief');
+  const boxes = (content ? [content] : [...main.querySelectorAll(':scope > *, :scope > * > *')]).map(e => e.getBoundingClientRect()).filter(r => r.width > 1);
   const before = main.classList.contains('reading') ? getComputedStyle(main, '::before') : null;
   return { left: Math.min(...boxes.map(r => r.left)) - stage.left, right: stage.right - Math.max(...boxes.map(r => r.right)),
-           side: getComputedStyle(document.querySelector('.tgrid > .side') || main).position,
            stage: getComputedStyle(document.querySelector('.stage')).backgroundColor,
-           band: getComputedStyle(document.querySelector('.bau-group.task-band') || main).boxShadow,
            sheetLeft: before ? parseFloat(before.left) : null };
 }"""
 
@@ -120,17 +118,24 @@ EDGES = """() => {
 def test_each_page_decides_what_its_right_half_is_for(tmp_path):
     pw, browser, page, html = _page(tmp_path)
     try:
-        # Waiting for you is as wide as Today, so its rows have room for what hover adds.
+        # The full waiting list stays centered on the stage.
         page.goto(html.as_uri() + "#view=open")
-        page.locator(".bau-open .bau-row.thread").first.wait_for()
+        page.locator(".quiet-todo .waiting-row").first.wait_for()
         waiting = page.evaluate(EDGES)
         assert abs(waiting["left"] - waiting["right"]) <= 24, waiting
         assert "rgb(25" in waiting["stage"], waiting  # 253..255 on every channel
-        assert waiting["band"].count("rgba") >= 2, waiting
-        # Today's side column follows the scroll instead of ending beside a long list.
+        assert page.locator(".quiet-todo .waiting-row").first.evaluate(
+            "e => getComputedStyle(e).borderTopStyle === 'solid' && parseFloat(getComputedStyle(e).borderTopWidth) >= 1")
+        # Home now shares the centered reading width and scrolls its sections in order.
         page.goto(html.as_uri() + "#")
-        page.locator(".tgrid > .side").wait_for()
-        assert page.evaluate(EDGES)["side"] == "sticky"
+        page.locator(".home-results").wait_for()
+        home = page.evaluate(EDGES)
+        assert abs(home["left"] - waiting["left"]) <= 1 and abs(home["right"] - waiting["right"]) <= 1
+        assert page.locator(".home-brief > section").evaluate_all(
+            "nodes => nodes.map(node => node.className)") == [
+                "home-meetings", "home-waiting", "home-others", "home-results"]
+        page.locator(".home-results").scroll_into_view_if_needed()
+        assert page.locator(".home-results").evaluate("e => e.getBoundingClientRect().bottom <= innerHeight + 1")
         # A record page sits in the middle of the stage, not against the rail with a blank band on the right.
         page.goto(html.as_uri() + "#r=people%2Fmara-ostrowski.md")
         page.locator("main.reading .page-nav").wait_for()

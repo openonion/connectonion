@@ -96,9 +96,11 @@ def test_offline_startup_finishes_details_without_navigation():
     assert result[-1] == {'ready': True, 'logs': True}
 
 
-def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monkeypatch):
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_today_renders_a_usable_first_row_without_parsing_detail(tmp_path, monkeypatch, language):
     monkeypatch.setattr('connectonion.rem.service.mail_available', lambda kind: False)
     prepare(tmp_path)
+    monkeypatch.setattr('connectonion.rem.connections.connections', lambda *a, **kw: [])
     # Ten days late: overdue and red, not yet the stale promise Today only asks about (STALE_DAYS).
     late = (date.today() - timedelta(days=10)).isoformat()
     Notebook(tmp_path).write('people/alice.md', f'''# Alice
@@ -133,10 +135,11 @@ def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monk
         if (id !== 'main') throw Error('Today tried to load ' + id);
         return main;
       }};
-      uiLanguage = 'en';
+      uiLanguage = LANGUAGE;
       overview();
       console.log(JSON.stringify(main));
     '''
+    script = script.replace("uiLanguage = LANGUAGE;", f"uiLanguage = '{language}';")
     node = shutil.which('node')
     if not node:
         pytest.skip('Node is required to execute the reader')
@@ -151,14 +154,13 @@ def test_today_renders_a_usable_first_card_without_parsing_detail(tmp_path, monk
     rendered = list(nodes(tree))
     def words(node):
         return node if isinstance(node, str) else node.get('text', '') + ''.join(words(child) for child in node.get('children', []))
-    # N3 (D-123): the count is the night card's display element; the overdue row says its days late.
-    assert any('count-line' in n.get('class', '') and words(n) == '1thing waiting on you' for n in rendered)
-    assert any('dd late' == n.get('class') for n in rendered)
-    # The index is rows now (owner, 2026-11-29): the late row is one line, and its day is red.
-    row = next(n for n in rendered if 'today-row' in n.get('class', '').split() and n.get('data-path'))
-    # It is the Waiting-for-you row (#3603): the sentence in .what, its age in .when, red when overdue.
-    assert any({'when', 'overdue'} <= set(n.get('class', '').split()) for n in nodes(row))
-    assert any(n.get('class') == 'what' and 'feedback' in n.get('html', '').lower() for n in nodes(row))
+    heading = next(n for n in rendered if n.get('class') == 'home-heading')
+    assert ('1 件要你回' if language == 'zh' else '1 needs your reply') in words(heading)
+    row = next(n for n in rendered if n.get('class') == 'waiting-row')
+    assert any(n.get('class') == 'waiting-age' and n.get('text') for n in nodes(row))
+    assert any(n.get('class') == 'waiting-subject' and 'feedback' in n['html'].lower() for n in nodes(row))
+    if language == 'zh':
+        assert not re.search(r'巡检|tokens|Codex|后台|页待翻译', words(tree), re.I)
     # Laziness is stronger than before: the detail (thread, words, draft, strip) is not built at all until a
     # row opens, so the first screen parses nothing heavy.
     assert not any('qcard' in n.get('class', '') for n in rendered)

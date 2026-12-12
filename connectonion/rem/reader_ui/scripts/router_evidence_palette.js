@@ -68,6 +68,7 @@ function render() {
     });
     return;
   }
+  if (railActive() !== "today") todayCal.expanded = false;
   const curHash = location.hash;
   beginListRender(curHash, state);
   cacheChineseInterface();
@@ -94,6 +95,7 @@ function render() {
   else if (query) search(query, related);
   else if (r) record(r, heading);
   else if (view === "skin-guide") renderSkinGuide(main);
+  else if (view === "connections") connectionsPage(main);
   else if (view === "memory") memoryHub();
   else if (view === "bots") botsHub();
   else if (view === "open" || view === "changes") taskView(view);
@@ -105,7 +107,7 @@ function render() {
   quietLaterPrimaries(document.getElementById("main"));
   tidyText(document.getElementById("main"));
   document.title = (reviews ? t("Questions & connections") : closed && r ? label(closed) : r ? (privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
-    view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
+    view === "connections" ? t("Connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
   for (const link of document.querySelectorAll("#nav a.active")) link.setAttribute("aria-current", "page");
   const viewKey = r || c || view || (reviews ? "reviews" : query ? "search" : "today");
   if (viewKey !== entranceView) document.querySelectorAll("#main .fresh-label, #main .updated-label, #main .changed-value").forEach(node => node.classList.add("memory-enter"));
@@ -119,7 +121,7 @@ function render() {
 function renderCrumb({ record: r, category: c, query, view, reviews }) {
   const page = r && byPath(r);
   const rCat = !page && r ? r.split("/")[0] : "";
-  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes")
+  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "connections" ? t("Connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes")
     : view === "activity" || c === "logs" || c === "notes" ? t("Activity") : view === "agenda" ? label("agenda") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : rCat && CATEGORY_LABEL[rCat] ? label(rCat) : todayCrumb();
   document.getElementById("crumb").replaceChildren(page ? el("a", { "data-list-back": "", href: categoryHref(page.category), text: page.category === "notes" ? label("notes") : categoryName(page.category) }) : name);
 }
@@ -684,14 +686,8 @@ function paletteResults(query, items) {
     .filter(row => row.score >= 0).sort((a, b) => b.score - a.score).slice(0, 12).map(row => row.item);
 }
 function onTodayCard(path, act) {
-  const run = () => {
-    dealCard(path);
-    const card = document.querySelector("#main .qcard.focal");
-    if (card?.dataset.path === path) act(card);
-  };
-  if (railActive() === "today") return run();
-  window.addEventListener("hashchange", run, { once: true });
-  location.hash = "";
+  const group = todayGroups(threadEntries().filter(entry => !isDone(entry))).find(group => group.r.path === path);
+  if (group) act(personCard(group, true, 1, 0));
 }
 // A closed dialog leaves the page in its "close" event, which the browser fires a task later. Until then its node is
 // still here: only an open one may stop a second ⌘K, or ⌘K right after a pick or Esc did nothing at all.
@@ -766,19 +762,22 @@ function openShortcuts() {
 function typingIn(target) {
   return !!target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']");
 }
-// J/K deal the next or previous card, S skips to the next, R replies. E closes the raised card when the focus is
-// in it or in the notice the last E left, so E, E, E works through the deck; from anywhere else it does nothing,
-// and nothing again while the card it closed is still leaving. Only on Today, never while typing.
+// Walk the same ordered requests on the keyboard as on screen.
 function todayKey(key) {
-  // J/K/S move through the list even with no drawer open: the list is the page's index now (owner, 2026-11-29).
-  if (key === "j" || key === "s") { dealNext(1); return true; }
-  if (key === "k") { dealNext(-1); return true; }
-  const card = document.querySelector("#main .qcard.focal");
-  if (!card) return false;
-  if (key === "r") card.reply();
-  else if (!card.classList.contains("leaving") && document.activeElement?.closest("#main .qcard.focal, #done-notice")) card.markDone();
-  else return false;
-  return true;
+  const rows = [...document.querySelectorAll(".home-waiting .waiting-row")];
+  if (!rows.length) return false;
+  const index = rows.findIndex(row => row.contains(document.activeElement));
+  if (["j", "k", "s"].includes(key)) {
+    const next = index < 0 ? (key === "k" ? rows.length - 1 : 0)
+      : (index + (key === "k" ? -1 : 1) + rows.length) % rows.length;
+    rows[next].querySelector(".waiting-subject").focus();
+    return true;
+  }
+  if (index < 0) return false;
+  const action = key === "e" ? rows[index].querySelector(".waiting-check:enabled")
+    : rows[index].querySelector(".waiting-action") || rows[index].querySelector(".waiting-subject");
+  action?.click();
+  return !!action;
 }
 document.addEventListener("keydown", event => {
   if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") { event.preventDefault(); openPalette(); return; }
@@ -1069,14 +1068,7 @@ document.addEventListener("keydown", ev => {
   if (document.querySelector("dialog[open]")) return;
   const cur = route();
   if (cur.view !== "open") return;
-  if (cur.item) {
-    openBatchQueue = null;
-    location.hash = openHref({ item: "" });
-  } else if (openMultiMode || openSelected.size > 0) {
-    openSelected.clear();
-    openMultiMode = false;
-    redrawKeepingScroll();
-  }
+  if (cur.item) location.hash = openHref({ item: "" });
 });
 
 document.addEventListener("click", followListLink);
@@ -1096,12 +1088,10 @@ window.addEventListener("resize", () => {
 // The privacy levels' page-wide wiring (#2840): close the menu, curtain whatever is drawn, lift a curtain.
 document.addEventListener("click", event => { if (!event.target.closest?.(".privacy-level-host")) document.querySelector(".privacy-menu") && togglePrivacyMenu(false); });
 document.addEventListener("click", event => {
-  if (!event.target.closest?.("#lang-progress")) document.querySelector(".lang-menu") && toggleLangMenu(false);
   if (!event.target.closest?.(".display-menu-host")) document.querySelector(".display-pop") && toggleDisplayMenu(false);
 });
 window.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
-  if (document.querySelector(".lang-menu")) toggleLangMenu(false);
   if (document.querySelector(".display-pop")) toggleDisplayMenu(false);
 });
 window.addEventListener("keydown", event => { if (event.key === "Escape" && document.querySelector(".privacy-menu")) togglePrivacyMenu(false); });
@@ -1151,3 +1141,14 @@ Promise.all([readerStorage("co-rem-ui-language"), readerStorage("co-rem-theme"),
   if (!detailReady && !REM.detail_url) await loadDetails().then(render, () => {});
   if (REM.live) reconcileThreads().then(redraw);
 });
+
+function refreshVisibleConnections() {
+  if (document.visibilityState === "visible" && (["today", "open", "connections"].includes(railActive()) || document.getElementById("settings").open))
+    refreshConnections();
+}
+if (REM?.live) {
+  window.addEventListener("focus", refreshVisibleConnections);
+  window.addEventListener("hashchange", refreshVisibleConnections);
+  setTimeout(refreshVisibleConnections, 0);
+  setInterval(refreshVisibleConnections, 60000);
+}

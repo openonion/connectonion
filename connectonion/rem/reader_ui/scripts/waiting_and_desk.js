@@ -1,9 +1,8 @@
-let openMultiMode = false;
-const openSelected = new Set();
 const openSessionDone = new Set();
-let openBatchQueue = null;
 
 function openCounterpart(entry) {
+  const named = entry.row?.counterpart && byPath(entry.row.counterpart);
+  if (named && (!named.private || privacyLevel === "all")) return named;
   if (entry.r.path !== REM.owner) return entry.r;
   const direct = ownerCounterpart(entry);
   if (direct) return direct;
@@ -67,31 +66,6 @@ function openSubjectTitle(lead, quote) {
   const han = /\p{Script=Han}/u.test(lead), base = lead.replace(/[.。]$/, "");
   return { title: base + (han ? "：" : ": ") + (quote || t("content not recorded")), quote: "" };
 }
-function dedupOpenEntries(items) {
-  const byNorm = new Map(), out = [];
-  for (const entry of items) {
-    const cites = [...entry.t.text.matchAll(/\[(W?\d{1,3})\]/g)].map(m => citationId(entry.r, m[1])).filter(Boolean);
-    const words = obligationWords(entry.t.originalText || entry.t.text).slice(0, 72);
-    const sig = cites[0] ? "src:" + cites[0] + "|" + words.slice(0, 32) : "txt:" + words;
-    const prev = byNorm.get(sig);
-    if (prev && prev.entry !== entry) {
-      prev.merged.push(entry);
-      continue;
-    }
-    const bucket = { entry, merged: [entry] };
-    byNorm.set(sig, bucket);
-    out.push(bucket);
-  }
-  return out.map(({ entry, merged }) => {
-    if (merged.length === 1) return entry;
-    const preferred = merged.find(e => e.r.path !== REM.owner && e.r.category === "people")
-      || merged.find(e => e.r.path !== REM.owner) || merged[0];
-    const others = merged.filter(e => e !== preferred);
-    const also = [...(preferred.also || []), ...others.map(e => e.r)]
-      .filter((r, i, arr) => r && r.path !== preferred.r.path && arr.findIndex(x => x.path === r.path) === i);
-    return { ...preferred, also, members: [...new Set([...(preferred.members || [preferred]), ...merged])], mergedCount: merged.length };
-  });
-}
 function openPrimaryGroup(entry) {
   const tags = openTags(entry).filter(c => !c.id.startsWith("state:"));
   return tags[0] ? { id: tags[0].id, label: tags[0].label } : { id: "other", label: t("Other") };
@@ -113,7 +87,6 @@ function bauCloseEntry(entry, done, state = "done", until = null) {
   if (done) {
     openSessionDone.add(key);
     openSessionStates.set(key, state);
-    openSelected.delete(key);
   } else {
     openSessionDone.delete(key);
     openSessionStates.delete(key);
@@ -124,105 +97,91 @@ function bauCloseEntry(entry, done, state = "done", until = null) {
   }
   redrawKeepingScroll();
 }
-// One waiting item as a row, wherever it is listed (#3603; owner, 2026-12-01: Today's lines «跟 to-do list 里面的一样
-// 的 UI»): the round done mark, the sentence, who it is from, its pills and age, and Snooze / Details in a place the
-// row keeps for them (#3589). Waiting for you and Today both draw it; a place says only what differs:
-//   select: false   no batch box (Today lists four lines, there is nothing to batch)
-//   multi           the list is in batch mode: a click on the sentence ticks the box
-//   open            what a click on the sentence and Details do
-//   close           how the item is closed, when the place has its own way (Today's one Undo)
-//   sub, pills      a grey second line, and extra pills before the age
-//   attrs, mainAttrs  what the place hangs on the row and on its sentence
-function bauRow(entry, { select = true, multi = false, open, close = null, sub = "", pills = [], attrs = {}, mainAttrs = {} } = {}) {
-  const key = doneKey(entry), done = openSessionDone.has(key), checked = select && openSelected.has(key);
-  const who = openCounterpart(entry), { title, quote, level: quoteLevel } = openDisplayTitle(entry);
-  const draft = threadDraft(entry), late = entry.t.due && entry.t.due < calendarDay(REM.as_of) && !staleEntry(entry);
-  const task = rowTask(entry), taskNode = !done && task ? taskStatusNode(task, entry) : null;
-  let row = null;
-  const shut = close || ((isDone, state, until) => bauCloseEntry(entry, isDone, state, until));
-
-  const selBox = select ? el("button", { type: "button", class: "bau-selbox bau-edge-col", role: "checkbox", "aria-checked": String(checked),
-    "aria-label": t("Batch select"), text: checked ? "✓" : "" }) : null;
-  if (selBox) selBox.onclick = ev => {
-    ev.stopPropagation();
-    if (checked) openSelected.delete(key); else { openMultiMode = true; openSelected.add(key); }
-    redrawKeepingScroll();
+function waitingVisible(entry) {
+  if (privacyLevel !== "public" && !REM.public_threads_only && !REM.shared) return true;
+  return entry.row?.public ?? !entryPrivacyLevel(entry);
+}
+function inBacklog(entry) {
+  return entry.row?.bucket === "backlog";
+}
+function waitingOrder(a, b) {
+  return (a.t.due || "9999").localeCompare(b.t.due || "9999")
+    || (b.t.since || "").localeCompare(a.t.since || "");
+}
+function preparedReply(entry) {
+  const draft = threadDraft(entry);
+  return draft?.status === "prepared" && draft.body ? draft : null;
+}
+function waitingEntries(entries) {
+  const ready = [], recheck = [];
+  for (const entry of entries.filter(waitingOnYou).sort(waitingOrder)) {
+    const draft = preparedReply(entry);
+    (draft && draftRecheck(entry, draft) ? recheck : ready).push(entry);
+  }
+  return ready.concat(recheck);
+}
+function waitingMore(entry, detail) {
+  const more = el("details", { class: "waiting-more-menu" }, [
+    el("summary", { title: t("More"), "aria-label": t("More"), text: "⋯" })]);
+  const snooze = el("button", { type: "button", text: t("Snooze") });
+  const menu = el("div", { class: "waiting-menu" }, [snooze, el("a", { href: detail, text: t("Details →") })]);
+  snooze.onclick = () => laterChooser(menu, until => () => bauCloseEntry(entry, true, "skipped", until));
+  more.appendChild(menu);
+  return more;
+}
+function waitingSubject(entry, title, detail) {
+  const subject = el("a", { class: "waiting-subject", href: detail, html: inline(title, entry.r.path) });
+  // A subject opens this item, including when its text mentions another page.
+  subject.querySelectorAll("a").forEach(link => link.replaceWith(...link.childNodes));
+  return subject;
+}
+function waitingTitle(entry) {
+  if (!entry.row?.headline) return openDisplayTitle(entry).title;
+  const level = entryPrivacyLevel(entry);
+  return entry.row.headline + (level ? " [" + level + "]" : "");
+}
+function waitingRow(entry, home = false) {
+  const who = openCounterpart(entry), name = threadWho(who), done = openSessionDone.has(doneKey(entry));
+  const detail = openHref({ dir: entry.t.dir, tag: "", item: openItemId(entry) });
+  const draft = preparedReply(entry), until = entry.t.due ? dueLabel(entry.t) : age(entry.t.since);
+  const check = el("button", { type: "button", class: "waiting-check", ...(home ? snapshotWhy("This is an offline snapshot; open REM to mark it.") : {}), text: done ? t("Undo") : t("Done"),
+    "aria-label": t(done ? "Undo" : "Done") });
+  check.onclick = () => home ? setDone(entry, true) : bauCloseEntry(entry, !done);
+  const title = waitingTitle(entry);
+  const subject = waitingSubject(entry, title, detail);
+  const task = rowTask(entry);
+  const recheck = draft && draftRecheck(entry, draft);
+  const action = draft && !done ? el("button", { type: "button", class: "waiting-action", text: t("Open draft") }) : null;
+  if (action) action.onclick = () => {
+    if (recheck || !liveHere()) { location.hash = detail; return; }
+    const panel = cardDraft(draft, { r: who, entries: [entry] });
+    panel.querySelector(".mail-write")?.click();
   };
-
-  const circle = el("button", { type: "button", class: "bau-circle", "aria-label": t(done ? "Undo" : "Mark done"),
-    title: t(done ? "Undo" : "Mark done"), text: done ? "✓" : "" });
-  circle.onclick = ev => { ev.stopPropagation(); shut(!done, "done", null, row); };
-
-  const whatNode = el("div", { class: "what", html: inline(title, entry.r.path) });
-  const whatPublic = whatNode.cloneNode(true);
-  whatPublic.querySelectorAll(".private").forEach(n => n.remove());
-  const allPrivate = (whatNode.querySelector(".private") && !/[\p{L}\p{N}]/u.test(whatPublic.textContent || ""))
-    || hasPrivacy(entry.t.originalText || entry.t.text || "");
-  const snipNode = quote && !(quoteLevel && privacyLevel === "public")
-    ? el("span", { class: "bau-snip" + (quoteLevel ? " private" : ""), ...(quoteLevel ? { "data-level": quoteLevel } : {}), text: "— " + quote.replace(RAW_MARK, "") }) : null;
-  if (snipNode && quoteLevel) applyPrivacy(snipNode);
-  const mainCell = el("div", { ...mainAttrs, class: "bau-main" + (mainAttrs.class ? " " + mainAttrs.class : "") }, [
-    whatNode,
-    taskNode,
-    // An agent's own status line already says why the row is here; the grey line never repeats it under it.
-    !done && sub && !taskNode ? el("p", { class: "bau-sub row-reason", text: sub }) : null,
-    snipNode
-  ]);
-  mainCell.onclick = () => {
-    if (multi && selBox) { selBox.click(); return; }
-    open();
-  };
-  // A sentence that opens something is a button to the keyboard too, where the place says it is one.
-  if (mainAttrs.role === "button") mainCell.onkeydown = ev => {
-    if (ev.key !== "Enter" && ev.key !== " ") return;
-    ev.preventDefault();
-    mainCell.onclick();
-  };
-
-  const whoCell = el("div", { class: "bau-who" }, [
-    el("a", { href: href(who), text: threadWho(who) })
-  ]);
-
-  const closedState = openSessionStates.get(key) || "done";
-  const closedWord = closedState === "skipped" ? (uiLanguage === "zh" ? "已推迟 · 撤销" : "Snoozed · Undo")
-    : closedState === "ignored" ? (uiLanguage === "zh" ? "已忽略 · 撤销" : "Ignored · Undo") : t("Done · Undo");
-  const rest = el("div", { class: "bau-rest" }, [
-    done ? el("button", { type: "button", class: "bau-undo-btn", text: closedWord }) : null,
-    ...(done ? [] : pills.map(word => el("span", { class: "bau-pill kind reader-tag", text: word }))),
-    !done && draft ? el("span", { class: "bau-pill reader-status", text: t("Draft") }) : null,
-    !done && (entry.mergedCount || 1) > 1 ? el("span", { class: "bau-pill merge reader-tag", text: t("Merged {n}", { n: entry.mergedCount }) }) : null,
-    !done ? el("span", { class: "when reader-status" + (late ? " overdue reader-warning" : ""), text: threadAge(entry.t) }) : null
-  ]);
-  if (done) rest.querySelector(".bau-undo-btn").onclick = ev => { ev.stopPropagation(); shut(false, "done", null, row); };
-
-  const snoozeBtn = el("button", { type: "button", class: "bau-hbtn", text: t("Snooze") });
-  snoozeBtn.onclick = ev => { ev.stopPropagation(); laterChooser(snoozeBtn.parentElement, until => () => shut(true, "skipped", until, row)); };
-  const openBtn = el("button", { type: "button", class: "bau-hbtn g", text: t("Details →") });
-  openBtn.onclick = ev => { ev.stopPropagation(); open(); };
-  const hoverActs = el("div", { class: "bau-hover-acts" }, [snoozeBtn, openBtn]);
-
-  row = el("li", { ...attrs, class: "thread bau-row " + entry.t.dir + (select ? "" : " bau-solo") + (checked ? " sel" : "") + (done ? " done-inline" : "")
-    + (allPrivate ? " private-item" : "") + (attrs.class ? " " + attrs.class : "") }, [
-    selBox, circle, mainCell, whoCell, el("div", { class: "bau-right" }, [rest, hoverActs])
-  ]);
-  return row;
+  return el("li", { class: "waiting-row" + (done ? " checked" : ""), "data-path": who.path }, [
+    avatar(name), el("div", { class: "waiting-copy" }, [el("a", { class: "waiting-name", href: href(who), text: name }), subject]),
+    el("div", { class: "waiting-meta" }, [
+      recheck ? el("span", { class: "waiting-state", "data-recheck": recheck.kind, text: t("Recheck") }) : null,
+      task ? el("span", { class: "waiting-state", text: task.bot ? taskStatus(task, entry) : t((task.result || task.status) === "ready" ? "Ready to hand over" : task.result === "completed" ? "Ready for review" : "Needs attention") }) : null,
+      el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
+    action, REM.active_bots?.length && !done && !handed(task) ? el("div", {class: "waiting-handoff"},
+      handChoices(entry, redrawKeepingScroll, el("span"), "task")) : null,
+    home && draft ? null : check, home ? null : waitingMore(entry, detail)]);
 }
 function bauRenderDetail(main, current, visibleList, dir, tag) {
   const key = doneKey(current), idx = Math.max(0, visibleList.findIndex(e => doneKey(e) === key));
   const who = openCounterpart(current), { title, quote, level: quoteLevel } = openDisplayTitle(current);
-  const group = openPrimaryGroup(current), draft = threadDraft(current);
+  const group = openPrimaryGroup(current), draft = preparedReply(current);
   const done = openSessionDone.has(key) || isDone(current);
   const late = current.t.due && current.t.due < calendarDay(REM.as_of) && !staleEntry(current);
   const goItem = target => { location.hash = openHref({ dir, tag, item: target ? openItemId(target) : "" }); };
   const advanceAfter = () => {
     const next = visibleList[idx + 1] || visibleList[idx - 1] || null;
     if (next && doneKey(next) !== key) goItem(next);
-    else { openBatchQueue = null; location.hash = openHref({ dir, tag, item: "" }); }
+    else location.hash = openHref({ dir, tag, item: "" });
   };
 
   const wrap = el("div", { class: "bau-detail" });
-  const back = el("a", { class: "bau-back", href: openHref({ dir, tag, item: "" }) }, ["← ", t("Back to list")]);
-  back.onclick = () => { openBatchQueue = null; };
+  const back = el("a", { class: "bau-back", href: openHref({ dir, tag, item: "" }) }, ["← ", t("Back to to-do")]);
   const prevBtn = el("button", { type: "button", class: "bau-back", text: "↑ " + t("Previous"), disabled: idx <= 0 ? "" : null });
   const nextBtn = el("button", { type: "button", class: "bau-back", text: "↓ " + t("Next"), disabled: idx >= visibleList.length - 1 ? "" : null });
   prevBtn.onclick = () => { if (idx > 0) goItem(visibleList[idx - 1]); };
@@ -243,9 +202,10 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
       whoOrg ? el("span", { class: "bau-porg", text: "· " + whoOrg }) : null]),
     el("span", { class: "when reader-status" + (late ? " overdue reader-warning" : ""), text: threadAge(current.t) })
   ]));
-  paper.appendChild(el("h2", { class: "bau-ptitle", html: inline(title, current.r.path) }));
+  paper.appendChild(el("h2", { class: "bau-ptitle", html: inline(current.row?.headline ? waitingTitle(current) : title, current.r.path) }));
+  if (current.row?.headline) paper.appendChild(el("p", { html: inline(current.t.text, current.r.path) }));
 
-  if (quote && !(quoteLevel && privacyLevel === "public")) {
+  if (!current.row?.headline && quote && !(quoteLevel && privacyLevel === "public")) {
     const qvNode = el("div", { class: "bau-qv" + (quoteLevel ? " private" : ""), ...(quoteLevel ? { "data-level": quoteLevel } : {}), text: "“" + quote + "”" });
     if (quoteLevel) applyPrivacy(qvNode);
     paper.appendChild(el("div", { class: "bau-quote" + (quoteLevel ? " private-item" : "") }, [
@@ -264,7 +224,7 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
         ])))
     ]));
   }
-  if (draft) paper.appendChild(cardDraft(draft, { r: who, entries: [current] }));
+  if (draft) paper.appendChild(cardDraft(draft, { r: who, entries: [current] }, draftRecheck(current, draft)));
   if (mergedPages.length) {
     paper.appendChild(el("div", { class: "bau-rel-foot" }, [
       el("span", { class: "bau-rel-k", text: t("Related pages") }),
@@ -274,13 +234,12 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
 
   const side = el("aside", { class: "bau-dside" });
   const mailLink = mailboxLink(current);
-  const cta = draft
-    ? el("button", { type: "button", class: "bau-cta" }, [el("span", { class: "bau-cta-t", text: t("Review & send reply") }), el("span", { class: "bau-cta-s", text: t("Auto-advances after action") })])
-    : mailLink
-      ? el("a", { class: "bau-cta", href: mailLink.href, target: "_blank", rel: "noopener" }, [el("span", { class: "bau-cta-t", text: mailLink.textContent }), el("span", { class: "bau-cta-s", text: threadWho(who) })])
-      : el("button", { type: "button", class: "bau-cta" }, [el("span", { class: "bau-cta-t", text: t(done ? "Undo" : "Mark done") }), el("span", { class: "bau-cta-s", text: t("Auto-advances after action") })]);
-  if (draft) cta.onclick = () => paper.querySelector(".qdraft .btn-act")?.click();
-  else if (!mailLink) cta.onclick = () => { bauCloseEntry(current, !done); if (!done) advanceAfter(); };
+  const cta = el("button", { type: "button", class: "bau-cta", text: t(draft ? "Open draft" : done ? "Undo" : "Done") });
+  if (draft) cta.onclick = () => {
+    if (liveHere()) paper.querySelector(".mail-write").click();
+    else paper.querySelector(".qdraft").scrollIntoView();
+  };
+  else cta.onclick = () => { bauCloseEntry(current, !done); if (!done) advanceAfter(); };
   side.appendChild(cta);
 
   const statusBox = el("div", { class: "bau-dbox" }, [el("span", { class: "bau-dbox-k", text: t("Status actions") })]);
@@ -290,8 +249,9 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
   laterBtn.onclick = () => laterChooser(statusBox, until => () => { bauCloseEntry(current, true, "skipped", until); advanceAfter(); });
   const ignoreBtn = el("button", { type: "button", class: "bau-dact soft" }, [el("span", { text: t("Ignore") }), el("span", { text: "I" })]);
   ignoreBtn.onclick = () => { bauCloseEntry(current, true, "ignored"); advanceAfter(); };
-  if (mailLink && draft) statusBox.appendChild(el("a", { class: "bau-dact soft", href: mailLink.href, target: "_blank", rel: "noopener" }, [el("span", { text: t("Open original mail") }), el("span", { text: "↗" })]));
-  statusBox.append(doneBtn, laterBtn, ignoreBtn);
+  if (mailLink) statusBox.appendChild(el("a", { class: "bau-dact soft", href: mailLink.href, target: "_blank", rel: "noopener" }, [el("span", { text: t("Open original mail") }), el("span", { text: "↗" })]));
+  if (draft) statusBox.appendChild(doneBtn);
+  statusBox.append(laterBtn, ignoreBtn);
   side.appendChild(statusBox);
 
   const agentBox = el("div", { class: "bau-dbox agent-dock" }, [
@@ -303,11 +263,7 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
     const st = taskStatusNode(existingTask, current);
     if (st) agentBox.appendChild(st);
   }
-  const codexAct = el("button", { type: "button", class: "bau-dact soft", disabled: !liveHere() ? "" : null }, [el("span", { text: t("Hand to Codex") }), el("span", { text: "→" })]);
-  codexAct.onclick = () => handOver(current, "codex", () => redrawKeepingScroll(), null, agentStatus);
-  const claudeAct = el("button", { type: "button", class: "bau-dact soft", disabled: !liveHere() ? "" : null }, [el("span", { text: t("Hand to Claude") }), el("span", { text: "→" })]);
-  claudeAct.onclick = () => handOver(current, "claude", () => redrawKeepingScroll(), null, agentStatus);
-  agentBox.append(codexAct, claudeAct);
+  agentBox.append(...handChoices(current, redrawKeepingScroll, agentStatus, "task"));
   const talk = liveHere() ? talkMenu(current, agentStatus) : null;
   if (talk) agentBox.appendChild(talk);
   if (!liveHere()) agentBox.appendChild(el("span", { class: "bau-dbox-k", text: t("Live reader required") }));
@@ -340,7 +296,6 @@ function policyChanges() {
 function taskView(kind) {
   const main = document.getElementById("main");
   main.textContent = "";
-  main.appendChild(el("div", { class: "eyebrow", text: t("Today") }));
   if (kind === "changes") {
     const pass = lastPass();
     main.appendChild(el("h1", { text: t("Memory changes") }));
@@ -363,172 +318,52 @@ function taskView(kind) {
   const snapshot = snapshotLine();
   if (snapshot) main.appendChild(snapshot);
   main.append(...whyNotes());
-  const all = threadEntries(), open = all.filter(entry => !isDone(entry) || openSessionDone.has(doneKey(entry)));
+  const all = threadEntries().filter(waitingVisible);
+  const visible = all.filter(entry => !isDone(entry) || openSessionDone.has(doneKey(entry)));
   const curRoute = route(), tag = curRoute.tag, activeItem = curRoute.item;
-  if (!open.length) {
-    main.appendChild(emptyState("Nothing open"));
-    const done = markedDone(all);
-    if (done) main.appendChild(done);
-    return;
-  }
-  const visibleUnderPrivacy = row => !(privacyLevel === "public" && entryPrivacyLevel(row));
-  // The rows Public only leaves out are counted in the page's "hidden" line with its passages (#3586).
-  const leftOut = privacyLevel === "public" ? dedupOpenEntries(open.filter(row => !visibleUnderPrivacy(row) && !row.t.quiet && !staleEntry(row) && (row.t.dir !== "mine" || waitingOnYou(row)))).length : 0;
-  const byDirRaw = dir => open.filter(row => visibleUnderPrivacy(row) && (dir === "mine" ? waitingOnYou(row) : row.t.dir === dir && !row.t.quiet && !staleEntry(row)));
   const dirDefs = [
-    { id: "mine", title: "Waiting on you", items: dedupOpenEntries(byDirRaw("mine")) },
-    { id: "theirs", title: "Waiting on others", items: dedupOpenEntries(byDirRaw("theirs")) },
-    { id: "plain", title: "Other open context", items: dedupOpenEntries(byDirRaw("plain")) },
+    { id: "mine", title: "Waiting on you", items: waitingEntries(visible) },
+    { id: "theirs", title: "Waiting on others", items: visible.filter(entry => entry.row.bucket === "theirs").sort(newestWaiting) }
   ];
-  const activeDir = dirDefs.some(d => d.id === curRoute.dir && d.items.length) ? curRoute.dir
-    : (dirDefs.find(d => d.items.length)?.id || "mine");
-  const dirBucket = dirDefs.find(d => d.id === activeDir) || dirDefs[0];
-  const entries = tag ? dirBucket.items.filter(entry => openTagged(entry, tag)) : dirBucket.items;
-
-  // Group entries by primary tag so tags divide the work structurally and Screen 2 walks the exact same order!
-  const grouped = new Map();
-  for (const entry of entries) {
-    const g = openPrimaryGroup(entry);
-    if (!grouped.has(g.id)) grouped.set(g.id, { ...g, items: [] });
-    grouped.get(g.id).items.push(entry);
-  }
-  const sections = [...grouped.values()].sort((a, b) => (a.id === "other") - (b.id === "other") || b.items.length - a.items.length);
-  const orderedEntries = sections.flatMap(s => s.items);
-
-  // Screen 2: Immersive Bauhaus Detail Console when ?item=<key> is active
+  const counts = threadCounts();
+  const dir = dirDefs[curRoute.dir === "theirs" ? 1 : 0];
+  const backlog = visible.filter(entry => inBacklog(entry) && entry.t.dir === dir.id && (!tag || openTagged(entry, tag)));
+  const entries = tag ? dir.items.filter(entry => openTagged(entry, tag)) : dir.items;
   if (activeItem) {
-    const queue = openBatchQueue?.length ? orderedEntries.filter(e => openBatchQueue.includes(doneKey(e)) || openBatchQueue.includes(openItemId(e))) : orderedEntries;
-    const target = queue.find(e => matchesOpenItem(e, activeItem)) || dirDefs.flatMap(d => d.items).find(e => matchesOpenItem(e, activeItem));
-    if (target) {
-      bauRenderDetail(main, target, queue.length ? queue : [target], activeDir, tag);
+    const list = [entries, backlog].find(group => group.some(entry => matchesOpenItem(entry, activeItem)))
+      || all.filter(entry => matchesOpenItem(entry, activeItem));
+    const current = list.find(entry => matchesOpenItem(entry, activeItem));
+    if (current) return bauRenderDetail(main, current, list, dir.id, tag);
+  }
+  const linked = curRoute.task;
+  if (linked) {
+    const history = Object.values(REM.bot_chats || {}).flat().filter(m => m.task === linked);
+    const hand = history.find(m => m.kind === "hand");
+    if (hand) {
+      main.appendChild(el("h2", {text: hand.text}));
+      const ask = REM.task_questions?.find(q => q.task === linked);
+      for (const answer of history.filter(m => m.kind === "answer")) {
+        const question = history.find(m => m.kind === "ask" && m.q === answer.q);
+        main.appendChild(el("p", {}, [question?.text, " · ", answer.text]));
+      }
+      for (const failed of history.filter(m => m.retry)) main.appendChild(resumeFailure(failed));
+      if (ask) main.appendChild(taskQuestionRow(ask, {compact: true, answered: render}));
+      if (hand.key) main.appendChild(el("a", {href: openHref({item: hand.key}), text: t("Details →")}));
       return;
     }
   }
-
-  const isMulti = openMultiMode || openSelected.size > 0;
-  const shell = el("div", { class: "bau-open" + (isMulti ? " multi" : "") });
-
-  // Top bar: EITHER clean direction tabs (Normal Mode) OR high-contrast black/green Batch Bar (Multi-Select Mode)!
-  if (isMulti) {
-    const selectedEntries = entries.filter(e => openSelected.has(doneKey(e)));
-    const selCount = selectedEntries.length;
-    const batch = el("div", { class: "bau-batchbar", role: "toolbar", "aria-label": t("Batch select") });
-    const left = el("div", { class: "bau-bb-l" }, [el("span", { text: t("Selected {n}", { n: selCount }) })]);
-    const acts = el("div", { class: "bau-bb-acts" });
-    const doneBtn = el("button", { type: "button", class: "bau-bb-btn primary", disabled: !selCount ? "" : null, text: "✓ " + t("Mark done") });
-    doneBtn.onclick = () => {
-      for (const e of selectedEntries) openSessionDone.add(doneKey(e));
-      openSelected.clear(); openMultiMode = false;
-      if (liveHere()) closeAll(selectedEntries, "done"); else redrawKeepingScroll();
-    };
-    const laterBtn = el("button", { type: "button", class: "bau-bb-btn", disabled: !selCount ? "" : null, text: t("Snooze") });
-    laterBtn.onclick = () => laterChooser(batch, until => () => {
-      openSelected.clear(); openMultiMode = false;
-      if (liveHere()) closeAll(selectedEntries, "skipped", until); else redrawKeepingScroll();
-    });
-    const codexBtn = el("button", { type: "button", class: "bau-bb-btn", disabled: !selCount || !liveHere() ? "" : null, text: t("Hand to Codex") });
-    codexBtn.onclick = () => {
-      const list = [...selectedEntries];
-      openSelected.clear(); openMultiMode = false;
-      list.forEach(e => handOver(e, "codex", () => {}, null, el("span")));
-      redrawKeepingScroll();
-    };
-    const ignoreBtn = el("button", { type: "button", class: "bau-bb-btn", disabled: !selCount ? "" : null, text: t("Ignore") });
-    ignoreBtn.onclick = () => {
-      openSelected.clear(); openMultiMode = false;
-      if (liveHere()) closeAll(selectedEntries, "ignored"); else redrawKeepingScroll();
-    };
-    const seqBtn = el("button", { type: "button", class: "bau-bb-btn accent", disabled: !selCount ? "" : null, text: t("Process selected →") });
-    seqBtn.onclick = () => {
-      openBatchQueue = selectedEntries.map(openItemId);
-      openSelected.clear(); openMultiMode = false;
-      location.hash = openHref({ dir: activeDir, tag, item: openBatchQueue[0] });
-    };
-    const exitBtn = el("button", { type: "button", class: "bau-bb-btn exit", text: t("Exit select") });
-    exitBtn.onclick = () => { openSelected.clear(); openMultiMode = false; redrawKeepingScroll(); };
-    acts.append(doneBtn, laterBtn, codexBtn, ignoreBtn, seqBtn, exitBtn);
-    batch.append(left, acts);
-    shell.appendChild(batch);
-  } else {
-    const dirbar = el("div", { class: "bau-dirbar" });
-    const dirs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
-      el("a", { class: "bau-dir control-tab" + (d.id === activeDir ? " on" : ""), role: "tab", "aria-selected": String(d.id === activeDir),
-        href: openHref({ dir: d.id, tag: "", item: "" }) }, [
-        t(d.title), el("span", { class: "bau-dir-n", text: String(d.items.filter(e => !openSessionDone.has(doneKey(e))).length) })
-      ])));
-    const multiBtn = el("button", { type: "button", class: "bau-mode-btn control-choice", "aria-pressed": "false", text: "□ " + t("Batch select") });
-    multiBtn.onclick = () => { openMultiMode = true; redrawKeepingScroll(); };
-    dirbar.append(dirs, el("div", { class: "bau-dir-r" }, [multiBtn]));
-    shell.appendChild(dirbar);
+  const setup = connectionTasks();
+  const setupRows = dir.id === "mine" && !tag ? setup.map(connectionTaskRow) : [];
+  const tabs = el("nav", { class: "bau-dirs", role: "tablist" }, dirDefs.map(d =>
+    el("a", { class: "bau-dir control-tab" + (d === dir ? " on" : ""), role: "tab", "data-hidden": hiddenWaiting(d.id) || null, "aria-selected": String(d === dir),
+      href: openHref({ dir: d.id, tag: "" }) }, [t(d.title), el("span", { class: "bau-dir-n",
+        text: waitingCount(d.id, counts[d.id]) })])));
+  main.appendChild(el("div", { class: "bau-open quiet-todo" }, [tabs,
+    entries.length || setupRows.length ? el("ul", { class: "waiting-list" }, [...setupRows, ...entries.map(entry => waitingRow(entry))]) : emptyState(hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
+  if (dir.id === "mine" && !tag && privacyLevel !== "public") {
+    const questions = taskQuestionSection((REM.task_questions || []).filter(card => card.bot));
+    if (questions) main.appendChild(questions);
   }
-
-  // Calm Single-Row Segmented Filter + 筛选标签 ▾ Dropdown
-  const tagCounts = new Map();
-  for (const e of dirBucket.items) {
-    for (const c of openTags(e).filter(x => !x.id.startsWith("state:")))
-      tagCounts.set(c.id, { id: c.id, label: c.label, n: (tagCounts.get(c.id)?.n || 0) + 1 });
-  }
-  const sortedTags = [...tagCounts.values()].sort((a, b) => b.n - a.n);
-  const inlineTags = sortedTags.slice(0, 4);
-  const moreTags = sortedTags.slice(4);
-  if (tag && !inlineTags.some(c => c.id === tag)) {
-    const chosen = sortedTags.find(c => c.id === tag);
-    if (chosen) inlineTags.push(chosen);
-  }
-  const moreDropdown = moreTags.length ? el("details", { class: "bau-tag-dd" }, [
-    el("summary", {}, [t("Filter tags"), " ", el("span", { class: "chip-n", text: String(sortedTags.length) }), " ▾"]),
-    el("div", { class: "bau-dd-menu" }, sortedTags.map(c => el("a", {
-      class: "bau-dd-item" + (c.id === tag ? " on" : ""),
-      href: openHref({ dir: activeDir, tag: c.id === tag ? "" : c.id, item: "" })
-    }, [el("span", { text: c.label }), el("span", { class: "chip-n", text: String(c.n) })])))
-  ]) : null;
-  const tagbar = el("nav", { class: "bau-tagbar open-chips", "aria-label": t("Filter the open items") }, [
-    el("div", { class: "bau-tags" }, [
-      el("a", { class: "bau-tag chip control-choice" + (tag ? "" : " on"), "aria-current": tag ? null : "true", href: openHref({ dir: activeDir, tag: "", item: "" }) }, [
-        t("All"), el("span", { class: "chip-n", text: String(dirBucket.items.filter(e => !openSessionDone.has(doneKey(e))).length) })
-      ]),
-      ...inlineTags.map(c => el("a", { class: "bau-tag chip control-choice" + (c.id === tag ? " on" : ""), "aria-current": c.id === tag ? "true" : null,
-        href: openHref({ dir: activeDir, tag: c.id === tag ? "" : c.id, item: "" }) }, [
-        c.label, el("span", { class: "chip-n", text: String(c.n) })
-      ]))
-    ]),
-    moreDropdown
-  ]);
-  shell.appendChild(tagbar);
-
-  for (const sec of sections) {
-    const secKeys = sec.items.map(doneKey);
-    const allSecSelected = secKeys.length > 0 && secKeys.every(k => openSelected.has(k));
-    const secEl = el("section", { class: "task-band bau-group reader-sheet" });
-    const ghead = el("div", { class: "bau-ghead" + (allSecSelected ? " sel" : "") });
-    const selGroupBtn = el("button", { type: "button", class: "bau-gh-sel", text: (allSecSelected ? "☑ " + t("Clear group") : "□ " + t("Select group")) });
-    selGroupBtn.onclick = () => {
-      if (allSecSelected) secKeys.forEach(k => openSelected.delete(k));
-      else { openMultiMode = true; secKeys.forEach(k => openSelected.add(k)); }
-      redrawKeepingScroll();
-    };
-    ghead.append(
-      el("div", { class: "bau-gh-l" }, [
-        el("span", { class: "bau-gh-dot" + (sec.id === "other" ? " muted" : ""), "aria-hidden": "true" }),
-        el("span", { class: "bau-gh-tag", text: sec.label }),
-        el("span", { class: "bau-gh-n", text: String(sec.items.length) })
-      ]),
-      selGroupBtn
-    );
-    secEl.appendChild(ghead);
-
-    const ul = el("ul", { class: "threads bau-list" });
-    for (const entry of sec.items) {
-      ul.appendChild(bauRow(entry, { multi: isMulti,
-        open: () => { openBatchQueue = null; location.hash = openHref({ dir: activeDir, tag, item: openItemId(entry) }); } }));
-    }
-    secEl.appendChild(ul);
-    shell.appendChild(secEl);
-  }
-
-  main.appendChild(shell);
-  if (leftOut) main.appendChild(el("p", { class: "privacy-count", "data-n": String(leftOut), text: t(leftOut === 1 ? "1 passage hidden" : "{n} passages hidden", { n: leftOut }) }));
-
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
   document.querySelector(".bau-toast")?.remove();
   if (openSessionDone.size) {
@@ -540,10 +375,25 @@ function taskView(kind) {
     ]));
   }
 
-  const quiet = quietThreads(dirBucket.items);
-  if (quiet) main.appendChild(quiet);
   const done = markedDone(all);
   if (done) main.appendChild(done);
+  if (!REM.shared && dir.id === "mine" && REM.todos?.tasks?.length) main.appendChild(todoSection());
+  if (backlog.length) main.appendChild(waitingBacklog(backlog));
+}
+function waitingBacklog(entries, home = false) {
+  return el("details", { class: "waiting-backlog" }, [
+    el("summary", { text: t("Backlog ({n})", { n: entries.length }) }),
+    el("ul", { class: "waiting-list" }, entries.map(entry => waitingRow(entry, home)))]);
+}
+function hiddenWaiting(dir) {
+  return REM.public_threads_only || privacyLevel === "public" ? REM.thread_counts[dir] - REM.public_thread_counts[dir] : 0;
+}
+function waitingCount(dir, shown) {
+  const hidden = hiddenWaiting(dir);
+  return hidden ? t("{shown} of {total} · {hidden} hidden", { shown, total: shown + hidden, hidden }) : String(shown);
+}
+function newestWaiting(a, b) {
+  return (b.t.since || "").localeCompare(a.t.since || "");
 }
 // Filters over the open list (#3072: «你也没用上标签…学生的事我想一键全选标完成»). A chip is a tag in words with its
 // count; one tap filters, a second clears. Pages carry no tags of their own yet, so the chips are built from what
@@ -647,42 +497,6 @@ function rankedEntries(entries) {
   return queueEntries(entries, REM.today_queue || []);
 }
 
-// Today's top: 3–4 summary rows and, under the one that is open, its thread and its draft (owner, 2026-11-29).
-// The rows are the page's index; the detail is what a row is about, opened one at a time.
-function todayCards(list, groups, counts = null) {
-  const sent = sentNote();
-  // A redraw asked for by Undo or a close brings that item back in front, so it opens again.
-  if (todayLead && groups.some(group => group.r.path === todayLead)) todayOpen = todayLead;
-  todayLead = null;
-  if (!groups.length && !sent) return el("section", { class: "today-brief", "aria-label": t("Needs you") },
-    [el("p", { class: "quiet-line", text: t("Nothing is due in the next three days.") })]);
-  let rows = list;
-  // A row opened from a face, Agenda or a person's page is in the list even when it is one of the ones the list
-  // does not show (a same-topic second line, or beyond the fourth): it goes on top for as long as it is open.
-  if (todayOpen && !rows.some(row => row.group.r.path === todayOpen)) {
-    const group = groups.find(item => item.r.path === todayOpen);
-    if (group) rows = [{ group, also: [] }, ...rows].slice(0, TODAY_ROWS);
-  }
-  const openRow = rows.find(row => row.group.r.path === todayOpen), open = openRow?.group;
-  // The rows hold items, not people: what they cover (a same-topic line's second person included) is their own
-  // count, so the closing line never disagrees with them — and it is a row, not a footnote, so the rest of the
-  // eleven read as work, never as noise.
-  const covering = rows.reduce((n, row) => n + row.group.entries.length + row.also.reduce((sum, item) => sum + item.group.entries.length, 0), 0);
-  const total = Math.max(counts?.mine || 0, covering);
-  return el("section", { class: "today-brief", "aria-label": t("Needs you") }, [
-    sent,
-    // The same elevated list Waiting for you draws, with the same rows in it (#3603).
-    el("div", { class: "task-band bau-group today-list reader-sheet" }, [
-      el("ul", { class: "threads bau-list today-rows" }, [...rows.map((row, i) => todayLine(row, i, rows.length)),
-        total > covering ? el("li", { class: "today-more" }, [
-          el("a", { class: "today-more-open", href: "#view=open", text: t("+{n} more · all {total}", { n: total - covering, total }) })]) : null])]),
-    open ? el("aside", { id: "today-detail", class: "today-detail", role: "dialog", "aria-label": t("{name}: what is being asked", { name: threadWho(open.r) }) },
-      [personCard(open, true, groups.length, groups.indexOf(open)),
-       // flatMap, not map: a map of [separator, link] pairs is a list of lists, and a list handed to el() as one child
-       // is not a Node (2026-11-30: this line threw and the redraw left #main empty).
-       openRow.also.length ? el("p", { class: "today-detail-also" }, [t("Also on this:"), " ",
-         ...openRow.also.flatMap(({ group }, i) => [i ? ", " : "", el("a", { href: href(group.r), text: threadWho(group.r) })])]) : null]) : null]);
-}
 async function approvalRequest(payload) {
   const response = await fetch("/rem/approve", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
   const result = await response.json();
@@ -1106,13 +920,10 @@ function deckOrder(groups) {
 // Open a row's detail: the faces, J/K and the card's own ‹ › only change which row is open; nothing is written.
 // The row list is drawn again, so the open row says it and the faces agree with it.
 function dealCard(path) {
-  todayOpen = path;
-  todayLead = null;
-  render();
-  const chart = document.querySelector("#main .night-card .hyp-wrap");
-  const redrawn = chart && nightChart(path);
-  if (redrawn) chart.replaceWith(redrawn.svg);
-  document.querySelector("#today-detail .qclose")?.focus({ preventScroll: true });
+  const entry = threadEntries().find(entry => waitingVisible(entry) && !isDone(entry)
+    && (entry.r.path === path || openCounterpart(entry).path === path));
+  location.hash = entry ? openHref({ dir: entry.t.dir, tag: "", item: openItemId(entry) }) : href({ path });
+
 }
 // The next row is the next one in the list: the notebook may already hold someone the page has not drawn yet.
 function dealNext(step) {
@@ -1144,6 +955,7 @@ function dayPlanVisible(item) {
   const keys = item.keys || [item.key], states = typeof threadStates === "undefined" ? REM.threads || {} : threadStates;
   if (keys.every(key => closedMark(states[key]))) return false;
   const current = REM.today_queue?.find(row => keys.includes(row.key) || row.keys?.some(key => keys.includes(key)));
+  if ((REM.thread_counts && !current) || (current?.bucket && current.bucket !== "mine")) return false;
   if (current && (current.closed || current.quiet || current.reply?.state === "replied")) return false;
   if (typeof threadEntries === "function") {
     const entry = threadEntries().find(entry => keys.includes(doneKey(entry)) || entry.members?.some(member => keys.includes(doneKey(member))));
@@ -1180,19 +992,28 @@ Object.assign(UI.zh, {
   "Choose one of the options shown on this question.": "请选择这条问题上显示的选项。",
   "Could not save the answer. Try again.": "回答未保存，请重试。"
 });
-function taskQuestionRow(card) {
+function taskQuestionRow(card, {compact = false, answered} = {}) {
   const status = el("p", { role: "status", tabindex: "-1" });
   const choices = el("div", { class: "task-question-choices" });
-  const item = el("li", { class: "task-question" }, [
-    el("strong", { text: card.title }), el("p", { text: card.question }), choices, status
+  const item = el(compact ? "div" : "li", { class: "task-question" }, [
+    compact ? null : el("strong", { text: card.title }), el("p", { text: card.question }), choices, status
   ]);
-  for (const option of REM.live ? card.options : []) {
-    const button = el("button", { type: "button", class: "btn-quiet", text: option });
+  const input = card.options.length ? null : el("input", {class: "control-field", "aria-label": t("Your message"), disabled: !liveHere()});
+  if (input) choices.append(input);
+  for (const label of input ? [t("Send")] : card.options) {
+    const button = el("button", { type: "button", class: "btn-quiet", text: label });
+    button.disabled = !liveHere();
     button.onclick = async () => {
+      const option = input ? input.value.trim() : label;
+      if (!option) return;
       for (const choice of choices.children) choice.disabled = true;
       const reply = await hostPost("/rem/task-answer", { task: card.task, revision: card.revision, option });
       if (reply.ok) {
         REM.task_questions = REM.task_questions.flatMap(row => row.task === card.task ? (reply.question ? [reply.question] : []) : [row]);
+        if (card.bot && REM.bot_chats?.[card.bot]) {
+          REM.bot_chats[card.bot].push({kind: "answer", text: option, task: card.task, q: card.q, at: reply.at});
+          if (answered) { answered(); return; }
+        }
         if (reply.question) {
           const next = taskQuestionRow(reply.question);
           item.replaceWith(next);
@@ -1211,12 +1032,11 @@ function taskQuestionRow(card) {
   }
   return item;
 }
-function taskQuestionSection() {
-  const cards = REM.task_questions || [];
+function taskQuestionSection(cards = REM.task_questions || []) {
   if (REM.shared || !cards.length) return null;
   return el("section", { class: "day-plan", "aria-label": t("Questions for you") }, [
     el("h2", { text: t("Questions for you") }),
-    el("ul", { class: "day-plan-list task-questions" }, cards.map(taskQuestionRow))
+    el("ul", { class: "day-plan-list task-questions" }, cards.map(card => taskQuestionRow(card)))
   ]);
 }
 
@@ -1277,7 +1097,7 @@ function closedToday() {
 function closedLink(id) {
   if (railActive() !== "today") return null;
   const lists = closedLists(), n = (id === "put-off" ? lists.put : lists.finished).length;
-  if (!n) return null;
+  if (!n || !document.getElementById(id)) return null;
   const link = el("button", { type: "button", class: "closed-link", text: t(id === "put-off" ? "Put off: {n}" : "Finished today: {n}", { n }) });
   link.onclick = () => {
     const fold = document.getElementById(id);
@@ -1296,44 +1116,75 @@ function putOffNote(entry) {
   return el("p", { class: "put-off-note", text: t(mail ? "You put this off on {date}; new mail brought it back." : "You put this off on {date}; it is back as you asked.",
     { date: new Date(value.at).toLocaleDateString(uiLocale(), { day: "numeric", month: "short" }) }) });
 }
-// Today's order (#3072: the schedule opened the page, «全是信息，没有 call to action»): first what can be acted on,
-// the count and the deck with the work in hand above it; then what was asked about and what was closed; then the
-// lists that are only read, to-dos and the day's calendar; then the folds.
+function homeMeetings(events, calendar) {
+  const rows = events.map(event => {
+    const row = nextRow(event, event.allDay ? t("All day") : agTime(event.start));
+    if (!event.meet && event.where) row.appendChild(el("span", { class: "meeting-place", text: event.where }));
+    return row;
+  });
+  agListen();
+  const toggle = el("button", { type: "button", class: "home-link", "aria-expanded": String(todayCal.expanded), text: t(todayCal.expanded ? "Back to the day" : "Full schedule") });
+  toggle.onclick = () => { todayCal.expanded = !todayCal.expanded; overview(); document.querySelector(".home-link")?.focus(); };
+  return el("section", { class: "home-meetings" }, [
+    el("header", {}, [el("h2", { text: t("Today's meetings") }), toggle]),
+    rows.length ? el("ul", { class: "home-agenda" }, rows) : el("p", { class: "quiet-line", text: t("No meetings today") }),
+    el("ul", { class: "home-week", "aria-label": agT("This week") }, Array.from({length: 6}, (_, i) => {
+      const day = agDay(agToday(), i + 1), meetings = agOnDay(calendar, day);
+      return el("li", {}, [el("time", { datetime: day, text: agDate(day) }),
+        ...meetings.map(event => agPress(event, "home-week-event", [event.title]))]);
+    })),
+    todayCal.expanded ? todayCalendar() : null]);
+}
 function overview() {
   document.querySelector(".bau-toast")?.remove();
-  const cur = typeof route === "function" ? route() : {};
-  // The calendar is a part of Today, under the cards (owner, 2026-11-19: «把我的日程放在 today 里面的一个 component»).
-  // #3476 drew it only at the agenda address, so from Today it read as deleted (#3603, owner 2026-12-01: «日历的
-  // UI 为什么没有了呢»), and the week's weather, which lives in its strip, went with it. The agenda address still
-  // opens it expanded and scrolls to it.
-  const atCalendar = cur.view === "agenda" || cur.category === "agenda";
-  const main = document.getElementById("main"), inDeck = !!document.activeElement?.closest("#main .qcard");
-  // Draw into a list, then swap it in (2026-11-30): a builder that throws half-way used to leave #main emptied, so one
-  // bad node in the drawer's "also on this" line turned a click into a blank page. Now the page a moment ago stays.
-  const previous = [...main.childNodes];
-  main.textContent = "";
-  const entries = threadEntries().filter(entry => !isDone(entry)), counts = threadCounts(), waiting = entries.filter(entry => !agentBusy(entry));
-  approvalUndoBar();
-  // Who waits (the head's faces, the night chart) and the index's candidates are not the same set: the due list can
-  // be shorter than the page, so the queue fills the four lines.
-  // The rows are ordered by the owner's rule (work first, then days), so the face the head lights and the detail the
-  // page opens follow the first line, not the deck's own order.
-  const groups = todayGroups(waiting), cards = deckOrder(todayCandidateGroups(groups, waiting)), rows = todayRowGroups(cards), first = rows[0]?.group.r.path;
-  const ticked = groups.length < shownCount;
-  shownCount = groups.length;
-  let parts;
-  try {
-    parts = [...whyNotes(), ...[snapshotLine(), firstMapBrief(), nightCard(groups, first, ticked), workStrip(),
-      todayNextLine(), taskQuestionSection(),
-      el("div", { class: "tgrid" }, [el("div", { class: "deck" }, [deskHead(groups, todayOpen || first, ticked, rows.length), todayCards(rows, cards, counts)]), todaySide(counts)]),
-      todayCalendar(), staleWidget(todayEntries(entries).filter(staleEntry)), closedToday(), todoSection(), todayFolds(entries, counts)].filter(Boolean)];
-  } catch (error) {
-    main.replaceChildren(...previous);   // a draw that fails puts back what was there, never a blank page
-    throw error;
+  const all = threadEntries().filter(waitingVisible);
+  const open = all.filter(entry => !isDone(entry) && !openSessionDone.has(doneKey(entry)));
+  const waiting = waitingEntries(open);
+  const others = open.filter(entry => entry.row.bucket === "theirs").sort(newestWaiting);
+  const backlog = open.filter(entry => inBacklog(entry) && entry.t.dir === "mine");
+  const olderReplies = open.filter(entry => inBacklog(entry) && entry.t.dir === "theirs");
+  const calendar = REM.shared ? [] : agendaEntries().filter(event => event.kind === "event")
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const events = agOnDay(calendar, agToday());
+  const counts = threadCounts();
+  const setup = connectionTasks();
+  const replyCount = hiddenWaiting("mine") ? t("Waiting on you") + " · " + waitingCount("mine", counts.mine)
+    : setup.length ? t(counts.mine === 1 ? "1 needs your attention" : "{n} need your attention", { n: counts.mine })
+    : t(counts.mine === 1 ? "1 needs your reply" : "{n} need your reply", { n: counts.mine });
+  const parts = [todayCrumb(), REM.shared ? "" : t(events.length === 1 ? "1 meeting today" : "{n} meetings today", { n: events.length }),
+    replyCount].filter(Boolean);
+  const main = document.getElementById("main");
+  main.replaceChildren(el("article", { class: "home-brief" }, [...whyNotes(), sentNote(),
+    el("header", { class: "home-heading" }, [el("h1", { text: parts.join(" · ") }),
+      REM.as_of ? el("time", { datetime: REM.as_of, text: t("Updated {time}", { time: calendarDay(new Date().toISOString()) === agToday() ? agTime(REM.as_of) : fmtTime(REM.as_of) }) }) : null]),
+    REM.shared ? null : homeMeetings(events, calendar),
+    el("section", { class: "home-waiting" }, [el("header", {}, [el("h2", { text: t("Waiting on you") }),
+      el("a", { class: "home-link", href: "#view=open", text: t("All to-dos ({n}) →", { n: counts.mine }) })]),
+      setup.length || waiting.length ? el("ul", { class: "waiting-list" }, [...setup.map(connectionTaskRow), ...waiting.map(entry => waitingRow(entry, true))])
+        : el("p", { class: "quiet-line", text: t(hiddenWaiting("mine") ? "No visible items" : "Nothing waiting on you") }),
+      backlog.length ? waitingBacklog(backlog, true) : null]),
+    el("section", { class: "home-others" }, [el("h2", { text: t("Waiting on others") }),
+      others.length ? el("ul", { class: "waiting-list" }, others.map(entry => waitingRow(entry, true)))
+        : el("p", { class: "quiet-line", text: t(hiddenWaiting("theirs") ? "No visible items" : "No replies pending") }),
+      olderReplies.length ? waitingBacklog(olderReplies, true) : null]),
+    REM.shared ? null : homeNightResults(all)]));
+  if (todayCal.expanded) tcalScroll();
+}
+function homeNightResults(entries) {
+  const today = agToday(), yesterday = agDay(today, -1);
+  const rows = [];
+  for (const entry of entries) {
+    const outcome = entry.row?.outcome;
+    if (!outcome || !["prepared", "already_handled"].includes(outcome.kind)) continue;
+    const closed = outcome.kind === "already_handled";
+    if (isDone(entry) !== closed || !closed && !preparedReply(entry)) continue;
+    const at = outcome.prepared_at, day = calendarDay(at), hour = localHour(at);
+    if (!(day === yesterday && hour >= 22 || day === today && hour < 11) || Date.parse(at) > Date.parse(REM.as_of)) continue;
+    rows.push(el("li", {}, [el("span", { text: t(closed ? "Completed: " : "Drafted reply: ") }),
+      waitingSubject(entry, waitingTitle(entry), openHref({ dir: "mine", tag: "", item: openItemId(entry) }))]));
   }
-  main.append(...parts);
-  if (atCalendar || document.querySelector("#main .today-cal .cal-scroll")) tcalScroll();
-  if (inDeck) focusRaisedCard();  // a redraw (a save confirmed, new mail) never takes the keyboard out of the deck
+  return el("section", { class: "home-results" }, [el("h2", { text: t("What REM finished overnight") }),
+    rows.length ? el("ul", {}, rows) : el("p", { class: "quiet-line", text: t("No overnight results") })]);
 }
 function scheduleFailure() {
   const failure = REM.status?.schedule_failure;
@@ -1344,7 +1195,7 @@ function todayCrumb() {
   const day = calendarDay(REM.as_of), date = new Date(day + "T00:00:00Z"), locale = uiLanguage === "zh" ? "zh-CN" : "en-GB";
   const weekday = date.toLocaleDateString(locale, { weekday: "short", timeZone: "UTC" });
   const calendar = date.toLocaleDateString(locale, { day: "numeric", month: "long", timeZone: "UTC" });
-  return uiLanguage === "zh" ? calendar + " " + weekday : weekday + ", " + calendar;
+  return uiLanguage === "zh" ? weekday + " " + calendar : weekday + ", " + calendar;
 }
 // A face is a circle with initials; an overdue one wears a fuse ring burnt by overdue days / 14.
 const RING = 314.16;
@@ -1371,6 +1222,9 @@ function faceStrip(groups, current) {
 // their place and size say so, and the line "start with these N people" went (owner, 2026-11-13, #2994).
 function countLine(ticked, cards = 0) {
   const mine = threadCounts().mine;
+  const hidden = (REM.public_threads_only || privacyLevel === "public") && REM.thread_counts.mine - REM.public_thread_counts.mine;
+  if (hidden) return el("h1", {class: "count-line", text: t("{shown} of {total} · {hidden} hidden",
+    {shown: mine, total: mine + hidden, hidden})});
   if (!mine) {
     const message = REM.task_questions?.length ? "No open threads waiting on you today." : "Nobody is waiting on you today.";
     return el("h1", { class: "count-line" }, [el("b", { class: "count", text: "0" }),
@@ -1429,14 +1283,16 @@ function deskHead(groups, current, ticked, rows = 0) {
   return el("div", { class: "desk-head" }, [waitingLine(groups, current, ticked, rows)]);
 }
 function nightUsage(asOf) {
-  const rows = recentNightSegments(asOf).flatMap(segment => segment.list.map(run => run.model_usage).filter(Boolean));
+  const runs = hypnoScale(asOf).segments.flatMap(segment => segment.list);
+  const rows = runs.map(run => run.model_usage).filter(Boolean);
   const tokenFields = ["input_tokens", "cached_input_tokens", "output_tokens"];
   const tokens = Object.fromEntries(tokenFields.map(key => {
     const values = rows.map(row => row.tokens[key]).filter(Number.isFinite);
     return [key, values.length ? values.reduce((total, value) => total + value, 0) : null];
   }));
-  const partial = rows.some(row => row.tokens.input_tokens == null || row.tokens.output_tokens == null);
-  const total = tokens.input_tokens == null && tokens.output_tokens == null ? null : (tokens.input_tokens ?? 0) + (tokens.output_tokens ?? 0);
+  const partial = runs.some(run => tokenFields.some(key => !Number.isFinite(run.model_usage?.tokens[key])));
+  const measured = rows.filter(row => Number.isFinite(row.tokens.input_tokens) && Number.isFinite(row.tokens.cached_input_tokens));
+  const uncached = measured.reduce((n, row) => n + Math.max(0, row.tokens.input_tokens - row.tokens.cached_input_tokens), 0);
   const names = { codex: "Codex", "claude-code": "Claude Code" };
   const allowance = Object.entries(names).flatMap(([runner, name]) => {
     const usage = rows.filter(row => row.harness === runner);
@@ -1454,10 +1310,10 @@ function nightUsage(asOf) {
   // A night of runs whose runner kept no token count is not a night with no model calls (#3603: «没有记录到模型调用»
   // sat over a curve of ninety runs). The line counts the runs the curve under it draws, whatever their age, and
   // says that their tokens were not recorded.
-  const ran = hypnoScale(asOf).segments.reduce((n, segment) => n + segment.list.filter(run => runBand(run) !== "awake").length, 0);
+  const ran = runs.filter(run => runBand(run) !== "awake").length;
   const status = !rows.length ? (ran ? t(ran === 1 ? "{n} run · tokens not recorded" : "{n} runs · tokens not recorded", { n: ran }) : t("No model calls recorded"))
-    : total == null ? t("Token count unavailable")
-    : t(partial ? "{n} tokens recorded · partial" : "{n} tokens", { n: compact.format(total) });
+    : [measured.length ? t("{n} uncached input tokens", {n: compact.format(uncached)}) : t("Token count unavailable"),
+       t("{n}/{runs} runs measured", {n: measured.length, runs: runs.length})].join(" · ");
   return { summary: [status, ...allowance], tokens, partial };
 }
 function nightUsageDetails(usage) {
@@ -1487,15 +1343,13 @@ function nightLogPopover(asOf, gap, stall, usage) {
   }
   return pop;
 }
-// 昨夜 names the night that ended this morning (#3517: the owner read 「昨夜」 over an axis of 14:00–22:00, runs
-// started by hand that afternoon). When every run on the curve began today after 09:00 local, the card says 今天.
+// The heading covers the actual start and end days, including a run that crossed midnight.
 function nightHeading(asOf) {
   const runs = hypnoScale(asOf).runs, today = calendarDay(new Date(asOf).toISOString());
-  const daytime = runs.length && runs.every(run => {
-    const at = new Date(runTime(run)).toISOString();
-    return calendarDay(at) === today && localHour(at) >= 9;
-  });
-  return daytime ? "Today" : "Last night";
+  if (!runs.length) return "Last night";
+  const day = ms => calendarDay(new Date(ms).toISOString());
+  const first = day(Math.min(...runs.map(runTime))), last = day(Math.max(...runs.map(runEnd)));
+  return first === last ? (last === today ? "Today" : last) : first + " – " + last;
 }
 // A notebook with no timezone draws its clock in UTC, and says so beside the curve (#3517).
 function zoneNote() {
@@ -1527,7 +1381,7 @@ const SOURCE_MAIL = new Set(["gmail", "outlook"]);
 const SOURCE_FIX = { gmail_auth: ["重新连接 Gmail", "Reconnect Gmail"], outlook_auth: ["重新连接 Outlook", "Reconnect Outlook"],
   key_capture: ["补全微信", "Complete WeChat"] };
 function staleGroups(rows) {
-  const zone = REM.status?.timezone || undefined;
+  const zone = REM.timezone || (REM.status?.timezone?.startsWith("Unknown") ? "UTC" : REM.status?.timezone) || "UTC";
   const day = iso => iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: zone }) : "";
   const groups = new Map();
   for (const row of rows) {
@@ -1539,9 +1393,11 @@ function staleGroups(rows) {
   return [...groups.values()].sort((a, b) => b.days - a.days);
 }
 function staleSentence(group, zh, scheduled) {
-  const zone = REM.status?.timezone || undefined;
+  const zone = REM.timezone || (REM.status?.timezone?.startsWith("Unknown") ? "UTC" : REM.status?.timezone) || "UTC";
   const names = group.kinds.map(kind => SOURCE_NAMES[kind] || kind);
   const who = zh ? names.join("和") : names.join(" and ");
+  if (group.fix === "session_import")
+    return who + (group.error ? (zh ? " 会话导入失败。" : " session import failed.") : (zh ? " 有会话等待导入。" : " has sessions waiting to be imported."));
   const mail = group.kinds.every(kind => SOURCE_MAIL.has(kind)), chat = group.kinds.every(kind => !SOURCE_MAIL.has(kind));
   const news = zh ? (mail ? "新邮件" : chat ? "新消息" : "新内容") : (mail ? "new mail" : chat ? "new messages" : "anything new");
   const last = group.last ? new Date(group.last).toLocaleDateString(zh ? "zh-CN" : "en-GB", { month: "numeric", day: "numeric", timeZone: zone }) : "";
@@ -1562,22 +1418,26 @@ function staleSources() {
   const zh = uiLanguage === "zh", scheduled = Boolean(REM.status?.next_run);
   return el("div", { class: "source-quiet", role: "status" }, staleGroups(rows).map(group => {
     const words = SOURCE_FIX[group.fix];
-    const action = words ? sourceFixButton(group.fix, zh ? words[0] : words[1], group.command || "") : null;
+    const action = words ? sourceFixButton(group.fix, zh ? words[0] : words[1], "", group.kind) : null;
     return el("p", { class: "source-quiet-line", title: group.error || group.held || "" },
       [icon("clock"), el("span", { text: staleSentence(group, zh, scheduled) }), action].filter(Boolean));
   }));
 }
 // The owner's own fix, through the existing /rem/source-fix route (a fixed kind, never a command). Away from this
-// computer, or when the Host can't open a window, it shows the exact command to run instead.
-function sourceFixButton(kind, label, command) {
+// this computer, point to Connections. Only that settings page supplies a command fallback.
+function sourceFixButton(kind, label, command, service) {
   const button = el("button", { type: "button", class: "link-btn source-quiet-fix", text: label });
   button.onclick = async () => {
-    const show = command => { button.replaceWith(el("code", { class: "source-quiet-command", text: command })); };
+    const show = fallback => button.replaceWith(!command
+      ? el("a", { class: "link-btn", href: "#view=connections&from=" + encodeURIComponent(service), text: t("Connections") })
+      : el("code", { class: "source-quiet-command", text: fallback }));
     if (typeof liveHere !== "function" || !liveHere()) return show(command);
     button.disabled = true;
     const reply = await hostPost("/rem/source-fix", { fix: kind });
     button.disabled = false;
-    if (!(reply.ok && reply.opened)) show(reply.command || command);
+    if (reply.ok && reply.opened) {
+      button.textContent = t("Continue in Terminal");
+    } else show(reply.command || command);
   };
   return button;
 }
@@ -1912,7 +1772,7 @@ function staleMore(n) {
 // Either shape carries the same id: an Undo that brings approvals back draws it again in place.
 function othersWidget(counts) {
   const outcomes = (REM.approval_outcomes || []).length, problems = approvalProblems();
-  if (!counts.theirs && !counts.mine && !outcomes && !problems)
+  if (!counts.theirs && !counts.mine && !outcomes && !problems && !REM.thread_counts?.open)
     return el("p", { id: "today-others", class: "quiet-line nothing-open", text: t("Nothing is open between you and anyone right now.") });
   // What others owe is a list to read, so it is a worded link to that list, not a big number to stare at.
   const cell = counts.theirs ? el("a", { class: "pair-cell waiting-more", href: openHref({ dir: "theirs", tag: "" }), text: t("See the {n} you are waiting on others for →", { n: counts.theirs }) })
@@ -1923,18 +1783,18 @@ function othersWidget(counts) {
   return el("section", { id: "today-others", class: "widget others" }, [title ? el("div", { class: "wt" }, [icon("clock"), el("span", { text: t(title) })]) : null,
     el("div", { class: "pair" }, [cell, outcomes || REM.live ? approvalHeader() : problems])]);
 }
-// What REM did overnight, as one quiet line; 看 opens the list with every name.
+// What REM handled, as one quiet line; 看 opens the list with every name.
 function nightLine() {
   const tally = nightTally(), done = nightDone(tally), n = tally.n;
   if (!done) return null;
   const look = el("button", { type: "button", class: "link-btn", text: t("See") });
   look.onclick = () => openNightSheet(done);
-  return el("div", { class: "closed" }, [n ? icon("check") : null, el("span", { text: n ? t(n === 1 ? "REM handled 1 thing overnight" : "REM handled {n} things overnight", { n }) : t("What REM did overnight") }), look]);
+  return el("div", { class: "closed" }, [n ? icon("check") : null, el("span", { text: n ? t(n === 1 ? "REM handled 1 thing" : "REM handled {n} things", { n }) : t("What REM handled") }), look]);
 }
 function openNightSheet(done) {
   const close = dismissControl();
   const dialog = el("dialog", { id: "night-sheet", class: "n3-sheet", "aria-labelledby": "night-title" }, [
-    el("div", { class: "sheet-head" }, [el("h2", { id: "night-title", text: t("What REM did overnight") }), close]), done]);
+    el("div", { class: "sheet-head" }, [el("h2", { id: "night-title", text: t("What REM handled") }), close]), done]);
   close.onclick = () => dialog.close();
   dialog.addEventListener("click", event => {
     if (event.target === dialog || event.target.closest?.('a[href^="#"]')) dialog.close();

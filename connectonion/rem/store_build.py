@@ -98,6 +98,8 @@ def redact_text(text: str, privacy: str = "cover") -> str:
     nested subheadings), any list item carrying `[personal]`/`[sensitive]` across
     continuation lines, and any marked line is stripped before leaving the server.
     """
+    if privacy == "public" and text:
+        text = re.sub(r"(?m)^\s*<!-- (?:headline\[[^\]]+\]|role): [^\n<>]* -->[ \t]*$", "", text)
     if privacy != "public" or not text or not PRIVATE.search(text):
         return text
     lines = text.splitlines()

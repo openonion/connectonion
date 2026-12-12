@@ -63,7 +63,7 @@
   .qcard .kind-badge { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; }
   .qcard .kind-badge.mail::before { content: none; }
   .qcard .blocker-tag { margin-left: 6px; color: var(--red); font-weight: var(--w-bold); }
-  .qdraft { display: none; margin: 12px 0 0 18px; }
+  .qcard .qdraft { display: none; margin: 12px 0 0 18px; }
   .qcard.open .qdraft { display: block; }
   .qdraft > .quiet-line { margin: 0 0 8px; font: var(--w-regular) var(--s-meta)/18px var(--font); color: var(--grey); }
   .card-acts { display: none; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 0 18px; }
@@ -466,9 +466,9 @@
 .hub-name { flex: 1; font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); }
 .hub-n { color: var(--grey); font: var(--w-regular) var(--s-ui)/var(--lh-ui) var(--font); font-variant-numeric: tabular-nums; }
 /* Bots (#3707), as Orca's Bots list: a row a Bot — picture, name, one line on its work, the time. Its page is its Home. */
-.bot-cards { list-style: none; margin: 0; padding: 8px 0 0; border-top: var(--hair) solid var(--rule); }
+.bot-cards { list-style: none; margin: 0; padding: var(--u2) 0 0; }
 .bot-card.paused, .bot-card.retired { opacity: .6; }
-.bot-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius); color: var(--ink); text-decoration: none; }
+.bot-row { display: flex; align-items: center; gap: var(--u3); padding: var(--u3); border-radius: var(--radius); color: var(--ink); text-decoration: none; }
 .bot-row:hover, .bot-row:focus-visible { background: var(--well); }
 .bot-avatar { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-card); background: var(--well); color: var(--ink); }
 .bot-avatar .icw, .bot-avatar svg { width: 18px; height: 18px; }
@@ -479,22 +479,67 @@
 .bots-empty { padding: 16px 0; border-top: var(--hair) solid var(--rule); color: var(--ink); }
 .bots-empty p { margin: 0 0 12px; }
 .bots-how { color: var(--grey); }
-.bot-home { max-width: 720px; }
-.bot-head { display: flex; align-items: center; gap: 12px; }
-.bot-head h1 { margin: 0; }
-.bot-head .bot-avatar { width: 48px; height: 48px; }
-.bot-section { padding-top: 16px; }
-.bot-items { list-style: none; margin: 0; padding: 0; }
-.bot-item { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: var(--hair) solid var(--rule); }
-.bot-item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bot-empty { color: var(--grey); padding-top: 12px; }
-.bot-dot { flex: none; width: 8px; height: 8px; border-radius: var(--round); border: 1.5px solid var(--grey); }
-.state-needs_you .bot-dot { background: var(--red); border-color: var(--red); }
-.state-in_progress .bot-dot { border-color: var(--viridian); border-right-color: transparent; }
-.state-done .bot-dot { background: var(--grey); }
 .settings-keys-row a { display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; padding: 8px 0; }
 .settings-keys-row a > span:not(.icw) { flex: 1; }
 .task-questions .task-question { padding: 0.75rem 0; overflow-wrap: anywhere; }
 .task-question p { margin: 0.25rem 0; white-space: pre-line; }
 .task-question [role="status"]:empty { display: none; }
 .task-question-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* The shell supplies the available height, including its top bar and phone tabs. */
+.stage:has(.bot-home, .hub.bots) { background: var(--bot-canvas); min-height: 100dvh; }
+.stage:has(.bot-home) { display: flex; flex-direction: column; height: 100dvh; }
+.stage:has(.bot-home) > .top { flex-shrink: 0; }
+:root #main[data-layout]:has(> .bot-home) { max-width: calc(var(--bot-measure) + 2 * var(--page-gutter)); }
+#main:has(> .bot-home) { flex: 1; min-height: 0; display: flex; padding-block: var(--u3); }
+.bot-home, .hub.bots { width: 100%; max-width: var(--bot-measure); margin-inline: auto; }
+.bot-home { position: relative; display: flex; flex-direction: column; min-height: 0; }
+.bot-home:has(.bot-messages:empty) { justify-content: safe center; }
+.bot-home .mobile-back { position: absolute; inset: 0 auto auto 0; }
+.bot-details { flex: none; max-height: 45%; overflow-y: auto; }
+.bot-details > summary { display: flex; align-items: center; gap: var(--u2); cursor: pointer; width: fit-content; }
+.bot-home .bot-details h1 { margin: 0; font: var(--w-bold) var(--s-body)/var(--lh-ui) var(--font); }
+.bot-details > summary::after { content: "⌄"; color: var(--grey); }
+.bot-details[open] > summary { margin-bottom: var(--u3); }
+.bot-home:has(.bot-messages:empty) summary { margin-inline: auto; }
+.bot-home .bot-avatar { width: 28px; height: 28px; border-radius: var(--round); background: var(--bot-bubble); }
+.bot-home .bot-prompt { text-align: center; font: var(--w-bold) var(--s-display)/var(--lh-head) var(--font); letter-spacing: var(--track-display); margin: var(--u3) 0 var(--u4); }
+.bot-home:has(.bot-messages:not(:empty)) :is(.bot-prompt, .bot-suggestions), .bot-messages:empty { display: none; }
+.bot-messages { flex: 1; min-height: 0; overflow-y: auto; list-style: none; padding: var(--u4) var(--u1); margin: 0; display: flex; flex-direction: column; gap: var(--u3); }
+.bot-bubble { max-width: 90%; overflow-wrap: anywhere; white-space: pre-line; }
+.bot-bubble.owner { align-self: flex-end; padding: var(--u2) var(--u3); border-radius: var(--r-bot-bubble); background: var(--bot-bubble); }
+.bot-bubble.bot { align-self: flex-start; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--u2); }
+.bot-bubble.bot .bot-turn { grid-column: 2; }
+.bot-turn.progress { color: var(--grey); font-size: var(--s-ui); }
+.bot-turn.progress summary { cursor: pointer; }
+.bot-turn > .btn-quiet, .bot-task-chip { display: flex; width: fit-content; align-items: center; gap: var(--u1); margin-top: var(--u1); }
+.bot-task-chip, .bot-turn .task-question-choices button { background: var(--paper); color: var(--ink); border: var(--hair) solid var(--rule); border-radius: var(--r-bot-pill); padding: var(--u1) var(--u2); text-decoration: none; font: var(--s-ui)/var(--lh-body) var(--font); }
+.bot-turn .task-question-choices button { padding: var(--u2) var(--u3); cursor: pointer; }
+.bot-turn .task-question p { margin: 0 0 var(--u2); }
+.bot-turn .task-question [role=status]:empty { display: none; }
+.bot-write { flex: none; }
+.bot-composer { position: relative; display: flex; align-items: center; gap: var(--u2); padding: var(--u2); background: var(--paper); border-radius: var(--r-bot-pill); box-shadow: var(--e1); }
+.bot-composer textarea { flex: 1; min-width: 0; padding: var(--u2) 0; max-height: 6em; field-sizing: content; resize: none; background: transparent; color: var(--ink); border: 0; font: var(--s-body)/var(--lh-body) var(--font); }
+.bot-plus, .bot-send { flex: none; width: var(--control-size); height: var(--control-size); border-radius: var(--round); background: var(--bot-bubble); border: 0; font: var(--s-head)/1 var(--font); color: var(--ink); cursor: pointer; }
+.bot-send { color: var(--on-green); background: var(--green); }
+.bot-send:disabled { background: var(--bot-canvas); color: var(--grey); }
+.bot-write :disabled { cursor: default; }
+.bot-write > [role=status] { text-align: center; margin: var(--u2) 0 0; color: var(--grey); font-size: var(--s-ui); }
+.bot-write > [role=status]:empty, .bot-suggestions:empty { display: none; }
+.bot-picker { position: absolute; bottom: calc(100% + var(--u2)); left: 0; z-index: 3; max-height: 32dvh; max-width: 100%; overflow-y: auto; padding: var(--u3); background: var(--paper); border-radius: var(--r-card); box-shadow: var(--e3); }
+.bot-suggestions { padding: var(--u3) var(--u2) 0; }
+.bot-suggestions button, .bot-picker button { display: flex; align-items: center; gap: var(--u3); width: 100%; padding: var(--u2); border: 0; text-align: left; background: transparent; color: var(--grey); font: var(--s-body)/var(--lh-body) var(--font); cursor: pointer; }
+.bot-suggestions button span:last-child, .bot-picker button span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-write button:hover:enabled { background: var(--bot-bubble); color: var(--ink); }
+@media (max-width: 640px) {
+  #main:has(> .bot-home) { padding: var(--u2) var(--u3) calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .bot-home .bot-prompt { font-size: var(--s-head); }
+  .bot-home .mobile-back { position: static; }
+  .bot-home:has(.bot-messages:empty) .mobile-back { position: absolute; }
+}
+.bot-waiting { width: .55rem; height: .55rem; background: var(--viridian); border-radius: var(--round); flex-shrink: 0; }
+
+.waiting-handoff { display: flex; align-items: baseline; flex-wrap: wrap; gap: .45rem; }
+@media (max-width: 640px) {
+  .waiting-row .waiting-handoff { grid-column: 2 / -1; grid-row: 3; }
+}

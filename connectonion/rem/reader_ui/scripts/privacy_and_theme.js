@@ -33,13 +33,14 @@ let privacyRemoved = false;  // whether Public only has taken passages out of th
 // at Public only such a place is closed and says how many things it holds. It closes when Public only was chosen
 // (in the menu, the palette, or saved on this device); a remote reader that merely *starts* there keeps its places
 // until someone chooses, and a shared snapshot is never closed, since its content was already chosen for its reader.
-const PUBLIC_CLOSED = { today: "{n} waiting on you", open: "{n} open items", people: "{n} people", keys: "{n} keys", devices: "{n} devices", sessions: "{n} sessions" };
+const PUBLIC_CLOSED = { bots: "{n} Bots", today: "{n} waiting on you", open: "{n} open items", people: "{n} people", keys: "{n} keys", devices: "{n} devices", sessions: "{n} sessions" };
 let privacyStarted = false;  // the level is the reader's own starting default, nobody chose it
 function publicClosing() { return privacyLevel === "public" && !privacyStarted && !REM?.shared; }
 function privacyScope() { return privacyLevel === "public" && !publicClosing() ? "passages" : privacyLevel; }
 function privacyLevels() { return REM?.shared ? PRIVACY_LEVELS.filter(level => level !== "public") : PRIVACY_LEVELS; }
 // The place a route belongs to when that place is closed at Public only, else "".
 function publicClosedPlace({ record, category, query, view, reviews } = {}) {
+  if (privacyLevel === "public" && !REM.shared && (view === "bots" || category === "bots" || record?.startsWith("bots/"))) return "bots";
   if (!publicClosing() || query || reviews) return "";
   const place = record ? record.split("/")[0] : category === "agenda" || view === "agenda" ? "today" : view === "open" ? "open" : category || (view ? "" : "today");
   return PUBLIC_CLOSED[place] ? place : "";

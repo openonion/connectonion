@@ -23,7 +23,7 @@ TOKEN_FIELDS = ("input_tokens", "cached_input_tokens", "output_tokens")
 def model_usage(run):
     usage = run.get("usage") or {}
     tokens = {k: usage[k] for k in TOKEN_FIELDS if type(usage.get(k)) is int and usage[k] >= 0}
-    if not any(tokens.values()) and not run.get("runner_attempts"):
+    if not tokens and not run.get("runner_attempts"):
         return None
     harness = run.get("harness") or run.get("runner")
     if not harness and ((run.get("quota") or {}).get("before") or {}).get("window_minutes"):

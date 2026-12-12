@@ -88,9 +88,8 @@ def test_the_night_does_not_count_a_wrong_channel_draft_as_prepared(notebook, mo
     _saved(notebook, channel="lark")
     key = "people/sam.md::reply"
     owed = {"key": key, "keys": [key], "reply": {"state": "queued", "source": "v1"}, "record": "people/sam.md",
-            "title": "Sam Rivers", "text": "Reply to Sam about the plan"}
-    monkeypatch.setattr(night, "_owed", lambda rows: [owed])
+            "dir": "mine", "closed": False, "title": "Sam Rivers", "text": "Reply to Sam about the plan"}
     monkeypatch.setattr(night, "_draft_for", lambda row, candidates: dict(ROW))
     monkeypatch.setattr(night, "_revision", lambda row: "r")
     outcome, = night.listing(notebook, rows=[owed])
-    assert outcome["kind"] != "prepared"
+    assert outcome["kind"] == "could_not_prepare"

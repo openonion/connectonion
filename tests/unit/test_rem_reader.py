@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+from datetime import datetime
 from urllib.parse import unquote
 
 import pytest
@@ -1525,7 +1526,9 @@ def test_done_threads_filter_today_and_counts_without_changing_record_threads(bl
         make('You owe the draft', 'mine', '2026-10-20'), make('They owe a link', 'theirs', '', '2026-10-20'),
         make('Old thread', 'mine', '', '2026-10-19'), make('Future thread', 'mine', '2026-10-23'),
         {...make('Quiet thread', 'theirs', '2026-09-01'), t: {text: 'Quiet thread', dir: 'theirs', due: '2026-09-01', quiet: true}}];
-      const threadEntries = () => entries;
+      const threadEntries = () => entries, agentBusy = () => false;
+      REM.thread_counts = {mine:4, theirs:1, other:0, quiet:1, open:5};
+      entries.forEach(e => e.row = {bucket:e.t.quiet ? 'quiet' : e.t.dir, closed:false});
       REM.today_queue = [0, 1, 2, 4].map(i => ({key: doneKey(entries[i]), section: 'today'}));
       (async () => {
         const before = todayEntries(entries).length;
@@ -3473,7 +3476,7 @@ def test_today_card_never_answers_an_existing_thread_with_a_new_mail():
     assert result == {'unrecordedSubject': 'live', 'noThread': 'write'}
 
 HAND = ['todayRow', 'obligationKey', 'rowTask', 'keepTask', 'handed', 'hostPost', 'liveHere', 'handOff', 'oneAction',
-        'handButtons', 'handOver', 'handRefusal', 'handFailedNote', 'putOffNote', 'putOffOver', 'clockNow', 'todayStrip', 'moreButton', 'handState', 'taskStep', 'terminalButtons', 'followTask', 'seeResult', 'taskPrimary', 'summaryHere', 'taskStatus', 'taskStatusNode', 'startTaskClock', 'taskElapsed', 'taskFailure', 'confirmHandoff', 'refreshHandoff', 'dotted', 'talkMenu', 'snapshotWhy', 'stripDone']
+        'botName', 'handChoices', 'handButtons', 'handOver', 'handRefusal', 'handFailedNote', 'putOffNote', 'putOffOver', 'clockNow', 'todayStrip', 'moreButton', 'handState', 'taskStep', 'terminalButtons', 'followTask', 'seeResult', 'taskPrimary', 'summaryHere', 'taskStatus', 'taskStatusNode', 'startTaskClock', 'taskElapsed', 'taskFailure', 'confirmHandoff', 'refreshHandoff', 'dotted', 'talkMenu', 'snapshotWhy', 'stripDone']
 
 
 def _hand_js(body):
@@ -3643,6 +3646,7 @@ def _rail(language, room=2000, active='skills', filled=True):
     return _run_reader_js('\n'.join([
         'Object.assign(UI, {en: ' + english + ', zh: ' + chinese + '}); uiLanguage = ' + json.dumps(language) + ';',
         read_part('scripts/dismiss_control.js'), labels, re.search(r'function label\(.*', page)[0], re.search(r'function memoryCategories\(.*', page)[0],
+        _reader_function("connectionTasks"),
         # renderRail names the header's language button too: the page's own function, not a stand-in.
         re.search(r'function renderLangToggle\(.*?\n\}', page, re.S)[0],
         f'const STAND_ROOM = {room}, STAND_ACTIVE = {json.dumps(active)}, STAND_FILLED = {json.dumps(filled)};', r"""
@@ -3888,7 +3892,7 @@ def _cached_reader(tmp_path, monkeypatch):
     return reader
 
 
-class _Clock:
+class _Clock(datetime):
     """The render time the page shows, set by the test."""
     from datetime import datetime as real
     at = None
@@ -3941,6 +3945,7 @@ def test_a_changed_notebook_opens_the_last_page_at_once_and_rebuilds_it_behind(t
     prepare(root)
     Notebook(root).write("people/alice.md", "# Alice Example\n")
     _Clock.at = datetime(2026, 11, 9, 8, 15, tzinfo=timezone.utc)
+    _Clock.seconds = _Clock.at.timestamp()
     first = open(reader.open_snapshot(root, launch=False)["page"], encoding="utf-8").read()
     assert '"as_of": "2026-11-09T08:15:00+00:00"' in first
 
@@ -3955,6 +3960,7 @@ def test_a_changed_notebook_opens_the_last_page_at_once_and_rebuilds_it_behind(t
     assert "being built" in stale["note"]
 
     _Clock.at = datetime(2026, 11, 9, 9, 40, tzinfo=timezone.utc)
+    _Clock.seconds = _Clock.at.timestamp()
     reader.refresh(root, ["file"])                                     # explicit snapshot refresh
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: pytest.fail("a rebuild made itself stale"))
     fresh = open(reader.open_snapshot(root, launch=False)["page"], encoding="utf-8").read()
@@ -4436,7 +4442,7 @@ def test_a_stop_between_the_manifest_and_the_stable_link_is_repaired_on_read(tmp
     assert "Bruno Example" in offline
 
 
-class _Ticking:
+class _Ticking(datetime):
     """A wall clock that moves a second each time it is read: a loaded CI runner."""
     from datetime import datetime as real, timezone
     at = real(2026, 11, 9, 8, 0, tzinfo=timezone.utc)
@@ -4996,11 +5002,9 @@ def test_the_day_plans_timed_proposals_are_todays_suggested_blocks():
       console.log(JSON.stringify({shown, dismissed: tcalSuggestions('2026-11-16').map(item => item.key), other: tcalSuggestions('2026-11-17')}));
     ''')
     assert result == {'shown': ['a'], 'dismissed': [], 'other': []}
-    # The cards first, then the calendar, then what is only read. #3470 gated the calendar to #view=agenda and the
-    # owner read that as the calendar deleted (#3603, 2026-12-01: «日历的 UI 为什么没有了呢»): it is always on Today.
     overview = page[page.index('function overview()'):page.index('function scheduleFailure()')]
-    assert 'showCalendar' not in overview
-    assert overview.index('class: "tgrid"') < overview.index('todayCalendar(), staleWidget(') < overview.index('todoSection()')
+    assert overview.index('homeMeetings(events, calendar)') < overview.index('class: "home-waiting"')
+    assert 'nightCard(' not in overview and 'todoSection(' not in overview
     assert 'yourDay()' not in page
 
 
@@ -5009,7 +5013,7 @@ def test_day_plan_reader_hides_closed_grouped_items_and_restores_undo():
     function = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in ['dayPlanVisible', 'closedMark', 'putOffOver', 'clockNow'])
     result = _run_reader_js(function + r'''
       let threadStates = {};
-      const REM = {today_queue: [{key: 'one', keys: ['one', 'two'], closed: false, reply: {state: 'queued'}}]};
+      const REM = {thread_counts: {mine: 1}, today_queue: [{key: 'one', keys: ['one', 'two'], closed: false, reply: {state: 'queued'}}]};
       const item = {kind: 'proposal', key: 'one', keys: ['one', 'two']};
       const before = dayPlanVisible(item);
       threadStates = {one: {state: 'done'}, two: {state: 'ignored'}};
@@ -5018,9 +5022,11 @@ def test_day_plan_reader_hides_closed_grouped_items_and_restores_undo():
       const undo = dayPlanVisible(item);
       REM.today_queue[0].reply.state = 'replied';
       const replied = dayPlanVisible(item);
-      console.log(JSON.stringify({before, closed, undo, replied, event: dayPlanVisible({kind: 'event'})}));
+      REM.today_queue[0].reply = {}; REM.today_queue[0].bucket = 'backlog';
+      const backlog = dayPlanVisible(item); REM.today_queue = [];
+      console.log(JSON.stringify({before, closed, undo, replied, backlog, removed: dayPlanVisible(item), event: dayPlanVisible({kind: 'event'})}));
     ''')
-    assert result == dict(before=True, closed=False, undo=True, replied=False, event=True)
+    assert result == dict(before=True, closed=False, undo=True, replied=False, backlog=False, removed=False, event=True)
 
 
 def _source_band_js(script):
@@ -5256,3 +5262,85 @@ def test_scheduling_slot_buttons_respect_calendar_evidence_and_remain_editable()
     assert result['ordinary'] == [0, 0, 0]
     assert result['disabled'] and result['expired'] == result['shared'] == 0
     assert result['alternatives'] == ['邮件附件', '共享文件夹']
+
+
+def test_recommended_bot_button_names_the_colleague_and_posts_its_record():
+    result = _hand_js(r"""
+      const REM = {live:true, today_queue:[{key:"row", keys:["row"], recommended_bot:"bots/correspondence"}],
+        active_bots:[{record:"bots/code",name:"代码高手"},{record:"bots/correspondence",name:"往来管家"}]};
+      const requests = [];
+      globalThis.fetch = async (url, opts) => {requests.push(JSON.parse(opts.body)); return {ok:true,json:async()=>({})};};
+      const nodes = handButtons({key:"row"}, ()=>{}, el("div"), ()=>{}, "task");
+      const button = nodes.find(n => n?.text === "Hand to 往来管家");
+      const menu = nodes.find(n => n?.tag === "details");
+      button.onclick().then(() => console.log(JSON.stringify([button.text, JSON.stringify(menu), requests[0]])));
+    """)
+    assert result[0] == "Hand to 往来管家"
+    assert "代码高手" in result[1] and "Codex" not in result[1]
+    assert result[2] == {"action": "run", "key": "row", "bot": "bots/correspondence"}
+
+
+def test_bot_chat_renders_turns_and_posts_only_from_the_live_composer():
+    page = TEMPLATE.read_text()
+    names = ["botId", "botMessages", "botMessageText", "botAvatar", "botLine", "botCard", "botTime",
+             "botBubble", "botTurns", "botComposer", "botHome", "taskQuestionRow"]
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0] for name in names
+                     if name not in ("botId", "botAvatar"))
+    code += "\n" + "\n".join(re.search(r"function " + name + r"\(.*", page)[0] for name in ("botId", "botAvatar"))
+    result = _run_reader_js(code + r"""
+      const requests = [], icon = s => s, markdown = s => s, setTimeout = () => {};
+      function el(tag, attrs = {}, children = []) {
+        return {tag, ...attrs, children:children.flat(Infinity).filter(Boolean), focus(){}, isConnected:true,
+          append(n){this.children.push(n)}, replaceChildren(...nodes){this.children=nodes}};
+      }
+      function nodes(n) {return n && typeof n === "object" ? [n, ...n.children.flatMap(nodes)] : [];}
+      const bot = "bots/correspondence", r = {path:bot+".md", title:"往来管家 · Assistant", text:"# 往来管家",
+        bot:{status:"active",harness:"claude"}}, at="2026-12-10T10:00:00Z";
+      const messages = [{kind:"hand", task:"t-1", text:"Reply to Fern", at},
+        {kind:"ask", task:"t-1", q:"q1", text:"Which day?", at}];
+      const REM = {live:false, bot_chats:{[bot]:messages},task_questions:[{bot,task:"t-1",q:"q1",
+        revision:"first",title:"Reply",question:"Which day?",options:["Tuesday"]}]};
+      const liveHere = () => REM.live;
+      const hostPost = async (url,body) => {requests.push([url,body]); return body.action === "message" ? {ok:true} :
+        {ok:true,messages:[...messages,{kind:"message",text:"Find a slot",at}],questions:REM.task_questions};};
+      const requestAnimationFrame = () => {}, todayRow = e => e.row, plainLine = s => s, waitingTitle = e => e.title;
+      const botTodos = () => [bot, "bots/code", bot, bot, bot].map((id, i) => ({row:{recommended_bot:id},title:"Task " + i}));
+      const preview = nodes(botHome(r)), card = nodes(botCard(r)), chat = preview.find(n=>n.tag==="ol");
+      const snapshot = [chat.children.map(n=>n.class),nodes(chat).find(n=>n.tag==="a").href,
+        preview.find(n=>n.tag==="textarea").disabled,preview.find(n=>n.text==="Tuesday").disabled,
+        card.find(n=>n.class==="bot-line").text,!!card.find(n=>n.class==="bot-waiting")];
+      REM.live=true;
+      REM.bot_chats[bot] = [];
+      const live=nodes(botHome(r)), input=live.find(n=>n.tag==="textarea");
+      const button=live.find(n=>n.class==="bot-send");
+      const emptySend=button.disabled;
+      input.value="Find a slot"; input.oninput();
+      live.find(n=>n.tag==="form").onsubmit({preventDefault(){}}).then(()=>{
+        console.log(JSON.stringify([snapshot,requests[0],REM.bot_chats[bot].at(-1).text,input.value,emptySend,button.disabled,
+          live.find(n=>n.class==="bot-prompt").text,live.find(n=>n.class==="bot-suggestions").children.map(b=>b.title)]));
+      });
+    """)
+    assert result == [
+        [["bot-bubble owner", "bot-bubble bot"], "#view=open&task=t-1", True, True, "Which day?", True],
+        ["/rem/bots", {"action": "message", "bot": "bots/correspondence", "text": "Find a slot"}],
+        "Find a slot", "", True, True, "What should I do today?", ["Task 0", "Task 2", "Task 3"],
+    ]
+
+
+def test_completed_run_folds_its_own_steps_while_another_run_is_still_working():
+    turns = re.search(r"function botTurns\(.*?\n\}", TEMPLATE.read_text(), re.S)[0]
+    result = _run_reader_js(turns + r"""
+      const el = (tag, attrs, children) => children || attrs.text, botAvatar = () => "avatar", botMessageText = m => m.text;
+      const botMessages = () => [
+        {kind:"hand"}, {kind:"step",receipt:"first",text:"Read mail"},
+        {kind:"step",receipt:"second",text:"Reading notes"}, {kind:"step",receipt:"first",text:"Draft reply"},
+        {kind:"completed",receipt:"first"}, {kind:"answer"}, {kind:"ask"}
+      ];
+      const botBubble = (m, draw, avatar, progress) => [m.kind, !!avatar, progress || null];
+      console.log(JSON.stringify(botTurns({}, () => {})));
+    """)
+    # Completed steps share a disclosure. The other run keeps its own progress line.
+    assert result == [
+        ["hand", False, None], ["step", True, ["Took 2 steps", "Read mail", "Draft reply"]],
+        ["step", False, None], ["completed", False, None], ["answer", False, None], ["ask", True, None],
+    ]

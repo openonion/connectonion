@@ -61,7 +61,7 @@ def _agent(agent):
     return agent
 
 
-def reserve(root, outcome, by='owner', agent='codex'):
+def reserve(root, outcome, by='owner', agent='codex', bot=None):
     """Queue without a model call. Host and night share this idempotent claim."""
     from .languages import owner_language
     _agent(agent)
@@ -69,6 +69,10 @@ def reserve(root, outcome, by='owner', agent='codex'):
     folder = directory(root, task_id)
     with _lock(folder):
         if saved := read_json(folder / 'receipt.json', {}):
+            if bot and bot != saved.get('bot') and saved['result'] == 'queued':
+                saved.pop('decision_task', None)
+                saved.update(bot=bot, agent=agent)
+                write_json(folder / 'receipt.json', saved)
             return saved
         receipt = {'id': task_id, 'result': 'queued', 'queued_at': now().isoformat(), 'by': by, 'agent': agent,
                    'key': outcome.get('key') or outcome['keys'][0], 'keys': outcome['keys'],
@@ -77,6 +81,9 @@ def reserve(root, outcome, by='owner', agent='codex'):
                    'prompt': outcome.get('task', {}).get('prompt') or f"Prepare the work owed: {outcome['text']}",
                    'receipt': str(folder / 'receipt.json'), 'deliverable': str(folder / 'result.md'),
                    'last_message': str(folder / 'last.md'), 'log': str(folder / 'codex.jsonl')}
+        if bot:
+            receipt.update(bot=bot, headline=outcome.get('headline') or outcome['text'])
+        receipt.update(outcome.get('continuation', {}))
         write_json(folder / 'receipt.json', receipt)
         return receipt
 
@@ -123,11 +130,21 @@ def workspace(root, receipt, folder):
     return work
 
 
+def run_origin(receipt):
+    return f"run:{receipt['id']}:{receipt['queued_at']}"
+
+
 def _prompt(receipt):
     from .languages import native_name
     language = receipt.get('language', 'en')
     tab = 'rem-' + receipt['id']
     place = f"Project, to read only: {receipt['project']}\n" if receipt.get('project') else ''
+    if receipt.get('bot'):
+        place += f"Read your Bot card for your role and standing instructions: {Path(receipt['receipt']).parents[3] / (receipt['bot'] + '.md')}\n"
+    if receipt.get('decision_task'):
+        place += (f"Your Task is {receipt['decision_task']}. If you need the owner's decision, record it with "
+                  f"connectonion.rem.task_records.ask(root, '{receipt['decision_task']}', '{receipt['bot']}', "
+                  f"question, options=choices, from_='{run_origin(receipt)}'), then end your turn.\n")
     if receipt.get('branch'):
         place += (f"Your copy is the worktree {receipt['cwd']} on branch {receipt['branch']}: "
                   'change files there and leave them uncommitted for review.\n')
@@ -163,7 +180,7 @@ def start(root, task_id, agent=None):
         reserve(root, outcome)
     with _lock(folder):
         receipt = read_json(folder / 'receipt.json', {})
-        if receipt['result'] != 'queued':
+        if receipt['result'] != 'queued' or receipt.get('waiting_for'):
             return _project(receipt)
         receipt['agent'] = _agent(agent or receipt.get('agent', 'codex'))
         command = [sys.executable, '-m', 'connectonion.rem.tasks', '--root', str(root), '--id', task_id]
@@ -241,7 +258,7 @@ def _delegate(receipt, folder, config, timeout):
     with _tmpdir(folder / 'tmp'):
         answer = harness.run(HARNESSES[agent], _prompt(receipt), model, cwd=receipt['cwd'],
                              timeout=math.ceil(timeout), effort=config['effort'], add_dirs=(str(folder),),
-                             user_setup=True, cancelled=_STOPPED.is_set, on_activity=_step_writer(folder), **FULL_ACCESS)
+                             session_id=receipt.get('resume_session', ''), user_setup=True, cancelled=_STOPPED.is_set, on_activity=_step_writer(folder), **FULL_ACCESS)
     if _STOPPED.is_set():
         raise InterruptedError('Task stopped by the owner')
     Path(receipt['log']).write_text(json.dumps(answer, ensure_ascii=False) + '\n', encoding='utf-8')
@@ -300,7 +317,7 @@ def _execute(root, folder, receipt, timeout):
     try:
         from .inquiry import stage_config
         config = stage_config(root, read_config(root), 'task')
-        work = workspace(root, receipt, folder)
+        work = receipt.get('resume_cwd') or workspace(root, receipt, folder)
         receipt['cwd'] = str(work)
         (folder / 'tmp').mkdir(exist_ok=True, mode=0o700)
         write_json(folder / 'receipt.json', receipt)
@@ -320,6 +337,8 @@ def _execute(root, folder, receipt, timeout):
             _neuter(folder / 'work', receipt['gitdir'])
         receipt.update(result=result, exit_code=code, finished_at=now().isoformat())
         write_json(folder / 'receipt.json', receipt)
+        from .task_questions import deliver_waiting
+        deliver_waiting(root, receipt)
     return _project(receipt)
 
 
@@ -405,22 +424,26 @@ def _reap_codex(receipt):
             os.killpg(pid, signal.SIGKILL)
 
 
-def _reconcile(folder, *, stopped=False):
+def _reconcile(root, folder, *, stopped=False):
     from .live_host import _alive
     with _lock(folder):
         receipt = read_json(folder / 'receipt.json', {})
-        if receipt.get('result') in ACTIVE and not _alive(receipt):
+        exited = receipt.get('result') in ACTIVE and not _alive(receipt)
+        if exited:
             _reap_codex(receipt)
             receipt.update(result='stopped' if stopped else 'failed', exit_code=130 if stopped else None,
                            finished_at=now().isoformat(), reason='Worker exited without a terminal receipt')
             write_json(folder / 'receipt.json', receipt)
-        return receipt
+    if exited:
+        from .task_questions import deliver_waiting
+        deliver_waiting(root, receipt)
+    return receipt
 
 
 def status(root, task_id=None):
     if task_id:
         folder = directory(root, task_id)
-        saved = _reconcile(folder) if (folder / 'receipt.json').is_file() else {}
+        saved = _reconcile(root, folder) if (folder / 'receipt.json').is_file() else {}
         if saved:
             return _project(saved)
         task_id = directory(root, task_id).name[3:]
@@ -432,7 +455,7 @@ def status(root, task_id=None):
                                    'title': row['title'], 'text': row['text']}
              for row in listing(root) if row['kind'] == 'task'}
     for path in state_path(Path(root), 'tasks').glob('do-*/receipt.json'):
-        saved = _reconcile(path.parent)
+        saved = _reconcile(root, path.parent)
         if not saved.get('dismissed'):
             ready[saved['id']] = _project(saved)
     return list(ready.values())
@@ -456,7 +479,7 @@ def stop(root, task_id):
             write_json(folder / 'receipt.json', receipt)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
-        current = _project(_reconcile(folder, stopped=True))
+        current = _project(_reconcile(root, folder, stopped=True))
         if current['result'] not in ACTIVE:
             return current
         time.sleep(0.05)
@@ -604,12 +627,12 @@ def unfinished(root, key):
         raise UnknownItem('This item is no longer open in your notebook. Reload the page to see what is.')
     prepared = next(iter(listing(root, rows=[row])), {})
     if prepared.get('task', {}).get('prompt'):
-        return prepared
+        return {**prepared, 'headline': row.get('headline')}
     prompt = (f"Prepare the work for this open item.\nNotebook page: {row['record']}\n"
               f"Item: {row['text']}\n{WAITS_ON[row['dir']]}\n"
               f"Source: {row['reply'].get('source') or 'the notebook item'}\n"
               'Produce a reviewable result with evidence. State any missing inputs; do not invent completion.')
-    return {**{field: row[field] for field in ('key', 'keys', 'record', 'title', 'text')}, 'task': {'prompt': prompt}}
+    return {**{field: row[field] for field in ('key', 'keys', 'record', 'title', 'text')}, 'headline': row.get('headline'), 'task': {'prompt': prompt}}
 
 
 def investigation(root, record):
@@ -628,39 +651,71 @@ def investigation(root, record):
             'text': f'Investigate {title}', 'task': {'prompt': prompt}}
 
 
-def dispatch(root, key, agent='codex'):
+def start_handoff(root, receipt, agent=None):
+    """Bind the claimed receipt to its decision Task before the worker reads it."""
+    if receipt.get('bot'):
+        from .task_records import record_hand
+        folder = directory(root, receipt['id'])
+        with _lock(folder):
+            receipt = read_json(folder / 'receipt.json', {})
+            if not receipt.get('decision_task'):
+                receipt['decision_task'] = record_hand(root, receipt)
+                write_json(folder / 'receipt.json', receipt)
+        agent = None
+    return start(root, receipt['id'], agent)
+
+
+def dispatch(root, key, agent='codex', bot=None):
     """The owner's 交给 Codex / 交给 Claude on any unfinished row, or 让 Codex 查 on a private project page
     (a row key always holds a newline; a page path never does): reserve its work and start it now."""
-    _agent(agent)
+    from . import bots
+    agent = bots.runtime(root, bot) if bot is not None else _agent(agent)
     work = unfinished(root, key) if '\n' in key else investigation(root, key)
     saved = read_json(directory(root, identity(work['key'])) / 'receipt.json', {})
     if saved.get('result') in FAILED:
-        return retry(root, saved['id'], agent)
-    return start(root, reserve(root, work, agent=agent)['id'], agent)
+        return retry(root, saved['id'], agent, bot=bot)
+    receipt = reserve(root, work, agent=agent, bot=bot)
+    return start_handoff(root, receipt, agent)
 
 
-def retry(root, task_id, agent=None):
+def retry(root, task_id, agent=None, bot=None):
     """Keep the failed attempt for inspection; a fresh workspace and session for this item."""
     folder = directory(root, task_id)
     with _lock(folder.parent, folder.name + '.retry.lock'):
         saved = read_json(folder / 'receipt.json', {})
         if saved.get('result') not in FAILED:
             raise RemError('Only a failed or stopped task can be retried')
-        work = unfinished(root, saved['key']) if '\n' in saved['key'] else investigation(root, saved['key'])
+        if saved.get('answer_q') and not saved.get('started_at'):
+            from .task_questions import deliver
+            return deliver(root, task_id, retry=True)
+        bot = bot or saved.get('bot')
+        if bot and agent is None and not saved.get('resume_session'):
+            from .bots import runtime
+            agent = runtime(root, bot)
+        if saved['key'].startswith(('message:', 'answer:')):
+            fields = ('answer_q', 'answered_at', 'decision_task') if saved.get('answer_q') else (
+                'resume_cwd', 'resume_session', 'decision_task')
+            work = {**saved, 'task': {'prompt': saved['prompt']},
+                    'continuation': {k: saved[k] for k in fields if k in saved}}
+        else:
+            work = unfinished(root, saved['key']) if '\n' in saved['key'] else investigation(root, saved['key'])
         history = folder.parent / 'history'
         history.mkdir(exist_ok=True, mode=0o700)
         archived = history / f"{folder.name}-{time.time_ns()}"
         folder.rename(archived)
         _archive_receipt(saved, folder, archived)
-        receipt = reserve(root, work, by='owner', agent=agent or saved.get('agent', 'codex'))
+        receipt = reserve(root, work, by='owner', agent=agent or saved.get('agent', 'codex'), bot=bot)
         receipt['attempt'] = saved.get('attempt', 0) + 1
         write_json(Path(receipt['receipt']), receipt)
-        return start(root, receipt['id'], agent)
+        if receipt.get('answer_q'):
+            from .task_questions import deliver
+            return deliver(root, receipt['id'])
+        return start_handoff(root, receipt, agent)
 
 
 def _archive_receipt(saved, folder, archived):
     for field in ('receipt', 'deliverable', 'last_message', 'log', 'cwd'):
-        if saved.get(field):
+        if saved.get(field) and Path(saved[field]).is_relative_to(folder):
             saved[field] = str(archived / Path(saved[field]).relative_to(folder))
     if saved.get('repository'):
         _git('-C', saved['repository'], 'worktree', 'repair', str(archived / 'work'))

@@ -746,7 +746,7 @@ def test_a_host_that_died_soon_after_open_started_it_names_its_log(host, cache, 
 
 
 
-def test_the_hosts_minute_tick_does_not_make_a_quiet_hour_rebuild(host, cache, clock, monkeypatch):
+def test_the_hosts_minute_tick_only_rebuilds_a_quiet_page_at_its_age_limit(host, cache, clock, monkeypatch):
     """approvals.release takes the lock each minute and rewrites its owner file."""
     from connectonion.rem import approvals
     cookie = f"co_rem={host.token}"
@@ -762,7 +762,9 @@ def test_the_hosts_minute_tick_does_not_make_a_quiet_hour_rebuild(host, cache, c
         clock[0] += 60
         approvals.release(host.root)                         # the Host's minute clock
         call(host.routes, "GET", "/rem/version", cookie=cookie)
-    assert renders == []
+        if minute < 30:
+            assert renders == []
+    assert len(renders) == 1
 
 
 def test_the_hand_to_claude_button_reaches_dispatch_with_claude(host, monkeypatch):
@@ -1034,3 +1036,90 @@ def test_today_answers_the_displayed_local_task_once(host, monkeypatch, sqlite):
     assert saved["status"] == "done" and saved["asking"] is None
     assert [dict(event["keys"])["value"] for event in saved["history"] if event["verb"] == "answer"] == ["Keep"]
     assert task_questions.pending(host.root) == []
+
+
+def test_old_first_paint_dates_the_saved_build_and_remote_snapshot(host, cache, clock):
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(clock[0] - 1801, timezone.utc).isoformat()
+    version = reader.reader_version(host.root)
+    reader._publish(host.root, {"live": reader._render(host.root, "live", stamp)}, version)
+    page, building = reader.cached_page(host.root, "live.html")
+    assert building and 'id="rem-build-time"' in page.partition('<div class="app">')[0]
+    assert stamp in page.partition('<div class="app">')[0]
+    remote = reader._render(host.root, "remote", stamp)[0][reader.REMOTE_PAGE]
+    assert 'id="rem-build-time"' in remote.partition('<div class="app">')[0]
+
+
+def test_stale_file_fallback_polls_for_its_live_replacement(host, cache, clock):
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(clock[0] - 1900, timezone.utc).isoformat()
+    reader._replace(reader._cached(host.root, "file.html"),
+                    f'<body><script>const REM = {{"as_of": "{stamp}", "live": false}}</script></body>')
+    page, building = reader.cached_page(host.root, "live.html")
+    assert building and '/rem/version' in page and 'location.reload()' in page
+
+
+def test_midnight_first_paint_uses_notebook_timezone(host, cache, clock, monkeypatch):
+    from datetime import datetime
+    from connectonion.rem import service
+    from connectonion.rem.config import set_config
+    set_config(host.root, ['schedule.timezone', 'Australia/Sydney'])
+    # Two minutes apart, the same UTC day and different local days.
+    stamp = '2026-12-10T12:59:00+00:00'
+    clock[0] = datetime.fromisoformat(stamp).timestamp()
+    monkeypatch.setattr(service, 'now', lambda: datetime.fromtimestamp(clock[0], datetime.fromisoformat(stamp).tzinfo))
+    reader._publish(host.root, {'live': reader._render(host.root, 'live', stamp)}, reader.reader_version(host.root))
+    clock[0] += 120
+    page, rebuilding = reader.cached_page(host.root, 'live.html')
+    assert rebuilding and '2026-12-10 23:59' in page.partition('<div class="app">')[0]
+
+
+def test_first_paint_dates_the_html_when_manifest_has_advanced(host, cache, clock, monkeypatch):
+    from datetime import datetime, timezone
+    old = datetime.fromtimestamp(clock[0] - 3600, timezone.utc).isoformat()
+    fresh = datetime.fromtimestamp(clock[0], timezone.utc).isoformat()
+    reader._publish(host.root, {'live': reader._render(host.root, 'live', old)}, reader.reader_version(host.root))
+    old_manifest = reader._manifest(host.root)
+    reader._publish(host.root, {'live': reader._render(host.root, 'live', fresh)}, reader.reader_version(host.root))
+    new_manifest = reader._manifest(host.root)
+    manifests = iter([old_manifest])
+    monkeypatch.setattr(reader, '_manifest', lambda root: next(manifests, new_manifest))
+    page, _ = reader.cached_page(host.root, 'live.html')
+    assert 'id="rem-build-time"' in page.partition('<div class="app">')[0]
+
+
+def test_bot_handoff_and_composer_use_the_card_and_leave_a_conversation(host, monkeypatch):
+    from connectonion.rem import bots, tasks, task_records
+    from connectonion.rem.files import Notebook
+    bots.provision(host.root)
+    book = Notebook(host.root)
+    path = "bots/correspondence.md"
+    book.write(path, book.read(path).replace("harness: codex", "harness: claude"))
+    key = "people/fern.md\nReply to Fern"
+    work = dict(key=key, keys=[key], record="people/fern.md", title="Fern", text="Reply to Fern")
+    monkeypatch.setattr(tasks, "unfinished", lambda root, k: work)
+    monkeypatch.setattr(tasks, "start", lambda root, id, agent=None: tasks.status(root, id))
+    monkeypatch.setattr(reader, "owner_changed", Mock())
+    bot = "bots/correspondence"
+    def post(path, **body):
+        status, _, data = call(host.routes, "POST", path, cookie=f"co_rem={host.token}",
+                               body=json.dumps(dict(bot=bot, **body)).encode())
+        assert status == 200, data
+        return json.loads(data)
+    receipt = post("/rem/task", action="run", key=key)
+    assert (receipt["bot"], receipt["agent"]) == (bot, "claude")
+    task, = task_records.listing(host.root)
+    assert task["bot"] == bot
+    message = post("/rem/bots", action="message", text="Find an earlier slot")
+    assert message["prompt"] == "Find an earlier slot" and message["agent"] == "claude"
+    assert "Find an earlier slot" in (host.root / ".state/bots/correspondence/messages.jsonl").read_text()
+    assert [m["kind"] for m in bots.conversations(host.root)[bot]] == ["hand", "message"]
+
+
+def test_live_build_time_uses_published_generation(host, cache, clock):
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(clock[0] - 3600, timezone.utc).isoformat()
+    html = '<body>const REM = {"as_of":"2099-01-01T00:00:00Z"}</body>'
+    reader._publish(host.root, {'live': ({'live.html': html}, stamp, 1)}, reader.reader_version(host.root))
+    page, _ = reader.cached_page(host.root, 'live.html')
+    assert stamp in page

@@ -25,6 +25,7 @@ from httpx import RequestError
 from ..provider_credentials import ProviderCredentialError
 
 from .config import describe_levels, prepare, read_config, validate
+from .schedule import publish_after_round
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 from .mail import collect_mail
 from .mail_archive import archive_state, resume_stalled
@@ -84,7 +85,7 @@ MAX_LOOKBACK_DAYS = {"codex": 180, "claude-code": 180, "gmail": 730, "outlook": 
 READABLE = (*KINDS, *MAIL_KINDS, *CHAT_KINDS)
 
 
-def _is_default_owner_root(root: Path) -> bool:
+def is_default_owner_root(root: Path) -> bool:
     """True only for the owner's default ~/.co/rem notebook; custom/temp roots never inherit HOME defaults (#3375)."""
     return Path(root).expanduser().resolve() == (Path.home() / ".co" / "rem").resolve()
 
@@ -95,7 +96,7 @@ def subscriptions(root: Path) -> dict:
         raise RemError("Invalid subscriptions file; preserve it for diagnosis")
     since = (now() - timedelta(days=DEFAULT_LOOKBACK_DAYS)).isoformat()
     _home_wechat_ready = (Path.home() / ".co" / "wechat" / "keys.json").is_file()
-    _wechat_ready = _home_wechat_ready and _is_default_owner_root(root)
+    _wechat_ready = _home_wechat_ready and is_default_owner_root(root)
     defaults = {
         "codex": {"id": "codex", "kind": "codex", "root": str(codex_sessions_root()),
                   "project": None, "since": since, "max_lookback_days": MAX_LOOKBACK_DAYS["codex"],
@@ -131,7 +132,7 @@ def subscriptions(root: Path) -> dict:
     # enabled and consented on the default owner notebook or a notebook that already explicitly stored a
     # wechat subscription (#3281, #3375). An explicit `co rem sources remove wechat` stays off.
     wechat = defaults["wechat"] = {**wechat_defaults, **defaults["wechat"]}
-    if (_home_wechat_ready and (_is_default_owner_root(root) or "wechat" in saved)
+    if (_home_wechat_ready and (is_default_owner_root(root) or "wechat" in saved)
             and wechat.get("chats") == ["*"] and not wechat.get("unsubscribed")):
         wechat["enabled"] = True
         wechat["consented"] = True
@@ -441,6 +442,7 @@ def _active_scheduled_run(root: Path):
                  and record.get("host") == host and record.get("pid") and _run_alive(record, boot)), None)
 
 
+@publish_after_round
 def run_scheduled(root: Path, operation) -> dict | None:
     """Claim the whole scheduled round, including the gaps between its model turns."""
     if _scheduled_slot(root) is None:
@@ -948,8 +950,10 @@ def _status(root: Path, *, include_quota: bool = False, include_coverage: bool =
     from .day_plan import status as day_plan_status
     # Counted once: the Budget line and the Investigate line's hold say the same number.
     budget = _quota_status(config, logs) if include_quota else None
+    stages = stage_status(root, config, logs, budget=budget)
+    backlog = next((row["waiting"] for row in stages if row["name"] == "Collect"), 0)
     return {"state": state, "tonight": night_summary(root),
-            "stages": stage_status(root, config, logs, budget=budget),
+            "stages": stages, **({"mail_backlog": backlog} if backlog >= 100 else {}),
             "calendar": calendar_status(root, config),
             "day_plan": day_plan_status(root, str(today)),
             "tasks": {"auto": config["tasks"]["auto"]},
@@ -1055,17 +1059,56 @@ def _mailbox_lines(root: Path) -> dict:
 STALE_SOURCE_DAYS = 2
 
 
-def stale_sources(root: Path, logs: list[dict] | None = None) -> list[dict]:
-    """Each read source (mail, chat) that brought no new item for STALE_SOURCE_DAYS: since when, and why if known.
+def _session_import_issue(name, sub, progress, errors):
+    from .source import session_paths
+    row = {"source": name, "kind": sub["kind"], "fix": "session_import", "days": 0}
+    error = errors.get(name)
+    if error:
+        return {**row, "error": error}
+    if not sub.get("root"):
+        return None
+    directory = Path(sub["root"])
+    if directory.is_symlink() or not directory.is_dir():
+        return None
+    moment = now()
+    cutoff = moment - timedelta(days=STALE_SOURCE_DAYS)
+    last = progress.get("advanced_at", {}).get(name) or sub.get("consented_at")
+    if last and timestamp(last) > cutoff:
+        return None
+    files = progress.get("files", {})
+    # Format-5 notebooks predating advanced_at still have each imported file's mtime.
+    if not progress.get("advanced_at", {}).get(name) and any(
+            path.startswith(str(directory) + os.sep) and entry.get("mtime_ns", 0) > cutoff.timestamp() * 1e9
+            for path, entry in files.items()):
+        return None
+    start = moment - timedelta(days=progress.get("settings", {}).get("days", 180))
+    for path in session_paths(directory, sub["kind"]):
+        if path.is_symlink() or not path.is_file():
+            continue
+        stat = path.stat()
+        old = files.get(str(path), {})
+        if start.timestamp() <= stat.st_mtime <= cutoff.timestamp() and (
+                old.get("size"), old.get("mtime_ns")) != (stat.st_size, stat.st_mtime_ns):
+            return {**row, "last": last, "days": (moment - datetime.fromtimestamp(stat.st_mtime, timezone.utc)).days}
+    return None
 
-    The evidence is the run log itself, the same record `co rem logs` prints: the newest run whose batch
-    carried items from that source. A source that never brought anything is measured from its consent."""
-    from .chat import CHAT_KINDS
+
+def stale_sources(root: Path, logs: list[dict] | None = None) -> list[dict]:
+    """Session imports, mail headers and chat batches each have their own evidence."""
+    headers = read_json(state_path(root, "mail/headers.json"), {})
     logs = run_logs(root) if logs is None else logs
     held = read_json(state_path(root, "round-held.json"), {}).get("reason", "")
     rows = []
+    session_progress = None
     for name, source in subscriptions(root).items():
-        if source.get("kind") not in (*MAIL_KINDS, *CHAT_KINDS) or not source.get("enabled") or not source.get("consented"):
+        if source.get("kind") not in READABLE or source.get("unsubscribed") or not source.get("enabled") or not source.get("consented"):
+            continue
+        if source["kind"] in KINDS:
+            if session_progress is None:
+                session_progress = read_json(state_path(root, "sessions.json"), {})
+                import_errors = read_json(state_path(root, "session-import-errors.json"), {})
+            if issue := _session_import_issue(name, source, session_progress, import_errors):
+                rows.append(issue)
             continue
         last, failure = None, None
         for run in logs:  # newest first
@@ -1075,6 +1118,8 @@ def stale_sources(root: Path, logs: list[dict] | None = None) -> list[dict]:
                 break
             if failure is None:
                 failure = next((row for row in run.get("source_failures") or [] if row.get("source") == name), None)
+        if source["kind"] in MAIL_KINDS:
+            last = headers.get(name, {}).get("through") or last
         since = last or source.get("consented_at") or source.get("since")
         if not since:
             continue

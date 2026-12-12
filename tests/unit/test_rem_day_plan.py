@@ -286,3 +286,8 @@ def test_day_plan_real_shaped_saved_calendar_reaches_the_owner_reader_and_not_a_
     assert '"day_plan": null' not in render(tmp_path, live=True, local=True)
     shared = snapshot(tmp_path)
     assert shared['calendar'] is None and shared['day_plan'] is None and shared['shared'] is True
+
+
+def test_backlog_never_becomes_a_home_proposal():
+    day = plan(items=[item(0, bucket='backlog'), item(1, bucket='mine')])['days'][0]
+    assert [row['key'] for row in proposals(day)] == ['1']

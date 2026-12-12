@@ -5,9 +5,9 @@ Covers:
 2. [P1 #14] Dark/light .bau-bb-btn.primary, .bau-bb-btn.accent, .bau-bb-btn:disabled & .hyp .fc.sel text >= 4.5:1.
 3. [P0 #5] :root.calm vs .calm global layout collapse.
 4. [P0 #6] Command palette .palette .pl top border removal.
-5. [P0 #2] Mobile (<=880px) #view=open multi-select checkboxes, 44px crush fix, .bau-dirbar & .bau-who.
+5. [P0 #2] Mobile (<=880px) #view=open single check target, two tabs and readable names.
 6. [P0 #8 & P1 #20] Evidence drawer z-index, desktop .top & .ov-say width, action link gap, mobile sticky header height.
-7. [P1 #12, #15, #28] .bau-row.done-inline:hover, .bau-strip-btn.on.late, dark-slab light-mode contrast,
+7. [P1 #12, #15, #28] completed row under the pointer, .bau-strip-btn.on.late, dark-slab light-mode contrast,
    .sheet th .arrow, dark-mode mark highlight, .rem-activity spacing, .pd-card overflow/wrap, #approval-sheet mobile,
    openWriter mobile channel_defect Send dedupe, .ag-views centering, dvh/vh progressive fallbacks, 44px mobile targets,
    and :focus-visible rings on .tl-e.tl-open, .qcard.focal, .cal-scroll, .gx-search.
@@ -31,7 +31,7 @@ from rem_reader_notebook import build as build_fixture_notebook  # noqa: E402
 
 
 def _build_css_fixture(root: Path) -> None:
-    build_fixture_notebook(root, datetime(2026, 11, 22, tzinfo=timezone.utc))
+    build_fixture_notebook(root, datetime.now(timezone.utc))
     book = Notebook(root)
     # Add extra people to Fernhill Labs with structured units so org renders .ov-r6 with .ov-org-tree
     for slug, name, unit in [
@@ -271,60 +271,26 @@ def test_p0_bug5_and_bug6_root_calm_and_palette_pl(browser_ctx):
         ctx.close()
 
 
-def test_p0_bug2_mobile_open_view_multiselect_dirbar_and_who(browser_ctx):
+def test_p0_bug2_mobile_open_view_check_target_tabs_and_counterpart(browser_ctx):
     browser, html_path = browser_ctx
     ctx, page = _new_page(browser, html_path, 390, 844)
     try:
-        page.evaluate("() => { location.hash = '#view=open'; render(); }", isolated_context=False)
-        page.locator(".bau-open .bau-row").first.wait_for()
-        normal = page.evaluate(
-            """() => {
-              const dirs = [...document.querySelectorAll('.bau-dirbar .bau-dir')];
-              const dirBarRect = document.querySelector('.bau-dirs').getBoundingClientRect();
-              const chopped = dirs.some(d => d.scrollWidth > d.clientWidth + 1);
-              const thirdClipped = dirs.length >= 3 && dirs[2].getBoundingClientRect().right > dirBarRect.right + 2 && document.querySelector('.bau-dirs').scrollWidth <= document.querySelector('.bau-dirs').clientWidth;
-              const who = document.querySelector('.bau-row .bau-who');
-              const whoCs = getComputedStyle(who);
-              return {
-                dirCount: dirs.length,
-                chopped,
-                thirdClipped,
-                dirsRight: dirBarRect.right,
-                thirdRight: dirs[2]?.getBoundingClientRect().right || 0,
-                dirsOverflowX: getComputedStyle(document.querySelector('.bau-dirs')).overflowX,
-                whoDisplay: whoCs.display,
-                whoW: who.getBoundingClientRect().width
-              };
-            }""",
-            isolated_context=False,
-        )
-        assert not normal["chopped"], normal
-        assert normal["dirsRight"] <= 390 and (normal["thirdRight"] <= normal["dirsRight"] + 1 or normal["dirsOverflowX"] in ("auto", "scroll")), normal
-        assert normal["whoDisplay"] != "none" and normal["whoW"] > 30, normal
-
-        page.locator(".bau-mode-btn").click()
-        multi = page.evaluate(
-            """() => {
-              const row = document.querySelector('.bau-open.multi .bau-row');
-              const sel = row.querySelector('.bau-selbox');
-              const main = row.querySelector('.bau-main');
-              const selCs = getComputedStyle(sel);
-              const selRect = sel.getBoundingClientRect();
-              const mainRect = main.getBoundingClientRect();
-              return {
-                selDisplay: selCs.display,
-                selW: selRect.width,
-                selH: selRect.height,
-                mainW: mainRect.width,
-                mainLeft: mainRect.left,
-                selRight: selRect.right
-              };
-            }""",
-            isolated_context=False,
-        )
-        assert multi["selDisplay"] in ("inline-flex", "flex", "grid"), multi
-        assert multi["selW"] >= 44 and multi["selH"] >= 44, multi
-        assert multi["mainW"] >= 200 and multi["mainLeft"] >= multi["selRight"] - 2, multi
+        page.goto(html_path.as_uri() + "#view=open")
+        row = page.locator(".quiet-todo .waiting-row").first
+        row.wait_for()
+        tabs = page.get_by_role("tablist").get_by_role("tab")
+        assert tabs.count() == 2
+        for tab in tabs.all():
+            assert tab.evaluate("e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= 390")
+        assert page.locator(".bau-selbox,.bau-mode-btn").count() == 0
+        assert row.locator(".waiting-check").count() == 1
+        for control in row.locator(".waiting-check,.waiting-action,.waiting-more-menu summary").all():
+            bounds = control.bounding_box()
+            assert bounds["width"] >= 44 and bounds["height"] >= 44
+        who, subject = [row.locator(selector).bounding_box() for selector in (".waiting-name", ".waiting-subject")]
+        assert who["width"] > 30 and subject["width"] >= 200
+        assert subject["y"] >= who["y"] + who["height"] - 1
+        assert subject["x"] + subject["width"] <= 390
     finally:
         ctx.close()
 
@@ -426,19 +392,17 @@ def test_p1_bug12_15_28_specificity_dark_slab_contrast_and_micro_polish(browser_
     ctx, page = _new_page(browser, html_path, 1280, 800)
     try:
         page.evaluate(JS_CONTRAST_HELPERS, isolated_context=False)
-        # Check #view=open .done-inline:hover specificity
-        page.evaluate("() => { location.hash = '#view=open'; render(); }", isolated_context=False)
-        page.locator(".bau-open .bau-row .bau-circle").first.click()
-        done_row = page.locator(".bau-open .bau-row.done-inline").first
-        done_row.wait_for()
+        # Checking a row keeps it in place and exposes Undo, even under the pointer.
+        page.goto(html_path.as_uri() + "#view=open")
+        page.locator(".quiet-todo .waiting-check").first.click()
+        done_row = page.locator(".waiting-row.checked")
         done_row.hover()
-        hover_state = done_row.evaluate(
-            """row => ({
-              rest: getComputedStyle(row.querySelector('.bau-rest')).display,
-              acts: getComputedStyle(row.querySelector('.bau-hover-acts')).display
-            })"""
-        )
-        assert hover_state["rest"] in ("flex", "inline-flex") and hover_state["acts"] == "none", hover_state
+        assert done_row.get_by_role("button", name="Undo").is_visible()
+        assert done_row.locator(".waiting-subject").evaluate(
+            "e => getComputedStyle(e).textDecorationLine") == "line-through"
+        assert not done_row.locator(".waiting-menu").is_visible()
+        done_row.get_by_role("button", name="Undo").click()
+        assert page.locator(".waiting-row.checked").count() == 0
 
         # Check .bau-strip-btn.on.late, dark-slab light-mode contrast, .sheet th .arrow, dark-mode mark,
         # .rem-activity + .rem-activity, .pd-card, .ag-views button, and :focus-visible rings

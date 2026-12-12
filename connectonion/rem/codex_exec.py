@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ..codex_cli import resolve_codex
 from ..environment import subprocess_environment
+from .schedule import publish_after_round
 from .files import RemError, read_json, state_path, write_json
 
 # Leave room for overloaded machines; this bounds hangs, not normal startup.
@@ -173,6 +174,7 @@ def round_lock(root):
             _ROUND.reset(token)
 
 
+@publish_after_round
 def run_turn(root: Path, *, run=_execute) -> str:
     root = Path(root).resolve()
     try:

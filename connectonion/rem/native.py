@@ -23,6 +23,7 @@ from . import quota, runner, service
 from .config import read_config, saved as saved_config
 from .daily import record_cap_stop
 from ..environment import selected_command
+from .schedule import publish_after_round
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, atomic_write, maintenance_lock, read_json, state_path, write_json
 
 
@@ -517,6 +518,7 @@ def _watching(root):
         watcher.join()
 
 
+@publish_after_round
 def next_task(root, *, scheduled=False, discard=False, own=False, in_round=False):
     """`own`: the caller is the worker whose submit was just refused, so the
     pending task's claim is its own and the task is offered again (exec).

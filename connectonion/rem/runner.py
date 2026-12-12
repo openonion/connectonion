@@ -1888,6 +1888,10 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
     if summary:
         prompt = summary_prompt(directory) + POLICY
 
+    if stage in PAGE_WRITING_STAGES and (not candidate or record.startswith(('people/', 'orgs/', 'projects/'))):
+        from .headlines import page_note
+        prompt += page_note(notebook.root)
+
     metrics = {"stage": stage, "harness": config["runner"], "model": config["model"], "timeouts_retried": 0,
                "speed": config["speed"], "effort": worker_effort(config),
                "tier": "summary" if summary else "agent",

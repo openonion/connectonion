@@ -67,9 +67,15 @@ def stored(root) -> list[dict]:
 
 
 # The one-click fixes Today's line offers, by kind. Fixed commands only: the request names a kind, never a command.
-FIX_COMMANDS = {"key_capture": "co wechat key capture",
+FIX_COMMANDS = {"whatsapp_link": "co whatsapp listen", "key_capture": "co wechat key capture",
                 # A mailbox whose sign-in expired (#3524): Today's 「重新连接 Gmail」 opens the same login co auth does.
-                "gmail_auth": "co auth google", "outlook_auth": "co auth microsoft"}
+                "gmail_auth": "co auth google", "outlook_auth": "co auth microsoft",
+                **{name + "_auth": "co auth " + name for name in ("slack", "asana", "notion", "feishu", "lark")}}
+
+
+def fix_command(kind: str) -> str:
+    from ..environment import selected_command
+    return selected_command(FIX_COMMANDS[kind])
 
 
 def fix_kind(coverage: dict) -> str:
@@ -92,7 +98,7 @@ def open_fix(kind: str, *, session=None, runner=None, folder=None) -> dict:
     from .live_host import launch_session
     if kind not in FIX_COMMANDS:
         raise RemError(f"Unknown fix {kind!r}")
-    command = FIX_COMMANDS[kind]
+    command = fix_command(kind)
     if (session or launch_session)() != "Aqua":
         return {"opened": False, "command": command, "why": "background"}
     script = Path(folder or tempfile.mkdtemp(prefix="co-rem-fix-")) / "co-rem-fix.command"

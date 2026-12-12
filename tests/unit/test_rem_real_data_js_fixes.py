@@ -16,7 +16,7 @@ from rem_reader_notebook import build as build_fixture_notebook  # noqa: E402
 
 
 def _build_js_fixture(root: Path) -> None:
-    build_fixture_notebook(root, datetime(2026, 11, 26, tzinfo=timezone.utc))
+    build_fixture_notebook(root, datetime.now(timezone.utc))
     book = Notebook(root)
     # Add a [sensitive] obligation with a verbatim quote to verify privacy redaction on #view=open
     book.write(
@@ -90,7 +90,7 @@ def _open(browser, html_path: Path, width: int = 1440, height: int = 900):
     return ctx, page
 
 
-def test_el_null_disabled_and_open_batch_and_detail_buttons(js_browser):
+def test_el_null_disabled_and_open_row_and_detail_buttons(js_browser):
     browser, html_path = js_browser
     ctx, page = _open(browser, html_path)
     try:
@@ -100,26 +100,23 @@ def test_el_null_disabled_and_open_batch_and_detail_buttons(js_browser):
               const btn = el('button', { disabled: null, 'aria-current': null, title: null, text: 'Click' });
               location.hash = '#view=open';
               render();
-              document.querySelector('.bau-mode-btn').click();
-              const boxes = [...document.querySelectorAll('.bau-open.multi .bau-selbox')];
-              boxes.slice(0, 2).forEach(b => b.click());
-              const batchBtns = [...document.querySelectorAll('.bau-batchbar .bau-bb-btn:not(.exit)')].filter(b => !b.textContent.includes('Codex'));
-              const disabledNullCount = [...document.querySelectorAll('[disabled=\"null\"], [aria-current=\"null\"], [title=\"null\"]')].length;
-              const batchEnabled = batchBtns.every(b => !b.disabled);
-
-              openMultiMode = false;
-              openSelected.clear();
-              const entries = threadEntries().filter(e => waitingOnYou(e));
-              location.hash = openHref({ item: doneKey(entries[1] || entries[0]) });
+              const rows = [...document.querySelectorAll('.quiet-todo .waiting-row')];
+              const row = rows[0];
+              row.querySelector('summary').click();
+              const snooze = row.querySelector('.waiting-menu button'), check = row.querySelector('.waiting-check');
+              const singleCheck = rows.every(r => r.querySelectorAll('.waiting-check').length === 1);
+              const enabled = !check.disabled && !snooze.disabled && row.querySelector('details').open;
+              const disabledNullCount = document.querySelectorAll('[disabled="null"],[aria-current="null"],[title="null"]').length;
+              location.hash = row.querySelector('.waiting-menu a').hash;
               render();
-              const navBtns = [...document.querySelectorAll('.bau-detail .bau-dnav button, .bau-detail .agent-dock button')];
-              const anyDetailNullDisabled = navBtns.some(b => b.getAttribute('disabled') === 'null');
+              const navBtns = [...document.querySelectorAll('.bau-detail .bau-dnav button')];
+              const anyDetailNullDisabled = !!document.querySelector('.bau-detail button[disabled="null"]');
               return {
                 btnDisabled: btn.disabled,
                 btnHasAria: btn.hasAttribute('aria-current'),
                 disabledNullCount,
-                batchCount: batchBtns.length,
-                batchEnabled,
+                rows: rows.length, singleCheck, enabled,
+                navDisabled: navBtns.map(b => b.disabled),
                 anyDetailNullDisabled
               };
             }""",
@@ -127,7 +124,8 @@ def test_el_null_disabled_and_open_batch_and_detail_buttons(js_browser):
         )
         assert res["btnDisabled"] is False and res["btnHasAria"] is False, res
         assert res["disabledNullCount"] == 0, res
-        assert res["batchCount"] >= 4 and res["batchEnabled"] is True, res
+        assert res["rows"] >= 2 and res["singleCheck"] and res["enabled"], res
+        assert res["navDisabled"] == [True, False], res
         assert res["anyDetailNullDisabled"] is False, res
     finally:
         ctx.close()

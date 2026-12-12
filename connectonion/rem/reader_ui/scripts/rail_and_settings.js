@@ -3,7 +3,7 @@ function route() {
   const hash = typeof location !== "undefined" ? location.hash : "";
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   return { record: params.get("r"), category: params.get("c"), query: params.get("q"), related: params.get("related") || "", heading: params.get("h"),
-    view: params.get("view"), project: params.get("project"), reviews: params.has("reviews"),
+    view: params.get("view"), task: params.get("task"), project: params.get("project"), reviews: params.has("reviews"),
     ...Object.fromEntries(["find", "agent", "when", "from", "to", "person", "tag", "outcome", "dir", "item"].map(key => [key, params.get(key) || ""])) };
 }
 function railActive() {
@@ -115,12 +115,13 @@ function railPlaces(active) {
 // Home and the To-do list once anything has waited on you (a thread or a task, open or done, so clearing every ask
 // keeps them and their empty states).
 function railHas(key) {
+  if ((key === "today" || key === "open") && connectionTasks().length) return true;
   return key === "today" || key === "open" ? threadEntries().length > 0 : true;
 }
 // Which place holds a route (#3707): Today is Home, lit on the logo; what waits on you is the To-do list; our Bots
 // are Bots; agent sessions are memory like everything else the notebook knows; Keys, devices and agents are
 // machinery in Settings and light no place, like search and the skin guide.
-const BOT_KEYS = ["bots"], NO_PLACE = ["today", "open", "keys", "devices", "agents", "search", "skin-guide"];
+const BOT_KEYS = ["bots"], NO_PLACE = ["today", "open", "keys", "devices", "agents", "search", "skin-guide", "connections"];
 function railPlace(key) {
   return BOT_KEYS.includes(key) ? "bots" : NO_PLACE.includes(key) ? key : "memory";
 }
@@ -148,27 +149,30 @@ function memoryHub() {
   const changes = el("a", { href: "#view=changes", class: "hub-link" }, [icon("activity"), el("span", { class: "hub-name", text: t("Memory changes") })]);
   hubPage(t("Memory"), MEMORY_SECTIONS, [el("div", { class: "hub-top" }, [find, graph])], [changes]);
 }
-// Bots (#3707, #3636), laid out as Orca's Bots list (owner, 2026-12-10): one row a Bot, its picture, its name and one
-// line on where its work stands (what needs you, what it is working on, or what it did last), with the time. None yet
-// is said plainly, with how they come, rather than an empty list.
-const BOT_STATES = [["needs_you", "Needs you"], ["in_progress", "In progress"], ["planned", "Planned"], ["done", "Done"]];
-function botWork(r) { return (REM.bot_work || {})[r.path] || []; }
+// Each card opens one conversation. Task decisions are shared with To-do.
+function botId(r) { return r.path.replace(/\.md$/, ""); }
+function botMessages(r) {
+  return (REM.bot_chats?.[botId(r)] || []).filter(m => privacyLevel !== "public" || !hasPrivacy(m.text));
+}
+function botMessageText(m) {
+  if (m.kind === "hand") return t("Over to you: {task}", {task: m.text});
+  if (m.retry && m.text) return m.text;
+  if (m.kind === "started") return t("Started working.");
+  if (m.kind === "done") return t("Done");
+  if (["stopped", "timed-out", "failed"].includes(m.kind)) return t("I could not finish this time.");
+  return m.kind === "step" ? taskStep({step: {summary: m.text}}) : m.text;
+}
 function botAvatar(r) { return el("span", { class: "bot-avatar bot-" + (r.bot?.role || "custom"), "aria-hidden": "true" }, [icon(r.bot?.icon || "bot")]); }
-// The one line under a Bot's name, as Orca's: what needs you first, then what it is doing, then the last thing done.
 function botLine(r) {
-  const work = botWork(r), count = state => work.filter(row => row.state === state).length;
-  const status = r.bot?.status || "active";
-  if (status !== "active") return [t(status === "paused" ? "Paused" : "Retired"), ""];
-  const parts = [["needs_you", "{n} needs you"], ["in_progress", "{n} working"], ["planned", "{n} planned"]]
-    .filter(([state]) => count(state)).map(([state, words]) => t(words, { n: count(state) }));
-  const last = work.find(row => row.state === "done");
-  return [parts.join(" · ") || last?.title || t("Ready"), (work[0]?.at || "").slice(0, 10)];
+  const last = botMessages(r).at(-1);
+  return [last ? botMessageText(last) : t("Ready"), last?.at || ""];
 }
 // The chief of staff first, then the specialists in the packs' order; a Bot of the owner's own making after them.
 const BOT_ROLES = ["context_manager", "correspondence", "research", "product", "code", "marketing", "creator_ops"];
 function botOrder(r) { const i = BOT_ROLES.indexOf(r.bot?.role); return i < 0 ? BOT_ROLES.length : i; }
 function botsHub() {
-  const bots = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
+  const lastTime = r => Date.parse(botMessages(r).at(-1)?.at) || 0;
+  const bots = [...inCategory("bots")].sort((a, b) => lastTime(b) - lastTime(a) || botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
   const main = document.getElementById("main");
   if (!bots.length) {
     const make = el("button", { type: "button", class: "btn-act", "data-action": "", text: t("Create the default Bots") });
@@ -195,27 +199,160 @@ function botCard(r) {
   const [line, when] = botLine(r), status = r.bot?.status || "active";
   return el("li", { class: "bot-card" + (status === "active" ? "" : " " + status) }, [
     el("a", { href: "#r=" + encodeURIComponent(r.path), class: "bot-row" }, [botAvatar(r),
-      el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: r.title }), el("span", { class: "bot-line", text: line })]),
-      when ? el("span", { class: "bot-when", title: calendarDate(when), text: skillAgo(when) }) : null].filter(Boolean))]);
+      el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: r.title.split(" · ")[0] }), el("span", { class: "bot-line", text: line })]),
+      REM.task_questions?.some(q => q.bot === botId(r)) ? el("span", {class: "bot-waiting", role: "img", "aria-label": t("Needs you")}) : null,
+      when ? el("time", { class: "bot-when", datetime: when, title: when, text: botTime(when) }) : null].filter(Boolean))]);
 }
-// A Bot's page is its Home, in Orca's order: what needs you, what it is doing, what is planned, what it finished; then
-// its automations; then its card, the role and the owner's notes it reads before every task.
+function botTime(at) {
+  return new Date(at).toLocaleString(uiLocale(), {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+}
+function resumeFailure(m) {
+  const reason = el("span", {role: "status", text: m.text || t("I could not finish this time.")});
+  const retry = liveHere() ? el("button", {type: "button", class: "btn-quiet", text: t("Retry")}) : null;
+  if (retry) retry.onclick = async () => {
+    retry.disabled = true;
+    const reply = await hostPost("/rem/task", {id: m.receipt, action: "retry"});
+    if (!reply.ok || reply.result === "failed") {
+      retry.disabled = false;
+      reason.textContent = reply.reason || reply.error || t("Could not do that. Try again.");
+    }
+  };
+  return el("div", {}, [reason, retry]);
+}
+function botBubble(m, draw, avatar, progress) {
+  const owner = ["hand", "answer", "message"].includes(m.kind);
+  const text = botMessageText(m);
+  const question = m.kind === "ask" && REM.task_questions?.find(q => q.task === m.task && q.q === m.q);
+  const body = m.kind === "hand" ? [el("span", {text}), el("a", {class: "bot-task-chip",
+    href: "#view=open&" + new URLSearchParams({task: m.task})}, [icon("list-todo"), t("To-do")])] :
+    question ? taskQuestionRow(question, {compact: true, answered: draw}) :
+    m.retry ? resumeFailure(m) : el("span", {text});
+  return el("li", {class: "bot-bubble " + (owner ? "owner" : "bot")}, [avatar,
+    el("div", {class: "bot-turn" + (["step", "started"].includes(m.kind) ? " progress" : "")}, [
+      progress || body, m.kind === "completed" ? seeResult({id: m.receipt, title: text, result: "completed", report: m.report})[0] : null])]);
+}
+function botTurns(r, draw) {
+  const messages = botMessages(r);
+  const finished = new Set(messages.filter(m => ["completed", "failed", "stopped", "timed-out"].includes(m.kind)).map(m => m.receipt));
+  const steps = new Map();
+  for (const m of messages) {
+    if (m.kind !== "step" || !m.receipt || !finished.has(m.receipt)) continue;
+    if (!steps.has(m.receipt)) steps.set(m.receipt, []);
+    steps.get(m.receipt).push(m);
+  }
+  let previousBot = false;
+  return messages.flatMap(m => {
+    const group = m.kind === "step" && steps.get(m.receipt);
+    if (group && group[0] !== m) return [];
+    const progress = group && el("details", {}, [el("summary", {text: t(group.length === 1 ? "Took one step" : "Took {n} steps", {n: group.length})}),
+      ...group.map(step => el("div", {text: botMessageText(step)}))]);
+    const owner = ["hand", "answer", "message"].includes(m.kind);
+    const avatar = !owner && !previousBot ? botAvatar(r) : null;
+    previousBot = !owner;
+    return [botBubble(m, draw, avatar, progress)];
+  });
+}
+function botTodos() {
+  return threadEntries().filter(entry => waitingVisible(entry) && !isDone(entry) && !openSessionDone.has(doneKey(entry))
+    && !answered(entry) && !handed(rowTask(entry)));
+}
+function botComposer(r, refresh) {
+  const bot = botId(r), name = r.title.split(" · ")[0], live = liveHere();
+  const enabled = live && (r.bot?.status || "active") === "active";
+  const input = el("textarea", {rows: 1, disabled: !enabled, "data-keep": "bot-message:" + bot, placeholder: t("Ask {bot} to do something…", {bot: name}), "aria-label": t("Your message")});
+  const send = el("button", {type: "submit", class: "bot-send", disabled: true, "aria-label": t("Send"), text: "↑"});
+  const status = el("p", {role: "status", text: live ? "" : t("Send messages in the live reader.")});
+  const pickLabel = t("Pick an open to-do");
+  const plus = el("button", {type: "button", class: "bot-plus", disabled: !enabled, "aria-label": pickLabel,
+    "aria-expanded": "false", "aria-controls": "bot-picker", title: pickLabel, text: "+"});
+  const menu = el("div", {class: "bot-picker", id: "bot-picker", hidden: true});
+  const suggestions = el("div", {class: "bot-suggestions"});
+  function toggle(open) {
+    menu.hidden = !open;
+    plus.setAttribute("aria-expanded", String(open));
+  }
+  function choice(entry) {
+    const title = plainLine(waitingTitle(entry), privacyLevel === "all") || t("Private to-do");
+    const button = el("button", {type: "button", disabled: !enabled, title}, [icon(r.bot?.icon || "list-todo"), el("span", {text: title})]);
+    button.onclick = () => {
+      if (handed(rowTask(entry))) return;
+      toggle(false);
+      handOver(entry, bot, () => {
+        const task = rowTask(entry);
+        rebuild();
+        status.textContent = task?.sending ? taskStatus(task) : t(HAND_FAILED.get(obligationKey(entry))?.why || "");
+        if (task && !task.sending) refresh();
+      }, null, status);
+    };
+    return button;
+  }
+  function rebuild() {
+    const entries = botTodos();
+    suggestions.replaceChildren(...entries.filter(e => todayRow(e)?.recommended_bot === bot).slice(0, 3).map(choice));
+    if (menu.hidden) return;
+    menu.replaceChildren(el("strong", {text: pickLabel}), ...(entries.length ? entries.map(choice) : [el("p", {text: t("No open to-dos")})]));
+  }
+  rebuild();
+  plus.onclick = () => { toggle(menu.hidden); if (!menu.hidden) rebuild(); };
+  const form = el("form", {class: "bot-composer"}, [plus, input, send, menu]);
+  form.onfocusout = event => { if (!form.contains(event.relatedTarget)) toggle(false); };
+  form.onkeydown = event => { if (event.key === "Escape" && !menu.hidden) { toggle(false); plus.focus(); } };
+  input.oninput = () => { send.disabled = !enabled || !input.value.trim(); };
+  input.onkeydown = event => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (!send.disabled) form.requestSubmit();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (send.disabled || !input.value.trim()) return;
+    send.disabled = input.disabled = true;
+    const reply = await hostPost("/rem/bots", {action: "message", bot, text: input.value.trim()});
+    if (reply.ok) { input.value = ""; await refresh(); }
+    status.textContent = reply.ok ? "" : t(reply.error || "Could not do that. Try again.");
+    input.disabled = false;
+    input.oninput();
+    input.focus();
+  };
+  return el("div", {class: "bot-write"}, [form, status, suggestions]);
+}
 function botHome(r) {
-  const work = botWork(r), [line] = botLine(r);
-  const head = el("header", { class: "page-head bot-head" }, [botAvatar(r), el("div", {}, [el("h1", { text: r.title }), el("p", { class: "bot-line", text: line })])]);
-  const sections = BOT_STATES.map(([state, name]) => [name, work.filter(row => row.state === state)]).filter(([, rows]) => rows.length)
-    .map(([name, rows]) => el("section", { class: "bot-section" }, [el("h2", { class: "section", text: t(name) }),
-      el("ul", { class: "bot-items" }, rows.map(row => el("li", { class: "bot-item state-" + row.state }, [el("span", { class: "bot-dot", "aria-hidden": "true" }), el("span", { class: "bot-item-title", text: row.title }),
-        row.at ? el("span", { class: "bot-when", text: skillAgo(row.at.slice(0, 10)) }) : null].filter(Boolean))))]));
-  const automations = (r.bot?.automations || []).map(a => el("li", { class: "bot-item" }, [icon("clock"), el("span", { class: "bot-item-title", text: a.name }),
-    el("span", { class: "bot-when", text: a.when + " · " + t(a.on ? "On" : "Off") })]));
-  return el("article", { class: "bot-home" }, [
-    el("div", { class: "mobile-back" }, [el("a", { "data-list-back": "← ", href: "#view=bots" }, ["← " + t("Bots")])]), head,
-    ...(sections.length ? sections : [el("p", { class: "bot-empty", text: t("Nothing handed to this Bot yet.") })]),
-    automations.length ? el("section", { class: "bot-section" }, [el("h2", { class: "section", text: t("Automations") }), el("ul", { class: "bot-items" }, automations)]) : null,
-    el("section", { class: "bot-section bot-card-body" }, [el("h2", { class: "section", text: t("Notes and role") }),
-      el("div", { class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path) })])].filter(Boolean));
+  const bot = botId(r), name = r.title.split(" · ")[0], live = liveHere();
+  const details = el("details", {class: "bot-details"}, [
+    el("summary", {}, [botAvatar(r), el("h1", {text: name})]),
+    el("div", {class: "note", html: markdown(r.text.replace(/^# .*\n+/, ""), r.path)}),
+    ...(r.bot?.automations || []).map(a => el("p", {text: a.name + " · " + a.when + " · " + t(a.on ? "On" : "Off")})),
+    el("small", {text: t("Runs on {runtime}", {runtime: r.bot?.harness === "claude" ? "Claude" : "Codex"})})]);
+  const list = el("ol", {class: "bot-messages", "aria-label": t("Conversation")});
+  const draw = () => {
+    const atEnd = !list.children.length || list.scrollHeight - list.clientHeight - list.scrollTop < 48;
+    list.replaceChildren(...botTurns(r, draw));
+    if (atEnd) list.scrollTop = list.scrollHeight;
+  };
+  draw();
+  requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
+  const refresh = async () => {
+    const reply = await hostPost("/rem/bots", {action: "conversation", bot});
+    if (!reply.ok || !list.isConnected) return;
+    if (JSON.stringify(reply.messages) === JSON.stringify(botMessages(r)) && JSON.stringify(reply.questions) === JSON.stringify(REM.task_questions)) return;
+    REM.bot_chats ||= {};
+    REM.bot_chats[bot] = reply.messages;
+    REM.task_questions = reply.questions;
+    draw();
+  };
+  if (live) setTimeout(async function follow() {
+    if (!list.isConnected) return;
+    await refresh();
+    if (list.isConnected) setTimeout(follow, 5000);
+  }, 5000);
+  return el("article", {class: "bot-home"}, [
+    el("div", {class: "mobile-back"}, [el("a", {href: "#view=bots", text: "← " + t("Bots")})]), details, el("h2", {class: "bot-prompt", text: t("What should I do today?")}), list, botComposer(r, refresh)]);
 }
+Object.assign(UI.zh, {"{n} Bots": "{n} 个 Bot", "Over to you: {task}": "交给你：{task}", "Started working.": "开始处理了。", "Conversation": "对话",
+  "I could not finish this time.": "这次未能完成，可以重试。", "Runs on {runtime}": "运行在 {runtime}",
+  "What should I do today?": "今天要我做什么？", "Ask {bot} to do something…": "让 {bot} 做点什么…",
+  "Pick an open to-do": "从待办里选一件", "No open to-dos": "没有待办事项", "Private to-do": "私密待办", "Took {n} steps": "做了 {n} 步", "Took one step": "做了 1 步",
+  "Send messages in the live reader.": "在实时页面里发送"});
 function railCell(tag, attrs, picture, name, word = name, badge = null) {
   const spoken = name.startsWith(word) ? name : word + " · " + name;
   return el(tag, { ...attrs, "aria-label": spoken, "data-name": name, ...(word === name ? {} : { title: name }) },
@@ -275,7 +412,7 @@ function renderRail(routeKey) {
   else brand?.removeAttribute("aria-current");
   nav.replaceChildren(...cells, ...railMore([], active));
   fitRail();
-  renderRailEnd(ownerOpen, routeKey === "skin-guide");
+  renderRailEnd(ownerOpen, ["skin-guide", "connections"].includes(routeKey));
   // The phone has no rail mark, so its tab bar names Home first.
   renderTabbar(ownerOpen ? "owner" : active, (railHas("today") ? [homePlace()] : []).concat(places).slice(0, 4), mine);
   renderLangToggle();
@@ -333,9 +470,13 @@ function keysLink() {
 }
 function openSettings() {
   askTranslateStatus();
-  askModels();
+  refreshConnections();
   const sheet = document.getElementById("settings");
-  if (!sheet.open) sheet.showModal();
+  if (!sheet.open) {
+    const advanced = sheet.querySelector(".settings-advanced");
+    if (advanced) advanced.open = false;
+    sheet.showModal();
+  }
 }
 // Settings replaces the radio groups after a choice. The click handlers restore focus on the new selection.
 function settingsRadioKeys(event, columns = 1) {
@@ -411,11 +552,12 @@ function renderSettings() {
   };
   skinRow.classList.add("skin-settings-row");
   skinRow.append(guide);
-  foot.replaceChildren(
-    row("Interface language", languageSwitch),
-    el("section", { class: "settings-appearance", "aria-labelledby": "appearance-title" }, [
-      el("h3", { id: "appearance-title", text: t("Appearance") }), skinRow, row("Theme", themeSwitch), row("Reduce motion", motion)
-    ]),
+  const advancedOpen = foot.querySelector(".settings-advanced")?.open;
+  const summary = connectionSummary();
+  const language = row("Interface language", languageSwitch);
+  const theme = row("Theme", themeSwitch);
+  const advanced = el("details", { class: "settings-advanced", open: advancedOpen }, [
+    el("summary", { text: t("Advanced") }), skinRow, row("Reduce motion", motion),
     // replaceChildren writes a null as the word "null": the rows only the live page has are left out instead.
     notebookLanguages(), ...[translating && row("Translate pages", translating), ignoredSendersList()].filter(Boolean),
     ...[modelsSection()].filter(Boolean),
@@ -424,7 +566,11 @@ function renderSettings() {
     el("div", { class: "memory-legend" }, [el("span", { class: "memory-legend-dot", "aria-hidden": "true", text: "●" }), " " + t("updated last night") + "  ",
       el("span", { class: "uncertain-marker", "aria-hidden": "true", text: "◌" }), t("not confirmed by sources")]),
     el("div", { class: "foot-line" }, [el("span", { class: "foot-facts" }, [REM.version ? el("span", { class: "version", text: "co " + REM.version }) : null,
-      el("span", { class: "as-of", id: "rendered-at", text: t("Updated") + " " + asOf })]), shortcutsLink()]));
+      el("span", { class: "as-of", id: "rendered-at", text: t("Updated") + " " + asOf })]), shortcutsLink()])]);
+  advanced.ontoggle = () => {
+    if (advanced.open && !advancedOpen && !MODELS_BUSY) askModels();
+  };
+  foot.replaceChildren(...[summary, language, el("div", { id: "settings-lang-progress" }, langParts().parts), theme, advanced].filter(Boolean));
   const state = document.getElementById("rem-state");
   state.replaceChildren(icon("moon"));
   state.setAttribute("aria-label", t("REM status") + " · " + words);
@@ -703,7 +849,7 @@ function overnightChange(claim) {
       claim.before ? " → " : "", claimValue(claim, r, true, true)]),
     el("a", { href: href(r) + "&h=src-" + (claim.sources || [""])[0].toLowerCase(), text: t("source"), title: t("Supported by the cited source") })]);
 }
-// What REM did overnight, one line per kind of work, each naming whom it was for.
+// What REM handled, one line per kind of work, each naming whom it was for.
 const NIGHT_DONE = [["prepared", "1 thing has a reply drafted", "{n} things have a reply drafted"],
   ["task", "Prepared 1 task", "Prepared {n} tasks"], ["no_reply", "1 thing needs no reply", "{n} things need no reply"],
   ["already_handled", "1 thing was already handled", "{n} things were already handled"],
@@ -713,14 +859,10 @@ const NIGHT_DONE = [["prepared", "1 thing has a reply drafted", "{n} things have
 // while the section below spoke only of reworded pages. Every kind counts items, so the lines add up to the
 // number; the people are named beside them. What REM could not draft is listed but is not "handled".
 function nightTally() {
-  // One number for what can go now: an item the owner must unblock is not counted here, so this tally and
-  // "Approve the {n} REM prepared" add up (owner, 2026-11-29: 6+4 next to a button saying 9).
-  const blocked = new Set((REM.approval_outcomes || []).filter(item => item.blocked).flatMap(item => item.keys || []));
-  const outcomes = [...new Map((REM.night_outcomes || []).map(o => [o.key, o])).values()]
-    .filter(o => !blocked.has(o.key)).filter(o => byPath(o.record) && !byPath(o.record).private);
+  const outcomes = [...new Map((REM.night_outcomes || []).map(o => [o.key, o])).values()];
   const kinds = NIGHT_DONE.map(([kind, one, many]) => {
-    const items = outcomes.filter(o => o.kind === kind), records = [...new Set(items.map(o => o.record))].filter(path => path !== REM.owner).map(byPath);
-    return { kind, records, text: n => t(n === 1 ? one : many, { n }), n: kind === "could_not_prepare" ? records.length : items.length };
+    const items = outcomes.filter(o => o.kind === kind), records = [...new Set(items.map(o => o.record))].filter(path => path !== REM.owner).map(byPath).filter(r => r && !r.private);
+    return { kind, records, text: n => t(n === 1 ? one : many, { n }), n: REM.night_counts ? (REM.night_counts[kind] || 0) : items.length };
   });
   // Replies REM sent itself after the 10-minute hold (direct send).
   const sent = [...new Set((REM.sent_by_rem || []).map(row => row.title).filter(Boolean))];
@@ -733,7 +875,7 @@ function nightDone(tally = nightTally()) {
   if (sent.length) rows.unshift(el("li", { "data-kind": "sent" }, [el("b", { text: t(sent.length === 1 ? "Replied to 1 person for you" : "Replied to {n} people for you", { n: sent.length }) }),
     el("span", { class: "who", text: sent.join(uiLanguage === "zh" ? "、" : ", ") })]));
   if (!rows.length) return null;
-  return el("section", { class: "night-done", "aria-label": t("What REM did overnight") }, [el("h2", { text: t("What REM did overnight") }), el("ul", {}, rows)]);
+  return el("section", { class: "night-done", "aria-label": t("What REM handled") }, [el("h2", { text: t("What REM handled") }), el("ul", {}, rows)]);
 }
 // The same tally as one sentence: "REM handled 6 things overnight: 3 things have a reply drafted; …".
 function nightTallyLine(tally = nightTally()) {
@@ -742,7 +884,7 @@ function nightTallyLine(tally = nightTally()) {
   const parts = [...(tally.sent.length ? [t(tally.sent.length === 1 ? "Replied to 1 person for you" : "Replied to {n} people for you", { n: tally.sent.length })] : []),
     ...tally.kinds.filter(kind => kind.kind !== "could_not_prepare" && kind.n).map(kind => kind.text(kind.n))].map(lower);
   const zh = uiLanguage === "zh";
-  return el("p", { class: "night-tally" }, [t(tally.n === 1 ? "REM handled 1 thing overnight" : "REM handled {n} things overnight", { n: tally.n })
+  return el("p", { class: "night-tally" }, [t(tally.n === 1 ? "REM handled 1 thing" : "REM handled {n} things", { n: tally.n })
     + (zh ? "：" : ": ") + parts.join(zh ? "，" : "; ") + (zh ? "。" : ".")]);
 }
 function nightNames(records) {

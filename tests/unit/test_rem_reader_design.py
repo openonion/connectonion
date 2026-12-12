@@ -33,7 +33,7 @@ def test_both_themes_define_every_colour_token():
     kinds = {f"--kind-{kind}" for kind in ("people", "orgs", "projects", "notes")}
     # #3362 (art director): the full-screen writer's backdrop is black at an alpha in both themes, never ink, which
     # turns near-white at night; so it is a colour defined in light and dark like the rest.
-    assert colours == {"--canvas", "--rail-bg", "--paper", "--raised", "--ink", "--grey", "--rule", "--well", "--green", "--on-green", "--red", "--amber", "--pencil", "--scrim",
+    assert colours == {"--bot-canvas", "--bot-bubble", "--canvas", "--rail-bg", "--paper", "--raised", "--ink", "--grey", "--rule", "--well", "--green", "--on-green", "--red", "--amber", "--pencil", "--scrim",
                        "--overlay", "--night", "--night-2", "--night-ink", "--night-sub", "--night-rule", "--viridian", "--viridian-bright", "--viridian-wash", "--rose-bright",
                        # #3524 (art director): a quiet-source warning on the always-dark night card; --amber is too dark there.
                        "--night-amber"} | kinds

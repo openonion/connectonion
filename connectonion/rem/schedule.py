@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextvars import ContextVar
+from functools import wraps
 from pathlib import Path
 
 from .files import RemError
@@ -472,6 +474,30 @@ class Systemd:
         return info
 
 
+_PUBLISHING_ROUND = ContextVar('rem_publishing_round', default=None)
+
+
+def publish_after_round(operation):
+    """Publish once after the outer round, including its final receipt and any nested turns."""
+    @wraps(operation)
+    def run(root, *args, **kwargs):
+        if _PUBLISHING_ROUND.get() == root or kwargs.get('in_round') or os.environ.get('CO_REM_TURN_ID'):
+            return operation(root, *args, **kwargs)
+        token = _PUBLISHING_ROUND.set(root)
+        try:
+            result = operation(root, *args, **kwargs)
+        finally:
+            _PUBLISHING_ROUND.reset(token)
+        outcome = result if isinstance(result, str) else (result or {}).get('outcome')
+        if outcome in ('completed', 'partial') or isinstance(result, dict) and (
+                result.get('reason') == 'round done' or result.get('nights')):
+            from .reader import refresh_remote
+            refresh_remote(root)
+        return result
+    return run
+
+
+@publish_after_round
 def exec_round(root, *, scheduled=True, stage=None, say=None):
     """One round under the notebook's turn lock; `busy`, with nothing started, when another run holds it."""
     from .catchup import resume
