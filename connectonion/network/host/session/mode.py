@@ -41,6 +41,7 @@ SERVER_OWNED_SESSION_KEYS = (
     "approval",
     "requester",
     "_host_auto_notice_sent",
+    "bot_card_rev",
 )
 
 
@@ -340,7 +341,7 @@ def claim_host_prompt(
             prompt=prompt,
             session=session,
             created=(current.created if current and current.created else now),
-            expires=now + result_ttl,
+            expires=None if metadata.get("bot") else now + result_ttl,
             metadata=metadata,
         )
 

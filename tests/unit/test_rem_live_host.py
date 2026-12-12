@@ -744,10 +744,9 @@ def test_an_agent_open_never_moves_the_host_and_a_busy_host_is_left_alone(startu
 @pytest.mark.parametrize("build", ["live", "file"])
 def test_manual_open_waits_for_the_installed_reader_build_when_a_page_is_saved(startup, monkeypatch, build):
     root = startup / "rem"
-    root.mkdir()
-    (root / "config.yaml").touch()
-    monkeypatch.setattr(reader, "_release", lambda: "0.0.1")
-    reader._publish(root, {build: ({f"{build}.html": "Previous reader"}, "", 0)}, [])
+    from connectonion.rem.config import prepare
+    prepare(root)
+    reader._publish(root, {build: ({f"{build}.html": "Saved reader"}, "", 0)}, reader.reader_version(root))
     queued = []
     monkeypatch.setattr(live_host, "_upgrade", lambda *a, **k: live_host.REPLACE)
     monkeypatch.setattr(reader, "owner_changed", lambda path: queued.append(path) or True)

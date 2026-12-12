@@ -315,7 +315,7 @@ def get_record(root: Path, record: str, *, privacy: str = "cover") -> dict | Non
         raw_text = book.read(record)
     except RemError:
         return None
-    if level == "public" and _privacy_kind(record, raw_text) == "private_page":
+    if level == "public" and _privacy_kind(record, raw_text, root) == "private_page":
         return None
     text = redact_text(raw_text, level)
     from .bots import parse_card

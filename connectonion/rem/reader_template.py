@@ -51,7 +51,7 @@ SCRIPT_PARTS: tuple[str, ...] = (
     "scripts/router_evidence_palette.js",
 )
 
-_CACHE: dict[Path, tuple[tuple[tuple[int, int], ...], str]] = {}
+_CACHE: dict[Path, tuple[tuple[tuple[str, int, int], ...], str]] = {}
 
 
 def ui_parts(ui_dir: Path | None = None) -> tuple[Path, ...]:
@@ -61,6 +61,14 @@ def ui_parts(ui_dir: Path | None = None) -> tuple[Path, ...]:
         *(base / rel for rel in STYLE_PARTS),
         *(base / rel for rel in SCRIPT_PARTS),
     )
+
+
+def part_stamp(parts):
+    stamp = []
+    for path in parts:
+        info = path.stat()
+        stamp.append((path.as_posix(), info.st_mtime_ns, info.st_size))
+    return tuple(stamp)
 
 
 def read_part(relative_path: str, ui_dir: Path | None = None) -> str:
@@ -73,7 +81,7 @@ def assemble_template(ui_dir: Path | None = None) -> str:
     """Assemble `reader_ui/` parts into one self-contained HTML template, cached by `(mtime_ns, size)`."""
     base = (ui_dir or Path(__file__).with_name("reader_ui")).resolve()
     parts = ui_parts(base)
-    stamp = tuple((p.stat().st_mtime_ns, p.stat().st_size) for p in parts)
+    stamp = part_stamp(parts)
     cached = _CACHE.get(base)
     if cached is not None and cached[0] == stamp:
         return cached[1]

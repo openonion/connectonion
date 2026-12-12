@@ -1544,7 +1544,7 @@ function sessionMessageLink(r, message, text) {
 function sessionQuote(text, level = "") {
   // A mark typed in the words labels the turn as its heading would (#3586): it used to be .private with no level,
   // which 遮敏感 never covered.
-  level = level || (/[\[［]sensitive[\]］]/i.test(text) ? "sensitive" : hasPrivacy(text) ? "personal" : "");
+  level = level || (/[\[［]#?sensitive[\]］]/i.test(text) ? "sensitive" : hasPrivacy(text) ? "personal" : "");
   return el("blockquote", { class: "session-quote" + (level ? " private" : ""), ...(level ? { "data-level": level } : {}), text });
 }
 function sessionFinalReply(r) {

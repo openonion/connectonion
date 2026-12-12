@@ -2687,7 +2687,9 @@ def test_hedged_lines_left_after_the_final_round_get_one_editing_turn_that_names
         if note.startswith("Editing round"):
             text = notebook.path("people/rowan.md").read_text()
             notebook.path("people/rowan.md").write_text(
-                text.replace("; whether it was sent is not established [1]", " [1]"))
+                text.replace("- 2026-03-01 asked for a deck; whether it was sent is not established [1]",
+                             "- Superseded: 2026-03-01 asked for a deck; whether it was sent is not established — "
+                             "Only the request is documented [1]\n- 2026-03-01 asked for a deck [1]"))
             return {"changed": ["people/rowan.md"], "usage": {"input_tokens": 7}, "report": "edited"}
         return {"changed": [], "usage": {"input_tokens": 5}, "report": "NO CHANGE"}
 
@@ -2698,7 +2700,7 @@ def test_hedged_lines_left_after_the_final_round_get_one_editing_turn_that_names
     assert "not established" in notes[-1] and "History" in notes[-1]
     assert carried[-1] == ["page", "round"]  # the page and the list, no evidence, no coverage
     assert out["hedged_lines"] == [1, 0]
-    assert "not established" not in inv.Notebook(root).read("people/rowan.md")
+    assert "- 2026-03-01 asked for a deck [1]" in inv.Notebook(root).read("people/rowan.md")
 
 
 def test_a_page_with_no_hedged_lines_gets_no_editing_turn(tmp_path, monkeypatch):
@@ -3037,7 +3039,7 @@ def test_an_investigated_page_that_loses_its_sources_is_restored(tmp_path):
               + '\n## Sources\n- [1] outlook:unsw-invitation\n\n'
               + 'Investigation: mapped 2026-10-16 · investigated 2026-10-16 (outlook)\n')
     notebook.write(record, before.replace('outlook:unsw-invitation', 'outlook:new-mail'))
-    reason, lost = inv._keep_unless_lost(notebook, record, before)
+    reason, lost = inv._round_loss(notebook, record, before)
     assert reason == "Maintenance kept 0 of the page's 1 cited sources; kept the old page"
     assert lost == []
     assert notebook.read(record) != before   # the caller decides when to restore
@@ -3065,8 +3067,6 @@ def test_a_final_round_that_guts_the_page_is_undone(tmp_path):
 
 def test_an_evidence_round_that_paraphrases_carried_quotes_is_restored_and_retried(tmp_path, monkeypatch):
     """connectonion (2026-10-15): round six left zero of round five's fifteen owner quotes."""
-    # Mechanical restore placed nothing here, so the repair turn is what is tested.
-    monkeypatch.setattr('connectonion.rem.page_review.restore_dropped', lambda before, after, exempt=frozenset(), **kw: after)
     notebook = inv.Notebook(_notebook(tmp_path, 'codex'))
     record = 'projects/co.md'
     notebook.stub_project(record, 'co', ['/w/co'])
@@ -3092,8 +3092,6 @@ def test_an_evidence_round_that_paraphrases_carried_quotes_is_restored_and_retri
 
 
 def test_a_round_repairs_its_carried_quotes_and_keeps_its_other_change(tmp_path, monkeypatch):
-    # Mechanical restore placed nothing here, so the repair turn is what is tested.
-    monkeypatch.setattr('connectonion.rem.page_review.restore_dropped', lambda before, after, exempt=frozenset(), **kw: after)
     notebook = inv.Notebook(_notebook(tmp_path, 'codex'))
     record = 'projects/example.md'
     notebook.stub_project(record, 'example', ['/work/example'])
@@ -3137,7 +3135,7 @@ def test_escaped_quotes_whitespace_and_case_do_not_count_as_lost_quotes(tmp_path
     after = before.replace('"', '\\"').replace('Keep this simple', 'KEEP  this\tsimple')
     after = after.replace('Read every source', 'READ every SOURCE')
     notebook.write(record, after)
-    assert inv._keep_unless_lost(notebook, record, before) == ('', [])
+    assert inv._round_loss(notebook, record, before) == ('', [])
 
 
 def test_the_round_note_keeps_earlier_quotes_word_for_word():
@@ -3177,8 +3175,6 @@ def test_org_gather_queries_each_distinct_server_term_once():
 
 
 def test_quote_loss_with_no_accepted_round_still_records_material_for_retry(tmp_path, monkeypatch):
-    # Mechanical restore placed nothing here, so the repair turn is what is tested.
-    monkeypatch.setattr('connectonion.rem.page_review.restore_dropped', lambda before, after, exempt=frozenset(), **kw: after)
     root = _notebook(tmp_path, 'codex')
     notebook, record = inv.Notebook(root), 'people/rowan.md'
     full = notebook.read(record).replace('## History\n',
@@ -3209,7 +3205,7 @@ def test_quote_retention_counts_distinct_carried_prose_quotes(tmp_path, quotes, 
     after = '# Quotes\n' + ''.join(f'- “quote {n}”\n' for n in range(kept))
     after += '- “new quote one”\n- “new quote two”\n'
     notebook.write(record, after)
-    reason, lost = inv._keep_unless_lost(notebook, record, before)
+    reason, lost = inv._round_loss(notebook, record, before)
     assert bool(reason) == restored
     assert bool(lost) == restored
     assert notebook.read(record) == after
@@ -3223,7 +3219,7 @@ def test_a_restore_never_brings_back_quotes_the_turns_audit_refuted(tmp_path, pa
     sound = before.replace('- “quote 0”\n', '').replace('- “quote 1”\n', '')
     after = sound.replace('“', '').replace('”', '') if paraphrase else sound
     notebook.write(record, after)
-    reason, lost = inv._keep_unless_lost(notebook, record, before, ['“quote 0”', '“quote 1”'])
+    reason, lost = inv._round_loss(notebook, record, before, ['“quote 0”', '“quote 1”'])
     assert bool(reason) == paraphrase
     assert not {'quote 0', 'quote 1'}.intersection(lost)
     if reason:
@@ -3351,6 +3347,9 @@ def test_a_short_person_page_gets_one_quote_turn_with_only_its_cited_originals(t
     page += '- [5] codex:avery:1 — 2026-10-02\n'
     hedged = page.replace('Avery discusses the pilot', 'The outcome is not established; Avery discusses the pilot')
     notebook.write(record, hedged)
+    title, lead = page.split('\n\n', 1)
+    marker = '- Superseded: The outcome is not established; Avery discusses the pilot with the user — Only the discussion is documented [1]'
+    page = title + '\n\n' + marker + '\n' + lead
     uncited = {'source': 'gmail:avery-uncited', 'role': 'other', 'text': 'Unrelated.'}
     parts = [[originals[0], uncited, originals[1]], [originals[2], continuation, originals[3], cited]]
     turns, progress = [], []
@@ -3469,7 +3468,7 @@ def test_no_synthesis_turn_when_no_part_round_changed_the_page(tmp_path):
     assert "skipped; no earlier round changed the page" in out["report"]
 
 
-def test_a_round_that_paraphrases_carried_quotes_gets_them_put_back_without_another_turn(tmp_path):
+def test_a_round_that_paraphrases_all_quotes_is_refused_after_a_failed_repair(tmp_path):
     """2026-10-20: two of four owner rounds were thrown away for dropping quotes, 7-15 minutes each."""
     notebook = inv.Notebook(_notebook(tmp_path, 'codex'))
     record = 'projects/example.md'
@@ -3487,12 +3486,11 @@ def test_a_round_that_paraphrases_carried_quotes_gets_them_put_back_without_anot
             notebook.write(record, full.replace('“', '').replace('”', ''))
         return {'changed': [record], 'usage': {'input_tokens': 5}}
 
-    out = inv.run_rounds(runner, notebook, record, lambda text: {'role': 'page', 'text': text}, [],
-                         [[{'source': 'codex:example:2', 'text': 'New material'}]], {})
-    page = notebook.read(record)
-    assert all(line.split(' (')[0][2:] in page for line in lines)
-    assert out['refused_rounds'] == [] and out['repaired_rounds'] == 0
-    assert not any(note.startswith('Repair') for note in notes)
+    with pytest.raises(inv.RemError, match="Round 1 rejected"):
+        inv.run_rounds(runner, notebook, record, lambda text: {'role': 'page', 'text': text}, [],
+                       [[{'source': 'codex:example:2', 'text': 'New material'}]], {})
+    assert notebook.read(record) == full
+    assert any(note.startswith('Repair') for note in notes)
 
 
 def test_the_editing_turn_puts_back_a_quote_and_source_it_deleted_with_a_hedge(tmp_path):
@@ -3708,7 +3706,7 @@ def test_an_investigated_page_is_appended_to_with_its_own_task_and_the_archive(t
     page = next(item for item in seen if item.get("role") == "page")
     assert page["append"] is True
     task = next(item for item in seen if item.get("source") == "investigation:append")
-    assert "Never remove" in task["text"] and "was" in task["text"] and "until" in task["text"]
+    assert "Markdown patch" in task["text"] and "Superseded:" in task["text"]
     assert str(root / ".state" / "mail") in task["text"]
     assert result["mode"] == "append"
 
@@ -3721,7 +3719,8 @@ def test_an_unfilled_page_and_a_rewrite_are_written_whole(tmp_path, monkeypatch)
                                  clients={}, subscriptions={}, mode=mode,
                                  runner=lambda notebook, items, config, stage: seen.extend(items) or {"changed": []})
         assert not any(item.get("source") == "investigation:append" for item in seen)
-        assert not next(item for item in seen if item.get("role") == "page").get("append")
+        page = next(item for item in seen if item.get("role") == "page")
+        assert page.get("rewrite") and not page.get("append")
         assert result["mode"] == "write"
 
 

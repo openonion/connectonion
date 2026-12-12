@@ -124,13 +124,14 @@ function threads(r) {
 // One merged row set for home, Open threads and the rail.
 function threadEntries() {
   const hide = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private");
-  const cacheKey = [REM.records?.length || 0, typeof detailReady !== "undefined" ? detailReady : false, uiLanguage, hide, Object.keys(REM.ignored_senders || {}).join(",")].join("|");
+  const cacheKey = [REM.records?.length || 0, typeof detailReady !== "undefined" ? detailReady : false, uiLanguage, typeof privacyLevel === "string" ? privacyLevel : hide, Object.keys(REM.ignored_senders || {}).join(",")].join("|");
   if (threadEntries.cached && threadEntries.cachedKey === cacheKey) return threadEntries.cached;
   if (REM.today_queue) {
     const records = new Map(listedRecords().map(r => [r.path, r]));
     const entries = new Map([...records.values()].flatMap(r => threads(r).items.map(t => [doneKey({r, t}), {r, t}])));
     const rows = REM.today_queue.map(row => {
       const record = records.get(row.record);
+      if (record?.privacy_tags?.length && pageCovered(record)) return null;
       const chosen = entries.get(row.key) || (record && {r: record, t: {text: row.text, originalText: row.text}});
       // A sender ignored since this page was built leaves at once; the next build leaves it out (today.py).
       if (!chosen || row.sender && REM.ignored_senders?.[row.sender]) return null;
@@ -587,7 +588,7 @@ function threadActions(entry, onPage = false, strip = false) {
   return el("div", { class: "thread-actions" }, [
     undo ? el("span", { class: "done-tag reader-status", text: stateWord(threadStates[doneKey(entry)]?.state, threadStates[doneKey(entry)]?.device)
       + " · " + fmtDate(calendarDay(threadStates[doneKey(entry)]?.at || REM.as_of)) }) : onPage ? quietOnly(primary) : primary,
-    ...(entry.t.returnedAt ? [el("span", { class: "done-tag reader-status", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done]);
+    ...(entry.t.returnedAt ? [el("span", { class: "done-tag reader-status", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done, entry.r?.text ? threadTagEditor(entry) : null]);
 }
 // Full-screen writing: the letter on the left, editable; on the right what the
 // owner needs to remember, the Chinese reading, and the cited messages.
@@ -1195,7 +1196,8 @@ function waitingOnYou(entry) {
 function threadCounts() {
   const limited = REM.public_threads_only || privacyLevel === "public";
   const counts = {...(limited ? REM.public_thread_counts : REM.thread_counts)};
-  const tasks = REM.shared ? 0 : (REM.connections || []).filter(row => row.task).length;
+  // Connection tasks are the owner's own machinery: never counted on a shared or public view, where they do not show.
+  const tasks = REM.shared || limited ? 0 : (REM.connections || []).filter(row => row.task).length;
   counts.mine += tasks;
   counts.open += tasks;
   // Apply only changes made since this build (Done, Undo, or a handoff on this tab).
@@ -1279,7 +1281,7 @@ function sourceSummary(r, src) {
   const written = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rest)?.[1] || "";
   // The note is a source's own words: its date is the row's date, not "observed ." left behind (rc34 hunt), and a
   // [personal]/[sensitive] mark on the line is never printed as text.
-  const note = rest.replace(/[\[［](?:personal|sensitive)[\]］]/gi, "").replace(/\b(?:observed|seen|written)\s+\d{4}-\d{2}-\d{2}\b/gi, "")
+  const note = rest.replace(/[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").replace(/\b(?:observed|seen|written)\s+\d{4}-\d{2}-\d{2}\b/gi, "")
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, "").replace(/\s*([;·,])(?:\s*[;·,])+/g, "$1").replace(/^[\s;·,.—–-]+|[\s;·,.—–-]+$/g, "");
   const kind = id ? sourceKind(id, context) : "other", parts = id.split(":"), scheme = parts[0].toLowerCase();
   let title = "", who = context ? sourceIdentity(context) : "", day = context?.time ? calendarDay(context.time) : written;
@@ -1800,16 +1802,18 @@ function changedValue(node, r, label) {
 }
 function weekChanges() {
   const asOf = new Date(REM.as_of).getTime() || Date.now(), since = asOf - 7 * DAY_MS, seen = new Map();
-  for (const run of REM.logs || REM.brief_logs || []) {
-    if (!(runTime(run) >= since)) continue;
-    const day = new Date(runTime(run)).toISOString().slice(0, 10);
-    for (const path of run.changed || []) { const r = byPath(path); if (r && (!seen.has(path) || seen.get(path).day < day)) seen.set(path, { r, day }); }
+  const visible = new Map(listedRecords().map(r => [r.path, r]));
+  for (const run of REM.week_additions || REM.logs || REM.brief_logs || []) {
+    const time = runTime(run);
+    if (!(time >= since && time < asOf + 1000)) continue;
+    const day = calendarDay(time);
+    for (const [path, count] of Object.entries(run.added_lines || {})) {
+      if (!visible.has(path) || !Number.isInteger(count) || count <= 0) continue;
+      const prior = seen.get(path);
+      seen.set(path, { r: visible.get(path), count: count + (prior?.count || 0), day: prior && prior.day > day ? prior.day : day });
+    }
   }
-  for (const r of listedRecords()) {
-    const m = /\b(?:investigated|updated|written)\s+(\d{4}-\d{2}-\d{2})/.exec((STAMP.exec(r.text) || [""])[0]);
-    if (m && new Date(m[1] + "T00:00:00").getTime() >= since && (!seen.has(r.path) || seen.get(r.path).day < m[1])) seen.set(r.path, { r, day: m[1] });
-  }
-  return [...seen.values()].filter(x => !x.r.catalog_parent && x.r.path !== "skills/catalog/index.md").sort((a, b) => b.day.localeCompare(a.day) || byActivity(a.r, b.r));
+  return [...seen.values()].sort((a, b) => b.day.localeCompare(a.day) || byActivity(a.r, b.r));
 }
 function listWords(words) {
   if (uiLanguage === "zh") return words.join("、");

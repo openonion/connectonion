@@ -21,6 +21,7 @@ from .scan import WORKTREE_FOLDER, is_repository, main_checkout, nameable, proje
 from .project_material import REDACTED, page_folders, page_for, retain_cited_sessions
 from .project_pages import CODE_CHURN_DAYS
 from .page_review import _plain, _quoted_in
+from .tags import PRIVATE
 
 AGENTS = {"codex": "Codex", "claude-code": "Claude Code"}
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+\b")
@@ -495,7 +496,6 @@ def _excerpt(text: str) -> str:
     return " ".join(re.sub(r"^> ?", "", text, flags=re.M).split())[:300]
 
 
-PRIVATE = re.compile(r"[\[［](?:sensitive|personal)[\]］]", re.I)
 
 
 def _first_line(text: str) -> str:
@@ -1048,8 +1048,16 @@ def promote_summaries(root: Path, plan: dict) -> list[str]:
     return changed
 
 
-def _save_summaries(root: Path, summaries: list[dict], settings: dict) -> list[str]:
-    return promote_summaries(root, prepare_summaries(root, summaries, settings))
+def summary_additions(root, plan):
+    from .page_runs import _added
+    book = Notebook(root)
+    counts = {}
+    for entry in plan["entries"]:
+        record = entry["snapshot"]["record"]
+        before = book.read(record) if book.exists(record) else ""
+        if lines := _added(before, entry["page"]):
+            counts[record] = len(lines)
+    return counts
 
 
 def summarise_sessions(root: Path, *, limit: int = 40, batch: int = 8, run=None, say=None) -> dict:
@@ -1082,7 +1090,10 @@ def summarise_sessions(root: Path, *, limit: int = 40, batch: int = 8, run=None,
         report["failed"] += len(chosen) - len(result["summaries"])
         with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
             if result["summaries"]:
-                record["changed"] += _save_summaries(root, result["summaries"], settings)
+                plan = prepare_summaries(root, result["summaries"], settings)
+                additions = summary_additions(root, plan)
+                record["changed"] += promote_summaries(root, plan)
+                record.setdefault("added_lines", {}).update(additions)
             record.update(items=record["items"] + len(chosen), usage=dict(report["usage"]), batches=report["batches"])
             if result.get("error"):
                 record.setdefault("errors", []).append(result["error"])

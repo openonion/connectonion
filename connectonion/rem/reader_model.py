@@ -15,13 +15,12 @@ from pathlib import Path
 from .files import ALIAS_LABELS, split_handles, state_path
 from .source import SESSION_SOURCE_PATTERN
 from .store_messages import archived_message, has_message_index
+from .tags import PRIVATE, privacy_level, page_privacy
 
 REFERENCE = re.compile(r"\[([^\]]+)\]\(([^)]+\.md)\)")
 CITATION = re.compile(r"\[(W?\d{1,3})\]")
 SOURCE = re.compile(r"^[ \t]*[-*][ \t]*\[(W?\d{1,3})\][ \t]+([a-z][\w-]*:[^\n]+?)(?=[ \t]+[—–][ \t]+|[ \t]*$)", re.I | re.M)
 ARCHIVED = re.compile(r"^## Sources\b", re.I | re.M)
-PRIVATE = re.compile(r"[\[［](?:sensitive|personal)[\]］]", re.I)
-SENSITIVE = re.compile(r"[\[［]sensitive[\]］]", re.I)
 WIKILINK = re.compile(r"\[\[((?:orgs|people|devices|projects)/[^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]")
 
 
@@ -219,7 +218,7 @@ def _relation(origin: str, target: str, line: str, kind: str) -> dict:
 def _level(text: str) -> str:
     """The strongest privacy mark on a line: the reader curtains a relation reason by it (#3425). The basis can be
     clipped before its mark, so the level is read from the whole line, not from what the card shows."""
-    return "sensitive" if SENSITIVE.search(text) else "personal" if PRIVATE.search(text) else ""
+    return privacy_level(text)
 
 
 def _forward_relations(origin: str, text: str, paths: dict, names: list[tuple[re.Pattern[str], str, str]]) -> dict:
@@ -293,14 +292,13 @@ def relationships(records: list[dict]) -> dict[str, list[dict]]:
     # Keep their explicit links, but avoid scanning every name in every stub.
     forward = {path: _forward_relations(path, row["text"], paths, unique if row.get("written", True) else [])
                for path, row in paths.items()}
-    private_topics = {path: _level(row['text'].split('\n', 1)[0]) for path, row in paths.items()
-                      if row['category'] == 'knowledge' and PRIVATE.search(row['text'].split('\n', 1)[0])}
+    page_levels = {path: page_privacy(path, row["text"]) for path, row in paths.items()}
     for origin, rows in forward.items():
         for target, relation in rows.items():
-            relation['private'] |= origin in private_topics or target in private_topics
-            topic = private_topics.get(origin) or private_topics.get(target) or ""
-            if topic == "sensitive" or (topic and not relation.get('level')):
-                relation['level'] = topic
+            levels = page_levels[origin] | page_levels[target]
+            if levels:
+                relation["private"] = True
+                relation["level"] = "sensitive" if "sensitive" in levels or relation["level"] == "sensitive" else "personal"
     found = {path: dict(rows) for path, rows in forward.items()}
     # Finish every page's own links before adding incoming navigation. Otherwise
     # a reverse hint can replace a later page's explicit link and its provenance.
@@ -584,7 +582,7 @@ def _conversation_message(root: Path, row, budget: int, private: bool) -> dict |
 
 
 def cited_conversations(root: Path, contexts: dict[str, dict], *, max_threads: int = 40,
-                        budget: int = 300_000, private: bool = False) -> dict[str, dict]:
+                        budget: int = 300_000, private: bool = False, excluded=()) -> dict[str, dict]:
     """Two archived neighbours on each side of each verified citation.
 
     Windows stay keyed by citation: pages citing different parts of the same
@@ -598,10 +596,11 @@ def cited_conversations(root: Path, contexts: dict[str, dict], *, max_threads: i
     db.row_factory = sqlite3.Row
     output: dict[str, dict] = {}
     try:
+        hidden_threads = {row["thread"] for source in excluded if (row := _cited_row(db, source)) is not None}
         threads = {}
         for source, context in contexts.items():
             row = _cited_row(db, source)
-            if row is not None and row["thread"] and row["thread"] == context.get("thread"):
+            if row is not None and row["thread"] and row["thread"] not in hidden_threads and row["thread"] == context.get("thread"):
                 threads.setdefault(row["thread"], []).append((source, row))
         ranked = sorted(threads, key=lambda thread: max(row["time"] or "" for _, row in threads[thread]), reverse=True)
         for thread in ranked[:max_threads]:
@@ -725,8 +724,7 @@ def session_detail(text: str, *, private: bool = False) -> dict:
         # A reply says back what it was asked: it takes its turn's level, and leaves a shared reader with it.
         if answer and (private or not (labelled or PRIVATE.search(answer))):
             turns.append({"id": f"session-reply-{index + 1}", "role": "assistant", "time": when.strip(), "text": answer,
-                          "level": level or ("sensitive" if re.search(r"[\[［]sensitive[\]］]", raw, re.I)
-                                             else "personal" if PRIVATE.search(raw) else "")})
+                          "level": level or privacy_level(raw)})
     reply = re.sub(r"^> ?", "", _section(text, "Final reply"), flags=re.M).strip()
     if reply and (private or not PRIVATE.search(reply)):
         turns.append({"id": "session-final", "role": "assistant", "time": facts.get("Ended", ""), "text": reply})

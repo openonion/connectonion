@@ -2,7 +2,7 @@
 
 import pytest
 
-from connectonion.rem.page_review import dropped, restore_dropped
+from connectonion.rem.page_review import dropped
 
 
 def page(line, sources='- [1] outlook:synthetic-1', lead=False):
@@ -16,14 +16,12 @@ def test_extended_quote_keeps_exact_payload_at_same_cited_original(extension, ci
     before = page('Nora received a promise: “I will reply after Friday” [1].', lead=True)
     after = page(f'- The user promised “I will reply after Friday{extension}” {cite}.')
     assert dropped(before, after) == []
-    assert restore_dropped(before, after) == after
 
 
 def test_extended_quote_resolves_renumbered_citation_and_markdown_link():
     before = page('“Send [Nora](../people/nora.md) the pilot price” [1].')
     after = page('“Send Nora the pilot price.” [7].', '- [7] outlook:synthetic-1')
     assert dropped(before, after) == []
-    assert restore_dropped(before, after) == after
 
 
 @pytest.mark.parametrize('old,new', [
@@ -37,16 +35,12 @@ def test_extension_never_erases_word_boundaries_spacing_case_or_qualifications(o
     before = page(f'“{old}” [1].')
     after = page(f'“{new}” [1].')
     assert f'Dropped quote the page had: “{old}”' in dropped(before, after)
-    result = restore_dropped(before, after)
-    assert f'“{old}”' in result and f'“{new}”' in result
-    assert dropped(before, result) == []
 
 
 def test_separate_quotes_cannot_jointly_preserve_a_payload():
     before = page('“Send Nora the pilot price” [1].')
     after = page('“Send Nora” [1], then “the pilot price.” [1].')
     assert dropped(before, after)
-    assert '“Send Nora the pilot price”' in restore_dropped(before, after)
 
 
 @pytest.mark.parametrize('line,sources', [
@@ -60,7 +54,6 @@ def test_source_identity_elsewhere_does_not_bind_the_extended_quote(line, source
     before = page('“Send Nora the pilot price” [1].')
     after = page(line, sources)
     assert 'Dropped quote the page had: “Send Nora the pilot price”' in dropped(before, after)
-    assert '“Send Nora the pilot price”' in restore_dropped(before, after)
 
 
 def test_missing_original_definition_cannot_authorize_extension():
@@ -91,7 +84,6 @@ def test_complete_space_containing_original_identity_survives_renumbering():
     before = page('“Send Nora the pilot price” [1].', f'- [1] {target} — old caption')
     after = page('“Send Nora the pilot price.” [7].', f'- [7] {target} — new caption')
     assert dropped(before, after) == []
-    assert restore_dropped(before, after) == after
 
 
 def test_definition_outside_sources_cannot_bind_a_quote():
@@ -123,21 +115,14 @@ def test_another_quote_citation_on_same_line_cannot_supply_continuity():
     assert dropped(before, after)
 
 
-def test_genuinely_lost_lead_is_restored_before_content_sections():
+def test_genuinely_lost_lead_is_named():
     before = page('Nora received a promise: “I will reply after Friday” [1].', lead=True)
     after = page('- Await a response [1].')
-    restored = restore_dropped(before, after)
-    assert restored.index('Nora received a promise') < restored.index('## Open threads')
-    assert '## Uncertainties\nUnknown\nNora received' not in restored
-    assert '- Await a response [1].' in restored
-    assert dropped(before, restored) == []
-    assert restore_dropped(before, restored) == restored
+    assert "Dropped quote the page had: “I will reply after Friday”" in dropped(before, after)
 
 
 def test_unchanged_quote_and_explicit_exemption_keep_existing_behavior():
     before = page('“Send Nora the pilot price” [1].')
     assert dropped(before, before) == []
-    assert restore_dropped(before, before) == before
     after = page('- Await a response [1].')
     assert dropped(before, after, {'Send Nora the pilot price'}) == []
-    assert restore_dropped(before, after, {'Send Nora the pilot price'}) == after

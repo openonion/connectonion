@@ -86,19 +86,12 @@ wrong and why, or a method that worked. It draws from at least two notebook page
 in `decisions/`, `sessions/` or `projects/`, named under `## Drawn from`.
 Principles still require three decisions; knowledge does not replace that rule.
 
-Investigate describes a subject from raw sources. Abstract learns from settled
-notebook experience. Abstract may create a knowledge page or append a clearly
-headed section to an existing one; it cannot rewrite, replace or delete any
-existing knowledge text, including Investigate's topic pages. Existing titles,
-sections and source definitions stay exactly as written.
-
-A knowledge page ends with one `## Sources`, so the file reads in the same order
-outside the reader (#3097). When the page already ends with `## Sources`, put
-the new section above it, with its own `### Drawn from`, and add its source
-definitions to the end of that one list, continuing its numbers. Only when the
-page has text after its `## Sources` (an Investigate topic page, or an older
-page) append the section at the end with its own `### Sources` and fresh
-citation numbers.
+Abstract writes a complete page for a new subject. For an existing knowledge,
+decision or principle page, the model writes a patch under the relevant section
+headings. A knowledge patch includes cited links to its two supporting pages
+under `## Drawn from` and definitions for new citation numbers under `## Sources`.
+The runner merges these into the existing page. Every untouched line retains
+its original wording, spacing and citation numbers.
 
 The decision quote rule also applies here: copy the owner's verbatim words into
 the body immediately followed by `[n]`, define each original source ID under

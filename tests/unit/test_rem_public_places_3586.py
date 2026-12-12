@@ -160,7 +160,7 @@ def test_one_item_with_three_covered_passages_is_one_control_and_one_tap_shows_a
       return { covered: li.querySelectorAll('.curtain:not(.lifted)').length, lifted: li.querySelectorAll('.curtain.lifted').length, more: li.querySelectorAll('.curtain-more').length }; }""")
     assert after == {"covered": 0, "lifted": 3, "more": 0}, after
     # The fixture's own labelled item is one control on its row too.
-    drawn = page.evaluate("""() => [...document.querySelectorAll('#main li.bau-row')].map(li => li.querySelectorAll('.curtain:not(.lifted)[role="button"]').length)""")
+    drawn = page.evaluate("""() => [...document.querySelectorAll('#main li.waiting-row')].map(li => li.querySelectorAll('.curtain:not(.lifted)[role="button"]').length)""")
     assert drawn and max(drawn) == 1, drawn
 
 
@@ -183,7 +183,8 @@ def test_at_cover_a_turn_marked_in_its_own_words_is_covered_as_a_turn_marked_in_
 
 def test_at_public_only_the_badge_the_tab_and_the_hidden_line_count_the_same_items(page):
     _go(page, "view=open", "all")
-    before = page.evaluate("threadCounts().mine")
+    # Connection tasks are the owner's own machinery and leave a public view with the labelled item.
+    before = page.evaluate("threadCounts().mine - (REM.connections || []).filter(row => row.task).length")
     _go(page, "view=open", "public", started=True)
     counts = page.evaluate("""() => ({ mine: threadCounts().mine, badge: Number(document.querySelector('#nav .n.waiting')?.textContent || 0),
       rows: threadEntries().filter(e => !isDone(e) && waitingOnYou(e)).length,

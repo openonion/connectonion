@@ -1414,3 +1414,11 @@ def test_with_nobody_to_approve_the_default_writes_inside_the_sandbox(tmp_path, 
     assert alone["thread/start"]["sandbox"] == "workspace-write"
     _, watched = _replayed(tmp_path, monkeypatch, agent=_Agent(_IO()))
     assert watched["thread/start"]["approvalPolicy"] == "untrusted"
+
+
+def test_bot_token_provider_reaches_native_thread_config(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    agent = SimpleNamespace(token_provider="studio", current_session={}, io=None)
+    _, requests = _replayed(tmp_path, monkeypatch, agent=agent, model="model-a", approval="auto")
+    assert requests["thread/start"]["config"]["model_provider"] == "studio"
+    assert requests["thread/start"]["model"] == "model-a"

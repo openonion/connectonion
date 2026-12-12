@@ -445,9 +445,14 @@ def _logged(root, record, phase, call, quiet=False):
         detail = f" ({processed}/{total})" if processed is not None and total is not None else ""
         turn.stage(f"{stage}{detail}")
 
+    from ...rem.files import Notebook
+    from ...rem.page_runs import added_counts
+    book = Notebook(root)
+    before = {record: book.read(record)} if book.exists(record) else {}
     try:
         with turn:
             result = call(update)
+        run["added_lines"] = added_counts(book, before, [record] if record in (result.get("changed") or []) else [])
         run.update(outcome="completed", usage=result.get("usage"), usage_by_stage=result.get("usage_by_stage") or {},
                    changed=result.get("changed") or [], items=result.get("items", 0),
                    chars_in=result.get("chars_gathered") or 0, coverage=result.get("coverage") or [],
@@ -2233,6 +2238,18 @@ def make_rem_app(factory):
             summary += f"\nStopped at {result['current']} of {total}: {result['halted']}."
         return result if ctx.obj["json"] else summary, ["open"], bool(result["failed"])
 
+    @rem.command("privacy-migrate", cls=V("co rem privacy-migrate"))
+    def privacy_migrate(ctx: typer.Context, undo: bool = typer.Option(False, "--undo")):
+        """Move existing privacy labels to page tags, or restore the original pages."""
+        from ...rem.files import maintenance_lock
+        from ...rem.tags import migrate_privacy, undo_privacy_migration
+
+        def operation(root):
+            with maintenance_lock(root):
+                changed = undo_privacy_migration(root) if undo else migrate_privacy(root)
+            return {"changed": changed}, ["status"]
+        _handle(ctx, operation, ["status"])
+
     @rem.command("tag", cls=V("co rem tag"))
     def tag_pages(ctx: typer.Context, kind: str = typer.Argument("", metavar="KIND"),
                   name: str = typer.Argument("", metavar="NAME"),
@@ -2896,6 +2913,34 @@ def make_rem_app(factory):
                     f"Kept: {', '.join(value['kept']) or 'none'}")
         _handle(ctx, lambda root: (provision(root, role, defaults=not only), ["bots", "list"]), ["bots", "packs"], draw=draw)
 
+    def _memory_lines(value):
+        return "\n".join(f"{i}. ({m['kind']}) {m['text']}" for i, m in enumerate(value["memory"], 1)) or "Nothing remembered yet."
+
+    @bots_app.command("memory", cls=V("co rem bots memory"))
+    def bots_memory(ctx: typer.Context, slug: str = typer.Argument(...)):
+        from ...rem.bots import read_bot
+        from ...rem.files import RemError
+
+        def show(root):
+            bot = read_bot(root, slug)
+            if bot is None:
+                raise RemError("Unknown Bot.")
+            return {"memory": bot.get("memory", [])}, ["bots", "remember", slug, "TEXT"]
+        _handle(ctx, show, ["bots", "--help"], draw=_memory_lines)
+
+    @bots_app.command("remember", cls=V("co rem bots remember"))
+    def bots_remember(ctx: typer.Context, slug: str = typer.Argument(...), text: str = typer.Argument(...),
+                      kind: str = typer.Option("rule", "--kind")):
+        from ...rem.bots import remember
+        _handle(ctx, lambda root: ({"memory": remember(root, slug, text, kind)}, ["bots", "memory", slug]),
+                ["bots", "--help"], draw=_memory_lines)
+
+    @bots_app.command("forget", cls=V("co rem bots forget"))
+    def bots_forget(ctx: typer.Context, slug: str = typer.Argument(...), number: int = typer.Argument(...)):
+        from ...rem.bots import forget
+        _handle(ctx, lambda root: ({"memory": forget(root, slug, number)}, ["bots", "memory", slug]),
+                ["bots", "--help"], draw=_memory_lines)
+
     # ----------------------------------------------------------------- Policy
 
     policy_app = factory(help="co rem policy", no_args_is_help=False)
@@ -3555,7 +3600,7 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map collect investigate deepen enrich muse abstract decisions headlines translate tag catchup open list show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
+    order = ("init map collect investigate deepen enrich muse abstract decisions headlines translate tag privacy-migrate catchup open list show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
              "advanced scan backfill map-skills stub merge person reflect reflections propose review capture "
              "unfinished people daily subscriptions subscribe unsubscribe route usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))

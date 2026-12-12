@@ -3,6 +3,9 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import logging
+from time import time_ns
+from uuid import uuid4
 
 from . import task_records
 from .files import WRITE_WAIT_SECONDS, RemError, maintenance_lock, read_json, write_json, state_path
@@ -10,12 +13,12 @@ from .files import WRITE_WAIT_SECONDS, RemError, maintenance_lock, read_json, wr
 LOCAL = "local:today"
 
 
-def new_task(title, question, options, *, who, source, about=(), at=None):
+def new_task(title, question, options, *, who, source, about=(), at=None, from_=LOCAL, request=None):
     """Build one local decision Task so its create and ask can commit together."""
     at = at or task_records._at()
     return {"id": task_records._new_id(), "context": [], "history": [
         task_records._history_line(at, who, "create", {"title": title, "source": source, "about": about}),
-        task_records._history_line(at, who, "ask", {"q": "q1", "from": LOCAL, "text": question,
+        task_records._history_line(at, who, "ask", {"q": "q1", "from": from_, "text": question, "request": request,
                                                     "options": json.dumps(list(options), ensure_ascii=False)}),
     ]}
 
@@ -26,11 +29,14 @@ def _card(task):
         return None
     event = next(event for event in reversed(task["history"])
                 if event["verb"] == "ask" and dict(event["keys"]).get("q") == ask["q"])
-    bot = event["who"].removesuffix(".md")
+    session = ask["from"] if ask["from"].startswith("bot-") else None
+    bot = "bots/" + session[4:] if session else event["who"].removesuffix(".md")
     if not bot.startswith("bots/") and (ask["from"] != LOCAL or not ask["options"]):
         return None
     line = event["text"]
-    return {"bot": bot if bot.startswith("bots/") else None, "q": ask["q"], "task": task["id"],
+    request = dict(event["keys"]).get("request")
+    return {**({"request": request} if request else {}),
+            "session": session, "bot": bot if bot.startswith("bots/") else None, "q": ask["q"], "task": task["id"],
             "title": task["title"], "question": ask["text"], "options": ask["options"],
             "revision": hashlib.sha256(line.encode("utf-8")).hexdigest()}
 
@@ -39,34 +45,99 @@ def pending(root):
     return [card for task in task_records.listing(root) if (card := _card(task))]
 
 
-def answer(root, task_id, revision, option):
-    """Save one answer. A Bot keeps its Task while it continues working."""
+def chat_question(root, session_id):
+    return next((q for q in pending(root) if q["session"] == session_id and not q.get("request")), None)
+
+
+def answer_input(root, session_id, prompt):
+    if card := chat_question(root, session_id):
+        record_chat_answer(root, card, prompt)
+
+
+def record_chat_answer(root, card, prompt):
+    from .files import MAINTENANCE_BUSY
+    try:
+        answer(root, card["task"], card["revision"], prompt, chat=True, wait=0)
+    except RemError as error:
+        if str(error) != MAINTENANCE_BUSY:
+            logging.getLogger(__name__).warning("Could not record Bot answer: %s", error)
+            return
+        path = state_path(root, f"bot-answers/{time_ns()}-{uuid4().hex}.json")
+        write_json(path, [card["task"], card["revision"], prompt])
+
+
+def retry_chat_answers(root):
+    for path in sorted(state_path(root, "bot-answers").glob("*.json")):
+        answer(root, *read_json(path, []), chat=True, wait=0)
+        path.unlink(missing_ok=True)
+
+
+def expire_runtime_asks(root, registry):
+    with maintenance_lock(root):
+        for card in pending(root):
+            if not card.get("request"):
+                continue
+            live = registry.get(card["session"])
+            if live and live.status == "running" and getattr(live.io, "last_approval_id", None) == card["request"]:
+                continue
+            task = task_records.read(root, card["task"])
+            task["history"].append(task_records._history_line(None, "host", "ignore",
+                                   {"reason": "Runtime request is no longer waiting"}))
+            task_records._save(root, task)
+
+
+def runtime_ask(root, session_id, event):
+    options = ["Approve once", "Deny"]
+    tool = event.get("tool", "tool")
+    details = {k: event[k] for k in ("arguments", "providerApproval", "batch_remaining") if k in event}
+    question = f"Allow {tool} once? " + json.dumps(details, ensure_ascii=False)
+    task = new_task(f"Approve {tool} for {session_id}?", question, options, who="bots/" + session_id[4:],
+                    source=["runtime-approval"], from_=session_id, request=event["id"])
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+        task_records._save(root, task)
+        return _card(task_records.read(root, task["id"]))
+
+
+def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, wait=WRITE_WAIT_SECONDS):
+    """Save one answer. A Bot keeps its Task while it continues working."""
+    with maintenance_lock(root, wait=wait):
         task = task_records.read(root, task_id)
         card = _card(task)
         if card is None or card["revision"] != revision:
+            if chat:
+                return None
             raise RemError("This question has changed or already been answered. Refresh Today.")
-        if not option.strip() or card["options"] and option not in card["options"]:
+        if not option.strip() or not chat and card["options"] and option not in card["options"]:
             raise RemError("Choose one of the options shown on this question.")
         latest = datetime.fromisoformat(task["history"][-1]["at"])
         at = max(datetime.now(timezone.utc), latest + timedelta(seconds=1))
         at = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         fields = {"q": card["q"], "value": option}
-        if card["bot"]:
+        runtime = bool(card.get("request"))
+        if runtime and not chat:
+            io = approval_io(card["session"]) if approval_io else None
+            if not io or not io.decide(card, option):
+                raise RemError("This runtime approval is no longer pending.")
+        if not runtime and card["session"] and not chat and (bot_turn is None or (ensure_owner and not ensure_owner(card["session"]))):
+            raise RemError("Open this question on the Host to deliver the answer.")
+        if card["bot"] and not chat and not runtime:
             from . import tasks
             key = f"answer:{task_id}#{card['q']}"
             work = {"key": key, "keys": [key], "text": option, "title": task["title"],
                     "task": {"prompt": f"{card['question']}\n{option}"},
                     "continuation": {"decision_task": task_id, "answer_q": card["q"], "answered_at": at}}
+            if card["session"]:
+                work["task"]["prompt"] = option
+                work["continuation"]["bot_session"] = card["session"]
             run = tasks.reserve(root, work, bot=card["bot"])
             fields["receipt"] = run["id"]
         task["history"].append(task_records._history_line(at, "owner", "answer", fields))
-        if not card["bot"] and not task_records._summary(task["history"])["asking"]:
+        if (runtime or not card["bot"]) and not task_records._summary(task["history"])["asking"]:
             task["history"].append(task_records._history_line(at, "owner", "done", {}))
         task_records._save(root, task)
         updated = task_records.read(root, task_id)
-    if card["bot"]:
-        deliver(root, run["id"])
+    if card["bot"] and not chat and not runtime:
+        deliver(root, run["id"], bot_turn=bot_turn)
     return {"task": task_id, "bot": card["bot"], "at": at, "status": updated["status"], "question": _card(updated)}
 
 
@@ -138,12 +209,14 @@ def _claim(root, path, run):
     return True
 
 
-def deliver(root, task_id, *, retry=False):
+def deliver(root, task_id, *, retry=False, bot_turn=None):
     """The answer is saved. A launch failure belongs to its receipt, where the owner can retry."""
     from . import tasks
     folder = tasks.directory(root, task_id)
     path = folder / "receipt.json"
     run = read_json(path, {})
+    if run.get("bot_session"):
+        return tasks.deliver_bot(root, task_id, bot_turn)
     try:
         with tasks._lock(folder.parent, run["decision_task"] + ".delivery.lock"):
             run = read_json(path, {})

@@ -157,6 +157,8 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
     refusals = []
     approval_refusal_reason = ""
     thread_config = {}
+    if agent and isinstance(provider := getattr(agent, "token_provider", None), str) and provider:
+        thread_config["model_provider"] = provider
     if effort:
         thread_config["model_reasoning_effort"] = effort
     if writable_roots:
@@ -739,6 +741,10 @@ def _steer_workroom_inputs(agent, client, thread_id, turn_id):
     invocation_id = f"codex:{parent_id}" if parent_id else ""
     if not callable(receive_all) or not invocation_id:
         return
+    if "bot_card" in vars(agent):
+        for message in io.pop_runtime_inputs():
+            client.steer_turn(thread_id, turn_id, message["prompt"], message["id"])
+            agent.record_bot_input(message)
     for message in receive_all("PROVIDER_INPUT"):
         if (
             not isinstance(message, dict)

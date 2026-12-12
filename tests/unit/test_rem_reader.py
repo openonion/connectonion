@@ -25,6 +25,9 @@ def _run_reader_js(script):
     privacy = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
                         for name in ["privatePassages", "unlabelled", "mendCuts", "hasPrivacy"])
     privacy += "\n" + re.search(r"function privateTopicHidden\(.*?\}", TEMPLATE.read_text(), re.S).group(0)
+    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor"):
+        if "function " + name + "(" not in script:
+            privacy += "\n" + re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
     script = privacy + "\n" + script
     # A snapshot keeps no mark and says why on each close (#2990): snapshotWhy and markThread ask liveHere. A test
     # that does not set the page up as one or the other gets the live reader; snapshots are browser-tested.
@@ -162,32 +165,22 @@ def test_numbered_card_source_hover_shows_escaped_text_and_keeps_typed_context()
     assert 'original not in this snapshot' in result[2] and ' missing' in result[2]
 
 
-def test_this_week_project_rows_strip_the_now_label():
+def test_weekly_row_uses_the_visible_title_count_and_no_private_excerpt():
     page = TEMPLATE.read_text(encoding="utf-8")
-    parsing = page[page.index("const UNKNOWN_LINE ="):page.index("function mappedContact(")]
-    functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0)
-                          for name in ["splitTrailers", "plainLine", "displayLine", "summaryLine", "pageWords"])
-    week = page[page.index("  const week = weekChanges();"):page.index("  const recent = listedRecords()")] + "  main.appendChild(weekPages);\n"
-    script = "\n".join([
-        parsing, functions,
-        'const youify = text => text;',
-        'const translationPending = () => false; const el = (tag, attrs, children = []) => ({tag, ...attrs, children});',
-        'const shortDate = day => day, moon = () => null, href = r => r.path;',
-        'const singular = () => "project", sectionHead = text => ({text});',
-        'let r; const weekChanges = () => [{r, day: "2026-10-16"}];',
-        'const rows = [], main = {appendChild: node => rows.push(node)};',
-        'const updatedMarker = () => null, firstBuild = () => false, translationNotice = () => null;',
-        'for (const [i, line] of ["Now: waiting on review", "**Now:** waiting on review"].entries()) {',
-        'r = {path: `projects/pilot-${i}.md`, title: "Pilot", category: "projects",',
-        'text: "# Pilot\\n\\n## Insight\\n- " + line};',
-        week, '}', 'console.log(JSON.stringify(rows));',
-    ])
-    rows = _run_reader_js(script)
-    for details in rows:
-        week_list = details["children"][1]
-        summary = next(child["text"] for child in week_list["children"][0]["children"][2]["children"]
-                       if child and child.get("class") == "s")
-        assert summary == "waiting on review"
+    fold = re.search(r"function weeklyPagesFold\(.*?\n\}", page, re.S)[0]
+    result = _run_reader_js(fold + """
+        const r = {path: "knowledge/pilot.md", title: "Private pilot", category: "knowledge"};
+        const weekChanges = () => [{r, day: "2026-12-11", count: 2}];
+        const shortDate = day => day, moon = () => null, href = r => r.path;
+        const known = () => ({status: "Investigated", summary: "Private delivery details"});
+        const pageName = () => "Personal item 1", updatedMarker = () => null;
+        const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
+        console.log(JSON.stringify(weeklyPagesFold()));
+    """)
+    row = result["children"][1]["children"][0]["children"][2]
+    assert row["children"][0]["text"] == "Personal item 1"
+    assert row["children"][-1]["text"] == "2 lines added"
+    assert "Private" not in json.dumps(result)
 
 
 def test_empty_highlight_terms_finish_and_keep_literal_text():
@@ -510,6 +503,9 @@ def test_copy_path_keeps_the_notebook_root(tmp_path, protocol):
     privacy = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
                         for name in ["privatePassages", "unlabelled", "mendCuts", "hasPrivacy"])
     privacy += "\n" + re.search(r"function privateTopicHidden\(.*?\}", TEMPLATE.read_text(), re.S).group(0)
+    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor"):
+        if "function " + name + "(" not in script:
+            privacy += "\n" + re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
     script = privacy + "\n" + script
     # A snapshot keeps no mark and says why on each close (#2990): snapshotWhy and markThread ask liveHere. A test
     # that does not set the page up as one or the other gets the live reader; snapshots are browser-tested.
@@ -4504,54 +4500,32 @@ def test_co_rem_open_runs_where_there_is_no_fcntl(tmp_path):
 # rendered the whole notebook again in the foreground. A small notebook took the
 # same road through "the last render took under 2 s".
 
-def _saved_under_an_older_release(tmp_path, monkeypatch, shape):
+def _saved_before_change(tmp_path, monkeypatch):
     reader = _cached_reader(tmp_path, monkeypatch)
     root = tmp_path / "rem"
     prepare(root)
     Notebook(root).write("people/alice.md", "# Alice Example\n")
-    monkeypatch.setattr("connectonion.rem.live_host.version_on_disk", lambda: "1.9.3")
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: True)
-    reader.cached_page(root, "live.html")
     reader.refresh(root, ["live", "full", "file"])
-    if shape == "rc64-manifest":   # its _publish wrote the file page beside the set, never into it
-        manifest = json.loads(reader._cached(root, "current.json").read_text())
-        (reader._cache_dir() / manifest["files"].pop("file.html")).unlink()
-        reader._cached(root, "current.json").write_text(json.dumps(manifest))
-    monkeypatch.setattr("connectonion.rem.live_host.version_on_disk", lambda: "1.9.4")   # the upgrade
     return reader, root
 
 
-@pytest.mark.parametrize("shape", ["upgrade", "rc64-manifest", "build-running"])
-def test_after_an_upgrade_open_shows_the_saved_page_at_once_while_a_slow_build_runs(tmp_path, monkeypatch, shape):
-    import threading
-    import time
-    from connectonion.rem import files
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, shape)
-    release, original = threading.Event(), reader._render
-    monkeypatch.setattr(reader, "_render", lambda *args: (release.wait(30), original(*args))[1])
-    lock = None
-    if shape == "build-running":   # the rebuild the upgrade started holds the build lock
-        lock = os.open(reader._cached(root, "build.lock"), os.O_CREAT | os.O_RDWR, 0o600)
-        files._try_lock(lock)
-    result = {}
-    opener = threading.Thread(target=lambda: result.update(reader.open_snapshot(root, launch=False)), daemon=True)
-    began = time.monotonic()
-    opener.start()
-    opener.join(2.0)
-    took = time.monotonic() - began
-    release.set()
-    if lock is not None:
-        os.close(lock)
-    opener.join(60)
-    assert took < 2.0, f"co rem open waited {took:.1f} s on a build"
-    page = open(result["page"], encoding="utf-8").read()
-    assert "Alice Example" in page and 'id="rem-updating"' in page
-    assert "being built" in result["note"]
+@pytest.mark.parametrize("name", ["live.html", "file.html", "data.json"])
+def test_upgrade_serves_the_new_release(tmp_path, monkeypatch, name):
+    import connectonion
+    reader, root = _saved_before_change(tmp_path, monkeypatch)
+    monkeypatch.setattr(reader, "_release", lambda: "1.9.9")
+    monkeypatch.setattr(connectonion, "__version__", "1.9.9")
+    page, _ = reader.cached_page(root, name)
+    assert "1.9.9" in page
+    assert reader.saved(root, reader.BUILDS[name])["release"] == "1.9.9"
 
 
 def test_a_stale_page_says_updating_in_the_readers_language_and_a_current_one_does_not(tmp_path, monkeypatch):
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, "upgrade")
-    served, building = reader.cached_page(root, "live.html")      # what GET /rem answers
+    reader, root = _saved_before_change(tmp_path, monkeypatch)
+    Notebook(root).write("people/bruno.md", "# Bruno Example\n")
+    _Clock.seconds += reader.REBUILD_INTERVAL + 1
+    served, building = reader.cached_page(root, "live.html")
     assert building and 'id="rem-updating"' in served
     mark = re.search(r'<script>(\(\(\) => \{[^<]*?rem-updating.*?)</script>', served, re.S).group(1)
     shown = {}
@@ -5138,22 +5112,6 @@ def test_a_build_the_upgrade_broke_mid_render_is_not_backed_off(tmp_path, monkey
     assert reader._spawn_refresh(root, ["full"]) is True and len(started) == 1   # rebuilt now, not in 10 minutes
 
 
-def test_the_page_served_during_an_upgrade_names_the_release_it_is_updating_to(tmp_path, monkeypatch):
-    """#3295: the old page sat there unmarked, so "not installed" and "not rebuilt yet" looked the same."""
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, "upgrade")
-    served, building = reader.cached_page(root, "live.html")
-    assert building and 'data-release="1.9.4"' in served
-    mark = re.search(r'<script>(\(\(\) => \{[^<]*?rem-updating.*?)</script>', served, re.S).group(1)
-    said = {}
-    for owner, browser in (("zh", "en-AU"), ("en", "en-AU")):
-        said[owner] = _run_reader_js(
-            "const node = {dataset: {release: '1.9.4'}}; const document = {getElementById: () => node};"
-            f"const window = {{REM: {json.dumps({'owner_language': owner})}}};"
-            f"const navigator = {{language: {json.dumps(browser)}}};" + mark
-            + "\nconsole.log(JSON.stringify(node.textContent));")
-    assert said == {"zh": "正在更新到 1.9.4…", "en": "Updating to 1.9.4…"}
-
-
 def test_a_manual_build_says_when_another_build_holds_the_pages(tmp_path, monkeypatch, capsys):
     """2026-11-19 (#3112): `python -m connectonion.rem.reader ROOT live full` printed nothing and changed nothing
     while the Host's own build held the lock. It says so, and that the running build saves the pages."""
@@ -5280,67 +5238,147 @@ def test_recommended_bot_button_names_the_colleague_and_posts_its_record():
     assert result[2] == {"action": "run", "key": "row", "bot": "bots/correspondence"}
 
 
-def test_bot_chat_renders_turns_and_posts_only_from_the_live_composer():
+def test_a_bot_page_is_its_chat_inside_rem_in_snapshots_and_live():
+    """#3726 D8: the Bots beside the conversation, the conversation read from the session, a composer that sends only
+    on the live page; no OO Chat link anywhere."""
     page = TEMPLATE.read_text()
-    names = ["botId", "botMessages", "botMessageText", "botAvatar", "botLine", "botCard", "botTime",
-             "botBubble", "botTurns", "botComposer", "botHome", "taskQuestionRow"]
-    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0] for name in names
-                     if name not in ("botId", "botAvatar"))
-    code += "\n" + "\n".join(re.search(r"function " + name + r"\(.*", page)[0] for name in ("botId", "botAvatar"))
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ["botSettings", "botHome", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote", "botMemory", "botForget"])
     result = _run_reader_js(code + r"""
-      const requests = [], icon = s => s, markdown = s => s, setTimeout = () => {};
-      function el(tag, attrs = {}, children = []) {
-        return {tag, ...attrs, children:children.flat(Infinity).filter(Boolean), focus(){}, isConnected:true,
-          append(n){this.children.push(n)}, replaceChildren(...nodes){this.children=nodes}};
-      }
-      function nodes(n) {return n && typeof n === "object" ? [n, ...n.children.flatMap(nodes)] : [];}
-      const bot = "bots/correspondence", r = {path:bot+".md", title:"往来管家 · Assistant", text:"# 往来管家",
-        bot:{status:"active",harness:"claude"}}, at="2026-12-10T10:00:00Z";
-      const messages = [{kind:"hand", task:"t-1", text:"Reply to Fern", at},
-        {kind:"ask", task:"t-1", q:"q1", text:"Which day?", at}];
-      const REM = {live:false, bot_chats:{[bot]:messages},task_questions:[{bot,task:"t-1",q:"q1",
-        revision:"first",title:"Reply",question:"Which day?",options:["Tuesday"]}]};
-      const liveHere = () => REM.live;
-      const hostPost = async (url,body) => {requests.push([url,body]); return body.action === "message" ? {ok:true} :
-        {ok:true,messages:[...messages,{kind:"message",text:"Find a slot",at}],questions:REM.task_questions};};
-      const requestAnimationFrame = () => {}, todayRow = e => e.row, plainLine = s => s, waitingTitle = e => e.title;
-      const botTodos = () => [bot, "bots/code", bot, bot, bot].map((id, i) => ({row:{recommended_bot:id},title:"Task " + i}));
-      const preview = nodes(botHome(r)), card = nodes(botCard(r)), chat = preview.find(n=>n.tag==="ol");
-      const snapshot = [chat.children.map(n=>n.class),nodes(chat).find(n=>n.tag==="a").href,
-        preview.find(n=>n.tag==="textarea").disabled,preview.find(n=>n.text==="Tuesday").disabled,
-        card.find(n=>n.class==="bot-line").text,!!card.find(n=>n.class==="bot-waiting")];
-      REM.live=true;
-      REM.bot_chats[bot] = [];
-      const live=nodes(botHome(r)), input=live.find(n=>n.tag==="textarea");
-      const button=live.find(n=>n.class==="bot-send");
-      const emptySend=button.disabled;
-      input.value="Find a slot"; input.oninput();
-      live.find(n=>n.tag==="form").onsubmit({preventDefault(){}}).then(()=>{
-        console.log(JSON.stringify([snapshot,requests[0],REM.bot_chats[bot].at(-1).text,input.value,emptySend,button.disabled,
-          live.find(n=>n.class==="bot-prompt").text,live.find(n=>n.class==="bot-suggestions").children.map(b=>b.title)]));
-      });
+      const REM = {}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
+      const botOrder = () => 0, inCategory = () => [card], botCard = r => ({tag:"li", children:[{tag:"a", class:"bot-row",
+        setAttribute(k, v) { this[k] = v; }, children:[]}], querySelector() { return this.children[0]; }});
+      const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean),
+        replaceChildren(...more) { this.children = more; }});
+      function nodes(n) {return typeof n === "object" ? [n,...n.children.flatMap(nodes)] : [];}
+      let live = false, asked = [];
+      const liveHere = () => live, hostPost = (...args) => { asked.push(args); return new Promise(() => {}); };
+      const page = """ + json.dumps(page) + r""";
+      // botRefresh is async: take it whole, with its own keyword.
+      eval(page.match(/async function botRefresh\([\s\S]*?\n\}/)[0].replace("async function botRefresh", "botRefresh = async function"));
+      var botRefresh;
+      console.log(JSON.stringify([false,true].map(value => {
+        live = value; asked = [];
+        const rendered = nodes(botHome(card));
+        return [rendered.some(n => n.href && String(n.href).includes("chat.openonion.ai")),
+                rendered.find(n => n.tag === "textarea").disabled || false,
+                rendered.find(n => n.tag === "nav")?.class, rendered.find(n => n.class === "bot-row")["aria-current"],
+                asked.map(([path, body]) => [path, body.action, body.bot])];
+      })));
     """)
-    assert result == [
-        [["bot-bubble owner", "bot-bubble bot"], "#view=open&task=t-1", True, True, "Which day?", True],
-        ["/rem/bots", {"action": "message", "bot": "bots/correspondence", "text": "Find a slot"}],
-        "Find a slot", "", True, True, "What should I do today?", ["Task 0", "Task 2", "Task 3"],
-    ]
+    assert result == [[False, True, "bot-side", "page", []],
+                      [False, False, "bot-side", "page", [["/rem/bots", "session", "bots/code"]]]]
 
 
-def test_completed_run_folds_its_own_steps_while_another_run_is_still_working():
-    turns = re.search(r"function botTurns\(.*?\n\}", TEMPLATE.read_text(), re.S)[0]
-    result = _run_reader_js(turns + r"""
-      const el = (tag, attrs, children) => children || attrs.text, botAvatar = () => "avatar", botMessageText = m => m.text;
-      const botMessages = () => [
-        {kind:"hand"}, {kind:"step",receipt:"first",text:"Read mail"},
-        {kind:"step",receipt:"second",text:"Reading notes"}, {kind:"step",receipt:"first",text:"Draft reply"},
-        {kind:"completed",receipt:"first"}, {kind:"answer"}, {kind:"ask"}
-      ];
-      const botBubble = (m, draw, avatar, progress) => [m.kind, !!avatar, progress || null];
-      console.log(JSON.stringify(botTurns({}, () => {})));
+def test_bot_routes_open_in_public_from_shell():
+    page = TEMPLATE.read_text()
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ("needsDetails", "publicClosedPlace"))
+    closed_places = re.search(r"const PUBLIC_CLOSED = .*", page)[0]
+    assert _run_reader_js(code + closed_places + """
+      const REM = {}, publicClosing = () => true;
+      privacyLevel = "public";
+      console.log(JSON.stringify([{view:"bots"}, {record:"bots/code.md"}].map(
+        state => [!!needsDetails(state), publicClosedPlace(state)])));
+    """) == [[False, ""], [False, ""]]
+
+
+def test_boot_render_failure_offers_reload_and_logs_stack():
+    page = TEMPLATE.read_text()
+    boot = page.split("redraw: false });")[-1].split("// Offline snapshots")[0]
+    result = _run_reader_js("""
+      const main = {replaceChildren(node){this.node=node}}, document = {getElementById:()=>main};
+      const el = (tag, attrs) => ({tag,...attrs}), reloadOnto = () => {main.reloaded=true};
+      console.error = stack => main.logged=String(stack).includes("boom");
+      function render(){throw Error("boom")}
+      function start(){
+    """ + boot + """
+      } start(); main.node.onclick();
+      console.log(JSON.stringify([main.node.text, main.logged, main.reloaded]));
     """)
-    # Completed steps share a disclosure. The other run keeps its own progress line.
-    assert result == [
-        ["hand", False, None], ["step", True, ["Took 2 steps", "Read mail", "Draft reply"]],
-        ["step", False, None], ["completed", False, None], ["answer", False, None], ["ask", True, None],
-    ]
+    assert result == ["This page could not open · Reload", True, True]
+
+
+def test_privacy_control_spells_out_current_level():
+    page = TEMPLATE.read_text()
+    words = page.split("const PRIVACY_WORDS = ")[1].split("let privacyLevel")[0]
+    control = re.search(r"function renderPrivacyControl\(.*?\n\}", page, re.S)[0]
+    assert _run_reader_js("const PRIVACY_WORDS = " + words + control + """
+      const b = {replaceChildren(n){this.text=n.text},setAttribute(){}}, document={getElementById:()=>b};
+      const el=(tag,attrs)=>attrs, privacyScope=()=>privacyLevel;
+      console.log(JSON.stringify(["all","cover","public"].map(level=>{
+        privacyLevel=level;renderPrivacyControl();return b.text;
+      })));
+    """) == ["Show all", "Cover sensitive", "Public only"]
+
+
+def test_metadata_edits_add_no_lines():
+    from connectonion.rem.page_runs import _added
+    assert _added("# Pilot\nTags: kiln\nInvestigation: mapped\n",
+                  "# Pilot [personal]\nTags: kiln, new\nInvestigation: investigated\n") == []
+
+
+def test_week_changes_counts_only_logged_additions_on_visible_pages():
+    script = re.search(r'function weekChanges\(\).*?\n\}', TEMPLATE.read_text(), re.S)[0]
+    values = _run_reader_js(script + """
+      const DAY_MS = 86400000, runTime = r => Date.parse(r.started_at), calendarDay = t => new Date(t).toISOString().slice(0, 10);
+      const r = {path:'knowledge/design.md'}, stamp = {path:'knowledge/tags.md', text:'Investigation: updated 2026-12-12'};
+      const listedRecords = () => [r, stamp], byPath = path => listedRecords().find(r => r.path === path);
+      const byActivity = () => 0, STAMP = /^Investigation:.*$/m;
+      const REM = {as_of:'2026-12-12', logs: [
+        {started_at:'2026-12-12', changed:[stamp.path]},
+        {started_at:'2026-12-11', added_lines:{[r.path]:2,'hidden.md':4}},
+        {started_at:'2026-12-10', added_lines:{[r.path]:1}},
+        {started_at:'2026-12-04', added_lines:{[r.path]:7}}
+      ]};
+      console.log(JSON.stringify(weekChanges()));
+    """)
+    assert values == [{'r': {'path': 'knowledge/design.md'}, 'day': '2026-12-11', 'count': 3}]
+
+
+def test_home_keeps_this_weeks_additions_beyond_latest_twenty_reports(tmp_path):
+    from datetime import timedelta, timezone
+    from connectonion.rem.files import state_path, write_json
+    from connectonion.rem.reader import snapshot
+
+    prepare(tmp_path)
+    path = "knowledge/kiln.md"
+    Notebook(tmp_path).write(path, "# Kiln\n\n## Findings\n- Shared the test results. [1]\n")
+    now = datetime.now(timezone.utc)
+    for hour in range(24):
+        run = {"id": f"run_{hour:032x}", "phase": "tag", "outcome": "completed",
+               "started_at": (now - timedelta(hours=hour + 1)).isoformat(), "changed": [path]}
+        if hour == 22:
+            run.update(phase="investigate", added_lines={path: 1})
+        write_json(state_path(tmp_path, f"runs/{run['id']}.json"), run)
+    for brief in (True, False):
+        data = snapshot(tmp_path, today=brief)
+        [record] = data["week_additions"]
+        assert record["added_lines"] == {path: 1}
+        assert len(data["brief_logs" if brief else "logs"]) == 20
+
+
+def test_on_the_remote_link_a_bot_chat_goes_through_o_chat():
+    """#3726 D8: the remote reader is a sandboxed frame in O Chat with no network. Opening a Bot asks O Chat to follow
+    its session with O Chat's own chat hook, and sending hands the words to O Chat — no Host call from the frame."""
+    page = TEMPLATE.read_text()
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ["botSettings", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote",
+                                  "botDraw", "botMessage", "botStepsLine", "botMemory", "botForget"])   # botRemote's match runs on through botFollow
+    result = _run_reader_js(code + r"""
+      const REM = {page_query: true}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const posted = [], parent = {postMessage: message => posted.push(message)}, window = {addEventListener() {}};
+      const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
+      const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean), style: {},
+        append(...more) { this.children.push(...more); }, querySelector() { return null; }, querySelectorAll() { return []; },
+        replaceChildren(...more) { this.children = more; }, set oninput(f) { this._in = f; }, get oninput() { return this._in || (() => {}); }});
+      function nodes(n) {return typeof n === "object" ? [n,...n.children.flatMap(nodes)] : [];}
+      const liveHere = () => false, hostPost = () => { throw Error("the frame has no network"); };
+      const chat = botChat(card, "Rin"), all = nodes(chat);
+      const box = all.find(n => n.tag === "textarea"), send = all.find(n => n.class === "bot-send");
+      box.value = "  明天下午有空吗  ";
+      send.onclick().then(() => console.log(JSON.stringify([box.disabled || false, posted])));
+    """)
+    assert result == [False, [{"type": "oo-rem-bot", "bot": "bots/code"},
+                              {"type": "oo-rem-bot-say", "bot": "bots/code", "text": "明天下午有空吗"}]]

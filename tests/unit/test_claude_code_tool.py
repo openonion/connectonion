@@ -1116,3 +1116,13 @@ def test_proxy_gateway_bedrock_and_vertex_settings_reach_the_child(monkeypatch):
     environment = claude_module._claude_environment()
     assert {key: environment.get(key) for key in routing} == routing
     assert "OPENAI_API_KEY" not in environment and "GITHUB_TOKEN" not in environment
+
+
+def test_bot_token_provider_selects_child_environment(tmp_path):
+    agent = _agent()
+    agent.token_provider = "bedrock"
+    result, run = _run(tmp_path, agent=agent, permission_mode="acceptEdits")
+    assert result["status"] == "completed", result
+    env = run.call_args.kwargs["extra_env"]
+    assert env["CLAUDE_CODE_USE_BEDROCK"] == "1"
+    assert env["CLAUDE_CODE_USE_VERTEX"] == env["CLAUDE_CODE_USE_FOUNDRY"] == "0"

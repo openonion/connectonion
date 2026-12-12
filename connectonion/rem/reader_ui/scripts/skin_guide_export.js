@@ -1,7 +1,6 @@
 // Role names are UI translation keys. Values always come from the active reader's CSS cascade.
 const SKIN_GUIDE_TOKEN_GROUPS = [
   ["palette", "Palette", {
-    "--bot-canvas": "Bot chat canvas", "--bot-bubble": "Owner message fill",
     "--canvas": "Page canvas", "--rail-bg": "Navigation background", "--paper": "Page sheet",
     "--raised": "Raised surface", "--well": "Inset surface", "--rule": "Divider",
     "--ink": "Primary text", "--grey": "Secondary text", "--pencil": "Inference stroke",
@@ -33,13 +32,12 @@ const SKIN_GUIDE_TOKEN_GROUPS = [
     "--u4": "Spacing step 4", "--u5": "Spacing step 5", "--u6": "Spacing step 6"
   }],
   ["layout", "Layout", {
-    "--bot-measure": "Bot chat column width",
+    "--bot-measure": "Bot card column width",
     "--measure": "Reading column measure", "--measure-read": "Prose measure", "--rail": "Supporting column width",
     "--gap": "Column gap", "--measure-wide": "Wide frame measure", "--page-gutter": "Page frame gutter",
     "--control-size": "Action target size"
   }],
   ["radii", "Radii", {
-    "--r-bot-pill": "Chat composer and option radius", "--r-bot-bubble": "Owner message radius",
     "--radius": "Control radius", "--r-card": "Card radius", "--r-inner": "Inset radius",
     "--r-pill": "Chip radius", "--round": "Circular radius", "--r-org": "Organisation mark radius",
     "--r-cell": "Cell radius"

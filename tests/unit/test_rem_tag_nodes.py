@@ -122,7 +122,11 @@ def test_an_existing_node_keeps_every_cited_line_it_had(book, tmp_path):
     task = tag_nodes.prepare(book.root, "kiln-pilot", directory=tmp_path / "work2")
     shorter = "# Kiln pilot\n\nThe kiln pilot is a trial with Harbour Labs [{g1}].\n"
     Path(task["candidate"]).write_text(reply(task, shorter)["result"])
+    with pytest.raises(RemError, match="Lena asked for a second kiln"):
+        tag_nodes.check(book.root, task, {})
+    Path(task["candidate"]).write_text(reply(task, "## Timeline\n- The third kiln arrived [{g3}].\n")["result"])
     tag_nodes.commit(book.root, task, tag_nodes.check(book.root, task, {}))
+    assert "The third kiln arrived" in book.read(task["record"])
     # The append rule (#3105): a line the node had, cited, survives a rewrite that dropped it.
     assert "Lena asked for a second kiln" in book.read("knowledge/kiln-pilot.md")
 
@@ -157,7 +161,9 @@ def test_write_nodes_runs_one_turn_per_waiting_tag_and_records_the_run(book):
     finally:
         tag_nodes.prepare = real
     assert report["written"] == ["knowledge/kiln-pilot.md"] and report["failed"] == 0
-    assert read_json(state_path(book.root, f"runs/{report['id']}.json"), {})["phase"] == "investigate"  # a tag page is investigated (#3140)
+    log = read_json(state_path(book.root, f"runs/{report['id']}.json"), {})
+    assert log["phase"] == "investigate"  # a tag page is investigated (#3140)
+    assert log["added_lines"] == {"knowledge/kiln-pilot.md": 4}  # lead, connection and two dates
 
 
 def test_tag_dry_run_counts_and_investigate_tag_writes_only_that_tags_page(book, monkeypatch):
@@ -250,14 +256,14 @@ def test_review_refuses_a_tag_page_whose_title_carries_a_privacy_mark(book, tmp_
         tag_nodes.check(book.root, task, {})
 
 
-def test_a_rewrite_of_a_marked_tag_page_writes_its_title_without_the_mark(book, tmp_path):
+def test_supplement_keeps_a_legacy_title_mark_and_carried_prose(book, tmp_path):
     book.write("knowledge/kiln-pilot.md", "# Kiln pilot [personal]\n\nAn older note on the pilot [1].\n\n## Sources\n- [1] gmail:fixture:ee01\n")
     task = tag_nodes.prepare(book.root, "kiln-pilot", directory=tmp_path / "work")
-    Path(task["candidate"]).write_text(reply(task, NODE)["result"])
+    Path(task["candidate"]).write_text(reply(task, "## Timeline\n- The kiln arrived [{g1}].\n")["result"])
     tag_nodes.commit(book.root, task, tag_nodes.check(book.root, task, {}))
     page = book.read("knowledge/kiln-pilot.md")
-    assert page.splitlines()[0] == "# Kiln pilot"
-    assert page.count("\n# ") == 0  # the old marked title is not kept as a lost line
+    assert page.splitlines()[0] == "# Kiln pilot [personal]"
+    assert "\nAn older note on the pilot [1].\n" in page
 
 
 MARKED_TAG = """# Kiln pilot [personal]
@@ -321,3 +327,22 @@ def test_the_repair_keeps_the_marked_page_for_undo(book):
     book.write("knowledge/kiln-pilot.md", MARKED_TAG)
     tag_nodes.repair_titles(book.root)
     assert page_versions.previous(book.root, "knowledge/kiln-pilot.md")["text"] == MARKED_TAG.replace("\n", "\nMasked: 1\n", 1)
+
+
+def test_timeline_patch_keeps_literal_pages_heading_inside_an_example(book, tmp_path):
+    record = "knowledge/kiln-pilot.md"
+    example = "## Notes\n```md\n## Pages\nHere is the literal example.\n```\n\n"
+    book.write(record, "# Kiln pilot\n\n" + example + "## Timeline\n- Began. [1]\n\n## Sources\n- [1] gmail:first\n")
+    task = tag_nodes.prepare(book.root, "kiln-pilot", directory=tmp_path / "work")
+    text = tag_nodes.check(book.root, task, {"result": "## Timeline\n- The kiln arrived. [1]"})
+    tag_nodes.commit(book.root, task, text)
+    assert example in book.read(record)
+
+
+def test_first_write_cannot_overwrite_a_concurrently_created_tag_page(book, tmp_path):
+    task = tag_nodes.prepare(book.root, "kiln-pilot", directory=tmp_path / "work")
+    candidate = tag_nodes.check(book.root, task, reply(task, NODE))
+    concurrent = "# Kiln pilot\n\n- A different writer signed. [1] [sensitive]\n"
+    book.write(task["record"], concurrent)
+    assert tag_nodes.commit(book.root, task, candidate) == []
+    assert book.read(task["record"]) == concurrent

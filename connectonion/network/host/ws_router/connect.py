@@ -457,7 +457,14 @@ async def establish_connection(data, agent_address, send_msg, conn, storage, reg
         # A new id is also the honest answer: it is what CONNECTED reports, so
         # the client knows which session it is actually in.
         owner = session_owner(stored) or (active_for_id and active_for_id.owner)
-        if owner and owner != agent_address:
+        reserved_bot = session_id.startswith("bot-") and route_handlers and route_handlers.get("bot_turn")
+        # A Bot's session belongs to the Host, so every admin of this Host is its owner (#3726): the browser
+        # paired from the remote link has its own address, not the Host's, and must land in the same chat.
+        admin = bool(reserved_bot) and route_handlers["trust_agent"].is_admin(agent_address)
+        if reserved_bot and admin and owner != agent_address and route_handlers.get("claim_bot_session"):
+            owner = route_handlers["claim_bot_session"](session_id, agent_address)
+            stored = storage.get(session_id)
+        if (owner and owner != agent_address) or (reserved_bot and not owner):
             console.print(f"  [dim]↩ session {session_id[:8]}… belongs to another "
                           f"caller — starting a new one[/dim]")
             stored = None

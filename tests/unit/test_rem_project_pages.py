@@ -506,7 +506,7 @@ def test_project_quote_round_can_repair_a_rejected_edit_once(atlas):
     assert out["usage"]["input_tokens"] == 21
 
 
-def test_project_quote_round_restores_dropped_quote_and_keeps_new_quotes(atlas):
+def test_project_quote_round_refuses_an_edit_that_drops_a_quote(atlas):
     saved = []
 
     def page_from(prompt):
@@ -518,10 +518,10 @@ def test_project_quote_round_restores_dropped_quote_and_keeps_new_quotes(atlas):
 
     run = _fake_runner(page_from)
     out = write_page(atlas.root, atlas.record, config=atlas.config, run=run)
-    assert len(run.calls) == 2
+    assert len(run.calls) == 3  # one repair was offered
     edited = atlas.notebook.read(atlas.record)
-    assert all(f'“{message["text"]}”' in edited for message in atlas.messages[:9])
-    assert out["quote_round"] == {"quotes": [3, 9], "unquoted_decisions": [0, 0]}
+    assert all(f'“{message["text"]}”' in edited for message in atlas.messages[:3])
+    assert out["quote_round"] == {"quotes": [3, 3], "unquoted_decisions": [0, 0]}
     assert page_state(atlas.root, atlas.record)["written_through"] == out["through"]
 
 
@@ -607,7 +607,7 @@ def test_project_quote_round_that_shrinks_the_page_restores_the_first_page(atlas
 
     run = _fake_runner(page_from)
     out = write_page(atlas.root, atlas.record, config=atlas.config, run=run)
-    assert len(run.calls) == 2
+    assert len(run.calls) == 3  # the repair also omitted the cited detail
     assert atlas.notebook.read(atlas.record).split("\nInvestigation:")[0].rstrip() == saved[1].split("\nInvestigation:")[0].rstrip()
     assert out["quote_round"] == {"quotes": [3, 3], "unquoted_decisions": [0, 0]}
 

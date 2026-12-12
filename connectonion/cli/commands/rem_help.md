@@ -75,7 +75,8 @@ Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
 Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, reflect,
-              reflections, propose, review, capture, projects, policy, headlines)
+              reflections, propose, review, capture, projects, policy, headlines,
+              privacy-migrate)
 Old names:    unfinished, people, daily, subscriptions, subscribe, unsubscribe, route
               and usage remain compatibility aliases and print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem collect
@@ -623,6 +624,19 @@ Effects:  Writes .state/translations/LANGUAGE/PAGE, marked with the hash of
           their language.
 Next:     co rem open
 Back:     co rem --help
+```
+
+## co rem privacy-migrate
+
+```
+Move legacy privacy labels into page tags. The night runs this once.
+
+Usage:    co rem privacy-migrate [--undo]
+Example:  co rem privacy-migrate --undo
+
+Options:
+  --undo    Restore the original pages when they still match the migration.
+Back:     co rem advanced
 ```
 
 ## co rem tag
@@ -1230,6 +1244,7 @@ Build by hand
   stub          Create one empty page by hand, with every section marked Unknown.
 Manage pages
   headlines     Preview or fill missing to-do headlines and Bot roles.
+  privacy-migrate  Move old privacy labels into page tags (the night runs it once); --undo restores.
   merge         Fold one page into another; archive the old page and keep its name as an alias.
   person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
   policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
@@ -1897,13 +1912,14 @@ Back:     co rem projects --help
 ## co rem bots
 
 ```
-Your Bots: the role instances REM works through, one card each in bots/<slug>.md.
+Your Bots: one Bot, one session, one chat, one file each in bots/<slug>.json.
 No model. Nothing is sent.
 
 Words:
-  Bot           A long-lived session on one of your devices, with a card: its role, its skills,
-                its automations, and your notes it reads before every task.
-  role pack     The template a Bot's card is made from. Seven ship with REM: five are created
+  Bot           One conversation you have with it, its memory, its job and its runtime
+                (Codex or Claude Code), all in its file. It runs as a native session of
+                that runtime and resumes it each time you write.
+  role pack     The template a new Bot is made from. Seven ship with REM: five are created
                 for you on the first pass (工作总管, 往来管家, 深度研究员, 产品大师, 代码高手);
                 营销策划 and 自媒体主编 wait until you ask for them.
 
@@ -1913,6 +1929,9 @@ Commands:
   list          Every Bot with its role, status and pack version.
   packs         Every role pack: what it does, and whether it is a default.
   provision     Create the default Bots that are missing, and any pack you name.
+  memory        What one Bot remembers, numbered.
+  remember      Add one thing to a Bot's memory.
+  forget        Drop one thing from a Bot's memory, by its number.
 
 With no command: list.
 
@@ -1969,16 +1988,64 @@ Options:
   --role        A role key from co rem bots packs; repeat for more.
   --only        Create only the --role packs, not the defaults.
 
-Output:   Created: the new cards. Kept: the cards that were already there.
-Effects:  Writes bots/SLUG.md for each Bot that is missing. A card that exists is never
-          rewritten: a rename, a note or a retirement stays yours. The night does the same
-          once, when a notebook has no Bot yet, so you never have to.
-Undo:     Delete the card (rm ~/.co/rem/bots/SLUG.md), or set status: retired in its header.
+Output:   Created: the new Bots. Kept: the Bots that were already there.
+Effects:  Writes bots/SLUG.json for each Bot that is missing. A Bot that exists is never
+          rewritten. An older card (bots/SLUG.md) becomes its file once, with its notes as
+          memory; the card stays beside it as SLUG.md.migrated. The night does the same once,
+          when a notebook has no Bot yet, so you never have to.
+Undo:     Delete the Bot's file (rm ~/.co/rem/bots/SLUG.json).
 
 Example: co rem bots provision
          co rem bots provision --role creator_ops --only
          co rem --root /tmp/mara-rem bots provision
 Next: co rem bots list
+Back: co rem bots --help
+```
+
+## co rem bots memory
+
+```
+What one Bot remembers: its rules, your preferences, facts and its work log, numbered.
+No model. Nothing is sent.
+
+Usage: co rem [--root DIR] [--json] bots memory SLUG
+
+Example: co rem bots memory correspondence
+Next: co rem bots forget SLUG N
+Back: co rem bots --help
+```
+
+## co rem bots remember
+
+```
+Add one thing to a Bot's memory. The Bot reads its memory each time a new native session
+starts, and runs this itself when you tell it to remember something.
+
+Usage: co rem [--root DIR] [--json] bots remember SLUG TEXT [--kind KIND]
+
+Options:
+  --kind        rule, preference, fact or log (default rule).
+
+Effects:  Adds one line to bots/SLUG.json. Nothing else changes.
+Undo:     co rem bots forget SLUG N
+
+Example: co rem bots remember correspondence "Write to Mara in English"
+Next: co rem bots memory SLUG
+Back: co rem bots --help
+```
+
+## co rem bots forget
+
+```
+Drop one thing from a Bot's memory, by its number in co rem bots memory.
+
+Usage: co rem [--root DIR] [--json] bots forget SLUG N
+
+Effects:  Removes that one line from bots/SLUG.json.
+Undo:     co rem bots remember SLUG TEXT
+
+Example: co rem bots forget correspondence 2
+Next: co rem bots memory SLUG
 Back: co rem bots --help
 ```
 
@@ -2385,18 +2452,77 @@ Back:     co rem fleet
 ## co rem devices
 
 ```
-Find candidate devices through your connected Gmail account.
-Usage:    co rem devices scan
-Example:  co rem devices scan
-Next:     co rem devices scan --help
+Discover devices and verify selected peers now or overnight.
+Usage:    co rem devices COMMAND
+
+Commands:
+  scan     Publish a signed Gmail card and find other devices.
+  verify   Check both device keys over an existing SSH connection.
+  nightly  Inspect, run or disable recurring checks.
+  respond  Answer one check over SSH. Called by verify.
+
+Effects:  Only --nightly schedules checks. No command grants admin access.
+Example:  co rem devices scan --nightly
+Next:     co rem devices nightly --help
 Back:     co rem --help
+```
+
+## co rem devices respond
+
+```
+Answer a single device check on the authenticated SSH connection.
+Usage:    co rem devices respond ADDRESS [--ssh-only]
+Example:  co rem devices respond <caller-address> --ssh-only
+Input:    Protocol frames on standard input. The initiating CLI runs this command.
+Effects:  Answer and initiate a sealed ping. No trust or schedule changes.
+Next:     co rem devices verify --help
+Back:     co rem devices --help
+```
+
+## co rem devices nightly
+
+```
+Run the device checks you selected, or see the latest result.
+Usage:    co rem devices nightly [status|run|disable]
+Example:  co rem devices scan --nightly
+          co rem devices verify <address> --ssh <host> --ssh-only --nightly
+          co rem devices nightly run
+Schedule: Daily at local upgrade time + 15 minutes (normally 01:15), even
+          without an upgrade. Separate from model turns. Uses the default notebook.
+Effects:  Only scan --nightly enables Gmail discovery. Only verify --nightly
+          saves a successful route for repeat checks. Drafts never supply routes.
+          SSH-only skips Google. A new key still needs your decision in Today.
+          The latest report replaces the previous one in ~/.co/device-last.json.
+Undo:     co rem devices nightly disable removes the job and clears all routes.
+          It keeps existing drafts, tasks and the last report.
+Back:     co rem devices --help
+```
+
+## co rem devices verify
+
+```
+Verify two live device keys and the same Google account over existing SSH access.
+Usage:    co rem devices verify ADDRESS --ssh HOST [--ssh-only] [--nightly]
+Example:  co rem devices verify <full-peer-address> --ssh onion@parrot.local
+Use --ssh-only for two signed, encrypted pings without Gmail. This checks control
+of both keys through SSH and leaves ownership unverified. For Gmail verification,
+run co rem devices scan in the home directory on both machines first. Gmail cards must be
+under 36 hours old. For nightly Gmail checks, enable scan --nightly on both.
+Both modes need this version of co and distinct identities.
+Use a trusted SSH alias or user@host with a known host key and noninteractive login.
+For an isolated install, pass --remote-co /absolute/path/to/co.
+Add --nightly to repeat this route daily after the first successful check.
+Undo:     co rem devices nightly disable clears all nightly device checks.
+The remote co runs from home. Each device initiates a sealed ping. It does not
+establish permanent ownership, resolve a task or grant call or file access.
+Back:     co rem devices --help
 ```
 
 ## co rem devices scan
 
 ```
 Publish this device's card and look for other devices in your Gmail drafts.
-Usage:    co rem devices scan
+Usage:    co rem devices scan [--nightly]
 Example:  co rem devices scan
           co rem --json devices scan
 Run it on two distinct devices after connecting the same Gmail account with co auth google.
@@ -2407,7 +2533,8 @@ Effects:  Writes one signed card without recipients into Gmail Drafts and one
           pending local Task per device. No email is sent. Discovery grants no access.
 Undo:     Delete this device's “ConnectOnion REM device card (do not send)” draft
           in Gmail. Match the address in its body to “Your Gmail device card” above.
-          The preview runs only when you invoke it. Local Tasks remain.
+          Local Tasks remain. Add --nightly to repeat discovery daily.
+          Stop all recurring device checks with co rem devices nightly disable.
 Next:     co rem devices scan
 Back:     co rem devices --help
 ```

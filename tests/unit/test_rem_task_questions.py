@@ -50,7 +50,6 @@ def test_saved_answer_exposes_retryable_failure(asking, monkeypatch, missing):
     failed = tasks.receipt_for(root, key)
     assert failed['result'] == 'failed' and failed['decision_task'] == card['task']
     assert ('session' if missing else 'launch refused') in failed['reason']
-    assert any(m.get('receipt') == failed['id'] and m.get('retry') for m in bots.conversations(root)['bots/code'])
     write_json(path, {**receipt, 'result': 'completed'})
     launched = []
     monkeypatch.setattr(tasks, 'start', lambda root, id: launched.append(id))
@@ -82,12 +81,6 @@ def test_task_answer_and_bot_runtime_documented():
     assert '/rem/task-answer' in docs and '`harness`' in docs
 
 
-def test_task_detail_offers_resume_retry():
-    from test_rem_today import reader_functions
-    assert 'resumeFailure' in reader_functions('botBubble')
-    assert 'resumeFailure' in reader_functions('taskView')
-
-
 def test_answer_delivery_after_reconciling_exited_worker(asking, monkeypatch):
     root, receipt, card = asking
     launched = []
@@ -96,14 +89,6 @@ def test_answer_delivery_after_reconciling_exited_worker(asking, monkeypatch):
     monkeypatch.setattr('connectonion.rem.live_host._alive', lambda receipt: False)
     assert tasks.status(root, receipt['id'])['result'] == 'failed'
     assert launched == [tasks.identity('answer:' + card['task'] + '#' + card['q'])]
-
-
-def test_failed_delivery_follows_answer_in_chat(asking, monkeypatch):
-    root, receipt, card = asking
-    tasks.directory(root, receipt['id']).joinpath('receipt.json').unlink()
-    task_questions.answer(root, card['task'], card['revision'], 'Monday')
-    kinds = [m['kind'] for m in bots.conversations(root)['bots/code']]
-    assert kinds.index('answer') < kinds.index('failed')
 
 
 def test_two_answers_share_one_running_session(asking, monkeypatch):

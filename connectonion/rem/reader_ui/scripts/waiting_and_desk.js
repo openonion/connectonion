@@ -35,8 +35,8 @@ function cleanStitchedTitle(text) {
 }
 function entryPrivacyLevel(entry) {
   const raw = String(entry?.t?.originalText || entry?.t?.text || "");
-  if (/[\[［]sensitive[\]］]/i.test(raw)) return "sensitive";
-  if (/[\[［]personal[\]］]/i.test(raw) || entry?.r?.private) return "personal";
+  if (/[\[［]#?sensitive[\]］]/i.test(raw)) return "sensitive";
+  if (/[\[［]#?(?:personal|private)[\]］]/i.test(raw) || entry?.r?.private) return "personal";
   return "";
 }
 function openItemId(entry) {
@@ -52,8 +52,8 @@ function openDisplayTitle(entry) {
   const rawText = entry.t.text || "", level = entryPrivacyLevel(entry);
   const { lead, quote } = rowWords(youify(withoutDateClutter(rawText, entry.t)));
   let cleanLead = cleanStitchedTitle(lead.replace(/\[W?\d{1,3}\]/g, ""));
-  if (level && !/[\[［](?:personal|sensitive)[\]］]/i.test(cleanLead)) cleanLead += " [" + level + "]";
-  const cleanQuote = quote ? cleanStitchedTitle(quote.replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "")) : "";
+  if (level && !/[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(cleanLead)) cleanLead += " [" + level + "]";
+  const cleanQuote = quote ? cleanStitchedTitle(quote.replace(/\s*[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "")) : "";
   if (!cleanLead) return { title: cleanQuote || plainLine(rawText), quote: cleanQuote, level };
   return { ...openSubjectTitle(cleanLead, cleanQuote), level };
 }
@@ -113,8 +113,11 @@ function preparedReply(entry) {
   return draft?.status === "prepared" && draft.body ? draft : null;
 }
 function waitingEntries(entries) {
+  return orderWaiting(entries.filter(waitingOnYou));
+}
+function orderWaiting(entries) {
   const ready = [], recheck = [];
-  for (const entry of entries.filter(waitingOnYou).sort(waitingOrder)) {
+  for (const entry of entries.sort(waitingOrder)) {
     const draft = preparedReply(entry);
     (draft && draftRecheck(entry, draft) ? recheck : ready).push(entry);
   }
@@ -124,7 +127,7 @@ function waitingMore(entry, detail) {
   const more = el("details", { class: "waiting-more-menu" }, [
     el("summary", { title: t("More"), "aria-label": t("More"), text: "⋯" })]);
   const snooze = el("button", { type: "button", text: t("Snooze") });
-  const menu = el("div", { class: "waiting-menu" }, [snooze, el("a", { href: detail, text: t("Details →") })]);
+  const menu = el("div", { class: "waiting-menu" }, [snooze, threadTagEditor(entry), el("a", { href: detail, text: t("Details →") })]);
   snooze.onclick = () => laterChooser(menu, until => () => bauCloseEntry(entry, true, "skipped", until));
   more.appendChild(menu);
   return more;
@@ -165,7 +168,7 @@ function waitingRow(entry, home = false) {
       el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
     action, REM.active_bots?.length && !done && !handed(task) ? el("div", {class: "waiting-handoff"},
       handChoices(entry, redrawKeepingScroll, el("span"), "task")) : null,
-    home && draft ? null : check, home ? null : waitingMore(entry, detail)]);
+    home && draft ? null : check, home && !liveHere() ? null : waitingMore(entry, detail)]);
 }
 function bauRenderDetail(main, current, visibleList, dir, tag) {
   const key = doneKey(current), idx = Math.max(0, visibleList.findIndex(e => doneKey(e) === key));
@@ -337,18 +340,11 @@ function taskView(kind) {
   }
   const linked = curRoute.task;
   if (linked) {
-    const history = Object.values(REM.bot_chats || {}).flat().filter(m => m.task === linked);
-    const hand = history.find(m => m.kind === "hand");
-    if (hand) {
-      main.appendChild(el("h2", {text: hand.text}));
+    const task = Object.values(REM.bot_work || {}).flat().find(row => row.id === linked);
+    if (task) {
+      main.appendChild(el("h2", {text: botVisibleText(task.title)}));
       const ask = REM.task_questions?.find(q => q.task === linked);
-      for (const answer of history.filter(m => m.kind === "answer")) {
-        const question = history.find(m => m.kind === "ask" && m.q === answer.q);
-        main.appendChild(el("p", {}, [question?.text, " · ", answer.text]));
-      }
-      for (const failed of history.filter(m => m.retry)) main.appendChild(resumeFailure(failed));
       if (ask) main.appendChild(taskQuestionRow(ask, {compact: true, answered: render}));
-      if (hand.key) main.appendChild(el("a", {href: openHref({item: hand.key}), text: t("Details →")}));
       return;
     }
   }
@@ -1010,10 +1006,7 @@ function taskQuestionRow(card, {compact = false, answered} = {}) {
       const reply = await hostPost("/rem/task-answer", { task: card.task, revision: card.revision, option });
       if (reply.ok) {
         REM.task_questions = REM.task_questions.flatMap(row => row.task === card.task ? (reply.question ? [reply.question] : []) : [row]);
-        if (card.bot && REM.bot_chats?.[card.bot]) {
-          REM.bot_chats[card.bot].push({kind: "answer", text: option, task: card.task, q: card.q, at: reply.at});
-          if (answered) { answered(); return; }
-        }
+        if (answered) { answered(); return; }
         if (reply.question) {
           const next = taskQuestionRow(reply.question);
           item.replaceWith(next);
@@ -1167,7 +1160,7 @@ function overview() {
       others.length ? el("ul", { class: "waiting-list" }, others.map(entry => waitingRow(entry, true)))
         : el("p", { class: "quiet-line", text: t(hiddenWaiting("theirs") ? "No visible items" : "No replies pending") }),
       olderReplies.length ? waitingBacklog(olderReplies, true) : null]),
-    REM.shared ? null : homeNightResults(all)]));
+    REM.shared ? null : homeNightResults(all), weeklyPagesFold()]));
   if (todayCal.expanded) tcalScroll();
 }
 function homeNightResults(entries) {
@@ -1805,16 +1798,19 @@ function openNightSheet(done) {
 }
 // Below the desk, folded: what changed overnight, a connection to judge, quiet threads, this week's pages,
 // how the last pass ran and maintenance. All of it was on the old front page; none of it is gone.
-function todayFolds(entries, counts) {
+function weeklyPagesFold() {
   const week = weekChanges();
-  const weekPages = week.length ? el("details", { id: "week-pages", class: "week-details fold" }, [el("summary", { text: t(firstBuild() ? "Pages written in the first build ({n})" : "Pages rewritten this week ({n})", { n: week.length }) }),
-    el("ol", { class: "week" }, week.slice(0, 8).map(({ r, day }) => el("li", {}, [
+  return week.length ? el("details", { id: "week-pages", class: "week-details fold" }, [el("summary", { text: uiLanguage === "zh" ? `本周补充的页面（${week.length}）` : `Pages added to this week (${week.length})` }),
+    el("ol", { class: "week" }, week.map(({ r, day, count }) => el("li", {}, [
       el("span", { class: "d mono", text: shortDate(day) }), moon(known(r).status),
-      el("span", { class: "w" }, [el("a", { href: href(r), text: r.title }), updatedMarker(r), el("span", { class: "meta", text: singular(r.category) }),
-        known(r).summary ? el("span", { class: "s", text: summaryLine(known(r).summary) }) : null])])))]) : null;
+      el("span", { class: "w" }, [el("a", { href: href(r), text: pageName(r) }), updatedMarker(r), el("span", { class: "meta", text: uiLanguage === "zh" ? `新增 ${count} 行` : `${count} ${count === 1 ? "line" : "lines"} added` })])])))]) : null;
+}
+
+function todayFolds(entries, counts) {
+  const weekPages = weeklyPagesFold();
   const recent = listedRecords().filter(r => ["people", "orgs", "projects"].includes(r.category) && known(r).status !== "Mapped" && !/\(automated candidate\)$/.test(r.title))
     .sort(byActivity).slice(0, 6);
-  const recentFold = recent.length && !week.length ? el("details", { class: "week-details recent-details fold" }, [
+  const recentFold = recent.length && !weekPages ? el("details", { class: "week-details recent-details fold" }, [
     el("summary", { text: t("Recently active") }), el("ul", { class: "hits cols" }, recent.map(r => row(r, { kind: true })))]) : null;
   const processing = el("details", { id: "processing", class: "night-details fold" }, [el("summary", { text: t("How co rem processed the last pass") }), passSummary()]);
   return el("div", { class: "desk-more" }, [morningBrief(), connectionReview(), quietThreads(entries, true), weekPages, recentFold, processing,

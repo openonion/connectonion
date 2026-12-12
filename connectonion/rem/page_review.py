@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlparse
 
 from . import facts
 from .files import Notebook, RemError
+from .tags import PRIVATE as PRIVATE_MARK, PRIVACY_LABELS, keep_privacy, page_tags, privacy_marks
 
 
 # The owner's own page has no "How the user writes to them" (#2008, #2156):
@@ -305,11 +306,11 @@ def subject_scope_changed(record: str, original: str, candidate: str) -> bool:
 
 
 def fact_removals(record: str, candidate: str, original: str, report: str) -> set[str]:
-    """Explicit correction reasons live in the existing lookup ledger, not on the page."""
+    """Recognize explicit retirements and legacy ledger corrections with removed evidence."""
     reasons = {label.strip() for label, reason in
                re.findall(r'(?m)^- Removed fact: ([^\n—]+) — ([^\n]+)$', report) if reason.strip()}
     before, sources = _cited_sources(original), set(_cited_sources(candidate).values())
-    removed = set()
+    removed = retired_facts(original, candidate)
     for label, raw in facts._lines(original).items():
         values = facts.values(raw)
         cited = {before.get(number) for value in values for number in value['citations']}
@@ -318,11 +319,29 @@ def fact_removals(record: str, candidate: str, original: str, report: str) -> se
     return removed
 
 
+def retired_facts(original, candidate):
+    """Facts whose prior value has an explicit, cited retirement inside Facts."""
+    retired = {_line_key(match[1]) for section, line in _body_rows(candidate)
+               if section == 'Facts' and (match := SUPERSEDED.fullmatch(line.strip()))}
+    return {label for label, raw in facts._lines(original).items()
+            if _line_key(f'- {label}: {raw}') in retired}
+
+
+def missing_cited_facts(original, proposed, computed=None):
+    """Check the model's omitted Facts values before schema cleanup can fill them back in."""
+    after = facts._lines(proposed)
+    old = '\n'.join(f'- {label}: {raw}' for label, raw in facts._lines(original).items()
+                    if (CITATION.search(raw) or PRIVATE_MARK.search(raw)) and not facts.values(after.get(label, ''))
+                    and _line_key(raw) != _line_key((computed or {}).get(label, '')))
+    return retention_errors('## Facts\n' + old, proposed) if old else []
+
+
 def fact_regressions(record: str, candidate: str, original: str, removed=frozenset()) -> list[str]:
     """Check the final page too: later cleanup must not silently empty supported fields."""
     if not facts.fields(record) or subject_scope_changed(record, original, candidate):
         return []
     before, after = facts._lines(original), facts._lines(candidate)
+    removed = set(removed) | retired_facts(original, candidate)
     return [f'Filled fact became Unknown: {label}; restore its supported value or explain its citation removal'
             for label, value in before.items()
             if facts.values(value) and not facts.values(after.get(label, '')) and label not in removed]
@@ -540,7 +559,7 @@ def renumber_sources(text: str) -> str:
     return ''.join(parts) + swap(text[last:])
 
 
-LEADING_MARK = re.compile(r'^([ \t]*(?:[-*][ \t]+)?)([\[［](?:personal|sensitive)[\]］])[ \t]*(\S[^\n]*?)'
+LEADING_MARK = re.compile(r'^([ \t]*(?:[-*][ \t]+)?)([\[［]#?(?:personal|sensitive|private)[\]］])[ \t]*(\S[^\n]*?)'
                           r'((?:[ \t]*\[\d+\])*)[ \t]*$', re.M | re.I)
 
 
@@ -1233,7 +1252,7 @@ def hedged_lines(text: str) -> list[tuple[str, str]]:
         if line.startswith("## "):
             section = line[3:].strip()
             continue
-        if section in ("Uncertainties", "Sources") or line.startswith("Investigation:"):
+        if section in ("Uncertainties", "Sources") or line.startswith(("Investigation:", "- Superseded:")):
             continue
         if HEDGE.search(line):
             found.append((section, line.strip()))
@@ -1491,11 +1510,14 @@ def size_note(page_chars: int) -> str:
 
 def validate(record: str, candidate: str, original: str, items: list[dict], pages=frozenset(),
              owner: bool = False, root: Path | None = None, removed_facts=frozenset(),
-             abstract: bool = False) -> list[str]:
+             abstract: bool = False, retained=(), supplement=False) -> list[str]:
     """Structural checks only; citation existence does not prove factual entailment."""
     from .reader_model import source_definitions
     body = prose(candidate)
-    errors = size_errors(candidate, original) + history_errors(candidate, original)
+    errors = size_errors(candidate, original)
+    if not supplement:
+        errors += history_errors(candidate, original)
+    errors += retention_errors(original, with_moved(candidate, retained))
     from .org_links import org_errors
     errors += org_errors(record, candidate, original)  # a person's organisations are pages (#3141)
     # A secret never enters a page, a keys page least of all (#3137): its value lives in the OS vault.
@@ -1515,6 +1537,12 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
         if old_title and new_title and old_title[1] != new_title[1]:
             errors.append('Preserve the exact skill invocation name as the page title')
     counts = Counter(re.findall(r'^## (.+)$', body, re.M))
+    if supplement:
+        # A patch targets the first occurrence and leaves existing sections in place.
+        prior = Counter(re.findall(r'^## (.+)$', prose(original), re.M))
+        for heading, count in counts.items():
+            if 1 < count <= prior[heading]:
+                counts[heading] = 1
     errors += [f'Missing section: {h}' if counts[h] == 0 else f'Section must occur once: {h}'
                for h in (() if abstract and record.startswith('knowledge/') else headings(record, owner)) if counts[h] != 1]
     errors += [f'Duplicate section: {h}' for h, n in counts.items() if n > 1]
@@ -1566,6 +1594,7 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
             if previous and re.findall(pattern, body, re.M) != previous:
                 errors.append(f'Preserve mapped project metadata: {label}')
     old_sources = original.partition('\n## Sources\n')[2]
+    carried_definitions = set(source_definitions(old_sources)) if supplement else set()
     for key, value in definitions:
         if record.startswith('projects/') and value.strip().startswith('/') and value.strip() not in old_sources:
             errors.append(f'Cited local file needs a file: source ID and SHA-256: {key}')
@@ -1586,7 +1615,7 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
         files = {path for path in re.findall(r'`(/[^`]+)`', value) if Path(path).is_file()}
         if len(files) > 1:
             errors.append(f'Citation bundles multiple files: {key}')
-        if key not in refs:
+        if key not in refs and (key, value) not in carried_definitions:
             errors.append(f'Unused citation: {key}')
         if not _identifiable(value, known=known, record=record, original=original, old_sources=old_sources,
                              items=items, pages=pages):
@@ -1605,70 +1634,11 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
     return errors
 
 
-def _ends_with_sources(page: str) -> bool:
-    """Is the page's one `## Sources` its last section, with no stamp or heading after it?"""
-    _, marker, tail = page.partition('\n## Sources\n')
-    return bool(marker) and not re.search(r'(?m)^#{1,6} |^Investigation:', tail)
-
-
-def _fold_appendix(original: str, text: str) -> str:
-    """A section written after the page's closing Sources, moved above it; its definitions join that one list.
-
-    The night's writer used to append `## Section … ### Sources` after everything, so a page read text,
-    sources, text, sources (#3097). The same turn written the old way is not refused, it is put in order.
-    """
-    added = text[len(original):]
-    block = re.search(r'(?ms)^### Sources[ \t]*\n(.*?)(?=^#{2,3} |\Z)', added)
-    section = added[:block.start()] + added[block.end():] if block else added
-    head, marker, sources = original.partition('\n## Sources\n')
-    return (head.rstrip('\n') + '\n\n' + section.strip('\n') + '\n' + marker + sources.rstrip('\n') + '\n'
-            + (block[1].strip('\n') + '\n' if block else ''))
-
-
-def _added_knowledge(text: str, original: str):
-    """(the added section as a page of its own, how to put the reviewed section back, errors).
-
-    A page that ends with its one `## Sources` takes a new section above it and new definitions at the end of
-    that list (#3097). Any other existing page (an Investigate topic with its stamp, or one written before
-    that rule) keeps the older shape: the section after everything, with its own `### Sources`.
-    """
-    nest = lambda part: re.sub(r'^## (Drawn from|Sources|Uncertainties)$', r'### \1', part, flags=re.M)
-    if not original:
-        return text, lambda reviewed: reviewed, []
-    if _ends_with_sources(original):
-        if text.startswith(original):
-            text = _fold_appendix(original, text)
-        head, marker, sources = original.partition('\n## Sources\n')
-        new_head, _, new_sources = text.partition('\n## Sources\n')
-        kept = sources.rstrip('\n')
-        if not (new_head.startswith(head) and new_sources.startswith(kept) and _ends_with_sources(text)):
-            return text, None, ['Abstract knowledge is append-only; preserve all existing text: put the new section '
-                                'above ## Sources and add its definitions at the end of that list']
-        added = new_head[len(head):]
-        candidate = '# Settled experience\n' + re.sub(r'^### ', '## ', added, flags=re.M) + marker + new_sources[len(kept):].lstrip('\n')
-
-        def rebuild(reviewed):
-            section, _, definitions = reviewed.split('\n', 1)[1].partition('\n## Sources\n')
-            return (head.rstrip('\n') + '\n\n' + nest(section).strip('\n') + '\n' + marker + kept + '\n'
-                    + definitions.strip('\n') + '\n')
-        return candidate, rebuild, [] if re.match(r'\s*## [^\n]+\n', added) else ['Abstract knowledge must append a clearly headed section']
-    if not text.startswith(original):
-        return text, None, ['Abstract knowledge is append-only; preserve all existing text']
-    added = text[len(original):]
-    # Review an appendix on its own: its nested headings become normal sections.
-    candidate = '# Settled experience\n' + re.sub(r'^### ', '## ', added, flags=re.M)
-    errors = [] if re.match(r'\s*## [^\n]+\n', added) else ['Abstract knowledge must append a clearly headed section']
-    return candidate, lambda reviewed: original + nest(reviewed.split('\n', 1)[1]), errors
-
-
-def review_abstract_knowledge(notebook, record, text, original, accepted):
+def review_abstract_knowledge(notebook, record, candidate, accepted):
     """Review learning in the batch's usual page review, preserving topic text exactly."""
     from .captured_decisions import quote_errors
     from .decision_authorship import review as review_authorship
     from .reader_model import REFERENCE, SOURCE, _destination
-    candidate, rebuild, errors = _added_knowledge(text, original)
-    if errors:
-        return text, errors
     drawn = re.search(r'(?ms)^## Drawn from\n(.*?)(?=^## |\Z)', prose(candidate))
     records = {_destination(record, raw) for _, raw in REFERENCE.findall(drawn[1])} if drawn else set()
     allowed = set(notebook.list()) | set(accepted)
@@ -1684,13 +1654,10 @@ def review_abstract_knowledge(notebook, record, text, original, accepted):
         items.append({'role': 'captured-decisions', 'record': path, 'text': page, 'sources': list(sources)})
         if not sources & cited:
             errors.append(f'Knowledge must cite an original source from Drawn from page: {path}')
-    if original and set(CITATION.findall(original)) & set(CITATION.findall(candidate)):
-        errors.append('Appended knowledge must use fresh citation numbers')
     candidate, authorship_errors = review_authorship(notebook.root, candidate)
     errors += validate(record, candidate, '', items, pages=allowed, root=notebook.root, abstract=True)
-    errors += size_errors(text, original)
     errors += unquoted_decisions(candidate, decision_page=True) + quote_errors(candidate, items) + authorship_errors
-    return rebuild(candidate), errors
+    return candidate, errors
 
 
 def fact_errors(record: str, candidate: str, original: str) -> list[str]:
@@ -2179,7 +2146,7 @@ def source_dates(root: Path, text: str, items: list[dict], zone) -> dict[str, st
             if re.fullmatch(r'\d{4}-\d{2}-\d{2}T[^\s]*(?:Z|[+-]\d{2}:?\d{2})', str(stamp))}
 
 
-def settle_sources(text: str, dates: dict[str, str]) -> str:
+def settle_sources(text: str, dates: dict[str, str], *, preserve_numbers=False) -> str:
     """One number per source, dated by its original rather than by the writer.
 
     The audit found the same mail listed twice with two dates, and dates the
@@ -2189,8 +2156,10 @@ def settle_sources(text: str, dates: dict[str, str]) -> str:
     if not marker:
         return text
     first, merge = {}, {}
-    for _, number, source, _ in SOURCE_LINE.findall(tail):
-        if source in first:
+    marks = collections.defaultdict(list)
+    for _, number, source, suffix in SOURCE_LINE.findall(tail):
+        marks[source].extend(m[0] for m in PRIVATE_MARK.finditer(suffix))
+        if source in first and not preserve_numbers:
             merge[number] = first[source]
         else:
             first[source] = number
@@ -2198,11 +2167,16 @@ def settle_sources(text: str, dates: dict[str, str]) -> str:
     def line(match):
         if match[2] in merge:
             return '\0'
+        value = match[0]
         if match[3] in dates:
-            return f'{match[1]}{match[3]} — {dates[match[3]]}'
-        return match[0]
+            value = f'{match[1]}{match[3]} — {dates[match[3]]}'
+            if preserve_numbers:
+                value += re.sub(r'^[ \t]+—[ \t]+\d{4}-\d{2}-\d{2}\b', '', match[4])
+        return keep_privacy(' '.join(marks[match[3]]), value)
 
     tail = SOURCE_LINE.sub(line, tail).replace('\0\n', '').replace('\0', '')
+    if not merge:
+        return head + marker + tail
     swap = lambda part: re.sub(r'\[(\d+)\](?!\()', lambda m: f'[{merge.get(m[1], m[1])}]', part)  # noqa: E731
     parts, last = [], 0
     for code in CODE.finditer(head):
@@ -2231,8 +2205,7 @@ def _evidence_sources(text: str) -> set[str]:
 
     2026-11-17: the retention check counted every listed id. One that no sentence cites
     (left by an older page, or cited only inside a diagram) is removed from every
-    candidate as uncited, so no repair could keep it and `restore_dropped` had no line to
-    put back: 4 lines were restored and the page was still parked for a dropped id."""
+    candidate as uncited, so its removal should not count as a loss of evidence."""
     return _listed_sources(drop_uncited_sources(text))
 
 
@@ -2263,7 +2236,7 @@ def _quote_bindings(text: str) -> list[tuple[str, frozenset[str] | None]]:
     for line in head.splitlines():
         for quote in QUOTE.finditer(line):
             refs = re.match(
-                r'(?:[ \t.,;:!?，。；：！？]|\(\d{4}-\d{2}-\d{2}\)|\[(?:personal|sensitive)\])*'
+                r'(?:[ \t.,;:!?，。；：！？]|\(\d{4}-\d{2}-\d{2}\)|\[#?(?:personal|sensitive|private)\])*'
                 r'((?:\[W?\d+\](?!\()[ \t]*)+)', line[quote.end():])
             numbers = CITATION.findall(refs[1]) if refs else []
             binding = (frozenset(unique[n] for n in numbers)
@@ -2291,51 +2264,203 @@ def _lost_quotes(before: str, after: str, exempt=frozenset()) -> set[str]:
     return lost
 
 
-# Sections whose lines an append may change: History is folded by the program at
-# sixteen lines, and an Uncertainties question goes once it is answered. The lead is
-# the page's summary and is rewritten with what is live; its quotes and sources stay guarded.
-CLAIM_FREE = ('History', 'Uncertainties', 'Sources')
-# A line kept with its old value says so: "CEO (was CTO until 2026-10-01)".
-CORRECTED = re.compile(r'\b(?:was|were|until|previously|formerly|earlier|corrected|superseded|no longer)\b'
-                       r'|此前|曾|原为|直到|更正', re.I)
-
-
 def _line_key(line: str) -> str:
     """A line's words without citation numbers, links or layout: renumbering is not a change."""
     words = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', line)
-    words = re.sub(r'\[(?:W?\d+|personal|sensitive)\](?!\()', '', words)
+    words = re.sub(r'\[W?\d+\](?!\()', '', PRIVATE_MARK.sub('', words))
     return ' '.join(words.strip().lstrip('-*').split()).rstrip(' .;').casefold()
 
 
-def claim_lines(text: str) -> dict[str, str]:
-    """{key: line} for every cited line an append must keep: outside the lead, History,
-    Uncertainties and Sources, and not a Facts field (facts keep their own guard)."""
-    section, found = '', {}
+PATCH_FORMAT = """For an existing page, write only a Markdown patch. Under each ## section heading, write
+only new cited bullets. Read the existing lines first. Omit any fact already present, even if you
+would phrase it differently. To retire a line, write "- Superseded: <line key> — <reason> [n]"
+under its heading, followed by the new cited fact if there is one. Use the old line's words as
+the key (omit its bullet, citations and privacy marks). Use ## Lead for the opening paragraph.
+In ## Facts, fill Unknown with its cited value. Supersede a populated field before changing it.
+Keep privacy marks on corrections. Omit the title, unchanged lines and metadata. An empty patch means no change."""
+PATCH_NOTE = PATCH_FORMAT + " Put new citation definitions under ## Sources using unused numbers."
+
+SUPERSEDED = re.compile(r'^- Superseded: (.+) — (.+?) (\[W?\d+\])(?: \[#?(?:personal|sensitive|private)\])*$')
+METADATA = re.compile(r'^(?:- )?(?:Tags|Investigation|Masked):')
+
+
+def _body_rows(text):
+    section = 'Lead'
     for line in prose(text).splitlines():
         if line.startswith('## '):
             section = line[3:].strip()
-            continue
-        if (not section or section in CLAIM_FREE or not CITATION.search(line)
-                or CONTACT_LINE.match(line) or not line.strip()):
+        elif section != 'Sources' and not line.startswith('#') and line.strip() and not METADATA.match(line):
+            yield section, line
+
+
+def retention_errors(before, after):
+    """Name dropped cited lines and privacy downgrades, including lead and History."""
+    rows = collections.defaultdict(list)
+    retired = collections.defaultdict(list)
+    for section, line in _body_rows(after):
+        rows[_line_key(line)].append(line)
+        if match := SUPERSEDED.fullmatch(line.strip()):
+            retired[section, _line_key(match[1])].append(line)
+    errors = []
+    if (PRIVACY_LABELS.keys() & page_tags(before)) - set(page_tags(after)):
+        errors.append("Preserve the page privacy tags")
+    old_title, new_title = before.split("\n", 1)[0], after.split("\n", 1)[0]
+    if (_line_key(old_title) == _line_key(new_title)
+            and privacy_marks(old_title) - privacy_marks(new_title)):
+        errors.append('Preserve privacy marks on line: ' + old_title)
+    for section, line in _body_rows(before):
+        marks = privacy_marks(line)
+        if not marks and not CITATION.search(line):
             continue
         key = _line_key(line)
-        if len(key) >= 12:
-            found.setdefault(key, line.strip())
-    return found
+        kept = rows.get(key, [])
+        if CITATION.search(line):
+            kept = [row for row in kept if CITATION.search(row)]
+        if not kept:
+            kept = retired.get((section, key), [])
+        if not kept:
+            errors.append('Dropped claim line the page had: ' + _CITATION_MARKS.sub("", line).rstrip())
+        elif any(marks - privacy_marks(row) for row in kept):
+            errors.append('Preserve privacy marks on line: ' + line)
+    return errors
 
 
-def _lost_claims(before: str, after: str) -> dict[str, str]:
-    """The cited lines `after` neither keeps (word for word, extended or lightly edited)
-    nor marks corrected. A line may move to another section."""
-    rows = [_line_key(line) for line in prose(after).partition('\n## Sources\n')[0].splitlines() if line.strip()]
-    joined = '\n'.join(rows)
+def _addition_key(line):
+    # Introductory time/place phrases can also follow the same sentence verbatim.
+    key = _line_key(line)
+    intro = re.match(r'^((?:on|in|at|during|after|before) [^,]+), (.+)$', key)
+    return f'{intro[2]} {intro[1]}' if intro else key
 
-    def kept(key):
-        if key in joined:
-            return True
-        return any(row and (len(row) * 2 >= len(key) and _contained(key, row) >= 0.85
-                            or CORRECTED.search(row) and _contained(key, row) >= 0.5) for row in rows)
-    return {key: line for key, line in claim_lines(before).items() if not kept(key)}
+
+def _word_signature(line):
+    # Same words in a different order can change who did what. Ask the writer
+    # to disambiguate instead of accepting or silently discarding either claim.
+    words = re.findall(r"\w+", _line_key(line))
+    return tuple(sorted(word for word in words if word not in {"was", "were", "by"}))
+
+
+def _patch_sections(text):
+    """Group exact bytes under real headings, ignoring headings inside fenced examples."""
+    sections = {}
+    heading = 'Lead'
+    for line, visible in zip(text.splitlines(keepends=True), prose(text).splitlines(keepends=True)):
+        if visible.startswith('## '):
+            heading = visible[3:].strip()
+            if heading in sections:
+                heading = (heading, len(sections))
+        elif visible.startswith('Investigation:'):
+            heading = ('footer', len(sections))
+        sections.setdefault(heading, []).append(line)
+    return sections
+
+
+def _patch_bullets(patch):
+    heading = ''
+    for raw in patch.splitlines():
+        line = raw.strip()
+        if line.startswith('## '):
+            heading = line[3:].strip()
+        elif line:
+            if not heading or not line.startswith('- ') or not CITATION.search(line) or METADATA.match(line[2:]):
+                raise RemError('Expected a section heading and a cited patch bullet: ' + line)
+            yield heading, line
+
+
+def _retire(rows, line):
+    match = SUPERSEDED.fullmatch(line)
+    visible = prose(''.join(rows)).splitlines()
+    matches = [i for i, row in enumerate(visible) if match and row.strip() and not row.startswith('#')
+               and not METADATA.match(row) and _line_key(row) == _line_key(match[1])]
+    if len(matches) != 1:
+        raise RemError('Superseded must name one existing line in its section with a reason and citation: ' + line)
+    index = matches[0]
+    old_line = rows[index]
+    original = PRIVATE_MARK.sub('', old_line).strip().removeprefix('- ').rstrip()
+    line = '- Superseded: ' + original + line[match.end(1):]
+    rows[index] = keep_privacy(old_line, line) + '\n'
+    return old_line
+
+
+def _append_bullet(rows, line):
+    at = next((i for i, row in enumerate(rows) if row.startswith('Investigation:')), len(rows))
+    while at and not rows[at - 1].strip():
+        at -= 1
+    prefix = '\n' if at and not rows[at - 1].endswith(('\r', '\n')) else ''
+    rows.insert(at, prefix + line + '\n')
+
+
+def _fill_fact(rows, line):
+    field = CONTACT_LINE.match(line)
+    if not field:
+        return False
+    for index, row in enumerate(rows):
+        if row.startswith(field[0]):
+            if row.strip() == field[0] + ' Unknown':
+                rows[index] = line + '\n'
+                return True
+            if field[1] not in (*facts.REPEATABLE, 'Parent'):
+                raise RemError('Supersede the existing Facts line before replacing its value: ' + row.strip())
+    return False
+
+
+def merge_patch(before, patch):
+    """Insert new bullets at section boundaries. Only an explicit retirement replaces bytes."""
+    if not patch.strip():
+        return before
+    if patch.lstrip().startswith('# '):
+        losses = retention_errors(before, patch)
+        raise RemError('\n'.join(losses) or 'Existing page needs a section patch, without a title')
+    sections = _patch_sections(before)
+    known = {_addition_key(line) for _, line in _body_rows(before)}
+    signatures = {_word_signature(line): line for _, line in _body_rows(before)}
+    protected = {}
+    for heading, line in _patch_bullets(patch):
+        if heading not in sections:
+            at = next((i for i, key in enumerate(sections) if key == 'Sources' or
+                       isinstance(key, tuple) and key[0] == 'footer'), len(sections))
+            entries = list(sections.items())
+            gap = [] if not at or ''.join(entries[at - 1][1]).endswith('\n\n') else ['\n']
+            entries.insert(at, (heading, [*gap, f'## {heading}\n', '\n']))
+            sections = dict(entries)
+        rows = sections[heading]
+        if heading == 'Sources':
+            definition = re.match(r'^- \[(W?\d+)\]\s+\S', line)
+            if not definition:
+                raise RemError('Expected a numbered source definition: ' + line)
+            if any(row.strip() == line for row in rows):
+                continue
+            if any(row.startswith(f'- [{definition[1]}] ') for row in rows):
+                raise RemError('Source number already defined: ' + line)
+        elif line.startswith('- Superseded:'):
+            incoming = SUPERSEDED.fullmatch(line)
+            if incoming and any((old := SUPERSEDED.fullmatch(row.strip())) and
+                                _line_key(old[1]) == _line_key(incoming[1]) and old.group(2, 3) == incoming.group(2, 3)
+                                for row in rows):
+                continue
+            old_line = _retire(rows, line)
+            field = CONTACT_LINE.match(old_line) if heading == 'Facts' else None
+            if field and not any(row.startswith(field[0]) for row in rows):
+                _append_bullet(rows, field[0] + ' Unknown')
+            known.discard(_addition_key(old_line))
+            signatures.pop(_word_signature(old_line), None)
+            protected.setdefault(heading, set()).update(m[0] for m in PRIVATE_MARK.finditer(old_line))
+            continue
+        else:
+            if _addition_key(line) in known:
+                continue
+            similar = signatures.get(_word_signature(line))
+            if similar and set(CITATION.findall(similar)) & set(CITATION.findall(line)):
+                raise RemError('Possible paraphrase of an existing line: ' + similar
+                               + '. Omit repeated facts or cite what changed in a Superseded entry.')
+            known.add(_addition_key(line))
+            signatures[_word_signature(line)] = line
+            for mark in sorted(protected.pop(heading, set())):
+                if not privacy_marks(mark) <= privacy_marks(line):
+                    line += ' ' + mark
+        if heading == "Facts" and _fill_fact(rows, line):
+            continue
+        _append_bullet(rows, line)
+    return ''.join(line for rows in sections.values() for line in rows)
 
 
 def dropped(before: str, after: str, exempt=frozenset(), *, claims=False) -> list[str]:
@@ -2349,8 +2474,7 @@ def dropped(before: str, after: str, exempt=frozenset(), *, claims=False) -> lis
              for quote in sorted(_lost_quotes(before, after, exempt))]
             + [f'Dropped source id the page had: {source}'
                for source in sorted(_evidence_sources(before) - _listed_sources(after))]
-            + (['Dropped claim line the page had: ' + _CITATION_MARKS.sub("", line).rstrip()
-                for line in _lost_claims(before, after).values()] if claims else []))
+            + (retention_errors(before, after) if claims else []))
 
 
 # Citation marks such as [3] or [W2] (not a [text](link)), stripped from a dropped claim line.
@@ -2358,94 +2482,10 @@ def dropped(before: str, after: str, exempt=frozenset(), *, claims=False) -> lis
 _CITATION_MARKS = re.compile(r"[ ]*(?:\[W?\d+\](?!\()[ ]*)+")
 
 
-def restore_dropped(before: str, after: str, exempt=frozenset(), *, claims=False) -> str:
-    """Restore missing evidence beside a rewrite that keeps every non-lost quote and source.
-
-    Never replace a line carrying a new source or quote. Insert the original immediately after
-    that rewrite only while its lost items are still absent elsewhere on the page.
-    2026-10-20: restoring a cut-down line replaced the writer's new work.
-    """
-    sources = dict(re.findall(r'(?m)^\s*- \[(W?\d+)\]\s*:?\s*(\S+)',
-                              before.partition('\n## Sources\n')[2]))
-    section, seen = '', set()
-    for line, visible in zip(before.splitlines(), prose(before).splitlines()):
-        if visible.startswith('## '):
-            section = visible[3:]
-            continue
-        if section == 'Sources' or line in seen:
-            continue
-        lost_quotes = _lost_quotes(before, after, exempt)
-        lost_sources = _evidence_sources(before) - _listed_sources(after)
-        cited = {sources.get(number) for number in re.findall(r'\[(W?\d+)\](?!\()', visible)}
-        lost_claim = claims and _line_key(visible) in _lost_claims(before, after)
-        if not (quotes(visible) & lost_quotes or cited & lost_sources or lost_claim):
-            continue
-        seen.add(line)
-        restored, after = _restore_citations(line, after, before)
-        # A quote the cited source does not hold comes back as plain words: restored in
-        # quotation marks, it refused the whole update ("Quote is not in its cited source").
-        for quote in exempt:
-            restored = restored.replace(f'“{quote}”', quote)
-        if restored and restored not in after.splitlines():
-            after = _insert_restored_line(after, section, restored, lost_quotes, lost_sources)
-    return after
-
-
-def _shorter_version(text: str, line: str) -> str:
-    """Find the candidate's rewrite by its words, independent of citation numbering.
-
-    A Facts line is only ever rewritten by the same label: "- Location: Unknown"
-    once stood in for a dropped First contact line and was replaced (2026-10-20).
-    """
-    clean = re.sub(r'\[W?\d+\](?!\()', '', line)
-    label = CONTACT_LINE.match(line)
-    if label:
-        # The same field, emptied: the restored value takes its place.
-        emptied = next((row for row in text.splitlines() if row.strip() == label[0] + ' Unknown'), '')
-        if emptied:
-            return emptied
-    # Only prose rows at least a third of the line's length: on 2026-10-20 a diagram's one-character
-    # row inside a code fence matched, the lost quote replaced it there, and the page was refused.
-    return next((row for row, visible in zip(text.splitlines(), prose(text).splitlines())
-                 if visible.strip() and not row.startswith('#')
-                 and (not label and not CONTACT_LINE.match(row) or label and row.startswith(label[0]))
-                 and len(words := re.sub(r'\[W?\d+\](?!\()', '', row).strip()) * 3 >= len(clean)
-                 and _contained(words, clean) >= 0.8), '')
-
-
 def _contained(row: str, line: str) -> float:
     """How much of the shorter row is in the line."""
     blocks = difflib.SequenceMatcher(None, row, line, autojunk=False).get_matching_blocks()
     return sum(block.size for block in blocks) / len(row)
-
-
-def _insert_restored_line(text: str, section: str, line: str, lost_quotes: set[str], lost_sources: set[str]) -> str:
-    if not section:
-        # Introductory prose stays above the first section, even if a similar
-        # sentence exists under History or Uncertainties. Keep the new lead too.
-        heading = re.search(r'^## ', prose(text), re.M)
-        at = heading.start() if heading else len(text)
-        return text[:at].rstrip('\n') + '\n\n' + line + '\n\n' + text[at:]
-    shorter = _shorter_version(text.partition('\n## Sources\n')[0], line)
-    if shorter and CONTACT_LINE.match(shorter) and shorter.strip().endswith(': Unknown'):
-        return text.replace(shorter, line, 1)
-    if shorter:
-        sources = dict(re.findall(r'(?m)^\s*- \[(W?\d+)\]\s*:?\s*(\S+)',
-                                  text.partition('\n## Sources\n')[2]))
-        cited = lambda row: {sources.get(n) for n in re.findall(r'\[(W?\d+)\](?!\()', row)}  # noqa: E731
-        old, new = cited(line), cited(shorter)
-        if (new - old or quotes(shorter) - quotes(line)
-                or (quotes(line) - lost_quotes <= quotes(shorter) and old - lost_sources <= new)):
-            return text.replace(shorter, shorter + '\n' + line, 1)
-        return text.replace(shorter, line, 1)
-    visible = prose(text)
-    heading = re.search(r'^## ' + re.escape(section) + r'$', visible, re.M) if section else None
-    following = re.search(r'^## ', visible[heading.end():], re.M) if heading else None
-    sources = re.search(r'^## Sources$', visible, re.M)
-    at = heading.end() + following.start() if following else len(text)
-    if not heading:
-        at = sources.start() if sources else len(text)
-    return text[:at].rstrip('\n') + '\n' + line + '\n\n' + text[at:]
 
 
 def enumeration_only(text: str) -> bool:
@@ -2667,7 +2707,7 @@ BULLET_DATE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?(?:\d{4}-\d{2}(?:-\d{2})?(?:
 DATED_SILENCE = re.compile(r"\bno (reply|outcome|response|answer)s? (?:is |was |has been )?(?:documented|found|recorded|"
                            r"established|shown)(?: in the supplied (?:mail|messages|material))?\s+"
                            r"(?:through|as of|by|since|until)\s+(\d{4}-\d{2}-\d{2})", re.I)
-MARKS = re.compile(r"\[(?:W?\d+|personal|sensitive)\]")
+MARKS = re.compile(r"\[(?:W?\d+|#?(?:personal|sensitive|private))\]")
 
 
 def strip_hedge(line: str) -> str:
@@ -2712,8 +2752,8 @@ def strip_hedge(line: str) -> str:
     extra = "".join(mark for mark in dict.fromkeys(moved) if mark not in text)
     if not extra:
         return text
-    body = re.sub(r"[ \t]*(?:\[(?:W?\d+|personal|sensitive)\][ \t]*)*[.]?$", "", text).rstrip(" ,;")
+    body = re.sub(r"[ \t]*(?:\[(?:W?\d+|#?(?:personal|sensitive|private))\][ \t]*)*[.]?$", "", text).rstrip(" ,;")
     tail = "".join(MARKS.findall(text[len(body):]))
-    privacy = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if m in ("[personal]", "[sensitive]"))
-    cites = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if m not in ("[personal]", "[sensitive]"))
+    privacy = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if PRIVATE_MARK.fullmatch(m))
+    cites = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if not PRIVATE_MARK.fullmatch(m))
     return f"{body} {privacy + ' ' if privacy else ''}{cites}".rstrip() + ("." if text.rstrip().endswith(".") else "")

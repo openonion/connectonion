@@ -59,13 +59,40 @@ device's full address and the ID of its pending question in the notebook's
 
 The command creates or refreshes an unsent, recipient-free Gmail draft. It
 holds the device name, public key, Google account ID, and last published
-time. A new name or a scan after 24 hours refreshes your own card. This
+time. A new name or a scan after 12 hours refreshes your own card. This
 preview discovers candidates and records pending questions. Today approval,
 ownership and notebook storage permissions are separate steps.
 
 To remove your announcement, delete the “ConnectOnion REM device card
 (do not send)” draft whose body contains the address printed for your
-own card. Only explicit scans publish it. Pending Task records stay local.
+own card. Disable recurring scans first. Pending Task records stay local.
+
+### Check devices overnight
+
+Run `co rem devices scan --nightly` once on each Mac or Linux machine that
+should publish a card. Each machine scans at its configured local upgrade
+time plus 15 minutes (normally 01:15). The job runs even on days without
+a new version. A device can find a card while its peer sleeps.
+
+For a live test, confirm the peer address on that device and use a known SSH
+host with noninteractive login. Both machines need this preview. Gmail mode
+checks both signed cards against each machine's Google login and requires
+cards less than 36 hours old. Both machines initiate an encrypted challenge
+over one SSH connection.
+
+```sh
+co rem devices verify <peer-address> --ssh <host> --nightly
+co rem devices nightly status
+co rem devices nightly run
+```
+
+Omit `--nightly` for a single check. Add `--ssh-only` to verify keys without
+mailbox access on a server. The account result then stays unset. Only a
+successful explicit verification can enroll a route. A card cannot choose
+an SSH destination. No check grants admin rights or transfers notebook data.
+
+Use `co rem devices nightly disable` to remove the schedule and all saved
+routes. The latest report stays in `~/.co/device-last.json`.
 
 ## Paired project Markdown preview
 
@@ -886,25 +913,10 @@ correction: …`); the task's instructions file lists up to five in full. Two
 audit refusals are the same reason only when they fail the same claims: the
 sentence above the findings is the same for every audit, so comparing it
 parked a page whose second refusal was about something else (#3083).
-One refusal is settled without parking. When the refusal that would park a
-page names nothing but lost quotes or sources (`Dropped quote the page had`,
-`Dropped source id the page had`), review puts the lines that cited them back
-unchanged beside the rewrite and accepts the page, as enrich and muse do. The
-repair before it asks for the sentence that cited each one, with its citation:
-a Sources entry no sentence cites is removed again, so adding the id alone was
-refused for the same ids until the page parked (2026-11-17). The submit says
-how many lines came back, and the run record keeps the count
-(`restored_lines`). A line the worker removed on purpose is back too: review
-cannot tell a deliberate cut from a lost one. A page accepted this way has no
-cited-claim audit; its `review.json` says `not automatically assessed`.
-A source counts as one the page had only when a sentence of the old page
-cites it. An id that was merely listed, or cited only inside a diagram, is
-removed from every candidate as uncited, so no repair could keep it and the
-restore had no line to bring back: a real run put 4 lines back and still
-parked the page for one such id (2026-11-17). It is no longer refused.
-The restore runs only when every error left is a dropped quote or source; a
-refusal that also names another error (a capture's format, a quote not in its
-source) is repaired by the worker and parked on the usual count.
+A refusal for lost evidence names the missing line, quote or source. The canonical
+page stays available while the worker repairs the candidate. Listing a source
+without the sentence it supports does not repair a missing claim.
+
 A cited mail deleted from the mailbox (Graph or Gmail 404/410), for its body or
 its attachments, is that mail's gap and never the page's (#3101): a copy REM saved
 is read from the archive; otherwise the mail is left out of the page's material
@@ -1258,22 +1270,30 @@ project page that has never been investigated is written whole from its
 sources, as before. A page investigated before is **appended to**: the writer
 gets the page, only the material since the page's last investigation, and a
 note pointing at the saved mail archive and attachments, so it can search the
-older threads the new mail continues. Its task is additions and corrections in
-place that keep the old value ("Role: CEO (was CTO until 2026-10-01)"); it
-removes nothing. Append runs no whole-page synthesis, hedge-editing or quote
-round, because those rewrite lines the update did not touch. Your own page
-(`investigate me`) is still written whole from your recent work.
+older threads the new mail continues. It returns a section patch. Existing tag pages, knowledge, skills,
+principles and decisions also use patches. First writes produce complete pages.
 
-The append rule is checked by the program, not trusted to the prompt. Before
-the page is saved, review compares the draft with the page it started from:
-every `“…”` quote, every cited source id and every cited line outside the lead,
-`History` and `Uncertainties` must still be on the page, word for word or
-extended, or be marked corrected (a line close to the old one that says "was",
-"until", "previously" or "corrected"). Facts lines keep their own guard. A draft
-that drops one is sent back for repair with "Dropped claim line the page had:";
-what the repair still drops is put back beside the new work, as dropped quotes
-and sources already are. The lead, `History` (folded by the program at sixteen
-lines) and `Uncertainties` (questions that get answered) are excluded on purpose.
+For example, a correction to a cited delivery date can include:
+
+```markdown
+## History
+- Superseded: Delivery is due on 12 December — The carrier confirmed a new date [4]
+- Delivery is due on 14 December. [4]
+
+## Sources
+- [4] gmail:delivery-update
+```
+
+Use the words of the old line as its key. Leave out the bullet, citations and
+privacy marks. Put new findings under their section headings and lead additions
+under `## Lead`. An empty patch keeps the page. The merger keeps untouched lines,
+including their privacy marks and History entries. A missing cited line without
+a cited retirement is a refusal. Tag pages use source numbers supplied with the
+task, and code builds their Sources and member lists.
+
+**Pages added to this week** on Home shows each page's count of newly added
+lines. Edits to Tags, investigation stamps and title marks do not contribute.
+Translations reuse unchanged sections when a new finding arrives.
 
 A page over the 20,000-character limit keeps every line too. Before the size
 check, the program moves the page's oldest dated `History` lines, word for word,
@@ -1415,10 +1435,8 @@ register it, or remove the citation and any claim resting on it alone). On
 2026-11-16 a muse run with five insights rated good was refused for this, and
 neither the Skill nor the repair text said what a capture was (#3083).
 
-Both send dropped `“…”` quotes or pre-existing `Sources` ids back for repair;
-if one repair cannot restore them, the lost lines are put back as they were,
-with citations renumbered, so the page keeps its new work. A quote the page
-had that is not in its cited source is not guarded.
+Both send dropped quotes and sources back for repair. An unresolved loss
+leaves the previous page in place.
 
 Both print whether the page changed and its size before and after, record a
 run in `co rem logs` (with usage, counted in the separate deepening budget),
@@ -1640,18 +1658,29 @@ after is named with its log, `rem-live-host.log`, on the next open. Before this 
 rebuilt the whole notebook: on a 31,136-file notebook the key alone took 17 s
 and the render 35 s, plus 73 s for the details.
 
-### Privacy levels, place by place
+### Privacy tags and reader levels
 
-The top bar names the current privacy scope. Open it to change scope. On a phone
-the same menu holds interface language. The scopes use the notebook's
-`[personal]` and `[sensitive]` labels and a place rule for **Public only**.
+Open **Edit tags** on a page in the live reader. Choose 私人 (`personal`) for personal context or 敏感
+(`sensitive`) for details that need a cover. Click the same chip again to remove it. These tags live on the
+page’s `- Tags:` line and work in list filters and `tag:` searches. For an individual open thread, use its
+line actions. You can also put `[#sensitive]` or `[#personal]` directly on a Markdown line. Older
+`[sensitive]`, `[personal]` and `[private]` marks still work.
 
-| Level | Labelled passages | Places about you |
-|---|---|---|
-| 全部显示 | shown | shown |
-| 遮住敏感 (this computer's default) | `[personal]` shown; each `[sensitive]` passage covered until tapped | shown |
-| 隐藏标注内容 (remote default) | taken out; the page says how many | shown |
-| 只看公开 (for sharing your screen) | taken out; the page says how many | closed, see below |
+| Reader setting | What you can read |
+|---|---|
+| 全部显示 · Show all | Every page and line available on this device |
+| 遮敏感 · Cover sensitive | Personal material is visible. Tap a sensitive page or passage to reveal it locally. |
+| 隐藏标注内容 · Hide labelled passages | Both privacy levels are hidden. Notebook sections remain open. |
+| 只看公开 · Public only | Both privacy levels are hidden. Places about the owner close for screen sharing. |
+
+Shared and remote snapshots remove sensitive pages and lines before sending data. Public snapshots also
+remove personal material. Bots stay accessible in every preset. Their individual labelled lines still follow
+the chat’s privacy rules.
+
+The night runs `co rem privacy-migrate` once. It moves title marks to Tags, keeps inline marks and existing
+Masked numbers, and gives devices a sensitive tag and personal organisations and journal projects a personal
+tag. To restore the original pages, run `co rem privacy-migrate --undo`. If a migrated page has since
+changed, the command identifies it so you can reconcile those edits first.
 
 A session turn is a labelled passage when its heading carries a level (`### 09:12 [sensitive]`) or the mark is
 typed in its words. Nothing labels a turn when a session is captured, so a transcript nobody marked is shown in full
@@ -1664,6 +1693,7 @@ and a button back to 遮住敏感.
 | Place | At 只看公开 |
 |---|---|
 | Today (and its calendar) | closed; says how many items wait on you |
+| Bots and individual Bot chats | Bot names, pictures and the Open chat link stay visible. Labelled preview lines show a placeholder. |
 | 等你处理 | closed; says how many items are open |
 | People, and every person page | closed; says how many people |
 | Keys, and every key page | closed; says how many keys |
@@ -1673,8 +1703,7 @@ and a button back to 遮住敏感.
 | Search and the knowledge graph | leave out pages of the closed places |
 
 A place is closed when you choose **Public only**, in the menu or command palette,
-or when this device restores that choice. Remote readers begin at **Hide labelled
-passages**. A prepared shared snapshot keeps the sections already chosen for its
+or when this device restores that choice. Remote readers begin at **Cover sensitive**. A prepared shared snapshot keeps the sections already chosen for its
 reader. Open sections can still mention people in their unlabelled text.
 
 **How a covered passage is drawn.** At 遮住敏感 a sensitive passage is frosted glass, the way a chat app hides a
@@ -2073,9 +2102,9 @@ pinned to that edge: it comes into view with the draft.
 </details>
 
 - **Hand to [Bot name]** starts work on an unfinished row. The nightly headline and `co rem headlines --write` save the active Bot role that fits the obligation. When that role is unavailable, REM uses the prepared work, repository, tags and wording. **Other Bots** lets you choose a different colleague.
-  The owner reader posts the Task ID, question revision and selected option to `/rem/task-answer`. It saves the answer and continues the asking Bot session once its run finishes. Failed continuations can be retried from the Task or the Bot conversation.
+  The owner reader posts the Task ID, question revision and selected option to `/rem/task-answer`. It saves the answer in Task history and submits it to the asking Bot’s Host session.
 
-  The live reader posts `{"action":"run","key":"…","bot":"bots/correspondence"}` to `/rem/task`. Set `harness: codex` or `harness: claude` in the Bot card’s YAML header to choose its runtime. The Host uses `codex` when the `harness` field is absent. The receipt keeps the Bot and runtime together. Older pages can still send `agent`, and notebooks with no active Bots retain the two runtime choices.
+  The live reader posts `{"action":"run","key":"…","bot":"bots/correspondence"}` to `/rem/task`. Set `harness: codex` or `harness: claude-code` in the Bot card’s YAML header to choose its runtime. The Host uses `codex` when the `harness` field is absent. The receipt keeps the Bot and runtime together. Older pages can still send `agent`, and notebooks with no active Bots retain the two runtime choices.
   The row names the Bot while it works. **See result** opens its report, and **Take back** returns the item to you. In a saved snapshot (no Host, or a `file://` page) the
   closes and hand-offs are still shown but disabled, since nothing would carry a snapshot's mark to the notebook:
   each button says why when pointed at, and each card, band and fold says once, in words, *This is an offline
@@ -2144,12 +2173,14 @@ pinned to that edge: it comes into view with the draft.
     addresses open as before and light the mark.
   - **To-do** (`#view=open`) is every open thread and task in one list, and its
     cell carries the rail's one number, what is waiting on you.
-  - **Bots** (`#view=bots`) shows the last message, its time and a dot for an outstanding question. Open a conversation to read the hand-offs, progress, results and replies. Click a hand-off to open its Task in To-do. The Bot’s name opens its role, notes, automations and runtime. With an empty notebook, **Create the default Bots** provisions the cards. See [REM Bots](rem-bots.md).
+  - **Bots** (`#view=bots`) shows each Bot’s last message and its running and waiting indicators. Open a card for its role, notes, open Tasks and runtime settings. **Open chat** opens its ordinary Host session in OO Chat. The settings save `harness`, `provider` and `model` on the card. See [REM Bots](rem-bots.md).
+
   - **Memory** (`#view=memory`) has search and the knowledge graph on top, then
     People, Organisations, Projects · Knowledge, Decisions, Principles,
     Opportunities, Works · Skills and Agent sessions, each with its count, and
     Memory changes last. Every page of those lights Memory: an imported Codex or
     Claude Code session is memory material, not a Bot.
+
   - **Which places show.** Memory and Bots always. Home and To-do once anything
     has waited on you (a thread or a task, open or done, so clearing every ask
     keeps them and their empty states). With no Home, the mark opens Memory. Inside

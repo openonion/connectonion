@@ -71,6 +71,7 @@ def reserve(root, outcome, by='owner', agent='codex', bot=None):
         if saved := read_json(folder / 'receipt.json', {}):
             if bot and bot != saved.get('bot') and saved['result'] == 'queued':
                 saved.pop('decision_task', None)
+                saved.pop('bot_session', None)
                 saved.update(bot=bot, agent=agent)
                 write_json(folder / 'receipt.json', saved)
             return saved
@@ -180,7 +181,7 @@ def start(root, task_id, agent=None):
         reserve(root, outcome)
     with _lock(folder):
         receipt = read_json(folder / 'receipt.json', {})
-        if receipt['result'] != 'queued' or receipt.get('waiting_for'):
+        if receipt['result'] != 'queued' or receipt.get('waiting_for') or receipt.get('bot_session'):
             return _project(receipt)
         receipt['agent'] = _agent(agent or receipt.get('agent', 'codex'))
         command = [sys.executable, '-m', 'connectonion.rem.tasks', '--root', str(root), '--id', task_id]
@@ -354,11 +355,14 @@ def _neuter(work, gitdir):
     (Path(gitdir.split(':', 1)[1].strip()) / 'config.worktree').unlink(missing_ok=True)
 
 
-def _report(receipt):
+def _report(receipt, *, first_line=False):
     for name in ('deliverable', 'last_message'):
         path = Path(receipt[name])
-        if path.is_file() and not path.is_symlink() and (text := path.read_text(encoding="utf-8").strip()):
-            return text
+        if path.is_file() and not path.is_symlink():
+            with path.open(encoding="utf-8") as report:
+                text = next((line.strip() for line in report if line.strip()), "") if first_line else report.read().strip()
+            if text:
+                return text
     return ''
 
 
@@ -651,21 +655,55 @@ def investigation(root, record):
             'text': f'Investigate {title}', 'task': {'prompt': prompt}}
 
 
-def start_handoff(root, receipt, agent=None):
+def start_handoff(root, receipt, agent=None, *, bot_turn=None):
     """Bind the claimed receipt to its decision Task before the worker reads it."""
     if receipt.get('bot'):
         from .task_records import record_hand
         folder = directory(root, receipt['id'])
         with _lock(folder):
             receipt = read_json(folder / 'receipt.json', {})
-            if not receipt.get('decision_task'):
+            new_session = bot_turn is not None and receipt['result'] == 'queued' and not receipt.get('bot_session')
+            if new_session:
+                receipt['bot_session'] = 'bot-' + receipt['bot'].removeprefix('bots/')
+            if new_session or not receipt.get('decision_task'):
                 receipt['decision_task'] = record_hand(root, receipt)
                 write_json(folder / 'receipt.json', receipt)
+        if bot_turn is not None:
+            return deliver_bot(root, receipt['id'], bot_turn)
         agent = None
     return start(root, receipt['id'], agent)
 
 
-def dispatch(root, key, agent='codex', bot=None):
+def deliver_bot(root, task_id, bot_turn):
+    folder = directory(root, task_id)
+    with _lock(folder):
+        receipt = read_json(folder / 'receipt.json', {})
+        if receipt['result'] == 'queued':
+            if bot_turn is None:
+                raise RemError("The Bot session needs an active Host.")
+            prompt = receipt['prompt']
+            if not receipt.get('answer_q'):
+                prompt = f"Task {receipt['decision_task']}\n\n{prompt}"
+            if bot_turn(receipt['bot_session'], prompt) is not False:
+                receipt.update(result='handed', finished_at=now().isoformat())
+                write_json(folder / 'receipt.json', receipt)
+        return receipt
+
+
+def retry_bot_queue(root, bot_turn):
+    for path in state_path(root, 'tasks').glob('do-*/receipt.json'):
+        run = read_json(path, {})
+        if not run.get('bot_session') or run['result'] != 'queued':
+            continue
+        if run.get('answer_q'):
+            from . import task_records
+            history = task_records.read(root, run['decision_task'])['history']
+            if not any(e['verb'] == 'answer' and dict(e['keys']).get('receipt') == run['id'] for e in history):
+                continue
+        deliver_bot(root, run['id'], bot_turn)
+
+
+def dispatch(root, key, agent='codex', bot=None, *, bot_turn=None):
     """The owner's 交给 Codex / 交给 Claude on any unfinished row, or 让 Codex 查 on a private project page
     (a row key always holds a newline; a page path never does): reserve its work and start it now."""
     from . import bots
@@ -673,27 +711,27 @@ def dispatch(root, key, agent='codex', bot=None):
     work = unfinished(root, key) if '\n' in key else investigation(root, key)
     saved = read_json(directory(root, identity(work['key'])) / 'receipt.json', {})
     if saved.get('result') in FAILED:
-        return retry(root, saved['id'], agent, bot=bot)
+        return retry(root, saved['id'], agent, bot=bot, bot_turn=bot_turn)
     receipt = reserve(root, work, agent=agent, bot=bot)
-    return start_handoff(root, receipt, agent)
+    return start_handoff(root, receipt, agent, bot_turn=bot_turn)
 
 
-def retry(root, task_id, agent=None, bot=None):
+def retry(root, task_id, agent=None, bot=None, *, bot_turn=None):
     """Keep the failed attempt for inspection; a fresh workspace and session for this item."""
     folder = directory(root, task_id)
     with _lock(folder.parent, folder.name + '.retry.lock'):
         saved = read_json(folder / 'receipt.json', {})
         if saved.get('result') not in FAILED:
             raise RemError('Only a failed or stopped task can be retried')
-        if saved.get('answer_q') and not saved.get('started_at'):
+        if saved.get('answer_q') and not saved.get('started_at') and not saved.get('bot_session'):
             from .task_questions import deliver
-            return deliver(root, task_id, retry=True)
+            return deliver(root, task_id, retry=True, bot_turn=bot_turn)
         bot = bot or saved.get('bot')
         if bot and agent is None and not saved.get('resume_session'):
             from .bots import runtime
             agent = runtime(root, bot)
         if saved['key'].startswith(('message:', 'answer:')):
-            fields = ('answer_q', 'answered_at', 'decision_task') if saved.get('answer_q') else (
+            fields = ('answer_q', 'answered_at', 'decision_task', 'bot_session') if saved.get('answer_q') else (
                 'resume_cwd', 'resume_session', 'decision_task')
             work = {**saved, 'task': {'prompt': saved['prompt']},
                     'continuation': {k: saved[k] for k in fields if k in saved}}
@@ -709,8 +747,8 @@ def retry(root, task_id, agent=None, bot=None):
         write_json(Path(receipt['receipt']), receipt)
         if receipt.get('answer_q'):
             from .task_questions import deliver
-            return deliver(root, receipt['id'])
-        return start_handoff(root, receipt, agent)
+            return deliver(root, receipt['id'], bot_turn=bot_turn)
+        return start_handoff(root, receipt, agent, bot_turn=bot_turn)
 
 
 def _archive_receipt(saved, folder, archived):

@@ -1,20 +1,20 @@
 # REM Bots and role packs
 
 A Bot is one of the owner's role instances: a long-lived session on one of his devices, with a card in the
-notebook at `bots/<slug>.md` (#3636). The card has a YAML header that code reads and a body the Bot reads before
-every task.
+notebook at `bots/<slug>.md` (#3636). The card has a YAML header that code reads and a body the Bot receives on its first turn and after card edits.
 
 ```markdown
 ---
 role: correspondence
 pack: 1
 status: active          # active | paused | retired
-harness: codex          # codex | claude, defaults to codex
+harness: codex          # codex | claude-code
 icon: mail
 skills: [rem-reply-draft, rem-correspondent]
 automations:
 - {name: Draft replies to what waits on you, when: Each night, 'on': false}
-# once bound to a session (#3600): device, model, id
+provider: ""            # native account default
+model: ""               # runtime default
 ---
 # 往来管家 · Executive Assistant
 
@@ -52,12 +52,10 @@ Seven packs ship inside the package (`connectonion/rem/bot_packs/`), each versio
 
 ## In the reader
 
-Open **Bots** to see the latest message and time in each conversation. A dot beside a name means a Task has a question for you. Open the name in the conversation header for the role, notes, automations and runtime.
+Open **Bots** for the latest message from each session. A green dot marks a running turn. An amber dot marks a Task waiting for your answer. Select a name to see its role, notes and open Tasks. Expand **Settings** in the live reader to change the runtime, provider or model. The next turn reads the saved card.
 
-An empty conversation opens with “What should I do today?” Up to three suggestions below the composer come from open to-dos recommended for that Bot. Select one to hand it over and follow the work in the chat. The **+** button lets you choose another open to-do. To give the Bot a new instruction, type it and press Enter. Shift+Enter adds a line.
+For Codex, enter a provider name from the Host’s Codex configuration. For Claude Code, use `anthropic`, `bedrock`, `vertex` or `foundry`. An empty provider or model uses the runtime’s default. Credentials stay with the Host.
 
-On an unfinished item, **Hand to 往来管家** sends the work to that Bot. **Other Bots** lists the other active cards. The Host reads the chosen card’s `harness` and records the Bot and runtime on the execution receipt. Existing cards without a harness use `codex`.
+**Open chat** (打开对话) opens the Bot’s session in OO Chat in a new tab, from either the local or the remote reader. For example, the correspondence Bot lives at `https://chat.openonion.ai/<hostAddress>/bot-correspondence`. The Host stores its messages and trace in its normal session storage.
 
-Each hand-off appears as your message. Its **To-do** chip opens the linked Task. The chat shows the Bot’s progress, result and questions in time order. When a run finishes, expand its step count to inspect the progress lines, or select **See result** to open the report. Choose an answer beneath a question and it appears as your next message. You can also answer in To-do. Both views read the answer from the Task history. The reader posts the answer to `/rem/task-answer`. The Host waits for the asking run to finish, then resumes its session in the same runtime and working directory. If delivery fails, **Retry** on the Task or in the conversation uses the saved answer.
-
-Sending a message in the live reader starts a free-text task and then records the message in `.state/bots/<slug>/messages.jsonl`. Owner snapshots carry the conversation and its results. Sending requires the live reader.
+**Hand to** on a to-do sends the Task to that session. A busy runtime that declines input leaves the delivery queued for the Host’s minute tick. When the Bot asks for a decision, reply in chat or answer in To-do. Both update the Task history. To-do delivers the answer as a message to the asking session.

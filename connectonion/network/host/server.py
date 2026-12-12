@@ -413,20 +413,23 @@ def _create_route_handlers(
         from .auth import signature_already_used
         replay_check = signature_already_used
 
+    from .session.turn import session_agent
     controller = None
     if config.get('control_center'):
         from .control_center.controller import controller_from_config
         base_factory = create_agent
         controller = controller_from_config(config['control_center'],
             project_dir or project_root(), agent_metadata['address'], base_factory)
-        create_agent = lambda: controller.attach(base_factory())
+        def create_agent(session_id=None):
+            return controller.attach(session_agent(base_factory, session_id))
+        create_agent.per_session = getattr(base_factory, "per_session", False) is True
 
     agent_factory = create_agent
 
     stop_if_revoked = stop_turn_when_revoked(trust_agent)
 
-    def create_agent():
-        agent = agent_factory()
+    def create_agent(session_id=None):
+        agent = session_agent(agent_factory, session_id)
         agent._host_trust_dir = trust_agent._co_dir
         # A requester who disconnected sends no frame for the socket check to
         # catch, so every tool or model step of their turn re-checks trust.
@@ -435,6 +438,8 @@ def _create_route_handlers(
             if stop_if_revoked not in agent.events[event]:
                 agent.events[event].append(stop_if_revoked)
         return agent
+
+    create_agent.per_session = getattr(agent_factory, "per_session", False) is True
 
     def notify_result(result, prompt):
         if controller is not None:
@@ -1348,6 +1353,9 @@ def host(
     if _port_in_use(port):
         raise SystemExit(_port_taken_message(port, co_dir))
 
+    if getattr(create_agent, 'per_session', False) is True and hasattr(create_agent, 'rem_root'):
+        create_agent.rem_root = _rem_root(rem_root, config)
+
     # Extract metadata once at startup
     agent_metadata, sample = _extract_agent_metadata(create_agent, config.get("name"))
     _refuse_silent_outer_model(config.get("model"), agent_metadata["model"])
@@ -1443,6 +1451,9 @@ def host(
     )
     _configure_admin_home(trust_agent, sample)
     route_handlers["rem_root"] = _rem_root(rem_root, config)
+    if getattr(create_agent, "per_session", False) is True and route_handlers["rem_root"]:
+        from .rem_http import configure_bot_sessions
+        configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
     # Where the local reader's token lives (rem_http.py): beside this Host's key.
     route_handlers["identity_dir"] = co_dir
     # The host signs its half of a sealed direct channel with this.
@@ -1496,7 +1507,7 @@ def host(
     sched_startup, sched_shutdown = create_schedule_lifespan(
         co_dir, create_agent, storage, result_ttl, console=Console(),
         extra_tick=approval_tick(route_handlers['rem_root'], create_agent, storage, result_ttl,
-                                 route_handlers['control_center'].tick if route_handlers['control_center'] else None),
+                                 route_handlers['control_center'].tick if route_handlers['control_center'] else None, routes=route_handlers),
     )
     on_startup = _both(on_startup, sched_startup)
     on_shutdown = _both(sched_shutdown, on_shutdown)   # stop the clock first

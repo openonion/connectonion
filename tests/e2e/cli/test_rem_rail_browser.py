@@ -51,7 +51,13 @@ def _notebook(tmp_path, full=True):
         if not any((root / category).glob("*.md")):
             notebook.write(f"{category}/invented.md", f"# An invented {category} page\n\nOne line, so the place holds a page.\n")
     from connectonion.rem.bots import provision
-    provision(root)  # the five default Bots, from the packs that ship with REM
+    from connectonion.network.host.session.storage import SessionStorage
+    storage = SessionStorage(root.parent / "session_results.jsonl")
+    provision(root, storage=storage, owner="0xfern")
+    record = storage.get("bot-correspondence")
+    record.session["messages"].append({"role": "assistant", "content": "Which slot should I offer?"})
+    storage.save(record)
+    (root.parent / "address.json").write_text('{"address":"0xfern"}')
     from connectonion.rem import task_records
     at = FROZEN.isoformat(timespec="seconds").replace("+00:00", "Z")
     asked = task_records.create(root, "Reply to the Fernhill invitation", at=at)["id"]
@@ -156,7 +162,7 @@ def test_memory_lists_what_the_notebook_holds_with_counts_and_each_opens_its_pla
 
 
 def test_bots_lists_conversations_and_questions_and_opens_the_chat(browser, tmp_path, monkeypatch):
-    """The owner snapshot carries the conversation and shows where to send a reply."""
+    """The owner snapshot shows the last message and opens the Host session."""
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900, "#view=bots")
     page.evaluate("setPrivacy('cover')", isolated_context=False)
     rows = page.locator("#main .bots .bot-card")
@@ -172,25 +178,17 @@ def test_bots_lists_conversations_and_questions_and_opens_the_chat(browser, tmp_
     page.wait_for_function("decodeURIComponent(location.hash).includes('bots/correspondence')")
     home = page.locator("#main .bot-home")
     home.wait_for()
-    assert home.locator(".bot-bubble").count() == 3
-    owner, bot = home.locator(".bot-bubble.owner").first, home.locator(".bot-bubble.bot")
-    assert owner.evaluate("n => getComputedStyle(n).alignSelf") == "flex-end"
-    assert bot.evaluate("n => getComputedStyle(n).backgroundColor") == "rgba(0, 0, 0, 0)"
-    option = bot.get_by_role("button", name="Tue 10:00")
-    assert option.evaluate("n => parseFloat(getComputedStyle(n).borderRadius) >= n.offsetHeight / 2")
-    assert home.get_by_role("button", name="Send", exact=True).is_disabled()
+    chat = home.get_by_role("link", name="Open chat")
+    assert chat.get_attribute("href").endswith("/bot-correspondence")
+    assert chat.get_attribute("target") == "_blank" and not home.locator("textarea").count()
+    assert home.get_by_text("Follow up with Harbour").is_visible()
     page.set_viewport_size({"width": 390, "height": 844})
-    assert home.locator(".bot-composer").bounding_box()["y"] > 500
-    assert home.locator(".bot-write").evaluate("n => n.getBoundingClientRect().bottom <= document.querySelector('.tabbar').getBoundingClientRect().top")
-    page.set_viewport_size({"width": 1440, "height": 900})
-    assert home.get_by_role("button", name="Tue 10:00").is_disabled()
-    assert home.locator("textarea").is_disabled() and "live reader" in home.inner_text()
-    assert home.locator(".owner").filter(has_text="Over to you: Reply to the Fernhill invitation").locator("a").get_attribute("href").startswith("#view=open&task=")
-    assert "Follow up with Harbour" in home.inner_text() and home.locator(".bot-details").get_attribute("open") is None
+    assert chat.is_visible() and not page.evaluate(RAIL)["sideways"]
     page.evaluate("setInterfaceLanguage('zh')", isolated_context=False)
+    assert home.get_by_role("link", name="打开对话").is_visible()
     assert not any(runtime in home.inner_text() for runtime in ("Codex", "Claude"))
-    home.locator(".bot-details summary").click()
-    assert "运行在 Codex" in home.inner_text() and "Draft replies" in home.inner_text()
+    home.locator(".bot-settings summary").click()
+    assert home.locator("select").is_disabled()
     assert page.evaluate(RAIL)["current"] == ["#view=bots"]
 
 

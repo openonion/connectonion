@@ -439,6 +439,7 @@ def _add_hand(root, plan, lines, key, receipt):
     fields = {'headline': receipt.get('headline'), 'key': key} if receipt.get('bot') else {'result': receipt.get('result')}
     if receipt.get('bot'):
         fields['attempt'] = receipt.get('attempt')
+        fields['session'] = receipt.get('bot_session')
         task_id = plan.task(key if key.startswith('message:') else _line_source(receipt['record'], receipt['text']),
                             receipt.get('headline') or receipt['text'], [receipt['record']] if receipt['record'] else [])
     else:

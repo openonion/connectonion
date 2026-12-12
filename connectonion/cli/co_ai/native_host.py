@@ -63,20 +63,49 @@ class _NativeHostAgent(Agent):
             raise ValueError(f'{self.name} currently accepts text tasks; transcribe selected audio first')
         return super().input(prompt, **kwargs)
 
+    def _runtime_prompt(self, thread):
+        prompt = self.current_session['user_prompt']
+        if not hasattr(self, 'bot_card'):
+            return prompt
+        body, revision, session_id, root = self.bot_card
+        if thread and self.current_session.get('bot_card_rev') == revision:
+            return prompt
+        return (f"{body}\nWhen a Task needs the owner's decision, call connectonion.rem.task_records.ask "
+                f"with notebook root {root}, the Task id, who='bots/{session_id[4:]}', the question and "
+                f"from_='{session_id}'.\n\n{prompt}")
+
     def _run_iteration_loop(self, max_iterations):
         self.current_session['iteration'] = 1
         self._invoke_events('before_iteration')
+        thread = self._native_thread()
+        steerable = self.provider == 'codex' and hasattr(self, 'bot_card') and self.io is not None
+        if steerable:
+            self.io.open_runtime_inputs()
+        text = self._run_native(self._runtime_prompt(thread), thread)
+        while steerable and (pending := self.io.finish_runtime_inputs()):
+            for message in pending:
+                self.record_bot_input(message)
+                text = self._run_native(message['prompt'], self._native_thread())
+        self._invoke_events('after_iteration')
+        return text, 'natural'
+
+    def record_bot_input(self, message):
+        self.current_session['messages'].append({'role': 'user', 'content': message['prompt']})
+        self._record_trace({'type': 'user_input', 'id': message['id'], 'content': message['prompt'],
+                            'runtime_input': True, 'turn': self.current_session['turn']})
+
+    def _run_native(self, prompt, thread):
         result = self.execute_tool(self.tool, {
-            'prompt': self.current_session['user_prompt'], 'model': self.native_model,
-            'session_id': self._native_thread(),
+            'prompt': prompt, 'model': self.native_model, 'session_id': thread,
         })
         if result['status'] != 'success':
             text = self._failure_reply(_provider_error(result['result']))
         else:
             text = self._completed_text(result['result'])
+            if hasattr(self, 'bot_card'):
+                self.current_session['bot_card_rev'] = self.bot_card[1]
         self.current_session['messages'].append({'role': 'assistant', 'content': text, 'id': self._next_trace_id()})
-        self._invoke_events('after_iteration')
-        return text, 'natural'
+        return text
 
     def _completed_text(self, raw) -> str:
         try:
@@ -126,7 +155,8 @@ class NativeCodexHostAgent(_NativeHostAgent):
     provider = 'codex'
     tool = 'codex'
 
-    def __init__(self, workspace: Path, *, co_dir: Path, model: str = ''):
+    def __init__(self, workspace: Path, *, co_dir: Path, model: str = '', provider: str = ''):
+        self.token_provider = provider
         super().__init__('Mac Codex', CodexPlugin(workspace=workspace, use_host_permissions=True),
                          co_dir=co_dir, model=model, label=_label('codex', model))
 
@@ -142,8 +172,9 @@ class NativeClaudeHostAgent(_NativeHostAgent):
     tool = 'claude_code'
     login_command = 'claude auth login'
 
-    def __init__(self, workspace: Path, *, co_dir: Path, model: str = '',
+    def __init__(self, workspace: Path, *, co_dir: Path, model: str = '', provider: str = '',
                  restriction: ClaudeRestriction | None = None):
+        self.token_provider = provider
         plugin = ClaudeCodePlugin(workspace=workspace, use_host_permissions=True, restriction=restriction)
         super().__init__('Claude Code', plugin, co_dir=co_dir, model=model, label=_label('claude-code', model))
         # What the Control Center lists under Capabilities: these skills are the
@@ -240,18 +271,35 @@ def _text(block: dict, key: str) -> str:
     return value.strip()
 
 
-def host_agent_factory(project: Path, co_dir: Path, model: str | None = None):
+def host_agent_factory(project: Path, co_dir: Path, model: str | None = None, *, rem_root=None):
     """The per-conversation agent factory for a Host whose model is one config line."""
     model = model or configured_model(co_dir)
     native = native_provider(model)
     restriction = configured_restriction(co_dir)
     if restriction is not None and (not native or native[0] != 'claude-code' or not native[1]):
         raise ValueError(f'restricted: needs model: claude-code/<model> in host.yaml, not {model}')
-    if restriction is not None:
-        return lambda: NativeClaudeHostAgent(Path(project), co_dir=Path(co_dir), model=native[1],
-                                             restriction=restriction)
-    if native:
-        provider, native_model = native
-        return lambda: NATIVE_MODELS[provider](Path(project), co_dir=Path(co_dir), model=native_model)
-    from .agent import create_agent
-    return lambda: create_agent(model=model, co_dir=Path(co_dir), role='coding')
+    def factory(session_id=None):
+        if isinstance(session_id, str) and session_id.startswith('bot-'):
+            from ...rem.bots import session_card
+            root = factory.rem_root
+            if root is None:
+                raise ValueError('Bot sessions require a REM notebook.')
+            fields, body, revision = session_card(root, session_id)
+            harness = fields.get('harness', 'codex')
+            harness = 'claude-code' if harness == 'claude' else harness
+            if restriction and harness != 'claude-code':
+                raise ValueError("Restricted Claude Host requires a Claude Code Bot.")
+            options = {'restriction': restriction} if restriction else {}
+            agent = NATIVE_MODELS[harness](Path(project), co_dir=Path(co_dir), model=fields.get('model', ''),
+                                           provider=fields.get('provider', ''), **options)
+            agent.bot_card = body, revision, session_id, root
+            return agent
+        if native:
+            options = {'restriction': restriction} if restriction else {}
+            return NATIVE_MODELS[native[0]](Path(project), co_dir=Path(co_dir), model=native[1], **options)
+        from .agent import create_agent
+        return create_agent(model=model, co_dir=Path(co_dir), role='coding')
+
+    factory.rem_root = rem_root or Path(co_dir) / 'rem'
+    factory.per_session = True
+    return factory

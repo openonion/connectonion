@@ -59,7 +59,7 @@ def _latest_cards(mailbox, account, at):
 
 
 def _publish(mailbox, own, keys, name, account, at):
-    if own and own["name"] == name and at - own["seen"] < timedelta(days=1):
+    if own and own["name"] == name and at - own["seen"] < timedelta(hours=12):
         return "unchanged"
     mailbox.save_card(own["draft_id"] if own else None, encode_card(keys, name, account, at))
     return "updated" if own else "created"

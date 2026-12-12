@@ -33,7 +33,7 @@ def test_both_themes_define_every_colour_token():
     kinds = {f"--kind-{kind}" for kind in ("people", "orgs", "projects", "notes")}
     # #3362 (art director): the full-screen writer's backdrop is black at an alpha in both themes, never ink, which
     # turns near-white at night; so it is a colour defined in light and dark like the rest.
-    assert colours == {"--bot-canvas", "--bot-bubble", "--canvas", "--rail-bg", "--paper", "--raised", "--ink", "--grey", "--rule", "--well", "--green", "--on-green", "--red", "--amber", "--pencil", "--scrim",
+    assert colours == {"--canvas", "--rail-bg", "--paper", "--raised", "--ink", "--grey", "--rule", "--well", "--green", "--on-green", "--red", "--amber", "--pencil", "--scrim",
                        "--overlay", "--night", "--night-2", "--night-ink", "--night-sub", "--night-rule", "--viridian", "--viridian-bright", "--viridian-wash", "--rose-bright",
                        # #3524 (art director): a quiet-source warning on the always-dark night card; --amber is too dark there.
                        "--night-amber"} | kinds
@@ -56,9 +56,9 @@ def test_only_the_3d_graph_paints_with_the_kind_colours():
     assert uses and all(line.startswith((".gx-dot", "const GRAPH_3D_TONE")) for line in uses), uses
 
 
-def test_the_template_names_no_remote_host_and_loads_no_font():
+def test_the_template_limits_external_navigation_and_loads_no_remote_assets():
     page = TEMPLATE.read_text(encoding="utf-8")
-    # Explicit navigation to the original mail is allowed; remote assets are not.
+    # Bot sessions stay in the reader. Only original mail links leave it.
     assert set(re.findall(r"https?://(?!www\.)[a-z0-9.-]+\.[a-z]{2,}", page)) == {
         'https://mail.google.com', 'https://outlook.live.com'}
     assert not re.search(r'(?:src\s*=\s*["\']|fetch\(["\'])https?://', page)

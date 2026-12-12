@@ -151,30 +151,25 @@ words into the body, immediately followed by `[n]`, and define the original
 source ID under `## Sources`, keeping the originating page path as context.
 Do not turn a paraphrase into a quote or reopen raw sources.
 
-**A knowledge page ends with one `## Sources`**; nothing follows it. To add to a
-page that already ends so, put your `## <heading>` section, with its own
-`### Drawn from`, above `## Sources`, and add your definitions at the end of
-that one list, continuing its numbers:
+An existing knowledge page takes a section patch. Supply the new cited bullets,
+links under `## Drawn from` with the relevant citation on each link, and fresh
+numbered definitions under `## Sources`. The runner inserts the additions above
+the existing Sources list and adds the definitions there. A new knowledge page
+ends with one `## Sources`.
 
 ```markdown
-…existing text, [1] and [2] cited…
-
 ## Reading the receipt before retrying
-“Read the receipt before a retry.” [3]
+- “Read the receipt before a retry.” [3]
+- “Check the last successful run.” [4]
 
-### Drawn from
-- [Retry choice](../decisions/retry-choice.md)
-- [Scheduler trial](../projects/scheduler-trial.md)
+## Drawn from
+- [Retry choice](../decisions/retry-choice.md) [3]
+- [Scheduler trial](../projects/scheduler-trial.md) [4]
 
 ## Sources
-- [1] codex:schedule:12 — originating page: `decisions/scheduling-trigger.md`.
-- [2] codex:trial:31 — originating page: `projects/scheduler-trial.md`.
 - [3] codex:retry:4 — originating page: `decisions/retry-choice.md`.
+- [4] codex:trial:31 — originating page: `projects/scheduler-trial.md`.
 ```
-
-Only when the page has text after its `## Sources` (an Investigate topic page
-with its `Investigation:` line, or an older page) append the section after
-everything, with its own `### Sources` and citation numbers the page has not used.
 
 For example, after reading a scheduling decision and a project trial:
 

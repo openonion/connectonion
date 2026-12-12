@@ -35,13 +35,28 @@ reader filtering.
 Labelled inference with cited reasoning is welcome; quoted words remain exact.
 A claim audit finding returns to the existing repair turn (or pending native
 writer) before final refusal. Supported existing page content stays in place;
-15k characters remains the aim, with superseded/duplicated content removed.
-The instruction budget grew to 22.5k so these rules can be added without
-compressing or removing the existing rules and examples.
+the 15k character aim applies to first writes. For existing pages the skill asks
+for new cited bullets under their section headings. A cited Superseded entry
+names the old line and explains its retirement. This lets review distinguish a
+correction from a paraphrase that would duplicate or erase an earlier finding.
 
-Earlier offline-run notes below describe historical behavior; they are
-superseded by this policy and the runtime skills. No live investigation or
-rendered notebook review was performed for this change; the owner runs the pilot.
+The earlier offline-run notes below describe previous versions of the skill.
+
+## Weekly additions on Home (2026-12-12)
+
+An independent AI review found a high-priority privacy issue. A weekly row
+used the raw page title and summary, which could disclose a private finding
+during screen sharing. Rows now use the reader’s masked page name and show the
+number of added lines. The reader can open the page for details.
+
+The recheck used the generated local reader with 24 invented runs. One run
+added two lines to Harbour and one to a private page. English and Chinese DOM
+checks at simulated widths of 375 and 1440 pixels found exactly those two rows.
+Under **Cover sensitive**, the private row read “Personal item 1” or “个人事项 1”. The raw title and summary were absent from the collapsed and expanded
+fold. **Show all** revealed the title, and switching back masked it again.
+The Harbour link opened its page. **Public only** closed Home, and a week with
+zero additions hid the fold. Pixel layout and typography remain unverified
+because Chromium and Firefox exited during sandboxed startup.
 
 ## Group replies after a recipient is dropped
 
