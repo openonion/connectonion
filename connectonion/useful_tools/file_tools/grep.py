@@ -175,6 +175,10 @@ def _is_text_file(path: Path) -> bool:
 
 def _relative_path(path: Path, base: Path) -> Path:
     """Get relative path, handling edge cases."""
+    if path == base:
+        # `grep(pattern, "notes/today.md")` searched that one file; relative to
+        # itself it is ".", so every result said "." and named no file.
+        return base
     try:
         return path.relative_to(base)
     except ValueError:
