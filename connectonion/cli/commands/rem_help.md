@@ -250,7 +250,7 @@ Words:
                    tags are how pages connect.
   entity           Not used in REM. It means any page in the knowledge graph.
 
-Name the kind, then the page: co rem investigate person "Jalaj Jain". A plural kind (people, tags) means every page of that kind that is due.
+Name the kind, then the page: co rem investigate person "Mara Ostrowski". A plural kind (people, tags) means every page of that kind that is due.
 
 Use only the supplied sources. Before replacing a page, check that citations
 point to those sources and quotes match them word for word. For people,
@@ -317,7 +317,7 @@ Usage:
 
 Examples:
   co rem investigate
-  co rem investigate person "Jalaj Jain"
+  co rem investigate person "Mara Ostrowski"
   co rem investigate org UNSW --enrich
   co rem investigate project connectonion
   co rem investigate tag "AI Agent"
@@ -637,7 +637,7 @@ Words:
   entity           Not used in REM. It means any page in the knowledge graph.
 
 Tag every page that has no tag yet; a tag that names a person, organisation or project links to its page.
-Name the kind, then the page, to tag one: co rem tag person "Jalaj Jain". A page
+Name the kind, then the page, to tag one: co rem tag person "Mara Ostrowski". A page
 waits when it was never tagged or its text changed since. A tag that names a
 page (by its title, an alias or its file name) is a link to that page. A tag no
 page is named for, shared by two or more pages, gets a tag page: co rem
@@ -645,7 +645,7 @@ investigate tag NAME writes it. Reads pages, never mail or sessions.
 
 Usage:    co rem tag [KIND NAME] [--pages N] [--dry-run]
 Example:  co rem tag
-          co rem tag person "Jalaj Jain"
+          co rem tag person "Mara Ostrowski"
           co rem tag --dry-run
 Options:  KIND NAME   Tag this one page, waiting or not. KIND is person, org, project,
                       skill, decision or principle; NAME is its title or an alias.
