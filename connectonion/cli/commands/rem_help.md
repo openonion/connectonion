@@ -2452,18 +2452,77 @@ Back:     co rem fleet
 ## co rem devices
 
 ```
-Find candidate devices through your connected Gmail account.
-Usage:    co rem devices scan
-Example:  co rem devices scan
-Next:     co rem devices scan --help
+Discover devices and verify selected peers now or overnight.
+Usage:    co rem devices COMMAND
+
+Commands:
+  scan     Publish a signed Gmail card and find other devices.
+  verify   Check both device keys over an existing SSH connection.
+  nightly  Inspect, run or disable recurring checks.
+  respond  Answer one check over SSH. Called by verify.
+
+Effects:  Only --nightly schedules checks. No command grants admin access.
+Example:  co rem devices scan --nightly
+Next:     co rem devices nightly --help
 Back:     co rem --help
+```
+
+## co rem devices respond
+
+```
+Answer a single device check on the authenticated SSH connection.
+Usage:    co rem devices respond ADDRESS [--ssh-only]
+Example:  co rem devices respond <caller-address> --ssh-only
+Input:    Protocol frames on standard input. The initiating CLI runs this command.
+Effects:  Answer and initiate a sealed ping. No trust or schedule changes.
+Next:     co rem devices verify --help
+Back:     co rem devices --help
+```
+
+## co rem devices nightly
+
+```
+Run the device checks you selected, or see the latest result.
+Usage:    co rem devices nightly [status|run|disable]
+Example:  co rem devices scan --nightly
+          co rem devices verify <address> --ssh <host> --ssh-only --nightly
+          co rem devices nightly run
+Schedule: Daily at local upgrade time + 15 minutes (normally 01:15), even
+          without an upgrade. Separate from model turns. Uses the default notebook.
+Effects:  Only scan --nightly enables Gmail discovery. Only verify --nightly
+          saves a successful route for repeat checks. Drafts never supply routes.
+          SSH-only skips Google. A new key still needs your decision in Today.
+          The latest report replaces the previous one in ~/.co/device-last.json.
+Undo:     co rem devices nightly disable removes the job and clears all routes.
+          It keeps existing drafts, tasks and the last report.
+Back:     co rem devices --help
+```
+
+## co rem devices verify
+
+```
+Verify two live device keys and the same Google account over existing SSH access.
+Usage:    co rem devices verify ADDRESS --ssh HOST [--ssh-only] [--nightly]
+Example:  co rem devices verify <full-peer-address> --ssh onion@parrot.local
+Use --ssh-only for two signed, encrypted pings without Gmail. This checks control
+of both keys through SSH and leaves ownership unverified. For Gmail verification,
+run co rem devices scan in the home directory on both machines first. Gmail cards must be
+under 36 hours old. For nightly Gmail checks, enable scan --nightly on both.
+Both modes need this version of co and distinct identities.
+Use a trusted SSH alias or user@host with a known host key and noninteractive login.
+For an isolated install, pass --remote-co /absolute/path/to/co.
+Add --nightly to repeat this route daily after the first successful check.
+Undo:     co rem devices nightly disable clears all nightly device checks.
+The remote co runs from home. Each device initiates a sealed ping. It does not
+establish permanent ownership, resolve a task or grant call or file access.
+Back:     co rem devices --help
 ```
 
 ## co rem devices scan
 
 ```
 Publish this device's card and look for other devices in your Gmail drafts.
-Usage:    co rem devices scan
+Usage:    co rem devices scan [--nightly]
 Example:  co rem devices scan
           co rem --json devices scan
 Run it on two distinct devices after connecting the same Gmail account with co auth google.
@@ -2474,7 +2533,8 @@ Effects:  Writes one signed card without recipients into Gmail Drafts and one
           pending local Task per device. No email is sent. Discovery grants no access.
 Undo:     Delete this device's “ConnectOnion REM device card (do not send)” draft
           in Gmail. Match the address in its body to “Your Gmail device card” above.
-          The preview runs only when you invoke it. Local Tasks remain.
+          Local Tasks remain. Add --nightly to repeat discovery daily.
+          Stop all recurring device checks with co rem devices nightly disable.
 Next:     co rem devices scan
 Back:     co rem devices --help
 ```

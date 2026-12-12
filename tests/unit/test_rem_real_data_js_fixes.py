@@ -73,7 +73,10 @@ def js_browser(tmp_path_factory):
     root = tmp / "rem"
     _build_js_fixture(root)
     html_path = tmp / "reader.html"
-    html_path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
+    # This module fixture runs before the per-test cache isolation.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("CONNECTONION_REM_CACHE", str(tmp / "cache"))
+        html_path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
     pw, browser = _launch_browser()
     try:
         yield browser, html_path
