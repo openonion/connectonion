@@ -295,8 +295,8 @@ def test_remote_read_uses_only_the_owners_cached_page(host, cache, clock, monkey
 
     monkeypatch.setattr(reader, "snapshot", no_inline_render)
     response = read("owner")
-    # WIKI_READ is owner-only: he reads his own page, as on this computer (#3573); a share stays redacted (#3435).
-    assert response["ok"] and "Public note" in response["html"] and owner_text in response["html"]
+    # WIKI_READ is owner-only: he sees his page with sensitive text removed before transmission (#3725).
+    assert response["ok"] and "Public note" in response["html"] and "An owner-only detail" not in response["html"]
     assert "An owner-only detail" not in reader.cached_page(host.root, reader.SHARED_PAGE)[0]
     assert not read("guest")["ok"] and not cache
     clock[0] += reader.STALE_SCHEDULE_SECONDS + 1

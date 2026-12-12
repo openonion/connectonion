@@ -47,7 +47,7 @@ def test_shared_snapshot_has_no_private_topic_or_review_basis(tmp_path):
     from connectonion.rem.reader import snapshot
     prepare(tmp_path)
     nb = Notebook(tmp_path)
-    nb.write('knowledge/private.md', '# Secret inheritance [personal]\n## What it is\nPrivate financial details.\n')
+    nb.write('knowledge/private.md', '# Secret inheritance [sensitive]\n## What it is\nPrivate financial details.\n')
     nb.write('people/mara.md', '# Mara\n')
     propose(tmp_path, 'link', ['knowledge/private.md', 'people/mara.md'], 'Related?', 'Secret inheritance is involved.')
     shared = json.dumps(snapshot(tmp_path, local=False))

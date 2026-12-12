@@ -252,57 +252,62 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     import connectonion
     from .store_messages import owner_addresses, has_message_index
     from .map import needs_review
-    from .project_pages import private
     from .reviews import listing
     from .tasks import receipt_for
     from .sessions import mentions, reader_fields
     from .reader_model import (session_detail, organisation_fields, organisation_members,
                                organisation_obligations, organisation_logo, PRIVATE)
     notebook = Notebook(root)
-    strip_public = (not local) or public_only
+    local = local and not public_only
+    strip_public = not local
     from . import masked as _masked
-    from .store_build import _privacy_kind, redact_text
+    from .tags import COVER_SETS, migrated, page_privacy
+    mode = "public" if public_only else "shared"
+    cover = set(COVER_SETS[mode])
+    legacy = not migrated(root)
     records = []
     raw_texts: dict[str, str] = {}
     private_targets: set[str] = set()
+    covered_sources: set[str] = set()
+    covered_subjects: set[str] = set()
     paths = [path for category in CATEGORIES if category not in ('sessions', 'logs', 'notes')
              for path in notebook.list(category)] if today else notebook.list()
     if strip_public:
         for path in paths:
             raw = notebook.read(path)
             raw_texts[path] = raw
-            is_priv_topic = path.startswith("knowledge/") and bool(PRIVATE.search(raw.split("\n", 1)[0]))
-            if is_priv_topic or (public_only and not path.startswith(("sessions/", "bots/")) and _privacy_kind(path, raw) == "private_page"):
+            if cover.intersection(page_privacy(path, raw, legacy=legacy)):
                 private_targets.add(path)
+    hidden_names = {name for path in private_targets for name in
+                    (Path(path).name, "[[" + path.removesuffix(".md") + "]]", "[[" + path.removesuffix(".md") + "|")}
+    projected = {}
+    for path, raw in raw_texts.items():
+        text = "" if path in private_targets else _shared_text(raw, mode, hidden_names)
+        projected[path] = text
+        removed = set(raw.splitlines()) - set(text.splitlines()) - {""}
+        if removed:
+            from .reader_model import CITATION, SOURCE
+            covered_subjects.add(path)
+            numbers = set(CITATION.findall("\n".join(removed)))
+            covered_sources.update(source for number, source in SOURCE.findall(raw) if number in numbers)
     for record in paths:
-        raw_text = raw_texts[record] if record in raw_texts else notebook.read(record)
-        text = raw_text
-        private_topic = record.startswith('knowledge/') and bool(PRIVATE.search(raw_text.split('\n', 1)[0]))
-        if private_topic and not local:
+        if record in private_targets:
             continue
-        if strip_public:
-            if record in private_targets:
-                continue
-            text = redact_text(raw_text, "public")
-            if private_targets:
-                # Remove lines or link text that reference skipped private pages by path so their
-                # titles cannot leak through cross-links in a shared snapshot (#3435).
-                cleaned_lines = []
-                for line in text.splitlines():
-                    if any(Path(target).name in line for target in private_targets):
-                        continue
-                    cleaned_lines.append(line)
-                text = "\n".join(cleaned_lines)
+        raw_text = raw_texts[record] if strip_public else notebook.read(record)
+        text = _without_covered_sources(projected[record], covered_sources) if strip_public else raw_text
+        if strip_public and text != projected[record]:
+            covered_subjects.add(record)
+        levels = page_privacy(record, raw_text, legacy=legacy)
+        private_topic = record.startswith("knowledge/") and bool(levels)
         updated = datetime.fromtimestamp(notebook.path(record).stat().st_mtime, timezone.utc)
         # A Bot card's YAML header is for code; the reader shows it as fields and the body as the page (#3707).
         card, text = parse_card(text) if record.startswith("bots/") else ({}, text)
         mask_no = _masked.number(raw_text) if private_topic else None
-        raw_priv_org = (record.startswith("orgs/") and _privacy_kind(record, raw_text) == "private_page")
         records.append({"path": record, "category": record.split("/")[0],
                         "title": _title(record, text) + (" (automated candidate)" if "- Correspondent classification: automated candidate;" in text else ""), "text": text,
                         "updated": updated.isoformat(timespec="seconds"),
                         **({'bot': card} if record.startswith('bots/') else {}),
-                        **({'private': True} if (private_topic or raw_priv_org) else {}),
+                        **({'private': True, 'privacy_tags': sorted(levels)} if levels else {}),
                         **({'masked_number': mask_no} if mask_no else {})})
     # Held for review (#1844): still linkable, left off the contents until promoted.
     held = needs_review(root)
@@ -315,14 +320,13 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     from .census import counts, pages, totals, written
     found = pages(root, records=records)
     indexed = has_message_index(state_path(root, "rem.db"))
-    mail, index = mail_facts(root), {} if today or public_only or not indexed else index_rows(root)
+    mail, index = mail_facts(root), {} if today or strip_public or not indexed else index_rows(root)
     record_paths = {record['path'] for record in records}
     person_names = frozenset(r["title"].casefold() for r in records if r["category"] == "people")
     for record in records:
-        was_private = bool(record.get("private"))
         record.update(organisation_fields(record, record_paths))
-        if was_private:
-            record["private"] = True
+        if record["category"] == "orgs":
+            record["private"] = bool(record.get("privacy_tags"))
         if record['category'] == 'orgs':
             record['logo'] = organisation_logo(root, record)
         if record["category"] == "orgs" and BARE_DOMAIN.fullmatch(record["title"]):
@@ -348,7 +352,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
                 for line in record["text"].splitlines()
             )
         if record["category"] == "projects" and not today:
-            record["private_project"] = private(record["path"], record["text"])
+            record["private_project"] = bool(record.get("privacy_tags"))
             # 让 Codex 查 (#2909): the run the owner asked for on this page, followed in place.
             if local and record["private_project"] and (receipt := receipt_for(root, record["path"])):
                 record["task"] = receipt
@@ -356,7 +360,12 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             record["project_coverage"] = page_state(root, record["path"]).get("last_page_coverage")
         if record["category"] == "sessions":
             session_src = raw_texts.get(record["path"]) or record["text"]
-            record.update(reader_fields(session_src))
+            raw_fields = reader_fields(session_src)
+            record.update(reader_fields(record["text"]) if strip_public else raw_fields)
+            if strip_public and raw_fields["session_title_hidden"]:
+                record.update(session_title_hidden=True, session_title="", session_started_with="")
+                record["text"] = re.sub(r"^# .*", "# This session’s content is hidden", record["text"], count=1)
+
             record.update(session_detail(session_src, private=local))
             # A title taken from a turn that is now labelled says that turn's words; the reader names it in its own
             # language (session_title_hidden), and no copy of the words travels in the record (#3425 follow-up).
@@ -379,6 +388,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             if record["path"] in places:
                 record["queue_place"] = places[record["path"]]
     owner = owner_record(root, records)
+    if owner in private_targets:
+        owner = ""
     organisation_members(records, owner)
     from .org_hierarchy import structure, rollups
     structure(records, owner)
@@ -446,10 +457,16 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     # A tag is a link to a page (#3140): the person, organisation or project named for it, else its tag page.
     named, present = pages_for_tags(root), {r['path'] for r in records}
     for slug, entry in tag_entries.items():
+        if named.get(slug) in private_targets:
+            entry.update(label=slug, aliases=[], page="")
+            continue
+        if entry['kind'] == 'privacy':
+            entry['page'] = ''
+            continue
         topic = node_record(root, slug) if slug not in named else ''
         entry['page'] = named.get(slug) or (topic if topic in present else '')
     for record in records:
-        record['tags'] = page_tags(record['text'])
+        record['tags'] = list(dict.fromkeys([*page_tags(record['text']), *record.get("privacy_tags", [])]))
     graph = {} if today else graph_snapshot([r for r in records if r['path'] not in unnamed], links,
                                             {r['path']: [m['path'] for m in r['topic']['mentions']]
                                              for r in records if 'topic' in r}, tag_entries)
@@ -458,6 +475,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
                        if r['category'] in ('people', 'orgs', 'projects')
                        and not (r.get('needs_review') or r.get('service'))] if today else records
     contexts = cited_context(root, context_records, budget=3_000_000, private=local)
+    for source in covered_sources:
+        contexts.pop(source, None)
     from .project_material import stored
     for record in records:
         if today or record["category"] != "projects":
@@ -476,7 +495,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         record["translations"] = (translations.get(record["path"], {}) if translations is not None
                                   else cached_languages(root, record["path"]))
         if strip_public and record["translations"]:
-            record["translations"] = {lang: redact_text(body, "public") for lang, body in record["translations"].items()}
+            record["translations"] = {lang: _without_covered_sources(_shared_text(body, mode, hidden_names), covered_sources) for lang, body in record["translations"].items()}
         # For the "Read in" menu: what the page is written in, and what this person speaks.
         record["written_in"] = language_of(record["text"])
         # Mostly the owner's language but with prose in another: "mixed", so the reader offers and awaits
@@ -504,6 +523,16 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     if not local:
         current_status.pop('day_plan', None)
     logs = run_logs(root)
+    if strip_public:
+        # Runner reports and claim diffs may quote a line from before the owner tagged it.
+        logs = [{**{key: run[key] for key in ("id", "started_at", "finished_at", "phase", "items", "usage")
+                    if key in run}, "outcome": seen_outcome(run),
+                 "changed": [path for path in run.get("changed", []) or [] if path in record_paths],
+                 "added_lines": {path: n for path, n in (run.get("added_lines") or {}).items() if path in record_paths}}
+                for run in logs]
+        current_status.update(last_run=logs[0] if logs else None, last_turn=None)
+        if current_status.get("round"):
+            current_status["round"] = {k: v for k, v in current_status["round"].items() if k in ("state", "since")}
     shown_logs = logs[:20]
     # Busy notebooks can finish twenty turns in a morning. Keep a week of counts without copying their reports.
     as_of = datetime.now(timezone.utc)
@@ -543,14 +572,15 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "root": str(root), "default_root": root.resolve() == (Path.home() / ".co" / "rem").resolve(),
             "categories": list(CATEGORIES), "records": records, "graph": graph,
             # The vocabulary with counts: chips, tag pages and `tag:` search (docs/cli/rem-tags.md).
-            "tags": {slug: entry for slug, entry in tag_entries.items() if entry["count"]},
+            "tags": {slug: entry for slug, entry in tag_entries.items() if entry["count"] or entry["kind"] == "privacy"},
             "contact_candidates": candidates, "contact_coverage": contact_coverage,
             "people_coverage": current_status.get("people_coverage"),
             "drafts": reply_drafts(root, local=local, records=records, omitted=('sessions', 'logs', 'notes') if today else ()),
             "threads": threads.listing(root) if local else {},
             "mail_versions": threads.observed_versions(root, records) if local and indexed else {},
-            "source_context": contexts, "source_labels": source_labels(root, records, contexts), "conversations": {} if today else cited_conversations(root, contexts, private=local),
-            "shared": not local,
+            "source_context": contexts, "source_labels": {k: v for k, v in source_labels(root, records, contexts).items() if k not in covered_sources},
+            "conversations": {} if today else cited_conversations(root, contexts, private=local, excluded=covered_sources),
+            "shared": not local, "cover_sets": COVER_SETS,
             "status": current_status, "subscriptions": subscriptions(root),
             # What the last night could not read, with its fix (#3353): Today shows it in one line.
             "coverage_gaps": coverage_gaps(root) if local else [],
@@ -563,7 +593,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "stage_levels": dict(STAGE_LEVELS),
             # Investigations a night really completes (median of the last nights that ran), or None (#3420).
             "night_throughput": _night_throughput(root, logs),
-            "reviews": [r for r in listing(root) if local or all(s in {p['path'] for p in records} for s in r['subjects'])],
+            "reviews": [r for r in listing(root) if local or all(s in record_paths and s not in covered_subjects for s in r['subjects'])],
             "counts": counts(root, found),
             # People and organisations, one named definition each (census.totals): every surface shows these.
             "totals": totals(found, graph),
@@ -607,6 +637,10 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     data['idle_people'] = idle(root)
     # When the owner last talked with each WeChat person: People's columns and its 90-day fold (#3346).
     data['chat_activity'] = activity(root)
+    if strip_public:
+        data['idle_people'] = [path for path in data['idle_people'] if path in record_paths]
+        data['chat_activity'] = {path: {k: v for k, v in row.items() if k != 'preview'}
+                                 for path, row in data['chat_activity'].items() if path in record_paths}
     # WeChat and Mail are tags on each person (#3687), in the same chip row and vocabulary as every other tag.
     from .tags import CHANNELS, channel_tags
     for slug, count in channel_tags(records, data['chat_activity'], set(data['idle_people'])).items():
@@ -671,6 +705,32 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     return _today_data(data) if today else data
 
 
+def _without_covered_sources(text, sources):
+    """Drop quoted source definitions and claims citing them in this page's numbering."""
+    from .reader_model import CITATION, SOURCE
+    numbers = {n for n, source in SOURCE.findall(text) if source in sources} if sources else set()
+    if not numbers:
+        return text
+    return "".join(line for line in text.splitlines(keepends=True) if not numbers.intersection(CITATION.findall(line)))
+
+
+def _shared_text(text, mode, hidden_names):
+    """Project the page and its translated copies with the same link and citation rules."""
+    from .store_build import redact_text
+    from .reader_model import CITATION
+    cleaned = redact_text(text, mode)
+    if hidden_names:
+        cleaned = "\n".join(line for line in cleaned.splitlines() if not any(name in line for name in hidden_names))
+    before = text.partition("\n## Sources")[0]
+    prose, heading, sources = cleaned.partition("\n## Sources")
+    lost = set(CITATION.findall(before)) - set(CITATION.findall(prose))
+    if heading and lost:
+        lines = [line for line in sources.splitlines() if not
+                 ((m := re.match(r"^- \[(W?\d+)\]", line)) and m[1] in lost)]
+        return prose + heading + "\n".join(lines) + "\n"
+    return cleaned
+
+
 def _thread_data(root, records, public, originals):
     from . import census, threads
     from .store_build import _privacy_kind, redact_text
@@ -680,7 +740,7 @@ def _thread_data(root, records, public, originals):
     rows = queue(root, records=inputs)
     texts = {r['path']: redact_text(r['text'], 'public') for r in records
              if r['category'] in census.THREAD_KINDS and not r.get('private') and not r.get('private_project')
-             and _privacy_kind(r['path'], originals.get(r['path'], r['text'])) != 'private_page'}
+             and _privacy_kind(r['path'], originals.get(r['path'], r['text']), root) != 'private_page'}
     keys = {threads.done_key(path, text) for path, page in texts.items() for text in census.threads(page)}
     for row in rows:
         row['public'] = row['key'] in keys and (not row.get('counterpart') or row['counterpart'] in texts)
@@ -740,7 +800,7 @@ def _bot_data(root, records, *, public):
 def _today_data(data: dict) -> dict:
     """Small, independently usable Today payload; the complete snapshot stays lazy."""
     fields = ('path', 'category', 'title', 'updated', 'written', 'last_activity', 'service', 'agent', 'bot',
-              'needs_review', 'catalog_parent', 'mail', 'private_project', 'private', 'written_in', 'speaks', 'tags')
+              'needs_review', 'catalog_parent', 'mail', 'private_project', 'private', 'privacy_tags', 'masked_number', 'written_in', 'speaks', 'tags')
     records = [{**{key: r[key] for key in fields if key in r}, 'text': bots.preview(r['text'], 4000) if r['category'] == 'bots' else _today_text(r['text']),
                 'translations': {tag: _today_text(text) for tag, text in r.get('translations', {}).items()}}
                for r in data['records'] if r['category'] not in ('sessions', 'logs', 'notes')]
@@ -873,10 +933,10 @@ def _detail_data(full: dict, shell: dict) -> dict:
     return detail
 
 
-def render(root: Path, *, live: bool = False, local: bool = False) -> str:
+def render(root: Path, *, live: bool = False, local: bool = False, public_only: bool = False) -> str:
     """`live`: served by the Host (rem_http.py), so the page may ask it to translate.
     `local`: read on this machine by its owner (see `snapshot`)."""
-    return _page(snapshot(root, local, today=live), live=live)
+    return _page(snapshot(root, local, today=live, public_only=public_only), live=live)
 
 
 # The remote page, read in O Chat on another device, carries the first screen and every page's metadata;
@@ -1078,7 +1138,7 @@ def _manifest(root: Path) -> dict:
     rows = {build: row for build, row in manifest["rows"].items()
             if row.get("release") == release and row.get("template") == template}
     return {"rows": rows, "files": {name: file for name, file in manifest["files"].items()
-                                    if BUILDS.get(name) in rows}}
+                                    if ("remote" if name == "remote-data.json" else BUILDS.get(name)) in rows}}
 
 
 def saved(root: Path, build: str) -> dict:
@@ -1156,7 +1216,7 @@ def _render(root: Path, build: str, as_of: str | None = None) -> tuple[dict, str
     """({file name: text}, as_of, seconds it took) of one build; nothing is written.
     Builds published together share `as_of`, so the page and its details agree."""
     began = time.monotonic()
-    full = snapshot(root, local=True, today=True) if build == "live" else snapshot(root, local=build != "shared")
+    full = snapshot(root, local=True, today=True) if build == "live" else snapshot(root, local=build not in ("remote", "shared"))
     full["as_of"] = as_of or full["as_of"]
     if build == "live":
         texts = {"live.html": _page(full, live=True)}
@@ -1165,7 +1225,18 @@ def _render(root: Path, build: str, as_of: str | None = None) -> tuple[dict, str
     elif build == "shared":
         texts = {SHARED_PAGE: _page(full, live=False, compact=True)}
     elif build == "remote":
-        texts = {REMOTE_PAGE: _page(full, live=False, compact=True, query_pages=True)}
+        from .calendar import upcoming
+        from .todos import read as read_todos
+        from .tags import privacy_marks
+        full["shared"] = False  # The remote owner can open Agenda and To-do.
+        full["calendar"] = upcoming(root, full["records"], full["owner"])
+        full["todos"] = read_todos(root)
+        for section, key in (("calendar", "events"), ("todos", "tasks")):
+            if full[section]:
+                full[section][key] = [row for row in full[section].get(key, [])
+                                      if "sensitive" not in privacy_marks(json.dumps(row, ensure_ascii=False))]
+        texts = {REMOTE_PAGE: _page(full, live=False, compact=True, query_pages=True),
+                 "remote-data.json": json.dumps(full, ensure_ascii=False, default=str)}
     else:
         texts = {"file.html": _page(full, live=False)}
     return texts, full["as_of"], time.monotonic() - began
@@ -1196,7 +1267,7 @@ def _publish(root: Path, rendered: dict, version: list, tree=None) -> None:
         _link(root, _cache_dir() / files["file.html"])
     keep = {*files.values(), *manifest["files"].values(), _cached(root, "file.html").name}
     for old in os.listdir(_cache_dir()):
-        if old.startswith(prefix) and old.endswith(tuple(BUILDS)) and old not in keep:
+        if old.startswith(prefix) and old.endswith((*BUILDS, "remote-data.json")) and old not in keep:
             (_cache_dir() / old).unlink(missing_ok=True)
 
 
@@ -1453,7 +1524,7 @@ def cached_page(root: Path, name: str, *, owner: bool = False, say=None) -> tupl
         with _saying(say, "Rendering the notebook (its saved pages cannot be used)"):
             return _render(root, BUILDS[name])[0][name], False
     if name in (SHARED_PAGE, REMOTE_PAGE):
-        return text, _rebuild_stale(root, name, version)
+        return (text if row.get("version") == version else None), _rebuild_stale(root, name, version, owner=True)
     if text is None:
         text, row = _first_page(root, name, version, say)
     building = _rebuild_stale(root, name, version, owner=owner)
@@ -1488,25 +1559,30 @@ _PAGE_SOURCE: dict = {}
 
 def page_record(root: Path, path: str) -> dict:
     """One page as the reader draws it, with the sources it cites: the answer to the remote reader's
-    `WIKI_READ {op: "page"}` (#3699). From the Host's saved full snapshot -- the same data the owner's
-    own reader embeds, built from the notebook's SQLite store -- never built on the request path."""
+    `WIKI_READ {op: "page"}` (#3699). The body and shell share one server-redacted generation."""
     from .reader_model import _source_ids
-    text = _saved_page(root, "data.json")
-    _rebuild_stale(root, "data.json", reader_version(root))
+    version = reader_version(root)
+    manifest = _manifest(root)
+    current = manifest["rows"].get("remote", {}).get("version") == version
+    file = manifest["files"].get("remote-data.json")
+    text = _read(_cache_dir() / file) if current and file else None
+    if text is None:
+        _rebuild_stale(root, REMOTE_PAGE, version, owner=True)
     if text is None:
         raise RemError("REM is preparing your notebook. Try again shortly.")
-    key = hashlib.sha1(text.encode("utf-8")).hexdigest()
-    if _PAGE_SOURCE.get("key") != key:
+    key = str(_cache_dir() / file)
+    source = _PAGE_SOURCE.get(key)
+    if source is None:
         full = json.loads(text)
+        source = ({row["path"]: row for row in full["records"]}, full.get("source_context", {}))
         _PAGE_SOURCE.clear()
-        _PAGE_SOURCE.update(key=key, records={record["path"]: record for record in full["records"]},
-                            source_context=full.get("source_context", {}))
-    record = _PAGE_SOURCE["records"].get(path)
-    if record is None:
+        _PAGE_SOURCE[key] = source
+    records, contexts = source
+    if path not in records:
         raise RemError(f"No page {path} in this notebook")
+    record = records[path]
     cited = _source_ids([record])
-    return {"record": record,
-            "source_context": {key: value for key, value in _PAGE_SOURCE["source_context"].items() if key in cited}}
+    return {"record": record, "source_context": {k: contexts[k] for k in cited if k in contexts}}
 
 
 def _saved_generation(root, name):

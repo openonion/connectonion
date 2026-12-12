@@ -154,7 +154,7 @@ function botId(r) { return r.path.replace(/\.md$/, ""); }
 function botVisibleText(text) {
   return String(text || "").split("\n").map(line => {
     if (line === "1 passage hidden") return t(line);
-    if (privacyLevel !== "all" && /[\[［](?:private|personal|sensitive)[\]］]/i.test(line)) return t("1 passage hidden");
+    if (privacyLevel !== "all" && /[\[［]#?(?:private|personal|sensitive)[\]］]/i.test(line)) return t("1 passage hidden");
     return line;
   }).join("\n");
 }
@@ -526,7 +526,7 @@ function row(r, opts) {
 // page, so the level covers or removes its passage (#2840: no sensitive fact legible at the default, in any list).
 function rowLine(cls, raw, plain, from, tag = "div") {
   const attrs = cls ? { class: cls } : {};
-  return /[\[［](?:personal|sensitive)[\]］]/i.test(raw || "") ? el(tag, { ...attrs, html: inline(raw, from) }) : el(tag, { ...attrs, text: plain });
+  return /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(raw || "") ? el(tag, { ...attrs, html: inline(raw, from) }) : el(tag, { ...attrs, text: plain });
 }
 // A decision's lead is what was decided (#3159): not "这项选择作于 2026-11-08 的 10:20，所在会话开始于…", and a date reads once,
 // in the reader's words, never as an ISO timestamp.
@@ -858,8 +858,8 @@ function withoutDateClutter(text, { since = "", due = "" } = {}) {
 // 2026-11-20: "全部显示的时候，应该把这些都显示出来").
 function morningWords(text, r, thread = {}) {
   const labelled = hasPrivacy(text);
-  text = privacyLevel === "all" ? String(text).replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "") : unlabelled(text);
-  const left = text.replace(/\[W?\d{1,3}\]|[\[［](?:personal|sensitive)[\]］]/gi, "").replace(/[—–-]?\s*due\s+\d{4}-\d{2}-\d{2}/gi, "").replace(/[\s—–\-.,;:。，；：]+/g, "");
+  text = privacyLevel === "all" ? String(text).replace(/\s*[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "") : unlabelled(text);
+  const left = text.replace(/\[W?\d{1,3}\]|[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").replace(/[—–-]?\s*due\s+\d{4}-\d{2}-\d{2}/gi, "").replace(/[\s—–\-.,;:。，；：]+/g, "");
   if (labelled && !/[\p{L}\p{N}]/u.test(left)) return { words: t("A sensitive item (covered)"), context: "", covered: true };
   const cites = [...new Set(text.match(/\[W?\d{1,3}\]/g) || [])].join(" ");
   const words = withoutDateClutter(plainLine(capFirst(threadWords(text, r))), thread);
@@ -881,9 +881,9 @@ function taskResult(entry) {
   const task = rowTask(entry);
   if (!task || (!task.result && !REM.live)) return null;
   const pLevel = typeof privacyLevel === "string" ? privacyLevel : "all";
-  const markRe = /[ \t]*[\[［](?:personal|sensitive)[\]］]/gi;
+  const markRe = /[ \t]*[\[［]#?(?:personal|sensitive|private)[\]］]/gi;
   const rawCtx = [entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || "", task?.reply || "", task?.step?.summary || ""].join(" ");
-  const level = /[\[［]sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]personal[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
+  const level = /[\[［]#?sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]#?(?:personal|private)[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
   if (level && pLevel === "public") return null;
   // A run shows on the row itself (handOff): here only a task that waits, and a finished one's reply to send.
   // Live, a finished run's next step is on its row (summary, 用这个回复起草, the report in the side card, #3147). A

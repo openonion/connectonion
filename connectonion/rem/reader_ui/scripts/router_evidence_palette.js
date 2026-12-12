@@ -12,7 +12,7 @@ function localiseTitles() {
     // A privacy label is never printed in a title (#3159): the page keeps it; the list hides the title in private
     // mode like any labelled passage.
     r.private = r.private || hasPrivacy(title);
-    r.title = title.replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "").trim();
+    r.title = title.replace(/\s*[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").trim();
   }
 }
 // Route-owned page width. A missing record still gets a reading frame, and
@@ -31,6 +31,7 @@ function render() {
   if (!REM) return;
   const state = route();
   const main = document.getElementById("main");
+  if (revealedPage !== state.record) revealedPage = "";
   const closed = publicClosedPlace(state);
   main.dataset.layout = readerPageLayout(state, closed);
   main.toggleAttribute("data-wide-directory", !state.record && !state.query && !state.reviews &&
@@ -106,7 +107,7 @@ function render() {
   else { overview(); if (curHash === "#today-calendar") document.getElementById("today-calendar")?.scrollIntoView({ block: "start" }); }
   quietLaterPrimaries(document.getElementById("main"));
   tidyText(document.getElementById("main"));
-  document.title = (reviews ? t("Questions & connections") : closed && r ? label(closed) : r ? (privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
+  document.title = (reviews ? t("Questions & connections") : closed && r ? label(closed) : r ? (pageCovered(byPath(r)) || privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
     view === "connections" ? t("Connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
   for (const link of document.querySelectorAll("#nav a.active")) link.setAttribute("aria-current", "page");
   const viewKey = r || c || view || (reviews ? "reviews" : query ? "search" : "today");

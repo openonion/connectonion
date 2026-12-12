@@ -124,13 +124,14 @@ function threads(r) {
 // One merged row set for home, Open threads and the rail.
 function threadEntries() {
   const hide = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private");
-  const cacheKey = [REM.records?.length || 0, typeof detailReady !== "undefined" ? detailReady : false, uiLanguage, hide, Object.keys(REM.ignored_senders || {}).join(",")].join("|");
+  const cacheKey = [REM.records?.length || 0, typeof detailReady !== "undefined" ? detailReady : false, uiLanguage, typeof privacyLevel === "string" ? privacyLevel : hide, Object.keys(REM.ignored_senders || {}).join(",")].join("|");
   if (threadEntries.cached && threadEntries.cachedKey === cacheKey) return threadEntries.cached;
   if (REM.today_queue) {
     const records = new Map(listedRecords().map(r => [r.path, r]));
     const entries = new Map([...records.values()].flatMap(r => threads(r).items.map(t => [doneKey({r, t}), {r, t}])));
     const rows = REM.today_queue.map(row => {
       const record = records.get(row.record);
+      if (record?.privacy_tags?.length && pageCovered(record)) return null;
       const chosen = entries.get(row.key) || (record && {r: record, t: {text: row.text, originalText: row.text}});
       // A sender ignored since this page was built leaves at once; the next build leaves it out (today.py).
       if (!chosen || row.sender && REM.ignored_senders?.[row.sender]) return null;
@@ -587,7 +588,7 @@ function threadActions(entry, onPage = false, strip = false) {
   return el("div", { class: "thread-actions" }, [
     undo ? el("span", { class: "done-tag reader-status", text: stateWord(threadStates[doneKey(entry)]?.state, threadStates[doneKey(entry)]?.device)
       + " · " + fmtDate(calendarDay(threadStates[doneKey(entry)]?.at || REM.as_of)) }) : onPage ? quietOnly(primary) : primary,
-    ...(entry.t.returnedAt ? [el("span", { class: "done-tag reader-status", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done]);
+    ...(entry.t.returnedAt ? [el("span", { class: "done-tag reader-status", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done, entry.r?.text ? threadTagEditor(entry) : null]);
 }
 // Full-screen writing: the letter on the left, editable; on the right what the
 // owner needs to remember, the Chinese reading, and the cited messages.
@@ -1279,7 +1280,7 @@ function sourceSummary(r, src) {
   const written = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rest)?.[1] || "";
   // The note is a source's own words: its date is the row's date, not "observed ." left behind (rc34 hunt), and a
   // [personal]/[sensitive] mark on the line is never printed as text.
-  const note = rest.replace(/[\[［](?:personal|sensitive)[\]］]/gi, "").replace(/\b(?:observed|seen|written)\s+\d{4}-\d{2}-\d{2}\b/gi, "")
+  const note = rest.replace(/[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").replace(/\b(?:observed|seen|written)\s+\d{4}-\d{2}-\d{2}\b/gi, "")
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, "").replace(/\s*([;·,])(?:\s*[;·,])+/g, "$1").replace(/^[\s;·,.—–-]+|[\s;·,.—–-]+$/g, "");
   const kind = id ? sourceKind(id, context) : "other", parts = id.split(":"), scheme = parts[0].toLowerCase();
   let title = "", who = context ? sourceIdentity(context) : "", day = context?.time ? calendarDay(context.time) : written;

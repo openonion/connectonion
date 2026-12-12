@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlparse
 
 from . import facts
 from .files import Notebook, RemError
+from .tags import PRIVATE as PRIVATE_MARK, PRIVACY_LABELS, page_tags, privacy_marks
 
 
 # The owner's own page has no "How the user writes to them" (#2008, #2156):
@@ -558,7 +559,7 @@ def renumber_sources(text: str) -> str:
     return ''.join(parts) + swap(text[last:])
 
 
-LEADING_MARK = re.compile(r'^([ \t]*(?:[-*][ \t]+)?)([\[［](?:personal|sensitive)[\]］])[ \t]*(\S[^\n]*?)'
+LEADING_MARK = re.compile(r'^([ \t]*(?:[-*][ \t]+)?)([\[［]#?(?:personal|sensitive|private)[\]］])[ \t]*(\S[^\n]*?)'
                           r'((?:[ \t]*\[\d+\])*)[ \t]*$', re.M | re.I)
 
 
@@ -2222,7 +2223,7 @@ def _quote_bindings(text: str) -> list[tuple[str, frozenset[str] | None]]:
     for line in head.splitlines():
         for quote in QUOTE.finditer(line):
             refs = re.match(
-                r'(?:[ \t.,;:!?，。；：！？]|\(\d{4}-\d{2}-\d{2}\)|\[(?:personal|sensitive)\])*'
+                r'(?:[ \t.,;:!?，。；：！？]|\(\d{4}-\d{2}-\d{2}\)|\[#?(?:personal|sensitive|private)\])*'
                 r'((?:\[W?\d+\](?!\()[ \t]*)+)', line[quote.end():])
             numbers = CITATION.findall(refs[1]) if refs else []
             binding = (frozenset(unique[n] for n in numbers)
@@ -2266,8 +2267,7 @@ In ## Facts, fill Unknown with its cited value. Supersede a populated field befo
 Keep privacy marks on corrections. Omit the title, unchanged lines and metadata. An empty patch means no change."""
 PATCH_NOTE = PATCH_FORMAT + " Put new citation definitions under ## Sources using unused numbers."
 
-PRIVATE_MARK = re.compile(r'[\[［](personal|sensitive)[\]］]', re.I)
-SUPERSEDED = re.compile(r'^- Superseded: (.+) — (.+?) (\[W?\d+\])(?: \[(?:personal|sensitive)\])*$')
+SUPERSEDED = re.compile(r'^- Superseded: (.+) — (.+?) (\[W?\d+\])(?: \[#?(?:personal|sensitive|private)\])*$')
 METADATA = re.compile(r'^(?:- )?(?:Tags|Investigation|Masked):')
 
 
@@ -2289,12 +2289,14 @@ def retention_errors(before, after):
         if match := SUPERSEDED.fullmatch(line.strip()):
             retired[section, _line_key(match[1])].append(line)
     errors = []
+    if (PRIVACY_LABELS.keys() & page_tags(before)) - set(page_tags(after)):
+        errors.append("Preserve the page privacy tags")
     old_title, new_title = before.split("\n", 1)[0], after.split("\n", 1)[0]
     if (_line_key(old_title) == _line_key(new_title)
-            and set(PRIVATE_MARK.findall(old_title)) - set(PRIVATE_MARK.findall(new_title))):
+            and privacy_marks(old_title) - privacy_marks(new_title)):
         errors.append('Preserve privacy marks on line: ' + old_title)
     for section, line in _body_rows(before):
-        marks = {tag.lower() for tag in PRIVATE_MARK.findall(line)}
+        marks = privacy_marks(line)
         if not marks and not CITATION.search(line):
             continue
         key = _line_key(line)
@@ -2305,7 +2307,7 @@ def retention_errors(before, after):
             kept = retired.get((section, key), [])
         if not kept:
             errors.append('Dropped claim line the page had: ' + _CITATION_MARKS.sub("", line).rstrip())
-        elif any(marks - {tag.lower() for tag in PRIVATE_MARK.findall(row)} for row in kept):
+        elif any(marks - privacy_marks(row) for row in kept):
             errors.append('Preserve privacy marks on line: ' + line)
     return errors
 
@@ -2358,9 +2360,10 @@ def _retire(rows, line):
         raise RemError('Superseded must name one existing line in its section with a reason and citation: ' + line)
     index = matches[0]
     old_line = rows[index]
-    marks = set(PRIVATE_MARK.findall(old_line))
-    for mark in sorted(marks - set(PRIVATE_MARK.findall(line))):
-        line += f' [{mark.lower()}]'
+    marks = {m[0] for m in PRIVATE_MARK.finditer(old_line)}
+    for mark in sorted(marks):
+        if not privacy_marks(mark) <= privacy_marks(line):
+            line += ' ' + mark
     rows[index] = line + '\n'
     return old_line
 
@@ -2422,7 +2425,7 @@ def merge_patch(before, patch):
                 _append_bullet(rows, field[0] + ' Unknown')
             known.discard(_addition_key(old_line))
             signatures.pop(_word_signature(old_line), None)
-            protected.setdefault(heading, set()).update(PRIVATE_MARK.findall(old_line))
+            protected.setdefault(heading, set()).update(m[0] for m in PRIVATE_MARK.finditer(old_line))
             continue
         else:
             if _addition_key(line) in known:
@@ -2433,8 +2436,9 @@ def merge_patch(before, patch):
                                + '. Omit repeated facts or cite what changed in a Superseded entry.')
             known.add(_addition_key(line))
             signatures[_word_signature(line)] = line
-            for mark in sorted(protected.pop(heading, set()) - set(PRIVATE_MARK.findall(line))):
-                line += f' [{mark.lower()}]'
+            for mark in sorted(protected.pop(heading, set())):
+                if not privacy_marks(mark) <= privacy_marks(line):
+                    line += ' ' + mark
         if heading == "Facts" and _fill_fact(rows, line):
             continue
         _append_bullet(rows, line)
@@ -2685,7 +2689,7 @@ BULLET_DATE = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?(?:\d{4}-\d{2}(?:-\d{2})?(?:
 DATED_SILENCE = re.compile(r"\bno (reply|outcome|response|answer)s? (?:is |was |has been )?(?:documented|found|recorded|"
                            r"established|shown)(?: in the supplied (?:mail|messages|material))?\s+"
                            r"(?:through|as of|by|since|until)\s+(\d{4}-\d{2}-\d{2})", re.I)
-MARKS = re.compile(r"\[(?:W?\d+|personal|sensitive)\]")
+MARKS = re.compile(r"\[(?:W?\d+|#?(?:personal|sensitive|private))\]")
 
 
 def strip_hedge(line: str) -> str:
@@ -2730,8 +2734,8 @@ def strip_hedge(line: str) -> str:
     extra = "".join(mark for mark in dict.fromkeys(moved) if mark not in text)
     if not extra:
         return text
-    body = re.sub(r"[ \t]*(?:\[(?:W?\d+|personal|sensitive)\][ \t]*)*[.]?$", "", text).rstrip(" ,;")
+    body = re.sub(r"[ \t]*(?:\[(?:W?\d+|#?(?:personal|sensitive|private))\][ \t]*)*[.]?$", "", text).rstrip(" ,;")
     tail = "".join(MARKS.findall(text[len(body):]))
-    privacy = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if m in ("[personal]", "[sensitive]"))
-    cites = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if m not in ("[personal]", "[sensitive]"))
+    privacy = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if PRIVATE_MARK.fullmatch(m))
+    cites = "".join(m for m in dict.fromkeys(MARKS.findall(tail + extra)) if not PRIVATE_MARK.fullmatch(m))
     return f"{body} {privacy + ' ' if privacy else ''}{cites}".rstrip() + ("." if text.rstrip().endswith(".") else "")

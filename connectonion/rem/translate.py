@@ -22,6 +22,7 @@ from pathlib import Path
 from .config import LANGUAGE
 from .files import Notebook, RemError, atomic_write, state_path, write_json
 from .tags import without_tags
+from .tags import PRIVATE as PRIVACY_TAG
 
 # Glossary and preservation rules apply to new translations. Keep the version:
 # invalidating every cache would leave existing notebooks in English until retranslated.
@@ -29,7 +30,6 @@ PROMPT_VERSION = 2
 HEADER = re.compile(r"<!-- co rem translation of (\S+) sha256:([0-9a-f]{64}) -->\n")
 CITATION = re.compile(r"[\[［](W?\d{1,3})[\]］]")
 # Keep this set in step with reader.html hasPrivacy/privatePassages.
-PRIVACY_TAG = re.compile(r"[\[［](personal|sensitive)[\]］]", re.I)
 # English phrases the reader parses inside prose; translated, a closed thread reads as open.
 MARKERS = ("Unknown", "None as of", "Nothing open as of", "Now:", "Changed:", "At stake:", "Pattern:")
 SOURCE_SECTIONS = re.compile(r"^#{2,3} Sources[^\n]*\n([\s\S]*?)(?=^#{1,3} |^Investigation:|\Z)", re.M | re.I)
@@ -228,7 +228,7 @@ def _rules(language: str, quotes=(), terms=(), names=(), statement=False) -> str
             + "Keep email addresses, URLs, file paths, issue/PR numbers (#2345), "
             "version numbers and code spans unchanged; a line that only lists source ids, such as "
             "`Sources: codex:…`, stays exactly as written, label included. "
-            "Keep every privacy label such as [personal] and [sensitive] on the same line, "
+            "Keep every privacy label such as [#personal] and [#sensitive] on the same line, "
             "following the same passage; never add, drop or translate a label. "
             "This page is about the reader's own work. Translate \"the user\", \"the owner\" and \"you\" "
             "referring to the notebook owner as the second person of the target language "

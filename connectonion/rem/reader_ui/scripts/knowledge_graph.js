@@ -100,7 +100,7 @@ function graphModel() {
 function graphDegree(n) { return GRAPH.adj.get(n.id)?.size || 0; }
 // A labelled-private record keeps its name only on this Mac and only while passages are shown.
 // A private page's name on the knowledge graph shows only at "Show all": a label cannot be curtained (#2840).
-function graphHidden(n) { return n.private && (!n.r || privacyLevel !== "all") || publicClosedRecord(n.r); }
+function graphHidden(n) { return (n.r?.privacy_tags ? pageCovered(n.r) : n.private && (!n.r || privacyLevel !== "all")) || publicClosedRecord(n.r); }
 // The name in the reading language when the page has a current translation: its translated heading.
 function graphTitle(n) {
   // Masking wins for a private page (#3385); a course or team code reads as one after that (#3389).
@@ -1216,7 +1216,7 @@ function topicList() {
 }
 function topicEntry({ r, linked, last }) {
   const shown = linked.slice(0, 4);
-  const masked = r.private && privacyLevel !== "all";
+  const masked = r.privacy_tags ? pageCovered(r) : r.private && privacyLevel !== "all";
   return el("li", { class: "reader-row" }, [el("a", { class: "gx-entry", href: href(r) }, [graphGlyph("knowledge", 16, r.private),
       el("span", { class: "gx-row-body" }, [el("b", { text: topicName(pageName(r)) }), el("small", { text: masked ? "" : topicAliases(r).slice(1, 5).join(" · ") })])]),
     el("span", { class: "gx-entry-links" }, [...shown.map(n => el("a", { href: href(n.r), title: graphT(GRAPH_ONE[n.k]) }, [graphGlyph(n.k, 12, n.private), graphShort(graphTitle(n), 18)])),
@@ -1536,7 +1536,7 @@ function entryCounts(r) {
   return el("p", { class: "entry-counts", text: capFirst(parts.join(" · ")) });
 }
 function entryHead(r, model, written) {
-  const topic = r.category === "knowledge", masked = r.private && privacyLevel !== "all", title = topic ? topicName(pageName(r)) : pageName(r), same = text => text.toLowerCase().replace(/\s+/g, "");
+  const topic = r.category === "knowledge", masked = r.privacy_tags ? pageCovered(r) : r.private && privacyLevel !== "all", title = topic ? topicName(pageName(r)) : pageName(r), same = text => text.toLowerCase().replace(/\s+/g, "");
   const aka = masked ? [] : [...new Map([...model.aka, ...(r.topic?.aliases || [])].map(name => [same(name), name])).values()].filter(name => same(name) !== same(title) && same(name) !== same(r.title));
   const first = topic ? topicRows(r).map(row => row.date).filter(Boolean).sort()[0] : "";
   const unwritten = written ? "" : first ? graphT("REM has not written this page yet · named in {n} records since {date}", { n: topicRows(r).length, date: fmtDate(first) }) : graphT("REM has not written this page yet");

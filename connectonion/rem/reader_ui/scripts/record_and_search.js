@@ -110,7 +110,7 @@ function oneDate(item) {
 // header uses, so 「如何认识：Met through…」 reads as a quotation and not as a Chinese label's broken second half.
 // Names, codes, addresses and single words are not prose: "Example University", "Swift", "wren@example.edu".
 function englishProse(text) {
-  const plain = String(text || "").replace(/\[[^\]]*\]\([^)]*\)|\[\[[^\]]*\]\]|\[W?\d{1,3}\]|[\[［](?:personal|sensitive)[\]］]/gi, " ").trim();
+  const plain = String(text || "").replace(/\[[^\]]*\]\([^)]*\)|\[\[[^\]]*\]\]|\[W?\d{1,3}\]|[\[［]#?(?:personal|sensitive|private)[\]］]/gi, " ").trim();
   if (uiLanguage !== "zh" || !plain || /[\p{Script=Han}]/u.test(plain) || /@|:\/\/|^[\w.-]+\.[a-z]{2,}$/i.test(plain)) return false;
   const words = plain.match(/[A-Za-z][A-Za-z'’-]*/g) || [];
   return words.length >= 2 && words.some(w => /^[a-z]{2,}$/.test(w));
@@ -445,8 +445,8 @@ function relationReason(basis, ...pages) {
 // reason was drawn as plain text: the raw mark printed, and its .private carried no level, so 遮敏感 passed it by.
 function markedText(text) {
   const value = String(text || "");
-  const level = /[\[［]sensitive[\]］]/i.test(value) ? "sensitive" : /[\[［]personal[\]］]/i.test(value) ? "personal" : "";
-  return { text: value.replace(/[ \t]*[\[［](?:personal|sensitive)[\]］]/gi, "").trim(), level };
+  const level = /[\[［]#?sensitive[\]］]/i.test(value) ? "sensitive" : /[\[［]#?(?:personal|private)[\]］]/i.test(value) ? "personal" : "";
+  return { text: value.replace(/[ \t]*[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").trim(), level };
 }
 // The chip a labelled passage carries, built the way inline() builds it, so it reads and hides the same everywhere.
 function privacyChip(level) {
@@ -862,6 +862,12 @@ function record(path, heading) {
   if (!r) {
     main.appendChild(el("h1", { text: liveHere() ? (uiLanguage === "zh" ? "找不到该页面" : "Page not found") : t("Not in this snapshot") }));
     main.appendChild(emptyState(liveHere() ? "No matching pages" : "Not in this snapshot"));
+    return;
+  }
+  if (privacyLevel === "cover" && pageCovered(r) && revealedPage !== r.path) {
+    const reveal = el("button", { type: "button", class: "btn-line", text: t("Sensitive · tap to show") });
+    reveal.onclick = () => { revealedPage = r.path; render(); };
+    main.appendChild(reveal);
     return;
   }
   if (privateTopicHidden(r)) {
@@ -1345,10 +1351,10 @@ function search(q, relatedPath = "") {
   const needle = q.toLowerCase();
   const hits = [];
   const grouped = new Map();
-  const plain = l => (document.documentElement.classList.contains("hide-private") ? unlabelled(l) : privacyLevel === "cover" ? l.replace(/[^.!?。！？\n]*\[sensitive\]/gi, "") : l).replace(/\[W?\d{1,3}\]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`>]/g, "");
+  const plain = l => (document.documentElement.classList.contains("hide-private") ? unlabelled(l) : privacyLevel === "cover" ? l.replace(/[^.!?。！？\n]*\[#?sensitive\]/gi, "") : l).replace(/\[W?\d{1,3}\]/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`>]/g, "");
   const hidePriv = document.documentElement.classList.contains("hide-private");
   for (const r of REM.records) {
-    if (privateTopicHidden(r) || (typeof publicClosedRecord === "function" && publicClosedRecord(r)) || r.path === "skills/catalog/index.md" || skillReport(r)) continue;
+    if ((r.privacy_tags && pageCovered(r)) || privateTopicHidden(r) || (typeof publicClosedRecord === "function" && publicClosedRecord(r)) || r.path === "skills/catalog/index.md" || skillReport(r)) continue;
     if (r.category === "sessions") {
       if (sessionText(r).lower.includes(needle)) hits.push({ r, lines: null, sessionLazy: true });
       continue;
@@ -1366,7 +1372,7 @@ function search(q, relatedPath = "") {
       for (const rawLine of r._searchLines) {
         if (!rawLine || !rawLine.toLowerCase().includes(needle[0])) continue;
         const cleaned = plain(rawLine);
-        if (cleaned.replace(/[\[［](?:personal|sensitive)[\]］]/gi, "").toLowerCase().includes(needle)) {
+        if (cleaned.replace(/[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").toLowerCase().includes(needle)) {
           out.push(cleaned);
           if (out.length === 3) break;
         }
@@ -1374,7 +1380,7 @@ function search(q, relatedPath = "") {
       return out;
     };
     const rawBodyHit = r._searchLower.includes(needle);
-    const hasPrivTag = rawBodyHit && /[\[［](?:personal|sensitive)[\]］]/i.test(r._searchBody);
+    const hasPrivTag = rawBodyHit && /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(r._searchBody);
     const bodyMatched = rawBodyHit && (!hasPrivTag || extractLines().length > 0);
     if (bodyMatched || titleHit) {
       const lines = hasPrivTag ? extractLines() : null;
@@ -1446,7 +1452,7 @@ function search(q, relatedPath = "") {
           for (const rawLine of (sr._searchLines || [])) {
             if (!rawLine || !rawLine.toLowerCase().includes(needle[0])) continue;
             const cleaned = plain(rawLine);
-            if (cleaned.replace(/[\[［](?:personal|sensitive)[\]］]/gi, "").toLowerCase().includes(needle)) {
+            if (cleaned.replace(/[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").toLowerCase().includes(needle)) {
               if (!lines.includes(cleaned)) lines.push(cleaned);
               if (lines.length === 3) break;
             }
@@ -1461,7 +1467,7 @@ function search(q, relatedPath = "") {
           el("span", { class: "when", text: shortDate(known(r).last) })])]);
       const line = lines.map(l => l.trim().replace(/^#+\s*/, "").replace(/^[-+]\s+/, ""))
         .find(l => !isPath(l) && l.replace(/^(?:Email|Emails|邮箱)[:：]\s*/i, "").trim().toLowerCase() !== r.title.trim().toLowerCase());
-      const labelledLine = line && /[\[［](?:personal|sensitive)[\]］]/i.test(line);
+      const labelledLine = line && /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(line);
       if (line) li.appendChild(el("div", { class: "hit", html: labelledLine ? inline(localDates(line), r.path) : highlight(searchSnippet(summaryLine(line)), needle) }));
       return li;
     };
@@ -1512,8 +1518,8 @@ function bestMatch(r) {
     : r.category === "orgs"
       ? [["What they do", plainValue(first("What they do") || f.what)], ["Website", plainValue(first("Website") || f.domain)], ["Last contact", k.last ? fmtDate(k.last) : ""]]
       : [["Repository", plainValue(first("Repository"))], ["Status", plainValue(first("Status"))], ["Last activity", k.last ? fmtDate(k.last) : ""]];
-  const open = f.open.find(o => !(privacyLevel === "public" && /[\[［](?:personal|sensitive)[\]］]/i.test(o.originalText || o.text || "")));
-  const factCells = cells.filter(([, v]) => knownValue(v) && !(privacyLevel === "public" && /[\[［](?:personal|sensitive)[\]］]/i.test(v)));
+  const open = f.open.find(o => !(privacyLevel === "public" && /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(o.originalText || o.text || "")));
+  const factCells = cells.filter(([, v]) => knownValue(v) && !(privacyLevel === "public" && /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(v)));
   return el("section", { class: "best reader-sheet" }, [
     el("div", { class: "best-head" }, [el("span", { class: "lead", text: t("Best match") }), el("a", { href: href(r), text: typeof pageName === "function" ? pageName(r) : r.title }), statusPill(r)]),
     factCells.length ? el("dl", { class: "best-facts" }, factCells.flatMap(([name, v]) => [el("dt", { text: t(name) }), el("dd", { class: v ? "" : "none", text: v ? displayLine(v) : t("— not found") })])) : null,

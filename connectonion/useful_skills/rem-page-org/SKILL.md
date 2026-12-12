@@ -128,7 +128,7 @@ Unknown — historical requests alone do not establish a current obligation. [2]
   conditional offers and missing historical outcomes alone create no owed debt.
   Write `- The user owes <name>: <what> — since YYYY-MM-DD [n] — due YYYY-MM-DD`
   or `<name> owes the user:`; requests use `asked`, not `owes`. Quote the
-  agreement; omit unknown dates. Mark private pages `[sensitive]` or `[personal]`.
+  agreement; omit unknown dates. Use `sensitive` or `personal` on the Tags line for page privacy.
   Use `Nothing open as of YYYY-MM-DD [n].` for a supported closure; otherwise
   use `Unknown` with the evidence gap, rather than a task to settle history.
 - **Dates use the notebook calendar.** A bulk notice or calendar acceptance does

@@ -1631,18 +1631,29 @@ after is named with its log, `rem-live-host.log`, on the next open. Before this 
 rebuilt the whole notebook: on a 31,136-file notebook the key alone took 17 s
 and the render 35 s, plus 73 s for the details.
 
-### Privacy levels, place by place
+### Privacy tags and reader levels
 
-The top bar names the current level. Hover over it for a description or open it to choose a scope. On a phone
-the same menu holds interface language. The scopes use the notebook's
-`[personal]` and `[sensitive]` labels and a place rule for **Public only**.
+Open **Edit tags** on a page in the live reader. Choose 私人 (`personal`) for personal context or 敏感
+(`sensitive`) for details that need a cover. Click the same chip again to remove it. These tags live on the
+page’s `- Tags:` line and work in list filters and `tag:` searches. For an individual open thread, use its
+line actions. You can also put `[#sensitive]` or `[#personal]` directly on a Markdown line. Older
+`[sensitive]`, `[personal]` and `[private]` marks still work.
 
-| Level | Labelled passages | Places about you |
-|---|---|---|
-| Show all / 全部显示 | shown | shown |
-| Cover sensitive / 遮敏感 (this computer's default) | `[personal]` shown; each `[sensitive]` passage covered until tapped | shown |
-| 隐藏标注内容 (remote default) | taken out; the page says how many | shown |
-| Public only / 只看公开 (for sharing your screen) | taken out; the page says how many | closed, see below |
+| Reader setting | What you can read |
+|---|---|
+| 全部显示 · Show all | Every page and line available on this device |
+| 遮敏感 · Cover sensitive | Personal material is visible. Tap a sensitive page or passage to reveal it locally. |
+| 隐藏标注内容 · Hide labelled passages | Both privacy levels are hidden. Notebook sections remain open. |
+| 只看公开 · Public only | Both privacy levels are hidden. Places about the owner close for screen sharing. |
+
+Shared and remote snapshots remove sensitive pages and lines before sending data. Public snapshots also
+remove personal material. Bots stay accessible in every preset. Their individual labelled lines still follow
+the chat’s privacy rules.
+
+The night runs `co rem privacy-migrate` once. It moves title marks to Tags, keeps inline marks and existing
+Masked numbers, and gives devices a sensitive tag and personal organisations and journal projects a personal
+tag. To restore the original pages, run `co rem privacy-migrate --undo`. If a migrated page has since
+changed, the command identifies it so you can reconcile those edits first.
 
 A session turn is a labelled passage when its heading carries a level (`### 09:12 [sensitive]`) or the mark is
 typed in its words. Nothing labels a turn when a session is captured, so a transcript nobody marked is shown in full
@@ -1665,8 +1676,7 @@ and a button back to 遮住敏感.
 | Search and the knowledge graph | leave out pages of the closed places |
 
 A place is closed when you choose **Public only**, in the menu or command palette,
-or when this device restores that choice. Remote readers begin at **Hide labelled
-passages**. A prepared shared snapshot keeps the sections already chosen for its
+or when this device restores that choice. Remote readers begin at **Cover sensitive**. A prepared shared snapshot keeps the sections already chosen for its
 reader. Open sections can still mention people in their unlabelled text.
 
 **How a covered passage is drawn.** At 遮住敏感 a sensitive passage is frosted glass, the way a chat app hides a

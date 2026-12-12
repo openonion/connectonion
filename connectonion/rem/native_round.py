@@ -107,6 +107,8 @@ def prepare(root, config, *, scheduled, carry=None):
     preparation_stage("sessions")
     imported = sessions.import_sessions(root, consented_only=True, lock_held=True)
     _upkeep(root, "tidy", lambda: tidy(root, lock_held=True) and None)
+    from .tags import migrate_privacy
+    migrate_privacy(root)
     sources = service.subscriptions(root)
     _upkeep(root, "projects", lambda: collect_projects(root, sources, lock_held=True) and None)
     _upkeep(root, "repositories", lambda: project_pages.sync_project_repositories(root, now=moment) and None)

@@ -35,8 +35,8 @@ function cleanStitchedTitle(text) {
 }
 function entryPrivacyLevel(entry) {
   const raw = String(entry?.t?.originalText || entry?.t?.text || "");
-  if (/[\[［]sensitive[\]］]/i.test(raw)) return "sensitive";
-  if (/[\[［]personal[\]］]/i.test(raw) || entry?.r?.private) return "personal";
+  if (/[\[［]#?sensitive[\]］]/i.test(raw)) return "sensitive";
+  if (/[\[［]#?(?:personal|private)[\]］]/i.test(raw) || entry?.r?.private) return "personal";
   return "";
 }
 function openItemId(entry) {
@@ -52,8 +52,8 @@ function openDisplayTitle(entry) {
   const rawText = entry.t.text || "", level = entryPrivacyLevel(entry);
   const { lead, quote } = rowWords(youify(withoutDateClutter(rawText, entry.t)));
   let cleanLead = cleanStitchedTitle(lead.replace(/\[W?\d{1,3}\]/g, ""));
-  if (level && !/[\[［](?:personal|sensitive)[\]］]/i.test(cleanLead)) cleanLead += " [" + level + "]";
-  const cleanQuote = quote ? cleanStitchedTitle(quote.replace(/\s*[\[［](?:personal|sensitive)[\]］]/gi, "")) : "";
+  if (level && !/[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(cleanLead)) cleanLead += " [" + level + "]";
+  const cleanQuote = quote ? cleanStitchedTitle(quote.replace(/\s*[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "")) : "";
   if (!cleanLead) return { title: cleanQuote || plainLine(rawText), quote: cleanQuote, level };
   return { ...openSubjectTitle(cleanLead, cleanQuote), level };
 }
@@ -127,7 +127,7 @@ function waitingMore(entry, detail) {
   const more = el("details", { class: "waiting-more-menu" }, [
     el("summary", { title: t("More"), "aria-label": t("More"), text: "⋯" })]);
   const snooze = el("button", { type: "button", text: t("Snooze") });
-  const menu = el("div", { class: "waiting-menu" }, [snooze, el("a", { href: detail, text: t("Details →") })]);
+  const menu = el("div", { class: "waiting-menu" }, [snooze, threadTagEditor(entry), el("a", { href: detail, text: t("Details →") })]);
   snooze.onclick = () => laterChooser(menu, until => () => bauCloseEntry(entry, true, "skipped", until));
   more.appendChild(menu);
   return more;
@@ -168,7 +168,7 @@ function waitingRow(entry, home = false) {
       el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
     action, REM.active_bots?.length && !done && !handed(task) ? el("div", {class: "waiting-handoff"},
       handChoices(entry, redrawKeepingScroll, el("span"), "task")) : null,
-    home && draft ? null : check, home ? null : waitingMore(entry, detail)]);
+    home && draft ? null : check, home && !liveHere() ? null : waitingMore(entry, detail)]);
 }
 function bauRenderDetail(main, current, visibleList, dir, tag) {
   const key = doneKey(current), idx = Math.max(0, visibleList.findIndex(e => doneKey(e) === key));

@@ -1,5 +1,7 @@
 """One local, unsent reply per mail thread waiting on the notebook owner."""
 
+from .tags import PRIVATE
+
 import hashlib
 import json
 import re
@@ -91,8 +93,8 @@ def candidates(root, *, refresh_index=True, records=None):
                 'in_reply_to': latest['id'].partition(':')[2], 'version': latest['id'],
                 'time': latest['time'], 'material': material, 'obligations': []})
             entry['obligations'].extend(obligations)
-            entry['private'] = entry.get('private', False) or bool(re.search(
-                r'[\[［](?:personal|sensitive)[\]］]', json.dumps([material, obligations], ensure_ascii=False), re.I))
+            entry['private'] = entry.get('private', False) or bool(PRIVATE.search(
+                json.dumps([material, obligations], ensure_ascii=False)))
     return sorted(found.values(), key=lambda row: row['time'], reverse=True)
 
 

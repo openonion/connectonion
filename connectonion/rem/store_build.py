@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .files import CATEGORIES, CITATION, EMAIL, read_json, state_path
+from .tags import COVER_SETS, PRIVATE, migrated, page_privacy, privacy_marks
 
 SCHEMA_VERSION = "3"
 SCHEMA = """
@@ -86,7 +87,6 @@ create index runs_record on runs(record);
 """
 GROUPS = ("pages", "mail", "sessions", "runs")
 INDEXED_CATEGORIES = tuple(c for c in CATEGORIES if c not in ("notes", "logs"))
-PRIVATE = re.compile(r"[\[［](?:private|sensitive|personal)[\]］]", re.I)
 SUBHEADING = re.compile(r"^(#{2,6})\s+")
 BULLET_START = re.compile(r"^([ \t]*)(?:[-*]|\d+[.)])\s+")
 
@@ -98,9 +98,10 @@ def redact_text(text: str, privacy: str = "cover") -> str:
     nested subheadings), any list item carrying `[personal]`/`[sensitive]` across
     continuation lines, and any marked line is stripped before leaving the server.
     """
-    if privacy == "public" and text:
+    covered = set(COVER_SETS[privacy])
+    if covered and text:
         text = re.sub(r"(?m)^\s*<!-- (?:headline\[[^\]]+\]|role): [^\n<>]* -->[ \t]*$", "", text)
-    if privacy != "public" or not text or not PRIVATE.search(text):
+    if not covered.intersection(privacy_marks(text)):
         return text
     lines = text.splitlines()
     kept: list[str] = []
@@ -116,7 +117,7 @@ def redact_text(text: str, privacy: str = "cover") -> str:
             if skip_level:
                 idx += 1
                 continue
-            if PRIVATE.search(line):
+            if covered.intersection(privacy_marks(line)):
                 skip_level = level
                 idx += 1
                 continue
@@ -144,11 +145,11 @@ def redact_text(text: str, privacy: str = "cover") -> str:
                     break
                 item_lines.append(nxt)
                 end += 1
-            if not any(PRIVATE.search(part) for part in item_lines):
+            if not any(covered.intersection(privacy_marks(part)) for part in item_lines):
                 kept.extend(item_lines)
             idx = end
             continue
-        if not PRIVATE.search(line):
+        if not covered.intersection(privacy_marks(line)):
             kept.append(line)
         idx += 1
     cleaned = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
@@ -198,7 +199,6 @@ LABEL = re.compile(r"^\s*[-*]\s*([^:\[\]`]{1,40}?)\s*[:：]\s*(.*)$")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 LAST_CONTACT = re.compile(r"Last contact:\s*(\d{4}-\d{2}-\d{2})", re.I)
 LINK = re.compile(r"\]\(\.\./((?:people|orgs|projects)/[^)\s]+\.md)\)")
-PERSONAL_ORG_KIND = re.compile(r"(?mi)^\s*[-*]\s*Kind\s*[:：]\s*personal\b")
 # Column ← the page labels that mean it (casefolded).
 COLUMNS = {
     "phone": ("phone", "电话"),
@@ -282,19 +282,9 @@ def _summary(text: str) -> str:
     return ""
 
 
-def _privacy_kind(record: str, text: str) -> str:
-    first = text.partition("\n")[0]
-    if PRIVATE.search(first):
+def _privacy_kind(record: str, text: str, root=None) -> str:
+    if page_privacy(record, text, legacy=root is None or not migrated(root)):
         return "private_page"
-    # A device page names the owner's machines and where they are: owner-only, never shared (#3506).
-    if record.startswith("devices/"):
-        return "private_page"
-    if record.startswith("orgs/") and PERSONAL_ORG_KIND.search(text):
-        return "private_page"
-    if record.startswith("projects/"):
-        from .project_pages import private as is_private_project
-        if is_private_project(record, text):
-            return "private_page"
     if PRIVATE.search(text):
         return "marked"
     return "public"
@@ -365,7 +355,7 @@ def _record_row(root: Path, record: str, text: str, entry: dict | None, held_set
     from .tags import page_tags
 
     category = record.split("/", 1)[0]
-    privacy = _privacy_kind(record, text)
+    privacy = _privacy_kind(record, text, root)
     public_text = "" if privacy == "private_page" else redact_text(text, "public")
     if entry is not None:
         w, listed_flag, held_flag = int(bool(entry["written"])), int(bool(entry["listed"])), int(bool(entry["held"]))

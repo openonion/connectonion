@@ -764,7 +764,7 @@ class Notebook:
             cache.setdefault("_notebook_reads", {})[record] = text
         return text
 
-    def write(self, record: str, content: str) -> bool:
+    def write(self, record: str, content: str, *, migrating_privacy=False) -> bool:
         path = self.path(record, writing=True)
         if not isinstance(content, str) or len(content.encode("utf-8")) > MAX_NOTE_BYTES:
             raise RemError("Markdown exceeds the one-megabyte writing limit")
@@ -773,7 +773,11 @@ class Notebook:
         previous = self.read(record) if path.exists() else None
         # A masked knowledge page keeps its number, or is given the next one, here where pages are written (#3385).
         from .masked import numbered
-        content = numbered(self.root, record, content, previous)
+        from .tags import materialise_privacy, migrated
+        if not migrating_privacy:
+            if migrated(self.root):
+                content = materialise_privacy(record, content, defaults=previous is None)
+            content = numbered(self.root, record, content, previous)
         if previous == content:
             return False
         if previous:

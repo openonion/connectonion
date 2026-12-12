@@ -2238,6 +2238,18 @@ def make_rem_app(factory):
             summary += f"\nStopped at {result['current']} of {total}: {result['halted']}."
         return result if ctx.obj["json"] else summary, ["open"], bool(result["failed"])
 
+    @rem.command("privacy-migrate", cls=V("co rem privacy-migrate"))
+    def privacy_migrate(ctx: typer.Context, undo: bool = typer.Option(False, "--undo")):
+        """Move existing privacy labels to page tags, or restore the original pages."""
+        from ...rem.files import maintenance_lock
+        from ...rem.tags import migrate_privacy, undo_privacy_migration
+
+        def operation(root):
+            with maintenance_lock(root):
+                changed = undo_privacy_migration(root) if undo else migrate_privacy(root)
+            return {"changed": changed}, ["status"]
+        _handle(ctx, operation, ["status"])
+
     @rem.command("tag", cls=V("co rem tag"))
     def tag_pages(ctx: typer.Context, kind: str = typer.Argument("", metavar="KIND"),
                   name: str = typer.Argument("", metavar="NAME"),
@@ -3560,7 +3572,7 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map collect investigate deepen enrich muse abstract decisions headlines translate tag catchup open list show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
+    order = ("init map collect investigate deepen enrich muse abstract decisions headlines translate tag privacy-migrate catchup open list show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
              "advanced scan backfill map-skills stub merge person reflect reflections propose review capture "
              "unfinished people daily subscriptions subscribe unsubscribe route usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))

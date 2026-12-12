@@ -400,7 +400,10 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a17
+## Current Version: 1.9.8a18
+Preview 1.9.8a18 adds [REM privacy tags](docs/blog/2026-12-12-privacy-is-a-tag.md) to the reader, notebook and remote snapshots.
+
+### Previous preview
 Preview 1.9.8a17 makes the REM reader one the owner wants to open: truthful
 counts and freshness, a quiet scrolling Home, one-line rows in the owner's
 language, work handed to Bots that choose their own runtime, Bot pages that are

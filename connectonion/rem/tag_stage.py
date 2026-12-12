@@ -66,7 +66,8 @@ def prepare(root: Path, records: list[str], *, directory: Path, native: bool = F
     for page_id, record in ids.items():
         (directory / "pages" / f"{page_id}.md").write_text(_excerpt(before[record]), encoding="utf-8")
     known = tags.vocabulary(root)
-    shown = sorted(known.items(), key=lambda item: (-item[1]["count"], item[0]))[:SHOWN_VOCABULARY]
+    assignable = [(slug, entry) for slug, entry in known.items() if entry["kind"] != "privacy"]
+    shown = sorted(assignable, key=lambda item: (-item[1]["count"], item[0]))[:SHOWN_VOCABULARY]
     write_json(directory / "vocabulary.json", [{"tag": slug, **entry} for slug, entry in shown], readable=True)
     output = directory / "candidate.json"
     task = (f"<co_rem_task> Tag {len(ids)} pages: {', '.join(f'pages/{page_id}.md' for page_id in ids)}. "
@@ -119,7 +120,7 @@ def _new_entries(root: Path, proposals, known: dict) -> tuple[dict, dict]:
         if not slug or tags.resolve(known, slug) or slug in accepted:
             continue
         label, kind = str(row.get("label") or "").strip(), row.get("kind")
-        if (not tags.SLUG.fullmatch(slug) or kind not in tags.TAG_KINDS or not label or slug in tags.CATCH_ALL
+        if (not tags.SLUG.fullmatch(slug) or kind not in tags.TAG_KINDS or kind == "privacy" or not label or slug in tags.CATCH_ALL
                 or slug in people or tags.normalise(label) in people):
             refused[slug] = "bad new tag"
         elif len(accepted) >= NEW_PER_TURN:
@@ -235,7 +236,9 @@ def promote(root: Path, plan: dict) -> list[str]:
         if current != entry["before"]:
             continue   # changed since it was read: it waits for the next turn
         try:
-            after = tags.with_tags(current, entry["rows"])
+            privacy = [row for row in tags.tag_rows(current) if row["tag"] in tags.PRIVACY_LABELS]
+            rows = [row for row in entry["rows"] if row["tag"] not in tags.PRIVACY_LABELS]
+            after = tags.with_tags(current, rows + privacy)
         except ValueError as error:   # no title and no Facts to hold the line
             plan["refused"].append({"record": record, "tag": "", "reason": f"{error}; page left untagged"})
             continue

@@ -625,6 +625,18 @@ Next:     co rem open
 Back:     co rem --help
 ```
 
+## co rem privacy-migrate
+
+```
+Move legacy privacy labels into page tags. The night runs this once.
+
+Usage:    co rem privacy-migrate [--undo]
+Example:  co rem privacy-migrate --undo
+
+Options:
+  --undo    Restore the original pages when they still match the migration.
+```
+
 ## co rem tag
 
 ```

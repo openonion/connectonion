@@ -41,11 +41,66 @@ function tagLinks(r, said = []) {
 // each opening the page the tag names or the tag's own page. Nothing when the page has no tag.
 function pageTagRow(r, said = []) {
   const links = tagLinks(r, [r.title, ...said]);
-  return links ? el("p", { class: "page-tags" }, [el("span", { class: "page-tags-label", text: t("Tags") }), links]) : null;
+  const editor = tagEditor(r);
+  return links || editor ? el("div", { class: "page-tags" }, [el("span", { class: "page-tags-label", text: t("Tags") }), links, editor]) : null;
+}
+
+function threadTagEditor(entry) {
+  const words = entry.t?.originalText || entry.t?.text;
+  const line = (entry.r?.original || entry.r?.text)?.split("\n").find(row => row.replace(/^\s*[-*]\s*/, "").trim() === words);
+  return line ? tagEditor(entry.r, line) : null;
+}
+
+function tagEditor(r, line = null) {
+  if (!liveHere() || REM.shared || (!line && r.category === "bots")) return null;
+  const choices = Object.entries(REM.tags || {}).filter(([slug, entry]) => entry.kind === "privacy" ||
+    (!line && entry.kind !== "channel"));
+  const panel = el("details", { class: "chip-more" }, [el("summary", { class: "chip", text: uiLanguage === "zh" ? "编辑标签" : "Edit tags" })]);
+  const status = el("span", { role: "status" });
+  for (const [slug] of choices) {
+    const active = line ? [...line.matchAll(/[\[［]#?(personal|sensitive|private)[\]］]/gi)].some(m =>
+      (m[1].toLowerCase() === "private" ? "personal" : m[1].toLowerCase()) === slug) : r.tags?.includes(slug);
+    const button = el("button", { type: "button", class: "chip", "aria-pressed": String(!!active), text: tagLabel(slug) });
+    button.onclick = async () => {
+      button.disabled = true;
+      const reply = await hostPost("/rem/tag", { record: r.path, tag: slug, enabled: !active, line });
+      if (reply.ok) {
+        const lineIndex = line ? (r.original || r.text).split("\n").indexOf(line) : -1;
+        const source = byPath(r.path) || r;
+        source.text = reply.text;
+        source.original = reply.text;
+        source.shown = "";
+        source.translations = {};
+        if (line) {
+          const stripBullet = value => value.replace(/^\s*[-*]\s*/, "").trim();
+          const oldWords = stripBullet(line);
+          const newWords = stripBullet(reply.text.split("\n")[lineIndex] || line);
+          const oldKey = doneKey({r, t: {text: oldWords}}), newKey = doneKey({r, t: {text: newWords}});
+          for (const row of REM.today_queue || []) {
+            if (row.key === oldKey) Object.assign(row, {key: newKey, text: newWords, headline: ""});
+            row.keys = row.keys.map(key => key === oldKey ? newKey : key);
+          }
+        }
+        threadEntries.cached = null;
+        r = source;
+        r.tags = [...reply.tags, ...(r.tags || []).filter(tag => REM.tags[tag]?.kind === "channel")];
+        r.privacy_tags = reply.tags.filter(tag => REM.tags[tag]?.kind === "privacy");
+        r.private = !!r.privacy_tags.length;
+        render();
+      } else {
+        button.disabled = false;
+        status.textContent = reply.error || t("Try again");
+      }
+    };
+    panel.appendChild(button);
+  }
+  panel.appendChild(status);
+  return panel;
 }
 // The tag page: every page carrying it, grouped by kind, each group with its count (#3093 point 2).
 // The tag's page: knowledge/<slug>.md, or the knowledge entry named for the tag (tag_nodes.node_record).
 function tagWritten(slug) {
+  if (REM.tags?.[slug]?.kind === "privacy") return null;
   const page = REM.tags?.[slug]?.page;
   if (page?.startsWith("knowledge/")) return byPath(page) || null;
   const names = new Set([slug, tagLabel(slug)].map(name => String(name).toLowerCase()));
@@ -115,7 +170,7 @@ function privateMaskLabel(r) {
 }
 // Any page's name in a link: masked when private below Show all (#3387), else coded org name or title.
 function pageName(r) {
-  if (r?.private && privacyLevel !== "all") return privateMaskLabel(r);
+  if (r?.privacy_tags ? pageCovered(r) : r?.private && privacyLevel !== "all") return privateMaskLabel(r);
   return codedOrgName(r) || r?.title;
 }
 function chipName(slug) {
@@ -149,7 +204,7 @@ function tagBar(c, records) {
     if (chip.name.length > same.name.length) same.name = chip.name;
   }
   const keyOf = chip => chip.slugs.join(",");
-  const shown = chips.filter(chip => chip.paths.size > 1 || keyOf(chip) === active || chip.slugs.includes(active));
+  const shown = chips.filter(chip => REM.tags[chip.slug]?.kind === "privacy" || chip.paths.size > 1 || keyOf(chip) === active || chip.slugs.includes(active));
   const allReadable = shown.filter(chip => chip.readable).sort((a, b) => b.paths.size - a.paths.size);
   const readable = allReadable.slice(0, 12);
   const coded = [...allReadable.slice(12), ...shown.filter(chip => !chip.readable).sort((a, b) => b.paths.size - a.paths.size)];
@@ -428,6 +483,14 @@ function ownerAsYou(text) {
 // Privacy labels trail a sentence or clause in either writing system. Keep
 // code and link targets atomic so a filename's dot cannot expose its prefix.
 function privatePassages(text, replace) {
+  // The tag token labels its entire line, including earlier sentences.
+  if (/[\[［]#(?:personal|sensitive|private)[\]］]/i.test(text)) {
+    return String(text).split("\n").map(line => {
+      const tag = /[\[［]#(personal|sensitive|private)[\]］]/i.exec(line);
+      if (!tag) return privatePassages(line, replace);
+      return replace(line, /[\[［]#?sensitive[\]］]/i.test(line) ? "sensitive" : "personal");
+    }).join("\n");
+  }
   const protectedParts = [];
   const protect = part => {
     protectedParts.push(part);
@@ -440,11 +503,11 @@ function privatePassages(text, replace) {
   value = value.replace(/&(?:#\d+|#x[\da-f]+|\w+);/g, protect);
   // A mark that opens a line labels the whole line, as a trailing one labels its sentence (#3410). The passage regex
   // below reads a mark only after its words, so a leading "[sensitive] …" showed the raw mark and left its words bare.
-  value = value.replace(/(^|\n)([ \t]*(?:[-*•][ \t]+)?)([\[［](?:personal|sensitive)[\]］])[ \t]*([^\n]+)/gi,
+  value = value.replace(/(^|\n)([ \t]*(?:[-*•][ \t]+)?)([\[［]#?(?:personal|sensitive|private)[\]］])[ \t]*([^\n]+)/gi,
     (m, start, bullet, mark, rest) => start + bullet + protect(replace(restore(rest) + " " + mark, /sensitive/i.test(mark) ? "sensitive" : "personal")));
   // Decimal numbers, email addresses and domains do not start a new sentence.
   value = value.replace(/(?<=[\p{L}\p{N}])\.(?=[\p{L}\p{N}])/gu, protect);
-  value = value.replace(/(?<=^|[\n.!?;:,。！？；：，](?:\s*[\[［](?:personal|sensitive|W?\d+)[\]］])*\s*)(?!\s|[\[［](?:personal|sensitive|W?\d+)[\]］])([^\n.!?。！？]*?[.!?;:,。！？；：，]?)\s*[\[［](personal|sensitive)[\]］]((?:\s*[\[［](?:personal|sensitive|W?\d+)[\]］])*)([.!?;:,。！？；：，]?)/gi,
+  value = value.replace(/(?<=^|[\n.!?;:,。！？；：，](?:\s*[\[［]#?(?:personal|sensitive|private|W?\d+)[\]］])*\s*)(?!\s|[\[［]#?(?:personal|sensitive|private|W?\d+)[\]］])([^\n.!?。！？]*?[.!?;:,。！？；：，]?)\s*[\[［]#?(personal|sensitive|private)[\]］]((?:\s*[\[［]#?(?:personal|sensitive|private|W?\d+)[\]］])*)([.!?;:,。！？；：，]?)/gi,
     (passage, sentence, level) => replace(restore(passage), level.toLowerCase()));
   return restore(value);
 }
@@ -461,7 +524,7 @@ function mendCuts(text) {
     .replace(/([ \t]?)\u0006+[ \t]*/g, "$1");
 }
 function hasPrivacy(text) {
-  return /[\[［](?:personal|sensitive)[\]］]/i.test(text);
+  return /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(text);
 }
 // A link whose words are the linked page's own title follows the reader's language as that title does (#3588):
 // a Chinese principle listed its decisions by their English titles. Words the writer chose stay the writer's, and
@@ -502,13 +565,13 @@ function inline(text, from) {
   });
   if (uiLanguage === "zh") s = s.replace(/\bUnknown\b/g, t("Unknown"));
   s = privatePassages(s, (passage, level) => '<span class="private" data-level="' + level + '">' +
-    passage.replace(/[\[［](personal|sensitive)[\]］]/gi, (_, tag) => '<span class="privacy-tag ' + tag.toLowerCase() + '">' + esc(t(tag.toLowerCase() === "sensitive" ? "Sensitive" : "Personal passage")) + '</span>') + '</span>');
+    passage.replace(/[\[［]#?(personal|sensitive|private)[\]］]/gi, (_, tag) => '<span class="privacy-tag ' + tag.toLowerCase() + '">' + esc(t(tag.toLowerCase() === "sensitive" ? "Sensitive" : "Personal passage")) + '</span>') + '</span>');
   // A mark the passage rule could not attach to its words (one beside a citation, one inside a link's text) is still a
   // label, never a word: printed raw it showed even at 只看公开 (#3425). The line it sits on is covered at its level,
   // whole, because the words it labels are not known; covering too much is safe, showing them is not.
-  const stray = /[\[［](personal|sensitive)[\]］]/gi;
+  const stray = /[\[［]#?(personal|sensitive|private)[\]］]/gi;
   if (stray.test(s.replace(/<span class="privacy-tag[^"]*">[^<]*<\/span>/g, ""))) {
-    const level = /[\[［]sensitive[\]］]/i.test(s) ? "sensitive" : "personal";
+    const level = /[\[［]#?sensitive[\]］]/i.test(s) ? "sensitive" : "personal";
     s = '<span class="private" data-level="' + level + '">' + s.replace(stray, "").replace(/[ \t]{2,}/g, " ") + '</span>';
   }
   // Full-width citation brackets carry the same source ids.

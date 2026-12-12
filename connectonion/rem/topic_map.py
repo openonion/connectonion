@@ -310,7 +310,8 @@ def map_topics(notebook: Notebook, *, rows=None) -> tuple[list[dict], list[str]]
             created.append(row['record'])
         # A private topic stays private through a merge or a new evidence pass.
         text = notebook.read(row['record'])
-        if row['private'] and not PRIVATE.search(text.splitlines()[0]):
+        from .tags import migrated
+        if row['private'] and not migrated(notebook.root) and not PRIVATE.search(text.splitlines()[0]):
             notebook.write(row['record'], text.replace('\n', ' [personal]\n', 1))
         text = notebook.read(row['record'])
         alias_line = '- Also known as: ' + '; '.join(row['aliases'])

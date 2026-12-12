@@ -64,8 +64,7 @@ actual date and speaker; never count copied notes as new sources. Include the
 user's explicit "remember/learn X" words. Do not emit generic words, vendors,
 people, orgs, skills or another name for a project. A topic earns a page at three
 sources over fourteen days and two records, or an explicit user request; emit
-below-threshold evidence too. Mark health, family, personal money and legal
-subjects `[personal]` in the sentence. Never emit another person's health.
+below-threshold evidence too. Mark family details `[#personal]` and health, private money or legal details `[#sensitive]` on their line. Never emit another person's health.
 
 ## What to drop
 

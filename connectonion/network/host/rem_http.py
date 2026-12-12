@@ -228,7 +228,7 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers, root)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/tag", "/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
         await _action(scope, receive, send, root, headers, routes)
     else:
         await _reply(send, 404, "not found")
@@ -476,6 +476,13 @@ async def _action(scope, receive, send, root, headers, routes):
             await _reply(send, 400, json.dumps({"error": "Expected thread key and state done, skipped, ignored or open"}), "application/json")
             return
         operation = lambda: threads.set_state(root, body["key"], body["state"], device=body.get("device"), versions=body.get("versions"), keys=body.get("keys"), until=body.get("until"))
+    elif scope["path"] == "/rem/tag":
+        from ...rem.tags import edit_tag
+        if (not isinstance(body.get("record"), str) or not isinstance(body.get("tag"), str)
+                or not isinstance(body.get("enabled"), bool) or not isinstance(body.get("line"), (str, type(None)))):
+            await _reply(send, 400, json.dumps({"error": "Expected record, tag and enabled"}), "application/json")
+            return
+        operation = lambda: edit_tag(root, body["record"], body["tag"], body["enabled"], body.get("line"))
     elif scope["path"] == "/rem/sender":
         from ...rem.files import EMAIL
         # 忽略 this sender from Today, or undo it: one address, never a pattern that could stop a whole domain.

@@ -51,7 +51,7 @@ MULTI = ("Email", "Phone", "Links", "Handles", "Also known as")
 RESTORABLE = ("Email", "Phone", "Links", "First contact", "Last contact")
 INSIGHT_KINDS = ("Now", "Changed", "At stake", "Pattern", "Inference")
 LEGACY = "Contact"
-CITES = re.compile(r"((?:\s*\[W?\d+\])*)((?:\s*\[(?:personal|sensitive)\])*)\s*$", re.I)
+CITES = re.compile(r"((?:\s*\[W?\d+\])*)((?:\s*\[#?(?:personal|sensitive|private)\])*)\s*$", re.I)
 QUALIFIER = re.compile(r"(?<!\])\s*\(([^()]+)\)$")
 
 

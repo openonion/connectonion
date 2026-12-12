@@ -27,6 +27,7 @@ import uuid
 from pathlib import Path
 
 from . import tags
+from .tags import PRIVATE
 from .page_review import prose as visible_prose
 from .files import Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 
@@ -43,8 +44,6 @@ TAG_LINES = 6            # plus up to this many of its lines naming the tag
 LEDGER = "tag-nodes.json"
 TURN_BASE = 70_000
 SOURCE_DEF = re.compile(r"(?m)^- \[(W?\d+)\][ \t]+(.+)$")
-# A privacy mark as the reader reads one (reader_model.PRIVATE): a tag page's title never carries it (#3385).
-PRIVATE = re.compile(r"[\[［](?:sensitive|personal)[\]］]", re.I)
 
 
 def _title(text: str, record: str) -> str:
@@ -76,6 +75,8 @@ def _pages_for_tags(root: Path) -> dict[str, str]:
                 index.setdefault(name, record)
     found = {}
     for slug, entry in tags.vocabulary(root).items():
+        if slug in tags.PRIVACY_LABELS:
+            continue
         for name in (slug, entry.get("label", ""), *entry.get("aliases", [])):
             record = index.get(tags.normalise(name)) if name else None
             if record:
@@ -95,7 +96,7 @@ def topic_slug(root: Path, target: str) -> str:
         value = Path(value).stem
     vocabulary, found = tags.vocabulary(root), members(root)
     slug = tags.resolve(vocabulary, value) or (tags.normalise(value) if tags.normalise(value) in found else None)
-    if not slug or slug in pages_for_tags(root):
+    if not slug or slug in tags.PRIVACY_LABELS or slug in pages_for_tags(root):
         return ""
     if target.startswith("knowledge/") and node_record(root, slug) != target:
         return ""
@@ -136,7 +137,8 @@ def _members(root: Path) -> dict[str, list[str]]:
     book, found = Notebook(root), {}
     for record in book.list():
         for slug in tags.page_tags(book.read(record)):
-            found.setdefault(slug, []).append(record)
+            if slug not in tags.PRIVACY_LABELS:
+                found.setdefault(slug, []).append(record)
     return {slug: sorted(r for r in records if r != f"knowledge/{slug}.md") for slug, records in found.items()}
 
 
@@ -204,6 +206,8 @@ def _skill() -> str:
 
 def prepare(root: Path, slug: str, *, directory: Path, native: bool = False) -> dict:
     """The files the model reads for one tag, and the task the review checks against."""
+    if slug in tags.PRIVACY_LABELS:
+        raise RemError("Privacy tags filter pages and have no tag page")
     book, entry = Notebook(root), tags.vocabulary(root).get(slug, {"label": slug, "kind": "topic", "aliases": []})
     record, records = node_record(root, slug), members(root).get(slug, [])
     before = book.read(record) if record in book.list("knowledge") else ""

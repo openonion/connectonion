@@ -603,13 +603,13 @@ function taskFailure(task) {
 // English headings ("… — written feedback preparation", rc34 check). The row already says the item in its own words;
 // the agent's heading stays inside the report.
 function summaryHere(summary) {
-  const clean = summary ? String(summary).replace(/[ \t]*[\[［](?:personal|sensitive)[\]］]/gi, "").trim() : "";
+  const clean = summary ? String(summary).replace(/[ \t]*[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").trim() : "";
   return clean && (uiLanguage !== "zh" || /[\u4e00-\u9fff]{2}/.test(clean)) ? clean : "";
 }
 function taskStatus(task, entry = null) {
   const pLevel = typeof privacyLevel === "string" ? privacyLevel : "all";
   const rawCtx = [entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || "", task?.reply || "", task?.step?.summary || ""].join(" ");
-  const level = /[\[［]sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]personal[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
+  const level = /[\[［]#?sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]#?(?:personal|private)[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
   if (level && pLevel === "public") return "";
   const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || 'codex'];
   if (task.bot_session && task.result === "queued") return t("Queued for {bot}", {bot: agent});
@@ -625,7 +625,7 @@ function taskStatus(task, entry = null) {
 function taskStatusNode(task, entry = null) {
   const pLevel = typeof privacyLevel === "string" ? privacyLevel : "all";
   const rawCtx = [entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || "", task?.reply || "", task?.step?.summary || ""].join(" ");
-  const level = /[\[［]sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]personal[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
+  const level = /[\[［]#?sensitive[\]］]/i.test(rawCtx) ? "sensitive" : (/[\[［]#?(?:personal|private)[\]］]/i.test(rawCtx) || entry?.r?.private ? "personal" : "");
   if (level && pLevel === "public") return null;
   if (ACTIVE_TASK.includes(task.result)) startTaskClock();
   const agent = task.bot ? botName(task.bot) : AGENT_NAMES[task.agent || 'codex'], sum = summaryHere(task.summary);
@@ -673,7 +673,7 @@ function workRows() {
   return threadEntries().filter(entry => !isDone(entry)).map(entry => ({ entry, task: rowTask(entry) }))
     .filter(({ entry, task }) => {
       if (!handed(task) || task.result === "handed") return false;
-      if (pLevel === "public" && (/[\[［](?:personal|sensitive)[\]］]/i.test([entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || ""].join(" ")) || entry?.r?.private)) return false;
+      if (pLevel === "public" && (/[\[［]#?(?:personal|sensitive|private)[\]］]/i.test([entry?.t?.originalText || entry?.t?.text || "", task?.summary || "", task?.reason || ""].join(" ")) || entry?.r?.private)) return false;
       if (ACTIVE_TASK.includes(task.result)) return true;
       if (task.result === "completed") return task.finished_at && localDay(task.finished_at) === localDay(clockNow());
       const age = clockNow() - Date.parse(task.finished_at || task.started_at || task.queued_at);
@@ -832,7 +832,7 @@ function openContext(entry, talk) {
       ...contextWhy(entry).map(text => el("p", { class: "context-fact", text }))].filter(Boolean)),
     part("The message", messages.length ? [el("ul", { class: "context-messages" }, messages)] : [el("p", { class: "quiet-line", text: t("This item cites no message the page carries.") })]),
     part("Related", [el("p", { class: "context-links" }, dotted(contextLinks(entry)))]),
-    part("Talk it over", [talk])]);
+    threadTagEditor(entry), part("Talk it over", [talk])]);
   close.onclick = () => dialog.close();
   // A link or a talk leaves the sheet: the page it opens, or the conversation in the card, is what he asked for.
   dialog.addEventListener("click", event => { if (event.target.closest("a[href^='#'], [data-talk]") || event.target === dialog) dialog.close(); });
@@ -871,7 +871,7 @@ function handState(entry, show, panel, mark, compact = false) {
     // runs there is nothing to press but the status says what it is doing.
     const resume = actions.find(node => node?.classList?.contains("task-resume"));
     const lead = active ? null : primary || (task.result === "completed" ? see : resume) || closes[0];
-    return oneAction(el("span", { class: "task-line" }, [status, by].filter(Boolean)), lead, closes, [...actions, primary, see,
+    return oneAction(el("span", { class: "task-line" }, [status, by].filter(Boolean)), lead, closes, [...actions, primary, see, threadTagEditor(entry),
       entry.ask ? null : moreButton(entry, talkMenu(entry, panel))]);
   }
   return dotted([...closes, ...work]);

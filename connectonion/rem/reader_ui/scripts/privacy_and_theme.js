@@ -19,9 +19,13 @@ const PRIVACY_WORDS = { all: ["Show all", "Personal and sensitive passages are s
   passages: ["Hide labelled passages", "Personal and sensitive passages are hidden. Notebook sections stay visible."],
   public: ["Public only", "Hides labelled passages and closes private notebook sections for screen sharing."] };
 let privacyLevel = "cover";
+let revealedPage = "";
+function pageCovered(r) {
+  return r?.category !== "bots" && (REM.cover_sets?.[privacyLevel] || []).some(tag => r?.privacy_tags?.includes(tag));
+}
 // This computer: a file opened here, or the live reader on loopback. The phone and the relay are elsewhere.
 function onThisComputer() { return location.protocol === "file:" || /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname); }
-function privacyDefault() { return REM?.shared || !onThisComputer() ? "passages" : "cover"; }
+function privacyDefault() { return "cover"; }
 function applyPrivacyClasses() {
   const root = document.documentElement;
   root.classList.toggle("hide-private", privacyLevel === "public");
@@ -59,6 +63,7 @@ function publicGate(place, isRecord) {
     isRecord ? null : el("p", { class: "public-gate-n", text: t(PUBLIC_CLOSED[place], { n: publicClosedCount(place) }) }), back].filter(Boolean));
 }
 function setPrivacy(level, { save = true, redraw: again = true, started = false } = {}) {
+  revealedPage = "";
   const prevLevel = privacyLevel;
   const wasPublic = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private");
   const closedBefore = publicClosing();
@@ -223,7 +228,7 @@ function passageLevel(node) {
 // inline() (a relation reason was one, #3425): a raw [personal]/[sensitive] mark is a label, never a word, so it is
 // taken out at every level, and the element that held it becomes a passage at that level, which the rules below then
 // curtain (遮敏感) or remove (只看公开). A title or aria-label that held one is dropped below 全部显示.
-const RAW_MARK = /[ \t]*[\[［](personal|sensitive)[\]］]/gi;
+const RAW_MARK = /[ \t]*[\[［]#?(personal|sensitive|private)[\]］]/gi;
 function sweepRawMarks(root) {
   const txt = root.textContent || "";
   const hasBracketText = txt.includes("[") || txt.includes("［");
@@ -232,11 +237,11 @@ function sweepRawMarks(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       // A session quote is the owner's own typing, kept literally, a typed "[personal]" included (test_rem_sessions).
-      if (!/[\[［](?:personal|sensitive)[\]］]/i.test(node.nodeValue) || node.parentElement?.closest("textarea, input, code, pre, script, style, .session-quote")) continue;
+      if (!/[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(node.nodeValue) || node.parentElement?.closest("textarea, input, code, pre, script, style, .session-quote")) continue;
       marked.push(node);
     }
     for (const node of marked) {
-      const level = /[\[［]sensitive[\]］]/i.test(node.nodeValue) ? "sensitive" : "personal";
+      const level = /[\[［]#?sensitive[\]］]/i.test(node.nodeValue) ? "sensitive" : "personal";
       node.nodeValue = node.nodeValue.replace(RAW_MARK, "");
       const host = node.parentElement;
       if (host && !host.closest("[data-level]")) { host.classList.add("private"); host.dataset.level = level; }
@@ -246,7 +251,7 @@ function sweepRawMarks(root) {
   for (const el of [...(root.matches?.(attrSel) ? [root] : []), ...(root.querySelectorAll ? root.querySelectorAll(attrSel) : [])]) {
     for (const name of ["title", "aria-label"]) {
       const value = el.getAttribute(name);
-      if (!value || !/[\[［](?:personal|sensitive)[\]］]/i.test(value)) continue;
+      if (!value || !/[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(value)) continue;
       if (privacyLevel === "all") el.setAttribute(name, value.replace(RAW_MARK, "")); else el.removeAttribute(name);
     }
   }
@@ -260,7 +265,7 @@ function applyPrivacy(root) {
     for (const node of within(".private")) {
       if (!labelled(node) || node.closest(".curtain") || node.parentElement?.closest(".private")) continue;
       node.dataset.level = passageLevel(node);
-      if (node.dataset.level !== "sensitive") continue;
+      if (!(REM.cover_sets?.cover || ["sensitive"]).includes(node.dataset.level)) continue;
       coverCurtain(node);
     }
     // One item is one cover (#3586): the covered passages of a row are one control. Each stays frosted in its own
@@ -499,8 +504,13 @@ function singular(c) { return t(({ people: "Person", orgs: "Organisation", agent
 const BY_PATH = true;
 function byPath(path) { const recs = REM?.records || [], c = byPath._c; if (!c || c[0] !== recs || c[1] !== recs.length) byPath._c = [recs, recs.length, new Map(recs.map(r => [r.path, r]))]; return byPath._c[2].get(path); }
 // Services still on a people page (census.py) are left off like held pages (#2008).
-function privateTopicHidden(r) { return r.private && ["knowledge", ...STATEMENT_CATEGORIES].includes(r.category) && document.documentElement.classList.contains("hide-private"); }
-function listedRecords() { const recs = REM.records || [], hide = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private"), c = listedRecords._c; if (c && c[0] === recs && c[1] === recs.length && c[2] === hide) return c[3]; const all = recs.filter(r => !privateTopicHidden(r) && !r.catalog_parent && !r.needs_review && !r.unnamed && !r.service && !ACTIVITY.has(r.category) && r.path !== "skills/catalog/index.md"), byCat = new Map(); for (const r of all) if (r.category !== "people" || r.path !== REM.owner) (byCat.get(r.category) || byCat.set(r.category, []).get(r.category)).push(r); listedRecords._c = [recs, recs.length, hide, all, byCat]; return all; }
+function privateTopicHidden(r) { if (r?.privacy_tags) return privacyLevel === "public" && pageCovered(r); return r.private && ["knowledge", ...STATEMENT_CATEGORIES].includes(r.category) && document.documentElement.classList.contains("hide-private"); }
+function listRecord(r) {
+  if (!pageCovered(r)) return r;
+  return {path: r.path, category: r.category, title: privateMaskLabel(r), text: "", tags: r.tags,
+    private: true, privacy_tags: r.privacy_tags, written: r.written, updated: r.updated};
+}
+function listedRecords() { const recs = REM.records || [], hide = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private"), c = listedRecords._c; if (c && c[0] === recs && c[1] === recs.length && c[2] === hide) return c[3]; const all = recs.filter(r => !privateTopicHidden(r) && !r.catalog_parent && !r.needs_review && !r.unnamed && !r.service && !ACTIVITY.has(r.category) && r.path !== "skills/catalog/index.md").map(r => r.privacy_tags?.length ? listRecord(r) : r), byCat = new Map(); for (const r of all) if (r.category !== "people" || r.path !== REM.owner) (byCat.get(r.category) || byCat.set(r.category, []).get(r.category)).push(r); listedRecords._c = [recs, recs.length, hide, all, byCat]; return all; }
 function inCategory(category) { listedRecords(); return listedRecords._c[4].get(category) || []; }
 // People known and organisations with a page (#3538): every surface that shows either total reads it here, so People,
 // Organisations, Today and the graph never give one thing two numbers. It is census.people_pages / orgs_with_page
