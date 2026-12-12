@@ -5,19 +5,19 @@
 // [sensitive] out of the page entirely. The passage-only scope keeps the notebook's sections visible.
 // :root carries hide-private for "public" (every existing rule reads it) and privacy-cover for "cover".
 const PRIVACY_LEVELS = ["all", "cover", "passages", "public"];
-Object.assign(UI.zh, { "Show all": "全部显示", "Cover sensitive": "遮住敏感", "Public only": "只看公开", "Privacy": "隐私",
+Object.assign(UI.zh, { "Show all": "全部显示", "Cover sensitive": "遮敏感", "Public only": "只看公开", "Privacy": "隐私",
   "Personal and sensitive passages are shown.": "私人和敏感内容都显示。",
-  "Personal shown; each sensitive passage is covered until you tap it.": "私人内容显示；每段敏感内容先遮住，点一下才显示。",
+  "Sensitive passages are covered until tapped. Bot chats hide all labelled lines.": "敏感段落先遮住，点一下可查看。Bot 对话隐藏所有标注行。",
   "Hide labelled passages": "隐藏标注内容", "Passages hidden": "已隐藏标注",
   "Personal and sensitive passages are hidden. Notebook sections stay visible.": "隐藏私人和敏感段落，笔记分类仍可见。",
   "Hides labelled passages and closes private notebook sections for screen sharing.": "隐藏标注段落并关闭私人分类，适合共享屏幕。",
   "Sensitive · tap to show": "敏感 · 点一下显示", "Cover again": "重新遮住", "A sensitive item (covered)": "一件敏感的事（已遮住，在「显示」里选全部显示可看）", "Sensitive": "敏感", "Personal passage": "私人", "All": "全部", "Covered": "遮敏感", "Public": "公开", "Display": "显示", "Language": "语言", "1 passage hidden": "1 处已隐藏", "{n} passages hidden": "{n} 处已隐藏",
   "Not shown at Public only": "只看公开时不显示", "This page is about your own people, work or machines, and nothing on it is marked public.": "这一页讲的是你自己的人、事或机器，上面没有标成公开的内容。",
   "{n} waiting on you": "{n} 件等你处理", "{n} open items": "{n} 件待处理", "{n} people": "{n} 位人物", "{n} keys": "{n} 把钥匙", "{n} devices": "{n} 台设备", "{n} sessions": "{n} 个会话" });
-const PRIVACY_WORDS = { all: ["Show all", "Personal and sensitive passages are shown.", "All"],
-  cover: ["Cover sensitive", "Personal shown; each sensitive passage is covered until you tap it.", "Covered"],
-  passages: ["Hide labelled passages", "Personal and sensitive passages are hidden. Notebook sections stay visible.", "Passages hidden"],
-  public: ["Public only", "Hides labelled passages and closes private notebook sections for screen sharing.", "Public only"] };
+const PRIVACY_WORDS = { all: ["Show all", "Personal and sensitive passages are shown."],
+  cover: ["Cover sensitive", "Sensitive passages are covered until tapped. Bot chats hide all labelled lines."],
+  passages: ["Hide labelled passages", "Personal and sensitive passages are hidden. Notebook sections stay visible."],
+  public: ["Public only", "Hides labelled passages and closes private notebook sections for screen sharing."] };
 let privacyLevel = "cover";
 // This computer: a file opened here, or the live reader on loopback. The phone and the relay are elsewhere.
 function onThisComputer() { return location.protocol === "file:" || /^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname); }
@@ -33,14 +33,13 @@ let privacyRemoved = false;  // whether Public only has taken passages out of th
 // at Public only such a place is closed and says how many things it holds. It closes when Public only was chosen
 // (in the menu, the palette, or saved on this device); a remote reader that merely *starts* there keeps its places
 // until someone chooses, and a shared snapshot is never closed, since its content was already chosen for its reader.
-const PUBLIC_CLOSED = { bots: "{n} Bots", today: "{n} waiting on you", open: "{n} open items", people: "{n} people", keys: "{n} keys", devices: "{n} devices", sessions: "{n} sessions" };
+const PUBLIC_CLOSED = { today: "{n} waiting on you", open: "{n} open items", people: "{n} people", keys: "{n} keys", devices: "{n} devices", sessions: "{n} sessions" };
 let privacyStarted = false;  // the level is the reader's own starting default, nobody chose it
 function publicClosing() { return privacyLevel === "public" && !privacyStarted && !REM?.shared; }
 function privacyScope() { return privacyLevel === "public" && !publicClosing() ? "passages" : privacyLevel; }
 function privacyLevels() { return REM?.shared ? PRIVACY_LEVELS.filter(level => level !== "public") : PRIVACY_LEVELS; }
 // The place a route belongs to when that place is closed at Public only, else "".
 function publicClosedPlace({ record, category, query, view, reviews } = {}) {
-  if (privacyLevel === "public" && !REM.shared && (view === "bots" || category === "bots" || record?.startsWith("bots/"))) return "bots";
   if (!publicClosing() || query || reviews) return "";
   const place = record ? record.split("/")[0] : category === "agenda" || view === "agenda" ? "today" : view === "open" ? "open" : category || (view ? "" : "today");
   return PUBLIC_CLOSED[place] ? place : "";
@@ -72,8 +71,9 @@ function setPrivacy(level, { save = true, redraw: again = true, started = false 
   renderPrivacyControl();
   renderDisplayMenu();
   if (!again || !REM) return;
+  const botRoute = route().view === "bots" || route().record?.startsWith("bots/") || route().category === "bots";
   const maskChanged = (prevLevel === "all") !== (privacyLevel === "all") && (REM.records || []).some(r => r.private);
-  if ((privacyLevel !== "public" && privacyRemoved) || maskChanged || prevLevel !== privacyLevel && isPublic || closedBefore !== publicClosing()) {
+  if ((botRoute && prevLevel !== privacyLevel) || (privacyLevel !== "public" && privacyRemoved) || maskChanged || prevLevel !== privacyLevel && isPublic || closedBefore !== publicClosing()) {
     // Passages Public only took out, or private-title masks toggled (#3387, #3436), redraw cleanly from the notebook.
     privacyRemoved = false;
     drawKeepingView(true);
@@ -174,8 +174,9 @@ function revealLabelled() { setPrivacy("all"); }
 function renderPrivacyControl() {
   const button = document.getElementById("privacy-level");
   if (!button) return;
-  const [word, description, short] = PRIVACY_WORDS[privacyScope()];
-  button.replaceChildren(el("span", { class: "pl-short", text: t(short) }));
+  const [word] = PRIVACY_WORDS[privacyLevel];
+  const [, description] = PRIVACY_WORDS[privacyScope()];
+  button.replaceChildren(el("span", { class: "pl-short", text: t(word) }));
   button.title = t(description);
   button.setAttribute("aria-label", t("Privacy") + ": " + t(word));
   button.onclick = event => { event.stopPropagation(); togglePrivacyMenu(); };

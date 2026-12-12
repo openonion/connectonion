@@ -228,6 +228,16 @@ def _task_messages(task):
                        "q": fields.get("q"), "receipt": fields.get("receipt"), "key": fields.get("key")}
 
 
+def preview(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    # Keep the privacy label when the cut lands halfway through a marked line.
+    from .store_build import PRIVATE
+    line_start = text.rfind("\n", 0, limit) + 1
+    label = PRIVATE.search(text[line_start:].partition("\n")[0])
+    return text[:limit] + "…" + (" " + label[0] if label else "")
+
+
 def _receipt_messages(path, receipt, reports):
     from . import tasks
     if receipt.get("started_at"):
@@ -237,12 +247,15 @@ def _receipt_messages(path, receipt, reports):
             yield {"kind": "step", "at": step["at"], "text": step["summary"], "receipt": receipt["id"]}
     if receipt.get("finished_at"):
         result = receipt["result"]
-        summary = tasks._project(receipt).get("summary", "")
-        message = {"kind": result, "text": summary, "at": receipt["finished_at"], "receipt": receipt["id"]}
+        message = {"kind": result, "text": "", "at": receipt["finished_at"], "receipt": receipt["id"]}
         if result in tasks.FAILED and receipt.get("answer_q") and path.parent.parent.name != "history":
             message.update(retry=True, text=receipt.get("reason", ""), task=receipt["decision_task"])
-        if result == "completed" and reports:
-            message["report"] = tasks._report(receipt)
+        if result == "completed":
+            report = tasks._report(receipt, first_line=not reports)
+            title = re.sub(r"^#+\s*", "", report.splitlines()[0]) if report else receipt["text"]
+            message["text"] = preview(title, 240)
+            if reports:
+                message["report"] = report
         yield message
 
 

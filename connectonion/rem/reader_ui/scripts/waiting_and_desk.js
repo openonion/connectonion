@@ -113,8 +113,11 @@ function preparedReply(entry) {
   return draft?.status === "prepared" && draft.body ? draft : null;
 }
 function waitingEntries(entries) {
+  return orderWaiting(entries.filter(waitingOnYou));
+}
+function orderWaiting(entries) {
   const ready = [], recheck = [];
-  for (const entry of entries.filter(waitingOnYou).sort(waitingOrder)) {
+  for (const entry of entries.sort(waitingOrder)) {
     const draft = preparedReply(entry);
     (draft && draftRecheck(entry, draft) ? recheck : ready).push(entry);
   }

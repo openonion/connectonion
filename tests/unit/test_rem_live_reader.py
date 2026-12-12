@@ -1053,8 +1053,8 @@ def test_old_first_paint_dates_the_saved_build_and_remote_snapshot(host, cache, 
 def test_stale_file_fallback_polls_for_its_live_replacement(host, cache, clock):
     from datetime import datetime, timezone
     stamp = datetime.fromtimestamp(clock[0] - 1900, timezone.utc).isoformat()
-    reader._replace(reader._cached(host.root, "file.html"),
-                    f'<body><script>const REM = {{"as_of": "{stamp}", "live": false}}</script></body>')
+    page = f'<body><script>const REM = {{"as_of": "{stamp}", "live": false}}</script></body>'
+    reader._publish(host.root, {"file": ({"file.html": page}, stamp, 0)}, reader.reader_version(host.root))
     page, building = reader.cached_page(host.root, "live.html")
     assert building and '/rem/version' in page and 'location.reload()' in page
 
@@ -1123,3 +1123,31 @@ def test_live_build_time_uses_published_generation(host, cache, clock):
     reader._publish(host.root, {'live': ({'live.html': html}, stamp, 1)}, reader.reader_version(host.root))
     page, _ = reader.cached_page(host.root, 'live.html')
     assert stamp in page
+
+
+def test_template_change_cannot_serve_previous_generation(host, cache, monkeypatch):
+    from connectonion.rem import reader_template
+    version = reader.reader_version(host.root)
+    reader._publish(host.root, {"live": ({"live.html": "old template"}, "2026-12-01T00:00:00Z", 0)}, version)
+    monkeypatch.setattr(reader_template, "SCRIPT_PARTS", reader_template.SCRIPT_PARTS[::-1])
+    assert reader.reader_version(host.root) != version
+    fresh, _ = reader.cached_page(host.root, "live.html")
+    assert "old template" not in fresh and "const REM =" in fresh
+    assert reader.saved(host.root, "live")["template"] != version[3]
+
+
+def test_outgoing_host_cannot_publish(host, cache, monkeypatch):
+    import connectonion
+    version = reader.reader_version(host.root)
+    monkeypatch.setattr(connectonion, "__version__", "older")
+    with pytest.raises(RuntimeError, match="release"):
+        reader._publish(host.root, {"live": ({"live.html": "mixed"}, "", 0)}, version)
+    assert reader.page_path(host.root, "live.html") is None
+
+
+def test_missing_generation_does_not_expose_unverified_file_link(host, cache):
+    reader._publish(host.root, {"file": ({"file.html": "current"}, "", 0)}, reader.reader_version(host.root))
+    stable = reader.page_path(host.root, "file.html")
+    stable.write_text("previous release")
+    (stable.parent / reader._manifest(host.root)["files"]["file.html"]).unlink()
+    assert reader.page_path(host.root, "file.html") is None

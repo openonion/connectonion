@@ -233,6 +233,7 @@ def snapshot(root: Path, local: bool = False, *, today: bool = False, public_onl
     """The page build's data; the whole-notebook tag scans run once in it (tags.held)."""
     from .tags import held
     root = root.resolve()
+    local = local and not public_only
     with held(root):
         if local:
             # Tag pages an older writer titled "X [personal]" showed as one repeated "Personal" label; their titles are
@@ -271,7 +272,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             raw = notebook.read(path)
             raw_texts[path] = raw
             is_priv_topic = path.startswith("knowledge/") and bool(PRIVATE.search(raw.split("\n", 1)[0]))
-            if is_priv_topic or (public_only and not path.startswith("sessions/") and _privacy_kind(path, raw) == "private_page"):
+            if is_priv_topic or (public_only and not path.startswith(("sessions/", "bots/")) and _privacy_kind(path, raw) == "private_page"):
                 private_targets.add(path)
     for record in paths:
         raw_text = raw_texts[record] if record in raw_texts else notebook.read(record)
@@ -563,13 +564,14 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
             "public_projects": _public_projects(root) if local and not public_only else [],
             # The owner's own addresses, so the reader can tell mail said to him from a list or Bcc copy.
             "owner_addresses": sorted(owner_addresses(root)) if local else [],
-            # Private conversations live in the full reader payload.
-            "bot_chats": bots.conversations(root, reports=True) if local and not public_only and not today else {}}
+            # Reports stay in owner detail. Shared messages carry only their visible lines.
+            "bot_chats": _bot_chats(root, public=strip_public, reports=not today and not strip_public)}
     from .project_data import enrich_records
     data['inferred_projects'] = enrich_records(root, records, contexts, local=local, states=data['threads'], owner=owner)
     from .task_questions import pending as task_questions
     data['task_questions'] = task_questions(root) if local and not public_only else []
-    data.update(_thread_data(root, records, strip_public, raw_texts))
+    cards = bots.active(root)
+    data.update(_thread_data(root, records, strip_public, raw_texts, cards))
     # Settings lists them so an ignored sender can be seen again; a shared page names no addresses.
     from .threads import ignored_senders
     data['ignored_senders'] = ignored_senders(root) if local else {}
@@ -614,7 +616,6 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     from .fetch_stalls import last_night
     # Why nights read nothing: the mailbox, the reason and the pages set aside. Only on the owner's own reader.
     data['night_stall'] = last_night(root) if local else None
-    cards = bots.active(root) if local and not public_only else []
     data['active_bots'] = [{key: card[key] for key in ('record', 'name', 'icon') if key in card} for card in cards]
     repositories = {r['path'] for r in records if r.get('repository')}
     outcomes = {row['key']: row for row in data['night_outcomes']}
@@ -658,7 +659,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     return _today_data(data) if today else data
 
 
-def _thread_data(root, records, public, originals):
+def _thread_data(root, records, public, originals, cards):
     from . import census, threads
     from .store_build import _privacy_kind, redact_text
     from .tags import item_tags
@@ -671,8 +672,17 @@ def _thread_data(root, records, public, originals):
     keys = {threads.done_key(path, text) for path, page in texts.items() for text in census.threads(page)}
     for row in rows:
         row['public'] = row['key'] in keys and (not row.get('counterpart') or row['counterpart'] in texts)
+    suggestions = {}
     visible = [row for row in rows if row['public']]
     if public:
+        # A redacted suggestion has no action key: keys contain the original obligation.
+        repositories = {r['path'] for r in records if r.get('repository')}
+        waiting = sorted((r for r in rows if r['bucket'] == 'mine' and not r['closed']),
+                         key=lambda r: r['since'], reverse=True)
+        for row in sorted(waiting, key=lambda r: r['due'] or '9999'):
+            bot = bots.recommend({**row, 'repo': row['record'] in repositories}, cards)
+            if bot and len(suggestions.setdefault(bot, [])) < 3:
+                suggestions[bot].append(row['text'] if row['public'] else '1 passage hidden')
         # Copy keys carry the original page text. Only copies that survive redaction may travel.
         titles = {r['path']: r['title'] for r in records}
         fields = ('key', 'keys', 'record', 'text', 'dir', 'since', 'due', 'bucket', 'quiet', 'closed',
@@ -682,7 +692,8 @@ def _thread_data(root, records, public, originals):
             row.update(keys=[key for key in row['keys'] if key in keys], title=titles[row['record']],
                        tags=item_tags(texts, row['record'], row['text']))
     return {'thread_counts': census.thread_counts(rows), 'public_thread_counts': census.thread_counts(visible),
-            'public_threads_only': public, 'today_queue': visible if public else rows}
+            'public_threads_only': public, 'today_queue': visible if public else rows,
+            **({'bot_suggestions': suggestions} if public else {})}
 
 
 def _today_text(text: str) -> str:
@@ -700,11 +711,21 @@ def _today_text(text: str) -> str:
                           '## Sources\n' + '\n'.join(lines), stamp[0] if stamp else ''])
 
 
+def _bot_chats(root, *, public, reports):
+    chats = bots.conversations(root, reports=reports)
+    if not public:
+        return chats
+    from .store_build import PRIVATE
+    return {bot: [{"kind": m["kind"], "at": m["at"], "text": "\n".join(
+        "1 passage hidden" if PRIVATE.search(line) else line for line in m["text"].splitlines())}
+                  for m in messages] for bot, messages in chats.items()}
+
+
 def _today_data(data: dict) -> dict:
     """Small, independently usable Today payload; the complete snapshot stays lazy."""
-    fields = ('path', 'category', 'title', 'updated', 'written', 'last_activity', 'service', 'agent',
+    fields = ('path', 'category', 'title', 'updated', 'written', 'last_activity', 'service', 'agent', 'bot',
               'needs_review', 'catalog_parent', 'mail', 'private_project', 'private', 'written_in', 'speaks', 'tags')
-    records = [{**{key: r[key] for key in fields if key in r}, 'text': _today_text(r['text']),
+    records = [{**{key: r[key] for key in fields if key in r}, 'text': bots.preview(r['text'], 4000) if r['category'] == 'bots' else _today_text(r['text']),
                 'translations': {tag: _today_text(text) for tag, text in r.get('translations', {}).items()}}
                for r in data['records'] if r['category'] not in ('sessions', 'logs', 'notes')]
     from .reader_model import _source_ids
@@ -722,6 +743,10 @@ def _today_data(data: dict) -> dict:
         brief['failure_reasons'] = _failure_reasons(str(run.get('error', '')))
         if 'translat' in run.get('phase', ''):
             brief['translation_failures'] = sum(page.get('outcome') == 'failed' for page in run.get('pages', []))
+    shell['bot_chats'] = {bot: [{**{k: v for k, v in m.items() if k not in ('report', 'key', 'text')},
+                                 'text': bots.preview(m['text'], 2000)}
+                                for m in messages[-20:]]
+                          for bot, messages in data.get('bot_chats', {}).items()}
     shell['reviews'] = data.get('reviews', [])
     return shell
 
@@ -853,7 +878,7 @@ def _deferred_detail(detail: dict, shell: dict) -> dict:
     still read their facts; a record outside the shell gets an empty one until its page opens."""
     in_shell = {record['path'] for record in shell['records']}
     records = [{**{key: value for key, value in record.items() if key not in DEFERRED},
-                **({} if record['path'] in in_shell else {'text': ''}), 'body_deferred': True}
+                **({} if record['path'] in in_shell else {'text': ''}), 'body_deferred': True} if not record['path'].startswith('bots/') else record
                for record in detail['records']]
     return {**detail, 'records': records, 'source_context': {}}
 
@@ -908,13 +933,12 @@ def reader_version(root: Path) -> list:
     never met, so every page said "Updating…" and every request started a build.
     """
     from .files import CHANGED
-    from .live_host import version_on_disk
     state = root / ".state"
     paths = [root, *(root / name for name in CATEGORIES), state / CHANGED,
              state / "rem.db", state / "rem.db-wal", root / "notebook.db", TEMPLATE]
     from .service import notebook_today
     # The Today queue and every "overdue" turn over at the notebook's midnight.
-    key = [str(root.resolve()), str(TEMPLATE), version_on_disk(),
+    key = [str(root.resolve()), str(TEMPLATE), *_reader_install(),
            str(notebook_today(root)) if root.is_dir() else None]
     for path in paths:
         try:
@@ -1033,7 +1057,12 @@ def _manifest(root: Path) -> dict:
     pages belong together. It is written last, so a crash midway leaves the
     previous set whole."""
     text = _read(_cached(root, "current.json"))
-    return json.loads(text) if text else {"files": {}, "rows": {}}
+    manifest = json.loads(text) if text else {"files": {}, "rows": {}}
+    release, template = _reader_install()
+    rows = {build: row for build, row in manifest["rows"].items()
+            if row.get("release") == release and row.get("template") == template}
+    return {"rows": rows, "files": {name: file for name, file in manifest["files"].items()
+                                    if BUILDS.get(name) in rows}}
 
 
 def saved(root: Path, build: str) -> dict:
@@ -1065,12 +1094,12 @@ def _link(root: Path, current: Path) -> Path | None:
     try:
         current_info = current.lstat()
     except FileNotFoundError:
-        return link if info is not None else None
+        return None
     if info is None or info.st_mtime_ns < current_info.st_mtime_ns:
         # A reader can hold an old manifest while a publisher prunes its files.
         text = _read(current)
         if text is None:
-            return link if info is not None else None
+            return None
         _replace(link, text)
     return link
 
@@ -1129,6 +1158,7 @@ def _render(root: Path, build: str, as_of: str | None = None) -> tuple[dict, str
 def _publish(root: Path, rendered: dict, version: list, tree=None) -> None:
     """New files under a new generation's names, then the manifest naming them. The
     set it replaces is kept for a page still open on it; older ones are removed."""
+    release, template = version[2:4]
     manifest, generation = _manifest(root), f"{time.time_ns():x}"
     files, rows = dict(manifest["files"]), dict(manifest["rows"])
     prefix = _cached(root, "").name
@@ -1137,7 +1167,12 @@ def _publish(root: Path, rendered: dict, version: list, tree=None) -> None:
             files[name] = f"{prefix}{generation}-{name}"
             _replace(_cache_dir() / files[name], text)
         rows[build] = {"version": version, "tree": tree, "as_of": as_of, "took": took,
-                       "release": _release(), "built_at": _now(), "checked_at": _now()}
+                       "release": release, "template": template, "built_at": _now(), "checked_at": _now()}
+        if build == "file":
+            rows[build]["digest"] = hashlib.sha256(texts["file.html"].encode()).hexdigest()
+    import connectonion
+    if connectonion.__version__ != release or [release, template] != _reader_install():
+        raise RuntimeError("Reader release or template changed during build")
     _replace(_cached(root, "current.json"), json.dumps({"files": files, "rows": rows}))
     # Then the stable link, copied from the set the manifest now names; page_path
     # repairs it if a build stops between the two.
@@ -1156,7 +1191,19 @@ def coverage_gaps(root):
 
 def _release() -> str:
     from .live_host import version_on_disk
+    from importlib.metadata import distributions
+    import connectonion
+    dist = next(distributions(name="connectonion"), None)
+    # A source checkout on PYTHONPATH may shadow an unrelated installed distribution.
+    if dist and Path(dist.locate_file("connectonion/__init__.py")).resolve() == Path(connectonion.__file__).resolve():
+        return dist.version
     return version_on_disk()
+
+
+def _reader_install():
+    from .reader_template import part_stamp, ui_parts
+    fingerprint = hashlib.sha256(json.dumps(part_stamp(ui_parts())).encode()).hexdigest()
+    return [_release(), fingerprint]
 
 
 def _checked(root: Path, build: str, moment: float) -> None:
@@ -1202,8 +1249,7 @@ def failure(root: Path):
 def _install_stamp():
     """[release, template stat] of what is installed now, or None while an upgrade is still writing it."""
     try:
-        info = TEMPLATE.stat()
-        return [_release(), info.st_mtime_ns, info.st_size]
+        return _reader_install()
     except (OSError, SyntaxError, ImportError):  # mid-upgrade: a file missing or half-written
         return None
 
@@ -1372,9 +1418,9 @@ def _spawn_refresh(root: Path, builds) -> bool:
 
 def cached_page(root: Path, name: str, *, owner: bool = False, say=None) -> tuple[str | None, bool]:
     """(the saved page, whether a newer one is being built). Never waits on a build:
-    any saved page, an older release's included, is returned at once, marked
+    a compatible saved page is returned at once, marked
     "Updating…" while its rebuild runs behind it (at once when the owner asked,
-    `owner`, or the release changed). Only with no page at all is the first built
+    `owner`, or after the rebuild interval). Only with no compatible page is the first built
     here, saying so through `say`. A cache folder that is refused is not used: the
     owner page is rendered now, as before saved pages. A remote request never
     builds in line, because its client has a short request deadline."""
@@ -1384,8 +1430,6 @@ def cached_page(root: Path, name: str, *, owner: bool = False, say=None) -> tupl
         fallback = text is None and name in ('live.html', 'file.html')
         if fallback:
             text, row = _saved_generation(root, 'file.html')
-            if text is None:
-                text = _read(_cached(root, 'file.html'))
             fallback = text is not None
     except CacheRefused:
         if name in (SHARED_PAGE, REMOTE_PAGE):
@@ -1419,8 +1463,7 @@ def cached_page(root: Path, name: str, *, owner: bool = False, say=None) -> tupl
             text += ('<script>const pollLive=setInterval(async()=>{const r=await fetch("/rem/version");'
                      'if(r.ok && (await r.json()).as_of){clearInterval(pollLive);location.reload()}},4000)</script>')
     if building and name in HTML_PAGES and row.get("version") != version:
-        drawn, installed = row.get("release"), _release()
-        text = _updating(text, installed if drawn and drawn != installed else "")
+        text = _updating(text)
     return text, building
 
 
@@ -1459,18 +1502,17 @@ def _saved_generation(root, name):
     path = _cache_dir() / file
     if name == 'file.html':
         _link(root, path)
-    return _read(path), manifest['rows'].get(BUILDS[name], {})
+    row = manifest["rows"][BUILDS[name]]
+    text = _read(path)
+    if text is None and name == "file.html":
+        stable = _read(_cached(root, name))
+        if stable and hashlib.sha256(stable.encode()).hexdigest() == row.get("digest"):
+            text = stable
+    return text, row
 
 
 def _saved_page(root: Path, name: str):
-    """The current set's page, else any older page this notebook still has: the
-    stable file page (1.9.3rc64 kept it out of the manifest), also in place of a
-    live page not built yet. None when there is none at all."""
-    text = _read_page(root, name)
-    # Neither a JSON response, a redacted share nor a page for another device can use the owner's file.
-    if text is None and name not in ("data.json", SHARED_PAGE, REMOTE_PAGE):
-        text = _read(_cached(root, "file.html"))
-    return text
+    return _read_page(root, name) or (_read_page(root, "file.html") if name == "live.html" else None)
 
 
 def _build_time(page, stamp, zone, language, updating=False):
@@ -1567,10 +1609,8 @@ def _rebuild_stale(root: Path, name: str, version: list, *, owner: bool = False)
     behind = [build for build in NEEDS[name] if rows[build] and _behind(rows[build], version, _now(), build)]
     unchecked = [build for build in NEEDS[name] if rows[build] and _unchecked(rows[build], _now())]
     last = max((rows[build].get("built_at", 0) for build in NEEDS[name] if rows[build]), default=0)
-    # A page an older release rendered is rebuilt now, not at the next interval.
-    upgraded = any(rows[build].get("release") != _release() for build in behind)
     pending = _pending_builds(root)
-    if behind and (owner or upgraded):
+    if behind and owner:
         if name in ("file.html", SHARED_PAGE, REMOTE_PAGE):
             return _spawn_refresh(root, NEEDS[name])
         return owner_changed(root)

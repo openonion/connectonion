@@ -1642,16 +1642,16 @@ and the render 35 s, plus 73 s for the details.
 
 ### Privacy levels, place by place
 
-The top bar names the current privacy scope. Open it to change scope. On a phone
+The top bar names the current level. Hover over it for a description or open it to choose a scope. On a phone
 the same menu holds interface language. The scopes use the notebook's
 `[personal]` and `[sensitive]` labels and a place rule for **Public only**.
 
 | Level | Labelled passages | Places about you |
 |---|---|---|
-| 全部显示 | shown | shown |
-| 遮住敏感 (this computer's default) | `[personal]` shown; each `[sensitive]` passage covered until tapped | shown |
+| Show all / 全部显示 | shown | shown |
+| Cover sensitive / 遮敏感 (this computer's default) | `[personal]` shown; each `[sensitive]` passage covered until tapped | shown |
 | 隐藏标注内容 (remote default) | taken out; the page says how many | shown |
-| 只看公开 (for sharing your screen) | taken out; the page says how many | closed, see below |
+| Public only / 只看公开 (for sharing your screen) | taken out; the page says how many | closed, see below |
 
 A session turn is a labelled passage when its heading carries a level (`### 09:12 [sensitive]`) or the mark is
 typed in its words. Nothing labels a turn when a session is captured, so a transcript nobody marked is shown in full
@@ -1664,6 +1664,7 @@ and a button back to 遮住敏感.
 | Place | At 只看公开 |
 |---|---|
 | Today (and its calendar) | closed; says how many items wait on you |
+| Bots and individual Bot chats | Bot names, pictures and composers stay visible. Each labelled message or to-do line shows a placeholder. |
 | 等你处理 | closed; says how many items are open |
 | People, and every person page | closed; says how many people |
 | Keys, and every key page | closed; says how many keys |
@@ -2145,11 +2146,15 @@ pinned to that edge: it comes into view with the draft.
   - **To-do** (`#view=open`) is every open thread and task in one list, and its
     cell carries the rail's one number, what is waiting on you.
   - **Bots** (`#view=bots`) shows the last message, its time and a dot for an outstanding question. Open a conversation to read the hand-offs, progress, results and replies. Click a hand-off to open its Task in To-do. The Bot’s name opens its role, notes, automations and runtime. With an empty notebook, **Create the default Bots** provisions the cards. See [REM Bots](rem-bots.md).
+
+    A direct Bot link such as `#r=bots/code.md` opens with up to 20 recent messages. The live conversation refreshes on its own. Its suggestions are the first three active **Waiting on you** items recommended for that Bot. Older backlog items stay in To-do. In Bot conversations, **Cover sensitive** and **Public only** replace lines marked `[private]`, `[personal]` or `[sensitive]` with a one-line notice. A shared snapshot carries the redacted conversation and a read-only composer.
+
   - **Memory** (`#view=memory`) has search and the knowledge graph on top, then
     People, Organisations, Projects · Knowledge, Decisions, Principles,
     Opportunities, Works · Skills and Agent sessions, each with its count, and
     Memory changes last. Every page of those lights Memory: an imported Codex or
     Claude Code session is memory material, not a Bot.
+
   - **Which places show.** Memory and Bots always. Home and To-do once anything
     has waited on you (a thread or a task, open or done, so clearing every ask
     keeps them and their empty states). With no Home, the mark opens Memory. Inside

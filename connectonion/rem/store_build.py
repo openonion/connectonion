@@ -86,7 +86,7 @@ create index runs_record on runs(record);
 """
 GROUPS = ("pages", "mail", "sessions", "runs")
 INDEXED_CATEGORIES = tuple(c for c in CATEGORIES if c not in ("notes", "logs"))
-PRIVATE = re.compile(r"[\[［](?:sensitive|personal)[\]］]", re.I)
+PRIVATE = re.compile(r"[\[［](?:private|sensitive|personal)[\]］]", re.I)
 SUBHEADING = re.compile(r"^(#{2,6})\s+")
 BULLET_START = re.compile(r"^([ \t]*)(?:[-*]|\d+[.)])\s+")
 

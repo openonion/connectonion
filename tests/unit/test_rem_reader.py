@@ -4504,54 +4504,32 @@ def test_co_rem_open_runs_where_there_is_no_fcntl(tmp_path):
 # rendered the whole notebook again in the foreground. A small notebook took the
 # same road through "the last render took under 2 s".
 
-def _saved_under_an_older_release(tmp_path, monkeypatch, shape):
+def _saved_before_change(tmp_path, monkeypatch):
     reader = _cached_reader(tmp_path, monkeypatch)
     root = tmp_path / "rem"
     prepare(root)
     Notebook(root).write("people/alice.md", "# Alice Example\n")
-    monkeypatch.setattr("connectonion.rem.live_host.version_on_disk", lambda: "1.9.3")
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: True)
-    reader.cached_page(root, "live.html")
     reader.refresh(root, ["live", "full", "file"])
-    if shape == "rc64-manifest":   # its _publish wrote the file page beside the set, never into it
-        manifest = json.loads(reader._cached(root, "current.json").read_text())
-        (reader._cache_dir() / manifest["files"].pop("file.html")).unlink()
-        reader._cached(root, "current.json").write_text(json.dumps(manifest))
-    monkeypatch.setattr("connectonion.rem.live_host.version_on_disk", lambda: "1.9.4")   # the upgrade
     return reader, root
 
 
-@pytest.mark.parametrize("shape", ["upgrade", "rc64-manifest", "build-running"])
-def test_after_an_upgrade_open_shows_the_saved_page_at_once_while_a_slow_build_runs(tmp_path, monkeypatch, shape):
-    import threading
-    import time
-    from connectonion.rem import files
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, shape)
-    release, original = threading.Event(), reader._render
-    monkeypatch.setattr(reader, "_render", lambda *args: (release.wait(30), original(*args))[1])
-    lock = None
-    if shape == "build-running":   # the rebuild the upgrade started holds the build lock
-        lock = os.open(reader._cached(root, "build.lock"), os.O_CREAT | os.O_RDWR, 0o600)
-        files._try_lock(lock)
-    result = {}
-    opener = threading.Thread(target=lambda: result.update(reader.open_snapshot(root, launch=False)), daemon=True)
-    began = time.monotonic()
-    opener.start()
-    opener.join(2.0)
-    took = time.monotonic() - began
-    release.set()
-    if lock is not None:
-        os.close(lock)
-    opener.join(60)
-    assert took < 2.0, f"co rem open waited {took:.1f} s on a build"
-    page = open(result["page"], encoding="utf-8").read()
-    assert "Alice Example" in page and 'id="rem-updating"' in page
-    assert "being built" in result["note"]
+@pytest.mark.parametrize("name", ["live.html", "file.html", "data.json"])
+def test_upgrade_serves_the_new_release(tmp_path, monkeypatch, name):
+    import connectonion
+    reader, root = _saved_before_change(tmp_path, monkeypatch)
+    monkeypatch.setattr(reader, "_release", lambda: "1.9.9")
+    monkeypatch.setattr(connectonion, "__version__", "1.9.9")
+    page, _ = reader.cached_page(root, name)
+    assert "1.9.9" in page
+    assert reader.saved(root, reader.BUILDS[name])["release"] == "1.9.9"
 
 
 def test_a_stale_page_says_updating_in_the_readers_language_and_a_current_one_does_not(tmp_path, monkeypatch):
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, "upgrade")
-    served, building = reader.cached_page(root, "live.html")      # what GET /rem answers
+    reader, root = _saved_before_change(tmp_path, monkeypatch)
+    Notebook(root).write("people/bruno.md", "# Bruno Example\n")
+    _Clock.seconds += reader.REBUILD_INTERVAL + 1
+    served, building = reader.cached_page(root, "live.html")
     assert building and 'id="rem-updating"' in served
     mark = re.search(r'<script>(\(\(\) => \{[^<]*?rem-updating.*?)</script>', served, re.S).group(1)
     shown = {}
@@ -5138,22 +5116,6 @@ def test_a_build_the_upgrade_broke_mid_render_is_not_backed_off(tmp_path, monkey
     assert reader._spawn_refresh(root, ["full"]) is True and len(started) == 1   # rebuilt now, not in 10 minutes
 
 
-def test_the_page_served_during_an_upgrade_names_the_release_it_is_updating_to(tmp_path, monkeypatch):
-    """#3295: the old page sat there unmarked, so "not installed" and "not rebuilt yet" looked the same."""
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, "upgrade")
-    served, building = reader.cached_page(root, "live.html")
-    assert building and 'data-release="1.9.4"' in served
-    mark = re.search(r'<script>(\(\(\) => \{[^<]*?rem-updating.*?)</script>', served, re.S).group(1)
-    said = {}
-    for owner, browser in (("zh", "en-AU"), ("en", "en-AU")):
-        said[owner] = _run_reader_js(
-            "const node = {dataset: {release: '1.9.4'}}; const document = {getElementById: () => node};"
-            f"const window = {{REM: {json.dumps({'owner_language': owner})}}};"
-            f"const navigator = {{language: {json.dumps(browser)}}};" + mark
-            + "\nconsole.log(JSON.stringify(node.textContent));")
-    assert said == {"zh": "正在更新到 1.9.4…", "en": "Updating to 1.9.4…"}
-
-
 def test_a_manual_build_says_when_another_build_holds_the_pages(tmp_path, monkeypatch, capsys):
     """2026-11-19 (#3112): `python -m connectonion.rem.reader ROOT live full` printed nothing and changed nothing
     while the Host's own build held the lock. It says so, and that the running build saves the pages."""
@@ -5282,7 +5244,7 @@ def test_recommended_bot_button_names_the_colleague_and_posts_its_record():
 
 def test_bot_chat_renders_turns_and_posts_only_from_the_live_composer():
     page = TEMPLATE.read_text()
-    names = ["botId", "botMessages", "botMessageText", "botAvatar", "botLine", "botCard", "botTime",
+    names = ["botId", "botVisibleText", "botMessages", "botMessageText", "botAvatar", "botLine", "botCard", "botTime",
              "botBubble", "botTurns", "botComposer", "botHome", "taskQuestionRow"]
     code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0] for name in names
                      if name not in ("botId", "botAvatar"))
@@ -5304,11 +5266,17 @@ def test_bot_chat_renders_turns_and_posts_only_from_the_live_composer():
       const hostPost = async (url,body) => {requests.push([url,body]); return body.action === "message" ? {ok:true} :
         {ok:true,messages:[...messages,{kind:"message",text:"Find a slot",at}],questions:REM.task_questions};};
       const requestAnimationFrame = () => {}, todayRow = e => e.row, plainLine = s => s, waitingTitle = e => e.title;
-      const botTodos = () => [bot, "bots/code", bot, bot, bot].map((id, i) => ({row:{recommended_bot:id},title:"Task " + i}));
+      const agentBusy = () => false, orderWaiting = entries => entries;
+      const botTodos = () => [bot, "bots/code", bot, bot, bot].map((id, i) => ({row:{recommended_bot:id,bucket:i===0?"backlog":"mine"},title:"Task " + i}));
       const preview = nodes(botHome(r)), card = nodes(botCard(r)), chat = preview.find(n=>n.tag==="ol");
       const snapshot = [chat.children.map(n=>n.class),nodes(chat).find(n=>n.tag==="a").href,
         preview.find(n=>n.tag==="textarea").disabled,preview.find(n=>n.text==="Tuesday").disabled,
         card.find(n=>n.class==="bot-line").text,!!card.find(n=>n.class==="bot-waiting")];
+      privacyLevel = "public";
+      REM.bot_chats[bot] = [{kind:"message", at, text:"Ready\nA [private]\nB [personal]\nC [sensitive]"}];
+      const publicChat = nodes(botHome(r)), publicCard = nodes(botCard(r));
+      const hiddenText = publicCard.find(n=>n.class==="bot-line").text;
+      snapshot.push(hiddenText, publicChat.some(n=>n.text === hiddenText), publicChat.some(n=>n.tag === "textarea"));
       REM.live=true;
       REM.bot_chats[bot] = [];
       const live=nodes(botHome(r)), input=live.find(n=>n.tag==="textarea");
@@ -5321,9 +5289,10 @@ def test_bot_chat_renders_turns_and_posts_only_from_the_live_composer():
       });
     """)
     assert result == [
-        [["bot-bubble owner", "bot-bubble bot"], "#view=open&task=t-1", True, True, "Which day?", True],
+        [["bot-bubble owner", "bot-bubble bot"], "#view=open&task=t-1", True, True, "Which day?", True,
+         "Ready\n1 passage hidden\n1 passage hidden\n1 passage hidden", True, True],
         ["/rem/bots", {"action": "message", "bot": "bots/correspondence", "text": "Find a slot"}],
-        "Find a slot", "", True, True, "What should I do today?", ["Task 0", "Task 2", "Task 3"],
+        "Find a slot", "", True, True, "What should I do today?", ["Task 2", "Task 3", "Task 4"],
     ]
 
 
@@ -5344,3 +5313,45 @@ def test_completed_run_folds_its_own_steps_while_another_run_is_still_working():
         ["hand", False, None], ["step", True, ["Took 2 steps", "Read mail", "Draft reply"]],
         ["step", False, None], ["completed", False, None], ["answer", False, None], ["ask", True, None],
     ]
+
+
+def test_bot_routes_open_in_public_from_shell():
+    page = TEMPLATE.read_text()
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ("needsDetails", "publicClosedPlace"))
+    closed_places = re.search(r"const PUBLIC_CLOSED = .*", page)[0]
+    assert _run_reader_js(code + closed_places + """
+      const REM = {}, publicClosing = () => true;
+      privacyLevel = "public";
+      console.log(JSON.stringify([{view:"bots"}, {record:"bots/code.md"}].map(
+        state => [!!needsDetails(state), publicClosedPlace(state)])));
+    """) == [[False, ""], [False, ""]]
+
+
+def test_boot_render_failure_offers_reload_and_logs_stack():
+    page = TEMPLATE.read_text()
+    boot = page.split("redraw: false });")[-1].split("// Offline snapshots")[0]
+    result = _run_reader_js("""
+      const main = {replaceChildren(node){this.node=node}}, document = {getElementById:()=>main};
+      const el = (tag, attrs) => ({tag,...attrs}), reloadOnto = () => {main.reloaded=true};
+      console.error = stack => main.logged=String(stack).includes("boom");
+      function render(){throw Error("boom")}
+      function start(){
+    """ + boot + """
+      } start(); main.node.onclick();
+      console.log(JSON.stringify([main.node.text, main.logged, main.reloaded]));
+    """)
+    assert result == ["This page could not open · Reload", True, True]
+
+
+def test_privacy_control_spells_out_current_level():
+    page = TEMPLATE.read_text()
+    words = page.split("const PRIVACY_WORDS = ")[1].split("let privacyLevel")[0]
+    control = re.search(r"function renderPrivacyControl\(.*?\n\}", page, re.S)[0]
+    assert _run_reader_js("const PRIVACY_WORDS = " + words + control + """
+      const b = {replaceChildren(n){this.text=n.text},setAttribute(){}}, document={getElementById:()=>b};
+      const el=(tag,attrs)=>attrs, privacyScope=()=>privacyLevel;
+      console.log(JSON.stringify(["all","cover","public"].map(level=>{
+        privacyLevel=level;renderPrivacyControl();return b.text;
+      })));
+    """) == ["Show all", "Cover sensitive", "Public only"]

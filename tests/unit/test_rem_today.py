@@ -591,7 +591,7 @@ def test_the_queue_is_built_once_per_notebook_change(tmp_path, monkeypatch):
 
 
 def test_home_scrolls_from_first_five_through_all_open_work():
-    script = reader_functions('overview', 'homeMeetings', 'inBacklog', 'waitingEntries', 'waitingOrder', 'newestWaiting', 'waitingBacklog', 'hiddenWaiting', 'waitingCount', 'homeNightResults') + r"""
+    script = reader_functions('overview', 'homeMeetings', 'inBacklog', 'waitingEntries', 'orderWaiting', 'waitingOrder', 'newestWaiting', 'waitingBacklog', 'hiddenWaiting', 'waitingCount', 'homeNightResults') + r"""
       const REM = {as_of: '2026-12-11T08:02Z'};
       const entries = Array.from({length: 8}, (_, i) => ({id: i, row:{bucket:'mine'}, t: {dir: 'mine', due: '', since: String(i)}}));
       entries.push({id: 99, row: {bucket: 'backlog'}, t: {dir: 'mine', due: '01', since: '22'}});

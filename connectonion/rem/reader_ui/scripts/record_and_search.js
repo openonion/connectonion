@@ -1593,7 +1593,7 @@ function cacheChineseInterface() {
 let entranceView = "";
 let detailLoad = null, detailReady = !REM?.deferred_details && !REM?.detail_url;
 function needsDetails(state) {
-  return state.record || state.task || state.category || state.query || state.reviews || ["activity", "changes", "graph", "memory", "bots"].includes(state.view);
+  return (state.record && !state.record.startsWith("bots/")) || state.task || (state.category && state.category !== "bots") || state.query || state.reviews || ["activity", "changes", "graph", "memory"].includes(state.view);
 }
 function offlineDetails() {
   const detail = JSON.parse(document.getElementById("rem-detail").textContent);

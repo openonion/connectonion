@@ -354,11 +354,14 @@ def _neuter(work, gitdir):
     (Path(gitdir.split(':', 1)[1].strip()) / 'config.worktree').unlink(missing_ok=True)
 
 
-def _report(receipt):
+def _report(receipt, *, first_line=False):
     for name in ('deliverable', 'last_message'):
         path = Path(receipt[name])
-        if path.is_file() and not path.is_symlink() and (text := path.read_text(encoding="utf-8").strip()):
-            return text
+        if path.is_file() and not path.is_symlink():
+            with path.open(encoding="utf-8") as report:
+                text = next((line.strip() for line in report if line.strip()), "") if first_line else report.read().strip()
+            if text:
+                return text
     return ''
 
 

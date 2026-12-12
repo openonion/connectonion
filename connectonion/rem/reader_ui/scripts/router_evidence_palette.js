@@ -1136,7 +1136,15 @@ Promise.all([readerStorage("co-rem-ui-language"), readerStorage("co-rem-theme"),
   // The level this device chose, else this computer's default (cover) or a shared or remote reader's (public).
   // A shared snapshot always starts at Public only, whatever this device chose before.
   setPrivacy(!REM?.shared && PRIVACY_LEVELS.includes(privacy) ? privacy : privacyDefault(), { save: false, redraw: false });
-  render();
+  try {
+    render();
+  } catch (error) {
+    console.error(error.stack || error);
+    const reload = el("button", {type: "button", text: uiLanguage === "zh" ? "页面没能打开 · 重新载入" : "This page could not open · Reload"});
+    reload.onclick = reloadOnto;
+    document.getElementById("main").replaceChildren(reload);
+    return;
+  }
   // Offline snapshots finish loading after the shell without navigation.
   if (!detailReady && !REM.detail_url) await loadDetails().then(render, () => {});
   if (REM.live) reconcileThreads().then(redraw);

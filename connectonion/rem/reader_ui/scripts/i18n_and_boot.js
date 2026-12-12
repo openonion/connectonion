@@ -1528,10 +1528,11 @@ function renderLangProgress() {
 function renderDisplayMenu() {
   const button = document.getElementById("display-menu");
   if (!button) return;
-  const [word, description, short] = PRIVACY_WORDS[privacyScope()];
-  button.textContent = t(short);
+  const [word] = PRIVACY_WORDS[privacyLevel];
+  const [, description] = PRIVACY_WORDS[privacyScope()];
+  button.textContent = t(word);
   button.title = t(description);
-  button.setAttribute("aria-label", t(short) + " · " + t("Display") + " · " + t(word));
+  button.setAttribute("aria-label", t("Display") + " · " + t(word));
   button.onclick = event => { event.stopPropagation(); toggleDisplayMenu(); };
 }
 function toggleDisplayMenu(open) {

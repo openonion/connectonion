@@ -182,7 +182,9 @@ def test_chat_orders_receipt_steps_log_and_result_and_keeps_shared_projection_pr
     assert [m["kind"] for m in messages] == ["message", "started", "step", "completed"]
     assert {m["receipt"] for m in messages} == {receipt["id"]}
     assert messages[2]["text"] == "Reading files" and messages[-1]["text"] == "Reviewed the fern project"
-    assert reader.snapshot(root)["bot_chats"] == {}
+    shared = reader.snapshot(root)["bot_chats"][bot]
+    assert [m["text"] for m in shared] == [m["text"] for m in messages]
+    assert all(set(m) == {"kind", "at", "text"} for m in shared)
 
 
 @pytest.mark.parametrize('text,role', [('你答应 Michael 加看门狗、禁休眠并更新 HANDOFF.md','code'),
@@ -213,3 +215,48 @@ def test_choose_another_bot_while_queued(root):
     first = tasks.reserve(root, work, bot='bots/code')
     second = tasks.reserve(root, work, bot='bots/product', agent='claude')
     assert (first['id'], 'bots/product', 'claude') == (second['id'], second['bot'], second['agent'])
+
+
+@pytest.mark.parametrize("public", [False, True])
+def test_recent_bot_turns_and_card_in_shell(root, public):
+    from connectonion.rem.reader import snapshot
+    bots.provision(root, ["code"], defaults=False)
+    import json
+    from connectonion.rem.files import state_path
+    log = state_path(root, "bots/code/messages.jsonl")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("".join(json.dumps({"kind": "message", "at": f"2026-12-01T09:{i:02}:00Z",
+                                      "text": f"Visible {i}\nSecret {i} [private]"}) + "\n" for i in range(25)))
+    shell = snapshot(root, local=True, today=True, public_only=public)
+    card = next(r for r in shell["records"] if r["path"] == "bots/code.md")
+    assert card["bot"]["icon"]
+    assert "Investigates, reviews, patches and tests" in card["text"]
+    messages = shell["bot_chats"]["bots/code"]
+    assert 0 < len(messages) < 25
+    assert "Visible 24" in messages[-1]["text"]
+    if public:
+        assert "Secret" not in str(messages)
+
+
+def test_public_bot_suggestion_has_no_private_title_or_action_key(root):
+    from connectonion.rem.reader import snapshot
+    bots.provision(root, ["code"], defaults=False)
+    Notebook(root).write("people/otis.md", "# Otis\n\n## Open threads\n"
+                         "- You owe Otis a review of the brine-canary memo [private].\n")
+    shell = snapshot(root, today=True, public_only=True)
+    assert shell["bot_suggestions"]["bots/code"] == ["1 passage hidden"]
+    assert "brine-canary" not in str(shell)
+
+
+def test_shared_result_summary_preserves_privacy_past_the_preview_boundary(root, monkeypatch):
+    from connectonion.rem import reader, tasks
+    from connectonion.rem.files import write_json
+    bots.provision(root, ["code"], defaults=False)
+    monkeypatch.setattr(tasks, "start", lambda root, id, agent=None: tasks.status(root, id))
+    receipt = bots.send_message(root, "bots/code", "Run the checks")
+    folder = tasks.directory(root, receipt["id"])
+    receipt.update(result="completed", finished_at="2099-01-01T02:00:00Z")
+    write_json(folder / "receipt.json", receipt)
+    (folder / "result.md").write_text("Canary " + "x" * 250 + " [sensitive]\nAppendix")
+    shell = reader.snapshot(root, today=True, public_only=True)
+    assert shell["bot_chats"]["bots/code"][-1]["text"] == "1 passage hidden"

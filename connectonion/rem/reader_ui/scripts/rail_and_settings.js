@@ -152,9 +152,18 @@ function memoryHub() {
 // Each card opens one conversation. Task decisions are shared with To-do.
 function botId(r) { return r.path.replace(/\.md$/, ""); }
 function botMessages(r) {
-  return (REM.bot_chats?.[botId(r)] || []).filter(m => privacyLevel !== "public" || !hasPrivacy(m.text));
+  return REM.bot_chats?.[botId(r)] || [];
+}
+function botVisibleText(text) {
+  return String(text || "").split("\n").map(line => {
+    if (line === "1 passage hidden") return t(line);
+    if (privacyLevel !== "all" && /[\[［](?:private|personal|sensitive)[\]］]/i.test(line)) return t("1 passage hidden");
+    return line;
+  }).join("\n");
 }
 function botMessageText(m) {
+  const visible = botVisibleText(m.text);
+  if (m.text && visible !== m.text) return visible;
   if (m.kind === "hand") return t("Over to you: {task}", {task: m.text});
   if (m.retry && m.text) return m.text;
   if (m.kind === "started") return t("Started working.");
@@ -222,14 +231,14 @@ function resumeFailure(m) {
 function botBubble(m, draw, avatar, progress) {
   const owner = ["hand", "answer", "message"].includes(m.kind);
   const text = botMessageText(m);
-  const question = m.kind === "ask" && REM.task_questions?.find(q => q.task === m.task && q.q === m.q);
-  const body = m.kind === "hand" ? [el("span", {text}), el("a", {class: "bot-task-chip",
+  const question = m.kind === "ask" && REM.task_questions?.find(q => q.task === m.task && q.q === m.q && [q.question, ...q.options].every(s => botVisibleText(s) === s));
+  const body = m.kind === "hand" && m.task ? [el("span", {text}), el("a", {class: "bot-task-chip",
     href: "#view=open&" + new URLSearchParams({task: m.task})}, [icon("list-todo"), t("To-do")])] :
     question ? taskQuestionRow(question, {compact: true, answered: draw}) :
-    m.retry ? resumeFailure(m) : el("span", {text});
+    m.retry ? resumeFailure({...m, text}) : el("span", {text});
   return el("li", {class: "bot-bubble " + (owner ? "owner" : "bot")}, [avatar,
     el("div", {class: "bot-turn" + (["step", "started"].includes(m.kind) ? " progress" : "")}, [
-      progress || body, m.kind === "completed" ? seeResult({id: m.receipt, title: text, result: "completed", report: m.report})[0] : null])]);
+      progress || body, m.kind === "completed" && m.report ? seeResult({id: m.receipt, title: text, result: "completed", report: botVisibleText(m.report)})[0] : null])]);
 }
 function botTurns(r, draw) {
   const messages = botMessages(r);
@@ -253,7 +262,7 @@ function botTurns(r, draw) {
   });
 }
 function botTodos() {
-  return threadEntries().filter(entry => waitingVisible(entry) && !isDone(entry) && !openSessionDone.has(doneKey(entry))
+  return threadEntries().filter(entry => !isDone(entry) && !openSessionDone.has(doneKey(entry))
     && !answered(entry) && !handed(rowTask(entry)));
 }
 function botComposer(r, refresh) {
@@ -272,7 +281,8 @@ function botComposer(r, refresh) {
     plus.setAttribute("aria-expanded", String(open));
   }
   function choice(entry) {
-    const title = plainLine(waitingTitle(entry), privacyLevel === "all") || t("Private to-do");
+    const raw = entry.t?.originalText || entry.row?.text || "";
+    const title = botVisibleText(raw) !== raw ? botVisibleText(raw) : botVisibleText(waitingTitle(entry)) || t("Private to-do");
     const button = el("button", {type: "button", disabled: !enabled, title}, [icon(r.bot?.icon || "list-todo"), el("span", {text: title})]);
     button.onclick = () => {
       if (handed(rowTask(entry))) return;
@@ -288,7 +298,11 @@ function botComposer(r, refresh) {
   }
   function rebuild() {
     const entries = botTodos();
-    suggestions.replaceChildren(...entries.filter(e => todayRow(e)?.recommended_bot === bot).slice(0, 3).map(choice));
+    const picks = REM.bot_suggestions
+      ? (REM.bot_suggestions[bot] || []).map(text => el("button", {type: "button", disabled: true, text: botVisibleText(text)}))
+      : orderWaiting(entries.filter(e => todayRow(e)?.bucket === "mine" && todayRow(e).recommended_bot === bot && !agentBusy(e)))
+          .slice(0, 3).map(choice);
+    suggestions.replaceChildren(...picks);
     if (menu.hidden) return;
     menu.replaceChildren(el("strong", {text: pickLabel}), ...(entries.length ? entries.map(choice) : [el("p", {text: t("No open to-dos")})]));
   }
