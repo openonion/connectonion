@@ -491,12 +491,15 @@
 .bot-page { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: var(--u4); min-height: calc(100vh - 120px); }
 .bot-side { border-right: var(--hair) solid var(--rule); padding-right: var(--u3); }
 .bot-side .bot-cards { padding: 0; }
+.bot-side .bot-when { display: none; }
+.bot-side .bot-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bot-row[aria-current="page"] { background: var(--well); }
 .bot-chat { display: flex; flex-direction: column; max-width: var(--bot-measure); width: 100%; margin: 0 auto; min-height: 0; }
 .bot-head { display: flex; align-items: center; gap: var(--u3); padding: var(--u3) 0; border-bottom: var(--hair) solid var(--rule); }
 .bot-head h1 { flex: 1; margin: 0; font: var(--w-bold) var(--s-head)/var(--lh-head) var(--font); }
 .bot-back { display: none; color: var(--grey); text-decoration: none; }
 .bot-panel { display: grid; gap: var(--u3); padding: var(--u3) 0; border-bottom: var(--hair) solid var(--rule); }
+.bot-panel[hidden] { display: none; }
 .bot-panel details summary { cursor: pointer; font-weight: var(--w-bold); }
 .bot-settings label { display: grid; grid-template-columns: minmax(6em, 1fr) 2fr; align-items: center; gap: var(--u2); margin: var(--u2) 0; }
 .bot-settings :is(input, select) { min-width: 0; padding: var(--u2); color: var(--ink); background: var(--paper); border: var(--hair) solid var(--rule); border-radius: var(--radius); }
@@ -518,7 +521,8 @@
   .bot-page { grid-template-columns: minmax(0, 1fr); }
   .bot-side { display: none; }
   .bot-back { display: inline; }
-  .bot-compose { bottom: calc(var(--control-size) + var(--u6)); }
+  .bot-compose { position: fixed; left: var(--u4); right: var(--u4); bottom: calc(var(--control-size) + var(--u6)); padding: var(--u2) 0; }
+  .bot-log { padding-bottom: calc(var(--control-size) * 3); }
 }
 .bot-running { width: .55rem; height: .55rem; border: 2px solid var(--green); border-radius: var(--round); flex-shrink: 0; }
 .bot-waiting { width: .55rem; height: .55rem; background: var(--amber); border-radius: var(--round); flex-shrink: 0; }
