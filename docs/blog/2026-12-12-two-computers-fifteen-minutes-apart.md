@@ -35,3 +35,11 @@ still starts fresh every time.
 A name in a draft can make a question appear in Today. It cannot tell
 my laptop where to open an SSH connection. I choose that address once,
 when I run the first check myself.
+
+When the second Mac finally came online, its local network name still
+wouldn't resolve. The same computer was reachable through its private
+network address. We kept the original host key pinned and tried that
+route. This time the two clients returned both answers together.
+They agreed on the Google account and each answered the other's challenge.
+The question in Today stayed open. Even a successful test couldn't tell
+us whether I wanted that machine to read my notebook.
