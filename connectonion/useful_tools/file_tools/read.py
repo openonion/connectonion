@@ -54,6 +54,15 @@ def read_file(
 
     # Apply offset and limit
     start = (offset - 1) if offset and offset > 0 else 0
+    if limit is not None and limit < 0:
+        return ToolFailure(f"Error: limit must be 0 or more, got {limit} on '{path}'")
+    if total_lines and start >= total_lines:
+        # An empty answer reads as "the file is empty", so an offset that
+        # cannot select any line has to say so instead (#1756 family).
+        return ToolFailure(
+            f"Error: offset {offset} is past the end of '{path}', "
+            f"which has {total_lines} lines"
+        )
     end = (start + limit) if limit else len(lines)
 
     selected_lines = lines[start:end]
