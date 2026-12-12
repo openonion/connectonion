@@ -400,16 +400,19 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a16
-Preview 1.9.8a16 makes the logo Home and the To-do list the reader's first
-place, followed by Bots and Memory; the count of what waits on you sits on To-do.
-See the [preview notes](docs/releases/1.9.8a16.md).
+## Current Version: 1.9.8a17
+Preview 1.9.8a17 makes the REM reader one the owner wants to open: truthful
+counts and freshness, a quiet scrolling Home, one-line rows in the owner's
+language, work handed to Bots that choose their own runtime, Bot pages that are
+conversations, and a Connections page.
+See the [preview notes](docs/releases/1.9.8a17.md).
 
 - 1.9.8a12 (the rail is three places: Home, Bots and Memory, #3669).
 - 1.9.8a13 (the live Home shows Bots before the full notebook loads, #3698).
 - 1.9.8a14 (remote co rem: pairing, named refusals, pages by query, #3699).
 - 1.9.8a15 (Bots are our Bots: role packs, five defaults, sessions in Memory, #3707).
 - 1.9.8a16 (the logo is Home; the rail is To-do, Bots and Memory, #3712).
+- 1.9.8a17 (truthful reader, scrolling Home, one-line rows, hand work to Bots, Bot conversations, Connections, #3718).
 - 1.9.8a11 (investigations read the collect's header ledger, not the mailbox, #3693).
 - 1.9.8a10 (WeChat and Mail are tags, not a separate Source row, #3687).
 - 1.9.8a9 (WeChat-only people no longer scan the whole mailbox, #3682).

@@ -50,8 +50,8 @@ page or the reader (owner, 2026-11-19: «用什么样的单词、什么样的句
 | Command | What it does |
 |---|---|
 | `co rem tag` | Tag every page that has no tag yet; a tag naming a person, organisation or project links to its page |
-| `co rem tag person "Jalaj Jain"` | Tag one page |
-| `co rem investigate person "Jalaj Jain"` | Write or append one page (also `org`, `project`, `skill`, `decision`) |
+| `co rem tag person "Mara Ostrowski"` | Tag one page |
+| `co rem investigate person "Mara Ostrowski"` | Write or append one page (also `org`, `project`, `skill`, `decision`) |
 | `co rem investigate tag "AI Agent"` | Write or append that tag's page from every page carrying it |
 | `co rem investigate people` / `tags` | Every due page of that kind |
 | `topic` / `topics` | The same words as `tag` / `tags` |

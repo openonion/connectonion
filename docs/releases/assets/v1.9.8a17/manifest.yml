@@ -1,0 +1,37 @@
+version: v1.9.8a17
+images:
+- file: home-before.webp
+  alt: The previous Home on the fixture notebook
+  caption: Before, Home in 1.9.8a16.
+  scenario: Fixture notebook (tests/fixtures/rem_reader_notebook.py) with the five default Bots, Home, desktop width.
+  viewport: 1440x900@1x
+  commit: e916f13e6
+  source_run: connectonion#3718 fixture screenshots
+- file: home.webp
+  alt: Home with a today line, meetings and what waits on you
+  caption: Now Home is a today line, meetings, then what waits on you.
+  scenario: Same fixture notebook, Home, desktop width.
+  viewport: 1440x900@1x
+  commit: a768f0525
+  source_run: connectonion#3718 fixture screenshots
+- file: todo.webp
+  alt: The To-do page with two tabs and one-line rows
+  caption: To-do has two tabs and one line a row.
+  scenario: Same fixture notebook, To-do, desktop width.
+  viewport: 1440x900@1x
+  commit: a768f0525
+  source_run: connectonion#3718 fixture screenshots
+- file: bot-empty.webp
+  alt: An empty Bot page with a centred question and a pill composer
+  caption: An empty Bot asks what to do today.
+  scenario: Fixture notebook with Bots provisioned, the research Bot, desktop width.
+  viewport: 1440x900@1x
+  commit: a768f0525
+  source_run: connectonion#3718 fixture screenshots
+- file: bot-chat.webp
+  alt: A Bot conversation with a hand-off bubble and a question with options
+  caption: A Bot is a conversation - your hand-off, its question, your answer.
+  scenario: Fixture notebook, the correspondence Bot with one hand-off and one question, desktop width.
+  viewport: 1440x900@1x
+  commit: a768f0525
+  source_run: connectonion#3718 fixture screenshots
