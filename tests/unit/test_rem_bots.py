@@ -530,3 +530,13 @@ def test_a_bot_turn_inside_a_tool_reads_runtime_input_through_the_revocable_view
     view.cancel()
     assert view.pop_runtime_inputs() == []
     assert InterruptibleIO(object()).pop_runtime_inputs() == []
+
+
+def test_a_bot_chat_is_not_titled_as_a_c_program():
+    """Every chat with 往来管家 showed a Codex card "Build and verify the requested C program": its card names domains."""
+    from connectonion.core.provider_events import provider_task_title
+
+    assert provider_task_title("你好，你是谁？ Reply from aaron@example.com about the pilot") != \
+        "Build and verify the requested C program"
+    assert provider_task_title("compile hello.c and run it") == "Build and verify the requested C program"
+    assert provider_task_title("write a C program that prints primes") == "Build and verify the requested C program"

@@ -534,7 +534,9 @@ def _is_c_program_request(text: str) -> bool:
     """Classify an explicit C-task request without echoing its contents."""
     return bool(
         re.search(r"(?:^|\s)c(?:11|17|23)?(?:\s|$)", text)
-        or ".c" in text
+        # A C source file, not any ".c" inside a domain or a word: a Bot's card names "example.com"
+        # and every chat with it was titled "Build and verify the requested C program" (2026-12-12).
+        or re.search(r"[\w/-]\.c(?![\w.])", text)
         or _contains(text, "compiler", "compile")
     )
 
