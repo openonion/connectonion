@@ -180,6 +180,7 @@ def test_chat_orders_receipt_steps_log_and_result_and_keeps_shared_projection_pr
     (folder / "result.md").write_text("# Reviewed the fern project\nReviewed the report.")
     messages = reader.snapshot(root, local=True)["bot_chats"][bot]
     assert [m["kind"] for m in messages] == ["message", "started", "step", "completed"]
+    assert {m["receipt"] for m in messages} == {receipt["id"]}
     assert messages[2]["text"] == "Reading files" and messages[-1]["text"] == "Reviewed the fern project"
     assert reader.snapshot(root)["bot_chats"] == {}
 

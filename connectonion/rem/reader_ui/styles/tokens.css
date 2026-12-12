@@ -6,6 +6,11 @@
   .settings-skin-swatch,
   :root {
     color-scheme: light;
+    --bot-canvas: #f9f8f6;
+    --bot-bubble: #eeedea;
+    --r-bot-bubble: 16px;
+    --r-bot-pill: 999px;
+    --bot-measure: 760px;
     --canvas: #fdfdfe; /* the page: white on white (#3589), a breath of blue so it is never warm (B >= G >= R) */
     --rail-bg: #fafbfd; /* the rail: a hair off the page, told apart by its hairline (B >= G >= R) */
     --paper: #ffffff; /* crisp Cold Porcelain page sheet */
@@ -143,6 +148,8 @@
     .settings-skin-swatch:not([data-theme="light"]),
     :root:not([data-theme="light"]) {
       color-scheme: dark;
+      --bot-canvas: #141414;
+      --bot-bubble: #292929;
       --canvas: #080c0e;
       --rail-bg: #0b1013;
       --paper: #0b0f11;
@@ -182,6 +189,8 @@
   .settings-skin-swatch[data-theme="dark"],
   :root[data-theme="dark"] {
     color-scheme: dark;
+    --bot-canvas: #141414;
+    --bot-bubble: #292929;
     --canvas: #080c0e;
     --rail-bg: #0b1013;
     --paper: #0b0f11;

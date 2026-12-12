@@ -5283,7 +5283,7 @@ def test_recommended_bot_button_names_the_colleague_and_posts_its_record():
 def test_bot_chat_renders_turns_and_posts_only_from_the_live_composer():
     page = TEMPLATE.read_text()
     names = ["botId", "botMessages", "botMessageText", "botAvatar", "botLine", "botCard", "botTime",
-             "botBubble", "botHome", "taskQuestionRow"]
+             "botBubble", "botTurns", "botComposer", "botHome", "taskQuestionRow"]
     code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0] for name in names
                      if name not in ("botId", "botAvatar"))
     code += "\n" + "\n".join(re.search(r"function " + name + r"\(.*", page)[0] for name in ("botId", "botAvatar"))
@@ -5303,19 +5303,44 @@ def test_bot_chat_renders_turns_and_posts_only_from_the_live_composer():
       const liveHere = () => REM.live;
       const hostPost = async (url,body) => {requests.push([url,body]); return body.action === "message" ? {ok:true} :
         {ok:true,messages:[...messages,{kind:"message",text:"Find a slot",at}],questions:REM.task_questions};};
+      const requestAnimationFrame = () => {}, todayRow = e => e.row, plainLine = s => s, waitingTitle = e => e.title;
+      const botTodos = () => [bot, "bots/code", bot, bot, bot].map((id, i) => ({row:{recommended_bot:id},title:"Task " + i}));
       const preview = nodes(botHome(r)), card = nodes(botCard(r)), chat = preview.find(n=>n.tag==="ol");
       const snapshot = [chat.children.map(n=>n.class),nodes(chat).find(n=>n.tag==="a").href,
         preview.find(n=>n.tag==="textarea").disabled,preview.find(n=>n.text==="Tuesday").disabled,
         card.find(n=>n.class==="bot-line").text,!!card.find(n=>n.class==="bot-waiting")];
       REM.live=true;
+      REM.bot_chats[bot] = [];
       const live=nodes(botHome(r)), input=live.find(n=>n.tag==="textarea");
-      input.value="Find a slot";
+      const button=live.find(n=>n.class==="bot-send");
+      const emptySend=button.disabled;
+      input.value="Find a slot"; input.oninput();
       live.find(n=>n.tag==="form").onsubmit({preventDefault(){}}).then(()=>{
-        console.log(JSON.stringify([snapshot,requests[0],REM.bot_chats[bot].at(-1).text,input.value]));
+        console.log(JSON.stringify([snapshot,requests[0],REM.bot_chats[bot].at(-1).text,input.value,emptySend,button.disabled,
+          live.find(n=>n.class==="bot-prompt").text,live.find(n=>n.class==="bot-suggestions").children.map(b=>b.title)]));
       });
     """)
     assert result == [
         [["bot-bubble owner", "bot-bubble bot"], "#view=open&task=t-1", True, True, "Which day?", True],
         ["/rem/bots", {"action": "message", "bot": "bots/correspondence", "text": "Find a slot"}],
-        "Find a slot", "",
+        "Find a slot", "", True, True, "What should I do today?", ["Task 0", "Task 2", "Task 3"],
+    ]
+
+
+def test_completed_run_folds_its_own_steps_while_another_run_is_still_working():
+    turns = re.search(r"function botTurns\(.*?\n\}", TEMPLATE.read_text(), re.S)[0]
+    result = _run_reader_js(turns + r"""
+      const el = (tag, attrs, children) => children || attrs.text, botAvatar = () => "avatar", botMessageText = m => m.text;
+      const botMessages = () => [
+        {kind:"hand"}, {kind:"step",receipt:"first",text:"Read mail"},
+        {kind:"step",receipt:"second",text:"Reading notes"}, {kind:"step",receipt:"first",text:"Draft reply"},
+        {kind:"completed",receipt:"first"}, {kind:"answer"}, {kind:"ask"}
+      ];
+      const botBubble = (m, draw, avatar, progress) => [m.kind, !!avatar, progress || null];
+      console.log(JSON.stringify(botTurns({}, () => {})));
+    """)
+    # Completed steps share a disclosure. The other run keeps its own progress line.
+    assert result == [
+        ["hand", False, None], ["step", True, ["Took 2 steps", "Read mail", "Draft reply"]],
+        ["step", False, None], ["completed", False, None], ["answer", False, None], ["ask", True, None],
     ]

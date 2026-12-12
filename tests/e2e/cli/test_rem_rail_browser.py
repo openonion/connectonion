@@ -173,9 +173,19 @@ def test_bots_lists_conversations_and_questions_and_opens_the_chat(browser, tmp_
     home = page.locator("#main .bot-home")
     home.wait_for()
     assert home.locator(".bot-bubble").count() == 3
+    owner, bot = home.locator(".bot-bubble.owner").first, home.locator(".bot-bubble.bot")
+    assert owner.evaluate("n => getComputedStyle(n).alignSelf") == "flex-end"
+    assert bot.evaluate("n => getComputedStyle(n).backgroundColor") == "rgba(0, 0, 0, 0)"
+    option = bot.get_by_role("button", name="Tue 10:00")
+    assert option.evaluate("n => parseFloat(getComputedStyle(n).borderRadius) >= n.offsetHeight / 2")
+    assert home.get_by_role("button", name="Send", exact=True).is_disabled()
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert home.locator(".bot-composer").bounding_box()["y"] > 500
+    assert home.locator(".bot-write").evaluate("n => n.getBoundingClientRect().bottom <= document.querySelector('.tabbar').getBoundingClientRect().top")
+    page.set_viewport_size({"width": 1440, "height": 900})
     assert home.get_by_role("button", name="Tue 10:00").is_disabled()
     assert home.locator("textarea").is_disabled() and "live reader" in home.inner_text()
-    assert home.get_by_text("Over to you: Reply to the Fernhill invitation").get_attribute("href").startswith("#view=open&task=")
+    assert home.locator(".owner").filter(has_text="Over to you: Reply to the Fernhill invitation").locator("a").get_attribute("href").startswith("#view=open&task=")
     assert "Follow up with Harbour" in home.inner_text() and home.locator(".bot-details").get_attribute("open") is None
     page.evaluate("setInterfaceLanguage('zh')", isolated_context=False)
     assert not any(runtime in home.inner_text() for runtime in ("Codex", "Claude"))

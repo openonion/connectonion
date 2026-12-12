@@ -231,10 +231,10 @@ def _task_messages(task):
 def _receipt_messages(path, receipt, reports):
     from . import tasks
     if receipt.get("started_at"):
-        yield {"kind": "started", "text": "", "at": receipt["started_at"]}
+        yield {"kind": "started", "text": "", "at": receipt["started_at"], "receipt": receipt["id"]}
     for step in _log(path.with_name("events.jsonl")):
         if step.get("summary"):
-            yield {"kind": "step", "at": step["at"], "text": step["summary"]}
+            yield {"kind": "step", "at": step["at"], "text": step["summary"], "receipt": receipt["id"]}
     if receipt.get("finished_at"):
         result = receipt["result"]
         summary = tasks._project(receipt).get("summary", "")
