@@ -910,7 +910,9 @@ class Outlook:
                      action: str = "reply") -> dict:
         """A threaded reply draft with its attachments and changes applied; nothing is sent."""
         create = "createReplyAll" if action == "replyAll" else "createReply"
-        draft = self._request("POST", f"/me/messages/{email_id}/{create}", json={"comment": body})
+        # The ordinary Graph id changes when a scheduled reply moves to Sent Items.
+        options = {"headers": {"Prefer": 'IdType="ImmutableId"'}} if "singleValueExtendedProperties" in changes else {}
+        draft = self._request("POST", f"/me/messages/{email_id}/{create}", json={"comment": body}, **options)
         draft_id = draft.get("id")
         if not draft_id:
             raise ValueError("Microsoft Graph createReply response did not include an id")
@@ -969,6 +971,14 @@ class Outlook:
         if not message.get("isDraft"):
             raise ValueError(f"Message {message_id} is not a draft; only drafts can be sent or deleted this way")
         return self._draft_dict(message)
+
+    def scheduled_send_result(self, message_id: str) -> dict | None:
+        """Read the sent copy by immutable id. A deferred draft cannot establish a send."""
+        message = self._request("GET", f"/me/messages/{message_id}?$select=id,isDraft,sentDateTime",
+                                headers={"Prefer": 'IdType="ImmutableId"'})
+        if message.get("id") == message_id and message.get("isDraft") is False and message.get("sentDateTime"):
+            return {"id": message_id, "sent_at": message["sentDateTime"]}
+        return None
 
     def get_scheduled(self, max_results: int = 25) -> list:
         """List emails waiting for scheduled delivery (deferred-send drafts).

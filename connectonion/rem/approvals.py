@@ -57,12 +57,12 @@ def outcomes(root, *, rows=None, prepared=None):
     result = [item for item in result if not any(policy.holds(card, item) for card in asked)] + asked
     queued = read_json(state_path(root, 'approvals.json'), {})
     return [item for item in result if queued.get(item['id'], {}).get('status') not in
-            ('held', 'queued', 'dispatching', 'dispatched', 'done', 'sent', 'sending', 'scheduling', 'error')]
+            ('held', 'confirming', 'queued', 'dispatching', 'dispatched', 'done', 'sent', 'sending', 'scheduling', 'error')]
 
 
 def pending(root):
     return [value for value in read_json(state_path(root, 'approvals.json'), {}).values()
-            if value['status'] in ('held', 'queued', 'error', 'sending', 'scheduling', 'dispatching')]
+            if value['status'] in ('held', 'confirming', 'queued', 'error', 'sending', 'scheduling', 'dispatching')]
 
 
 def _save(root, queue, item):
@@ -270,6 +270,7 @@ def release(root, *, at=None, dispatch=None):
         queue = read_json(state_path(root, 'approvals.json'), {})
         ready = [item for item in queue.values() if
                  (item['status'] == 'held' and at >= datetime.fromisoformat(item['release_at']))
+                 or (item['status'] == 'confirming' and at >= datetime.fromisoformat(item['check_at']))
                  or (item['status'] == 'queued' and dispatch is not None)]
     # Release due replies before starting potentially long task turns.
     ready.sort(key=lambda item: item['kind'] == 'task')
@@ -315,37 +316,60 @@ def _release_one(root, key, at, dispatch):
         item = queue[key]
         task = item['status'] == 'queued' and dispatch is not None
         held = item['status'] == 'held' and at >= datetime.fromisoformat(item['release_at'])
-        if not task and not held:
+        checking = item['status'] == 'confirming' and at >= datetime.fromisoformat(item['check_at'])
+        if not task and not held and not checking:
             return None
-        _save(root, queue, {**item, 'status': 'dispatching' if task else 'sending'})
+        if item.get('receipt') and not task:
+            # Persist a read-only retry before contacting Graph. A restart cannot submit the reply twice.
+            item = _save(root, queue, {**item, 'status': 'confirming',
+                                       'check_at': (at + timedelta(minutes=1)).isoformat()})
+        else:
+            _save(root, queue, {**item, 'status': 'dispatching' if task else 'sending'})
     # In particular, an agent turn must never own the notebook maintenance lock.
     try:
         if task:
             receipt = dispatch(item)
+        elif item.get('receipt'):
+            receipt = drafts.mail_client('outlook').scheduled_send_result(item['receipt']['id'])
+            if not receipt:
+                if at < datetime.fromisoformat(item['release_at']) + timedelta(days=1):
+                    return item
+                raise RemError("Outlook send unconfirmed. Check Sent Items before sending again.")
         else:
             with maintenance_lock(root):
-                receipt = _deliver(root, item, at)
+                receipt = _deliver(root, item)
         value = {**item, 'status': 'dispatched' if task else 'sent', 'result': receipt,
                  **({'dispatched_at': service.now().isoformat()} if task else {})}
     except (RemError, ValueError, RequestException, HTTPError, HttpError) as error:
+        # Graph may return 404 until the sent copy exists.
+        if (item['status'] == 'confirming' and getattr(error, 'status', None) == 404
+                and at < datetime.fromisoformat(item['release_at']) + timedelta(days=1)):
+            return item
         value = {**item, 'status': 'error', 'error': str(error)}
     with maintenance_lock(root):
+        if item['status'] == 'confirming':
+            current = read_json(state_path(root, 'approvals.json'), {})[key]
+            if current != item:
+                return current
+            if value['status'] == 'sent':
+                _record_outlook_send(root, item, receipt)
         if value['status'] in ('sent', 'dispatched'):
             from . import policy
             policy.released(root, value)
         return _save(root, read_json(state_path(root, 'approvals.json'), {}), value)
 
 
-def _deliver(root, item, at):
-    if not item.get('receipt'):
-        saved = drafts._current(root, item['draft_id'])
-        if saved.get('version') != item['version'] or saved.get('status') != 'held':
-            raise RemError('This held reply changed; delivery stopped. Check the latest draft.')
-        return drafts._send_locked(root, item['draft_id'], item['body'], held=True)
+def _deliver(root, item):
+    saved = drafts._current(root, item['draft_id'])
+    if saved.get('version') != item['version'] or saved.get('status') != 'held':
+        raise RemError('This held reply changed; delivery stopped. Check the latest draft.')
+    return drafts._send_locked(root, item['draft_id'], item['body'], held=True)
+
+
+def _record_outlook_send(root, item, receipt):
+    from .task_questions import sent_draft
     saved = read_json(drafts.path(root, item['draft_id']), {})
     if saved.get('version') == item['version'] and saved.get('status') == 'held':
-        write_json(drafts.path(root, item['draft_id']), {**saved, 'status': 'sent', 'sent_at': at.isoformat(),
-                                                      'sent_receipt': item['receipt']})
-        from .task_questions import sent_draft
+        write_json(drafts.path(root, item['draft_id']), {**saved, 'status': 'sent', 'sent_at': receipt['sent_at'],
+                                                        'sent_receipt': receipt})
         sent_draft(root, saved)
-    return item['receipt']
