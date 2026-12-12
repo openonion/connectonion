@@ -14,7 +14,10 @@ OO Chat opens the ordinary Host session for each card.
 """
 
 import hashlib
+import json
+import os
 import re
+import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -79,6 +82,10 @@ def session_card(root, session_id):
 def configure(root, bot, harness, provider, model):
     if harness not in ("codex", "claude-code") or not all(isinstance(v, str) for v in (model, provider)):
         raise RemError("Choose a runtime, provider and model.")
+    if harness == "codex" and provider not in ("", "openai", "ollama", "lmstudio"):
+        config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+        if not config.is_file() or provider not in tomllib.loads(config.read_text()).get("model_providers", {}):
+            raise RemError("Unknown Codex provider.")
     if harness == "claude-code" and provider not in ("", "anthropic", "bedrock", "vertex", "foundry"):
         raise RemError("Unknown Claude Code provider.")
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
@@ -95,12 +102,62 @@ def configure(root, bot, harness, provider, model):
     return fields
 
 
-def seed(storage, session_id, owner):
-    from ..network.host.session.storage import Session
+def _legacy_replies(root, bot, receipt_id):
+    from . import tasks
+    folder = tasks.directory(root, receipt_id)
+    for attempt in [folder, *(folder.parent / "history").glob(folder.name + "-*")]:
+        relative = attempt.relative_to(root / ".state")
+        receipt = read_json(state_path(root, f"{relative}/receipt.json"), {})
+        if receipt.get("bot") != bot or receipt.get("result") != "completed":
+            continue
+        for filename in ("result.md", "last.md"):
+            report = state_path(root, f"{relative}/{filename}")
+            if report.is_file() and (reply := report.read_text(encoding="utf-8").strip()):
+                yield receipt["finished_at"], {"role": "assistant", "content": reply}
+                break
+
+
+def _legacy_messages(root, path):
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines(keepends=True):
+        if not line.endswith("\n"):
+            break
+        entry = json.loads(line)
+        role = entry.get("role", entry.get("kind"))
+        speaker = "user" if role in ("message", "owner", "user", "answer") else "assistant"
+        rows.append((entry.get("at", ""), {"role": speaker, "content": entry["text"]}))
+        if receipt_id := entry.get("receipt"):
+            rows.extend(_legacy_replies(root, "bots/" + path.parent.name, receipt_id))
+    rows.sort(key=lambda row: datetime.fromisoformat(row[0]).timestamp() if row[0] else 0)
+    return [message for _, message in rows]
+
+
+def seed(storage, session_id, owner, root=None):
+    from ..network.host.session.storage import Session, session_owner
     session = {"session_id": session_id, "requester": {"address": owner, "level": "admin"},
                "messages": [], "trace": []}
-    return storage.atomic_update(session_id, lambda existing: existing or Session(
-        session_id=session_id, status="done", prompt="", session=session, metadata={"bot": True, "title": session_id}))
+    path = state_path(root, "bots/" + session_id[4:] + "/messages.jsonl") if root else None
+
+    def migrate(existing):
+        record = existing or Session(session_id=session_id, status="done", prompt="", session=session,
+                                     metadata={"bot": True, "title": session_id})
+        if path and path.is_file() and session_owner(record) != owner:
+            raise RemError("Cannot migrate messages into a session belonging to another owner.")
+        if path and path.is_file() and not record.metadata.get("a17_messages"):
+            return record.model_copy(update={
+                "session": {**record.session, "messages": _legacy_messages(root, path) + record.session.get("messages", [])},
+                "metadata": {**record.metadata, "a17_messages": True}})
+        return record
+
+    record = storage.atomic_update(session_id, migrate)
+    if path and path.is_file() and record.metadata.get("a17_messages"):
+        # The session commit survives a crash before rename. Serialize concurrent seeders, too.
+        def archive(committed):
+            if path.is_file():
+                path.replace(path.with_suffix(".migrated"))
+            return committed
+        storage.atomic_update(session_id, archive)
+    return record
 
 
 def host_binding(root):
@@ -138,7 +195,7 @@ def provision(root: Path, roles=(), *, defaults: bool = True, storage=None, owne
         if record in created:
             notebook.write(record, card(known[role]))
         if owner and storage is not None:
-            seed(storage, "bot-" + slug(role), owner)
+            seed(storage, "bot-" + slug(role), owner, root)
     return {"created": created, "kept": kept}
 
 

@@ -2103,7 +2103,7 @@ def test_facts_patch_fills_unknown_or_explicitly_retires_role(notebook, tmp_path
     assert [row['value'] for row in facts.parse(saved, record)['Role']] == ['Director [sensitive]' if retired else 'Director']
     assert saved.count('- Role: ') == 1
     if retired:
-        assert '- Superseded: Role: Designer — Promoted [2] [sensitive]' in saved
+        assert '- Superseded: Role: Designer [1] — Promoted [2] [sensitive]' in saved
         assert updated in saved
 
 
@@ -2117,7 +2117,7 @@ def test_retiring_a_known_role_without_a_replacement_leaves_unknown(notebook):
     patch = '## Facts\n- Superseded: Role: Designer — Namesake [2]\n## Sources\n- [2] gmail:correction\n'
     updated = merge_patch(before, patch)
     assert '- Role: Unknown' in updated
-    assert '- Superseded: Role: Designer — Namesake [2] [sensitive]' in updated
+    assert '- Superseded: Role: Designer [1] — Namesake [2] [sensitive]' in updated
     assert validate(record, updated, before, [{'source': 'gmail:correction'}], supplement=True) == []
 
 
@@ -2132,3 +2132,61 @@ def test_seventeenth_history_addition_keeps_prior_entries_and_size_guard():
     assert not any("History has" in error for error in validate("people/pilot.md", after, before, [], supplement=True))
     oversized = after.replace("Pilot confirmed", "A" * PAGE_REFUSED)
     assert any("characters" in error for error in validate("people/pilot.md", oversized, before, [], supplement=True))
+
+
+def test_project_append_dates_new_source_and_last_activity(notebook):
+    from connectonion.rem.page_review import merge_patch
+    before = '# Ferry\n\n## Facts\n- Last activity: 2026-10-01 [1]\n\n## Sources\n- [1] gmail:old — 2026-10-01\n'
+    merged = merge_patch(before, '## History\n- Arrived [2]\n## Sources\n- [2] gmail:new')
+    runner._write_page(notebook, 'projects/ferry.md', merged, [
+        {'source': 'gmail:new', 'timestamp': '2026-11-03T08:00:00Z'}], preserve_text=True)
+    saved = notebook.read('projects/ferry.md')
+    assert '- Last activity: 2026-11-03 [2]' in saved and 'gmail:new — 2026-11-03' in saved
+
+
+def test_person_append_keeps_signature_facts(notebook, tmp_path):
+    record = 'people/avery.md'
+    notebook.stub_person(record, 'Avery Lin', ['avery@example.com'], email='avery@example.com')
+    before = notebook.read(record).replace('Unknown — not investigated yet', 'Unknown')
+    notebook.write(record, before)
+    candidate = tmp_path / 'candidate.md'
+    candidate.write_text('## History\n- Avery wrote about lunch. [1]\n## Sources\n- [1] gmail:lunch\n')
+    rows = [dict(field=field, value=value, source='gmail:lunch', date='2026-10-03', own=True)
+            for field, value in [('Phone', '+61 400 555 111'), ('Last contact', '2026-10-03')]]
+    items = [{'role': 'facts', 'facts': rows}, {'source': 'gmail:lunch', 'speaker': 'avery@example.com', 'text': 'Lunch\nAvery Lin\n+61 400 555 111'}]
+    runner._promote_candidate(notebook, record, candidate, before, items, tmp_path, None, patch_base=before)
+    saved = notebook.read(record)
+    assert '- Phone: +61 400 555 111 [1]' in saved and '- Last contact: 2026-10-03 [1]' in saved
+
+
+def test_maintenance_supplement_prompt_names_only_patch_output(notebook, tmp_path):
+    record = 'knowledge/ferry.md'
+    notebook.write(record, '# Ferry\n')
+    task = runner.prepare(notebook, [{'role': 'page', 'record': record, 'text': '# Ferry\n'}],
+                          default_config(), stage='maintain', directory=tmp_path)
+    assert 'replace the working output file with the patch only' in task['prompt']
+    assert 'Update the existing page at' not in task['prompt']
+
+
+def test_last_activity_refresh_preserves_field_privacy(notebook):
+    record = 'projects/ferry.md'
+    text = ('# Ferry\n\n## Facts\n- Last activity: 2026-10-01 [1] [#personal]\n\n'
+            '## Sources\n- [1] gmail:old — 2026-10-01\n- [2] gmail:new — 2026-10-03\n')
+    runner._write_page(notebook, record, text, [], preserve_text=True)
+    assert '- Last activity: 2026-10-03 [2] [#personal]' in notebook.read(record)
+
+
+def test_person_append_accepts_existing_duplicate_history(notebook, tmp_path):
+    record = 'people/avery.md'
+    notebook.stub_person(record, 'Avery Lin')
+    before = notebook.read(record).replace('Unknown — not investigated yet', 'Unknown')
+    before = before.replace('## Sources', '## History\n- Another prior entry. [1]\n\n## Sources')
+    before = before.replace('- (none yet)', '- [1] gmail:past')
+    notebook.write(record, before)
+    candidate = tmp_path / 'candidate.md'
+    candidate.write_text('## History\n- Avery approved lunch. [2]\n## Sources\n- [2] gmail:lunch\n')
+    runner._promote_candidate(notebook, record, candidate, before, [{'source': 'gmail:lunch'}],
+                              tmp_path, None, patch_base=before)
+    saved = notebook.read(record)
+    assert saved.count('## History\n') == 2
+    assert saved.index('Avery approved lunch') < saved.rindex('## History\n')

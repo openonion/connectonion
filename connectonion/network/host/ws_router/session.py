@@ -522,7 +522,8 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                 if bot_input:
                     from .agent_io import verified_prompt
                     from ..session.storage import session_owner
-                    from ....rem.task_questions import answer_input
+                    from ....rem.task_questions import chat_question, record_chat_answer
+                    from ....rem.files import RemError
                     trust_agent = route_handlers.get("trust_agent")
                     owner = conn.get("agent_address")
                     if not owner or not trust_agent or not trust_agent.is_admin(owner) or session_owner(storage.get(sid)) != owner:
@@ -532,6 +533,11 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                     if error or not isinstance(prompt, str) or not prompt.strip():
                         await send_msg({"type": "ERROR", "message": error or "prompt required"})
                         continue
+                    try:
+                        question = await asyncio.to_thread(chat_question, route_handlers["rem_root"], sid)
+                    except RemError as error:
+                        console.print(f"Could not read Bot question: {error}")
+                        question = None
                     data = {"prompt": prompt, "images": data.get("images"), "files": data.get("files")}
                 if existing and existing.status == "running":
                     prompt = data.get("prompt")
@@ -543,10 +549,10 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                             "type": "RUNTIME_INPUT", "id": rid, "prompt": prompt,
                         })
                         if accepted is not False:
-                            if bot_input:
-                                await asyncio.to_thread(answer_input, route_handlers["rem_root"], sid, prompt)
                             console.print(f"[yellow]↳ RUNTIME_INPUT[/yellow] session={sid[:8]}... prompt={prompt[:50]}...")
                             await send_msg({"type": "RUNTIME_INPUT_ACK", "session_id": sid, "id": rid})
+                            if bot_input and question:
+                                await asyncio.to_thread(record_chat_answer, route_handlers["rem_root"], question, prompt)
                         else:
                             await send_msg({
                                 "type": "ERROR",
@@ -556,11 +562,11 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                                 "retryable": True,
                             })
                 else:
-                    if bot_input:
-                        await asyncio.to_thread(answer_input, route_handlers["rem_root"], sid, prompt)
                     result = await start_agent(data, send_msg, conn, route_handlers, storage, registry)
                     if result:
                         active_io, forward_task = result
+                        if bot_input and question:
+                            await asyncio.to_thread(record_chat_answer, route_handlers["rem_root"], question, prompt)
 
             elif msg_type == "EXEC":
                 if route_handlers.get("provider_station") is not None:

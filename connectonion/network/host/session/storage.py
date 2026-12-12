@@ -217,7 +217,18 @@ class SessionStorage:
             },
         )
         self._append_locked(committed)
+        if session.session_id.startswith("bot-") and self.bot_preview(current) != self.bot_preview(committed):
+            self.path.with_suffix(".bot-previews").touch()
         return committed
+
+    @staticmethod
+    def bot_preview(record):
+        if record is None:
+            return "", False
+        messages = (record.session or {}).get("messages", [])
+        last = next((m["content"] for m in reversed(messages) if m.get("role") in ("user", "assistant")
+                     and isinstance(m.get("content"), str)), "")
+        return last, record.status == "running"
 
     def _append_locked(self, session: Session) -> None:
         with self.path.open("a+b") as file:

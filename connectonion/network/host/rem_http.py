@@ -30,6 +30,7 @@ import asyncio
 import gzip
 import hmac
 import json
+import logging
 import re
 import time
 from urllib.parse import parse_qs, quote, urlsplit
@@ -346,14 +347,14 @@ def configure_bot_sessions(routes, storage, registry, directory, address):
         cards = bots.listing(root) if root.is_dir() else []
         if session_id not in {"bot-" + Path(card["record"]).stem for card in cards}:
             return None
-        return session_owner(bots.seed(storage, session_id, owner))
+        return session_owner(bots.seed(storage, session_id, owner, root))
 
     routes.update(bot_turn=partial(bot_turn, routes, storage, registry), ensure_bot_owner=ensure_owner,
                   bot_storage=storage, bot_registry=registry, bot_trust_dir=trust._co_dir)
     owner = bots.host_owner(trust._co_dir)
     if owner and root.is_dir() and trust.is_admin(owner):
         for card in bots.listing(root):
-            bots.seed(storage, "bot-" + Path(card["record"]).stem, owner)
+            bots.seed(storage, "bot-" + Path(card["record"]).stem, owner, root)
 
 
 def local_bot_sender(routes, *, retry=False):
@@ -395,9 +396,14 @@ async def _action(scope, receive, send, root, headers, routes):
         if not all(isinstance(body.get(key), str) for key in ("task", "revision", "option")):
             await _reply(send, 400, json.dumps({"error": "Expected task, revision and option"}), "application/json")
             return
+        def approval_io(session_id):
+            owner = routes["ensure_bot_owner"](session_id)
+            active = routes["bot_registry"].get(session_id)
+            return active.io if owner and active and active.owner == owner and hasattr(active.io, "decide") else None
+
         operation = lambda: task_questions.answer(root, body["task"], body["revision"], body["option"],
                                                  bot_turn=bot_turn if routes.get("bot_turn") else None,
-                                                 ensure_owner=routes.get("ensure_bot_owner"))
+                                                 ensure_owner=routes.get("ensure_bot_owner"), approval_io=approval_io)
     elif scope["path"] == "/rem/task":
         from ...rem import tasks
         action = body.get("action", "status")
@@ -722,12 +728,19 @@ def approval_tick(root, create_agent, storage, result_ttl, extra_tick=None, *, r
             return host_dispatch(root, item)
 
         if root is not None and root.is_dir():
-            if routes and routes.get("bot_turn"):
-                from ...rem.tasks import retry_bot_queue
-                await asyncio.to_thread(retry_bot_queue, root, local_bot_sender(routes, retry=True))
             # An ask nobody answered in a day is a deny (DD-082); checked on the same clock as the outbox.
             await asyncio.to_thread(expire_asks, root, at)
             await asyncio.to_thread(release, root, at=at, dispatch=dispatch)
+            if routes and routes.get("bot_turn"):
+                from ...rem.task_questions import expire_runtime_asks, retry_chat_answers
+                from ...rem.tasks import retry_bot_queue
+                try:
+                    await asyncio.to_thread(retry_chat_answers, root)
+                    if registry := routes.get("bot_registry"):
+                        await asyncio.to_thread(expire_runtime_asks, root, registry)
+                    await asyncio.to_thread(retry_bot_queue, root, local_bot_sender(routes, retry=True))
+                except Exception:
+                    logging.getLogger(__name__).exception("Bot queue retry failed")
         if extra_tick is not None:
             await extra_tick(at)
 

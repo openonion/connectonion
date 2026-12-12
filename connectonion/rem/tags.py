@@ -26,6 +26,14 @@ def privacy_marks(text: str) -> set[str]:
     return {"personal" if mark.lower() == "private" else mark.lower() for mark in PRIVATE.findall(text)}
 
 
+def keep_privacy(original: str, replacement: str) -> str:
+    """A computed replacement inherits the original line's privacy labels."""
+    for match in PRIVATE.finditer(original):
+        if not privacy_marks(match[0]) <= privacy_marks(replacement):
+            replacement += " " + match[0]
+    return replacement
+
+
 def privacy_level(text: str) -> str:
     marks = privacy_marks(text)
     return "sensitive" if "sensitive" in marks else "personal" if marks else ""

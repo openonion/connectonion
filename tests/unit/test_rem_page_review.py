@@ -2300,7 +2300,7 @@ def test_superseded_names_exact_line_in_its_section_and_keeps_privacy():
     before = "# Pilot\n\n## Terms\n- Fee is $20. [1] [sensitive]\n"
     patch = "## Terms\n- Superseded: Fee is $20 — Signed amendment [2]\n- Fee is $25. [2]\n"
     result = merge_patch(before, patch)
-    assert result == ("# Pilot\n\n## Terms\n- Superseded: Fee is $20 — Signed amendment [2] [sensitive]\n"
+    assert result == ("# Pilot\n\n## Terms\n- Superseded: Fee is $20. [1] — Signed amendment [2] [sensitive]\n"
                       "- Fee is $25. [2] [sensitive]\n")
     assert retention_errors(before, result) == []
     assert merge_patch(result, patch) == result
@@ -2338,3 +2338,31 @@ def test_distinct_new_claim_can_cite_the_same_source_as_a_private_claim():
     from connectonion.rem.page_review import merge_patch
     before = "# Lease\n\n## History\n- Theo signed the lease on Friday. [1] [sensitive]\n"
     assert merge_patch(before, "## History\n- The kiln arrived on Monday. [1]") == before + "- The kiln arrived on Monday. [1]\n"
+
+
+def test_retired_quote_keeps_its_original_source(tmp_path):
+    from connectonion.rem.page_review import merge_patch, misquoted
+    before = '# Deal\n\n## Terms\n- Fee is $20 "we agree" [1]\n\n## Sources\n- [1] gmail:offer\n'
+    patch = '## Terms\n- Superseded: Fee is $20 "we agree" — amendment [2]\n## Sources\n- [2] gmail:terms\n'
+    result = merge_patch(before, patch)
+    assert '"we agree" [1] — amendment [2]' in result
+    assert not misquoted(tmp_path, 'projects/deal.md', result, [
+        {'source': 'gmail:offer', 'text': 'we agree'}, {'source': 'gmail:terms', 'text': 'amendment'}])
+    assert merge_patch(result, patch) == result
+
+
+@pytest.mark.parametrize('sources', ['', '## Sources\n- [1] gmail:a\n\n'])
+def test_patch_duplicate_headings_and_new_section_before_footer(sources):
+    from connectonion.rem.page_review import merge_patch
+    before = '# Map\n\n## Notes\n- First [1]\n\n## Old\n\n## Notes\n- Second [1]\n\n' + sources + 'Investigation: stamped\n'
+    expected = before.replace('First [1]\n', 'First [1]\n- Third [1]\n')
+    at = expected.index('## Sources' if sources else 'Investigation:')
+    assert merge_patch(before, '## Notes\n- Third [1]\n## Next\n- Fourth [1]') == (
+        expected[:at] + '## Next\n- Fourth [1]\n\n' + expected[at:])
+
+
+def test_settled_source_date_keeps_duplicate_sources_privacy():
+    from connectonion.rem.page_review import settle_sources
+    text = '# Map\n\n## Sources\n- [1] gmail:offer [#personal]\n- [2] gmail:offer [#sensitive]\n'
+    assert settle_sources(text, {'gmail:offer': '2026-10-02'}) == (
+        '# Map\n\n## Sources\n- [1] gmail:offer — 2026-10-02 [#personal] [#sensitive]\n')

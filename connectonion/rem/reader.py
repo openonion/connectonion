@@ -786,12 +786,10 @@ def _bot_data(root, records, *, public):
     for card in cards:
         record = storage.get("bot-" + Path(card["path"]).stem) if storage else None
         if record:
-            messages = (record.session or {}).get("messages", [])
-            last = next((m["content"] for m in reversed(messages) if m.get("role") in ("user", "assistant")
-                         and isinstance(m.get("content"), str)), "")
+            last, running = storage.bot_preview(record)
             if public:
                 last = "\n".join("1 passage hidden" if PRIVATE.search(line) else line for line in last.splitlines())
-            card["bot"].update(last=bots.preview(last, 240), running=record.status == "running",
+            card["bot"].update(last=bots.preview(last, 240), running=running,
                                at=record.updated_at if last else None)
     return {"bot_host": binding.get("address") or get_self_address(root.parent),
             "bot_work": {} if public else bots.bot_work(root)}
@@ -1008,7 +1006,7 @@ def reader_version(root: Path) -> list:
     state = root / ".state"
     paths = [root, *(root / name for name in CATEGORIES), state / CHANGED,
              state / "rem.db", state / "rem.db-wal", root / "notebook.db", TEMPLATE,
-             Path(bots.host_binding(root).get("directory", root.parent)) / "session_results.jsonl"]
+             Path(bots.host_binding(root).get("directory", root.parent)) / "session_results.bot-previews"]
     from .service import notebook_today
     # The Today queue and every "overdue" turn over at the notebook's midnight.
     key = [str(root.resolve()), str(TEMPLATE), *_reader_install(),

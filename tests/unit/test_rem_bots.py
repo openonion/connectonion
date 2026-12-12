@@ -309,7 +309,10 @@ def test_todo_answer_runs_idle_host_turn_with_owner_and_session_history(root, mo
 
 
 @pytest.mark.asyncio
-async def test_owner_input_in_oo_chat_answers_before_the_native_turn(root, monkeypatch):
+@pytest.mark.parametrize("busy", [True, False])
+async def test_owner_input_in_oo_chat_records_answer_despite_busy_lock(root, monkeypatch, busy):
+    from contextlib import nullcontext
+    from connectonion.rem.files import maintenance_lock
     import asyncio
     import json
     from types import SimpleNamespace
@@ -334,7 +337,6 @@ async def test_owner_input_in_oo_chat_answers_before_the_native_turn(root, monke
         conn.update(authenticated=True, agent_address="fern", session_id="bot-correspondence", session={})
 
     def native(**kwargs):
-        assert not task_questions.pending(root)
         assert kwargs["prompt"].endswith("Thursday")
         return json.dumps({"session_id": "fern-thread", "last_message": "Thursday it is"})
 
@@ -350,7 +352,160 @@ async def test_owner_input_in_oo_chat_answers_before_the_native_turn(root, monke
     monkeypatch.setattr(coding_agents, "_run_codex", native)
     routes = {"ws_input": run, "bot_turn": True, "rem_root": root,
               "trust_agent": SimpleNamespace(is_admin=lambda who: who == "fern", get_level=lambda who: "admin")}
-    await asyncio.wait_for(ws.run_ws_session(send, frames.get, route_handlers=routes, storage=storage,
-                           registry=ActiveSessionRegistry(), trust=None, enable_ping=False), timeout=10)
+    monkeypatch.setattr(task_questions, 'WRITE_WAIT_SECONDS', 0)
+    with maintenance_lock(root) if busy else nullcontext():
+        await asyncio.wait_for(ws.run_ws_session(send, frames.get, route_handlers=routes, storage=storage,
+                               registry=ActiveSessionRegistry(), trust=None, enable_ping=False), timeout=10)
+        if busy:
+            assert task_questions.pending(root)
+    if busy:
+        from connectonion.network.host.rem_http import approval_tick
+        await approval_tick(root, None, storage, 60, routes=routes)(task_records._at())
     assert storage.get("bot-correspondence").result == "Thursday it is"
     assert dict(task_records.read(root, task)["history"][-1]["keys"])["value"] == "Thursday"
+
+
+def test_unrelated_host_input_keeps_shared_reader_cache(root):
+    from connectonion.network.host.session.storage import Session, SessionStorage
+    from connectonion.rem import reader
+    storage = SessionStorage(root.parent / 'session_results.jsonl')
+    bots.provision(root, storage=storage, owner='fern')
+    reader.refresh(root, ('remote', 'shared'))
+    storage.save(Session(session_id='elsewhere', prompt='hello', status='done'))
+    for name in (reader.REMOTE_PAGE, reader.SHARED_PAGE):
+        assert reader.cached_page(root, name)[0]
+    rec = storage.get('bot-code')
+    rec.session['messages'].append({'role': 'assistant', 'content': 'New preview'})
+    storage.save(rec)
+    assert reader.cached_page(root, reader.SHARED_PAGE)[0] is None
+
+
+def test_provision_migrates_legacy_bot_chat_once(root):
+    import json
+    from connectonion.network.host.session.storage import SessionStorage
+    storage = SessionStorage(root.parent / 'session_results.jsonl')
+    path = root / '.state/bots/code/messages.jsonl'
+    path.parent.mkdir(parents=True)
+    rows = [{'kind': 'message', 'text': 'When?'}, {'role': 'bot', 'text': 'Tomorrow.'}]
+    path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+    for _ in range(2):
+        bots.provision(root, ['code'], defaults=False, storage=storage, owner='fern')
+    assert storage.get('bot-code').session['messages'] == [
+        {'role': 'user', 'content': 'When?'}, {'role': 'assistant', 'content': 'Tomorrow.'}]
+    assert not path.exists() and path.with_suffix('.migrated').is_file()
+
+
+def test_codex_rejects_unknown_provider(root):
+    bots.provision(root)
+    with pytest.raises(RemError, match='provider'):
+        bots.configure(root, 'bots/code', 'codex', 'imaginary', '')
+
+
+@pytest.mark.asyncio
+async def test_bot_retry_failure_keeps_clock_and_release(root, monkeypatch):
+    from connectonion.network.host import rem_http
+    from connectonion.rem import approvals, tasks
+    calls = []
+    def retry(*args):
+        calls.append('bots')
+        raise RemError('busy')
+    async def extra(at):
+        calls.append('extra')
+    monkeypatch.setattr(approvals, 'expire_asks', lambda *a: calls.append('expire'))
+    monkeypatch.setattr(approvals, 'release', lambda *a, **kw: calls.append('release'))
+    monkeypatch.setattr(tasks, 'retry_bot_queue', retry)
+    await rem_http.approval_tick(root, None, None, None, extra, routes={'bot_turn': True})(0)
+    assert calls == ['expire', 'release', 'bots', 'extra']
+
+
+def test_headless_runtime_approval_is_a_request_bound_todo(root):
+    import threading
+    from types import SimpleNamespace
+    from connectonion.network.host.session import ActiveSessionRegistry, SessionStorage
+    from connectonion.network.host.ws_router.agent_io import bot_turn
+    from connectonion.rem import task_questions
+
+    storage = SessionStorage(root.parent / 'session_results.jsonl')
+    bots.provision(root, storage=storage, owner='fern')
+    registry = ActiveSessionRegistry()
+    requested = threading.Event()
+    replies = []
+
+    def turn(store, prompt, io, *args, **kwargs):
+        io.send({'type': 'approval_needed', 'id': 'only-this-request', 'tool': 'calendar',
+                 'arguments': {'action': 'book table'}})
+        requested.set()
+        replies.append(io.receive())
+
+    routes = {'rem_root': root, 'trust_agent': SimpleNamespace(is_admin=lambda a: a == 'fern'), 'ws_input': turn}
+    bot_turn(routes, storage, registry, 'bot-code', 'Book lunch', local=True)
+    live = registry.get('bot-code')
+    try:
+        assert requested.wait(3)
+        card, = task_questions.pending(root)
+        assert 'calendar' in card['question'] and 'book table' in card['question']
+        assert not bot_turn(routes, storage, registry, 'bot-code', 'Unrelated handoff', local=True)
+        task_questions.answer(root, card['task'], card['revision'], 'Approve once',
+                              approval_io=lambda sid: registry.get(sid).io)
+        live.thread.join(2)
+        assert replies == [{'approved': True, 'scope': 'once'}]
+        assert live.status == 'connected' and not task_questions.pending(root)
+    finally:
+        live.io.request_interrupt()
+        live.thread.join(3)
+
+
+def test_runtime_decision_reopens_steering_and_orphans_expire(root):
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO, bot_turn
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.rem import task_questions
+    sid = 'bot-code'
+    storage = SessionStorage(root.parent / 'session_results.jsonl')
+    bots.provision(root, storage=storage, owner='fern')
+    io = BotApprovalIO(root, sid)
+    io.open_runtime_inputs()
+    registry = SimpleNamespace(get=lambda sid: SimpleNamespace(status='running', io=io, owner='fern'))
+    routes = {'rem_root': root, 'trust_agent': SimpleNamespace(is_admin=lambda a: a == 'fern')}
+    io.send({'type': 'approval_needed', 'id': 'first', 'tool': 'calendar'})
+    assert not bot_turn(routes, storage, registry, sid, 'queued work', local=True)
+    assert io.answer_request({'type': 'APPROVAL_RESPONSE', 'request_id': 'first', 'approved': False}) is None
+    assert bot_turn(routes, storage, registry, sid, 'queued work', local=True)
+    assert not task_questions.pending(root)
+    io.send({'type': 'approval_needed', 'id': 'second', 'tool': 'calendar'})
+    card, = task_questions.pending(root)
+    replacement = BotApprovalIO(root, sid)
+    replacement_turn = SimpleNamespace(status='running', io=replacement, owner='fern')
+    task_questions.expire_runtime_asks(root, SimpleNamespace(get=lambda sid: replacement_turn))
+    assert not task_questions.pending(root)
+    assert task_records.read(root, card['task'])['status'] == 'ignored'
+
+
+def test_migration_never_copies_owner_history_to_another_requester(root):
+    from connectonion.network.host.session import SessionStorage
+    storage = SessionStorage(root.parent / 'session_results.jsonl')
+    bots.seed(storage, 'bot-code', 'another-owner')
+    path = root / '.state/bots/code/messages.jsonl'
+    path.parent.mkdir(parents=True)
+    path.write_text('{"kind":"message","text":"private"}\n')
+    with pytest.raises(RemError, match='owner'):
+        bots.provision(root, ['code'], defaults=False, storage=storage, owner='fern')
+    assert path.is_file() and not storage.get('bot-code').session['messages']
+
+
+def test_real_a17_reply_follows_its_owner_across_offsets(root):
+    import json
+    from connectonion.network.host.session import SessionStorage
+    from connectonion.rem import tasks
+    from connectonion.rem.files import write_json
+    store = SessionStorage(root.parent / 'session_results.jsonl')
+    run = tasks.reserve(root, {'key': 'message:one', 'keys': ['message:one'], 'text': 'First?', 'title': 'First?'}, bot='bots/code')
+    folder = tasks.directory(root, run['id'])
+    (folder / 'result.md').write_text('Yes.')
+    write_json(folder / 'receipt.json', {**run, 'finished_at': '2026-12-01T00:04:00Z', 'result': 'completed'})
+    log = root / '.state/bots/code/messages.jsonl'
+    log.parent.mkdir(parents=True)
+    log.write_text(json.dumps({'kind': 'message', 'receipt': run['id'], 'text': 'First?',
+                               'at': '2026-12-01T11:02:00+11:00'}) + '\n{"unfinished":')
+    bots.provision(root, ['code'], storage=store, owner='fern')
+    assert [m['content'] for m in store.get('bot-code').session['messages']] == ['First?', 'Yes.']

@@ -85,6 +85,26 @@ def _words(block):
     return _section_parts(block)[0].rstrip("\n")
 
 
+def _section_hash(words):
+    return digest(re.sub(r"[ \t]+(?=\n|$)", "", PRIVACY_TAG.sub("", words)))
+
+
+def _with_privacy(source, translation):
+    """Apply today's line marks to reusable prose; keep already matching lines verbatim."""
+    originals = source.splitlines()
+    lines = translation.splitlines()
+    for index in range(max(len(originals), len(lines))):
+        marks = PRIVACY_TAG.findall(originals[index]) if index < len(originals) else []
+        old = PRIVACY_TAG.findall(lines[index]) if index < len(lines) else []
+        if marks == old:
+            continue
+        if marks and len(lines) != len(originals):
+            return None
+        bare = PRIVACY_TAG.sub("", lines[index]).rstrip()
+        lines[index] = " ".join([bare, *(m[0] for m in PRIVACY_TAG.finditer(originals[index]))]) if marks else bare
+    return "\n".join(lines)
+
+
 def _render(original, translated):
     """Use the canonical section order, spacing, source definitions and reader metadata."""
     out = []
@@ -94,7 +114,7 @@ def _render(original, translated):
         if not words:
             out.append(block)
             continue
-        lines = (translated[digest(words)].rstrip("\n") + raw[len(words):]).splitlines(keepends=True)
+        lines = (_with_privacy(words, translated[_section_hash(words)]) + raw[len(words):]).splitlines(keepends=True)
         for index, line in metadata:
             lines.insert(index, line)
         out.append("".join(lines))
@@ -102,7 +122,7 @@ def _render(original, translated):
 
 
 def _save(path, record, original, translation):
-    hashes = [digest(words) for block in _sections(original) if (words := _words(block))]
+    hashes = [_section_hash(words) for block in _sections(original) if (words := _words(block))]
     payload = "<!-- section hashes: " + " ".join(hashes) + " -->\n" + translation
     atomic_write(path, f"<!-- co rem translation of {record} sha256:{digest(payload)} -->\n" + payload)
 
@@ -136,13 +156,24 @@ def _load_sections(root, record, language, original, *, migrate=False):
             return {}, None
         if source == original:
             legacy = translation
-        hashes = [digest(words) for block in _sections(source) if (words := _words(block))]
+        hashes = [_section_hash(words) for block in _sections(source) if (words := _words(block))]
     parts = [words + "\n" for block in _sections(translation) if (words := _words(block))]
     if len(hashes) != len(parts):
         return {}, legacy
     if migrate and not index:
         _save(path, record, source, translation)
-    return dict(zip(hashes, parts)), legacy
+    reusable = dict(zip(hashes, parts))
+    result, unusable = {}, set()
+    for block in _sections(original):
+        words = _words(block)
+        key = _section_hash(words)
+        answer = reusable.get(key, reusable.get(digest(words)))
+        if answer is not None:
+            if _with_privacy(words, answer) is None:
+                unusable.add(key)
+            else:
+                result[key] = answer
+    return {k: v for k, v in result.items() if k not in unusable}, legacy
 
 
 def cached(root: Path, record: str, language: str) -> str | None:
@@ -153,7 +184,7 @@ def cached(root: Path, record: str, language: str) -> str | None:
     reusable, legacy = _load_sections(root, record, language, original)
     if legacy is not None:
         return legacy
-    if not reusable or any(digest(words) not in reusable for block in _sections(original) if (words := _words(block))):
+    if not reusable or any(_section_hash(words) not in reusable for block in _sections(original) if (words := _words(block))):
         return None
     return _render(original, reusable)
 
@@ -173,6 +204,11 @@ def index_legacy(root: Path, record: str, original: str):
                 legacy = not saved.readline().startswith("<!-- section hashes: ")
             if legacy:
                 _load_sections(root, record, entry.name, original, migrate=True)
+            elif PRIVACY_TAG.search(original):
+                # Reindex a pre-upgrade marked section while its exact source still exists.
+                translation = cached(root, record, entry.name)
+                if translation:
+                    _save(path, record, original, translation)
 
 
 def _reader_sources(text: str) -> str:
@@ -403,9 +439,9 @@ def prepare(root, record, language, *, directory, text=None, native=False):
     text = Notebook(root).read(record) if text is None else text
     reusable, _ = _load_sections(root, record, language, text)
     parts = [words for block in _sections(text) if (words := _words(block))]
-    if parts and title_left(record, parts[0], reusable.get(digest(parts[0]), ""), language):
-        reusable.pop(digest(parts[0]), None)
-    needed = [part for part in parts if digest(part) not in reusable]
+    if parts and title_left(record, parts[0], reusable.get(_section_hash(parts[0]), ""), language):
+        reusable.pop(_section_hash(parts[0]), None)
+    needed = [part for part in parts if _section_hash(part) not in reusable]
     prose = "\n\n".join(needed) + "\n"
     (directory / "page.md").write_text(prose, encoding="utf-8")
     terms = (owner_languages(root).get("english_terms") or []) if language.split("-")[0] == "zh" else []
@@ -451,7 +487,7 @@ def check(task, output):
         sections = dict(task["reusable"])
         for source, answer in zip(originals, answers):
             checked(source.rstrip(), answer.rstrip(), title_free=statement_title(task["record"]))
-            sections[digest(source.rstrip("\n"))] = answer.rstrip("\n") + "\n"
+            sections[_section_hash(source.rstrip("\n"))] = answer.rstrip("\n") + "\n"
         translation = _render(original, sections)
     path = translation_path(Path(task["root"]), task["record"], task["language"])
     _save(path, task["record"], original, translation)

@@ -268,12 +268,13 @@ def settle_last_activity(root: Path, text: str, items=()) -> str:
     if not value:
         return text
     day = value.split()[0]
-    after = text[:line.start()] + f"- Last activity: {value}" + text[line.end():]
+    from .tags import keep_privacy
+    after = text[:line.start()] + keep_privacy(line[0], f"- Last activity: {value}") + text[line.end():]
     # A model's old "quiet since" claim contradicts newer evidence; do not infer
     # another status from a date alone. Only touch this narrowly dated claim.
     span = _bounds(after, "Facts")
     body = re.sub(r"(?m)^- Status: quiet since (\d{4}-\d{2}-\d{2})[^\n]*$",
-                  lambda match: "- Status: Unknown" if match[1] < day else match[0], after[span[0]:span[1]])
+                  lambda match: keep_privacy(match[0], "- Status: Unknown") if match[1] < day else match[0], after[span[0]:span[1]])
     return after[:span[0]] + body + after[span[1]:]
 
 

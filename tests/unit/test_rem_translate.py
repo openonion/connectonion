@@ -712,3 +712,28 @@ def test_literal_source_heading_in_fence_is_part_of_the_changed_section(notebook
     task = tr.prepare(notebook, record, "zh", directory=notebook, text=PAGE.replace("## Sources", example + "## Sources"))
     assert example.rstrip() in task["prose"]
     assert "gmail:abc" not in task["prose"]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_title_privacy_migration_reuses_translation(notebook, monkeypatch, legacy):
+    from connectonion.rem import tags
+    record = 'people/avery-lin.md'
+    original = PAGE.replace('Avery Lin', 'Avery Lin [private]')
+    Notebook(notebook).write(record, original)
+    with monkeypatch.context() as patch:
+        if legacy:
+            patch.setattr(tr, '_section_hash', tr.digest)
+        tr._save(tr.translation_path(notebook, record, 'zh'), record, original,
+                 CHINESE.replace('Avery Lin', 'Avery Lin [private]'))
+    tags.migrate_privacy(notebook)
+    saved = tr.cached(notebook, record, 'zh')
+    assert saved and '创始人' in saved and '- Tags: personal' in saved and '[private]' not in saved
+
+
+def test_identical_sections_keep_their_own_translated_privacy_marks(notebook):
+    record = 'people/avery-lin.md'
+    page = '# Avery Lin\n\n## Role\nWriter [private]\n\n## Role\nWriter\n'
+    translated = page.replace('Writer', '作者')
+    Notebook(notebook).write(record, page)
+    tr._save(tr.translation_path(notebook, record, 'zh'), record, page, translated)
+    assert tr.cached(notebook, record, 'zh') == translated

@@ -1220,7 +1220,10 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
         prior_lines = set(snapshot.splitlines())
         added = "\n".join(line for line in proposed.splitlines() if line not in prior_lines and not re.match(r"^- \[W?\d+\]\s", line))
         citation_errors += retention_errors(added, text)
-        text = proposed
+        verified_values = {(label, value["value"]) for label, values in facts.parse(text, record).items()
+                           for value in values} if restored else set()
+        verified = [row for row in restored if (row["field"], row["value"]) in verified_values]
+        text, _ = facts.keep_extracted(record, proposed, verified)
     # Over the size limit, the oldest History moves to the page's archive, word for word (2026-11-19: an
     # append to a page already over the limit was refused on every repair). Losses are checked against
     # the page and what moved, so a moved quote or line is kept, not dropped.
@@ -1378,7 +1381,7 @@ def _write_page(notebook, record, text, items, *, receipt=None, preserve_text=Fa
     from .reader_model import _source_ids
     from .service import notebook_zone
     from .evidence import retain_research
-    if not preserve_text and record.startswith("people/"):
+    if record.startswith("people/"):
         from . import people_basics, store
         store.refresh(notebook.root)
         text = people_basics.fill(notebook, record, text)
@@ -1390,11 +1393,11 @@ def _write_page(notebook, record, text, items, *, receipt=None, preserve_text=Fa
         from .project_claim_review import original_items
 
         retain_wechat_originals(notebook.root, original_items(items), cited)
-    saved = text
+    dates = source_dates(notebook.root, text, items, notebook_zone(read_config(notebook.root, validated=False)))
+    saved = settle_sources(text, dates, preserve_numbers=preserve_text)
     if not preserve_text:
-        dates = source_dates(notebook.root, text, items, notebook_zone(read_config(notebook.root, validated=False)))
-        saved = trail_privacy_marks(collapse_repeated_markers(renumber_sources(settle_sources(text, dates))))
-    if not preserve_text and record.startswith("projects/"):
+        saved = trail_privacy_marks(collapse_repeated_markers(renumber_sources(saved)))
+    if record.startswith("projects/"):
         from .project_pages import settle_last_activity
         saved = settle_last_activity(notebook.root, saved, items)
     from .feedback import prepare_promotion
@@ -1404,7 +1407,7 @@ def _write_page(notebook, record, text, items, *, receipt=None, preserve_text=Fa
         write_json(receipt, {"record": record, "sha256": hashlib.sha256(saved.encode()).hexdigest()})
     prepare_promotion(notebook.root, record, saved, items)
     notebook.write(record, saved)
-    if not preserve_text and record.startswith(("people/", "orgs/")):
+    if record.startswith(("people/", "orgs/")):
         from .org_inference import infer, apply
         hierarchy_evidence = [row for item in items if item.get('role') == 'facts'
                               for row in item.get('facts', [])]
@@ -1414,7 +1417,7 @@ def _write_page(notebook, record, text, items, *, receipt=None, preserve_text=Fa
             prepare_promotion(notebook.root, record, final, items)
             if receipt:
                 write_json(receipt, {"record": record, "sha256": hashlib.sha256(final.encode()).hexdigest()})
-    if not preserve_text and record.startswith("people/"):
+    if record.startswith("people/"):
         store.refresh(notebook.root)
 
 
@@ -1883,7 +1886,7 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                        "Write at most one NEW page in the output notebook; do not modify an existing canonical page. "
                        if native else "This is a disposable notebook copy. Preserve all canonical headings, mapped metadata, diagrams and existing citations. ")
         prompt += f"\n\n## Output\nThe notebook root is {task_root}. "
-        if record:
+        if record and not (stage == "maintain" and not native and record.startswith(SUPPLEMENT_KINDS)):
             prompt += f"Update the existing page at {task_root / record}, preserving correct information. "
         if stage == "abstract" or stage == "maintain" and not native:
             prompt += "For an existing knowledge, skill, principle or decision, replace the working output file with the patch only. " + PATCH_NOTE

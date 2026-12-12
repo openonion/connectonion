@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlparse
 
 from . import facts
 from .files import Notebook, RemError
-from .tags import PRIVATE as PRIVATE_MARK, PRIVACY_LABELS, page_tags, privacy_marks
+from .tags import PRIVATE as PRIVATE_MARK, PRIVACY_LABELS, keep_privacy, page_tags, privacy_marks
 
 
 # The owner's own page has no "How the user writes to them" (#2008, #2156):
@@ -1537,6 +1537,12 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
         if old_title and new_title and old_title[1] != new_title[1]:
             errors.append('Preserve the exact skill invocation name as the page title')
     counts = Counter(re.findall(r'^## (.+)$', body, re.M))
+    if supplement:
+        # A patch targets the first occurrence and leaves existing sections in place.
+        prior = Counter(re.findall(r'^## (.+)$', prose(original), re.M))
+        for heading, count in counts.items():
+            if 1 < count <= prior[heading]:
+                counts[heading] = 1
     errors += [f'Missing section: {h}' if counts[h] == 0 else f'Section must occur once: {h}'
                for h in (() if abstract and record.startswith('knowledge/') else headings(record, owner)) if counts[h] != 1]
     errors += [f'Duplicate section: {h}' for h, n in counts.items() if n > 1]
@@ -2140,7 +2146,7 @@ def source_dates(root: Path, text: str, items: list[dict], zone) -> dict[str, st
             if re.fullmatch(r'\d{4}-\d{2}-\d{2}T[^\s]*(?:Z|[+-]\d{2}:?\d{2})', str(stamp))}
 
 
-def settle_sources(text: str, dates: dict[str, str]) -> str:
+def settle_sources(text: str, dates: dict[str, str], *, preserve_numbers=False) -> str:
     """One number per source, dated by its original rather than by the writer.
 
     The audit found the same mail listed twice with two dates, and dates the
@@ -2150,8 +2156,10 @@ def settle_sources(text: str, dates: dict[str, str]) -> str:
     if not marker:
         return text
     first, merge = {}, {}
-    for _, number, source, _ in SOURCE_LINE.findall(tail):
-        if source in first:
+    marks = collections.defaultdict(list)
+    for _, number, source, suffix in SOURCE_LINE.findall(tail):
+        marks[source].extend(m[0] for m in PRIVATE_MARK.finditer(suffix))
+        if source in first and not preserve_numbers:
             merge[number] = first[source]
         else:
             first[source] = number
@@ -2159,11 +2167,16 @@ def settle_sources(text: str, dates: dict[str, str]) -> str:
     def line(match):
         if match[2] in merge:
             return '\0'
+        value = match[0]
         if match[3] in dates:
-            return f'{match[1]}{match[3]} — {dates[match[3]]}'
-        return match[0]
+            value = f'{match[1]}{match[3]} — {dates[match[3]]}'
+            if preserve_numbers:
+                value += re.sub(r'^[ \t]+—[ \t]+\d{4}-\d{2}-\d{2}\b', '', match[4])
+        return keep_privacy(' '.join(marks[match[3]]), value)
 
     tail = SOURCE_LINE.sub(line, tail).replace('\0\n', '').replace('\0', '')
+    if not merge:
+        return head + marker + tail
     swap = lambda part: re.sub(r'\[(\d+)\](?!\()', lambda m: f'[{merge.get(m[1], m[1])}]', part)  # noqa: E731
     parts, last = [], 0
     for code in CODE.finditer(head):
@@ -2334,7 +2347,9 @@ def _patch_sections(text):
         if visible.startswith('## '):
             heading = visible[3:].strip()
             if heading in sections:
-                raise RemError('Ambiguous patch section: ' + heading)
+                heading = (heading, len(sections))
+        elif visible.startswith('Investigation:'):
+            heading = ('footer', len(sections))
         sections.setdefault(heading, []).append(line)
     return sections
 
@@ -2360,11 +2375,9 @@ def _retire(rows, line):
         raise RemError('Superseded must name one existing line in its section with a reason and citation: ' + line)
     index = matches[0]
     old_line = rows[index]
-    marks = {m[0] for m in PRIVATE_MARK.finditer(old_line)}
-    for mark in sorted(marks):
-        if not privacy_marks(mark) <= privacy_marks(line):
-            line += ' ' + mark
-    rows[index] = line + '\n'
+    original = PRIVATE_MARK.sub('', old_line).strip().removeprefix('- ').rstrip()
+    line = '- Superseded: ' + original + line[match.end(1):]
+    rows[index] = keep_privacy(old_line, line) + '\n'
     return old_line
 
 
@@ -2403,10 +2416,12 @@ def merge_patch(before, patch):
     protected = {}
     for heading, line in _patch_bullets(patch):
         if heading not in sections:
-            sources = sections.pop('Sources', None)
-            sections[heading] = ['\n', f'## {heading}\n']
-            if sources:
-                sections['Sources'] = sources
+            at = next((i for i, key in enumerate(sections) if key == 'Sources' or
+                       isinstance(key, tuple) and key[0] == 'footer'), len(sections))
+            entries = list(sections.items())
+            gap = [] if not at or ''.join(entries[at - 1][1]).endswith('\n\n') else ['\n']
+            entries.insert(at, (heading, [*gap, f'## {heading}\n', '\n']))
+            sections = dict(entries)
         rows = sections[heading]
         if heading == 'Sources':
             definition = re.match(r'^- \[(W?\d+)\]\s+\S', line)
@@ -2417,7 +2432,10 @@ def merge_patch(before, patch):
             if any(row.startswith(f'- [{definition[1]}] ') for row in rows):
                 raise RemError('Source number already defined: ' + line)
         elif line.startswith('- Superseded:'):
-            if any(PRIVATE_MARK.sub('', row).strip() == PRIVATE_MARK.sub('', line).strip() for row in rows):
+            incoming = SUPERSEDED.fullmatch(line)
+            if incoming and any((old := SUPERSEDED.fullmatch(row.strip())) and
+                                _line_key(old[1]) == _line_key(incoming[1]) and old.group(2, 3) == incoming.group(2, 3)
+                                for row in rows):
                 continue
             old_line = _retire(rows, line)
             field = CONTACT_LINE.match(old_line) if heading == 'Facts' else None
