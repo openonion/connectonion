@@ -167,7 +167,7 @@ def add_devices_app(rem, factory, handle):
         handle(ctx, operation,
                ["devices", "verify", "--help"], draw=draw)
 
-    @app.command("respond", hidden=True, cls=verbatim(name + " respond"))
+    @app.command("respond", cls=verbatim(name + " respond"))
     def respond(address: str, ssh_only: bool = typer.Option(False, "--ssh-only")):
         """Answer one device check on SSH standard input and output."""
         _check(address, ssh_only)

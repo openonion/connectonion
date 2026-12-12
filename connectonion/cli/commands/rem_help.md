@@ -2452,10 +2452,16 @@ Back:     co rem fleet
 ## co rem devices
 
 ```
-Find candidate devices through your connected Gmail account.
-Usage:    co rem devices scan [--nightly]
-          co rem devices verify ADDRESS --ssh HOST [--ssh-only] [--nightly]
-          co rem devices nightly [status|run|disable]
+Discover devices and verify selected peers now or overnight.
+Usage:    co rem devices COMMAND
+
+Commands:
+  scan     Publish a signed Gmail card and find other devices.
+  verify   Check both device keys over an existing SSH connection.
+  nightly  Inspect, run or disable recurring checks.
+  respond  Answer one check over SSH. Called by verify.
+
+Effects:  Only --nightly schedules checks. No command grants admin access.
 Example:  co rem devices scan --nightly
 Next:     co rem devices nightly --help
 Back:     co rem --help
