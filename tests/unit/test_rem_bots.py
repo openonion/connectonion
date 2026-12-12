@@ -509,3 +509,24 @@ def test_real_a17_reply_follows_its_owner_across_offsets(root):
                                'at': '2026-12-01T11:02:00+11:00'}) + '\n{"unfinished":')
     bots.provision(root, ['code'], storage=store, owner='fern')
     assert [m['content'] for m in store.get('bot-code').session['messages']] == ['First?', 'Yes.']
+
+
+def test_a_bot_turn_inside_a_tool_reads_runtime_input_through_the_revocable_view():
+    """2026-12-12, the owner's first message to a Bot: Codex failed with "'InterruptibleIO' object has no attribute
+    'pop_runtime_inputs'" — the tool's view of the IO did not pass the owner's mid-turn messages through."""
+    from connectonion.core.interrupt import InterruptibleIO
+
+    class Transport:
+        def __init__(self):
+            self.queued = [{"id": "m1", "prompt": "也看一下周三"}]
+
+        def pop_runtime_inputs(self):
+            taken, self.queued = self.queued, []
+            return taken
+
+    view = InterruptibleIO(Transport())
+    assert view.pop_runtime_inputs() == [{"id": "m1", "prompt": "也看一下周三"}]
+    assert view.pop_runtime_inputs() == []
+    view.cancel()
+    assert view.pop_runtime_inputs() == []
+    assert InterruptibleIO(object()).pop_runtime_inputs() == []
