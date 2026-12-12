@@ -349,7 +349,17 @@ def configure_bot_sessions(routes, storage, registry, directory, address):
             return None
         return session_owner(bots.seed(storage, session_id, owner, root))
 
+    def claim(session_id, address):
+        """The admin who opens a Bot's chat holds it now (#3726): one conversation for the Host, carried by whichever
+        of the owner's devices is talking, so every per-owner check of the Host (mode, workroom, sync) admits it."""
+        if not trust.is_admin(address) or not ensure_owner(session_id):
+            return None
+        held = lambda record: record.model_copy(update={"session": {**record.session,
+                                                                   "requester": {"address": address, "level": "admin"}}})
+        return session_owner(storage.atomic_update(session_id, held))
+
     routes.update(bot_turn=partial(bot_turn, routes, storage, registry), ensure_bot_owner=ensure_owner,
+                  claim_bot_session=claim,
                   bot_storage=storage, bot_registry=registry, bot_trust_dir=trust._co_dir)
     owner = bots.host_owner(trust._co_dir)
     if owner and root.is_dir() and trust.is_admin(owner):

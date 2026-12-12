@@ -323,9 +323,16 @@ class TestABotSessionBelongsToTheHost:
         async def send_msg(msg):
             pass
 
+        def claim(session_id, address):
+            # rem_http.configure_bot_sessions' claim: the admin who opens the chat holds it now.
+            held = lambda record: record.model_copy(update={"session": {**record.session,
+                                                                       "requester": {"address": address, "level": "admin"}}})
+            return storage.atomic_update(session_id, held).session["requester"]["address"]
+
         asyncio.run(establish_connection({"session_id": "bot-correspondence"}, caller, send_msg, conn, storage,
                                          ActiveSessionRegistry(),
-                                         {"agent_metadata": {"name": "t"}, "bot_turn": object(), "trust_agent": trust}))
+                                         {"agent_metadata": {"name": "t"}, "bot_turn": object(), "trust_agent": trust,
+                                          "claim_bot_session": claim}))
         return conn
 
     def _seed(self, storage, owner):
@@ -333,9 +340,12 @@ class TestABotSessionBelongsToTheHost:
                              session={"messages": [], "iteration": 0, "updated": 1_000_000.0,
                                       "requester": {"address": owner, "level": "admin"}}))
 
-    def test_a_second_admin_joins_the_same_bot_session(self, storage):
+    def test_a_second_admin_joins_the_same_bot_session_and_holds_it(self, storage):
+        from connectonion.network.host.session import session_owner
+
         self._seed(storage, owner=A)
         assert self._connect(B, storage, admins={A, B})["session_id"] == "bot-correspondence"
+        assert session_owner(storage.get("bot-correspondence")) == B   # mode, workroom and sync now admit this device
 
     def test_a_caller_who_is_not_an_admin_gets_a_new_session(self, storage):
         self._seed(storage, owner=A)
