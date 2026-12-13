@@ -1,6 +1,81 @@
 # Discord CLI (`co discord`)
 
-> **Experimental.** `co discord` was tested against fakes, not yet a live bot or a live user account. Edit, delete and react are not implemented and say so.
+**Experimental.** Use a bot for server administration. A linked personal
+account only changes the inbox identity. Run `co discord bot` to check the
+management identity and `co discord check` to check the inbox.
+
+## Connect a server
+
+1. Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications).
+2. Run `co discord setup` to check the destination. Then run
+   `co discord setup --yes` and paste the bot token into the hidden prompt.
+   After verification this replaces `DISCORD_BOT_TOKEN` in the selected env
+   file (normally `~/.co/keys.env`). A shell override must be unset first.
+3. Open the install link from setup or `co discord bot`, choose the server,
+   and grant the permissions you need in Server Settings. The link requests
+   zero additional permissions. For role changes, place the bot's role above
+   the roles it manages. Listing members requires Server Members Intent.
+4. Run `co discord server list`. Substitute the IDs from your results in the
+   examples below. Server commands work without the inbox listener.
+
+| Goal | Start here |
+| --- | --- |
+| Inspect a server, audit log, events, active threads or emoji | `co discord server --help` |
+| Manage channels and categories, read history, pin or send messages | `co discord channel --help` |
+| Create, edit or delete roles | `co discord role --help` |
+| Assign roles, set nicknames and timeouts, kick, ban or unban | `co discord member --help` |
+| List, create or revoke invites | `co discord invite --help` |
+
+## Preview, apply and verify
+
+Every bot management change previews offline unless you add `--yes`.
+A preview checks local arguments only. Discord checks access when you apply.
+Check the target ID before confirming. **Inbox `send` and `reply` send immediately.**
+
+```bash
+co discord server list
+co discord channel list 123
+co discord channel create 123 notes --reason "Weekly meeting notes"
+co discord channel create 123 notes --reason "Weekly meeting notes" --yes
+co discord channel list 123 --json
+```
+
+```bash
+co discord member list 123 --limit 50
+co discord role list 123
+co discord member grant 123 345 456
+co discord member show 123 345
+co discord member timeout 123 345 10
+co discord member timeout 123 345 0
+co discord invite create 234 --uses 1 --hours 24
+```
+
+A role edit with `--permissions` replaces the full decimal permission bitfield.
+Grant and revoke change one membership at a time. A zero-minute timeout clears
+it. Banning a user preserves message history. Treat invite codes as private.
+
+```bash
+co discord channel history 234 --limit 20
+co discord channel send 234 "New release"
+co discord edit 345 "Updated release" --channel 234
+co discord react 345 "👍" --channel 234
+co discord react 345 "👍" --channel 234 --remove
+co discord channel pin 234 345
+co discord delete 345 --channel 234
+```
+
+Use `--channel` with a message ID from live history. Without it the CLI looks
+up the channel in the local inbox logs. Only the author can edit a message.
+Deleting someone else's message requires Manage Messages. Channel history
+and server lists return a single page. Check the command's help for the cursor.
+
+All management commands accept `--json`, with a single result on stdout and
+guidance on stderr. Exit 0 includes previews. Exit 1 means a request or save
+failed, 2 means invalid input, and 3 means the bot token is missing. For a
+timeout, check the server before repeating a write. For HTTP 429 wait for the
+reported delay. The CLI never retries a management write automatically.
+
+## Inbox
 
 Turn a Discord bot you own, or (experimental, against Discord's terms) your
 own account, into a directory of files. Every message the bot
@@ -24,7 +99,7 @@ co discord log -f                        # everything, as it arrives
 The listener dials out to Discord's Gateway, so there is no public endpoint to
 open, and no OpenOnion credential is involved.
 
-## Setup
+### Bot inbox setup
 
 1. Create an application at <https://discord.com/developers/applications>, then
    add a bot to it on the **Bot** page.
@@ -50,7 +125,7 @@ never written into the inbox, and never included in an error. `co status` and
 > terms forbid it ([support article 115002192352](https://support.discord.com/hc/articles/115002192352)),
 > and Discord can limit or terminate the account for it. **Link a throwaway
 > account first** and run it for a week or two before you link the one you
-> care about. This mode has not yet been run against a real Discord account.
+> care about.
 
 ```bash
 co discord link --yes                 # shows a QR; scan it with the Discord phone app
@@ -70,8 +145,8 @@ two clients is what gets accounts flagged.
 
 The token is kept in `~/.co/inbox/discord/user-session.json`, readable only by
 you (mode 0600). It is full access to the account. Delete the file to unlink.
-While it exists, every `co discord` verb acts as that account instead of the
-bot, and `check` and `listen` say which one they act as.
+While it exists, inbox operations use the linked account. Server management,
+`channel send`, `edit`, `delete` and `react` always use the bot.
 
 What it does and does not do:
 
@@ -125,9 +200,6 @@ A reply carries a nonce derived from the message and the text, so a reply that
 is retried after a timeout returns the message Discord already posted rather
 than posting it twice. `co discord reply --again` is a deliberate second post
 and gets a fresh one.
-
-`co discord edit`, `delete` and `react` exist so the verbs match every other
-provider, and say plainly that they are not wired up for Discord yet.
 
 ## When the connection drops
 

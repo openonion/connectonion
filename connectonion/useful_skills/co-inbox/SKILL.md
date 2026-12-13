@@ -12,9 +12,12 @@ read them. Nothing here knows what an agent is.
 a clean hour, and `consume` runs commands whose own failures it reports on
 stderr while continuing.
 
-`co discord …` takes the same verbs for a Discord bot (`DISCORD_BOT_TOKEN`,
-Message Content intent on). Its ids are Discord's message ids and its chat is
-the channel id. See docs/cli/discord.md.
+For Discord, check the inbox identity with `co discord check` before sending.
+Inbox send and reply act immediately and can use a linked personal account.
+Use `co discord setup` and `co discord server list` for bot administration.
+Follow `co discord --help` to channel, member, role and invite management.
+Bot changes including edit, delete and react preview until `--yes`. Check
+the target and confirm the result with a fresh read. See docs/cli/discord.md.
 
 `co slack …` (experimental) takes the same verbs for a Slack app over Socket
 Mode (`SLACK_APP_TOKEN` xapp- and `SLACK_BOT_TOKEN` xoxb-). Its ids are

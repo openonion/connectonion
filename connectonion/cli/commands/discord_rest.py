@@ -1,7 +1,7 @@
 """Bot-only Discord REST operations and terminal output for the management CLI."""
 
 import json
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import typer
 
@@ -155,14 +155,16 @@ def read(path, title, tip, as_json, *, key=None, **params):
 def write(method, path, tip, yes, as_json, body=None, reason=None):
     if not yes:
         data = {"preview": True, "method": method, "path": path, "body": body, "reason": reason}
-        command = "co " + get_current_context().command_path.split(" ", 1)[1]
+        ctx = get_current_context()
+        command = "co " + ctx.command_path.split(" ", 1)[1]
         tip = f"{command} --help"
         if not as_json:
-            style.console().print(f"Preview · {command} as bot · add --yes to apply", style="co.warn")
-            data = {"target": path, **(body or {}), "reason": reason}
+            action = command + (" --remove" if ctx.params.get("remove") else "")
+            style.console().print(f"Preview · {action} as bot · add --yes to apply", style="co.warn")
+            data = {"target": unquote(path), **(body or {}), "reason": reason}
             data.pop("allowed_mentions", None)
-            for key in ("nick", "communication_disabled_until"):
-                if key in data and data[key] is None:
+            for key in ("nick", "communication_disabled_until", "topic"):
+                if key in data and data[key] in (None, ""):
                     data[key] = "(clear)"
     else:
         data = request(method, path, body=body, reason=reason)

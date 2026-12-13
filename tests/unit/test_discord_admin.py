@@ -209,3 +209,13 @@ def test_preview_without_token_and_network_failure(http, monkeypatch):
     monkeypatch.setattr(requests, "request", offline)
     result = run("server", "list", code=1)
     assert "Timeout" in result.stderr and "test-bot" not in result.output
+
+
+def test_preview_distinguishes_opposite_actions_and_empty_topics(http):
+    args = ["react", "234", "👍", "--channel", "123"]
+    add = run(*args).stdout
+    remove = run(*args, "--remove").stdout
+    assert "👍" in add and "--remove" not in add
+    assert "👍" in remove and "--remove" in remove
+    assert "(clear)" in run("channel", "edit", "123", "--topic", "").stdout
+    assert not http[0]
