@@ -373,3 +373,20 @@ def test_older_history_cannot_reassign_a_citation_or_legacy_retry(tmp_path, monk
     sub["since"] = earlier["at"]
     with pytest.raises(RemError, match="missing original"):
         chat.retry_material(retry, root=tmp_path)
+
+
+def test_grouped_wechat_definitions_keep_every_original(tmp_path):
+    from connectonion.rem.files import Notebook
+    from connectonion.rem.page_review import normalize_numbered_sources
+    from connectonion.rem.project_claim_review import packet
+
+    ids = ["wechat:" + str(n) * 12 for n in (1, 2, 3)]
+    items = [{"source": source, "text": str(n)} for n, source in enumerate(ids)]
+    page = ("# Mara\n\nAn exchange [1]. Link [1](url). Code `rows[1]`.\n\n## Sources\n"
+            f"- [1] {ids[0]} — 2026-09-23; {ids[1]} — 2026-09-24; {ids[2]} — 2026-09-24\n"
+            f"- [2] {ids[2]} — 2026-09-24\n")
+    fixed = normalize_numbered_sources(page)
+    audit, missing = packet(Notebook(tmp_path), fixed, items=items)
+    assert not missing and {s["source_id"] for s in audit["sources"]} == set(ids)
+    assert "An exchange [1][3][2]. Link [1](url). Code `rows[1]`." in fixed
+    assert fixed.count(ids[2]) == 1 and normalize_numbered_sources(fixed) == fixed

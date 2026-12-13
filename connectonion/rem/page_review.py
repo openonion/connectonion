@@ -538,6 +538,14 @@ def drop_uncited_sources(text: str) -> str:
 CODE = re.compile(r'```.*?```|`[^`\n]*`', re.S)
 
 
+def _outside_code(text, swap):
+    parts, last = [], 0
+    for code in CODE.finditer(text):
+        parts += [swap(text[last:code.start()]), code[0]]
+        last = code.end()
+    return ''.join(parts) + swap(text[last:])
+
+
 def renumber_sources(text: str) -> str:
     """Number the kept Sources 1, 2, 3... and their citations to match.
 
@@ -552,11 +560,7 @@ def renumber_sources(text: str) -> str:
         return text
     swap = lambda prose: re.sub(r'\[(\d+)\](?!\()',  # noqa: E731
                                 lambda m: f'[{order.get(int(m[1]), m[1])}]', prose)
-    parts, last = [], 0
-    for code in CODE.finditer(text):
-        parts += [swap(text[last:code.start()]), code[0]]
-        last = code.end()
-    return ''.join(parts) + swap(text[last:])
+    return _outside_code(text, swap)
 
 
 LEADING_MARK = re.compile(r'^([ \t]*(?:[-*][ \t]+)?)([\[［]#?(?:personal|sensitive|private)[\]］])[ \t]*(\S[^\n]*?)'
@@ -589,11 +593,7 @@ def collapse_repeated_markers(text: str) -> str:
     # Briar and Kenji's pages repeated citations after sources merged (2026-10-16).
     swap = lambda prose: re.sub(r'\[\d+\](?!\()(?: ?\[\d+\](?!\())*',  # noqa: E731
                                 lambda m: ''.join(dict.fromkeys(re.findall(r'\[\d+\]', m[0]))), prose)
-    parts, last = [], 0
-    for code in CODE.finditer(text):
-        parts += [swap(text[last:code.start()]), code[0]]
-        last = code.end()
-    return ''.join(parts) + swap(text[last:])
+    return _outside_code(text, swap)
 
 
 # Every `investigation:` item is the run's own context, never the subject's
@@ -695,6 +695,37 @@ def merge_duplicate_definitions(text: str) -> str:
     return text[:section.start(1)] + ''.join(kept) + text[section.end(1):]
 
 
+def _split_wechat_sources(head: str, sources: str) -> tuple[str, str]:
+    """A grouped definition would give the reviewer only the first message."""
+    from .reader_model import SOURCE
+    entry = r'wechat:[0-9a-f]{12}(?:[ \t]+[—–][ \t]+\d{4}-\d{2}-\d{2})?'
+    grouped = re.compile(rf'(?m)^([ \t]*- \[(\d+)\] )({entry}(?:;[ \t]*{entry})+)[ \t]*$')
+    if not grouped.search(sources):
+        return head, sources
+    labels = {key: n for n, key in SOURCE.findall(sources)}
+    counter = iter(range(1 + max(map(int, re.findall(r'\[(\d+)\]', head + sources))), 10 ** 6))
+    replacements = {}
+
+    def split(match):
+        first, *rest = re.split(r';[ \t]*', match[3])
+        lines, markers = [match[1] + first], [match[2]]
+        for definition in rest:
+            source = definition.split()[0]
+            if source not in labels:
+                labels[source] = str(next(counter))
+                lines.append(f'- [{labels[source]}] {definition}')
+            markers.append(labels[source])
+        replacements[match[2]] = ''.join(f'[{n}]' for n in dict.fromkeys(markers))
+        return '\n'.join(lines)
+
+    sources = grouped.sub(split, sources)
+
+    def expand(part):
+        return re.sub(r'\[(\d+)\](?!\()', lambda m: replacements.get(m[1], m[0]), part)
+
+    return _outside_code(head, expand), sources
+
+
 def normalize_numbered_sources(text: str) -> str:
     """Accept Markdown's numbered-list spelling for an otherwise valid citation.
 
@@ -714,6 +745,7 @@ def normalize_numbered_sources(text: str) -> str:
     sources = re.sub(r'(?m)^([ \t]*)(\d+)\.[ \t]+', r'\1- [\2] ', sources)
     # `- [3] \`git:…\`` is the same id: 7 real git citations were dropped for the backticks (v192b3).
     sources = re.sub(r'(?m)^([ \t]*- (?:\[W?\d+\][ \t]*:?[ \t]*)?)`([^`\n]+)`', r'\1\2', sources)
+    head, sources = _split_wechat_sources(head, sources)
     return number_inline_sources(head + marker + sources + rest)
 
 
