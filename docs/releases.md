@@ -37,6 +37,8 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
+Preview **1.9.8a26** shows WeChat collection progress and keeps distinct messages that share a local number. [Preview notes](releases/1.9.8a26.md).
+
 Preview **1.9.8a25** lets REM finish a citation review when the original message contains a blank line. [Preview notes](releases/1.9.8a25.md).
 
 Preview **1.9.8a24** preserves completed REM reviews during Codex archive delays and keeps original WeChat messages available for a retry. [Preview notes](releases/1.9.8a24.md).

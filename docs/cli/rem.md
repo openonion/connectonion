@@ -4618,6 +4618,13 @@ chats and keeps friends with no readable messages waiting for evidence. A new
 chat can wake a known person, including when it synced to the Mac after the
 last round started. WeChat only includes groups explicitly chosen and approved.
 
+Run `co rem collect --source wechat --dry-run` to see collected message IDs and
+chats with saved progress. The dry run reads only the checkpoint. The mail queue
+counts listed mail separately. Run `co rem collect --source wechat` to process
+one more batch. A saved checkpoint can include a page still awaiting review.
+Messages with a reused local number and a different time have distinct citations.
+Manual and scheduled batches keep the originals available during review.
+
 Person investigation uses the mapped WeChat handle to read both sides of a
 direct chat. Recent WeChat activity counts toward automatic deepening. Enrich
 follows open leads and Muse studies the evidence and previous questions.
