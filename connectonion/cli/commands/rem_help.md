@@ -2546,7 +2546,7 @@ Back:     co rem devices --help
 ## co rem devices verify
 
 ```
-Verify two live device keys and the same Google account over existing SSH access.
+Verify two live device keys and their selected mailbox over existing SSH access.
 Usage:    co rem devices verify ADDRESS --ssh HOST [--ssh-only|--outlook] [--nightly]
 Example:  co rem devices verify <full-peer-address> --ssh onion@parrot.local
 Use --outlook to check Microsoft accounts and Outlook cards instead of Google.
@@ -2567,10 +2567,10 @@ Back:     co rem devices --help
 ## co rem devices scan
 
 ```
-Publish this device's card and look for other devices in your Gmail drafts.
+Publish a signed card and find other devices in your Gmail or Outlook drafts.
 Usage:    co rem devices scan [--nightly] [--outlook]
 Example:  co rem devices scan
-          co rem --json devices scan
+          co rem devices scan --outlook
 Run it on two distinct devices after connecting the same Gmail account with co auth google.
 Run it again on the first device to see the second device's card.
 Use --outlook on both to use their own Microsoft Drafts instead. This needs
@@ -2578,11 +2578,11 @@ Mail.ReadWrite. An unattended read-only mailbox connection cannot publish cards.
 Answer in Today or use mine or not-mine with the full address. The next scan
 publishes your decision. Only pinned or already owned keys may propagate decisions.
 Output:   Card created, updated, or unchanged. Each candidate shows its full address
-          and local Task ID under the notebook’s tasks/ folder. Invalid cards are counted.
-Effects:  Writes one signed card without recipients into Gmail Drafts and one
+          and any local Task ID. Invalid cards are counted.
+Effects:  Writes one signed card without recipients into the chosen Drafts folder and one
           pending local Task per device. No email is sent. Discovery grants no access.
 Undo:     Delete this device's “ConnectOnion REM device card (do not send)” draft
-          in Gmail. Match the address in its body to “Your Gmail device card” above.
+          in the same mailbox. Match the public address in its body to this device.
           Local Tasks remain. Add --nightly to repeat discovery daily.
           Stop all recurring device checks with co rem devices nightly disable.
 Next:     co rem devices scan

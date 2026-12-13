@@ -168,3 +168,29 @@ def test_owner_decline_suppresses_new_asks_even_after_scan(tmp_path):
     task_questions.answer(tmp_path, card["task"], card["revision"], "不是")
     assert discovery.scan(tmp_path, box, a, "A")["devices"][0]["status"] == "revoked"
     assert not task_questions.pending(tmp_path)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_revocation_beats_pin_and_silences_a_revoked_source(tmp_path, reverse):
+    from connectonion.rem import device_ownership as ownership
+
+    me, trusted, revoked, survivor, pinned, pending = [key() for _ in range(6)]
+    box = Box()
+    now = datetime.now(timezone.utc)
+    box.drafts["pending"] = discovery.encode_card(pending, "Pending", box.account_id(), now)
+    discovery.scan(tmp_path, box, me, "me", at=now)
+    for peer in (trusted, revoked, survivor):
+        ownership.decide(tmp_path, me["address"], peer["address"], "mine")
+    ownership.decide(tmp_path, me["address"], pinned["address"], "pin")
+    box.drafts["trusted"] = discovery.encode_card(
+        trusted, "Trusted", box.account_id(), now, not_mine=[d["address"] for d in (revoked, pinned, pending)])
+    box.drafts["revoked"] = discovery.encode_card(
+        revoked, "Revoked", box.account_id(), now, not_mine=[survivor["address"]])
+    box.drafts["pinned"] = discovery.encode_card(pinned, "Pinned", box.account_id(), now, mine=[me["address"]])
+    if reverse:
+        box.drafts = dict(reversed(box.drafts.items()))
+    discovery.scan(tmp_path, box, me, "me", at=now)
+    data = ownership.state(tmp_path, me["address"])
+    assert set(data["not_mine"]) == {peer["address"] for peer in (revoked, pinned, pending)}
+    assert ownership.is_mine(tmp_path, me["address"], survivor["address"])
+    assert not task_questions.pending(tmp_path)

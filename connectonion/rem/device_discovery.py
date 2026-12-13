@@ -122,6 +122,41 @@ def _questions(root, local, cards, account, data):
     return devices, deferred
 
 
+def _cycle(sources, cards):
+    """Follow one objection backwards until it repeats. Ignore outgoing claims by that cycle."""
+    path = []
+    peer = min(sources)
+    while peer not in path:
+        path.append(peer)
+        peer = min(key for key in sources if key != peer and peer in cards[key]["not_mine"])
+    return path[path.index(peer):]
+
+
+def _revocations(root, local, data, cards):
+    """Apply independent revocations first. A barred signer cannot veto another device in the same scan."""
+    sources = {peer for peer in cards if peer in data["mine"] and ownership.is_mine(root, local, peer)}
+    while sources:
+        challenged = {target for peer in sources for target in cards[peer]["not_mine"] if target != peer}
+        ready = sources - challenged
+        if not ready:
+            # In a cycle quarantine participating keys, without applying their claims about outsiders.
+            for peer in _cycle(sources, cards):
+                ownership.apply(root, local, peer, data, "not-mine", "conflicting device cards")
+            sources.intersection_update(data["mine"])
+            continue
+        for peer in ready:
+            card = cards[peer]
+            targets = card["not_mine"]
+            if local in targets or peer in targets:
+                targets = [peer]
+            for target in targets:
+                if not ownership.is_mine(root, local, peer):
+                    break
+                if target in data["mine"] or target in data["pins"] or target in data["pending"]:
+                    ownership.apply(root, local, target, data, "not-mine", f"card:{peer}#{card['seq']}")
+        sources = (sources - ready).intersection(data["mine"])
+
+
 def _receive(root, local, data, cards, sequences, at):
     for peer, card in list(cards.items()):
         if card["seq"] < sequences.get(peer, 0) or at - card["seen"] >= timedelta(hours=36):
@@ -129,13 +164,7 @@ def _receive(root, local, data, cards, sequences, at):
             continue
         if peer in data["pins"] or peer in data["mine"] or peer in data["pending"] or peer in data["not_mine"]:
             sequences[peer] = card["seq"]
-    trusted = [peer for peer in cards if ownership.is_mine(root, local, peer)]
-    for peer in trusted:
-        card = cards[peer]
-        for revoked in card["not_mine"]:
-            target = peer if revoked == local else revoked
-            if target in data["mine"]:
-                ownership.apply(root, local, target, data, "not-mine", f"card:{peer}#{card['seq']}")
+    _revocations(root, local, data, cards)
     for peer, card in cards.items():
         if (peer in data["pins"] and peer not in data["not_mine"]
                 and local in card["mine"] and local not in card["not_mine"]):
