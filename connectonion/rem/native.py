@@ -1326,14 +1326,14 @@ def _audit_instructions(root, task, text):
 
 def _request_review(root, task, result):
     result = {**result, "needs_review": _audit_instructions(root, task, result["needs_review"])}
+    # A repair can resubmit an unchanged page with an audit still in progress.
+    task["stage"] = "claim-audit"
+    task["instructions"], task["candidate"] = result["needs_review"], result["candidate"]
     if result.get("continue_review"):
-        task["instructions"] = result["needs_review"]
         _write_instructions(task)
         return _continue_review(root, task, result["continue_review"])
     directory = Path(task["directory"])
     task["review_unreserved"] = True
-    task["stage"] = "claim-audit"
-    task["instructions"], task["candidate"] = result["needs_review"], result["candidate"]
     _log(root, task, "pending", stage=task["render_stage"], pending_review=True)
     atomic_write(directory / "audit-instructions.md", task["instructions"])
     _write_instructions(task)
