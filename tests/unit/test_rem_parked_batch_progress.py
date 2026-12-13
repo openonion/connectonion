@@ -162,6 +162,8 @@ def test_old_parked_chat_reopens_only_its_originals(notebook, monkeypatch):
     monkeypatch.setattr(service, "subscriptions", lambda root: {"wechat": {"enabled": True, "consented": True}})
     monkeypatch.setattr(chat, "wechat_window", lambda sub, start: [message, {**message, "source": "wechat:000000000000"}])
     assert service_retry(notebook, {"material": items})["material"] == [message]
+    # A refusal after recovery can leave both the old pointer and the newly read rows.
+    assert service_retry(notebook, {"material": [*items, message]})["material"] == [message]
 
 
 @pytest.mark.parametrize("enabled", [False, True])

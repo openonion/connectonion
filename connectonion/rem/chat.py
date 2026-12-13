@@ -261,6 +261,7 @@ def retry_material(items, *, root=None):
     wanted = set(digest["sources"])
     messages = {m["source"]: m for item in files for m in read_json(Path(item["file"]), [])
                 if m.get("source") in wanted}
+    messages.update({m["source"]: m for m in items if m.get("source") in wanted})
     if root is not None and wanted - messages.keys():
         # A 1.9.8a22 ledger may outlive its evidence file. Use only
         # currently authorized messages matching the original IDs.
@@ -275,7 +276,8 @@ def retry_material(items, *, root=None):
             raise RemError(f"WeChat retry is missing original messages ({len(missing)}). "
                            "Check source access and sync WeChat for Mac before retrying.")
         return items  # keep the digest and its IDs for a later retry
-    return [*messages.values(), *(i for i in items if i is not digest and i not in files)]
+    other = [i for i in items if i is not digest and i not in files and i.get("source") not in wanted]
+    return [*messages.values(), *other]
 
 
 def retain_wechat_originals(root: Path, items: list[dict], cited: set[str]) -> None:

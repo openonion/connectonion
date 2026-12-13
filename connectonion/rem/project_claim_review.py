@@ -60,6 +60,13 @@ def packet(notebook, candidate: str, record: str | None = None, items=(), remove
     # A mail the turn was handed but the archive does not hold is still an original.
     contexts = {item["source"]: {"excerpt": item["text"], "truncated": False} for item in originals
                 if item.get("source") and isinstance(item.get("text"), str) and item["text"].strip()}
+    # Newly gathered chats have no retained context yet. The reviewer needs
+    # the sender and time to distinguish a request from the owner's reply.
+    from .chat import WECHAT_CITATION
+    for item in originals:
+        key = item.get("source")
+        if key in contexts and WECHAT_CITATION.fullmatch(key):
+            contexts[key].update(sender=item.get("speaker", ""), time=item.get("timestamp", ""))
     contexts.update({source: context for source, context in cited_context(notebook.root, [{"text": candidate}]).items()
                      if context.get("excerpt", "").strip()})
     sources, missing, unretained, unavailable = [], [], [], []

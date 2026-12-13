@@ -181,7 +181,10 @@ def test_direct_chat_prepares_the_existing_page_and_checkpoints_once(tmp_path, m
     page = f"# Mara\n\n## Sources\n- [1] {originals[0]['source']} — 2026-11-20\n"
     audit, missing = packet(book, page, items=task["task"]["items"])
     assert not missing
-    assert audit["sources"][0]["context"]["excerpt"] == originals[0]["text"]
+    context = audit["sources"][0]["context"]
+    assert context["excerpt"] == originals[0]["text"]
+    assert context["sender"] == originals[0]["speaker"]
+    assert context["time"] == originals[0]["timestamp"]
     assert task["record"] == record
     assert task["task"]["before"] == {record: book.read(record)}
     assert not read_json(state_path(tmp_path, "progress.json"), {}).get("wechat")
