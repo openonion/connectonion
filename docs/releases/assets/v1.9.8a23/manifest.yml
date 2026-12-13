@@ -5,21 +5,21 @@ images:
     caption: "The selected Bot and its question stay in view."
     scenario: "Open the correspondence Bot with a pending question."
     viewport: "1440x900, light"
-    commit: 6b3a28ff3
+    commit: 12d213f07
     source_run: "Local Chrome with a synthetic REM notebook on 2026-12-14."
   - file: list.png
     alt: "Phone list of Bots with avatars and question previews"
     caption: "The list opens first on a phone."
     scenario: "Browse Bots before choosing a conversation."
     viewport: "390x844, light"
-    commit: 6b3a28ff3
+    commit: 12d213f07
     source_run: "Local Chrome with a synthetic REM notebook on 2026-12-14."
   - file: question.png
     alt: "Phone chat with two answers for a pending question"
     caption: "The owner can answer the question directly in chat."
     scenario: "Open a question in dark mode."
     viewport: "390x844, dark"
-    commit: 6b3a28ff3
+    commit: 12d213f07
     source_run: "Local Chrome with a synthetic REM notebook on 2026-12-14."
   - file: before.png
     alt: "Earlier desktop Bot list with short role descriptions"
