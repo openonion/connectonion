@@ -38,7 +38,7 @@ def _metadata(client, provider, identity):
 
 def _fetch(root, source, metadata):
     provider, _, identity = source.partition(':')
-    subscription = service.subscriptions(root).get(provider, {})
+    subscription = service.collection_sources(root).get(provider, {})
     if not subscription.get('enabled') or not subscription.get('consented') or subscription.get('unsubscribed'):
         return f'{provider.title()} read consent is not active for this mailbox.'
     missing = read_json(missing_mail_path(root, provider, identity), {})

@@ -37,21 +37,7 @@ class GmailDeviceCards:
         self.service = gmail._get_service()
 
     def account_id(self):
-        # Both calls use the same OAuth grant. The email checks that the mailbox
-        # is that login's own mailbox; the signed card carries only the stable ID.
-        response, raw = self.service._http.request(USERINFO, redirections=0)
-        if response.status != 200:
-            raise RemError(f"Google account identity lookup failed (HTTP {response.status}). Run co auth google.")
-        try:
-            profile = json.loads(raw)
-            subject, email = profile["id"], profile["email"]
-        except (ValueError, KeyError, TypeError):
-            raise RemError("Google did not return a stable account identity. Run co auth google.") from None
-        if (not isinstance(subject, str) or not SUBJECT_ID.fullmatch(subject)
-                or profile.get("verified_email") is not True or not isinstance(email, str)
-                or email.casefold() != self.gmail.get_account_email()):
-            raise RemError("Gmail must be the signed-in Google account's own mailbox with a verified account ID.")
-        return "google:" + subject
+        return google_account_id(self.gmail, self.service)
 
     def cards(self):
         drafts = self.service.users().drafts()
@@ -82,3 +68,22 @@ class GmailDeviceCards:
             drafts.update(userId="me", id=draft_id, body=payload).execute()
         else:
             drafts.create(userId="me", body=payload).execute()
+
+
+def google_account_id(gmail, service=None):
+    service = service or gmail._get_service()
+    # Both calls use the same OAuth grant. The email checks that the mailbox
+    # is that login's own mailbox; the signed card carries only the stable ID.
+    response, raw = service._http.request(USERINFO, redirections=0)
+    if response.status != 200:
+        raise RemError(f"Google account identity lookup failed (HTTP {response.status}). Run co auth google.")
+    try:
+        profile = json.loads(raw)
+        subject, email = profile["id"], profile["email"]
+    except (ValueError, KeyError, TypeError):
+        raise RemError("Google did not return a stable account identity. Run co auth google.") from None
+    if (not isinstance(subject, str) or not SUBJECT_ID.fullmatch(subject)
+            or profile.get("verified_email") is not True or not isinstance(email, str)
+            or email.casefold() != gmail.get_account_email()):
+        raise RemError("Gmail must be the signed-in Google account's own mailbox with a verified account ID.")
+    return "google:" + subject

@@ -2312,6 +2312,7 @@ Run from the project with the paired ConnectOnion identity.
 Usage:    co rem fleet [COMMAND]
 
 Commands
+  collector  Move Gmail collection between two verified computers.
   pair       Pair the notebook for one project.
   add        Keep a reviewed contribution or owner correction.
   status     See history, provenance, and whether the publisher has new evidence.
@@ -2328,6 +2329,23 @@ This preview uses synthetic Markdown and standalone project history. It runs
 on explicit commands and does no model work. See docs/cli/rem-fleet-preview.md.
 Example:  co rem fleet status
 Back:     co rem --help
+```
+
+## co rem fleet collector
+
+```
+Assign one Gmail collector. Both devices must belong to you. Experimental.
+Usage:    co rem fleet collector [status]
+          co rem fleet collector bind --peer ADDRESS --initial ADDRESS
+          co rem fleet collector grant --file NEW_PATH
+          co rem fleet collector accept --file PATH
+
+Bind the standby first, then the initial collector. On the standby, grant
+to a new file. Move the encrypted file to the collector and accept it there.
+To switch, grant on the active device, then accept on the standby.
+Grant pauses local collection immediately. Repeat grant to replace a lost file.
+Example:  co rem fleet collector status
+Back:     co rem fleet
 ```
 
 ## co rem fleet pair

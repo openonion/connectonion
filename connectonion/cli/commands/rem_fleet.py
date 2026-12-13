@@ -126,3 +126,22 @@ def add_fleet_app(rem, factory, handle):
             sys.stdout.buffer.write(body.encode("utf-8"))
             raise typer.Exit()
         result(ctx, read)
+
+    @app.command("collector", cls=verbatim(name + " collector"))
+    def collector(ctx: typer.Context, action: str = typer.Argument("status"),
+                  peer: Optional[str] = typer.Option(None, "--peer"),
+                  initial: Optional[str] = typer.Option(None, "--initial"),
+                  file: Optional[Path] = typer.Option(None, "--file")):
+        from ...rem import mail_collector
+
+        def execute(root, keys):
+            if action == "status":
+                return mail_collector.status(root)
+            if action == "bind" and peer and initial:
+                return mail_collector.bind(root, keys, peer, initial)
+            if action == "grant" and file:
+                return mail_collector.transfer(root, keys, file)
+            if action == "accept" and file:
+                return mail_collector.accept(root, keys, file)
+            raise RemError("Check the action and arguments with co rem fleet collector --help")
+        result(ctx, execute)

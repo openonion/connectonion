@@ -25,7 +25,7 @@ from .config import read_config
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 from .investigate import NothingFound, NothingNew, investigate
 from .page_runs import added_counts
-from .service import mail_client, notebook_today, now, run_logs, run_sync, status, subscriptions
+from .service import collection_sources as subscriptions, mail_client, notebook_today, now, run_logs, run_sync, status
 
 # At most this many calls for the first run's portion. It was "everything but
 # two", which at the old cap of 6 meant 4; at the default cap of 50 it would

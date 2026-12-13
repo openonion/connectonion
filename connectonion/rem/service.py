@@ -1411,8 +1411,13 @@ def stop(root: Path, *, scheduler) -> dict:
     return state
 
 
+def collection_sources(root):
+    from .mail_collector import sources
+    return sources(root, subscriptions(root))
+
+
 def _selected_sources(root: Path, selector: str) -> dict:
-    sources = subscriptions(root)
+    sources = collection_sources(root)
     if selector:
         if selector not in sources or not sources[selector].get("enabled"):
             raise RemError("Requested subscription is missing or disabled")
@@ -1624,7 +1629,7 @@ def _resume_archive(root: Path, say=None) -> dict | None:
     state = archive_state(root, now=now())
     if not state or not state["stalled"]:
         return None
-    sources, clients = subscriptions(root), {}
+    sources, clients = collection_sources(root), {}
     for kind in MAIL_KINDS:
         source = sources.get(kind, {})
         if (source.get("enabled") and source.get("consented")
@@ -1762,6 +1767,9 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
     from .runner import maintenance_instructions, run_stage
 
     started = now()
+    from . import mail_collector
+    selected = mail_collector.sources(root, selected)
+    epoch = None
     items, updated, seen, counts, unrecognised = [], dict(progress), set(), {}, {}
     source_skips, source_failures, sources_read, dropped_missing = [], [], [], {}
     kind = ""   # the one source this batch is drawn from; see the loop below
@@ -1839,6 +1847,7 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
                 except ValueError as error:
                     provider = "google" if subscription["kind"] == "gmail" else "microsoft"
                     raise RemError(f"Mailbox configuration could not be loaded; run `co auth {provider}`") from error
+                epoch = mail_collector.fence(root, subscription["kind"], None, client)
                 batch = collect_mail(subscription, progress.get(name, {}), max_items - len(items),
                                      remaining, client, only=with_person)
                 # Every header the scan listed, kept for investigations to match locally (#3693).
@@ -1931,7 +1940,10 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
             write_json(path, record)
         return {"done": True, "record": record}
     from .extract import finished_digest, forget_digest, remember_digest
-    digested = finished_digest(root, items, kind) if record["extracted"] else None
+    digested = None
+    if record["extracted"]:
+        digested = (mail_collector.cached(root, items, kind) if epoch is not None
+                    else finished_digest(root, items, kind))
     extract_calls = 1 if record["extracted"] and digested is None else 0
     # One call per page the material concerns (#1656): the script finds them,
     # the model updates one at a time. A fake runner in tests keeps the single
@@ -1977,7 +1989,7 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
                 {"record": page, "reason": "Page or daily runner budget reached"} for page in deferred_targets)
     leads = leads[:room]
     attempts = extract_calls + (len(leads) or 1)
-    return {"done": False, "items": items, "updated": updated, "record": record, "kind": kind,
+    return {"done": False, "collector_epoch": epoch, "items": items, "updated": updated, "record": record, "kind": kind,
             "leads": leads, "current": current, "passed": passed, "digested": digested,
             "selected_feedback": selected_feedback, "attempts": attempts, "room": room, "local": local}
 
@@ -2045,6 +2057,8 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
             extracts.mkdir(parents=True, exist_ok=True, mode=0o700)
             (extracts / f"{record['id']}.md").write_text(notes, encoding="utf-8")
             record["extract_notes"] = f".state/extracts/{record['id']}.md"
+            from .mail_collector import remember
+            remember(root, digested_items, kind, notes)
             remember_digest(root, digested_items, kind, f"extracts/{record['id']}.md")
             items = [] if notes == NOTHING else [extraction_item(notes, items)]
         if items and leads and record.get("extract_notes"):
