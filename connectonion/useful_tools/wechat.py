@@ -251,18 +251,6 @@ def every_message(db_storage: Path, known: dict) -> list[dict]:
         if key not in seen and (row["chat"], row["id"], "") not in seen:
             rows.append(row)
             seen.add(key)
-    del seen
-    # Keep the original citation for the oldest occurrence, independent of file
-    # order. The cursor already pairs the unmodified local ID with its time.
-    first = {}
-    for row in rows:
-        if not row.get("at") or "id" not in row:
-            continue
-        key = row["chat"], row["id"]
-        first[key] = min(first.get(key, row["at"]), row["at"])
-    for row in rows:
-        if row.get("at") and "id" in row and first[row["chat"], row["id"]] != row["at"]:
-            row["citation_id"] = f"{row['id']}@{row['at']}"
     return rows
 
 

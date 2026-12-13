@@ -89,8 +89,11 @@ def _said(row: dict, kind: str) -> bool:
 
 
 def _item(kind: str, chat: str, row: dict, role: str, when: datetime, text: str) -> dict:
-    local_id = row.get("citation_id", row["id"]) if kind == "wechat" else row["id"]
-    identity = f"{chat}/{local_id}"
+    identity = f"{chat}/{row['id']}"
+    if kind == "wechat":
+        # A local ID can recur in another database. Use the same identity
+        # even when the older database becomes available on a later scan.
+        identity += "@" + when.isoformat()
     return {"role": role,
             "speaker": "user" if role == "user" else (row.get("sender_name") or row.get("sender") or ""),
             "correspondent": chat, "text": text, "timestamp": when.isoformat(),
@@ -212,7 +215,7 @@ def _wechat_by_chat() -> dict:
 
 
 def wechat_window(subscription: dict, start: datetime, *, handles: set[str] | None = None,
-                  counterpart_only: bool = False) -> list[dict]:
+                  counterpart_only: bool = False, legacy: dict | None = None) -> list[dict]:
     """Read one authorized research window once. A person's DMs match exact handles."""
     if not subscription.get("enabled") or not subscription.get("consented"):
         raise RemError("Source is disabled or not yet authorized; run start to confirm access")
@@ -236,7 +239,14 @@ def wechat_window(subscription: dict, start: datetime, *, handles: set[str] | No
                 continue
             when = timestamp(row["at"])
             if when >= since and (text := _text(row, "wechat")).strip():
-                items.append((when, chat, row["id"], _item("wechat", chat, row, role, when, text)))
+                item = _item("wechat", chat, row, role, when, text)
+                if legacy:
+                    old = "wechat:" + hashlib.sha256(f"{chat}/{row['id']}".encode()).hexdigest()[:12]
+                    saved = legacy.get(old)
+                    if (saved and saved["time"] == item["timestamp"] and saved["excerpt"] == text
+                            and saved["sender"] == item["speaker"]):
+                        items.append((when, chat, row["id"], {**item, "source": old}))
+                items.append((when, chat, row["id"], item))
     return [item for _, _, _, item in sorted(items, key=lambda row: row[:3])]
 
 
@@ -278,7 +288,11 @@ def retry_material(items, *, root=None):
         from .service import subscriptions
         sub = subscriptions(root).get("wechat", {})
         if sub.get("enabled") and sub.get("consented"):
-            for row in wechat_window(sub, datetime.min.replace(tzinfo=timezone.utc)):
+            # A legacy hash alone cannot distinguish two uses of the same
+            # number. Reopen it only with corroborating retained evidence.
+            saved = {s: entry for s in wanted - messages.keys() if (entry := wechat_context(root, s, True))}
+            options = {"legacy": saved} if saved else {}
+            for row in wechat_window(sub, datetime.min.replace(tzinfo=timezone.utc), **options):
                 if row["source"] in wanted:
                     messages.setdefault(row["source"], row)
     if missing := wanted - messages.keys():

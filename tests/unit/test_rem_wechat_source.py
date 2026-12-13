@@ -337,3 +337,39 @@ def test_wechat_stall_is_attributed_before_reading_any_rows(monkeypatch):
     monkeypatch.setattr(chat, "wechat_window", stalled)
     investigate.gather("Mara", ["wxid_mara"], days=30, clients={}, subscriptions={"wechat": _sub(["*"])},
                        record="people/mara.md", stage_progress=stages.append)
+
+
+def test_older_history_cannot_reassign_a_citation_or_legacy_retry(tmp_path, monkeypatch):
+    import hashlib
+
+    from connectonion.useful_tools import wechat as engine
+
+    friday = _row(2, "wxid_mara", "Approved")
+    earlier = {**_row(1, "wxid_mara", "Pending"), "id": "2"}
+    sub = _sub(["*"])
+    monkeypatch.setattr(service, "subscriptions", lambda root: {"wechat": sub})
+    monkeypatch.setattr(engine, "all_messages", lambda *_: [friday.copy()])
+
+    def read(extra):
+        monkeypatch.setattr(engine, "fts_messages", lambda *_: extra)
+        _streams(monkeypatch, engine.every_message(tmp_path, {}))
+        return chat.collect_chat(sub, {}, 40, 10000).items
+
+    original, = read([])
+    assert read([earlier])[-1] == original
+    sub["since"] = friday["at"]
+    assert read([earlier]) == read([]) == [original]
+    legacy = "wechat:" + hashlib.sha256(b"wxid_mara/2").hexdigest()[:12]
+    retry = [{"role": "extract", "source": "wechat", "sources": [legacy]},
+             {"role": "original_evidence", "file": str(tmp_path / "wechat-originals.json")}]
+    import pytest
+    from connectonion.rem.files import RemError
+    with pytest.raises(RemError, match="missing original"):
+        chat.retry_material(retry, root=tmp_path)
+    saved = {**original, "source": legacy}
+    chat.retain_wechat_originals(tmp_path, [saved], {legacy})
+    assert chat.retry_material(retry, root=tmp_path) == [saved]
+    _streams(monkeypatch, [earlier])
+    sub["since"] = earlier["at"]
+    with pytest.raises(RemError, match="missing original"):
+        chat.retry_material(retry, root=tmp_path)
