@@ -89,7 +89,8 @@ def _said(row: dict, kind: str) -> bool:
 
 
 def _item(kind: str, chat: str, row: dict, role: str, when: datetime, text: str) -> dict:
-    identity = f"{chat}/{row['id']}"
+    local_id = row.get("citation_id", row["id"]) if kind == "wechat" else row["id"]
+    identity = f"{chat}/{local_id}"
     return {"role": role,
             "speaker": "user" if role == "user" else (row.get("sender_name") or row.get("sender") or ""),
             "correspondent": chat, "text": text, "timestamp": when.isoformat(),
@@ -247,6 +248,15 @@ def citable_chat_item(item: dict) -> dict:
     if "reference" in item and WECHAT_CITATION.fullmatch(item.get("source") or ""):
         return {key: value for key, value in item.items() if key != "reference"}
     return item
+
+
+def wechat_evidence(directory: Path, originals: list[dict]) -> dict:
+    """Make an extracted batch auditable for both manual and scheduled maintenance."""
+    path = directory / "wechat-originals.json"
+    write_json(path, originals, readable=True)
+    return {"role": "original_evidence", "source": "investigation:original-evidence",
+            "file": str(path), "timestamp": originals[-1]["timestamp"],
+            "text": f"Check the digest and citations against the original messages in {path}."}
 
 
 def retry_material(items, *, root=None):

@@ -259,3 +259,81 @@ def test_wechat_never_checkpoints_a_sixth_contact_without_a_page_turn(tmp_path, 
     rest = chat.collect_chat(sub, batch["updated"]["wechat"], 40, 100000)
     assert [i["correspondent"] for i in rest.items] == ["wxid_friend6"]
     assert rest.items[0]["source"] not in batch["updated"]["rem_seen_source_ids"]
+
+
+def test_reused_local_ids_survive_search_collection_and_resume(tmp_path, monkeypatch):
+    from connectonion.useful_tools import wechat as engine
+
+    sub = _sub(["*"])
+    first = _row(1, "wxid_mara", "First")
+    later = {**_row(2, "wxid_mara", "Later"), "id": "1"}
+    _streams(monkeypatch, [first])
+    prior = chat.collect_chat(sub, {}, 1, 10000)
+    monkeypatch.setattr(engine, "all_messages", lambda *_: [later.copy()])
+    monkeypatch.setattr(engine, "fts_messages", lambda *_: [first.copy(), later.copy(), first.copy()])
+    _streams(monkeypatch, engine.every_message(tmp_path, {}))
+    both = chat.collect_chat(sub, {}, 40, 10000)
+    assert [m["text"] for m in both.items] == ["First", "Later"]
+    assert len({m["source"] for m in both.items}) == 2
+    assert both.items[:1] == prior.items
+    assert chat.collect_chat(sub, prior.progress, 1, 10000).items == both.items[1:]
+    monkeypatch.setattr(engine, "all_messages", lambda *_: [later.copy(), first.copy()])
+    _streams(monkeypatch, engine.every_message(tmp_path, {}))
+    assert chat.wechat_window(sub, chat.timestamp(sub["since"])) == both.items
+
+
+def test_manual_extract_can_verify_and_retry_without_a_temporary_file(tmp_path, monkeypatch):
+    from pathlib import Path
+    from connectonion.rem.config import default_config, prepare
+    from connectonion.rem.files import Notebook
+    from connectonion.rem.project_claim_review import original_items
+    from connectonion.rem.refusals import refused_for
+
+    prepare(tmp_path)
+    record = "people/mara.md"
+    Notebook(tmp_path).stub_person(record, "Mara", ["wxid_mara"])
+    _streams(monkeypatch, [_row(i, "wxid_mara", "合同") for i in range(1, 4)])
+    config = default_config()
+    config["limits"]["items_per_batch"] = 2
+    paths = []
+
+    def maintain(root, items, *args, **kwargs):
+        paths.extend(Path(i["file"]) for i in items if i["role"] == "original_evidence")
+        assert len([m for m in original_items(items) if m["text"] == "合同"]) == 3
+        return {"refused": 1, "refusals": [{"record": record, "errors": ["retry"]}]}
+
+    monkeypatch.setattr(service, "_maintain_pages", maintain)
+    result = service._sync_locked(tmp_path, {"wechat": _sub(["*"])}, {}, config, None,
+                                  extractor=lambda *_: {"notes": "Contract"})
+    assert result["refused"] == 1
+    assert paths and not paths[0].exists()
+    assert [i["text"] for i in refused_for(tmp_path, record)["material"]] == ["合同"] * 3
+
+
+def test_dry_run_names_checkpoint_counts_without_reading_wechat(tmp_path, monkeypatch):
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import state_path, write_json
+
+    prepare(tmp_path)
+    monkeypatch.setattr(service, "_selected_sources", lambda *_: {"wechat": _sub(["*"])})
+    monkeypatch.setattr(chat, "_wechat_streams", lambda: 1 / 0)
+    write_json(state_path(tmp_path, "progress.json"), {
+        "wechat": {"wxid_mara": {"cursor": "2026-11-20", "seen": ["3"]}},
+        "rem_seen_source_ids": ["wechat:111111111111", "wechat:222222222222", "gmail:333333333333"]})
+    summary = service.run_sync(tmp_path, source="wechat", dry_run=True)["sources"]["wechat"]
+    assert summary["collected_messages"] == 2 and summary["chats_with_progress"] == 1
+    assert summary["body_reads"] is False
+
+
+def test_wechat_stall_is_attributed_before_reading_any_rows(monkeypatch):
+    from connectonion.rem import investigate
+
+    stages = []
+
+    def stalled(*args, **kwargs):
+        assert stages[-1:] == ["reading wechat chats"]
+        return []
+
+    monkeypatch.setattr(chat, "wechat_window", stalled)
+    investigate.gather("Mara", ["wxid_mara"], days=30, clients={}, subscriptions={"wechat": _sub(["*"])},
+                       record="people/mara.md", stage_progress=stages.append)

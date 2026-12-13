@@ -243,13 +243,26 @@ def fts_messages(db_storage: Path, known: dict | None = None) -> list[dict]:
 
 
 def every_message(db_storage: Path, known: dict) -> list[dict]:
-    """The keyed message_N.db rows (full rows, media types), then the full-text index for the rest.
-
-    One message is one row: an FTS row is dropped when a message database already gave that chat's local id.
-    """
+    """Merge full and indexed history. Local IDs can restart in each numbered database."""
     rows = all_messages(db_storage, known)
-    seen = {(row["chat"], row.get("id")) for row in rows}
-    rows += [row for row in fts_messages(db_storage, known) if (row["chat"], row.get("id")) not in seen]
+    seen = {(r["chat"], r["id"], r.get("at", "")) for r in rows if "id" in r}
+    for row in fts_messages(db_storage, known):
+        key = row["chat"], row["id"], row.get("at", "")
+        if key not in seen and (row["chat"], row["id"], "") not in seen:
+            rows.append(row)
+            seen.add(key)
+    del seen
+    # Keep the original citation for the oldest occurrence, independent of file
+    # order. The cursor already pairs the unmodified local ID with its time.
+    first = {}
+    for row in rows:
+        if not row.get("at") or "id" not in row:
+            continue
+        key = row["chat"], row["id"]
+        first[key] = min(first.get(key, row["at"]), row["at"])
+    for row in rows:
+        if row.get("at") and "id" in row and first[row["chat"], row["id"]] != row["at"]:
+            row["citation_id"] = f"{row['id']}@{row['at']}"
     return rows
 
 

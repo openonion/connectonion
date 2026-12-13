@@ -1537,7 +1537,10 @@ def run_sync(root: Path, *, source: str = "", with_person: str = "", dry_run: bo
         return {"dry_run": True, "sources": {
             name: (pending_metadata(sub, progress.get(name, {})) if sub.get("kind") in KINDS
                    else {"chats": sub.get("chats") or [], "body_reads": False,
-                         "source_available": sub.get("adapter") == "available"}
+                         "source_available": sub.get("adapter") == "available",
+                         **({"collected_messages": sum(s.startswith("wechat:") for s in progress.get("rem_seen_source_ids", [])),
+                             "chats_with_progress": len(progress.get(name, {}))}
+                            if sub.get("kind") == "wechat" else {})}
                    if sub.get("kind") in CHAT_KINDS else {"candidate_files": None, "message_count": None, "body_reads": False,
                          "source_available": mail_available(sub["kind"]),
                          "cursor": progress.get(name, {}).get("cursor") or sub.get("since")})
@@ -2036,6 +2039,7 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
         relevant = [item for item in selected_feedback if page in item["feedback_pending_targets"]]
         if relevant and all(feedback.same_revision(held, item) for item in relevant):
             mark_retried(root, page)
+    evidence = None
     try:
         if digested is not None:
             record["extract_reused"] = True
@@ -2049,8 +2053,7 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
             if digest.get("instructions_chars"):
                 record.setdefault("instructions_chars", {})["extract"] = digest["instructions_chars"]
             notes = digest["notes"].strip()
-            # The digest is the only thing the maintainer sees. Keeping it is how
-            # a thin page gets traced to the pass that lost the fact.
+            # Keep the digest to trace omissions back to the extraction pass.
             extracts = state_path(root, "extracts")
             extracts.mkdir(parents=True, exist_ok=True, mode=0o700)
             (extracts / f"{record['id']}.md").write_text(notes, encoding="utf-8")
@@ -2075,6 +2078,11 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
                 record["unrouted_projects"] = unrouted
         if items:
             stage = "maintain"
+            if kind == "wechat" and record["extracted"]:
+                from tempfile import TemporaryDirectory
+                from .chat import wechat_evidence
+                evidence = TemporaryDirectory(dir=root / ".state")
+                items.append(wechat_evidence(Path(evidence.name), task["items"]))
             if leads:
                 options = {"runner": runner, "on_page": feedback_result,
                            "on_start": feedback_start} if selected_feedback else {}
@@ -2107,7 +2115,7 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
             if not feedback_progress:
                 record.update(outcome="deferred", report="Local feedback remains pending; no target accepted")
         else:
-            _hold_for_refused(root, result, items)
+            _hold_for_refused(root, result, task["items"] if evidence else items)
         # The user's own correction to that page is not marked done either: it waits for the next pass.
         refused_pages = {row["record"] for row in result.get("refusals", [])}
         waiting = {item["source"] for item in local if item.get("record") in refused_pages}
@@ -2139,6 +2147,8 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
             write_json(state_path(root, "progress.json"), updated)
             forget_digest(root)
     finally:
+        if evidence:
+            evidence.cleanup()
         record["finished_at"] = now().isoformat()
         if record["outcome"] == "completed" and record.get("changed"):
             from .claim_changes import material_changes
