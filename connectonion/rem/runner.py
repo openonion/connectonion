@@ -347,6 +347,8 @@ def run_task(workspace: Path, prompt: str, config: dict, stage: str, session: st
         raise TimedOut(f"co ai timed out after {timeout}s; source progress was preserved") from error
     except OSError as error:
         raise RunFailed(f"co ai could not start: {error}") from error
+    if "REM thread/archive timed out" in (getattr(completed, "stderr", "") or ""):
+        print("REM thread/archive timed out. The trace may remain in recent history.", file=sys.stderr)
     envelope = {}
     for line in reversed(completed.stdout.splitlines()):
         try:
@@ -525,6 +527,11 @@ def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", 
     if stage in ONE_PAGE_STAGES and not kind and _has_wechat_evidence(items):
         kind = "wechat"
     text = instructions(stage, kind, page_kind=page_kind if one_page and record else "", owner=owner)
+    if stage == "maintain" and one_page and _has_wechat_evidence(items):
+        text += ("\nCheck each WeChat claim against the exact message beside it. Cite both sides separately. "
+                 "A call entry alone cannot establish that the call connected. Keep unanswered requests "
+                 "open as of the latest message, without assuming anyone agreed to them. "
+                 "Keep the opening sentence to one directly supported fact with its own citation.\n")
     # co ai expands /rem-{stage} before delegating. Repeating that core in the
     # arguments sent every rule twice on every model turn (#1972).
     core = (useful_skills_dir() / f"rem-{stage}/SKILL.md").read_text(encoding="utf-8")

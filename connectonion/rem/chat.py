@@ -249,6 +249,37 @@ def citable_chat_item(item: dict) -> dict:
     return item
 
 
+def retry_material(items, *, root=None):
+    """Keep the messages a parked WeChat page needs after its private task folder is scrubbed."""
+    digest = next((i for i in items if i.get("role") == "extract" and i.get("source") == "wechat"), None)
+    if not digest:
+        return items
+    files = [i for i in items if i.get("role") == "original_evidence"
+             and Path(i["file"]).name == "wechat-originals.json"]
+    if not files:
+        return items
+    wanted = set(digest["sources"])
+    messages = {m["source"]: m for item in files for m in read_json(Path(item["file"]), [])
+                if m.get("source") in wanted}
+    messages.update({m["source"]: m for m in items if m.get("source") in wanted})
+    if root is not None and wanted - messages.keys():
+        # A 1.9.8a22 ledger may outlive its evidence file. Use only
+        # currently authorized messages matching the original IDs.
+        from .service import subscriptions
+        sub = subscriptions(root).get("wechat", {})
+        if sub.get("enabled") and sub.get("consented"):
+            for row in wechat_window(sub, datetime.min.replace(tzinfo=timezone.utc)):
+                if row["source"] in wanted:
+                    messages.setdefault(row["source"], row)
+    if missing := wanted - messages.keys():
+        if root is not None:
+            raise RemError(f"WeChat retry is missing original messages ({len(missing)}). "
+                           "Check source access and sync WeChat for Mac before retrying.")
+        return items  # keep the digest and its IDs for a later retry
+    other = [i for i in items if i is not digest and i not in files and i.get("source") not in wanted]
+    return [*messages.values(), *other]
+
+
 def retain_wechat_originals(root: Path, items: list[dict], cited: set[str]) -> None:
     """Keep only cited WeChat material in the owner's private notebook."""
     from .project_material import REDACTED

@@ -400,10 +400,11 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a23
-Search REM Bot conversations and switch chats without losing unsent text.
-See the [preview notes](docs/releases/1.9.8a23.md).
+## Current Version: 1.9.8a24
+REM keeps completed Codex reviews through archive delays and preserves original WeChat messages for retry.
+See the [preview notes](docs/releases/1.9.8a24.md).
 
+- 1.9.8a24 (REM review timeout reporting and WeChat retry evidence, #3748).
 - 1.9.8a23 (searchable REM Bot list, role portraits and per-conversation drafts).
 - 1.9.8a22 (REM WeChat routing, notebook write contention and compressed sessions, #3745).
 - 1.9.8a21 (Discord DM history, local search, server administration and the co-discord skill).
