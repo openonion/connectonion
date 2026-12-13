@@ -3825,7 +3825,7 @@ def outlook_folders(
     handle_outlook_folders(mailbox, json_output)
 
 
-@outlook_app.command("inbox", rich_help_panel="Mail", epilog="Example:  co outlook inbox --unread -n 20")
+@outlook_app.command("inbox", rich_help_panel="Mail", epilog="Example:  co outlook inbox --unread -n 20  |  co outlook inbox --mailbox quotes@example.com --folder Inbox/Quotes --since 1d --json")
 def outlook_inbox(
     last: Optional[int] = typer.Option(None, "--last", "-n", min=1, help="Newest N. Defaults to 10, or all pages for --folder or --mailbox with --since."),
     mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Delegated mailbox address (read only)."),
@@ -3852,7 +3852,7 @@ def outlook_inbox(
 def outlook_read(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
     json_output: bool = typer.Option(False, "--json", help="One Graph message, including body, immutable ID and link."),
-    mark_read: bool = typer.Option(False, "--mark-read", help="Mark the email as read after showing it"),
+    mark_read: bool = typer.Option(False, "--mark-read", help="Mark as read after showing it (own mailbox only)"),
     mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
 ):
