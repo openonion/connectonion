@@ -37,6 +37,8 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
+Preview **1.9.8a25** lets REM finish a citation review when the original message contains a blank line. [Preview notes](releases/1.9.8a25.md).
+
 Preview **1.9.8a24** preserves completed REM reviews during Codex archive delays and keeps original WeChat messages available for a retry. [Preview notes](releases/1.9.8a24.md).
 
 Preview **1.9.8a23** lets you search the REM Bot list, see which Bot needs an answer and keep a draft in each chat. [Preview notes](releases/1.9.8a23.md).

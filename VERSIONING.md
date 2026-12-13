@@ -400,10 +400,11 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a24
-REM keeps completed Codex reviews through archive delays and preserves original WeChat messages for retry.
-See the [preview notes](docs/releases/1.9.8a24.md).
+## Current Version: 1.9.8a25
+REM verifies exact multiline excerpts in new and saved citation reviews.
+See the [preview notes](docs/releases/1.9.8a25.md).
 
+- 1.9.8a25 (REM reviews of short messages containing line breaks, #3750).
 - 1.9.8a24 (REM review timeout reporting and WeChat retry evidence, #3748).
 - 1.9.8a23 (searchable REM Bot list, role portraits and per-conversation drafts).
 - 1.9.8a22 (REM WeChat routing, notebook write contention and compressed sessions, #3745).

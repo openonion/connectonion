@@ -418,6 +418,7 @@ def prepare(notebook, candidate, *, record=None, items=(), carried="", native=Fa
             'excerpt: "at least 20 verbatim characters from this citation’s original". '
             "Include W in the id when present. The excerpt must be one exact span from context.excerpt in "
             "audit-material.json; for an original shorter than 20 characters, quote the entire original. "
+            'For line breaks, use a JSON string with \\n for each newline, including blank lines. '
             "Lines without a matching excerpt do not count. For FAIL, keep the exact claim, issue, evidence and required_correction. "
             "Do not mark a citation checked until all its claims and relevant source sections are checked. "
             + SELF_PACED +
@@ -440,29 +441,47 @@ def prepare(notebook, candidate, *, record=None, items=(), carried="", native=Fa
 CHECKPOINT = re.compile(r'^\[(W?\d+)\] (?:PASS|FAIL|INSUFFICIENT)\b.*$', re.M)
 
 
-def _has_excerpt(line, original):
+def _excerpt_end(line, original, first_line):
     """An inner double quote can be part of the exact span, even in a short message."""
     minimum = min(20, len(original))
-    for marker in re.finditer('excerpt: "', line):
+    for marker in re.finditer('excerpt: "', line[:first_line]):
         start = marker.end()
+        # The notes are one verdict per line. Count characters only after
+        # decoding the JSON string, then compare the exact original span.
+        if "\\" in line[start:]:
+            try:
+                quote, stop = json.JSONDecoder().raw_decode(line, start - 1)
+            except json.JSONDecodeError:
+                quote = ""
+            if len(quote) >= minimum and quote in original:
+                return stop
         end = line.find('"', start + minimum)
         while end != -1 and end - start <= len(original):
             if line[start:end] in original:
-                return True
+                return end + 1
             end = line.find('"', end + 1)
-    return False
+    return None
+
+
+def _checkpoints(material, text):
+    """A saved literal quote may span lines, but never cross into the next verdict."""
+    originals = {str(row["citation"]): row["context"]["excerpt"] for row in material.get("sources", [])}
+    matches = list(CHECKPOINT.finditer(text))
+    for index, match in enumerate(matches):
+        citation, line = match[1], match[0]
+        original = originals.get(citation, "")
+        end = match.end()
+        if "\n" in original:
+            stop = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+            end = min(stop, end + len(original) + 1)
+        note = text[match.start():end]
+        quote_end = _excerpt_end(note, original, len(line)) if original else None
+        yield citation, note[:max(len(line), quote_end)] if quote_end else None
 
 
 def verified_checkpoints(material, text):
     """A verdict counts only with a verbatim span from its cited original."""
-    originals = {str(row['citation']): row['context']['excerpt'] for row in material.get('sources', [])}
-    verified = {}
-    for match in CHECKPOINT.finditer(text):
-        citation, line = match[1], match[0]
-        original = originals.get(citation, '')
-        if original and _has_excerpt(line, original):
-            verified[citation] = line
-    return verified
+    return {citation: line for citation, line in _checkpoints(material, text) if line}
 
 
 def audit_progress(candidate, directory):
@@ -484,7 +503,7 @@ def rejected_checkpoints(directory):
     notes = directory / 'notes.md'
     text = notes.read_text(encoding='utf-8') if notes.is_file() else ''
     material = read_json(directory / 'audit-material.json', {})
-    return sum(not verified_checkpoints(material, match[0]) for match in CHECKPOINT.finditer(text))
+    return sum(line is None for _, line in _checkpoints(material, text))
 
 
 def _citation_claims(candidate, citation):
