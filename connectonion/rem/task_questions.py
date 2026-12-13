@@ -167,6 +167,9 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
                 work["continuation"]["bot_session"] = card["session"]
             run = tasks.reserve(root, work, bot=card["bot"])
             fields["receipt"] = run["id"]
+        if task["source"] and task["source"][0].startswith("device-discovery:"):
+            from . import device_ownership
+            device_ownership.answer(root, task, revision, option)
         task["history"].append(task_records._history_line(at, "owner", "answer", fields))
         if (runtime or not card["bot"]) and not task_records._summary(task["history"])["asking"]:
             task["history"].append(task_records._history_line(at, "owner", "done", {}))

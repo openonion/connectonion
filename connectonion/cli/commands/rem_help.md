@@ -2474,7 +2474,13 @@ Discover devices and verify selected peers now or overnight.
 Usage:    co rem devices COMMAND
 
 Commands:
-  scan     Publish a signed Gmail card and find other devices.
+  scan     Publish a signed card in Gmail or Outlook and find other devices.
+  mine     Approve another device key.
+  not-mine Revoke or reject a key permanently.
+  pin      Wait for an explicitly trusted primary to confirm this key.
+  invite   Create a private one-use device invitation.
+  join     Redeem an invitation through a known SSH host.
+  accept-invite  Answer one invitation over SSH.
   verify   Check both device keys over an existing SSH connection.
   nightly  Inspect, run or disable recurring checks.
   respond  Answer one check over SSH. Called by verify.
@@ -2489,7 +2495,7 @@ Back:     co rem --help
 
 ```
 Answer a single device check on the authenticated SSH connection.
-Usage:    co rem devices respond ADDRESS [--ssh-only]
+Usage:    co rem devices respond ADDRESS [--ssh-only|--outlook]
 Example:  co rem devices respond <caller-address> --ssh-only
 Input:    Protocol frames on standard input. The initiating CLI runs this command.
 Effects:  Answer and initiate a sealed ping. No trust or schedule changes.
@@ -2507,7 +2513,7 @@ Example:  co rem devices scan --nightly
           co rem devices nightly run
 Schedule: Daily at local upgrade time + 15 minutes (normally 01:15), even
           without an upgrade. Separate from model turns. Uses the default notebook.
-Effects:  Only scan --nightly enables Gmail discovery. Only verify --nightly
+Effects:  Only scan --nightly enables discovery for its selected provider. Only verify --nightly
           saves a successful route for repeat checks. Drafts never supply routes.
           SSH-only skips Google. A new key still needs your decision in Today.
           The latest report replaces the previous one in ~/.co/device-last.json.
@@ -2520,8 +2526,9 @@ Back:     co rem devices --help
 
 ```
 Verify two live device keys and the same Google account over existing SSH access.
-Usage:    co rem devices verify ADDRESS --ssh HOST [--ssh-only] [--nightly]
+Usage:    co rem devices verify ADDRESS --ssh HOST [--ssh-only|--outlook] [--nightly]
 Example:  co rem devices verify <full-peer-address> --ssh onion@parrot.local
+Use --outlook to check Microsoft accounts and Outlook cards instead of Google.
 Use --ssh-only for two signed, encrypted pings without Gmail. This checks control
 of both keys through SSH and leaves ownership unverified. For Gmail verification,
 run co rem devices scan in the home directory on both machines first. Gmail cards must be
@@ -2540,11 +2547,15 @@ Back:     co rem devices --help
 
 ```
 Publish this device's card and look for other devices in your Gmail drafts.
-Usage:    co rem devices scan [--nightly]
+Usage:    co rem devices scan [--nightly] [--outlook]
 Example:  co rem devices scan
           co rem --json devices scan
 Run it on two distinct devices after connecting the same Gmail account with co auth google.
 Run it again on the first device to see the second device's card.
+Use --outlook on both to use their own Microsoft Drafts instead. This needs
+Mail.ReadWrite. An unattended read-only mailbox connection cannot publish cards.
+Answer in Today or use mine or not-mine with the full address. The next scan
+publishes your decision. Only pinned or already owned keys may propagate decisions.
 Output:   Card created, updated, or unchanged. Each candidate shows its full address
           and local Task ID under the notebook’s tasks/ folder. Invalid cards are counted.
 Effects:  Writes one signed card without recipients into Gmail Drafts and one
@@ -2554,5 +2565,74 @@ Undo:     Delete this device's “ConnectOnion REM device card (do not send)” 
           Local Tasks remain. Add --nightly to repeat discovery daily.
           Stop all recurring device checks with co rem devices nightly disable.
 Next:     co rem devices scan
+Back:     co rem devices --help
+```
+
+## co rem devices mine
+
+```
+Approve one device key as yours after verifying its address.
+Usage:    co rem devices mine ADDRESS
+Example:  co rem devices mine <full-peer-address>
+Effects:  Record owner approval and resolve the device question. No admin access.
+Undo:     co rem devices not-mine <full-peer-address>
+Back:     co rem devices --help
+```
+
+## co rem devices not-mine
+
+```
+Permanently reject or revoke one device key.
+Usage:    co rem devices not-mine ADDRESS
+Example:  co rem devices not-mine <full-peer-address>
+Effects:  Block new work immediately and publish the rejection on the next scan.
+Undo:     Revoked keys cannot rejoin. Enroll a new key instead.
+Back:     co rem devices --help
+```
+
+## co rem devices pin
+
+```
+Trust a specific primary key to confirm this device on the next mailbox scan.
+Usage:    co rem devices pin ADDRESS
+Example:  co rem devices pin <trusted-primary-address>
+Effects:  A fresh signed card from this key naming your device can complete pairing.
+Undo:     co rem devices not-mine <trusted-primary-address>
+Back:     co rem devices --help
+```
+
+## co rem devices invite
+
+```
+Make a private, single-use invitation valid for 15 minutes.
+Usage:    co rem devices invite
+Example:  co rem devices invite
+Effects:  Replaces your current invitation. Share privately with the new device.
+Undo:     Make a new invitation or revoke the paired address with not-mine.
+Next:     co rem devices join --help
+Back:     co rem devices --help
+```
+
+## co rem devices join
+
+```
+Redeem an invitation over a known SSH route to your other computer.
+Usage:    co rem devices join CODE --ssh HOST
+Example:  co rem devices join - --ssh <trusted-host>
+Input:    Paste the link or code at the hidden prompt. An agent can also pass
+          the code directly. Command arguments may appear in shell history.
+Effects:  Both devices keep the verified peer key. No admin access is granted.
+Undo:     co rem devices not-mine <full-peer-address>
+Back:     co rem devices --help
+```
+
+## co rem devices accept-invite
+
+```
+Answer one sealed invitation proof over SSH. Called by join.
+Usage:    co rem devices accept-invite
+Example:  co rem devices accept-invite
+Effects:  Read protocol frames from standard input. Consume a valid invitation.
+Undo:     co rem devices not-mine <full-peer-address>
 Back:     co rem devices --help
 ```
