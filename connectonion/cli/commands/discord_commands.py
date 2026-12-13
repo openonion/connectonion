@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [asyncio, getpass, sys, httpx, rich, inbox/discord_user.py, inbox/discord_remote_auth.py, terminal_qr.py, cli/commands/listen_commands.py (errors)] | imported by [cli/main.py] | tested by [tests/unit/test_inbox_discord_user.py]
   Data flow: warning → --yes or an interactive confirm → QR (remote auth) or hidden paste → GET /users/@me → save_session() → the account name and the next command
   State/Effects: writes ~/.co/inbox/discord/user-session.json (0600) and removes user-stopped.json; prints the QR only to this terminal
-  Integration: after linking, every other `co discord` verb acts as this account (inbox/discord_user.py account())
+  Integration: after linking, inbox listen, receive, send and reply act as this account (inbox/discord_user.py account())
   Errors: exit 2 without --yes when there is no terminal to ask | exit 1 when Discord refuses, asks for a captcha (says to paste instead), or the phone cancels
 """
 
