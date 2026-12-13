@@ -390,3 +390,20 @@ def test_grouped_wechat_definitions_keep_every_original(tmp_path):
     assert not missing and {s["source_id"] for s in audit["sources"]} == set(ids)
     assert "An exchange [1][3][2]. Link [1](url). Code `rows[1]`." in fixed
     assert fixed.count(ids[2]) == 1 and normalize_numbered_sources(fixed) == fixed
+    from connectonion.rem.page_review import _known_sources
+    digest = {"role": "extract", "source": "wechat", "sources": ids[:2]}
+    assert _known_sources([digest]) == set(ids[:2])
+    incomplete, missing = packet(Notebook(tmp_path), fixed, items=[digest, *items[:2]])
+    assert missing == ["2"] and len(incomplete["sources"]) == 2
+
+
+def test_undated_groups_use_reader_labels_and_leave_examples_alone():
+    from connectonion.rem.page_review import normalize_numbered_sources
+    from connectonion.rem.reader_model import _source_ids
+
+    a, b, c = ["wechat:" + str(n) * 12 for n in (1, 2, 3)]
+    example = "Link [2026](url). `rows[1000000]`.\n~~~\nrows[1]\n~~~"
+    page = f"One [1]. Two [2]. {example}\n\n## Sources\n- [1] {a}; {b}\n- [2] {b}; {c}\n"
+    fixed = normalize_numbered_sources(page)
+    assert f"One [1][2]. Two [2][3]. {example}" in fixed
+    assert _source_ids([{"text": fixed}]) == {a, b, c} and fixed.count(b) == 1

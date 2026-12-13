@@ -538,14 +538,6 @@ def drop_uncited_sources(text: str) -> str:
 CODE = re.compile(r'```.*?```|`[^`\n]*`', re.S)
 
 
-def _outside_code(text, swap):
-    parts, last = [], 0
-    for code in CODE.finditer(text):
-        parts += [swap(text[last:code.start()]), code[0]]
-        last = code.end()
-    return ''.join(parts) + swap(text[last:])
-
-
 def renumber_sources(text: str) -> str:
     """Number the kept Sources 1, 2, 3... and their citations to match.
 
@@ -560,7 +552,11 @@ def renumber_sources(text: str) -> str:
         return text
     swap = lambda prose: re.sub(r'\[(\d+)\](?!\()',  # noqa: E731
                                 lambda m: f'[{order.get(int(m[1]), m[1])}]', prose)
-    return _outside_code(text, swap)
+    parts, last = [], 0
+    for code in CODE.finditer(text):
+        parts += [swap(text[last:code.start()]), code[0]]
+        last = code.end()
+    return ''.join(parts) + swap(text[last:])
 
 
 LEADING_MARK = re.compile(r'^([ \t]*(?:[-*][ \t]+)?)([\[［]#?(?:personal|sensitive|private)[\]］])[ \t]*(\S[^\n]*?)'
@@ -593,7 +589,11 @@ def collapse_repeated_markers(text: str) -> str:
     # Briar and Kenji's pages repeated citations after sources merged (2026-10-16).
     swap = lambda prose: re.sub(r'\[\d+\](?!\()(?: ?\[\d+\](?!\())*',  # noqa: E731
                                 lambda m: ''.join(dict.fromkeys(re.findall(r'\[\d+\]', m[0]))), prose)
-    return _outside_code(text, swap)
+    parts, last = [], 0
+    for code in CODE.finditer(text):
+        parts += [swap(text[last:code.start()]), code[0]]
+        last = code.end()
+    return ''.join(parts) + swap(text[last:])
 
 
 # Every `investigation:` item is the run's own context, never the subject's
@@ -703,7 +703,11 @@ def _split_wechat_sources(head: str, sources: str) -> tuple[str, str]:
     if not grouped.search(sources):
         return head, sources
     labels = {key: n for n, key in SOURCE.findall(sources)}
-    counter = iter(range(1 + max(map(int, re.findall(r'\[(\d+)\]', head + sources))), 10 ** 6))
+    labels.update({m[3].split(';')[0].split()[0]: m[2] for m in grouped.finditer(sources)})
+    visible = CODE.sub(lambda m: ' ' * len(m[0]), prose(head))
+    citations = list(re.finditer(r'\[(\d{1,3})\](?!\()', visible))
+    used = set(labels.values()) | {m[1] for m in citations} | set(re.findall(r'\[(\d{1,3})\]', sources))
+    counter = (str(n) for n in range(1, 1000) if str(n) not in used)
     replacements = {}
 
     def split(match):
@@ -712,7 +716,10 @@ def _split_wechat_sources(head: str, sources: str) -> tuple[str, str]:
         for definition in rest:
             source = definition.split()[0]
             if source not in labels:
-                labels[source] = str(next(counter))
+                label = next(counter, None)
+                if label is None:
+                    raise RemError("No free WeChat citation numbers. Split the page before retrying.")
+                labels[source] = label
                 lines.append(f'- [{labels[source]}] {definition}')
             markers.append(labels[source])
         replacements[match[2]] = ''.join(f'[{n}]' for n in dict.fromkeys(markers))
@@ -720,10 +727,11 @@ def _split_wechat_sources(head: str, sources: str) -> tuple[str, str]:
 
     sources = grouped.sub(split, sources)
 
-    def expand(part):
-        return re.sub(r'\[(\d+)\](?!\()', lambda m: replacements.get(m[1], m[0]), part)
-
-    return _outside_code(head, expand), sources
+    parts, last = [], 0
+    for match in citations:
+        parts.extend((head[last:match.start()], replacements.get(match[1], match[0])))
+        last = match.end()
+    return ''.join(parts) + head[last:], sources
 
 
 def normalize_numbered_sources(text: str) -> str:
@@ -1029,7 +1037,7 @@ CONTEXT_SOURCES = ("investigation:page", "investigation:coverage", "investigatio
 
 
 def _known_sources(items: list[dict]) -> set:
-    known = {i['source'] for i in items if i.get('source') and i['source'] != 'investigation:page'
+    known = {i['source'] for i in items if i.get('source') and i['source'] not in ('investigation:page', 'wechat')
              and i.get('role') != 'attachments-index'}
     # Fact extraction reads all gathered mail before a quick turn samples it.
     # A restored field may cite mail outside that sample; its provenance is in
