@@ -270,7 +270,10 @@ def retry_material(items, *, root=None):
             for row in wechat_window(sub, datetime.min.replace(tzinfo=timezone.utc)):
                 if row["source"] in wanted:
                     messages.setdefault(row["source"], row)
-    if wanted - messages.keys():
+    if missing := wanted - messages.keys():
+        if root is not None:
+            raise RemError(f"WeChat retry is missing original messages ({len(missing)}). "
+                           "Check source access and sync WeChat for Mac before retrying.")
         return items  # keep the digest and its IDs for a later retry
     return [*messages.values(), *(i for i in items if i is not digest and i not in files)]
 
