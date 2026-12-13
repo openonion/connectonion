@@ -377,6 +377,9 @@ def test_a_page_is_written_once_from_the_material_and_the_status_line_says_so(wo
 
 @pytest.fixture
 def atlas(tmp_path, monkeypatch):
+    # Keep the quote-only edit on one UTC date. Near midnight the extra
+    # citations changed Last activity, triggering an unrelated claim repair.
+    monkeypatch.setitem(globals(), "NOW", NOW.replace(hour=12, minute=0, second=0, microsecond=0))
     root, record = tmp_path / "rem", "projects/atlas.md"
     prepare(root)
     notebook = Notebook(root)
