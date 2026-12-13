@@ -19,7 +19,10 @@ PROVIDER_PREFIXES = ("GOOGLE", "MICROSOFT", "NOTION")
 # A Notion sign-in is one bot installed in one workspace: the bot id names the
 # grant (its email is the owner's and may be withheld), the workspace says
 # where it acts. They belong to the record, so they travel and vanish with it.
-PROVIDER_EXTRA_FIELDS = {"NOTION": ("BOT_ID", "WORKSPACE_ID", "WORKSPACE_NAME")}
+PROVIDER_EXTRA_FIELDS = {
+    "NOTION": ("BOT_ID", "WORKSPACE_ID", "WORKSPACE_NAME"),
+    "MICROSOFT": ("PUBLIC_CLIENT_ID", "DIRECTORY_ID", "MAIL_READER"),
+}
 _selected: Path | None = None
 _loaded: dict[str, str] = {}
 _announced: set[Path] = set()   # files CO_DEBUG_ENV has already named

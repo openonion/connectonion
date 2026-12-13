@@ -53,7 +53,12 @@ class ProviderCredentials:
     def auth_command(self) -> str:
         import shlex
         selector = f" --env-file {shlex.quote(str(self.path))}" if self.path and explicit_env_file() else ""
-        return f"co{selector} auth {self.provider}"
+        command = f"co{selector} auth {self.provider}"
+        if self.provider == "microsoft" and self.get("MAIL_READER"):
+            command += " --read-only"
+            if self.get("PUBLIC_CLIENT_ID"):
+                command += f" --app-id {shlex.quote(self.get('PUBLIC_CLIENT_ID'))} --tenant {shlex.quote(self.get('DIRECTORY_ID') or '')}"
+        return command
 
     def where(self) -> str:
         """Which source the record came from, as a person would name it.
@@ -152,6 +157,9 @@ def _latest(record: ProviderCredentials) -> ProviderCredentials:
         return record
     values = read_env_file(record.path, required=True)
     current = ProviderCredentials(record.provider, {key: values[key] for key in provider_keys(record.provider) if key in values}, record.path)
+    if record.provider == "microsoft" and any(record.get(key) != current.get(key)
+                                               for key in ("MAIL_READER", "PUBLIC_CLIENT_ID", "DIRECTORY_ID")):
+        raise ProviderCredentialError("record_changed", "The Microsoft sign-in mode changed.", "co status")
     if current.values == record.values:
         return current
     old_email, new_email = record.get("EMAIL"), current.get("EMAIL")
@@ -233,16 +241,24 @@ def refresh_credentials(record: ProviderCredentials, *, backend: str, api_key: s
                     "the record is incomplete. Run co env to see which source supplies it.",
                     record.auth_command)
             try:
-                response = post(f"{backend}/api/v1/oauth/{record.provider}/refresh",
-                                headers={"Authorization": f"Bearer {api_key}"},
-                                json={"refresh_token": refresh_token}, timeout=15.0)
+                if latest.provider == "microsoft" and latest.get("PUBLIC_CLIENT_ID"):
+                    from .microsoft_reader import refresh
+                    data = refresh(latest, post)
+                else:
+                    response = post(f"{backend}/api/v1/oauth/{record.provider}/refresh",
+                                    headers={"Authorization": f"Bearer {api_key}"},
+                                    json={"refresh_token": refresh_token}, timeout=15.0)
+                    if response.status_code != 200:
+                        _refresh_error(record, response)
+                    data = response.json()
+                    if latest.provider == "microsoft" and latest.get("MAIL_READER"):
+                        from .microsoft_reader import check_scopes
+                        data["scopes"] = check_scopes(data.get("scopes", ""))
             except httpx.HTTPError:
                 raise ProviderCredentialError("network_error", "Cannot reach the authorization service; saved credentials kept.", "co status") from None
-            if response.status_code != 200:
-                _refresh_error(record, response)
-            try:
-                data = response.json()
-            except ValueError:
+            except ProviderCredentialError:
+                raise
+            except (TypeError, ValueError, AttributeError):
                 data = None
             values = _validated_values(latest, data)
             rotated = values.get(f"{record.provider.upper()}_REFRESH_TOKEN")
@@ -260,7 +276,7 @@ def save_authorization(provider: str, path: Path, credentials: dict) -> None:
     record = ProviderCredentials(provider, {}, Path(path).resolve())
     values = _validated_values(record, credentials)
     with env_lock(record.path):
-        if provider.upper() in PROVIDER_EXTRA_FIELDS:
+        if provider.upper() == "NOTION":
             # NOTION_API_KEY (the manual way) and NOTION_VERSION share the prefix but are not the record's.
             write_env_unlocked(record.path, values, remove=set(provider_keys(provider)))
         else:
