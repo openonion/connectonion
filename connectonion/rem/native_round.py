@@ -938,6 +938,10 @@ def finish(root, cursor):
     outcome = "failed" if blocked else "partial" if deferred else "completed"
     cursor["run"].update(outcome=outcome, finished_at=service.now().isoformat(), changed=cursor["changed"],
                          night=recent(root, nights=1)[0])
+    if cursor["slot"] and outcome == "completed":
+        from . import briefings
+        if summary := briefings.scheduled(root):
+            cursor["run"]["briefings"] = summary
     if reason := blocked or deferred:
         cursor["run"]["reason"] = reason
     write_json(state_path(root, f"runs/{cursor['run']['id']}.json"), cursor["run"])

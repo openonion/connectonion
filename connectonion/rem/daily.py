@@ -246,6 +246,11 @@ def run_daily(root: Path, *, days: int = 30, scheduled: bool = False,
         result['same_person'] = early + _same_person(root, config, left, say)
     changed = [*(maintenance.get('changed') or []), *((result.get('run') or {}).get('changed') or [])]
     _translate_changed(root, config, maintenance, changed, translate_one, say)
+    if scheduled and result.get("outcome") in ("completed", "no_change"):
+        from . import briefings
+        with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+            if summary := briefings.scheduled(root):
+                result["briefings"] = summary
     return _record_scheduled_result(root, result, scheduled)
 
 

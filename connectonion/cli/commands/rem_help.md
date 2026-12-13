@@ -2312,6 +2312,7 @@ Run from the project with the paired ConnectOnion identity.
 Usage:    co rem fleet [COMMAND]
 
 Commands
+  briefing   Exchange approved public updates with verified agents.
   collector  Move Gmail collection between two verified computers.
   pair       Pair the notebook for one project.
   add        Keep a reviewed contribution or owner correction.
@@ -2329,6 +2330,26 @@ This preview uses synthetic Markdown and standalone project history. It runs
 on explicit commands and does no model work. See docs/cli/rem-fleet-preview.md.
 Example:  co rem fleet status
 Back:     co rem --help
+```
+
+## co rem fleet briefing
+
+```
+Send or collect nightly agent briefings with SQLite Tasks enabled. Experimental.
+Usage:    co rem fleet briefing [status]
+          co rem fleet briefing propose --peer ADDRESS --topic TAG
+          co rem fleet briefing stop --peer ADDRESS
+          co rem fleet briefing follow --peer ADDRESS
+          co rem fleet briefing unfollow --peer ADDRESS
+          co rem fleet briefing run
+          co rem fleet briefing inbox
+
+Propose creates a decision in Today. Repeat --topic for multiple tags.
+Only cited [public] bullets from owner-approved public projects qualify.
+Run exchanges approved updates now. Follow imports a verified agent's
+briefings as sources. Unfollow stops import. Stop cancels outbound updates.
+Example:  co rem fleet briefing propose --peer "$AGENT" --topic product
+Back:     co rem fleet
 ```
 
 ## co rem fleet collector
