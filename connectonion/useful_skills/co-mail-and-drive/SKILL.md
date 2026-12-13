@@ -50,10 +50,19 @@ co gmail sent -n 20
 ```bash
 co outlook                   # bare command = inbox
 co outlook inbox -n 25 -u
+co outlook folders --mailbox quotes@example.com --json
+co outlook inbox --mailbox quotes@example.com --folder "Inbox/Quotes" --since 1d --json
+co outlook read ID --mailbox quotes@example.com --json
+co outlook download ID --mailbox quotes@example.com --dir ./samples
 co outlook read 3 --listing <listing-id>            # same token rule as Gmail
 co outlook search "invoice" -n 20
 co outlook sent -n 20
 ```
+
+Shared Outlook reads need delegated folder access and `co auth microsoft --read-only`.
+Use the same mailbox on each call. A folder or mailbox window reads every page unless
+you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
+by immutable ID. Never advance a checkpoint on errors.
 
 Gmail search takes full Gmail query syntax (`from:`, `subject:`, `after:2026/07/01`,
 `is:unread`). Outlook search is plain text over subject and body.
