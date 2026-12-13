@@ -685,12 +685,15 @@ def _fold_jobs(notebook: Notebook, progress: dict, counts: dict, skipped: Counte
         said = {"count": len(found), "first": found[0][0], "last": found[-1][0], "path": found[0][1]}
         if jobs.get(job) == said:
             continue
-        jobs[job] = said
         keeper = progress["files"][found[0][1]]
         kind = keeper["session"].split(":", 1)[0]
-        session, why = _read_session(Path(found[0][1]), kind, source.timestamp(keeper["since"]))
+        try:
+            session, why = _read_session(Path(said["path"]), kind, source.timestamp(keeper["since"]))
+        except FileNotFoundError:
+            continue  # Codex may pack the rollout between discovery and this read.
         if why:
             continue  # the first run's transcript is gone or changed: the next import settles it
+        jobs[job] = said
         session["runs"] = said
         day, page = _page(session, notebook, folders, zone)
         record = keeper.get("record") or progress["sessions"].get(keeper["session"]) or _record(session, day)
@@ -771,7 +774,16 @@ def import_sessions(root: Path, *, days: int = 180, now: datetime | None = None,
                     old = progress["files"].get(str(path))
                     why = _import_file(path, sub["kind"], since, notebook, folders, zone, progress, counts, sessions,
                                        evidence_since=now - timedelta(days=CODE_CHURN_DAYS))
-                    if progress["files"].get(str(path)) is not old:
+                    # A rollout keeps its identity when Codex packs it. Reconcile
+                    # older indexes that already counted both names before folding jobs.
+                    plain = source.progress_name(str(path))
+                    twin = plain if plain != str(path) else plain + source.COMPRESSED
+                    current = progress["files"].get(str(path))
+                    former = progress["files"].get(twin)
+                    packed = former and current and current.get("session") and former.get("session") == current["session"]
+                    if packed:
+                        del progress["files"][twin]
+                    if packed or current is not old:
                         progress.setdefault("advanced_at", {})[name] = now.isoformat()
                     if why:
                         skipped[why] += 1

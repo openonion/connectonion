@@ -557,7 +557,7 @@ def _next_task(root, *, scheduled, discard, own=False, in_round=False):
     # Outermost: the interrupt is caught after the lock is released and the watcher has ended.
     with _deadline_interrupts(root, in_round), _watching(root), maintenance_lock(
             root, wait=WRITE_WAIT_SECONDS, operation="next", wait_for_native=True,
-            scheduled=scheduled) as waited_for, runner.private_task_mask():
+            scheduled=scheduled or in_round) as waited_for, runner.private_task_mask():
         _WATCH["deadline"] = time.monotonic() + NEXT_DEADLINE_SECONDS
         progress_step("preparing the next task")
         stall_notices = _skip_stalled(root)
@@ -791,6 +791,35 @@ def _new_task(root, cursor, config, meter, notices, *, translation_only=False, m
     return {"outcome": "task", **_save(root, cursor, task), "notices": notices}
 
 
+def _reroute_wechat(root, cursor, task):
+    """Reprepare an old new-page task refused on an existing WeChat contact (#3745)."""
+    from .leads import wechat_pages
+
+    batch = cursor.get("batch") or {}
+    refusal = task.get("last_result") or {}
+    if (task.get("status") != "pending" or task.get("operation") != "batch"
+            or task.get("stage") != "maintain" or task.get("record")
+            or batch.get("kind") != "wechat" or batch.get("leads") or cursor.get("batch_index")
+            or refusal.get("reason") != runner.NEW_PAGE_ONLY):
+        return False
+    claim = task.get("claimed_by")
+    if claim and _alive(claim["pid"]):
+        return False
+    before = batch["progress_before"].get("wechat", {})
+    changed = [key for key, mark in batch["updated"].get("wechat", {}).items() if before.get(key) != mark]
+    pages = wechat_pages(Notebook(root), changed)
+    if not pages or len(pages) > min(service.PAGES_PER_BATCH, batch["room"]):
+        return False
+    # Retain the rejected draft. Only a new, reviewed page task may advance the batch.
+    batch["leads"] = pages
+    cursor["pending"] = None
+    write_json(state_path(root, "round.json"), cursor)
+    task.update(status="discarded", reason="Replaced by a prepared WeChat page task")
+    write_json(Path(task["directory"]) / "task.json", task, readable=True)
+    _log(root, task, "discarded", reason=task["reason"])
+    return True
+
+
 def _resume(root, cursor, task, *, discard, scheduled=False):
     from . import native_round
     if not task:
@@ -809,6 +838,8 @@ def _resume(root, cursor, task, *, discard, scheduled=False):
     committed = native_round.recover_commit(root, task)
     if committed is not None or _promoted(root, task):
         _accept(root, cursor, task, committed if committed is not None else _recovered_result(root, task))
+    elif _reroute_wechat(root, cursor, task):
+        return ["Reprepared an existing WeChat contact after a new-page refusal"]
     elif service.now() - datetime.fromisoformat(task["created_at"]) > timedelta(days=1):
         return _discard(root, cursor, task, "stale: older than the daily window")
     elif scheduled and task.get("status") == "pending" and _inputs_changed(root, task):
@@ -1021,7 +1052,7 @@ def _submit(root, task_id, *, usage):
     if not re.fullmatch(r"native-[0-9a-f]{32}", task_id):
         raise RemError("Invalid native task id")
     root = root.resolve()
-    with maintenance_lock(root, operation="submit"), runner.private_task_mask():
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS, operation="submit"), runner.private_task_mask():
         task = read_json(state_path(root, f"tasks/{task_id}/task.json"), {})
         if task.get("status") != "pending":
             raise TaskFault("Task does not exist or is not pending")
@@ -1251,7 +1282,7 @@ def park(root, task_id, why, *, record=None, usage=None):
     from .catchup import resume
     from .refusals import remember_refusal
     root = root.resolve()
-    with resume(root), maintenance_lock(root, operation="submit"), runner.private_task_mask():
+    with resume(root), maintenance_lock(root, wait=WRITE_WAIT_SECONDS, operation="submit"), runner.private_task_mask():
         task = read_json(state_path(root, f"tasks/{task_id}/task.json"), {})
         if task.get("status") == "pending" and read_json(state_path(root, "round.json"), {}).get("pending") == task_id:
             task.setdefault("refusals", [])
@@ -1286,7 +1317,7 @@ def settle(root, task_id, *, usage=None):
     pending" before Abstract, Translate or Deepen. `settled_by` tells exec that the
     task now pending was prepared inside its own worker's turn."""
     root = root.resolve()
-    with maintenance_lock(root, operation="submit"):
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS, operation="submit"):
         task = read_json(state_path(root, f"tasks/{task_id}/task.json"), {})
         usage = _turns_usage(task, usage)
         settled = _settled(task)
