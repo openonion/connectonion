@@ -37,6 +37,8 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
+Preview **1.9.8a24** preserves completed REM reviews during Codex archive delays and keeps original WeChat messages available for a retry. [Preview notes](releases/1.9.8a24.md).
+
 Preview **1.9.8a23** lets you search the REM Bot list, see which Bot needs an answer and keep a draft in each chat. [Preview notes](releases/1.9.8a23.md).
 
 Preview **1.9.8a22** helps REM resume WeChat catchup on an existing contact and count compressed Codex sessions once. [Preview notes](releases/1.9.8a22.md).
