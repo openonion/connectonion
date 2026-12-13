@@ -457,6 +457,7 @@ function botStepsLine(steps) {
 }
 // Keep unfinished messages in this tab only. Never surface the owner's draft in public mode.
 const botDrafts = new Map();
+const botSending = new Map();
 function botComposer(r, name, log) {
   const key = botId(r);
   const privateChat = privacyLevel !== "public" && !REM.shared;
@@ -469,14 +470,25 @@ function botComposer(r, name, log) {
       if (box.value) botDrafts.set(key, box.value);
       else botDrafts.delete(key);
     }
-    go.disabled = !box.value.trim();
+    go.disabled = box.disabled || !box.value.trim();
     box.style.height = "auto";
     box.style.height = Math.min(box.scrollHeight, 200) + "px";
   };
   if (privateChat && botDrafts.has(key)) {
     box.value = botDrafts.get(key);
-    go.disabled = !box.value.trim();
+    go.disabled = box.disabled || !box.value.trim();
     requestAnimationFrame(() => { if (box.isConnected) box.oninput(); });
+  }
+  // Navigation rebuilds the editor. Rejoin the original send without posting it twice.
+  if (privateChat && botSending.has(key)) {
+    box.disabled = go.disabled = true;
+    botSending.get(key).then(reply => {
+      if (!box.isConnected) return;
+      box.disabled = false;
+      if (!reply.ok || reply.sent === false) status.textContent = reply.error || t("Message not sent. Try again.");
+      else { box.value = ""; botRefresh(r, name, log); }
+      box.oninput();
+    });
   }
   box.onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!go.disabled) go.click(); } };
   go.onclick = async () => {
@@ -492,7 +504,10 @@ function botComposer(r, name, log) {
       return;
     }
     // Only the question card can bind a reply to a Task, even if the message matches an option.
-    const reply = await hostPost("/rem/bots", {action: "say", bot: botId(r), text});
+    const sending = hostPost("/rem/bots", {action: "say", bot: key, text});
+    if (privateChat) botSending.set(key, sending);
+    const reply = await sending;
+    if (privateChat) botSending.delete(key);
     box.disabled = false;
     if (!reply.ok || reply.sent === false) {
       log.querySelector(".bot-thinking")?.remove();
@@ -503,10 +518,8 @@ function botComposer(r, name, log) {
     }
     log.pending = text;
     log.before = Math.max(0, log.querySelectorAll(".bot-msg:not(.bot-thinking)").length - 1);
-    // A newer editor can already hold a different draft if the user switched away during the send.
-    if (box.isConnected || !privateChat || botDrafts.get(key) === box.value) {
-      box.value = ""; box.oninput();
-    }
+    box.value = ""; box.oninput();
+    if (!box.isConnected) return;
     log.botSentAt = Date.now();
     botRefresh(r, name, log);
   };

@@ -287,6 +287,8 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
     page = browser.new_page(viewport={"width": width, "height": 844}, locale="en-US")
     page.set_default_timeout(4000)
 
+    sends = []
+
     def serve(route):
         path = route.request.url.split("#")[0]
         if path.endswith("/rem"):
@@ -294,6 +296,9 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
         if path.endswith("/rem/data.json"):
             return route.fulfill(json=reader._detail_data(data, data))
         if path.endswith("/rem/bots"):
+            if route.request.post_data_json["action"] == "say":
+                sends.append(route)
+                return
             bot = route.request.post_data_json["bot"]
             return route.fulfill(json={"ok": True, "messages": [],
                                        "questions": [q for q in data["task_questions"] if q["session"] and q["bot"] == bot]})
@@ -346,4 +351,17 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
     assert not page.locator(".bot-waiting").count()
     page.evaluate("setPrivacy('cover')", isolated_context=False)
     assert box.input_value() == "Unsent invitation"
+    for sent in (False, True):
+        page.locator(".bot-send").click()
+        switch("product")
+        assert box.input_value() == "Other draft"
+        switch("correspondence")
+        assert box.is_disabled() and page.locator(".bot-send").is_disabled()
+        assert len(sends) == 1
+        sends.pop().fulfill(json={"sent": sent})
+        page.locator(".bot-input:enabled").wait_for()
+        assert box.input_value() == ("" if sent else "Unsent invitation")
+        assert page.locator(".bot-send").is_disabled() == sent
+        if not sent:
+            assert "not sent" in page.locator(".bot-compose [role=status]").inner_text()
     page.close()
