@@ -186,6 +186,10 @@ Full relationship prose belongs in the lazy record.
 ## Sources
 - [1] gmail:fixture — feedback request
 ''')
+    # Rendering can import muse for the first time. Bind its real citation
+    # reader before patching the shell's, so the fixture cannot outlive this test.
+    from connectonion.rem import muse  # noqa: F401
+
     monkeypatch.setattr('connectonion.rem.reader_model.cited_context', lambda *a, **k: {
         'gmail:fixture': {'source': 'gmail', 'thread': 'fixture', 'excerpt': 'Please review.'}})
     monkeypatch.setattr('connectonion.rem.reader_model.cited_conversations', lambda *a, **k: {
