@@ -400,10 +400,11 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a21
-Preview a Discord DM history import, search both sides offline and manage servers with a bot.
-See the [preview notes](docs/releases/1.9.8a21.md).
+## Current Version: 1.9.8a22
+REM resumes direct WeChat chats on existing pages and follows compressed Codex sessions.
+See the [preview notes](docs/releases/1.9.8a22.md).
 
+- 1.9.8a22 (REM WeChat routing, notebook write contention and compressed sessions, #3745).
 - 1.9.8a21 (Discord DM history, local search, server administration and the co-discord skill).
 - 1.9.8a20 (REM resumes citation checks for messages containing double quotes, #3740).
 - 1.9.8a19 (Task answers, shared draft review, local Bot settings and connections, #3731).

@@ -3022,3 +3022,25 @@ def test_unchanged_repair_returns_to_unfinished_audit(trial, checkpoint_audit):
     assert 'Now: check [W74] [1]' in result['audit_progress']
     _audit_notes(audit)
     assert native.submit(trial, task['id'])['outcome'] == 'accepted'
+
+
+def test_settle_waits_for_a_brief_maintenance_write(trial):
+    import threading
+    import time
+    from connectonion.rem.files import maintenance_lock
+
+    record, source = _feedback(trial)
+    task = native.next_task(trial)
+    _candidate(trial, task, record, source)
+    locked = threading.Event()
+
+    def write():
+        with maintenance_lock(trial):
+            locked.set()
+            time.sleep(0.15)
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    assert locked.wait(5)
+    assert native.settle(trial, task["id"])["stage"] == "claim-audit"
+    writer.join()

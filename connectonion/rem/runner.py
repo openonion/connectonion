@@ -1435,6 +1435,9 @@ def _abstract_scope(working, changed, usage, *, native):
         raise RunFailed(f"Abstract may change at most {NIGHT_PAGE_LIMIT} pages per slice", usage)
 
 
+NEW_PAGE_ONLY = "Write one new page only; existing pages need a prepared page task"
+
+
 def _promote_maintenance(notebook, working, before, items, directory, usage, lock_held, *, native=False, stage="maintain", report=''):
     """Write every page that passes review; keep the ones that do not, with why.
 
@@ -1457,7 +1460,7 @@ def _promote_maintenance(notebook, working, before, items, directory, usage, loc
     if stage == "abstract":
         _abstract_scope(working, changed, usage, native=native)
     if native and stage != "abstract" and (len(changed) > 1 or any(notebook.exists(record) and record not in before for record in changed)):
-        raise RunFailed("Write one new page only; existing pages need a prepared page task", usage)
+        raise RunFailed(NEW_PAGE_ONLY, usage)
     accepted, refusals, repairs = [], [], {}
     reviewed_pages = Notebook(directory / "reviewed")
     for record in changed:
