@@ -4,6 +4,15 @@
   :root {
     color-scheme: light;
     --bot-measure: 760px;
+    /* OpenOnion role portraits keep their brand colours across skins. */
+    --portrait-ink: #000000;
+    --portrait-paper: #ffffff;
+    --portrait-correspondence: #1084fb;
+    --portrait-research: #01c971;
+    --portrait-product: #9158fd;
+    --portrait-code: #fc2640;
+    --portrait-marketing: #ff6600;
+    --portrait-creator: #ff309c;
     --canvas: #fdfbf7;
     --rail-bg: #ffffff;
     --paper: #fdfbf7;
@@ -150,6 +159,14 @@
       --kind-orgs: #6fd1ad;
       --kind-projects: #b8a3cf;
       --kind-notes: #a6b4bc;
+      --portrait-ink: #000000;
+      --portrait-paper: #ffffff;
+      --portrait-correspondence: #1084fb;
+      --portrait-research: #01c971;
+      --portrait-product: #9158fd;
+      --portrait-code: #fc2640;
+      --portrait-marketing: #ff6600;
+      --portrait-creator: #ff309c;
       --raised: #161c18;
       --ink: #f4f3ef;
       --grey: #a8aba4;
@@ -189,6 +206,14 @@
     --kind-orgs: #6fd1ad;
     --kind-projects: #b8a3cf;
     --kind-notes: #a6b4bc;
+    --portrait-ink: #000000;
+    --portrait-paper: #ffffff;
+    --portrait-correspondence: #1084fb;
+    --portrait-research: #01c971;
+    --portrait-product: #9158fd;
+    --portrait-code: #fc2640;
+    --portrait-marketing: #ff6600;
+    --portrait-creator: #ff309c;
     --raised: #161c18;
     --ink: #f4f3ef;
     --grey: #a8aba4;

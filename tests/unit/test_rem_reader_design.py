@@ -31,12 +31,13 @@ def test_both_themes_define_every_colour_token():
     colours = set(re.findall(r"(--[\w-]+): (?:#[\da-f]{6}|rgba\([^)]*\));", light))
     # #3309: the 3D knowledge graph's four kinds, the one place hue names a kind (tag pages take the accent).
     kinds = {f"--kind-{kind}" for kind in ("people", "orgs", "projects", "notes")}
+    portraits = {f"--portrait-{role}" for role in ("ink", "paper", "correspondence", "research", "product", "code", "marketing", "creator")}
     # #3362 (art director): the full-screen writer's backdrop is black at an alpha in both themes, never ink, which
     # turns near-white at night; so it is a colour defined in light and dark like the rest.
     assert colours == {"--canvas", "--rail-bg", "--paper", "--raised", "--ink", "--grey", "--rule", "--well", "--green", "--on-green", "--red", "--amber", "--pencil", "--scrim",
                        "--overlay", "--night", "--night-2", "--night-ink", "--night-sub", "--night-rule", "--viridian", "--viridian-bright", "--viridian-wash", "--rose-bright",
                        # #3524 (art director): a quiet-source warning on the always-dark night card; --amber is too dark there.
-                       "--night-amber"} | kinds
+                       "--night-amber"} | kinds | portraits
     # #3144: the accent is ink, so it inverts at night like every other colour (it was one green in both themes, D-123).
     # The shadows are drawn in colour too (a dark hairline on paper, a light one at night), so they change with it.
     shadows = {"--e1", "--e2", "--e3", "--e-fuse", "--e-green"}
