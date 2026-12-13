@@ -532,11 +532,8 @@ def prepare_batch(root, cursor, config, directory):
             items = [page, *(i for i in items if not i.get("feedback_revision")
                             or record in i["feedback_pending_targets"])]
         if batch.get("wechat_originals"):
-            path = directory / "wechat-originals.json"
-            write_json(path, batch["wechat_originals"], readable=True)
-            items = [*items, {"role": "original_evidence", "source": "investigation:original-evidence",
-                              "file": str(path), "timestamp": items[-1]["timestamp"],
-                              "text": f"Check the digest and citations against the original messages in {path}."}]
+            from .chat import wechat_evidence
+            items = [*items, wechat_evidence(directory, batch["wechat_originals"])]
         task = runner.prepare(Notebook(root), items, config, batch["kind"], directory=directory, native=True)
         return _task("runner", task, cursor, stage="maintain", record=record, operation="batch")
     batch["done"] = True

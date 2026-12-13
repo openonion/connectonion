@@ -1104,6 +1104,8 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
                 continue
             owner = sent_only or bool(own_addresses.intersection(handles))
             direct = set(handles) if record.startswith("people/") and not owner else None
+            if stage_progress:
+                stage_progress("reading wechat chats")
             try:
                 window = wechat_window(sub, start, handles=direct)
             except (RemError, OSError) as error:
@@ -1119,6 +1121,10 @@ def gather(subject: str, handles: list[str], *, days: int, clients: dict, subscr
         if not Path(sub.get("root", "")).is_dir():
             coverage.append(f"{name}: source directory unavailable, not searched")
             continue
+        # Attribute time spent opening or rechecking an unchanged store even
+        # when it yields no messages and therefore no scan count.
+        if stage_progress and archive_root is not None:
+            stage_progress(f"opening {sub['kind']} {'chats' if chat else 'sessions'}")
         session_start = start if chat else max(start, end - timedelta(days=SESSION_WIDEST_DAYS))
         if session_start > start:
             coverage.append(f"{name}: sessions read from {session_start.date()}; "
