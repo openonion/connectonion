@@ -52,10 +52,12 @@ Seven packs ship inside the package (`connectonion/rem/bot_packs/`), each versio
 
 ## In the reader
 
-Open **Bots** for the latest message from each session. A green dot marks a running turn. An amber dot marks a Task waiting for your answer. Select a name to see its role, notes and open Tasks. Expand **Settings** in the live reader to change the runtime, provider or model. The next turn reads the saved card.
+Open **Bots** to see the Chief of Staff and each specialist. Search filters Bot names and visible previews. A pending question takes priority over the last message. **Needs you** marks an unanswered question and **Running** marks a turn in progress.
+
+On desktop, the list and chat sit side by side. On mobile, tap a Bot to enter its conversation. Select its name for notes and open Tasks, or the gear to change the runtime, provider or model. The next turn reads the saved card.
 
 For Codex, enter a provider name from the Host’s Codex configuration. For Claude Code, use `anthropic`, `bedrock`, `vertex` or `foundry`. An empty provider or model uses the runtime’s default. Credentials stay with the Host.
 
-**Open chat** (打开对话) opens the Bot’s session in OO Chat in a new tab, from either the local or the remote reader. For example, the correspondence Bot lives at `https://chat.openonion.ai/<hostAddress>/bot-correspondence`. The Host stores its messages and trace in its normal session storage.
+The live reader opens each Bot’s conversation inside REM. Unsent text stays in memory for each Bot when you switch conversations. Reloading closes these drafts. The Host stores sent messages and traces in its normal session storage.
 
 **Hand to** on a to-do sends the Task to that session. A busy runtime that declines input leaves the delivery queued for the Host’s minute tick. When the Bot asks for a decision, reply in chat or answer in To-do. Both update the Task history. To-do delivers the answer as a message to the asking session.

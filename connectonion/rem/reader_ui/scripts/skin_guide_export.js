@@ -11,6 +11,10 @@ const SKIN_GUIDE_TOKEN_GROUPS = [
     "--night": "Instrument surface", "--night-2": "Instrument inset", "--night-ink": "Instrument text",
     "--night-sub": "Instrument secondary text", "--night-rule": "Instrument divider", "--night-amber": "Instrument warning",
     "--kind-people": "People graph nodes", "--kind-orgs": "Organisation graph nodes",
+    "--portrait-ink": "Bot portrait ink", "--portrait-paper": "Bot portrait paper",
+    "--portrait-correspondence": "Correspondence portrait", "--portrait-research": "Research portrait",
+    "--portrait-product": "Product portrait", "--portrait-code": "Code portrait",
+    "--portrait-marketing": "Marketing portrait", "--portrait-creator": "Creator portrait",
     "--kind-projects": "Project graph nodes", "--kind-notes": "Note graph nodes",
     "--heat-0": "No activity", "--heat-1": "Low activity", "--heat-2": "Moderate activity",
     "--heat-3": "High activity", "--heat-4": "Peak activity",
@@ -121,6 +125,10 @@ function skinGuideMarkdown(spec = skinGuideSpec()) {
 }
 
 Object.assign(UI.zh, {
+  "Bot portrait ink": "助手头像墨色", "Bot portrait paper": "助手头像底色",
+  "Correspondence portrait": "往来管家头像", "Research portrait": "深度研究员头像",
+  "Product portrait": "产品大师头像", "Code portrait": "代码高手头像",
+  "Marketing portrait": "营销助手头像", "Creator portrait": "自媒体助手头像",
   "Copy skin spec for AI": "复制皮肤规范给 AI", "Select spec text": "选择规范文本",
   "Skin specification (Markdown)": "皮肤规范（Markdown）",
   "Markdown selected. Use your device’s Copy command.": "已选中 Markdown。请使用设备上的“复制”命令。"
