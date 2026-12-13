@@ -62,7 +62,7 @@ def _notebook(tmp_path, full=True):
     at = FROZEN.isoformat(timespec="seconds").replace("+00:00", "Z")
     asked = task_records.create(root, "Reply to the Fernhill invitation", at=at)["id"]
     task_records.append(root, asked, "owner", "hand", bot="bots/correspondence", at=at)
-    task_records.ask(root, asked, "bots/correspondence", "Which slot should I offer?", options=["Tue 10:00", "Wed 14:00"], at=at)
+    task_records.ask(root, asked, "bots/correspondence", "Which slot should I offer?", options=["Tue 10:00", "Wed 14:00"], from_="bot-correspondence", at=at)
     planned = task_records.create(root, "Follow up with Harbour", at=at)["id"]
     task_records.append(root, planned, "owner", "hand", bot="bots/correspondence", at=at)
     return root
@@ -73,8 +73,8 @@ def _open(tmp_path, monkeypatch, full=True):
     monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        return {**snapshot(root, local, today=today), "as_of": FROZEN.isoformat()}
+    def fixed_snapshot(root, local=False, today=False, **kwargs):
+        return {**snapshot(root, local, today=today, **kwargs), "as_of": FROZEN.isoformat()}
 
     monkeypatch.setattr(rem_reader, "snapshot", fixed_snapshot)
     path = tmp_path / "reader.html"
@@ -121,7 +121,8 @@ def test_the_logo_is_home_and_the_rail_is_to_do_bots_and_memory(browser, tmp_pat
     page.get_by_role("heading", name="To-do").wait_for()
     assert page.evaluate(RAIL)["current"] == ["#view=open"]
     page.locator(".rail .brand").click()
-    page.wait_for_function("location.hash === '' || location.hash === '#'")
+    page.locator('.rail .brand[aria-current="page"]').wait_for()
+    assert not page.url.partition("#")[2]
     assert page.evaluate(RAIL)["current"] == ["#"]
 
 
@@ -167,28 +168,25 @@ def test_bots_lists_conversations_and_questions_and_opens_the_chat(browser, tmp_
     page.evaluate("setPrivacy('cover')", isolated_context=False)
     rows = page.locator("#main .bots .bot-card")
     rows.first.wait_for()
-    assert rows.count() == 5 and "往来管家" in rows.first.inner_text()
-    mine = rows.filter(has_text="往来管家")
-    row = mine.inner_text()
-    assert mine.locator(".bot-line").inner_text() and mine.locator(".bot-avatar").count() == 1
-    assert mine.locator(".bot-waiting").is_visible() and mine.locator("time").is_visible()
+    assert rows.count() == 5 and "Chief of Staff" in rows.first.inner_text()
+    mine = rows.filter(has_text="Executive Assistant")
+    assert mine.locator(".bot-line").inner_text() == "Which slot should I offer?"
+    assert mine.locator(".bot-avatar img").is_visible() and mine.locator(".bot-waiting").is_visible()
     assert page.locator('#main .bots a[href="#c=sessions"], #main .bots a[href="#c=devices"]').count() == 0
     assert page.evaluate(RAIL)["current"] == ["#view=bots"]
     mine.locator("a").click()
     page.wait_for_function("decodeURIComponent(location.hash).includes('bots/correspondence')")
-    home = page.locator("#main .bot-home")
-    home.wait_for()
-    chat = home.get_by_role("link", name="Open chat")
-    assert chat.get_attribute("href").endswith("/bot-correspondence")
-    assert chat.get_attribute("target") == "_blank" and not home.locator("textarea").count()
-    assert home.get_by_text("Follow up with Harbour").is_visible()
+    chat = page.locator("#main .bot-chat")
+    assert chat.locator(".bot-input").is_disabled()
+    chat.locator(".bot-who").click()
+    assert chat.get_by_text("Follow up with Harbour").is_visible()
     page.set_viewport_size({"width": 390, "height": 844})
     assert chat.is_visible() and not page.evaluate(RAIL)["sideways"]
     page.evaluate("setInterfaceLanguage('zh')", isolated_context=False)
-    assert home.get_by_role("link", name="打开对话").is_visible()
-    assert not any(runtime in home.inner_text() for runtime in ("Codex", "Claude"))
-    home.locator(".bot-settings summary").click()
-    assert home.locator("select").is_disabled()
+    assert "往来管家" in chat.locator(".bot-who").inner_text()
+    assert not any(runtime in chat.inner_text() for runtime in ("Codex", "Claude"))
+    chat.get_by_role("button", name="助手设置").click()
+    assert chat.locator("select").first.is_disabled()
     assert page.evaluate(RAIL)["current"] == ["#view=bots"]
 
 
@@ -275,3 +273,67 @@ def test_the_live_reader_shows_bots_on_home_before_the_full_notebook_loads(brows
     page.locator("#main .bots").wait_for()
     assert page.evaluate(RAIL)["places"] == ORDER  # and the same once it has loaded
     context.close()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch, width):
+    from connectonion.rem import reader
+
+    monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
+    data = reader.snapshot(_notebook(tmp_path), local=True)
+    data["task_questions"].insert(0, {"session": None, "bot": "bots/correspondence", "task": "local",
+                                      "question": "Only in To-do", "title": "Local question", "options": ["Yes", "No"]})
+    html = reader._page(data, live=True)
+    page = browser.new_page(viewport={"width": width, "height": 844}, locale="en-US")
+    page.set_default_timeout(4000)
+
+    def serve(route):
+        path = route.request.url.split("#")[0]
+        if path.endswith("/rem"):
+            return route.fulfill(body=html, content_type="text/html")
+        if path.endswith("/rem/data.json"):
+            return route.fulfill(json=reader._detail_data(data, data))
+        if path.endswith("/rem/bots"):
+            bot = route.request.post_data_json["bot"]
+            return route.fulfill(json={"ok": True, "messages": [],
+                                       "questions": [q for q in data["task_questions"] if q["session"] and q["bot"] == bot]})
+        return route.fulfill(json={})
+
+    page.route("**/*", serve)
+    page.goto("http://127.0.0.1:8123/rem#view=bots")
+    search = page.locator(".bot-search input")
+    search.wait_for()
+    assert page.locator(".bot-lead").count() == 1
+    assert page.locator(".bot-chat").is_visible() == (width > 860)
+    assert page.locator(".bot-avatar img").count() >= 5
+    search.fill("No such Bot")
+    assert page.get_by_text("No matching Bots").is_visible()
+    search.fill("Which slot")
+    assert page.locator(".bot-row:visible").count() == 1
+    page.locator(".bot-row:visible").click()
+    page.locator(".bot-head .bot-correspondence").wait_for()
+    box = page.locator(".bot-input")
+    page.locator(".bot-log .task-question").wait_for()
+    assert page.evaluate("REM.task_questions.some(q => q.task === 'local')", isolated_context=False)
+    box.fill("Unsent invitation")
+
+    def switch(role):
+        if width < 860:
+            page.locator(".bot-back").click()
+        page.locator(f'.bot-row[href*="{role}"]:visible').click()
+        page.wait_for_function("role => location.hash.includes(role)", arg=role)
+        page.locator(f'.bot-head .bot-{role}').wait_for()
+
+    switch("product")
+    assert not box.input_value()
+    box.fill("Other draft")
+    switch("correspondence")
+    assert box.input_value() == "Unsent invitation"
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert box.bounding_box()["y"] < 844
+    page.evaluate("setPrivacy('public')", isolated_context=False)
+    assert not box.input_value()
+    assert not page.locator(".bot-waiting").count()
+    page.evaluate("setPrivacy('cover')", isolated_context=False)
+    assert box.input_value() == "Unsent invitation"
+    page.close()
