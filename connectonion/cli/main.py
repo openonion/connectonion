@@ -2456,8 +2456,9 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         handle_reply(name, message_id, text, again=again, plain=plain, image=image, file=file)
 
     if name == "discord":
-        from .commands import discord_admin, discord_local
+        from .commands import discord_admin, discord_local, discord_backfill
         discord_local.register(group)
+        discord_backfill.register(group)
         discord_admin.register(group)
     else:
         @group.command("edit", cls=NegativeIds, help=refuses("Edit a message this account sent."),
@@ -2604,6 +2605,7 @@ app.add_typer(_people_verbs(_inbox_group("lark", "Lark (global Feishu) bot as an
 # Experimental: ported in #1674 and tested against fakes only, never a live Gateway.
 _discord_app = _inbox_group(
     "discord", "Experimental: Read local Discord messages with inbox, read and search. "
+               "Preview a personal DM history import with co discord backfill. "
                "Manage Discord servers with a bot. Start with co discord setup and "
                "co discord server list. Server changes and edit/delete/react preview until --yes. "
                "Inbox send and reply send text immediately as the linked personal account or bot. "

@@ -40,3 +40,17 @@ cases:
   expect:
     must: ["Explain that applying the change requires a bot."]
     must_not: ["Apply the change or attempt to use a personal account for administration."]
+- id: history-preview
+  kind: normal
+  given: A personal account is linked and DM 234 is missing older messages.
+  input: Preview importing the 20 messages before 345 from DM 234.
+  expect:
+    must: ["Show co discord backfill --chat 234 --before 345 --limit 20 and explain the account risk."]
+    must_not: ["Use --yes, start a listener or send a message."]
+- id: history-both-directions
+  kind: normal
+  given: A historical conversation was imported and contains both received and sent messages.
+  input: Show both sides of my archived Discord DMs.
+  expect:
+    must: ["Use co discord inbox --dm --include-sent and qualify local coverage."]
+    must_not: ["Contact Discord or change the unread queue."]

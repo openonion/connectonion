@@ -300,9 +300,9 @@ def _account_problem(status: int, payload: dict) -> Optional[str]:
     if status == 401:
         return "Discord rejected this account's token (HTTP 401)"
     if payload.get("code") in (40001, 40002):
-        return f"Discord limited this account (code {payload['code']}: {payload.get('message', '')})"
+        return f"Discord limited this account (code {payload['code']})"
     if status == 403 and "disabled" in str(payload.get("message", "")).lower():
-        return f"Discord disabled this account ({payload.get('message')})"
+        return "Discord disabled this account"
     return None
 
 

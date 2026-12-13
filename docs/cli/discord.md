@@ -16,7 +16,7 @@ co discord inbox --chat 234 --sender Ellis
 
 These queries read locally received messages, including handled ones. They
 leave the queue untouched and never start a listener. Use the message and
-channel IDs from your results. Lists are newest arrival first. The local
+channel IDs from your results. Lists show the newest timestamps first. The local
 store can include records from earlier connections on this machine.
 
 `--dm` includes only confirmed personal one-to-one DMs. Group DMs, server
@@ -28,6 +28,36 @@ outside the log. Use `co discord check` to check the current connection.
 The bundled **co-discord** skill guides Codex and Claude Code. Run
 `co skills link --only co-discord` to link it alone, or `co skills link`
 to link all bundled skills. Verify both sources with `co skills discover --no-save`.
+
+## Preview a history import
+
+Discord [forbids automated personal accounts](https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots)
+and may terminate one. Use the Discord app to check gaps without that risk.
+The following commands are offline previews.
+
+```bash
+co discord backfill --limit 20
+co discord backfill --chat 234 --before 345 --limit 20
+```
+
+Adding `--yes` contacts Discord using the linked personal account and stores
+plain text on this machine. The default scans the latest 50 records in one
+recent one-to-one DM. Choose up to ten conversations with `--chats` or one
+DM channel ID with `--chat`. Each scan covers up to `--limit` records
+(1–1000), including both sides and records without readable text. Use the
+returned chat and before IDs to continue backwards. A full page may be the
+last one. A refusal or rate limit stops the import without an automatic retry.
+
+```bash
+co discord inbox --dm --include-sent
+co discord search "agenda" --dm --include-sent --json
+```
+
+The archive keeps message text and attachment placeholders. It skips bots,
+webhooks and empty events. It neither downloads attachments nor updates old
+text after edits. Repeating an import skips matching IDs, leaves live queue
+entries alone and sends no read receipts. History stays on disk after unlinking.
+The listener still only handles live traffic.
 
 ## Connect a server
 

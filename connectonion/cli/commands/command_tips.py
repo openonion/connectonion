@@ -203,6 +203,7 @@ NEXT = {
     "co whatsapp chats": HANDLER,
     "co whatsapp log": "co whatsapp ls",
     "co whatsapp consume": "co whatsapp ls",
+    "co discord backfill": HANDLER,
     "co discord inbox": HANDLER,
     "co discord search": HANDLER,
     "co discord read": HANDLER,

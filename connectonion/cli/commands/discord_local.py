@@ -1,7 +1,7 @@
-"""Local inbound messages only. Never connect, start a listener or claim a queue entry."""
+"""Local archived messages. Never connect, start a listener or claim a queue entry."""
 
 import json
-from collections import deque
+from heapq import nlargest
 from datetime import datetime
 from typing import Annotated, Optional
 
@@ -20,9 +20,20 @@ Since = Annotated[Optional[str], typer.Option("--since", help="Window like 7d or
 Count = Annotated[int, typer.Option("--limit", "-n", min=1, max=1000, help="Most recent matches to show.")]
 
 
-def _rows():
+IncludeSent = Annotated[bool, typer.Option("--include-sent", help="Also show archived messages you wrote.")]
+
+
+def _rows(include_sent=False):
+    yield from _file_rows("received.jsonl", False)
+    if include_sent:
+        yield from _file_rows("own.jsonl", True)
+
+
+def _file_rows(filename, from_me):
     from ...inbox.store import Inbox, Message, default_home
-    path = default_home("discord") / "received.jsonl"
+    path = default_home("discord") / filename
+    confirmed = {(r.get("id"), r.get("chat")) for r in Inbox._records(path.parent / "confirmed-direct.jsonl")
+                 if isinstance(r.get("id"), str) and isinstance(r.get("chat"), str)} if not from_me else set()
     for record in Inbox._records(path):
         ids = (record.get("id"), record.get("chat"))
         if not all(isinstance(v, str) and v.isascii() and v.isdigit() for v in ids):
@@ -30,18 +41,29 @@ def _rows():
         # Rebuild the normalized message. Even a --raw listener may have saved
         # extra gateway data which has no place in a search result.
         row = Message.from_dict(record).to_dict()
-        row.setdefault("chat_type", "unknown")
+        row.setdefault("chat_type", "direct" if ids in confirmed else "unknown")
+        if from_me:
+            row["from_me"] = True
         yield row
 
 
-def _matches(query, dm, chat, sender, since):
+def _order(row):
+    try:
+        at = datetime.fromisoformat(row["at"])
+        stamp = at.timestamp() if at.tzinfo else 0
+    except (ValueError, OverflowError, OSError):
+        stamp = 0
+    return stamp, int(row["id"])
+
+
+def _matches(query, dm, chat, sender, since, include_sent):
     from .mail_window import parse_since
 
     try:
         start = parse_since(since) if since else None
     except (ValueError, OverflowError) as exc:
         raise typer.BadParameter(str(exc), param_hint="--since") from None
-    for row in _rows():
+    for row in _rows(include_sent):
         if dm and row["chat_type"] != "direct":
             continue
         if chat and chat != row["chat"]:
@@ -67,7 +89,7 @@ def _show(rows, as_json, single=False):
     else:
         out = style.console()
         for row in rows:
-            sender = row["sender_name"] or row["sender"]
+            sender = "You" if row.get("from_me") else row["sender_name"] or row["sender"]
             line = f"{row['id']}  {row['chat_type']} {row['chat']}  {row['at']}  {sender}  {row['text']}"
             out.print("".join(c if c.isprintable() else " " for c in line), markup=False, emoji=False)
     if success_tips_enabled():
@@ -79,26 +101,26 @@ def _show(rows, as_json, single=False):
 
 
 def inbox(dm: DM = False, chat: Chat = None, sender: Sender = None, since: Since = None,
-          limit: Count = 20, as_json: Json = False):
-    """Read-only local inbound messages, newest arrivals first. Includes handled messages.
-    No live fetch or backfill. Use --dm for personal DMs, ls for the unread queue."""
-    rows = deque(_matches("", dm, chat, sender, since), maxlen=limit)
-    _show(list(reversed(rows)), as_json)
+          limit: Count = 20, as_json: Json = False, include_sent: IncludeSent = False):
+    """Read-only local inbound messages, newest timestamps first. Includes handled messages.
+    For an explicit history import see co discord backfill. Use --dm for personal DMs, ls for the unread queue."""
+    rows = nlargest(limit, _matches("", dm, chat, sender, since, include_sent), key=_order)
+    _show(rows, as_json)
 
 
 def search(query: Annotated[str, typer.Argument(help="Case-insensitive text to find.")],
            dm: DM = False, chat: Chat = None, sender: Sender = None, since: Since = None,
-           limit: Count = 20, as_json: Json = False):
+           limit: Count = 20, as_json: Json = False, include_sent: IncludeSent = False):
     """Search locally received Discord messages by text. Read-only. Discord history outside this log is absent."""
     if not query.strip():
         raise typer.BadParameter("Supply nonblank message text.")
-    rows = deque(_matches(query.casefold(), dm, chat, sender, since), maxlen=limit)
-    _show(list(reversed(rows)), as_json)
+    rows = nlargest(limit, _matches(query.casefold(), dm, chat, sender, since, include_sent), key=_order)
+    _show(rows, as_json)
 
 
 def read(message: Message, as_json: Json = False):
     """Read-only lookup by message ID from inbox or search. Leaves the local queue and Discord read state alone."""
-    row = next((row for row in _rows() if row["id"] == message), None)
+    row = next((row for row in _rows(include_sent=True) if row["id"] == message), None)
     if row is None:
         fail("No such message in the local Discord inbox.", "co discord inbox")
     _show([row], as_json, single=True)

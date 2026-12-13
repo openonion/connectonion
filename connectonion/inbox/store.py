@@ -318,6 +318,8 @@ class Inbox:
             if self._queued(message.id) or self.already_replied(message.id):
                 return False
             original = self.lookup(message.id)
+            if original is not None and original.history:
+                return False  # Archived messages intentionally have no queue file.
             if original is not None:
                 message = original
             self.log(f"re-queued {message.id}: logged earlier but never queued")
@@ -510,6 +512,45 @@ class Inbox:
         if media is not None:
             record["media"] = media  # {kind, path, size}: what went with the caption (#1856)
         self._append(self.sent, json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+
+    @_serialized
+    def record_conversation_history(self, incoming: list, outgoing: list) -> tuple[int, int]:
+        """Archive both directions under the same lock as live delivery, leaving the queue alone."""
+        if not incoming and not outgoing:
+            return 0, 0
+        known = self._history_ids(incoming)
+        return self._archive(self.received, incoming, known), self._archive(self.own, outgoing, known)
+
+    def _history_ids(self, incoming: list) -> set:
+        # Preserve the append-only log. Only a matching provider ID and chat
+        # can confirm a legacy row whose original delivery had no chat type.
+        candidates = {(m.id, m.chat) for m in incoming if m.chat_type == "direct"}
+        legacy = set()
+        known = self._ids_in(self.own)
+        for row in self._records(self.received):
+            known.add(str(row.get("id")))
+            key = str(row.get("id")), str(row.get("chat"))
+            if not row.get("chat_type") and key in candidates:
+                legacy.add(key)
+        if legacy:
+            path = self.root / "confirmed-direct.jsonl"
+            legacy.difference_update((r.get("id"), r.get("chat")) for r in self._records(path))
+            if legacy:
+                self._append(path, "\n".join(json.dumps({"id": mid, "chat": chat}) for mid, chat in sorted(legacy)))
+        # sent.jsonl holds receipts, not searchable messages. _ours deduplicates them.
+        return known
+
+    def _archive(self, path: Path, rows: list, known: set) -> int:
+        lines = []
+        for message in rows:
+            if message.id in known:
+                continue
+            message.history = True
+            lines.append(message.to_json())
+            known.add(message.id)
+        if lines:
+            self._append(path, "\n".join(lines))
+        return len(lines)
 
     def record_history(self, messages: list) -> int:
         """Lines in received.jsonl and nothing in the queue: what happened
