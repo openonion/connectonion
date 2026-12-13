@@ -1650,13 +1650,14 @@ def skills_list():
     handle_skills_list()
 
 
-@skills_app.command("link", epilog="Example:  co skills link")
+@skills_app.command("link", epilog="Example:  co skills link  |  co skills link --only co-discord")
 def skills_link(
+    only: Optional[str] = typer.Option(None, "--only", help="Link just this bundled skill by its exact name."),
     force: bool = typer.Option(False, "--force", help="Replace directories you own"),
 ):
     """Link ConnectOnion's bundled skills into Claude Code and Codex. Creates symlinks in ~/.claude/skills and ~/.codex/skills."""
     from .commands.skills_commands import handle_skills_link
-    handle_skills_link(force=force)
+    handle_skills_link(force=force, only=only)
 
 
 @skills_app.command("index", epilog="Example:  co skills index  |  co skills index --remove")
@@ -2455,8 +2456,9 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         handle_reply(name, message_id, text, again=again, plain=plain, image=image, file=file)
 
     if name == "discord":
-        from .commands.discord_admin import register
-        register(group)
+        from .commands import discord_admin, discord_local
+        discord_local.register(group)
+        discord_admin.register(group)
     else:
         @group.command("edit", cls=NegativeIds, help=refuses("Edit a message this account sent."),
                        epilog=f'Example:  {co} edit {msg} "Fixed typo"  |  echo "Fixed typo" | {co} edit {msg}')
@@ -2503,7 +2505,9 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         from .commands.listen_commands import handle_ls
         handle_ls(name)
 
-    @group.command("chats", epilog=f"Example:  {co} chats")
+    discord_chats = ("Read-only local conversations. Identifies direct, group-dm, server and bot-dm chats. "
+                     "Unclassified or older messages can appear as unknown.")
+    @group.command("chats", help=discord_chats if name == "discord" else None, epilog=f"Example:  {co} chats")
     def _chats():
         """List the chats this inbox has seen: chat id, group or direct, message count, how many were addressed to the bot, last activity. Read-only."""
         from .commands.listen_commands import handle_chats
@@ -2599,7 +2603,8 @@ app.add_typer(_people_verbs(_inbox_group("lark", "Lark (global Feishu) bot as an
 # Discord too: its Gateway client is `websockets`, already a core dependency.
 # Experimental: ported in #1674 and tested against fakes only, never a live Gateway.
 _discord_app = _inbox_group(
-    "discord", "Experimental: Manage Discord servers with a bot. Start with co discord setup and "
+    "discord", "Experimental: Read local Discord messages with inbox, read and search. "
+               "Manage Discord servers with a bot. Start with co discord setup and "
                "co discord server list. Server changes and edit/delete/react preview until --yes. "
                "Inbox send and reply send text immediately as the linked personal account or bot. "
                "Discord forbids automating personal accounts.")
@@ -2618,7 +2623,7 @@ def _discord_link(
 
 
 app.add_typer(_discord_app, name="discord",
-              short_help="Experimental: Manage Discord servers, channels, members and roles with a bot, or use the inbox.")
+              short_help="Experimental: Read local Discord DMs. Manage servers, channels, members and roles with a bot.")
 # Slack over Socket Mode: the same outbound-WebSocket shape as Discord, the same
 # dependency. Experimental for 1.8.9: tested against fakes, never a live workspace.
 # Beside the inbox, four read verbs on Slack's Web API (#2051), for what was said

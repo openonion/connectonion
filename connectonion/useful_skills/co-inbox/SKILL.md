@@ -12,7 +12,8 @@ read them. Nothing here knows what an agent is.
 a clean hour, and `consume` runs commands whose own failures it reports on
 stderr while continuing.
 
-For Discord, check the inbox identity with `co discord check` before sending.
+For Discord DMs, inbox search and server administration, use the **co-discord** skill.
+Check the inbox identity with `co discord check` before sending.
 Inbox send and reply act immediately and can use a linked personal account.
 Use `co discord setup` and `co discord server list` for bot administration.
 Follow `co discord --help` to channel, member, role and invite management.

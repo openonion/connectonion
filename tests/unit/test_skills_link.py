@@ -206,3 +206,42 @@ def test_a_tool_that_is_not_installed_is_never_created(capsys):
     assert (claude / "skills" / "co-browser" / "SKILL.md").exists()
     assert not (Path.home() / ".codex").exists()
     assert "no .codex, skipped" in capsys.readouterr().out
+
+
+def test_discord_skill_ships_links_and_is_discoverable(targets):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+    import json
+
+    runner = CliRunner()
+    assert "co-discord" in bundled_names()
+    for _ in range(2):
+        result = runner.invoke(app, ["skills", "link", "--only", "co-discord"])
+        assert result.exit_code == 0, result.output
+        assert "--force" not in result.stdout
+    for root in targets:
+        assert [p.name for p in root.iterdir()] == ["co-discord"]
+        skill = (root / "co-discord" / "SKILL.md").read_text()
+        assert "Discord" in parse_frontmatter(skill)["description"]
+        assert "co discord inbox --dm" in skill
+        assert "co discord receive" in skill
+    found = runner.invoke(app, ["skills", "discover", "--no-save", "--json"])
+    assert {s["source"] for s in json.loads(found.stdout)["skills"] if s["name"] == "co-discord"} == {"codex", "claude"}
+
+
+def test_unknown_skill_selection_writes_nothing(targets):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+
+    result = CliRunner().invoke(app, ["skills", "link", "--only", "../bad"])
+    assert result.exit_code == 2
+    assert all(not p.exists() for p in targets)
+
+
+def test_copy_discord_uses_same_skill_as_link(tmp_path, monkeypatch):
+    from connectonion.cli.commands.copy_commands import handle_copy
+
+    monkeypatch.chdir(tmp_path)
+    handle_copy(["co-discord"])
+    source = BUNDLED_SKILLS / "co-discord" / "SKILL.md"
+    assert (tmp_path / ".co/skills/co-discord/SKILL.md").read_bytes() == source.read_bytes()

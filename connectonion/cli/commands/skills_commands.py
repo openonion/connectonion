@@ -520,12 +520,17 @@ def link_missing() -> list[str]:
     return linked
 
 
-def handle_skills_link(force: bool = False, brief: bool = False):
+def handle_skills_link(force: bool = False, brief: bool = False, only: Optional[str] = None):
     """Link the bundled ConnectOnion skills into ~/.claude/skills and ~/.codex/skills.
 
     `brief` (co init) prints one line per coding agent instead of a row per skill.
     """
     skills = sorted(d for d in BUNDLED_SKILLS.iterdir() if d.is_dir() and (d / "SKILL.md").exists())
+    if only is not None:
+        skills = [skill for skill in skills if skill.name == only]
+        if not skills:
+            import typer
+            raise typer.BadParameter("Unknown bundled skill. Use its exact directory name.", param_hint="--only")
     if not skills:
         console.print("[dim]No bundled skills found.[/dim]")
         return
@@ -567,7 +572,5 @@ def handle_skills_link(force: bool = False, brief: bool = False):
         return
     console.print()
     console.print(table)
-    console.print(
-        "\n[dim]Skipped entries are directories you own — pass [/dim]"
-        "[bold]--force[/bold][dim] to replace them.[/dim]\n"
-    )
+    if any(skipped.values()):
+        console.print("[dim]Existing user skills were kept. Check the target before replacing a skill.[/dim]")

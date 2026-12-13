@@ -203,6 +203,9 @@ NEXT = {
     "co whatsapp chats": HANDLER,
     "co whatsapp log": "co whatsapp ls",
     "co whatsapp consume": "co whatsapp ls",
+    "co discord inbox": HANDLER,
+    "co discord search": HANDLER,
+    "co discord read": HANDLER,
     "co discord setup": HANDLER,
     "co discord bot": HANDLER,
     "co discord server *": HANDLER,
@@ -373,7 +376,7 @@ NEXT = {
     "co skills copy": "What is installed now:  co skills list",
     "co skills manifest": "Preview what would be published:  co announce --dry-run",
     "co skills list": "Link them into Claude Code and Codex:  co skills link",
-    "co skills link": "What is linked now:  co skills list",
+    "co skills link": "Check each source:  co skills discover --no-save",
     "co skills index": HANDLER,   # Next: co doctor, or co skills index after --remove
     "co sms pair": "Read what the phone uploads:  co sms inbox",
     "co sms inbox": "See paired phones:  co sms devices",

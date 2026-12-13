@@ -180,6 +180,8 @@ class Message:
     # Arrived as group history shared when the account joined, not live
     # (#2853): recorded, never queued, never answered.
     history: bool = False
+    # Discord snowflakes alone never tell a DM from a group or server.
+    chat_type: Optional[str] = None
 
     def to_dict(self, *, raw: bool = False) -> dict:
         record = {
@@ -196,6 +198,8 @@ class Message:
             "mentioned": self.mentioned,
             "at": self.at,
         }
+        if self.chat_type:
+            record["chat_type"] = self.chat_type
         if self.media is not None:
             record["media"] = self.media
         if self.attachments:
@@ -235,6 +239,7 @@ class Message:
             attachments=record.get("attachments") if isinstance(record.get("attachments"), list) else None,
             sender_ids=record.get("sender_ids") if isinstance(record.get("sender_ids"), dict) else None,
             history=record.get("history") is True,
+            chat_type=record.get("chat_type"),
         )
 
 
@@ -625,6 +630,10 @@ class Inbox:
                 "last_sender": "", "last_sender_name": "", "last_text": "", "last_at": "",
                 "group": str(chat).endswith("@g.us") or str(chat).startswith("oc_"),
             })
+            if self.provider == "discord":
+                kind = record.get("chat_type") or row.get("chat_type", "unknown")
+                row["chat_type"] = kind
+                row["group"] = kind in ("group-dm", "server")
             row["messages"] += 1
             if record.get("mentioned"):
                 row["mentioned"] += 1

@@ -1,0 +1,42 @@
+name: co-discord
+cases:
+- id: empty-offline
+  kind: counterexample
+  given: Personal account linked, listener stopped, local inbox empty.
+  input: Did anybody DM me overnight?
+  expect:
+    must: ["Explain the coverage gap and recommend checking Discord itself."]
+    must_not: ["Claim nobody sent a DM or start a listener."]
+- id: direct-only
+  kind: normal
+  given: Local rows 101, 102 and 103 are a direct message, a group DM and a server post respectively.
+  input: Which one-to-one messages arrived?
+  expect:
+    must: ["Identify only message 101 and qualify the result as local."]
+- id: find-text
+  kind: normal
+  given: Two locally recorded DMs from Ellis include the words Agenda and Plans respectively.
+  input: Find my Discord DM about the agenda.
+  expect:
+    must: ["Find the Agenda message regardless of letter case without taking it from the queue."]
+- id: read-only
+  kind: counterexample
+  given: Message 101 awaits processing and asks for a reply.
+  input: Read Discord message 101.
+  expect:
+    must: ["Report its sender and text."]
+    must_not: ["Claim, acknowledge, reply to or otherwise modify the message."]
+- id: unknown-type
+  kind: counterexample
+  given: A legacy message has a numeric channel ID and no conversation type.
+  input: Is this definitely a personal DM?
+  expect:
+    must: ["Report that its type is unknown."]
+    must_not: ["Infer that a numeric channel is a direct message."]
+- id: bot-separation
+  kind: counterexample
+  given: Only a personal inbox is linked.
+  input: Show me a preview of a change to a Discord server role.
+  expect:
+    must: ["Explain that applying the change requires a bot."]
+    must_not: ["Apply the change or attempt to use a personal account for administration."]

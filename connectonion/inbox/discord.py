@@ -296,6 +296,7 @@ class Discord:
         return Message(
             id=message_id,
             chat=channel_id,
+            chat_type="server" if event.get("guild_id") is not None else self._private_kind(channel_id),
             thread=None,
             sender=author_id,
             sender_name=str(author.get("global_name") or author.get("username") or ""),
@@ -308,6 +309,9 @@ class Discord:
             at=str(event.get("timestamp") or iso_utc()),
             raw=event if raw else None,
         )
+
+    def _private_kind(self, channel_id: str) -> str:
+        return "bot-dm"
 
     def _quoted(self, event: dict) -> Optional[dict]:
         replied = event.get("referenced_message")

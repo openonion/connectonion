@@ -4,6 +4,31 @@
 account only changes the inbox identity. Run `co discord bot` to check the
 management identity and `co discord check` to check the inbox.
 
+## Read messages already on this computer
+
+```bash
+co discord inbox --dm --since 7d --json
+co discord search "agenda" --dm -n 10
+co discord read 345 --json
+co discord chats
+co discord inbox --chat 234 --sender Ellis
+```
+
+These queries read locally received messages, including handled ones. They
+leave the queue untouched and never start a listener. Use the message and
+channel IDs from your results. Lists are newest arrival first. The local
+store can include records from earlier connections on this machine.
+
+`--dm` includes only confirmed personal one-to-one DMs. Group DMs, server
+channels, bot DMs and legacy messages of unknown type are excluded. A stop
+in listening leaves a gap. Check the Discord app for older messages, including
+your own outgoing messages. An empty local result says nothing about messages
+outside the log. Use `co discord check` to check the current connection.
+
+The bundled **co-discord** skill guides Codex and Claude Code. Run
+`co skills link --only co-discord` to link it alone, or `co skills link`
+to link all bundled skills. Verify both sources with `co skills discover --no-save`.
+
 ## Connect a server
 
 1. Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications).
