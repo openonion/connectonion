@@ -104,6 +104,29 @@ def status(root):
     }
 
 
+def check_storage(root, peer):
+    """Pending headers and summaries can contain anything in a private mailbox."""
+    from ..network.trust import flow, nodes
+
+    index = nodes.compile(root)
+    node, verified = nodes.resolve(index, peer)
+    policy = index["nodes"].get(node, {})
+    audience, doubts = flow.audience(index, [peer])
+    if (
+        not verified
+        or doubts
+        or set(audience) - {node, nodes.OWNER}
+        or policy.get("store_level") != "sensitive"
+        or policy.get("level") == "blocked"
+        or policy.get("never")
+        or policy.get("ask")
+        or nodes.red_lines(root)
+    ):
+        raise RemError(
+            "Gmail transfer requires a private device approved for sensitive storage with no disclosure restrictions."
+        )
+
+
 def transfer(root, keys, output):
     with maintenance_lock(root):
         _idle(root)
@@ -115,9 +138,12 @@ def transfer(root, keys, output):
                 grant.update(
                     progress=read_json(state_path(root, "progress.json"), {}).get("gmail", {}), cache=row["cache"]
                 )
+                check_storage(root, row["peer"])
             row.update(active=False, epoch=epoch, grant=grant)
             # Durable pause BEFORE the signed file can become visible. A lost file is reissued.
             write_json(state_path(root, STATE), row)
+        elif row.get("grant", {}).get("epoch"):
+            check_storage(root, row["peer"])
         if "grant" not in row:
             raise RemError("Waiting for the other device to grant collection.")
         wire.write_packet(output, row, keys, "gmail-collector", [row["grant"]])

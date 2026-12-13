@@ -12,6 +12,18 @@ def pair(tmp_path, monkeypatch):
     roots = [tmp_path / "one", tmp_path / "two"]
     for i, root in enumerate(roots):
         root.mkdir()
+        from connectonion.network.trust import nodes
+
+        peer = devices[1 - i]["address"]
+        nodes._edit(
+            root,
+            "devices/second",
+            lambda data: data.update(
+                store_level="sensitive",
+                identities=[dict(id=peer, verified="owner")],
+                edges=[dict(rel="belongs_to", to="me", verified="owner")],
+            ),
+        )
         monkeypatch.setattr(mc, "account", lambda client: "google:123")
         monkeypatch.setattr(service, "mail_client", lambda kind: object())
         monkeypatch.setattr(mc, "trusted", lambda *args: None)
@@ -80,3 +92,39 @@ def test_scheduler_skips_before_client_and_model(pair, monkeypatch):
     state_path(b, mc.STATE).unlink()
     with pytest.raises(RemError, match="paused"):
         mc.sources(b, {"gmail": {"kind": "gmail"}})
+
+
+def test_empty_gmail_does_not_fence_next_session(pair, monkeypatch):
+    from connectonion.rem.source import Batch
+    from connectonion.rem.config import default_config, prepare
+
+    (root, _), (ka, _) = pair
+    prepare(root)
+    monkeypatch.setattr(mc, "identity", lambda: ka)
+    monkeypatch.setattr(service, "collect_mail", lambda *a, **k: Batch([], {}))
+    monkeypatch.setattr(service, "collect", lambda *a, **k: Batch([dict(source="codex:1", text="one")], {}))
+    batch = service.prepare_sync(
+        root,
+        {"gmail": {"kind": "gmail"}, "codex": {"kind": "codex"}},
+        {},
+        default_config(),
+        runner=lambda: None,
+        include_local=False,
+    )
+    assert batch["kind"] == "codex" and batch["collector_epoch"] is None
+
+
+def test_policy_checked_again_on_reissue(pair, tmp_path):
+    from connectonion.network.trust import nodes
+
+    (a, b), (ka, kb) = pair
+    nodes._edit(a, "devices/second", lambda config: config.update(store_level="public"))
+    with pytest.raises(RemError, match="sensitive"):
+        mc.transfer(a, ka, tmp_path / "refused")
+    assert mc.status(a)["active"]
+    nodes._edit(a, "devices/second", lambda config: config.update(store_level="sensitive"))
+    mc.transfer(a, ka, tmp_path / "first")
+    nodes.set_never(a, "devices/second", "mail")
+    with pytest.raises(RemError, match="sensitive"):
+        mc.transfer(a, ka, tmp_path / "retry")
+    assert not (tmp_path / "retry").exists()

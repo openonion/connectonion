@@ -1838,6 +1838,7 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
             break
         if len(items) >= max_items or remaining <= 0:
             break
+        epoch = None
         try:
             if subscription.get("kind") in MAIL_KINDS:
                 try:
