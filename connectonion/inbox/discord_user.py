@@ -92,6 +92,7 @@ class DiscordUser(Discord):
         self.source = "co discord link" if session.get("token") else "DISCORD_USER_TOKEN"
         self._me_id = session.get("user_id")
         self._me_name = session.get("username")
+        self._private_kinds = {}
         self._channels = set(_read(self.box.root / CHANNELS_FILE).get("private", []))
         self.http = httpx.Client(base_url=API, headers=self._headers(), timeout=15, transport=transport)
         self.sleep = time.sleep
@@ -163,15 +164,25 @@ class DiscordUser(Discord):
         event = payload.get("d") or {}
         kind = payload.get("t")
         if kind == "READY":
-            self._learn(str(c.get("id")) for c in event.get("private_channels") or []
-                        if c.get("type") in _PRIVATE)
+            self._learn_private(event.get("private_channels") or [])
             if event.get("auth_token"):
                 self._refresh_token(str(event["auth_token"]))
         elif kind == "CHANNEL_CREATE" and event.get("type") in _PRIVATE:
-            self._learn([str(event.get("id"))])
+            self._learn_private([event])
         elif kind == "MESSAGE_CREATE" and not self._wanted(event):
             return
         super()._dispatch(payload, inbox, raw=raw)
+
+    def _learn_private(self, channels):
+        kinds = {1: "direct", 3: "group-dm"}
+        found = {str(c["id"]): kinds[c["type"]] for c in channels
+                 if c.get("id") and c.get("type") in kinds}
+        self._private_kinds.update(found)
+        self._learn(found)
+
+    def _private_kind(self, channel_id: str) -> str:
+        # Old caches only recorded the union of DMs and group DMs.
+        return self._private_kinds.get(channel_id, "unknown")
 
     def _wanted(self, event: dict) -> bool:
         """A DM or group DM, or a guild channel the owner allowlisted."""
@@ -289,9 +300,9 @@ def _account_problem(status: int, payload: dict) -> Optional[str]:
     if status == 401:
         return "Discord rejected this account's token (HTTP 401)"
     if payload.get("code") in (40001, 40002):
-        return f"Discord limited this account (code {payload['code']}: {payload.get('message', '')})"
+        return f"Discord limited this account (code {payload['code']})"
     if status == 403 and "disabled" in str(payload.get("message", "")).lower():
-        return f"Discord disabled this account ({payload.get('message')})"
+        return "Discord disabled this account"
     return None
 
 
