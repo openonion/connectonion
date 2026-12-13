@@ -225,8 +225,9 @@ def _audit_progress(task):
     if task["stage"] != "claim-audit":
         return None
     material = read_json(directory / "audit-material.json", {})
-    candidate = material["candidate"]
-    checked, total, unchecked = audit_progress(candidate, directory)
+    if "candidate" not in material:
+        return None  # A review can request another turn before supplying a citation packet.
+    checked, total, unchecked = audit_progress(material["candidate"], directory)
     now = "Now: all citations checked; write audit-output.json from the notes and run the Submit command."
     if unchecked:
         batch = " ".join(f"[{citation}]" for citation in unchecked[:AUDIT_BATCH_SIZE])

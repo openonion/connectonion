@@ -401,7 +401,7 @@ See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
 ## Current Version: 1.9.8a20
-Answer a Task in the Bot conversation and review the exact email before sending.
+REM can resume an investigation when the original message contains double quotes.
 See the [preview notes](docs/releases/1.9.8a20.md).
 
 - 1.9.8a20 (REM resumes citation checks for messages containing double quotes, #3740).
