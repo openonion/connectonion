@@ -33,7 +33,7 @@ co rem fleet briefing follow --peer "$SENDER"
 co rem fleet briefing inbox
 ```
 
-Completed scheduled rounds exchange updates. To do this immediately, run `co rem fleet briefing run` on the sender, then on the receiver. This command delivers approved updates. The recipient Host must be reachable directly. A sealed file in its inbox counts as delivered. The receiver checks the file against its receipt and signature before adding each new item to its local capture queue for the next round.
+The first completed scheduled round of each notebook-local day exchanges updates. Delivery failures can retry on the next day or in a manual run. To do this immediately, run `co rem fleet briefing run` on the sender, then on the receiver. This command delivers approved updates. The recipient Host must be reachable directly. A sealed file in its inbox counts as delivered. The receiver checks the file against its receipt and signature before adding each new item to its local capture queue for the next round.
 
 ## Stop and inspect
 

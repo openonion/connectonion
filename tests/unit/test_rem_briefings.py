@@ -139,11 +139,21 @@ def test_real_inbox_and_scheduled_round(books, tmp_path, monkeypatch):
     monkeypatch.setattr(import_module("connectonion.network.connect"), "_this_callers_identity", lambda: ka)
     with maintenance_lock(a):
         assert br.scheduled(a)["sent"] == 1
+        assert br.scheduled(a) == {}
+        from datetime import date
+        monkeypatch.setattr("connectonion.rem.service.notebook_today", lambda root: date(2099, 1, 1))
+        assert br.scheduled(a)["sent"] == 0
     with maintenance_lock(b):
         assert br.exchange(b, kb)["received"] == 1
+        monkeypatch.setattr(br, "receive", lambda *args: pytest.fail("read the same file again"))
         assert br.exchange(b, kb)["received"] == 0
     (item,) = capture.pending(b, [], 10, 10000)
     assert item["role"] == "other" and item["text"] == "Release approved"
+    from connectonion.rem.files import state_path
+    next(state_path(b, "capture-queue").glob("*.json")).unlink()
+    with maintenance_lock(b):
+        assert br.exchange(b, kb)["received"] == 0
+    assert capture.pending(b, [], 10, 10000) == []
 
 
 def test_history_import_cannot_authorize(books):

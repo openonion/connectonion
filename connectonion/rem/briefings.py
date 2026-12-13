@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS briefing_sent (
     peer TEXT, hash TEXT, page TEXT, envelope TEXT, at TEXT, PRIMARY KEY(peer, hash));
 CREATE TABLE IF NOT EXISTS briefing_received (
     peer TEXT, hash TEXT, text TEXT, envelope TEXT, at TEXT, PRIMARY KEY(peer, hash));
+CREATE TABLE IF NOT EXISTS briefing_schedule (local TEXT PRIMARY KEY, day TEXT);
+CREATE TABLE IF NOT EXISTS briefing_imports (local TEXT, peer TEXT, sha TEXT, PRIMARY KEY(local, peer, sha));
+CREATE TABLE IF NOT EXISTS briefing_queued (peer TEXT, hash TEXT, PRIMARY KEY(peer, hash));
 CREATE TABLE IF NOT EXISTS briefing_runs (
     peer TEXT, at TEXT, outcome TEXT, reason TEXT, count INTEGER, envelope TEXT);
 """
@@ -296,6 +299,9 @@ def _collect(root, keys):
     index = nodes.compile(root)
     directory = project_co_dir()
     count = refused = 0
+    local = keys["address"]
+    with _db(root) as db:
+        seen = set(db.execute("SELECT peer,sha FROM briefing_imports WHERE local=?", (local,)))
     for receipt in received(directory):
         peer = receipt["from"]
         if peer not in allowed or not re.fullmatch("rem-briefing-[0-9a-f]{64}[.]bundle", receipt["name"]):
@@ -303,13 +309,30 @@ def _collect(root, keys):
         try:
             if _recipient(index, peer) != allowed[peer]:
                 raise RemError("Briefing sender has changed.")
+            key = (peer, receipt["sha256"])
+            if key in seen:
+                continue
             count += receive(root, keys, peer, files_dir(directory) / receipt["path"])
+            with _db(root) as db:
+                db.execute("INSERT OR IGNORE INTO briefing_imports VALUES(?,?,?)", (local, *key))
+            seen.add(key)
         except (OSError, RemError):
             refused += 1
-    for item in inbox(root):
-        if item["peer"] not in allowed:
+    with _db(root) as db:
+        pending = db.execute(
+            "SELECT peer,hash,text,at FROM briefing_received LEFT JOIN briefing_queued USING(peer,hash) "
+            "WHERE briefing_queued.hash IS NULL"
+        ).fetchall()
+    for peer, digest, text, at in pending:
+        if peer not in allowed:
             continue
-        key = wire.digest([item["peer"], item["text"]])
+        try:
+            if _recipient(index, peer) != allowed[peer]:
+                continue
+        except RemError:
+            refused += 1
+            continue
+        key = wire.digest([peer, text])
         path = state_path(root, f"capture-queue/{key}.json")
         if not path.exists():
             write_json(
@@ -317,13 +340,15 @@ def _collect(root, keys):
                 dict(
                     source="briefing:" + key,
                     role="other",
-                    speaker=item["peer"],
-                    timestamp=item["at"],
-                    text=item["text"],
-                    reference="agent:" + item["peer"],
+                    speaker=peer,
+                    timestamp=at,
+                    text=text,
+                    reference="agent:" + peer,
                     project="",
                 ),
             )
+        with _db(root) as db:
+            db.execute("INSERT OR IGNORE INTO briefing_queued VALUES(?,?)", (peer, digest))
     return {"received": count, "refused": refused}
 
 
@@ -339,5 +364,22 @@ def scheduled(root):
             return {}
     from ..network.connect import _this_callers_identity
 
+    from .service import notebook_today
+
     keys = _this_callers_identity()
-    return exchange(root, keys) if keys else {"held": "No Host identity"}
+    if not keys:
+        return {"held": "No Host identity"}
+    local, day = keys["address"], notebook_today(root).isoformat()
+    with _db(root) as db:
+        if db.execute("SELECT 1 FROM briefing_schedule WHERE local=? AND day=?", (local, day)).fetchone():
+            return {}
+        if not db.execute(
+            "SELECT 1 FROM briefing_sources WHERE local=? UNION ALL "
+            "SELECT 1 FROM briefing_policy WHERE local=? AND approved=1 AND stopped=0", (local, local)
+        ).fetchone():
+            return {}
+    # The caller holds the notebook lock. Manual exchanges remain available between nights.
+    summary = exchange(root, keys)
+    with _db(root) as db:
+        db.execute("INSERT OR REPLACE INTO briefing_schedule VALUES(?,?)", (local, day))
+    return summary
