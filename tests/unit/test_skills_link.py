@@ -245,3 +245,20 @@ def test_copy_discord_uses_same_skill_as_link(tmp_path, monkeypatch):
     handle_copy(["co-discord"])
     source = BUNDLED_SKILLS / "co-discord" / "SKILL.md"
     assert (tmp_path / ".co/skills/co-discord/SKILL.md").read_bytes() == source.read_bytes()
+
+
+def test_list_does_not_call_permission_warnings_broken_links(monkeypatch, capsys):
+    from importlib import import_module
+
+    skills = import_module("connectonion.useful_plugins.skills")
+
+    monkeypatch.setattr(skills, "_discover_all_skills", lambda: [])
+    monkeypatch.setattr(skills, "find_skill_problems", lambda: [
+        ("claude-user", "demo", "Claude Code allowed-tools permissions are not auto-approved by ConnectOnion"),
+        ("user", "missing", "broken symlink"),
+    ])
+    skills_commands.handle_skills_list()
+    output = capsys.readouterr().out
+    assert "2 skill warnings" in output
+    assert "2 broken link" not in output
+    assert "allowed-tools" in output and "broken symlink" in output

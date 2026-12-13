@@ -449,7 +449,8 @@ def handle_skills_list():
             )
 
     if problems:
-        console.print(f"\n[red]{len(problems)} broken link(s):[/red]")
+        label = "skill warning" if len(problems) == 1 else "skill warnings"
+        console.print(f"\n[yellow]{len(problems)} {label}[/yellow]")
         for location, name, reason in problems:
             console.print(f"  [dim]{location}[/dim]  {name} — {reason}")
 

@@ -1645,7 +1645,7 @@ def skills_manifest(
 
 @skills_app.command("list", epilog="Example:  co skills list")
 def skills_list():
-    """List skills currently installed in ~/.co/skills/. Read-only."""
+    """List visible skills, their sources, deployment status and warnings. Read-only."""
     from .commands.skills_commands import handle_skills_list
     handle_skills_list()
 
