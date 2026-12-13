@@ -764,7 +764,8 @@ def prepare_retry(root, record, entry, config):
     """Refresh retained feedback under the caller's lock before its next model step."""
     from .refusals import forget_refusal
     from .runner import RunFailed
-    material = entry['material']
+    from .chat import retry_material
+    material = retry_material(entry['material'], root=root)
     kind = str(material[0].get('source', '')).split(':', 1)[0]
     from . import feedback
     progress = read_json(state_path(root, 'progress.json'), {})

@@ -1258,7 +1258,8 @@ def _batch_material(task, items):
     which cannot be made from ids. Other tasks are prepared again from their own queues."""
     if task["operation"] != "batch":
         return None
-    return [item for item in items if item.get("role") != "page"]
+    from .chat import retry_material
+    return retry_material([item for item in items if item.get("role") != "page"])
 
 
 def _park(root, task, why, *, cursor=None):
