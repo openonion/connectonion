@@ -389,6 +389,9 @@ NEXT = {
     "co telegram chats": HANDLER,
     "co telegram log": "co telegram ls",
     "co telegram consume": "co telegram ls",
+    "co node report": "Email it to your other machines:  co node announce",
+    "co node announce": "Read what those machines sent:  co node discover",
+    "co node discover": "See who may call this agent:  co trust list",
     "co trust list": HANDLER,  # handler retains the selected trust directory
     "co trust level": HANDLER,  # the next step depends on the level it printed
     "co trust add": HANDLER,  # handler retains the selected trust directory
