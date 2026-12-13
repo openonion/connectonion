@@ -513,6 +513,9 @@
 
 /* The shell supplies the available height, including its top bar and phone tabs. */
 /* A Bot's page is its session (#3726 D8): Orca's list on the left, Grok's conversation on the right. */
+/* Keep the paper canvas visible outside the default skin's conversation desk. */
+:root:not([data-skin]) #main:has(> .bot-page, > .bots),
+:root:not([data-skin]) .bot-page .bot-compose { background: var(--raised); }
 :root #main[data-layout]:has(> .bot-page) { max-width: calc(1160px + 2 * var(--page-gutter)); }
 .bot-page { display: grid; grid-template-columns: minmax(300px, 33%) minmax(0, 1fr); gap: clamp(24px, 4vw, 64px); }
 .bot-side { display: flex; flex-direction: column; min-width: 0; border-right: var(--hair) solid var(--rule); padding-right: var(--u4); }

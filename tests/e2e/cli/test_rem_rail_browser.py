@@ -303,6 +303,11 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
     page.goto("http://127.0.0.1:8123/rem#view=bots")
     search = page.locator(".bot-search input")
     search.wait_for()
+    page.evaluate("setTheme('light')", isolated_context=False)
+    def surface():
+        return page.locator("#main").evaluate("node => getComputedStyle(node).backgroundColor")
+
+    assert surface() == "rgb(255, 255, 255)"
     assert page.locator(".bot-lead").count() == 1
     assert page.locator(".bot-chat").is_visible() == (width > 860)
     assert page.locator(".bot-avatar img").count() >= 5
@@ -315,6 +320,11 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
     box = page.locator(".bot-input")
     page.locator(".bot-log .task-question").wait_for()
     assert page.evaluate("REM.task_questions.some(q => q.task === 'local')", isolated_context=False)
+    assert surface() == "rgb(255, 255, 255)"
+    assert page.locator(".bot-compose").evaluate("e => getComputedStyle(e).backgroundColor") == surface()
+    page.evaluate("setTheme('dark')", isolated_context=False)
+    assert surface() == "rgb(22, 28, 24)"
+    page.evaluate("setTheme('light')", isolated_context=False)
     box.fill("Unsent invitation")
 
     def switch(role):
