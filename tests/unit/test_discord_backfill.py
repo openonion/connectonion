@@ -151,14 +151,16 @@ def test_previous_send_also_gets_a_searchable_archive_record(source):
     assert len(box._ours("12", None)) == 1
 
 
-def test_legacy_overlap_is_confirmed_only_for_the_actual_record(source):
+@pytest.mark.parametrize("label", [None, "unknown"])
+def test_legacy_overlap_is_confirmed_only_for_the_actual_record(source, label):
     box, _, pages = source
     for mid in ("8", "9"):
-        box.deliver(Message(id=mid, chat="12", text="old", at="", sender="6"))
+        box.deliver(Message(id=mid, chat="12", text="old", at="", sender="6", chat_type=label))
     original = box.received.read_bytes()
     pages.append(httpx.Response(200, json=[event(9)]))
     run("backfill", "--yes")
     assert [m["id"] for m in json.loads(run("inbox", "--dm", "--json").stdout)] == ["9"]
+    assert box.chats()[0]["chat_type"] == "direct"
     assert box.received.read_bytes() == original and len(box.unread()) == 2
 
 

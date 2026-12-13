@@ -32,8 +32,7 @@ def _rows(include_sent=False):
 def _file_rows(filename, from_me):
     from ...inbox.store import Inbox, Message, default_home
     path = default_home("discord") / filename
-    confirmed = {(r.get("id"), r.get("chat")) for r in Inbox._records(path.parent / "confirmed-direct.jsonl")
-                 if isinstance(r.get("id"), str) and isinstance(r.get("chat"), str)} if not from_me else set()
+    confirmed = Inbox.confirmed_direct(path.parent) if not from_me else set()
     for record in Inbox._records(path):
         ids = (record.get("id"), record.get("chat"))
         if not all(isinstance(v, str) and v.isascii() and v.isdigit() for v in ids):
@@ -41,7 +40,8 @@ def _file_rows(filename, from_me):
         # Rebuild the normalized message. Even a --raw listener may have saved
         # extra gateway data which has no place in a search result.
         row = Message.from_dict(record).to_dict()
-        row.setdefault("chat_type", "direct" if ids in confirmed else "unknown")
+        if not row.get("chat_type") or row["chat_type"] == "unknown":
+            row["chat_type"] = "direct" if ids in confirmed else "unknown"
         if from_me:
             row["from_me"] = True
         yield row

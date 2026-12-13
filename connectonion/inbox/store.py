@@ -530,11 +530,11 @@ class Inbox:
         for row in self._records(self.received):
             known.add(str(row.get("id")))
             key = str(row.get("id")), str(row.get("chat"))
-            if not row.get("chat_type") and key in candidates:
+            if row.get("chat_type") in (None, "", "unknown") and key in candidates:
                 legacy.add(key)
         if legacy:
             path = self.root / "confirmed-direct.jsonl"
-            legacy.difference_update((r.get("id"), r.get("chat")) for r in self._records(path))
+            legacy.difference_update(self.confirmed_direct(self.root))
             if legacy:
                 self._append(path, "\n".join(json.dumps({"id": mid, "chat": chat}) for mid, chat in sorted(legacy)))
         # sent.jsonl holds receipts, not searchable messages. _ours deduplicates them.
@@ -651,6 +651,11 @@ class Inbox:
         turns.sort(key=lambda turn: str(turn.get("at", "")))
         return turns[max(0, len(turns) - count):]
 
+    @staticmethod
+    def confirmed_direct(root: Path) -> set:
+        return {(r["id"], r["chat"]) for r in Inbox._records(root / "confirmed-direct.jsonl")
+                if isinstance(r.get("id"), str) and isinstance(r.get("chat"), str)}
+
     def chats(self) -> list[dict]:
         """Every conversation this inbox has seen, busiest last.
 
@@ -662,6 +667,7 @@ class Inbox:
         was last heard from, and when.
         """
         seen = {}
+        confirmed = self.confirmed_direct(self.root) if self.provider == "discord" else set()
         for record in self._records(self.received):
             chat = record.get("chat")
             if not chat:
@@ -672,7 +678,10 @@ class Inbox:
                 "group": str(chat).endswith("@g.us") or str(chat).startswith("oc_"),
             })
             if self.provider == "discord":
-                kind = record.get("chat_type") or row.get("chat_type", "unknown")
+                kind = record.get("chat_type")
+                if not kind or kind == "unknown":
+                    key = (str(record.get("id")), chat)
+                    kind = "direct" if key in confirmed else row.get("chat_type", "unknown")
                 row["chat_type"] = kind
                 row["group"] = kind in ("group-dm", "server")
             row["messages"] += 1
