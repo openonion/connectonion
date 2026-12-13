@@ -405,6 +405,7 @@ Preview a Discord DM history import, search both sides offline and manage server
 See the [preview notes](docs/releases/1.9.8a21.md).
 
 - 1.9.8a21 (Discord DM history, local search, server administration and the co-discord skill).
+- 1.9.8a20 (REM resumes citation checks for messages containing double quotes, #3740).
 - 1.9.8a19 (Task answers, shared draft review, local Bot settings and connections, #3731).
 - 1.9.8a18 (nightly device checks, Bot sessions, privacy tags and supplements, #3727, #3730).
 - 1.9.8a12 (the rail is three places: Home, Bots and Memory, #3669).

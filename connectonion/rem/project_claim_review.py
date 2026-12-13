@@ -431,7 +431,19 @@ def prepare(notebook, candidate, *, record=None, items=(), carried="", native=Fa
 
 
 CHECKPOINT = re.compile(r'^\[(W?\d+)\] (?:PASS|FAIL|INSUFFICIENT)\b.*$', re.M)
-EXCERPT = re.compile(r'excerpt: "([^"\n]+)"')
+
+
+def _has_excerpt(line, original):
+    """An inner double quote can be part of the exact span, even in a short message."""
+    minimum = min(20, len(original))
+    for marker in re.finditer('excerpt: "', line):
+        start = marker.end()
+        end = line.find('"', start + minimum)
+        while end != -1 and end - start <= len(original):
+            if line[start:end] in original:
+                return True
+            end = line.find('"', end + 1)
+    return False
 
 
 def verified_checkpoints(material, text):
@@ -441,8 +453,7 @@ def verified_checkpoints(material, text):
     for match in CHECKPOINT.finditer(text):
         citation, line = match[1], match[0]
         original = originals.get(citation, '')
-        excerpts = EXCERPT.findall(line)
-        if original and any(len(span) >= min(20, len(original)) and span in original for span in excerpts):
+        if original and _has_excerpt(line, original):
             verified[citation] = line
     return verified
 
