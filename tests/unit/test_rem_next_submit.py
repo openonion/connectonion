@@ -3006,3 +3006,19 @@ def test_a_translation_batch_with_no_page_that_passes_is_refused_for_repair(tria
     result = native.submit(trial, task['id'])
     assert result['outcome'] == 'refused', result
     assert 'No page of the batch passed: p1: no translation was written' in result['reason']
+
+
+def test_unchanged_repair_returns_to_unfinished_audit(trial, checkpoint_audit):
+    task, audit = checkpoint_audit
+    decision = Path(audit['candidate'])
+    decision.write_text(json.dumps({'verdict': 'FAIL', 'findings': [{
+        'claim': 'Avery leads Atlas.', 'issue': 'Check team scope',
+        'evidence': 'Avery leads Atlas.', 'required_correction': 'Verify the wording.'}]}))
+    assert native.submit(trial, task['id'])['outcome'] == 'refused'
+    decision.write_text('{"verdict":"PASS","findings":[]}')
+    result = native.submit(trial, task['id'])
+    assert result['stage'] == 'claim-audit'
+    assert result['candidate'] == str(decision)
+    assert 'Now: check [W74] [1]' in result['audit_progress']
+    _audit_notes(audit)
+    assert native.submit(trial, task['id'])['outcome'] == 'accepted'

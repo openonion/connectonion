@@ -644,3 +644,17 @@ def test_audit_repair_keeps_only_unchanged_verified_claims(tmp_path):
     assert '[1] PASS' in notes.read_text()
     assert '[2]' not in notes.read_text()
     assert project_claim_review.audit_progress(new['candidate'], tmp_path) == (1, 2, ['2'])
+
+
+@pytest.mark.parametrize('original', ['Please read "memo" today', 'say "hi"', '他说"明天见"', '"Alpha" and "Beta" report'])
+def test_exact_quotes_survive_audit_resume(tmp_path, original):
+    candidate = '# Atlas\n\n## Sources\n- [1] wechat:123456789abc\n'
+    source = {'citation': '1', 'context': {'excerpt': original}}
+    (tmp_path / 'audit-material.json').write_text(json.dumps({'sources': [source]}))
+    notes = tmp_path / 'notes.md'
+    notes.write_text(f'[1] PASS — excerpt: "{original}" (checked)\n')
+    assert project_claim_review.audit_progress(candidate, tmp_path) == (1, 1, [])
+    assert project_claim_review.rejected_checkpoints(tmp_path) == 0
+    altered = original.replace('"', '')
+    notes.write_text(f'[1] PASS — excerpt: "{altered}"\n')
+    assert project_claim_review.audit_progress(candidate, tmp_path) == (0, 1, ['1'])
