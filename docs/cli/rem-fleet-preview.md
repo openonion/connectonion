@@ -143,10 +143,10 @@ reviewed inputs. Unchanged evidence skips explicit publish, and a correction,
 new source revision, or `--rebuild` permits a new synthesis. If fresh evidence
 leaves the published Markdown byte-identical, use `fleet publish FILE --reviewed TOKEN
 --version VERSION --no-change "REASON"` to record the reviewed inputs and reason
-locally without creating a revision. A failed or deferred review stays due. The preview does
-not run the nightly Abstract model, assign collection across devices, manage
-failover, or promote fleet Markdown into the normal REM reader. #3627 is
-needed to coordinate a shared mailbox before collection and extraction.
+locally without creating a revision. A failed or deferred review stays due. Fleet publication does
+not run the nightly Abstract model, manage failover, or promote fleet Markdown
+into the normal REM reader. Use the separate collector commands below to
+coordinate a shared Gmail account before collection and extraction.
 
 ## Share one Gmail collection schedule
 
