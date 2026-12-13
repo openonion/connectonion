@@ -38,6 +38,7 @@ Connect and collaborate between agents with automatic reliability and recovery.
 ## Access
 
 - [who-may-do-what.md](who-may-do-what.md) - One access policy for web callers and WhatsApp senders
+- [co-node.md](co-node.md) - Find your other machines by a signed `[CO-NODE]` email
 
 ## Protocol Specifications
 

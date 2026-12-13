@@ -3999,6 +3999,69 @@ def audit(
 from .commands.asr_commands import transcribe_audio
 app.command('asr', epilog='Example: co asr recording.m4a --language zh --json  |  Save provider: co env set ASR_PROVIDER connectonion')(transcribe_audio)
 
+node_app = _typer_app(
+    no_args_is_help=True,
+    help="Tell your other computers this agent's address by email, and learn theirs from the same mailbox. Writes contacts; whitelist needs proof beyond the sender.",
+    epilog="Example:  co node report  |  co node announce  |  co node discover",
+)
+app.add_typer(node_app, name="node", short_help="Email a signed node report and discover peers. Writes contacts.")
+
+
+@node_app.command("report", epilog="Example:  co node report  |  co node report --json")
+def node_report(
+    as_json: bool = typer.Option(False, "--json", help="Print the signed report as JSON"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Print this machine's signed [CO-NODE] report. Read-only; nothing is sent or saved."""
+    from .commands.node_commands import handle_node_report, resolve_trust_dir
+    handle_node_report(co_dir=resolve_trust_dir(co_dir, global_), as_json=as_json)
+
+
+@node_app.command(
+    "announce",
+    epilog="Example:  co node announce  |  co node announce --dry-run  |  co node announce --to you@example.com",
+)
+def node_announce(
+    to: Optional[str] = typer.Option(None, "--to", help="Recipient. Defaults to this account's own email address"),
+    mailbox: str = typer.Option("auto", "--mailbox", help="Where to send: auto, openonion, gmail, or outlook"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Print the report and send nothing"),
+    prove: bool = typer.Option(False, "--prove", help="Attach a hash of the shared secret from .co/node_secret or CO_NODE_SECRET. The secret itself is not emailed"),
+    opt_in: bool = typer.Option(False, "--opt-in", help="Mark this report as asking to be whitelisted. Peers still need Sent mail, the shared secret, or --accept-opt-in"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Email this machine's signed [CO-NODE] report to your own address. Sends one message; the private key stays here."""
+    from .commands.node_commands import handle_node_announce, resolve_trust_dir
+    handle_node_announce(
+        co_dir=resolve_trust_dir(co_dir, global_),
+        to=to, mailbox=mailbox, dry_run=dry_run, prove=prove, opt_in=opt_in,
+    )
+
+
+@node_app.command(
+    "discover",
+    epilog="Example:  co node discover  |  co node discover --mailbox gmail  |  co node discover --accept-opt-in 0x3f5a...c9e1",
+)
+def node_discover(
+    mailbox: str = typer.Option("auto", "--mailbox", help="Where to read: auto, openonion, gmail, or outlook"),
+    accept_opt_in: Optional[List[str]] = typer.Option(None, "--accept-opt-in", help="Whitelist this address when its signed report verifies. Repeat for another address. An address not named here stays a contact"),
+    secret_file: Optional[Path] = typer.Option(None, "--secret-file", help="File holding the shared secret. Defaults to .co/node_secret, then CO_NODE_SECRET. Compared as a hash"),
+    limit: int = typer.Option(50, "--limit", "-n", help="How many messages to read from each folder, from 1 to 200"),
+    co_dir: Optional[Path] = typer.Option(None, "--co-dir", help=TRUST_DIR_HELP),
+    global_: bool = typer.Option(False, "--global", "-g", help=TRUST_GLOBAL_HELP),
+):
+    """Read [CO-NODE] mail, verify each Ed25519 signature, and save peers. Writes contacts. Whitelist only for Sent mail, a shared secret, or --accept-opt-in."""
+    from .commands.node_commands import handle_node_discover, resolve_trust_dir
+    handle_node_discover(
+        co_dir=resolve_trust_dir(co_dir, global_),
+        mailbox=mailbox,
+        accept_opt_in=accept_opt_in or [],
+        secret_file=secret_file,
+        limit=limit,
+    )
+
+
 from .typer_groups import name_the_way_back  # noqa: E402 — needs every command registered
 
 name_the_way_back(app)

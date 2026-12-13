@@ -44,6 +44,12 @@ group:
 3. A member with no entry of their own gets the group's level.
 4. A sender with no known phone number is a stranger, even in a listed group.
 
+A `[CO-NODE]` email is not one of these entries. `co node discover` adds a
+verified address as a contact. It writes `whitelist.txt` only when the
+Ed25519 signature is valid and the same report is in Sent, matches the
+shared secret, or you named that address with `--accept-opt-in`. The sender
+on the message is not one of those proofs. See [co-node.md](co-node.md).
+
 ## Who is answered
 
 `trust:` decides this the same way on every path:
