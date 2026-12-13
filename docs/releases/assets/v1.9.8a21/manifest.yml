@@ -1,4 +1,4 @@
-version: v1.9.8a20
+version: v1.9.8a21
 images:
   - file: history.png
     alt: "A two-message conversation appears in a previously empty local Discord archive."
