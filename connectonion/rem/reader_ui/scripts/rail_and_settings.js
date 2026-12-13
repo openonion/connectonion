@@ -173,10 +173,21 @@ function botVisibleText(text) {
     return line;
   }).join("\n");
 }
+// OpenOnion Design v1.0.0, assets/o.svg and assets/bots. Inline for offline readers.
+const BOT_FACES = {
+  context_manager: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-look="ink" aria-hidden="true"><path fill="#000000" d="M59 5C59 19 76 19 87 32C100 47 98 70 84 84C69 99 33 100 16 84C-2 67 2 39 22 26C35 18 47 18 54 5Q57 0 59 5Z"/><g transform="translate(56 51) rotate(-7)"><path class="eyes" d="M-12 -7V7M12 -7V7" stroke="white" stroke-width="12" stroke-linecap="round" fill="none"/></g></svg>',
+  correspondence: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-bulb" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(61 48) rotate(-16)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-bulb)" d="M56 5C53 24 94 24 94 58C94 81 75 96 48 96C20 96 6 78 6 58C6 26 39 26 49 5Q53 0 56 5Z" fill="#1084FB"/></svg>',
+  product: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-half" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(58 52) rotate(-10)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-half)" d="M41 10Q42 4 48 10C62 27 97 23 97 59C97 81 75 94 49 94S3 81 3 59C3 31 44 25 41 10Z" fill="#9158FD"/></svg>',
+  research: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-sprout" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(60 51) rotate(-19)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-sprout)" d="M44 26Q42 16 28 8Q41 3 50 17Q56 1 72 3Q69 17 56 23C64 31 93 34 93 61C93 82 75 96 50 96S7 82 7 60C7 35 34 32 44 26Z" fill="#01C971"/></svg>',
+  code: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-shallot" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(60 48) rotate(-15)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-shallot)" d="M37 8Q34 -1 44 5C58 21 90 26 92 57C94 82 75 96 49 96C23 96 7 82 7 59C7 31 44 25 37 8Z" fill="#FC2640"/></svg>',
+  marketing: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-bias" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(59 46) rotate(-12)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-bias)" d="M67 7C55 25 90 24 90 57C90 83 73 97 50 97S10 82 10 58C10 26 39 26 57 6Q72 -3 67 7Z" fill="#FF6600"/></svg>',
+  creator_ops: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-pearl" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(62 49) rotate(-18)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-pearl)" d="M45 14Q44 5 49 10C60 20 92 22 94 54C96 79 76 96 51 96C23 96 6 79 6 55C6 27 41 26 45 14Z" fill="#FF309C"/></svg>',
+};
 function botAvatar(r) {
   const role = r.bot?.role || "custom";
-  const glyph = {research: "book", code: "terminal", correspondence: "mail", product: "layers", context_manager: "list-todo"};
-  return el("span", {class: "bot-avatar bot-" + role, "aria-hidden": "true"}, [icon(glyph[role] || r.bot?.icon || "bot")]);
+  const face = Object.hasOwn(BOT_FACES, role) && BOT_FACES[role];
+  const picture = face ? el("img", {alt: "", src: "data:image/svg+xml," + encodeURIComponent(face)}) : icon(r.bot?.icon || "bot");
+  return el("span", {class: "bot-avatar bot-" + role, "aria-hidden": "true"}, [picture]);
 }
 // The chief of staff first, then the specialists in the packs' order; a Bot of the owner's own making after them.
 const BOT_ROLES = ["context_manager", "correspondence", "research", "product", "code", "marketing", "creator_ops"];
@@ -196,8 +207,12 @@ function botsHub() {
       liveHere() ? make : el("p", { class: "bots-how" }, [t("To create them now:") + " ", el("code", { text: "co rem bots provision" })])])]));
     return;
   }
-  main.replaceChildren(el("div", { class: "hub bots" }, [el("h1", { text: t("Bots") }), el("ul", { class: "bot-cards" }, bots.map(botCard))]));
+  main.replaceChildren(botHome(bots[0], true));
 }
+const botNarrow = matchMedia("(max-width: 860px)");
+botNarrow.addEventListener?.("change", () => {
+  if (document.querySelector("#main > .bot-page.bots")) botsHub();
+});
 // The cards are written at once; the page shows them when the Host has rebuilt it with them (as_of moves on).
 function botsArrive(tries = 0) {
   setTimeout(async () => {
@@ -215,17 +230,22 @@ function botTitle(r) {
   return uiLanguage !== "zh" && role && /[\u4e00-\u9fff]/.test(name) ? role : name;
 }
 function botCard(r) {
-  const waiting = REM.task_questions?.some(q => q.bot === botId(r));
-  const line = waiting ? t("Needs you") : r.bot?.running ? t("Running") : botVisibleText(r.bot?.last) || t(BOT_JOB[r.bot?.role] || "Ready"), when = r.bot?.at && new Date(r.bot.at * 1000).toISOString(), status = r.bot?.status || "active";
+  const waiting = privacyLevel !== "public" && !REM.shared && REM.task_questions?.find(q => q.session && q.bot === botId(r));
+  const line = botVisibleText(waiting?.question || waiting?.title || r.bot?.last) || t(BOT_JOB[r.bot?.role] || "Ready");
+  const when = r.bot?.at && new Date(r.bot.at * 1000).toISOString();
+  const status = r.bot?.status || "active";
   return el("li", { class: "bot-card" + (status === "active" ? "" : " " + status) }, [
     el("a", { href: "#r=" + encodeURIComponent(r.path), class: "bot-row" }, [botAvatar(r),
       el("span", { class: "bot-text" }, [el("span", { class: "bot-name", text: botTitle(r) }), el("span", { class: "bot-line", text: line })]),
-      !waiting && r.bot?.running ? el("span", {class: "bot-running", role: "img", title: t("Running"), "aria-label": t("Running")}) : null,
-      waiting ? el("span", {class: "bot-waiting", role: "img", title: t("Needs you"), "aria-label": t("Needs you")}) : null,
+      !waiting && r.bot?.running ? el("span", {class: "bot-running", text: t("Running")}) : null,
+      waiting ? el("span", {class: "bot-waiting", text: t("Needs you")}) : null,
       when ? el("time", { class: "bot-when", datetime: when, title: when, text: botTime(when) }) : null].filter(Boolean))]);
 }
 function botTime(at) {
-  return new Date(at).toLocaleString(uiLocale(), {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  const date = new Date(at);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString(uiLocale(), {hour: "2-digit", minute: "2-digit"})
+    : date.toLocaleDateString(uiLocale(), {month: "short", day: "numeric"});
 }
 function botSettings(r) {
   const harness = el("select", {disabled: !liveHere()}, [
@@ -256,14 +276,27 @@ function botSettings(r) {
 // A Bot's page is its session (#3726 D8, owner 2026-12-12: «这个 BOT 它就是一个 session……跟 Grok bot 或者 ORCA 类似的那种
 // 结构»): the Bots on the left as Orca lists them, this Bot's conversation on the right as Grok shows one — the owner's
 // words in a bubble, the Bot's in plain text, the composer pinned below. Read and sent on the owner's Host.
-function botHome(r) {
-  const name = botTitle(r), others = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b));
-  const side = el("nav", {class: "bot-side", "aria-label": t("Bots")}, [el("ul", {class: "bot-cards"}, others.map(bot => {
+function botHome(r, hub = false) {
+  const name = botTitle(r), others = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
+  const listOnly = hub && botNarrow.matches;
+  const rows = others.map(bot => {
     const card = botCard(bot);
-    if (bot.path === r.path) card.querySelector(".bot-row").setAttribute("aria-current", "page");
+    if (bot.bot?.role === "context_manager") card.classList.add("bot-lead");
+    if (!listOnly && bot.path === r.path) card.querySelector(".bot-row").setAttribute("aria-current", "page");
     return card;
-  }))]);
-  return el("div", {class: "bot-page"}, [side, botChat(r, name)]);
+  });
+  const side = el("nav", {class: "bot-side", "aria-label": t("Bots")}, [el("ul", {class: "bot-cards"}, rows), botSearch(rows)]);
+  return el("div", {class: hub ? "bot-page bots" : "bot-page"}, [side, listOnly ? null : botChat(r, name)]);
+}
+function botSearch(rows) {
+  const field = el("input", {type: "search", placeholder: t("Search Bots"), "aria-label": t("Search Bots")});
+  const empty = el("p", {class: "bot-note", role: "status", hidden: true, text: t("No matching Bots")});
+  field.oninput = () => {
+    const term = field.value.trim().toLocaleLowerCase();
+    for (const row of rows) row.hidden = !row.textContent.toLocaleLowerCase().includes(term);
+    empty.hidden = rows.some(row => !row.hidden);
+  };
+  return el("div", {class: "bot-filter"}, [empty, el("label", {class: "bot-search"}, [icon("search"), field])]);
 }
 function botChat(r, name) {
   const talks = liveHere() || botRemote();
@@ -334,11 +367,13 @@ async function botRefresh(r, name, log) {
   const waiting = view.running || log.botSentAt && Date.now() - log.botSentAt < 120000 && botReplies(view) <= log.botRepliesBefore;
   if (view.questions) {
     log.questions = view.questions.map(q => ({...q, bot:botId(r)}));
-    REM.task_questions = [...(REM.task_questions || []).filter(q => q.bot !== botId(r)), ...log.questions];
+    // A Bot can also author a To-do without a session. Opening chat must leave those questions alone.
+    REM.task_questions = [...(REM.task_questions || []).filter(q => !q.session || q.bot !== botId(r)), ...log.questions];
     const current = log.closest(".bot-page")?.querySelector(".bot-side [aria-current]");
     if (current) {
       const row = botCard({...r, bot:{...r.bot, running:view.running}}).querySelector(".bot-row");
       current.replaceChildren(...row.childNodes);
+      current.closest(".bot-side").querySelector(".bot-search input").oninput();
     }
     log.closest(".bot-chat")?.querySelector(".bot-face")?.classList.toggle("working", !!view.running && !log.questions.length);
   }
@@ -420,12 +455,29 @@ function botStepsLine(steps) {
   const done = (steps || []).filter(step => step.status === "completed").length;
   return done ? el("li", {class: "bot-steps", text: t(done === 1 ? "Worked through 1 run" : "Worked through {n} runs", {n: done})}) : null;
 }
+// Keep unfinished messages in this tab only. Never surface the owner's draft in public mode.
+const botDrafts = new Map();
 function botComposer(r, name, log) {
+  const key = botId(r);
+  const privateChat = privacyLevel !== "public" && !REM.shared;
   const box = el("textarea", {rows: 1, class: "bot-input", placeholder: t("Message {bot}", {bot: name}), "aria-label": t("Message {bot}", {bot: name}),
     disabled: !liveHere() && !botRemote()});
   const go = el("button", {type: "button", class: "bot-send", "aria-label": t("Send"), title: t("Send"), disabled: true}, [icon("arrow-up")]);
   const status = el("p", {class: "bot-note", role: "status"});
-  box.oninput = () => { go.disabled = !box.value.trim(); box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 200) + "px"; };
+  box.oninput = () => {
+    if (privateChat) {
+      if (box.value) botDrafts.set(key, box.value);
+      else botDrafts.delete(key);
+    }
+    go.disabled = !box.value.trim();
+    box.style.height = "auto";
+    box.style.height = Math.min(box.scrollHeight, 200) + "px";
+  };
+  if (privateChat && botDrafts.has(key)) {
+    box.value = botDrafts.get(key);
+    go.disabled = !box.value.trim();
+    requestAnimationFrame(() => { if (box.isConnected) box.oninput(); });
+  }
   box.onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!go.disabled) go.click(); } };
   go.onclick = async () => {
     const text = box.value.trim();
@@ -451,7 +503,10 @@ function botComposer(r, name, log) {
     }
     log.pending = text;
     log.before = Math.max(0, log.querySelectorAll(".bot-msg:not(.bot-thinking)").length - 1);
-    box.value = ""; box.oninput();
+    // A newer editor can already hold a different draft if the user switched away during the send.
+    if (box.isConnected || !privateChat || botDrafts.get(key) === box.value) {
+      box.value = ""; box.oninput();
+    }
     log.botSentAt = Date.now();
     botRefresh(r, name, log);
   };
@@ -462,6 +517,7 @@ Object.assign(UI.zh, {
   "Draft changed. Copy your edits before reopening the latest version.": "草稿已更新。请先复制你的修改，再打开最新版本。",
   "Confirm send": "确认发送", "Waiting for Outlook to confirm sending.": "等待 Outlook 确认发送。",
   "Undo is available for 10 minutes.": "10 分钟内可以撤销。", "Sends immediately. Cannot undo.": "立即发送，无法撤销。",
+  "Search Bots": "搜索助手", "No matching Bots": "没有找到匹配的助手",
   "Needs you": "等你处理", "Last read": "上次读取", "{n} verified": "已验证 {n} 项", "From": "发件人", "To": "收件人", "Cc": "抄送", "Bcc": "密送",
   "Subject": "主题", "Attachments": "附件", "Original attachments": "原邮件附件", "Clear Cc": "清空抄送",
   "Send to {count} recipients?": "发送给以下 {count} 位收件人？", "{count} recipients": "共 {count} 位收件人",

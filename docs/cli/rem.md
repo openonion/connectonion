@@ -1693,7 +1693,7 @@ and a button back to 遮住敏感.
 | Place | At 只看公开 |
 |---|---|
 | Today (and its calendar) | closed; says how many items wait on you |
-| Bots and individual Bot chats | Bot names, pictures and the Open chat link stay visible. Labelled preview lines show a placeholder. |
+| Bots and individual Bot chats | Bot names and pictures stay visible. Labelled preview lines show a placeholder. |
 | 等你处理 | closed; says how many items are open |
 | People, and every person page | closed; says how many people |
 | Keys, and every key page | closed; says how many keys |
@@ -2173,7 +2173,7 @@ pinned to that edge: it comes into view with the draft.
     addresses open as before and light the mark.
   - **To-do** (`#view=open`) is every open thread and task in one list, and its
     cell carries the rail's one number, what is waiting on you.
-  - **Bots** (`#view=bots`) shows each Bot’s last message and its running and waiting indicators. Open a card for its role, notes, open Tasks and runtime settings. **Open chat** opens its ordinary Host session in OO Chat. The settings save `harness`, `provider` and `model` on the card. See [REM Bots](rem-bots.md).
+  - **Bots** (`#view=bots`) opens the conversation list with the Chief of Staff at the top. On a wide screen the chat opens beside the list. On a phone, tap a Bot to chat and use Back to return. Search by name or preview. Unsent chat text stays with that Bot in this tab until you send it or reload. Select the Bot’s name for its role, notes and open Tasks, or the gear for its runtime settings. See [REM Bots](rem-bots.md).
 
   - **Memory** (`#view=memory`) has search and the knowledge graph on top, then
     People, Organisations, Projects · Knowledge, Decisions, Principles,
