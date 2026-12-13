@@ -1,0 +1,23 @@
+version: v1.9.8a20
+images:
+  - file: history.png
+    alt: "A two-message conversation appears in a previously empty local Discord archive."
+    caption: "The import records both directions and leaves the reply queue alone."
+    scenario: "Run inbox, import a synthetic DM with a mock HTTP transport, then include sent messages."
+    viewport: "840 CSS pixels, 96 columns, dark"
+    commit: dea5bb7e9
+    source_run: "Local CLI capture with Typer, Rich and Chromium on 2026-12-13, simulated records."
+  - file: preview.png
+    alt: "A narrow terminal shows the DM, cursor, limit and warning about account termination."
+    caption: "Check the boundary of an older page before contacting Discord."
+    scenario: "Preview a page ending before message 345 in conversation 234."
+    viewport: "390 CSS pixels, 42 columns, dark"
+    commit: dea5bb7e9
+    source_run: "Local offline CLI capture with Typer, Rich and Chromium on 2026-12-13."
+  - file: server.png
+    alt: "Offline bot previews show the channel creation and member role targets."
+    caption: "Check what a bot will change before applying it."
+    scenario: "Preview a new channel and a role grant using synthetic identifiers."
+    viewport: "840 CSS pixels, 96 columns, dark"
+    commit: dea5bb7e9
+    source_run: "Local offline CLI capture with Typer, Rich and Chromium on 2026-12-13."

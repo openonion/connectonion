@@ -400,10 +400,11 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.8a19
-Answer a Task in the Bot conversation and review the exact email before sending.
-See the [preview notes](docs/releases/1.9.8a19.md).
+## Current Version: 1.9.8a20
+Preview a Discord DM history import, search both sides offline and manage servers with a bot.
+See the [preview notes](docs/releases/1.9.8a20.md).
 
+- 1.9.8a20 (Discord DM history, local search, server administration and the co-discord skill).
 - 1.9.8a19 (Task answers, shared draft review, local Bot settings and connections, #3731).
 - 1.9.8a18 (nightly device checks, Bot sessions, privacy tags and supplements, #3727, #3730).
 - 1.9.8a12 (the rail is three places: Home, Bots and Memory, #3669).
