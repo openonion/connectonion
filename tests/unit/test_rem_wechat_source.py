@@ -171,9 +171,17 @@ def test_direct_chat_prepares_the_existing_page_and_checkpoints_once(tmp_path, m
     assert batch["leads"] == [record]
     cursor = {"batch": batch, "batch_index": 0, "phase": "daily-update"}
     batch["progress_before"] = {}
-    if batch["record"]["extracted"]:
-        native_round._digest(cursor, "Mara asked for the contract.")
+    originals = batch["items"]
+    assert batch["record"]["extracted"]
+    native_round._digest(cursor, "Mara asked for the contract.")
     task = native_round.prepare_batch(tmp_path, cursor, config, tmp_path / "task")
+    from connectonion.rem.project_claim_review import original_items, packet
+    evidence = original_items(task["task"]["items"])
+    assert all(item in evidence for item in originals)
+    page = f"# Mara\n\n## Sources\n- [1] {originals[0]['source']} — 2026-11-20\n"
+    audit, missing = packet(book, page, items=task["task"]["items"])
+    assert not missing
+    assert audit["sources"][0]["context"]["excerpt"] == originals[0]["text"]
     assert task["record"] == record
     assert task["task"]["before"] == {record: book.read(record)}
     assert not read_json(state_path(tmp_path, "progress.json"), {}).get("wechat")
@@ -208,7 +216,13 @@ def test_refused_new_page_reopens_as_a_page_task_without_advancing(tmp_path):
     prepare(tmp_path)
     book = Notebook(tmp_path)
     book.stub_person("people/mara.md", "Mara", ["wxid_mara"])
-    cursor = {"pending": "old", "batch": {"kind": "wechat", "leads": [], "room": 1,
+    from connectonion.rem.files import write_json
+    previous = state_path(tmp_path, "tasks/native-old")
+    write_json(previous / "task.json", {"round_started_at": "start", "stage": "extract", "status": "accepted"})
+    items = [{"source": "wechat:123456abcdef", "correspondent": "wxid_mara", "text": "Hello"}]
+    write_json(previous / "material.json", items)
+    cursor = {"pending": "old", "started_at": "start", "batch": {"kind": "wechat", "leads": [], "room": 1,
+              "digested": "Hello", "items": [{"sources": ["wechat:123456abcdef"]}],
               "updated": {"wechat": {"wxid_mara": 21}}, "progress_before": {}}}
     task = {"status": "pending", "operation": "batch", "stage": "maintain", "run": {"id": "old"},
             "directory": str(tmp_path / "draft"), "last_result": {"reason": runner.NEW_PAGE_ONLY},
@@ -218,6 +232,27 @@ def test_refused_new_page_reopens_as_a_page_task_without_advancing(tmp_path):
     assert native._reroute_wechat(tmp_path, cursor, task)
     restored = read_json(state_path(tmp_path, "round.json"), {})
     assert restored["pending"] is None
+    assert restored["batch"]["wechat_originals"] == items
     assert restored["batch"]["leads"] == ["people/mara.md"]
     assert not read_json(state_path(tmp_path, "progress.json"), {}).get("wechat")
     assert not native._reroute_wechat(tmp_path, cursor, task)
+
+
+def test_wechat_never_checkpoints_a_sixth_contact_without_a_page_turn(tmp_path, monkeypatch):
+    from connectonion.rem.config import default_config, prepare
+    from connectonion.rem.files import Notebook
+
+    prepare(tmp_path)
+    book = Notebook(tmp_path)
+    rows = []
+    for i in range(1, 7):
+        handle = f"wxid_friend{i}"
+        book.stub_person(f"people/friend{i}.md", f"Friend {i}", [handle])
+        rows.append(_row(i, handle, "hello", sender=handle))
+    _streams(monkeypatch, rows)
+    sub = _sub(["*"])
+    batch = service.prepare_sync(tmp_path, {"wechat": sub}, {}, default_config())
+    assert len(batch["leads"]) == 5
+    rest = chat.collect_chat(sub, batch["updated"]["wechat"], 40, 100000)
+    assert [i["correspondent"] for i in rest.items] == ["wxid_friend6"]
+    assert rest.items[0]["source"] not in batch["updated"]["rem_seen_source_ids"]

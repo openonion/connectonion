@@ -791,6 +791,18 @@ def _new_task(root, cursor, config, meter, notices, *, translation_only=False, m
     return {"outcome": "task", **_save(root, cursor, task), "notices": notices}
 
 
+def _prior_wechat_messages(root, cursor, sources):
+    """Older rounds kept the messages only in the accepted extract task."""
+    for path in state_path(root, "tasks").glob("native-*/task.json"):
+        prior = read_json(path, {})
+        if (prior.get("round_started_at") == cursor["started_at"] and prior.get("stage") == "extract"
+                and prior.get("status") == "accepted"):
+            items = read_json(path.parent / "material.json", [])
+            if {item["source"] for item in items} == set(sources):
+                return items
+    return []
+
+
 def _reroute_wechat(root, cursor, task):
     """Reprepare an old new-page task refused on an existing WeChat contact (#3745)."""
     from .leads import wechat_pages
@@ -805,11 +817,14 @@ def _reroute_wechat(root, cursor, task):
     claim = task.get("claimed_by")
     if claim and _alive(claim["pid"]):
         return False
-    before = batch["progress_before"].get("wechat", {})
-    changed = [key for key, mark in batch["updated"].get("wechat", {}).items() if before.get(key) != mark]
-    pages = wechat_pages(Notebook(root), changed)
+    items = batch["items"]
+    if batch.get("digested"):
+        items = batch.get("wechat_originals") or _prior_wechat_messages(root, cursor, items[0]["sources"])
+    pages = wechat_pages(Notebook(root), items)
     if not pages or len(pages) > min(service.PAGES_PER_BATCH, batch["room"]):
         return False
+    if batch.get("digested"):
+        batch["wechat_originals"] = items
     # Retain the rejected draft. Only a new, reviewed page task may advance the batch.
     batch["leads"] = pages
     cursor["pending"] = None

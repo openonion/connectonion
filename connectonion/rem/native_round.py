@@ -531,6 +531,12 @@ def prepare_batch(root, cursor, config, directory):
                     "timestamp": service.now().isoformat(), "text": Notebook(root).read(record)}
             items = [page, *(i for i in items if not i.get("feedback_revision")
                             or record in i["feedback_pending_targets"])]
+        if batch.get("wechat_originals"):
+            path = directory / "wechat-originals.json"
+            write_json(path, batch["wechat_originals"], readable=True)
+            items = [*items, {"role": "original_evidence", "source": "investigation:original-evidence",
+                              "file": str(path), "timestamp": items[-1]["timestamp"],
+                              "text": f"Check the digest and citations against the original messages in {path}."}]
         task = runner.prepare(Notebook(root), items, config, batch["kind"], directory=directory, native=True)
         return _task("runner", task, cursor, stage="maintain", record=record, operation="batch")
     batch["done"] = True
@@ -538,6 +544,7 @@ def prepare_batch(root, cursor, config, directory):
         if read_json(state_path(root, "progress.json"), {}) != batch["progress_before"]:
             raise RemError("Source progress changed between tasks; run co rem next --discard")
         write_json(state_path(root, "progress.json"), batch["updated"])
+    batch.pop("wechat_originals", None)
     extract.forget_digest(root)
     return None
 
@@ -1365,6 +1372,8 @@ def recover_commit(root, task):
 
 def _digest(cursor, notes):
     batch = cursor["batch"]
+    if batch.get("kind") == "wechat" and notes.strip() != extract.NOTHING:
+        batch["wechat_originals"] = batch["items"]
     batch["digested"] = notes
     batch["items"] = [] if notes.strip() == extract.NOTHING else [extract.extraction_item(notes, batch["items"])]
 

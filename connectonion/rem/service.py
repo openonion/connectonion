@@ -1848,7 +1848,13 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
             elif with_person:
                 continue  # a person is a mail concept; a coding session has no correspondent
             elif subscription.get("kind") in CHAT_KINDS:
-                batch = collect_chat(subscription, progress.get(name, {}), max_items - len(items), remaining)
+                # One direct chat can need one page turn. Leave later chats
+                # unread when they could not get a turn before the checkpoint.
+                slots = None
+                if subscription["kind"] == "wechat":
+                    slots = min(PAGES_PER_BATCH, max(1, daily_cap(root)["remaining"] - 1))
+                batch = collect_chat(subscription, progress.get(name, {}), max_items - len(items), remaining,
+                                     max_chats=slots)
             else:
                 batch = collect(subscription, progress.get(name, {}), max_items - len(items), remaining)
         except (RemError, OSError, UnicodeError, ProviderCredentialError, RequestError,
@@ -1945,6 +1951,10 @@ def prepare_sync(root, selected, progress, config, runner=None, *, with_person="
         from .leads import cooling, nothing_new, page_leads, project_writer_pages
         found = page_leads(Notebook(root), items)
         writer, resting = project_writer_pages(Notebook(root), found), cooling(root, found)
+        if kind == "wechat" and resting:
+            from .leads import wechat_pages
+            direct = wechat_pages(Notebook(root), items)
+            resting = [page for page in resting if page not in direct]
         passed = writer + resting
         current = [lead for lead in found if lead not in passed and nothing_new(Notebook(root), lead, items)]
         leads = [lead for lead in found if lead not in current + passed][:PAGES_PER_BATCH]

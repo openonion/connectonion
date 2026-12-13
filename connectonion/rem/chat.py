@@ -98,7 +98,7 @@ def _item(kind: str, chat: str, row: dict, role: str, when: datetime, text: str)
             "project": "", "subject": chat}
 
 
-def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: int) -> Batch:
+def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: int, *, max_chats=None) -> Batch:
     if not subscription.get("enabled") or not subscription.get("consented"):
         raise RemError("Source is disabled or not yet authorized; run start to confirm access")
     kind = subscription.get("kind", "whatsapp")
@@ -135,7 +135,7 @@ def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: 
 
     items, used = [], 0
     order = sorted(pending, key=lambda chat: min(entry[0] for entry in pending[chat]))
-    for chat in order:
+    for chat in order[:max_chats]:
         rows = sorted(pending[chat], key=lambda entry: (entry[0], entry[1]))
         if items and len(items) + len(rows) > max_items:
             break   # the next chat waits whole for the next batch

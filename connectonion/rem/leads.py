@@ -54,11 +54,9 @@ def _wechat_handle(item):
     return ""
 
 
-def wechat_pages(notebook, handles):
+def wechat_pages(notebook, items):
     """Resolve direct chats only when exactly one eligible page owns the handle."""
-    from .chat import _one_to_one
-
-    wanted = {handle.casefold() for handle in handles if handle and _one_to_one(handle)}
+    wanted = {handle for item in items if (handle := _wechat_handle(item))}
     if not wanted:
         return []
     skip = _not_leads(notebook)
@@ -98,7 +96,7 @@ def page_leads(notebook: Notebook, items: list[dict]) -> list[str]:
         if hits and all(record != lead for _, lead in leads):
             leads.append((hits, record))
     leads.sort(key=lambda lead: (-lead[0], lead[1]))
-    direct = wechat_pages(notebook, (_wechat_handle(item) for item in items))
+    direct = wechat_pages(notebook, items)
     ordered = list(dict.fromkeys(direct + [record for _, record in leads]))
     return _with_agendas(notebook, ordered[:MAX_LEADS])
 
