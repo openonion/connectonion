@@ -232,22 +232,39 @@ function botSettings(r) {
     el("option", {value: "codex", text: "Codex"}), el("option", {value: "claude-code", text: "Claude Code"})]);
   harness.value = r.bot.harness === "claude" ? "claude-code" : r.bot.harness || "codex";
   const local = REM.bot_device || "";
+  const label = address => {
+    const title = inCategory("devices").find(d => d.path === "devices/peer-" + address.slice(2) + ".md")?.title;
+    return (title && !title.startsWith("Paired device 0x") ? title : t("Paired device")) + " · …" + address.slice(-6);
+  };
   const device = el("select", {disabled: !liveHere()}, [
-    el("option", {value: local, text: [local.split("/").pop(), t("This computer")].filter(Boolean).join(" · ")}),
-    ...(liveHere() ? inCategory("devices") : []).filter(d => d.path.replace(/(?:\.policy)?\.md$/, "") !== local)
+    el("option", {value: local, text: t("This computer"), title: local.split("/").pop()}),
+    ...(liveHere() ? REM.bot_peers || [] : []).map(address =>
+      el("option", {value: address, text: label(address)})),
+    ...(liveHere() ? inCategory("devices") : []).filter(d =>
+      !(REM.bot_peers || []).some(peer => d.path === "devices/peer-" + peer.slice(2) + ".md") &&
+      d.path.replace(/(?:\.policy)?\.md$/, "") !== local)
       .map(d => el("option", {value: d.path, disabled: true, text: d.title + " · " + t("Host unavailable")}))
   ]);
+  if (r.bot.device && liveHere()) {
+    if (![...device.options].some(option => option.value === r.bot.device)) {
+      device.append(el("option", {value: r.bot.device, disabled: true, text: t("Host unavailable") + " · …" + r.bot.device.slice(-6)}));
+    }
+    device.value = r.bot.device;
+  }
   const field = key => el("input", {type: "text", value: r.bot[key] || "", placeholder: t("Harness default"), disabled: !liveHere()});
   const provider = field("provider"), model = field("model");
   const status = el("span", {role: "status"});
   const save = el("button", {type: "button", class: "btn-quiet", text: t("Save")});
+  const updateSave = () => { save.disabled = !!device.selectedOptions[0]?.disabled; };
+  device.onchange = updateSave;
+  updateSave();
   save.onclick = async () => {
     save.disabled = true;
     const settings = {device: device.value, harness: harness.value, provider: provider.value.trim(), model: model.value.trim()};
     const reply = await hostPost("/rem/bots", {action: "configure", bot: botId(r), ...settings});
     if (reply.ok) Object.assign(r.bot, settings);
-    status.textContent = reply.ok ? t("Saved") : reply.error;
-    save.disabled = false;
+    status.textContent = reply.ok ? t("Saved") : reply.error || t(HOST_LOST_WORDS);
+    updateSave();
   };
   return el("details", {class: "bot-settings"}, [el("summary", {text: t("Settings")}),
     ...[["Device", device], ["Harness", harness], ["Provider", provider], ["Model", model]].map(([label, control]) =>
@@ -331,7 +348,7 @@ async function botRefresh(r, name, log) {
   const view = await hostPost("/rem/bots", {action: "session", bot: botId(r)});
   log.botBusy = false;
   if (!view.ok) { log.replaceChildren(el("li", {class: "bot-note", text: view.error || t(HOST_LOST_WORDS)})); return; }
-  const waiting = view.running || log.botSentAt && Date.now() - log.botSentAt < 120000 && botReplies(view) <= log.botRepliesBefore;
+  const waiting = view.running || !view.failed && log.botSentAt && Date.now() - log.botSentAt < 120000 && botReplies(view) <= log.botRepliesBefore;
   if (view.questions) {
     log.questions = view.questions.map(q => ({...q, bot:botId(r)}));
     REM.task_questions = [...(REM.task_questions || []).filter(q => q.bot !== botId(r)), ...log.questions];
@@ -368,6 +385,7 @@ function botDraw(name, log, view) {
     }
   }
   if (view.running) items.push(el("li", {class: "bot-msg bot-thinking", role: "status", text: t("{bot} is working…", {bot: name})}));
+  else if (view.failed) items.push(el("li", {class:"bot-note", role:"alert", text:t("Check the selected Host before retrying.")}));
   else if (!log.questions?.length) items.push(botStepsLine(view.steps));
   const review = log.querySelector(".mail-review");
   if (log.querySelector(".mail-review[data-dirty], .mail-review:disabled, .mail-review:focus-within")) return;
@@ -471,6 +489,7 @@ Object.assign(UI.zh, {
   "Requesting handoff to {bot}": "正在请求{bot}接手", "{bot} needs your answer": "{bot}等你回答",
   "Connect a source to start building memory": "连接数据源，开始积累记忆",
   "This computer": "本机", "Device": "运行设备", "Harness": "执行工具", "Bot settings": "助手设置",
+  "Paired device": "已配对设备", "Check the selected Host before retrying.": "请确认所选设备的运行服务后再重试。",
   "Host unavailable": "尚未连接运行服务", "Harness default": "使用执行工具默认值", "Save": "保存",
   "Knowledge graph": "知识图谱", "Recent activity": "最近动态", "Browse memory": "浏览记忆",
   "Pages updated this week": "本周更新的页面", "View task": "查看任务", "Message not sent. Try again.": "消息未发出，请重试。",

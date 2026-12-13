@@ -792,12 +792,14 @@ def _bot_data(root, records, *, public):
                         "text": row["instructions"],
                         "updated": datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds"),
                         "bot": {key: row[key] for key in ("role", "status", "icon", "skills", "automations", "harness",
-                                                          "provider", "model", "device") if key in row}
+                                                          "provider", "model", "device") if key in row and not (public and key == "device")}
                                | {"memory": [] if public else row["memory"], "last": bots.preview(last, 240),
                                   "running": (bot.get("host") or {}).get("status") == "running",
                                   "at": stamp if last else None}})
     binding = bots.host_binding(root)
-    return {"bot_device": None if public else this_device(), "bot_host": binding.get("address") or get_self_address(root.parent),
+    from .remote_bot import peers
+    return {"bot_peers": [] if public else peers(root, binding.get("address")),
+            "bot_device": None if public else this_device(), "bot_host": binding.get("address") or get_self_address(root.parent),
             "bot_work": {} if public else bots.bot_work(root)}
 
 

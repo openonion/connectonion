@@ -130,25 +130,23 @@ def session_card(root, session_id):
         raise RemError("Unknown Bot.")
     memory = "\n".join(f"- {m['text']}" for m in bot.get("memory", []))
     body = f"# {bot['name']}\n\n{bot.get('instructions', '')}" + (f"\n\n## What you remember\n{memory}" if memory else "")
-    body += ("\n\n## Your memory\nTo remember something for later, run `co rem bots remember "
+    runtime_ = bot.get("runtime", {})
+    from .remote_bot import check
+    remote = check(root, runtime_.get("device"))
+    extra = ("\n\n## Your memory\nTo remember something for later, run `co rem bots remember "
              f"{bot['slug']} \"...\"`; to drop it, `co rem bots forget {bot['slug']} N` (N from `co rem bots memory {bot['slug']}`).")
-    body += ("\n\nFor a Task that needs email review, use connectonion.rem.task_records.ask with the Task id, "
+    extra += ("\n\nFor a Task that needs email review, use connectonion.rem.task_records.ask with the Task id, "
              "your Bot path, the review question, from_=your session id and draft_id=the prepared REM draft id. "
              "Leave sending to the owner in the reader.")
-    runtime_ = bot.get("runtime", {})
-    check_device(runtime_.get("device"))
+    if not remote:
+        body += extra
     fields = {key: value for key, value in runtime_.items() if value}
     return fields, body, hashlib.sha256(body.encode() + json.dumps(runtime_, sort_keys=True).encode()).hexdigest()
 
 
-def check_device(device):
-    from .policy_own import this_device
-    if device and device != this_device():
-        raise RemError("This device has no connected execution Host. Select this computer.")
-
-
 def configure(root, bot, harness, provider, model, device=""):
-    check_device(device)
+    from . import remote_bot
+    remote = remote_bot.check(root, device)
     if harness not in ("codex", "claude-code") or not all(isinstance(v, str) for v in (model, provider)):
         raise RemError("Choose a runtime, provider and model.")
     if harness == "codex" and provider not in ("", "openai", "ollama", "lmstudio"):
@@ -161,6 +159,8 @@ def configure(root, bot, harness, provider, model, device=""):
     if read_bot(root, slug_) is None:
         raise RemError("Unknown Bot.")
     runtime_ = {"harness": harness, "provider": provider.strip(), "model": model.strip(), "device": device}
+    if remote:
+        remote_bot.dispatch(root, host_binding(root)["directory"], "bot-" + slug_, runtime_)
     return update_bot(root, slug_, lambda data: {**data, "runtime": runtime_})["runtime"]
 
 
@@ -268,7 +268,8 @@ def session_view(record, running=False) -> dict:
         if event.get("type") == "provider_invocation" and event.get("invocationId"):
             steps.setdefault(event["invocationId"], {}).update(
                 {key: event[key] for key in ("status", "provider", "currentSummary", "elapsedMs") if key in event})
-    return {"messages": messages, "steps": list(steps.values()), "running": bool(running)}
+    return {"messages": messages, "steps": list(steps.values()), "running": bool(running),
+            **({"failed": True} if record and record.status == "failed" else {})}
 
 
 def _migrate_card(root, slug_: str, pack: dict | None, storage=None) -> bool:
@@ -383,7 +384,8 @@ def runtime(root, bot):
     card = next((row for row in active(root) if row["record"] == bot), None)
     if card is None:
         raise RemError("Choose an active Bot.")
-    check_device(card.get("device"))
+    from .remote_bot import check
+    check(root, card.get("device"))
     harness = card.get("harness", "codex")
     if harness == "claude-code":
         harness = "claude"

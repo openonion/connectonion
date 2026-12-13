@@ -183,6 +183,11 @@ def start(root, task_id, agent=None):
         receipt = read_json(folder / 'receipt.json', {})
         if receipt['result'] != 'queued' or receipt.get('waiting_for') or receipt.get('bot_session'):
             return _project(receipt)
+        if receipt.get('bot'):
+            from . import bots, remote_bot
+            bot = bots.read_bot(root, receipt['bot'].removeprefix('bots/'))
+            if bot and remote_bot.check(root, bot['runtime'].get('device')):
+                raise RemError('Remote Bot work needs its Host. Hand over the Task from the live reader.')
         receipt['agent'] = _agent(agent or receipt.get('agent', 'codex'))
         command = [sys.executable, '-m', 'connectonion.rem.tasks', '--root', str(root), '--id', task_id]
         pid, session = _in_tmux(root, folder, task_id, command, child_env())

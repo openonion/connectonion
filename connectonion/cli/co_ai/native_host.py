@@ -41,6 +41,28 @@ class _NoOuterModel(LLM):
         raise RuntimeError('A native Host must not invoke an outer model')
 
 
+class _RemoteBotAgent(Agent):
+    """Keep one Bot conversation while its native provider runs on another owner Host."""
+
+    def __init__(self, co_dir, root, session_id, fields, card):
+        self.target = root, co_dir, session_id, fields
+        self.card = card
+        super().__init__("Remote Bot", llm=_NoOuterModel(fields["harness"]), co_dir=co_dir,
+                         state_dir=co_dir, log=False, quiet=True)
+
+    def _run_iteration_loop(self, max_iterations):
+        from ...core.mode import mode_of
+        from ...rem.remote_bot import dispatch
+        self._invoke_events("before_llm")
+        if self.io and self.io.take_interrupt():
+            return "Stopped by you.", "interrupted"
+        session = self.current_session
+        text = dispatch(*self.target, prompt=session["user_prompt"], card=self.card, mode=mode_of(session))
+        session["messages"].append({"role": "assistant", "content": text, "id": self._next_trace_id()})
+        self._record_trace({"type": "remote_bot", "device": self.target[-1]["device"], "turn": session["turn"]})
+        return text, "natural"
+
+
 class _NativeHostAgent(Agent):
     """Reuse Agent session/lifecycle and a bounded coding plugin without COAI routing.
 
@@ -285,6 +307,11 @@ def host_agent_factory(project: Path, co_dir: Path, model: str | None = None, *,
             if root is None:
                 raise ValueError('Bot sessions require a REM notebook.')
             fields, body, revision = session_card(root, session_id)
+            from ...rem.remote_bot import check
+            if check(root, fields.get("device")):
+                if restriction:
+                    raise ValueError("A restricted Host cannot delegate its Bot to another device.")
+                return _RemoteBotAgent(co_dir, root, session_id, fields, body)
             harness = fields.get('harness', 'codex')
             harness = 'claude-code' if harness == 'claude' else harness
             if restriction and harness != 'claude-code':

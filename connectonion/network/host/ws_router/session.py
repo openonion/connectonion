@@ -487,6 +487,10 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                 from .control_center import handle_control_center
                 await handle_control_center(data, send_msg, conn, route_handlers)
 
+            elif msg_type == "REM_BOT":
+                from ....rem.remote_bot import handle
+                await handle(data, send_msg, conn, route_handlers)
+
             elif msg_type == "WIKI_READ":
                 from .rem import handle_rem_read
                 await handle_rem_read(data, send_msg, conn, route_handlers)
