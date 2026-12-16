@@ -103,3 +103,14 @@ def test_co_ai_host_uses_global_identity_lists_while_co_trust_uses_the_project(t
     assert not (global_co / "blocklist.txt").exists()
     assert trust.get_level(CALLER) == "contact"
     assert CALLER in runner.invoke(app, ["trust", "list", "--global"]).output
+
+
+def test_host_refuses_a_trust_that_is_not_a_level_policy_or_trust_agent():
+    """#3564: a custom Agent passed as trust became "careful" without a word; now it is refused at start."""
+    import pytest
+    from connectonion.network.host.server import _trust_level
+
+    assert _trust_level(None) == "careful"
+    assert _trust_level("strict") == "strict"
+    with pytest.raises(TypeError, match="TrustAgent"):
+        _trust_level(object())

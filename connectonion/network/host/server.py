@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [network/asgi/, network/host/ws_router/ (run_ws_session), network/trust/, network/host/session/, network/host/auth.py, network/host/http_router.py, network/announce.py, network/relay.py] | imported by [network/__init__.py as host()] | tested by [tests/e2e/test_host.py]
   Data flow: host(create_agent, port, trust) → _create_route_handlers() wraps all routes → asgi_create_app() creates FastAPI/Starlette app → uvicorn.run() starts server → each request calls create_agent() for fresh instance → executes via input_handler()/ws_input() → returns result + session | trust enforcement via extract_and_authenticate() at request boundary
   State/Effects: starts HTTP server on specified port | creates .co/logs/ directory | stores sessions in SessionStorage (in-memory with TTL) | refreshes managed-key balance metadata every minute | optionally announces a display profile to the relay (alias/tools/model + project-level skills only — user/builtin skills stay private) | each request gets fresh agent instance (no state bleeding)
-  Integration: exposes host(create_agent, port=8000, trust=None, result_ttl=3600, relay_url=UNSET) | omitted relay resolves from host.yaml then the shared backend selector | creates ASGI app with routes: POST /input, GET /sessions, GET /sessions/{id}, GET /health, GET /info, WebSocket /ws, admin endpoints | trust accepts: "open"/"careful"/"strict" (level), markdown string (policy), or Agent (custom verifier)
+  Integration: exposes host(create_agent, port=8000, trust=None, result_ttl=3600, relay_url=UNSET) | omitted relay resolves from host.yaml then the shared backend selector | creates ASGI app with routes: POST /input, GET /sessions, GET /sessions/{id}, GET /health, GET /info, WebSocket /ws, admin endpoints | trust accepts: "open"/"careful"/"strict" (level), markdown string (policy), or a TrustAgent (subclass it for custom checks); anything else raises TypeError at start
   Performance: factory pattern creates fresh agent per request (thread-safe) | SessionStorage auto-expires old results via TTL | WebSocket supports real-time bidirectional I/O | relay connection runs in background thread
   Errors: trust errors return 401/403 via extract_and_authenticate() | missing sessions return None (404) | raises if port already in use
 Host an agent over HTTP/WebSocket.
@@ -252,6 +252,21 @@ def _parse_trust_config(trust: Union[str, "Agent"]) -> dict | None:
         return config
 
     return None
+
+
+def _trust_level(trust) -> str:
+    """A level or policy path for TrustAgent; anything else is refused at start (#3564).
+
+    A custom trust Agent used to become "careful" without a word, so the operator's own checks never ran.
+    """
+    if trust is None:
+        return "careful"
+    if isinstance(trust, (str, Path)):
+        return str(trust)
+    raise TypeError(
+        "trust must be a level (open, careful, strict), a path to a policy file, or a TrustAgent; "
+        f"got {type(trust).__name__}. Subclass TrustAgent to bring your own checks."
+    )
 
 
 def _trust_label(trust) -> str:
@@ -1245,10 +1260,10 @@ def host(
                       a fresh Agent per request. A factory isolates state but also
                       pays the full construction cost on every request.
         port: HTTP port (default: 8000 or from .co/host.yaml)
-        trust: Trust level, policy, or Agent (default: from .co/host.yaml or "careful")
+        trust: Trust level, policy, or TrustAgent (default: from .co/host.yaml or "careful")
             - Level: "open", "careful", "strict"
             - Policy: Natural language or file path
-            - Agent: Custom trust agent
+            - TrustAgent: subclass it for custom checks; any other object raises TypeError
         result_ttl: How long to keep results in seconds (default: 86400 or from config)
         workers: Number of worker processes (default: 1 or from config)
         reload: Auto-reload on code changes (default: False or from config)
@@ -1422,10 +1437,7 @@ def host(
     if isinstance(trust, TrustAgent):
         trust_agent = trust
     else:
-        trust_agent = TrustAgent(
-            trust if isinstance(trust, str) else "careful",
-            co_dir=co_dir,
-        )
+        trust_agent = TrustAgent(_trust_level(trust), co_dir=co_dir,)
 
     # Load the permission whitelist that gates direct execution (WS EXEC).
     # Same list the LLM approval flow reads: template safe defaults + this
@@ -1612,10 +1624,7 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
     if isinstance(trust, TrustAgent):
         trust_agent = trust
     else:
-        trust_agent = TrustAgent(
-            trust if isinstance(trust, str) else "careful",
-            co_dir=replay_dir,
-        )
+        trust_agent = TrustAgent(_trust_level(trust), co_dir=replay_dir,)
 
     from ...useful_plugins.tool_approval.approval import load_permission_patterns
     replay_store = SignatureReplayStore(replay_dir / "replay.sqlite3")
