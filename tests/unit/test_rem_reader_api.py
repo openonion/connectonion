@@ -222,3 +222,11 @@ def test_inbox_uses_recent_remote_publication_during_refresh(owner, monkeypatch)
     now = reader._now()
     monkeypatch.setattr(reader, "_now", lambda: now + 901)
     assert ask(owner, "inbox")["code"] == "preparing"
+
+
+def test_relay_supports_macos_socks_proxy():
+    import tomllib
+    from pathlib import Path
+
+    project = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
+    assert any(dep.startswith("python-socks[asyncio]") for dep in project["project"]["dependencies"])
