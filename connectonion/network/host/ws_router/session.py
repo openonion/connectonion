@@ -452,7 +452,7 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                     # the stashed CONNECT as that other identity.
                     await send_msg({"type": "ERROR", "message": "unauthorized: ONBOARD_SUBMIT is not signed by the sealed peer"})
                     continue
-                agent_address = await handle_onboard_submit(data, send_msg, route_handlers)
+                agent_address = await handle_onboard_submit(data, send_msg, route_handlers, conn)
                 # Pop the stashed CONNECT only on a successful onboard: a failed one
                 # (e.g. wrong invite code) keeps it so a retry on the same socket can
                 # still complete the interrupted CONNECT.
