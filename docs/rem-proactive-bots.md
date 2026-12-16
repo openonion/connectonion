@@ -1,0 +1,54 @@
+# Proactive Bots and the To Do contract (Decision 006)
+
+Source: [Decision 006 · Bots act first. To Do is where you approve](https://github.com/openonion/design/blob/feat/bot-handoff-message/decisions/006-proactive-bots.md), accepted 16 December 2026. Tracking: #3763 (backend work #3764, #3765, #3766, #3767). Client: openonion/rem-apple#10, #11, #12.
+
+Bots in REM start work when something happens: an email arrives, the nightly round finds a reply waiting on the owner, a deadline gets close. Nobody assigns the work first. The owner approves, decides or works through something together with a Bot. Everything else stays in the Bot's conversation.
+
+## Objects
+
+| Object | Stored in | Role here |
+|---|---|---|
+| Bot | `bots/<slug>.json`, one `session` | Its single conversation is the record of what it noticed, did and reported |
+| Task | `tasks/t-*.md` or `notebook.db` | Goal, `about` pages, current Bot, history lines (`hand`, `ask`, `answer`, `done`) |
+| Card | projection of a Task's open `ask` | What To Do shows. One card answers one question |
+| Draft | `.state/drafts/<id>.json` | The email the card approves, with `version` (thread's latest message) and `revision` (content) |
+| Approval | `.state/approvals.json` | The outbox: hold, send, receipt. Idempotent per draft version |
+
+## Card kinds
+
+- `approval`: the Bot did the work and needs a yes before anything leaves. Carries `draft {id, version, revision}`.
+- `decision`: a choice or a missing fact only the owner has. Carries `options`.
+- `collaboration`: work that needs both, such as editing a draft together.
+
+Every card has `title`, `reason` (one line under the title, e.g. 往来管家昨晚起草好了，约 30 秒可发出), `bot`, `task`, `revision`, `asked_at` and `message` (the Bot message that raised it). Nothing else is a card: no progress, no "handed to a Bot", no `already_handled`, no `could_not_prepare`. Those stay in the Bot conversation and the night report.
+
+## Bot messages
+
+```json
+{"id": "m-…", "at": "2026-12-17T07:02:11+11:00", "author": "owner|bot|rem", "kind": "task|draft_ready|confirm|result|chat",
+ "text": "…", "links": {"task": "t-…", "card": "q-…", "draft_id": "…", "version": "…"}}
+```
+
+Older messages without `id` load with `author` derived from `role` and no links. A card links to its message and the message links back.
+
+## The night reply flow
+
+1. The night selects threads whose newest message is not the owner's (`drafts.candidates`).
+2. The correspondence Bot (往来管家) drafts each one under its nightly automation. The draft records `bot`, `person` and `task`.
+3. REM creates or updates the Task (`about: [person]`, `hand bot=bots/correspondence`) and raises an `approval` ask with its reason; the Bot posts a `draft_ready` message.
+4. The owner confirms with `revisions`. REM appends the owner's `confirm` message 我已确认，可以发送了。, records the answer once and hands the draft to the outbox.
+5. The outbox holds, sends and posts the Bot's `result` messages (held, sent, failed, cancelled). The card leaves To Do for History.
+6. The person page lists the Task under 相关任务 through `about`.
+
+A new message in the thread changes `version` and supersedes the card. A redraft changes `revision`; an approval with an older revision is refused. The same version is sent at most once, whichever device approves.
+
+## Reads and writes
+
+| Surface | Read | Write |
+|---|---|---|
+| Local reader | `todo`, `history`, `bot_session`, `page.tasks` | `/rem/approve`, `/rem/task-answer` |
+| Paired device | the same, owner-only, generation-pinned | `REM_TASK_ANSWER` (#3762), `REM_DRAFT_APPROVE`, `REM_DRAFT_UNDO`, under an `approve` scope |
+
+## Review
+
+Look at every card in To Do. Does it need the owner's approval, decision or collaboration right now? If the Bot could finish it alone, it belongs in the Bot's conversation.
