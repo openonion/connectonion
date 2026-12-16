@@ -1,6 +1,6 @@
 # Which of these needs me?
 
-Sarah wrote on Monday asking when we could talk next week. That night REM's correspondence Bot drafted a reply: Tuesday, online. In the morning I opened REM to approve it. To Do showed the draft, but also a thread REM had already answered, a Bot "in progress" on pricing research, and a row saying a reply could not be prepared. Four rows, one of them mine.
+In our test notebook, Sarah writes asking when we can talk next week. That night REM's correspondence Bot drafted a reply: Tuesday, online. In the morning I open REM to approve it. To Do shows the draft, but also a thread REM had already answered, a Bot "in progress" on pricing research, and a row saying a reply could not be prepared. Four rows, one of them mine.
 
 The rule we wrote down on 2026-12-16 is short. To Do is only what waits on me: something that goes out in my name, a choice a Bot cannot make, or a Bot asking for my input. Everything else is progress, and progress belongs to the Bot's own conversation.
 
