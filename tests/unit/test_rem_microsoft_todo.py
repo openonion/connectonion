@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from connectonion.provider_credentials import ProviderCredentialError
-from connectonion.rem import todos
+from connectonion.rem import microsoft_todo as todos
 
 NIGHT = datetime(2026, 10, 1, 2, 30, tzinfo=timezone.utc)
 SYDNEY = ZoneInfo('Australia/Sydney')
