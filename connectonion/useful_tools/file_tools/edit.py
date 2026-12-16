@@ -71,6 +71,16 @@ def edit(
     except UnicodeDecodeError as e:
         return ToolFailure(f"Error: '{file_path}' is not UTF-8 text: {e}")
 
+    if not old_string:
+        # An empty search string matches every position, so `replace_all` would
+        # interleave new_string between every character and report success.
+        # multi_edit() already refuses this input ("Edit N missing 'old_string'");
+        # edit() did not, and silently rewrote the file (#1756 family).
+        return ToolFailure(
+            f"Error: old_string is empty in '{file_path}'. An empty search string "
+            "matches every position; use write() to replace the whole file."
+        )
+
     # Line endings belong to the file, not to the platform running the edit.
     # Text-mode read+write converts a CRLF file to LF on Linux and an LF file to
     # CRLF on Windows, so changing one line rewrites the whole file in a diff.
