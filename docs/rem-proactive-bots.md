@@ -42,12 +42,14 @@ Older messages without `id` load with `author` derived from `role` and no links.
 
 A new message in the thread changes `version` and supersedes the card. A redraft changes `revision`; an approval with an older revision is refused. The same version is sent at most once, whichever device approves.
 
+Approval is the owner's action, not a device's. The owner can approve on any device they use, Mac or phone. The Host checks that a signed command comes from the owner and from a person's tap. A Bot, an automation or an automatic retry never counts as an approval. A read-only pairing still blocks settings, administration and Bot runs, but not approvals.
+
 ## Reads and writes
 
 | Surface | Read | Write |
 |---|---|---|
 | Local reader | `todo`, `history`, `bot_session`, `page.tasks` | `/rem/approve`, `/rem/task-answer` |
-| Paired device | the same, owner-only, generation-pinned | `REM_TASK_ANSWER` (#3762), `REM_DRAFT_APPROVE`, `REM_DRAFT_UNDO`, under an `approve` scope |
+| Paired device | the same, owner-only, generation-pinned | `REM_TASK_ANSWER` (#3762), `REM_DRAFT_APPROVE`, `REM_DRAFT_UNDO`, from any device the owner paired |
 
 ## Review
 
