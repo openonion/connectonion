@@ -21,21 +21,21 @@ no `AsyncClient`, and every remote agent call crashed.
 
 ## Current release
 
-Stable **1.9.7** is the default production channel. REM's reader is redesigned (Today, a 3D knowledge graph,
-skins, privacy that holds on the server), every person, organisation, agent and device has a context-flow policy,
-and REM keeps a SQLite store and reads WeChat. A Host can answer through Claude Code with a restricted tool set.
-See [1.9.7 notes](releases/1.9.7.md) and the
-[GitHub release](https://github.com/openonion/connectonion/releases/tag/v1.9.7).
+Stable **1.9.8** is the default production channel. REM is organised around To-do, Bots and Memory, Bots keep their
+conversations and Tasks keep their answers, and REM reads WeChat, mail and Discord more carefully. Trust, upgrades and
+the file and shell tools are fixed. See [1.9.8 notes](releases/1.9.8.md) and the
+[GitHub release](https://github.com/openonion/connectonion/releases/tag/v1.9.8).
 
 ```bash
-python -m pip install --upgrade 'connectonion==1.9.7'
+python -m pip install --upgrade 'connectonion==1.9.8'
 ```
 
 ## Previous stable
 
-Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leaves it running; the REM desk.
+Stable **1.9.7** ([notes](releases/1.9.7.md)): REM's redesigned reader, a context-flow policy per counterpart, and a
+Host that answers through Claude Code.
 
-## Current preview
+## Candidates for 1.9.8
 
 Preview **1.9.8a26** shows WeChat collection progress and keeps distinct messages that share a local number. [Preview notes](releases/1.9.8a26.md).
 
