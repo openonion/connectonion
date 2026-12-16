@@ -815,26 +815,18 @@ def test_a_task_exec_drives_records_the_model_and_effort_its_worker_ran_at(noteb
         ("codex", "gpt-routed-fixture", "low", "standard")}
 
 
-def test_the_restore_last_resort_also_runs_when_the_other_errors_are_misquotes_it_drops(tmp_path, monkeypatch):
-    """#3083 rc20 night: "Dropped 4 quotes" plus 4 "Quote is not in its cited source" parked a
-    page (2.1M input): the restore ran only when every error was "Dropped …", though the last
-    resort drops a misquoted line anyway."""
-    errors = ["Dropped quote the page had: “Keep it”", "Quote is not in its cited source: “Made up”"]
-    (tmp_path / "review.json").write_text(json.dumps({"errors": errors}))
-    refusal = "Candidate rejected, kept at /fictional/candidate.md: " + "; ".join(errors)
+def test_native_refuses_silent_drops_even_after_repeated_repairs(tmp_path, monkeypatch):
+    refusal = "Dropped claim line the page had: Avery signed the pilot."
     seen = []
-
     def check(root, task, output):
-        seen.append(runner.RESTORE_DROPS.get())
-        if not runner.RESTORE_DROPS.get():
-            raise runner.RunFailed(refusal)
-        return {"outcome": "accepted"}
-
+        seen.append(task)
+        raise runner.RunFailed(refusal)
     monkeypatch.setattr(native_round, "check_task", check)
-    task = {"directory": str(tmp_path), "refusals": [refusal, refusal]}
-    assert native._check_or_restore(tmp_path, task, {})["outcome"] == "accepted" and seen == [False, True]
-    assert runner.restorable(errors) and not runner.restorable(errors[1:])
-    assert not runner.restorable([*errors, "Finding has unresolved citations"])
+    monkeypatch.setattr(native, "_submission_output", lambda task: {})
+    monkeypatch.setattr(native, "_refuse_submission", lambda root, task, reason: {"refused": reason})
+    task = {"directory": str(tmp_path), "stage": "investigate", "refusals": [refusal, refusal]}
+    assert native._check_submission(tmp_path, task) == {"refused": refusal}
+    assert seen == [task]
 
 
 def test_a_pending_task_whose_input_changed_is_parked_by_the_next_scheduled_turn(notebook, monkeypatch):

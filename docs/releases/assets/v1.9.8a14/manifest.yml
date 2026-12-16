@@ -1,0 +1,23 @@
+version: v1.9.8a14
+images:
+- file: refused-before.webp
+  alt: O Chat saying co rem could not be opened and to check that co ai is still running
+  caption: Before, a browser the Host had never seen was told to check that co ai was running.
+  scenario: chat.openonion.ai before this release, a throwaway Host refusing a new browser, phone width.
+  viewport: 390x844@1x
+  commit: ef225b54a
+  source_run: oo-chat#286 visual evidence, production against a throwaway Host, issue 3699
+- file: not-allowed-after.webp
+  alt: O Chat saying this browser is not allowed on this Host, with co rem open --live --pair and the browser's address
+  caption: Now the page names the browser and the two ways in.
+  scenario: O Chat e2e, mock Host refusing at connect, phone width.
+  viewport: 390x844@1x
+  commit: 8b24dd4b4
+  source_run: oo-chat e2e/rem.spec.ts fixture screenshots, issue 3699
+- file: session-by-query-phone.webp
+  alt: An agent session opened on a phone, its turns loaded from the Host
+  caption: A page's body arrives when it opens; the notebook is never sent whole.
+  scenario: Paired fresh browser, real relay, throwaway Host with a 17.3 MiB fixture notebook, phone width.
+  viewport: 390x844@1x
+  commit: 1c2000a7a
+  source_run: connectonion#3703 end-to-end through the real relay, issue 3699

@@ -430,7 +430,7 @@ def _print_page(out, detail: dict, rows: list, linked: dict) -> None:
     """One page as co asana task and co obsidian show one item: title and id, times, link,
     Properties (relations numbered under them), the content rendered as Markdown, then what
     was read, the files, and the child pages numbered on."""
-    from rich.markdown import CodeBlock, Markdown
+    from rich.markdown import CodeBlock, Heading, Markdown
     from rich.text import Text
 
     out.print(f"{style.heading(api.one_line(detail['title']) or '(untitled)')}  {style.muted(detail['id'])}")
@@ -457,8 +457,12 @@ def _print_page(out, detail: dict, rows: list, linked: dict) -> None:
         out.print(style.muted("No content."))
     else:
         try:
+            class PageHeading(Heading):
+                def __rich_console__(self, console, options):
+                    yield self.text
+
             markdown = Markdown(content, hyperlinks=False)
-            markdown.elements = {**markdown.elements, "html_block": CodeBlock}
+            markdown.elements = {**markdown.elements, "html_block": CodeBlock, "heading_open": PageHeading}
             # Rich pads each rendered line to the console width; drop the padding so a copied or
             # piped page has no trailing spaces, and keep the colours a terminal gets.
             with out.capture() as rendered:

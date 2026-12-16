@@ -9,7 +9,7 @@ import tempfile
 import time
 import uuid
 from collections import Counter
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -21,6 +21,7 @@ from .scan import WORKTREE_FOLDER, is_repository, main_checkout, nameable, proje
 from .project_material import REDACTED, page_folders, page_for, retain_cited_sessions
 from .project_pages import CODE_CHURN_DAYS
 from .page_review import _plain, _quoted_in
+from .tags import PRIVATE
 
 AGENTS = {"codex": "Codex", "claude-code": "Claude Code"}
 PR_URL = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+\b")
@@ -29,6 +30,16 @@ NOTABLE = re.compile(r"^(?:git (?:commit|push|merge|rebase)|gh (?:pr|release|wor
                      r"npm publish|twine upload|uv publish|docker|wrangler|vercel|gcloud|ssh|"
                      r"\./deploy[^\s]*|[^\s]*deploy[^\s]*\.sh|co (?:deploy|rem))(?:\s|$)")
 SHELL_TOOLS = {"exec", "exec_command", "shell", "shell_command", "run_shell_command", "Bash"}
+# The agent's answer to each turn is kept beside what the owner typed (#3604, #3092): its last words before his
+# next turn, text only. A reply is cut at REPLY_CHARS and a page holds PAGE_REPLY_CHARS of them; the page says so
+# when either is hit. Steps on the way and tool output are not kept.
+REPLY_CHARS = 1500
+PAGE_REPLY_CHARS = 60_000
+# A program that starts a session per job writes the same opening every time: one deployed agent made 220 of the
+# owner's 393 Codex pages (#3604). Five or more one-turn sessions in one folder that open with the same line, each
+# longer than anyone types, are one job and one page. A short opening ("continue") or a second turn is a person.
+JOB_RUNS = 5
+JOB_CHARS = 1000
 # These are harness-launched runs, not the owner's words.
 AUTOMATED_PROMPT = re.compile(
     r"\A(?:Read[ \t]+[`\"']?(?:[^\s`\"']*/)?(?:prompt|instructions|task)\.(?:txt|md)\b|"
@@ -253,7 +264,8 @@ def _read_session_data(data: bytes, path: Path, kind: str, since: datetime) -> t
         if meta.get("subagent"):
             return {}, "exec_or_subagent"
         session = {"id": meta.get("id") or path.stem, "cwd": meta.get("cwd") or "",
-                   "code_cwds": {meta.get("cwd") or ""}, "kind": kind, "messages": [], "reply": "", "touched": Counter(), "pr_calls": set(),
+                   "code_cwds": {meta.get("cwd") or ""}, "kind": kind, "messages": [], "reply": "", "replies": {},
+                   "touched": Counter(), "pr_calls": set(),
                    "artifacts": {"prs": {}, "commits": {}, "branches": {}, "files": {},
                                  "commands": {"count": 0, "notable": {}}}}
         reasons = set()
@@ -294,6 +306,9 @@ def _read_session_data(data: bytes, path: Path, kind: str, since: datetime) -> t
             session["id"] = item.get("session") or session["id"]
             session["cwd"] = item.get("cwd") or session["cwd"]
             session["code_cwds"].add(session["cwd"])
+            if session["reply"] and session["messages"]:
+                # What the agent last said before this turn answers the turn before it.
+                session["replies"][len(session["messages"]) - 1] = (session["reply"], session.get("ended", ""))
             session["reply"] = ""  # A later owner turn makes an earlier reply non-final.
             session["ended"] = item["timestamp"]
             session["messages"].append({**item, "text": _redact(item["text"]),
@@ -417,6 +432,10 @@ def _structure_lines(session: dict, notebook: Notebook, folders: dict, zone, day
     if session.get("ended"):
         ended = source.timestamp(session["ended"]).astimezone(zone)
         lines += [f"- Ended: {ended.strftime('%Y-%m-%d %H:%M')}"]
+    if session.get("runs"):
+        runs = session["runs"]
+        first, last = (source.timestamp(runs[key]).astimezone(zone).date().isoformat() for key in ("first", "last"))
+        lines += [f"- Runs: {runs['count']} of this prompt in this folder, {first} to {last}"]
     if saved:
         lines += [f"- Outcome: {saved.get('outcome', 'unknown')}", f"- Tags: {', '.join(saved.get('tags', []))}"]
         if saved.get("title"):
@@ -431,6 +450,26 @@ def _structure_lines(session: dict, notebook: Notebook, folders: dict, zone, day
     return lines
 
 
+def _reply_lines(session: dict, zone, day: str) -> list[str]:
+    replies = session.get("replies") or {}
+    lines, used = [], 0
+    for index in sorted(replies):
+        text, when = replies[index]
+        clipped = text[:REPLY_CHARS] + source.TRUNCATION_NOTE.format(dropped=len(text) - REPLY_CHARS) if len(text) > REPLY_CHARS else text
+        if used + len(clipped) > PAGE_REPLY_CHARS:
+            break
+        used += len(clipped)
+        local = source.timestamp(when).astimezone(zone) if when else None
+        stamp = local.strftime("%H:%M" if local.date().isoformat() == day else "%Y-%m-%d %H:%M") if local else ""
+        lines += [f"### Turn {index + 1} · {stamp}".rstrip(" ·"), _quote(clipped), ""]
+    if not lines:
+        return []
+    shown = sum(line.startswith("### Turn ") for line in lines)
+    limit = ([f"- Shown: {shown} of {len(replies)} replies (a page holds {PAGE_REPLY_CHARS:,} characters of replies)", ""]
+             if shown < len(replies) else [])
+    return ["## Replies", *limit, *lines]
+
+
 def _page(session: dict, notebook: Notebook, folders: dict, zone, saved=None) -> tuple[str, str]:
     messages = session["messages"]
     day = source.timestamp(messages[0]["timestamp"]).astimezone(zone).date().isoformat()
@@ -439,6 +478,7 @@ def _page(session: dict, notebook: Notebook, folders: dict, zone, saved=None) ->
         local = source.timestamp(message["timestamp"]).astimezone(zone)
         stamp = local.strftime("%H:%M" if local.date().isoformat() == day else "%Y-%m-%d %H:%M")
         lines += [f"### {stamp}", _quote(message["text"]), ""]
+    lines += _reply_lines(session, zone, day)
     reply = session["reply"]
     if reply:
         clipped = reply[:3000] + source.TRUNCATION_NOTE.format(dropped=len(reply) - 3000) if len(reply) > 3000 else reply
@@ -456,7 +496,6 @@ def _excerpt(text: str) -> str:
     return " ".join(re.sub(r"^> ?", "", text, flags=re.M).split())[:300]
 
 
-PRIVATE = re.compile(r"[\[［](?:sensitive|personal)[\]］]", re.I)
 
 
 def _first_line(text: str) -> str:
@@ -494,6 +533,8 @@ def reader_fields(text: str) -> dict:
     return {"session_project": project[1] if project else "", "session_date": facts.get("Date", ""),
             "session_time": clock[0] if clock else "", "session_agent": facts.get("Agent", ""),
             "session_turns": int(facts.get("Turns", "0")), "session_folder": facts.get("Folder", ""),
+            # One page for every run of a job (#3604): "- Runs: 220 of this prompt in this folder, …".
+            "session_runs": int(runs[1]) if (runs := re.match(r"(\d+) ", facts.get("Runs", ""))) else 0,
             "session_first": _excerpt(first), "session_reply": _excerpt(_section(text, "Final reply")),
             "session_title": "" if title_hidden else heading[1] if heading else "",
             "session_title_hidden": title_hidden, "session_all_hidden": bool(turns) and open_turn is None,
@@ -572,6 +613,13 @@ def _import_file(path, kind, since, notebook, folders, zone, progress, counts, s
                                          "record": "", "session": ""}
         return why
     key = f"{kind}:{session['id']}"
+    job = _job(session)
+    started = source.timestamp(session["messages"][0]["timestamp"]).astimezone(timezone.utc).isoformat()
+    if job and job in progress.get("jobs", {}):
+        # One more run of a job that already has its page: counted, never written (#3604).
+        progress["files"][str(path)] = {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "record": "",
+                                         "session": key, "since": since.isoformat(), "job": job, "started": started}
+        return "repeated_job"
     day, page = _page(session, notebook, folders, zone)
     record = progress["sessions"].get(key) or _record(session, day)
     updated = notebook.path(record).is_file()
@@ -587,48 +635,165 @@ def _import_file(path, kind, since, notebook, folders, zone, progress, counts, s
         "started": source.timestamp(session["messages"][0]["timestamp"]).astimezone(timezone.utc).isoformat(),
         "ended": source.timestamp(session["ended"]).astimezone(timezone.utc).isoformat() if session.get("ended") else "",
         "printed_commits": [{"sha": c["sha"].lower(), "branch": c["branch"]} for c in session["artifacts"]["commits"]]}
+    if job:
+        progress["files"][str(path)].update(job=job, started=started)
     progress["sessions"][key] = record
     counts["updated" if updated else "imported"] += 1
     counts.setdefault('changed', []).append(record)
+    if not updated:
+        counts.setdefault("fresh", set()).add(record)
     return ""
 
 
+def _job(session: dict) -> str:
+    """What makes two sessions runs of one job: the agent, the folder and the opening line; "" for a conversation."""
+    messages = session["messages"]
+    if len(messages) != 1 or len(messages[0]["text"]) < JOB_CHARS:
+        return ""
+    return hashlib.sha256("\n".join((session["kind"], session["cwd"], _title(session))).encode()).hexdigest()[:16]
+
+
+def _fold_jobs(notebook: Notebook, progress: dict, counts: dict, skipped: Counter, folders: dict, zone) -> None:
+    """Keep one page for each job, the first run's, saying how often it ran; the other runs leave Sessions.
+
+    A page written in this same import is removed; one the owner may have seen goes to the archive."""
+    from .tidy import _archive
+    runs = {}
+    for path, entry in progress["files"].items():
+        if entry.get("job"):
+            runs.setdefault(entry["job"], []).append((entry["started"], path))
+    jobs = progress.setdefault("jobs", {})
+    for job, found in runs.items():
+        if len(found) < JOB_RUNS and job not in jobs:
+            continue
+        found.sort()
+        for _, path in found[1:]:
+            entry = progress["files"][path]
+            record = entry.get("record")
+            if not record:
+                continue
+            if notebook.path(record).is_file():
+                if record in counts.get("fresh", ()):
+                    notebook.path(record).unlink()
+                    counts["imported"] -= 1
+                else:
+                    _archive(notebook, record)
+            counts["changed"] = [changed for changed in counts["changed"] if changed != record]
+            progress["sessions"].pop(entry["session"], None)
+            entry["record"] = ""
+            skipped["repeated_job"] += 1
+        said = {"count": len(found), "first": found[0][0], "last": found[-1][0], "path": found[0][1]}
+        if jobs.get(job) == said:
+            continue
+        keeper = progress["files"][found[0][1]]
+        kind = keeper["session"].split(":", 1)[0]
+        try:
+            session, why = _read_session(Path(said["path"]), kind, source.timestamp(keeper["since"]))
+        except FileNotFoundError:
+            continue  # Codex may pack the rollout between discovery and this read.
+        if why:
+            continue  # the first run's transcript is gone or changed: the next import settles it
+        jobs[job] = said
+        session["runs"] = said
+        day, page = _page(session, notebook, folders, zone)
+        record = keeper.get("record") or progress["sessions"].get(keeper["session"]) or _record(session, day)
+        notebook.write(record, page)
+        keeper["record"] = progress["sessions"][keeper["session"]] = record
+        if record not in counts["changed"]:
+            counts["changed"].append(record)
+
+
+@contextmanager
+def _import_attempt(name, errors, path):
+    completed = False
+    try:
+        yield
+        completed = True
+    finally:
+        if not completed:
+            errors[name] = "Session import failed"
+            write_json(path, errors)
+
+
+def _import_subscriptions(root, only_source):
+    subscriptions = service.subscriptions(root)
+    if only_source is None:
+        return subscriptions
+    sub = subscriptions.get(only_source, {})
+    if sub.get("kind") not in source.KINDS or not sub.get("enabled") or not sub.get("consented") or sub.get("unsubscribed"):
+        raise RemError("Session source unavailable")
+    return {only_source: sub}
+
+
 def import_sessions(root: Path, *, days: int = 180, now: datetime | None = None,
-                    consented_only: bool = False, lock_held: bool = False, sessions=None) -> dict:
+                    consented_only: bool = False, lock_held: bool = False, sessions=None, only_source=None) -> dict:
     if days < 1:
         raise RemError("Session import days must be positive")
     started = time.monotonic()
     now = now or (sessions.now if sessions is not None else datetime.now(timezone.utc))
     _project_path.cache_clear()
-    since = now - timedelta(days=days)
     notebook = Notebook(root)
     zone = ZoneInfo(config.read_config(root)["schedule"].get("timezone") or config.local_timezone() or "UTC")
     counts = {"imported": 0, "updated": 0, "unchanged": 0, "changed": []}
     skipped = Counter()
     with nullcontext() if lock_held else maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         progress = read_json(state_path(root, "sessions.json"), {"files": {}, "sessions": {}})
-        settings = {"days": days, "timezone": str(zone), "format": 4}
-        if progress.get("settings") != settings:
+        # Format 5 (#3604): replies on the page, turns typed in the desktop and phone apps, one page per job.
+        # Every transcript in the window is read once more; pages keep their names.
+        subscriptions = _import_subscriptions(root, only_source)
+        if only_source is not None:
+            days = progress.get("settings", {}).get("days", days)
+        since = now - timedelta(days=days)
+        settings = {"days": days, "timezone": str(zone), "format": 5}
+        if progress.get("settings") != settings and only_source is None:
             progress["files"] = {}
-        progress["settings"] = settings
+            progress.pop("jobs", None)
+        if only_source is None or not progress.get("settings"):
+            progress["settings"] = settings
         folders = page_folders(notebook)
-        for name, sub in service.subscriptions(root).items():
-            kind = sub.get("kind")
-            if kind not in source.KINDS or sub.get("enabled") is False or (consented_only and not sub.get("consented")):
+        errors_path = state_path(root, "session-import-errors.json")
+        errors = read_json(errors_path, {})
+        recovered = []
+        for name, sub in subscriptions.items():
+            if sub.get("kind") not in source.KINDS or sub.get("enabled") is False or (consented_only and not sub.get("consented")):
                 continue
             directory = Path(sub["root"])
             if directory.is_symlink() or not directory.is_dir():
+                if sub.get("consented") and errors.get(name) != "Session folder unavailable":
+                    errors[name] = "Session folder unavailable"
+                    write_json(errors_path, errors)
+                if only_source is not None:
+                    raise RemError("Session folder unavailable")
                 continue
-            paths = sessions.files[name] if sessions is not None else source.session_paths(directory, kind)
-            for path in paths:
-                relative = path.relative_to(directory)
-                if any((directory / parent).is_symlink() for parent in (relative, *relative.parents)) or not path.is_file():
-                    continue
-                why = _import_file(path, kind, since, notebook, folders, zone, progress, counts, sessions,
-                                   evidence_since=now - timedelta(days=CODE_CHURN_DAYS))
-                if why:
-                    skipped[why] += 1
+            with _import_attempt(name, errors, errors_path):
+                paths = sessions.files[name] if sessions is not None else source.session_paths(directory, sub["kind"])
+                for path in paths:
+                    relative = path.relative_to(directory)
+                    if any((directory / parent).is_symlink() for parent in (relative, *relative.parents)) or not path.is_file():
+                        continue
+                    old = progress["files"].get(str(path))
+                    why = _import_file(path, sub["kind"], since, notebook, folders, zone, progress, counts, sessions,
+                                       evidence_since=now - timedelta(days=CODE_CHURN_DAYS))
+                    # A rollout keeps its identity when Codex packs it. Reconcile
+                    # older indexes that already counted both names before folding jobs.
+                    plain = source.progress_name(str(path))
+                    twin = plain if plain != str(path) else plain + source.COMPRESSED
+                    current = progress["files"].get(str(path))
+                    former = progress["files"].get(twin)
+                    packed = former and current and current.get("session") and former.get("session") == current["session"]
+                    if packed:
+                        del progress["files"][twin]
+                    if packed or current is not old:
+                        progress.setdefault("advanced_at", {})[name] = now.isoformat()
+                    if why:
+                        skipped[why] += 1
+            if name in errors:
+                recovered.append(name)
+        _fold_jobs(notebook, progress, counts, skipped, folders, zone)
         write_json(state_path(root, "sessions.json"), progress)
+        if recovered:
+            write_json(errors_path, {key: value for key, value in errors.items() if key not in recovered})
+    counts.pop("fresh", None)
     return {**counts, "skipped": dict(skipped), "seconds": round(time.monotonic() - started, 3)}
 
 
@@ -645,6 +810,9 @@ def _session_snapshot(root: Path, key: str) -> dict:
     session, why = _read_session(path, key.split(":", 1)[0], since)
     if why or f"{session['kind']}:{session['id']}" != key:
         raise RemError("Session transcript no longer contains the imported conversation")
+    said = progress.get("jobs", {}).get(entry.get("job", ""))
+    if said and said.get("path") == str(path):
+        session["runs"] = said  # a summary or a rewrite keeps the job's count on its page
     return {"session": session, "record": entry["record"],
             "timezone": progress.get("settings", {}).get("timezone") or "UTC"}
 
@@ -892,8 +1060,16 @@ def promote_summaries(root: Path, plan: dict) -> list[str]:
     return changed
 
 
-def _save_summaries(root: Path, summaries: list[dict], settings: dict) -> list[str]:
-    return promote_summaries(root, prepare_summaries(root, summaries, settings))
+def summary_additions(root, plan):
+    from .page_runs import _added
+    book = Notebook(root)
+    counts = {}
+    for entry in plan["entries"]:
+        record = entry["snapshot"]["record"]
+        before = book.read(record) if book.exists(record) else ""
+        if lines := _added(before, entry["page"]):
+            counts[record] = len(lines)
+    return counts
 
 
 def summarise_sessions(root: Path, *, limit: int = 40, batch: int = 8, run=None, say=None) -> dict:
@@ -926,7 +1102,10 @@ def summarise_sessions(root: Path, *, limit: int = 40, batch: int = 8, run=None,
         report["failed"] += len(chosen) - len(result["summaries"])
         with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
             if result["summaries"]:
-                record["changed"] += _save_summaries(root, result["summaries"], settings)
+                plan = prepare_summaries(root, result["summaries"], settings)
+                additions = summary_additions(root, plan)
+                record["changed"] += promote_summaries(root, plan)
+                record.setdefault("added_lines", {}).update(additions)
             record.update(items=record["items"] + len(chosen), usage=dict(report["usage"]), batches=report["batches"])
             if result.get("error"):
                 record.setdefault("errors", []).append(result["error"])

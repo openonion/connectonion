@@ -24,6 +24,7 @@ from . import quota
 from .config import read_config
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 from .investigate import NothingFound, NothingNew, investigate
+from .page_runs import added_counts
 from .service import mail_client, notebook_today, now, run_logs, run_sync, status, subscriptions
 
 # At most this many calls for the first run's portion. It was "everything but
@@ -113,7 +114,7 @@ def _reserve(root: Path, phase: str, attempts: int, meter: dict, *, moment=None)
     # later run can tell this one died.
     record = {'id': 'run_' + uuid.uuid4().hex, 'started_at': (moment or now()).isoformat(),
               'outcome': 'running', 'runner_attempts': attempts, 'usage': None,
-              'sources': [], 'items': 0, 'changed': [], 'phase': phase,
+              'sources': [], 'items': 0, 'changed': [], 'added_lines': {}, 'phase': phase,
               'harness': config['runner'], 'model': config['model'], 'speed': config['speed'],
               'effort': worker_effort(config), 'quota': {'before': meter}, **running_marker(), **identity(root)}
     path = state_path(root, f"runs/{record['id']}.json")
@@ -195,6 +196,9 @@ def run_daily(root: Path, *, days: int = 30, scheduled: bool = False,
         # The owner's languages follow what they wrote lately (languages.py).
         from .languages import refresh
         refresh(root)
+        # The default Bots, once, on the first night a notebook has none (#3707).
+        from .bots import first_pass
+        maintenance["bots"] = first_pass(root)
         from .topic_map import backfill_topics
         maintenance["topics"] = backfill_topics(Notebook(root), lock_held=True)  # a failed weekly proposal must never fail the round
     from .schedule import calendar_round
@@ -426,6 +430,8 @@ def _unfinished(root, config, maintenance, remaining, meter, stop, days, *, inve
                 continue
             say(f"Investigating {target}…")
             tried.append(target)
+            book = Notebook(root)
+            before = {target: book.read(target)} if book.exists(target) else {}
             try:
                 result = _investigate_unfinished(root, route, page, clients=clients, sources=sources, days=days,
                                                  calls=calls, config=config, investigate_one=investigate_one,
@@ -456,6 +462,8 @@ def _unfinished(root, config, maintenance, remaining, meter, stop, days, *, inve
                 calls -= required
             _page_done(record, done, usage, say, _accepted_row(target, result), result.get('usage'))
             changed += result.get('changed', [])
+            if target in result.get('changed', []):
+                record['added_lines'].update(added_counts(book, before, [target]))
         accepted = [row['page'] for row in done if row['outcome'] == 'accepted']
         left = len(unfinished_by_recency(root))
         record.update(outcome='completed', usage=usage or None, changed=changed, tried=tried, pages=done,
@@ -640,7 +648,10 @@ def _follow_new(root, config, maintenance, remaining, meter, stop, previous, *, 
         for row in chosen:
             if done and _stopped(root, config):
                 break
-            say(f"Updating {row.get('record') or row.get('path')}…")
+            target = row['record']
+            say(f"Updating {target}…")
+            book = Notebook(root)
+            before = {target: book.read(target)} if book.exists(target) else {}
             try:
                 if row['kind'] == 'person':
                     result = (person_one or _person)(root, row, clients=clients, subscriptions=sources)
@@ -654,6 +665,8 @@ def _follow_new(root, config, maintenance, remaining, meter, stop, previous, *, 
                 _page_done(record, done, usage, say, {**_accepted_row(row['record'], result), 'mode': row['mode']},
                            result.get('usage'), row['kind'])
                 changed += result.get('changed', [])
+                if target in result.get('changed', []):
+                    record['added_lines'].update(added_counts(book, before, [target]))
             except RemError as error:
                 # One refused page does not stop the others; its material stays pending.
                 _page_done(record, done, usage, say, {'page': row['record'], 'mode': row['mode'],
@@ -751,7 +764,8 @@ def prepare_retry(root, record, entry, config):
     """Refresh retained feedback under the caller's lock before its next model step."""
     from .refusals import forget_refusal
     from .runner import RunFailed
-    material = entry['material']
+    from .chat import retry_material
+    material = retry_material(entry['material'], root=root)
     kind = str(material[0].get('source', '')).split(':', 1)[0]
     from . import feedback
     progress = read_json(state_path(root, 'progress.json'), {})

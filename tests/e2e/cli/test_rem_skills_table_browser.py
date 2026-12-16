@@ -46,7 +46,7 @@ def _notebook(tmp_path, full=True):
     return root
 
 
-def _open(tmp_path, monkeypatch, full=True):
+def _open(tmp_path, monkeypatch, full=True, extra=()):
     from connectonion.rem import reader as rem_reader
     monkeypatch.setattr("connectonion.rem.service.mail_available", lambda kind: False)
     snapshot = rem_reader.snapshot
@@ -56,7 +56,14 @@ def _open(tmp_path, monkeypatch, full=True):
 
     monkeypatch.setattr(rem_reader, "snapshot", fixed_snapshot)
     path = tmp_path / "reader.html"
-    path.write_text(rem_reader.render(_notebook(tmp_path, full), local=True), encoding="utf-8")
+    root = _notebook(tmp_path, full)
+    if extra:
+        from rem_reader_notebook import _skill
+        from connectonion.rem.files import Notebook
+        day = lambda n: (FROZEN - timedelta(days=n)).date().isoformat()
+        for name, count, last, what in extra:
+            Notebook(root).write(f"skills/catalog/{name}.md", _skill(name, count, day(last), what, day(20)))
+    path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
     return path.as_uri()
 
 
@@ -95,7 +102,9 @@ def test_skills_is_one_table_with_most_used_first_and_no_cards(browser, tmp_path
     assert last[3:] == ["Never", "0"]
     assert page.locator('.skill-table tbody tr:has-text("co-env") td.c-last').inner_text() == "3 months ago"
     heights = page.locator(".skill-table tbody tr").evaluate_all("rows => rows.map(row => row.getBoundingClientRect().height)")
-    assert max(heights) <= 44  # one line a row, as People
+    # Short rows stay compact. Long descriptions can use the documented two reading lines.
+    assert heights[0] <= 44 and max(heights) <= 64
+    assert first.locator(".c-what").evaluate("cell => parseFloat(getComputedStyle(cell).fontSize)") >= 15
     assert page.locator(".skill-table tbody tr").first.bounding_box()["y"] < 300  # the table starts in the first screen's top third
     assert page.locator(".skill-views [aria-current]").inner_text() == "Most used"
     first.locator("td.c-what").click()
@@ -112,13 +121,29 @@ def test_a_family_tab_filters_the_table_and_is_in_the_address(browser, tmp_path,
     page.wait_for_function("location.hash === '#c=skills&family=Lark'")
     assert _skills(page) == ["lark-im", "lark-doc", "lark-base"]
     assert page.locator(".skill-tabs [aria-current]").inner_text().split() == ["Lark", "3"]
-    assert page.locator('#nav a[href="#c=skills"]').get_attribute("aria-current") == "page"  # still on Skills
+    assert page.locator('#nav a[href="#view=memory"]').get_attribute("aria-current") == "page"  # still in Memory, on Skills (#3669)
     page.go_back()
     page.wait_for_function("location.hash === '#c=skills'")
     assert len(_skills(page)) == 9
     opened = _page(browser, uri, 1440, 900, "#c=skills&family=Other&v=recent")  # a bookmark opens the tab and the view
     assert _skills(opened) == ["weekly-brief", "invoice-check", "talk-outline"]
     assert opened.locator(".skill-views [aria-current]").inner_text() == "Recently used"
+
+
+@pytest.mark.parametrize("width", [768, 1440])
+def test_skill_table_sort_controls_stay_in_their_columns(browser, tmp_path, monkeypatch, width):
+    page = _page(browser, _open(tmp_path, monkeypatch), width, 900, "#c=skills")
+    for language in ("en", "zh"):
+        page.evaluate("language => setInterfaceLanguage(language)", language, isolated_context=False)
+        assert page.locator(".skill-table th button").evaluate_all("""buttons => buttons.every(button => {
+          const column = button.parentElement.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          return [...range.getClientRects()].every(part => part.left >= column.left - 1 && part.right <= column.right + 1);
+        })""")
+        assert page.locator(".skills-view .people-head h1").evaluate(
+            "title => title.getBoundingClientRect().height < parseFloat(getComputedStyle(title).lineHeight) * 1.5")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 def test_the_views_reorder_the_table(browser, tmp_path, monkeypatch):
@@ -174,4 +199,25 @@ def test_on_a_phone_the_tabs_are_one_row_and_a_skill_is_two_lines(browser, tmp_p
     assert row == {"nameFirst": True, "sameLine": True, "metaRight": True, "lineBelow": True, "family": False, "height": row["height"]}
     assert 44 <= row["height"] <= 80
     assert page.locator(".skill-table thead").evaluate("head => head.getClientRects().length") == 0
+    assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
+
+
+# How many characters of a cell a reader can see: those whose box sits inside the clamped cell.
+VISIBLE = """node => { const box = node.getBoundingClientRect(), text = node.firstChild, range = document.createRange();
+  let seen = 0;
+  for (let i = 0; i < text.length; i++) { range.setStart(text, i); range.setEnd(text, i + 1);
+    const r = range.getBoundingClientRect(); if (r.bottom <= box.bottom + 1 && r.right <= box.right + 1) seen++; }
+  return seen; }"""
+
+
+@pytest.mark.parametrize("width, phone", [(1440, False), (390, True)])
+def test_a_skill_says_what_it_does_in_at_least_eighty_readable_characters(browser, tmp_path, monkeypatch, width, phone):
+    # #3540: every description stopped at about sixty characters on one line, so a skill was picked by name alone.
+    long = ("Gathers the week's mail, calendar and shared-drive changes for Harbour Uni into one "
+            "plain-language brief that names each open request and who is waiting on it")
+    uri = _open(tmp_path, monkeypatch, extra=[("harbour-brief", 2, 4, long)])
+    page = _page(browser, uri, width, 900 if width == 1440 else 844, "#c=skills", phone=phone)
+    cell = page.locator('.skill-table tbody tr:has-text("harbour-brief") td.c-what .clamp')
+    assert cell.evaluate(VISIBLE) >= 80
+    assert cell.evaluate("n => Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight))") <= 2
     assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")

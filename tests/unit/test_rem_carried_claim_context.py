@@ -115,7 +115,8 @@ def test_changed_condition_cannot_promote_a_candidate_after_a_failed_audit(tmp_p
     items = [{'source': 'codex:synthetic', 'text': 'Approval is conditional on safety checks.'}]
     runner._promote_candidate(notebook, record, path, notebook.read(record), items, tmp_path, None)
     original = notebook.read(record)
-    path.write_text(original.replace('Launch is approved only after safety checks.', 'Launch is approved'))
+    path.write_text(original.replace('Launch is approved only after safety checks.',
+        '- Superseded: Launch is approved only after safety checks. — Condition lifted [1]\nLaunch is approved'))
     finding = {'claim': 'Launch is approved', 'issue': 'The condition was removed',
                'evidence': 'Approval is conditional on safety checks.',
                'required_correction': 'Restore the safety condition'}

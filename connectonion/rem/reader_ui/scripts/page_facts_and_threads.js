@@ -124,18 +124,20 @@ function threads(r) {
 // One merged row set for home, Open threads and the rail.
 function threadEntries() {
   const hide = typeof document !== "undefined" && !!document.documentElement?.classList?.contains("hide-private");
-  const cacheKey = [REM.records?.length || 0, typeof detailReady !== "undefined" ? detailReady : false, uiLanguage, hide, Object.keys(REM.ignored_senders || {}).join(",")].join("|");
+  const cacheKey = [REM.records?.length || 0, typeof detailReady !== "undefined" ? detailReady : false, uiLanguage, typeof privacyLevel === "string" ? privacyLevel : hide, Object.keys(REM.ignored_senders || {}).join(",")].join("|");
   if (threadEntries.cached && threadEntries.cachedKey === cacheKey) return threadEntries.cached;
   if (REM.today_queue) {
     const records = new Map(listedRecords().map(r => [r.path, r]));
     const entries = new Map([...records.values()].flatMap(r => threads(r).items.map(t => [doneKey({r, t}), {r, t}])));
     const rows = REM.today_queue.map(row => {
-      const chosen = entries.get(row.key);
+      const record = records.get(row.record);
+      if (record?.privacy_tags?.length && pageCovered(record)) return null;
+      const chosen = entries.get(row.key) || (record && {r: record, t: {text: row.text, originalText: row.text}});
       // A sender ignored since this page was built leaves at once; the next build leaves it out (today.py).
       if (!chosen || row.sender && REM.ignored_senders?.[row.sender]) return null;
       const members = row.keys.map(key => entries.get(key)).filter(Boolean);
       const also = [...new Map(members.filter(entry => entry.r.path !== chosen.r.path).map(entry => [entry.r.path, entry.r])).values()];
-      return {...chosen, t: {...chosen.t, since: row.since, due: row.due, quiet: row.quiet, dir: row.dir}, also, members};
+      return {...chosen, row, t: {...chosen.t, since: row.since, due: row.due, quiet: row.quiet, dir: row.dir}, also, members};
     }).filter(Boolean);
     if (threadEntries.cacheEnabled) { threadEntries.cached = rows; threadEntries.cachedKey = cacheKey; }
     return rows;
@@ -231,7 +233,7 @@ function threadStorageKey() {
   return "co-rem-threads:" + shortHash(REM.root || "");
 }
 function isDone(entry) {
-  return closedMark(threadStates[doneKey(entry)]);
+  return REM.shared ? !!entry.row?.closed : closedMark(threadStates[doneKey(entry)]);
 }
 // The reader's clock, in one place: a put-off's choices, when it is over, and what "today" a finished item belongs to.
 function clockNow() { return Date.now(); }
@@ -243,7 +245,8 @@ function closedMark(value) {
   return ["done", "skipped", "ignored"].includes(value?.state) && !value.returned_at && !putOffOver(value);
 }
 // What the owner did, in his words: 忽略 is its own state (ignored), so an ignored ad never reads 已完成.
-function stateWord(state) {
+function stateWord(state, device) {
+  if (state === "done" && device === "REM") return t("Marked done by REM");
   return t(state === "skipped" ? "Not now" : state === "ignored" ? "Ignored" : "Marked done");
 }
 // A closed list's summary says what is inside it: "Marked done · Ignored (3)", only the states it holds.
@@ -467,17 +470,47 @@ function threadKind(entry) {
   const reply = (REM.today_queue || []).find(row => (row.keys || [row.key]).includes(doneKey(entry)))?.reply;
   return reply?.provider ? {kind: reply.provider, channel: sourceChannel(reply.provider), thread: reply.thread || "", mail: ["gmail", "outlook"].includes(reply.provider)} : null;
 }
+// Where a row came from wears that source's own mark, never a word (owner, 2026-11-29: «Outlook 显示 Outlook 标，
+// Gmail 显示 Gmail 标，WhatsApp/Codex 同理，是什么显示什么»). Each is a small inline SVG in the reader's own
+// stylesheet, so a snapshot and an offline page draw it with no request.
 function outlookMark() {
   const label = t("{channel} reply", {channel: "Outlook"});
-  return el("span", {class: "outlook-mark", role: "img", "aria-label": label, title: label});
+  return el("span", {class: "outlook-mark source-mark", role: "img", "aria-label": label, title: label});
+}
+function gmailMark() {
+  const label = t("{channel} reply", {channel: "Gmail"});
+  return el("span", {class: "gmail-mark source-mark", role: "img", "aria-label": label, title: label});
+}
+function whatsappMark() {
+  const label = t("{channel} reply", {channel: "WhatsApp"});
+  return el("span", {class: "whatsapp-mark source-mark", role: "img", "aria-label": label, title: label});
+}
+function larkMark() {
+  const label = t("{channel} reply", {channel: "Lark"});
+  return el("span", {class: "lark-mark source-mark", role: "img", "aria-label": label, title: label});
+}
+// A session with an agent is not a mailbox: its mark says so, and its word is the session's.
+function codexMark() {
+  const label = t("Session");
+  return el("span", {class: "codex-mark source-mark", role: "img", "aria-label": label, title: label});
+}
+function githubMark() {
+  const label = t("{channel} thread", {channel: "GitHub"});
+  return el("span", {class: "github-mark source-mark", role: "img", "aria-label": label, title: label});
 }
 function kindBadge(entry) {
   const kind = threadKind(entry), chat = threadDraft(entry)?.channel;
   // A reply rewritten for a chat says that chat, the same word as its draft and its footer (#3312 C).
-  if (chat && chat !== "mail") return el("span", { class: "kind-badge", text: t("{channel} reply", { channel: { lark: "Lark", whatsapp: "WhatsApp" }[chat] || chat }) });
+  if (chat && chat !== "mail") return { lark: larkMark, whatsapp: whatsappMark }[chat]?.()
+    || el("span", { class: "kind-badge reader-tag", text: t("{channel} reply", { channel: { lark: "Lark", whatsapp: "WhatsApp" }[chat] || chat }) });
   if (kind?.kind === "outlook") return outlookMark();
-  if (!kind) return el("span", {class: "kind-badge", text: t("Task")});
-  return el("span", { class: "kind-badge" + (kind.mail ? " mail" : ""), text: kind.mail ? t("{channel} reply", { channel: kind.channel }) : kind.channel });
+  if (kind?.kind === "gmail") return gmailMark();
+  if (kind?.kind === "whatsapp") return whatsappMark();
+  if (kind?.kind === "lark") return larkMark();
+  if (kind?.kind === "github") return githubMark();
+  if (/^(codex|claude)/.test(String(kind?.kind || ""))) return codexMark();
+  if (!kind) return el("span", {class: "kind-badge reader-tag", text: t("Task")});
+  return el("span", { class: "kind-badge reader-tag" + (kind.mail ? " mail" : ""), text: kind.mail ? t("{channel} reply", { channel: kind.channel }) : kind.channel });
 }
 // A new message only.  A mailto with "Re: <subject>" is not a reply: the mail
 // app sends it without In-Reply-To, so it lands outside the thread.
@@ -553,9 +586,9 @@ function threadActions(entry, onPage = false, strip = false) {
   }
   const primary = undo || draft?.status === "no_reply" ? null : primaryAction(entry, !strip);
   return el("div", { class: "thread-actions" }, [
-    undo ? el("span", { class: "done-tag", text: stateWord(threadStates[doneKey(entry)]?.state)
+    undo ? el("span", { class: "done-tag reader-status", text: stateWord(threadStates[doneKey(entry)]?.state, threadStates[doneKey(entry)]?.device)
       + " · " + fmtDate(calendarDay(threadStates[doneKey(entry)]?.at || REM.as_of)) }) : onPage ? quietOnly(primary) : primary,
-    ...(entry.t.returnedAt ? [el("span", { class: "done-tag", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done]);
+    ...(entry.t.returnedAt ? [el("span", { class: "done-tag reader-status", text: t("New mail · {date}", { date: fmtDate(calendarDay(entry.t.returnedAt)) }) })] : []), strip && !undo ? null : done, entry.r?.text ? threadTagEditor(entry) : null]);
 }
 // Full-screen writing: the letter on the left, editable; on the right what the
 // owner needs to remember, the Chinese reading, and the cited messages.
@@ -619,8 +652,8 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
   // Enter and paste stay plain text, so the letter holds only text and chips.
   body.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); document.execCommand("insertText", false, "\n"); } });
   body.addEventListener("paste", event => { event.preventDefault(); document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); });
-  const send = el("button", { type: "button", class: "btn-act", text: t("Send") });
-  const close = el("button", { type: "button", class: "writer-close", "aria-label": t("Close"), title: t("Close") + " (Esc)" }, [icon("x")]);
+  const send = el("button", { type: "button", class: "btn-act", "data-action": "", text: t("Send") });
+  const close = dismissControl("writer-close", { title: t("Close") + " (Esc)" });
   const notice = el("p", { class: "mail-status writer-notice", role: "status" });
   const { original, examples } = writerMail(draft);
   // REM's open questions, answered on the right: the chip in the letter shows the answer.
@@ -629,7 +662,7 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
     chips[i].textContent = fills[i] ?? slotWhat(part);
     chips[i].classList?.toggle("filled", !!fills[i]);
     notice.textContent = "";
-  }));
+  }, "", (draft.slots || []).find(spec => spec.slot === part), /[\u4e00-\u9fff]/.test(draft.body.replace(/【[^】]*】/g, ""))));
   // Keep the original template and restore each control independently, including a
   // meeting time whose required location is still blank. Answers are plain text.
   slots.forEach(([, i], n) => { if (answers[i]) rows[n].setAnswerState(answers[i]); });
@@ -640,15 +673,15 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
   const unanswered = () => slots.filter(([, i]) => !fills[i] && chips[i].isConnected !== false);
   const did = el("p", { class: "writer-did", text: remDid(draft) });
   const reach = replyChannel(draft, who?.title || mailbox(draft.to).name);
-  const fix = el("button", { type: "button", class: reach.defect ? "btn-act" : "btn-line", text: t("Rewrite it as an email") });
+  const fix = el("button", { type: "button", class: reach.defect ? "btn-act" : "btn-line", "data-action": "", text: t("Rewrite it as an email") });
   fix.onclick = () => { dialog.close(); onFix?.(); };
   const band = reach.defect ? el("p", { class: "mail-defect writer-defect", role: "alert" }, [reach.defectWords, " ", fix])
     : reach.note ? el("p", { class: "mail-redrafted writer-defect", role: "status", text: reach.note }) : null;
   const channel = draft.channel || "mail";
   const channelWord = channel === "mail" ? (draft.provider === "gmail" ? "Gmail" : "Outlook") : t({ lark: "Lark", whatsapp: "WhatsApp" }[channel] || channel);
-  // The title bar: who it goes to and on what, × at the top right; on a phone 取消 top left and 发送 top right.
-  const cancel = el("button", { type: "button", class: "btn-quiet writer-cancel", text: t("Cancel") });
-  const sendTop = el("button", { type: "button", class: "btn-act writer-send-top", text: t("Send") });
+  // On a phone Cancel and Send stay in the title bar. Cancel and Close share the dirty check.
+  const cancel = el("button", { type: "button", class: "btn-quiet writer-cancel", "data-action": "quiet", text: t("Cancel") });
+  const sendTop = el("button", { type: "button", class: "btn-act writer-send-top", "data-action": "", text: t("Send") });
   const title = el("header", { class: "writer-title" }, [cancel,
     el("h2", { text: t("Reply to {name}", { name: who?.title || to.name }) + " · " + channelWord }), sendTop, close]);
   const dialog = el("dialog", { class: "writer " + (channel === "mail" ? "provider-" + (draft.provider || "mail") : "chat"), "aria-label": t("Reply draft") }, [
@@ -688,7 +721,7 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
     if (reach.defect) { notice.textContent = reach.defectWords; fix.focus(); return; }
     const left = unanswered();
     if (left.length) {
-      notice.textContent = t("Answer REM's question on the right first: {what}", { what: slotWhat(left[0][0]) });
+      notice.textContent = t("Answer in Reply assistance first: {what}", { what: slotWhat(left[0][0]) });
       const row = rows[slots.indexOf(left[0])];
       (row.querySelector("input:invalid") || row.querySelector("button, input"))?.focus();
       return;
@@ -696,9 +729,11 @@ function openWriter(draft, who, onSend, onFix, answers = {}) {
     const text = letterText();
     if (!text.trim()) { notice.textContent = t("Write a reply before sending"); body.focus(); return; }
     send.disabled = close.disabled = sendTop.disabled = true;
+    for (const button of [send, sendTop]) button.ariaBusy = "true";
     send.textContent = sendTop.textContent = t("Sending…");
     notice.textContent = "";
     const error = await onSend(text.trim() === draft.body.trim() ? undefined : text);
+    for (const button of [send, sendTop]) button.ariaBusy = "false";
     if (!error) {
       send.textContent = sendTop.textContent = t("Reply sent");
       setTimeout(() => dialog.close(), motionStilled() ? 0 : 700);
@@ -777,7 +812,8 @@ function schedulingQuestion(what) {
     || /(?:方便|可用|可选|空闲|有空|会面|开会|会议|通话|见面|约谈|面试|演示).{0,8}(?:时间|时段)|(?:时间|时段).{0,6}(?:方便|有空)/.test(what)
     || /\b(?:available times?|time slots?|(?:your|my|meeting) availability|availability for (?:a |the )?(?:meeting|call)|times? that work for you|time (?:for|to) (?:a |the )?(?:meet(?:ing)?|call|chat|interview|demo)|(?:meeting|call|interview|demo) times?)\b/i.test(what);
 }
-function calendarSlotChoices(calendar, now = Date.now()) {
+// `range` is the window the correspondent asked for ({from, to} dates), when the drafter declared one (#3301).
+function calendarSlotChoices(calendar, now = Date.now(), range = null) {
   const window = calendar?.window;
   const instant = text => typeof text === "string" && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(text) ? Date.parse(text) : NaN;
   const saved = instant(calendar?.saved_at), start = instant(window?.start), end = instant(window?.end);
@@ -813,7 +849,7 @@ function calendarSlotChoices(calendar, now = Date.now()) {
   for (let at = first; at + halfHour <= Math.min(end, now + 21 * day) && choices.length < 3; at += halfHour) {
     const local = Object.fromEntries(clock.formatToParts(at).map(({type, value}) => [type, value]));
     const date = [local.year, local.month, local.day].join("-");
-    if (date === lastDay || ["Sat", "Sun"].includes(local.weekday) || +local.hour < 9 || +local.hour >= 17
+    if (date === lastDay || (range?.from && date < range.from) || (range?.to && date > range.to) || ["Sat", "Sun"].includes(local.weekday) || +local.hour < 9 || +local.hour >= 17
         || allDay.some(([from, to]) => from <= date && date < to)
         || busy.some(([from, to]) => from < at + halfHour && at < to)) continue;
     const until = new Date(at + halfHour);
@@ -823,9 +859,13 @@ function calendarSlotChoices(calendar, now = Date.now()) {
   }
   return choices;
 }
-function schedulingInputs(row, needsPlace, fills, i, onChange, keep) {
-  const suggestions = REM.shared ? [] : calendarSlotChoices(REM.calendar);
-  const field = (label, suffix) => el("input", { type: "text", "aria-label": t(label), placeholder: t(label),
+function schedulingInputs(row, needsPlace, fills, i, onChange, keep, spec = null) {
+  const range = spec?.window || null;
+  // The time they proposed, declared by the drafter: accepting it is one click, shown first.
+  const proposed = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(spec?.proposed || "")
+    ? t("As proposed: {time}", { time: fmtDate(spec.proposed.slice(0, 10)) + " · " + spec.proposed.slice(11) }) : "";
+  const suggestions = [...(proposed ? [proposed] : []), ...(REM.shared ? [] : calendarSlotChoices(REM.calendar, Date.now(), range))];
+  const field = (label, suffix) => el("input", { type: "text", class: "control-field", "aria-label": t(label), placeholder: t(label),
     ...(keep ? { "data-keep": keep + ":" + i + suffix } : {}) });
   const time = field("Meeting time or alternatives", "");
   const place = needsPlace ? field("Meeting location (required)", ":location") : null;
@@ -836,18 +876,20 @@ function schedulingInputs(row, needsPlace, fills, i, onChange, keep) {
     const answer = time.value.trim(), location = place?.value.trim();
     fills[i] = answer && (!place || location) ? [answer, location].filter(Boolean).join(" · ") : undefined;
     const offered = times();
-    for (const [choice, button] of buttons) button.setAttribute("aria-pressed", String(offered.includes(choice)));
+    for (const [choice, button] of buttons) button.setAttribute("aria-pressed", String(offered.includes(said(choice))));
     onChange();
   };
-  row.appendChild(el("span", { text: t(suggestions.length ? "Choose one or more times, or enter your own."
+  row.appendChild(el("span", { text: spec?.count > 1 && suggestions.length ? t("Choose {n} times, or enter your own.", { n: spec.count })
+    : t(suggestions.length ? "Choose one or more times, or enter your own."
     : "No verified calendar times. Enter a time manually.") }));
+  const said = choice => choice === proposed ? choice.replace(/^[^:：]*[:：]\s*/, "") : choice;
   for (const choice of suggestions) {
-    const button = el("button", { type: "button", "aria-pressed": "false", text: choice });
+    const button = el("button", { type: "button", class: "control-choice", "aria-pressed": "false", text: choice });
     buttons.set(choice, button);
     button.onclick = () => {
       const offered = times();
-      if (offered.includes(choice)) time.value = offered.filter(value => value !== choice).join(" / ");
-      else if (calendarSlotChoices(REM.calendar).includes(choice)) time.value = [...offered, choice].join(" / ");
+      if (offered.includes(said(choice))) time.value = offered.filter(value => value !== said(choice)).join(" / ");
+      else if (choice === proposed || calendarSlotChoices(REM.calendar, Date.now(), range).includes(choice)) time.value = [...offered, said(choice)].join(" / ");
       else { button.disabled = true; time.focus(); return; }
       time.dispatchEvent(new Event("input", { bubbles: true }));
     };
@@ -857,17 +899,24 @@ function schedulingInputs(row, needsPlace, fills, i, onChange, keep) {
   row.appendChild(time);
   if (place) { place.oninput = update; row.appendChild(place); }
 }
-function slotChoices(part, fills, i, onChange, keep) {
+// `spec` is what the drafter declared the slot wants (draft.slots, #3301): a time, a yes/no, one of named options, or
+// text. A yes/no is always two buttons, never a box: one declared before answers were written gets a plain 是 / 否.
+function slotChoices(part, fills, i, onChange, keep, spec = null, zh = false) {
   const what = slotWhat(part);
-  const choices = what.split(/\s+\/\s+|\s*／\s*|\s*｜\s*|\s+\|\s+|\s*还是\s*|\s*或者\s*/).filter(Boolean);
+  const split = what.split(/\s+\/\s+|\s*／\s*|\s*｜\s*|\s+\|\s+|\s*还是\s*|\s*或者\s*/).filter(Boolean);
   const needsPlace = /地点|地址|场地|\b(?:place|location|venue|address|where to meet)\b/i.test(what);
-  const schedule = schedulingQuestion(what) && (choices.length === 1 || needsPlace);
-  const label = choices.length > 1 && !schedule ? t("Your call") : what;
+  const schedule = spec?.kind === "time" || (schedulingQuestion(what) && (split.length === 1 || needsPlace));
+  const declared = !schedule && ["yes_no", "choose"].includes(spec?.kind);
+  const answers = !declared ? split.map(choice => ({ label: choice, text: choice })) : spec.choices?.length ? spec.choices
+    : [{ label: t("Yes"), text: zh ? "是的。" : "Yes." }, { label: t("No"), text: zh ? "不是。" : "No." }];
+  const choices = answers.map(answer => answer.text);
+  const label = !declared && choices.length > 1 && !schedule ? t("Your call") : what;
   const row = el("span", { class: "owner-slot choose", role: "group", "aria-label": label }, [el("span", { class: "k", text: label + (uiLanguage === "zh" ? "：" : ": ") })]);
   if (schedule) {
-    schedulingInputs(row, needsPlace, fills, i, onChange, keep);
-  } else if (choices.length > 1) for (const choice of choices) {
-    const button = el("button", { type: "button", "aria-pressed": "false", text: choice });
+    schedulingInputs(row, needsPlace, fills, i, onChange, keep, spec);
+  } else if (choices.length > 1) for (const answer of answers) {
+    const choice = answer.text;
+    const button = el("button", { type: "button", class: "control-choice", "aria-pressed": "false", "data-answer": choice, text: answer.label });
     button.onclick = () => {
       fills[i] = choice;
       for (const other of row.querySelectorAll("button")) other.setAttribute("aria-pressed", String(other === button));
@@ -875,7 +924,7 @@ function slotChoices(part, fills, i, onChange, keep) {
     };
     row.appendChild(button);
   } else {
-    const input = el("input", { type: "text", "aria-label": what, placeholder: t("Type your answer"), ...(keep ? { "data-keep": keep + ":" + i } : {}) });
+    const input = el("input", { type: "text", class: "control-field", "aria-label": what, placeholder: t("Type your answer"), ...(keep ? { "data-keep": keep + ":" + i } : {}) });
     input.oninput = () => { fills[i] = input.value.trim() || undefined; onChange(); };
     row.appendChild(input);
   }
@@ -890,7 +939,7 @@ function slotChoices(part, fills, i, onChange, keep) {
       inputs[0].dispatchEvent(new Event("input", { bubbles: true }));
     } else {
       fills[i] = choices.includes(state[0]) ? state[0] : undefined;
-      for (const button of row.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.textContent === fills[i]));
+      for (const button of row.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.answer === fills[i]));
       onChange();
     }
   };
@@ -902,18 +951,17 @@ function slotName(parts, i) {
   const what = slotWhat(parts[i]).trim();
   return label || (what.length > 24 ? what.slice(0, 22).replace(/\s+\S*$/, "") + "…" : what);
 }
-// "Choose above" did not say what: the hint names each choice still open, and a tap on a name takes you to it.
+// The slot's words show once, as the label of its choice row; the hint beside Send is only a count, and a tap on it
+// goes to the first choice still open (owner, 2026-11-22: one pending choice showed three times on the card).
 function chooseHint(hint, open) {
-  const zh = uiLanguage === "zh";
-  hint.replaceChildren(t(open.length === 1 ? "1 choice left: " : "{n} choices left: ", { n: open.length }), ...open.flatMap(([name, row], k) => {
-    const jump = el("a", { href: "#", class: "slot-jump", text: name });
-    jump.onclick = event => {
-      event.preventDefault();
-      row.scrollIntoView({ block: "center", behavior: motionStilled() ? "auto" : "smooth" });
-      row.querySelector("button, input")?.focus({ preventScroll: true });
-    };
-    return [k ? (zh ? "、" : ", ") : "", jump];
-  }));
+  const jump = el("a", { href: "#", class: "slot-jump", text: t(open.length === 1 ? "1 choice left" : "{n} choices left", { n: open.length }) });
+  jump.onclick = event => {
+    event.preventDefault();
+    const row = open[0][1];
+    row.scrollIntoView({ block: "center", behavior: motionStilled() ? "auto" : "smooth" });
+    row.querySelector("button, input")?.focus({ preventScroll: true });
+  };
+  hint.replaceChildren(jump);
 }
 // What REM did, in one line: the message it read and what it wrote, on the card and in full screen alike.
 function remDid(draft) {
@@ -924,6 +972,8 @@ function remDid(draft) {
     : t("REM drafted this reply from the thread.");
 }
 function replyDraftCard(draft, onSent, person, extra = {}) {
+  if (editableMail(draft) && !draft.slots?.length) return el("div", {}, [
+    extra.ask ? el("p", {text:extra.ask}) : null, mailReview(draft, onSent), extra.triage || null]);
   const parts = draft.body.split(/(\[[^\]]*(?:\]|$)|［[^］]*(?:］|$)|【[^】]*(?:】|$))/g);
   const fills = {}, filled = () => parts.every((part, i) => !/^(?:\[|［|【)/.test(part) || fills[i])
     ? parts.map((part, i) => fills[i] ?? part).join("") : null;
@@ -931,7 +981,7 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
   // the letter keeps a marker in their place that shows the answer once it is chosen.
   const isSlot = part => /^(?:\[|［|【)/.test(part), markers = {};
   const syncChoices = () => {
-    for (const [i, marker] of Object.entries(markers)) marker.textContent = fills[i] || slotWhat(parts[i]);
+    for (const [i, marker] of Object.entries(markers)) marker.textContent = fills[i] || t("to choose");
     status.textContent = "";
     // An open part leaves Send clickable and only looking unready (aria-disabled): a disabled button swallowed the
     // owner's click without a word (2026-11-18, a Lark reply to the Jane card); the click now says what is missing.
@@ -941,11 +991,11 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
     if (open.length) chooseHint(hint, open.map(i => [slotName(parts, i), rowAt[i]]));
   };
   const rowAt = {};
-  const choiceRows = parts.map((part, i) => isSlot(part) ? (rowAt[i] = slotChoices(part, fills, i, () => syncChoices(), draft.id && "slot:" + draft.id)) : null).filter(Boolean);
+  const choiceRows = parts.map((part, i) => isSlot(part) ? (rowAt[i] = slotChoices(part, fills, i, () => syncChoices(), draft.id && "slot:" + draft.id, (draft.slots || []).find(spec => spec.slot === part), /[\u4e00-\u9fff]/.test(draft.body.replace(/【[^】]*】/g, "")))) : null).filter(Boolean);
   const hint = el("span", { class: "choose-hint" });
   const provider = draft.provider === "gmail" ? "Gmail" : "Outlook";
   const status = el("p", { class: "quiet-line mail-status", role: "status" });
-  const send = el("button", { type: "button", class: "btn-act", text: t("Send") });
+  const send = el("button", { type: "button", class: "btn-act", "data-action": "", text: t("Send") });
   const edit = el("button", { type: "button", class: "btn-quiet edit-provider", text: t("Edit in {provider}", { provider }) });
   const skip = el("button", { type: "button", class: "btn-quiet", text: t("Skip"), ...snapshotWhy("This is an offline snapshot; open REM to mark it.") });
   const writeLabel = t("Write full screen");
@@ -959,7 +1009,7 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
   if (!offered.includes(channel)) offered.unshift(channel);
   const channelName = name => t({ mail: "Mail", lark: "Lark", whatsapp: "WhatsApp" }[name]);
   const channels = el("div", { class: "mail-channels", role: "group", "aria-label": t("Reply channel"), ...(offered.length > 1 ? {} : { hidden: "" }) }, offered.map(name => {
-    const pill = el("button", { type: "button", class: "channel" + (name === channel ? " active" : ""), "aria-pressed": String(name === channel),
+    const pill = el("button", { type: "button", class: "channel control-choice" + (name === channel ? " active" : ""), "aria-pressed": String(name === channel),
       text: name === channel ? channelName(name) : t("Switch to {channel}", { channel: channelName(name) }),
       ...(name === channel ? {} : { title: t(name === "mail" ? "REM rewrites it as an email." : "REM rewrites it as a chat message.") }) });
     if (name !== channel) pill.onclick = () => { pill.textContent = t("Rewriting for {channel}…", { channel: channelName(name) }); run("redraft", undefined, name); };
@@ -977,14 +1027,14 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
   let letter;
   // Rewritten for a chat this person is not on: said so, never sent, and mail offered (#3312 C).
   const defectWords = reach.defectWords;
-  const backToMail = el("button", { type: "button", class: "btn-line", text: t("Rewrite it as an email") });
+  const backToMail = el("button", { type: "button", class: "btn-line", "data-action": "", text: t("Rewrite it as an email") });
   if (reach.defect) { backToMail.className = "btn-act"; send.className = "btn-quiet"; }
   const defect = reach.defect ? el("p", { class: "mail-defect", role: "alert" }, [defectWords, " ", backToMail])
     : reach.note ? el("p", { class: "mail-redrafted", role: "status", text: reach.note }) : null;
   const card = el("section", { class: "mailcard" + (channel === "mail" ? "" : " chat"), "aria-label": t("Reply draft") }, [
     el("div", { class: "mail-head" }, [channels, ...(channel === "mail" ? [
       el("div", { class: "mail-row" }, [el("span", { class: "k", text: t("To") }), el("span", { class: "v" }, [
-        draft.provider === "outlook" ? outlookMark() : null, who ? el("a", { href: href(who), text: who.title }) : el("span", { text: to.name }), el("span", { class: "addr", text: " <" + to.address + ">" })])]),
+        { outlook: outlookMark, gmail: gmailMark }[draft.provider]?.() || null, who ? el("a", { href: href(who), text: who.title }) : el("span", { text: to.name }), el("span", { class: "addr", text: " <" + to.address + ">" })])]),
       el("div", { class: "mail-row" }, [el("span", { class: "k", text: t("CC") }), el("span", { class: "v" + (draft.cc ? "" : " addr"), text: draft.cc || t("No one") })]),
       el("div", { class: "mail-row" }, [el("span", { class: "k", text: t("Subject") }), el("span", { class: "v subject", text: draft.subject })])]
       : [el("div", { class: "mail-row" }, [el("span", { class: "k", text: t("To") }), el("span", { class: "v" }, [who ? el("a", { href: href(who), text: who.title }) : el("span", { text: to.name }),
@@ -992,7 +1042,7 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
     letter = el("div", { class: "mail-body" + (draft.gist ? " bilingual" : "") }, [
       el("div", { class: "mail-text", ...(parts.length > 1 ? {} : {text: draft.body}) },
         // The choice row is a block of its own, so the blank lines around it would only add height.
-        parts.length > 1 ? parts.map((part, i) => isSlot(part) ? (markers[i] = el("span", { class: "slot-ref", text: slotWhat(part) })) : part) : []),
+        parts.length > 1 ? parts.map((part, i) => isSlot(part) ? (markers[i] = el("span", { class: "slot-ref", text: t("to choose") })) : part) : []),
       // Why this reply sits under the owner's-language reading, beside the letter, not under it.
       draft.gist ? el("div", { class: "mail-gist" }, [el("span", { class: "k", text: gistTitle(draft.gist) }), el("p", { text: draft.gist }), why]) : null]),
     // The dock: REM's choices, a defect if any, and Send. On a phone it is pinned above the tab bar together, so
@@ -1018,12 +1068,13 @@ function replyDraftCard(draft, onSent, person, extra = {}) {
   if (globalThis.ResizeObserver) new ResizeObserver(measure).observe(letter);
   if (!REM.live) {
     // A snapshot cannot send (D-60): Send is shown disabled, and the page says why once, never with a command.
-    actions.replaceChildren(el("button", {type: "button", class: "btn-act", disabled: "", text: t("Send")}));
+    actions.replaceChildren(el("button", {type: "button", class: "btn-act", "data-action": "", disabled: "", text: t("Send")}));
     channels.replaceChildren(el("span", {text: t({mail: "Mail", lark: "Lark", whatsapp: "WhatsApp"}[channel])}));
     return draft.private ? privateFallback(el("div", {}, [el("div", {class: "private"}, [card])])) : card;
   }
   const busy = (on, sending) => {
     send.disabled = edit.disabled = skip.disabled = write.disabled = on;
+    send.ariaBusy = String(on && sending);
     send.textContent = t(on && sending ? "Sending…" : "Send");
     if (!on) syncChoices();
   };
@@ -1108,7 +1159,7 @@ function threadDecisionHistory(r) {
       const undo = el("button", { type: "button", class: "btn-quiet", text: t("Undo"), ...snapshotWhy("This is an offline snapshot; open REM to mark it.") });
       undo.onclick = () => setDone(entry, false);
       return el("li", {}, [privateFallback(el("span", { text: entry.t.text })), " · ",
-        el("span", { class: "done-tag", text: stateWord(value.state)
+        el("span", { class: "done-tag reader-status", text: stateWord(value.state, value.device)
           + " · " + fmtDate(calendarDay(value.at || REM.as_of)) }), undo]);
     }))]);
 }
@@ -1134,19 +1185,31 @@ function threadCounterpart({ r, t }, person) {
 }
 // A reply sent, or held for its 10 minutes, answers the item until Undo.
 function answered(entry) { return ["held", "sent"].includes(threadDraft(entry)?.status); }
-// The one "waiting on you": an item you owe, not quiet, not a stale promise (asked about apart), not answered.
-// Today's header, the rail badge and the rows of Waiting on you all read it, so they never disagree (sprint 14).
+// The one "waiting on you": an item you owe, not quiet, not a stale promise (asked about apart), not answered, and
+// not held by an agent right now. Today's header, the rail badge and the rows of Waiting on you all read it, so they
+// never disagree (sprint 14). A row an agent is working on waits on the agent: it sits in the work strip with who
+// holds it and since when (#3518: 「11 件在等你」 over cards that said the owner could leave them). Once the run ends,
+// finished or stopped, the row needs him again and is counted again.
 function waitingOnYou(entry) {
-  return entry.t.dir === "mine" && !entry.t.quiet && !staleEntry(entry) && !answered(entry);
+  const row = todayRow(entry);
+  return row?.bucket === "mine" && (privacyLevel !== "public" || row.public)
+    && !answered(entry) && !agentBusy(entry);
 }
 function threadCounts() {
-  const counts = { mine: 0, theirs: 0, other: 0, quiet: 0, open: 0 };
-  for (const entry of threadEntries().filter(entry => !isDone(entry))) {
-    const t = entry.t;
-    // A stale promise is counted with the quiet ones, never as waiting (staleEntry).
-    if (t.quiet || staleEntry(entry)) counts.quiet++;
-    else if (t.dir === "mine") { if (waitingOnYou(entry)) { counts.mine++; counts.open++; } }
-    else { counts[t.dir === "plain" ? "other" : t.dir]++; counts.open++; }
+  const limited = REM.public_threads_only || privacyLevel === "public";
+  const counts = {...(limited ? REM.public_thread_counts : REM.thread_counts)};
+  // Connection tasks are the owner's own machinery: never counted on a shared or public view, where they do not show.
+  const tasks = REM.shared || limited ? 0 : (REM.connections || []).filter(row => row.task).length;
+  counts.mine += tasks;
+  counts.open += tasks;
+  // Apply only changes made since this build (Done, Undo, or a handoff on this tab).
+  for (const entry of threadEntries()) {
+    const row = entry.row;
+    if (!row || limited && !row.public || !["mine", "theirs", "other"].includes(row.bucket)) continue;
+    const closed = isDone(entry) || (row.bucket === "mine" && (answered(entry) || agentBusy(entry)));
+    const delta = Number(row.closed) - Number(closed);
+    counts[row.bucket] += delta;
+    counts.open += delta;
   }
   return counts;
 }
@@ -1220,7 +1283,7 @@ function sourceSummary(r, src) {
   const written = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rest)?.[1] || "";
   // The note is a source's own words: its date is the row's date, not "observed ." left behind (rc34 hunt), and a
   // [personal]/[sensitive] mark on the line is never printed as text.
-  const note = rest.replace(/[\[［](?:personal|sensitive)[\]］]/gi, "").replace(/\b(?:observed|seen|written)\s+\d{4}-\d{2}-\d{2}\b/gi, "")
+  const note = rest.replace(/[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").replace(/\b(?:observed|seen|written)\s+\d{4}-\d{2}-\d{2}\b/gi, "")
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, "").replace(/\s*([;·,])(?:\s*[;·,])+/g, "$1").replace(/^[\s;·,.—–-]+|[\s;·,.—–-]+$/g, "");
   const kind = id ? sourceKind(id, context) : "other", parts = id.split(":"), scheme = parts[0].toLowerCase();
   let title = "", who = context ? sourceIdentity(context) : "", day = context?.time ? calendarDay(context.time) : written;
@@ -1283,13 +1346,13 @@ function sourcesBlock(r) {
   const kinds = SOURCE_KINDS.filter(kind => counts[kind]);
   const chips = kinds.length > 1 ? el("div", { class: "src-kinds", role: "group", "aria-label": t("Source kinds") },
     ["all", ...kinds].map(kind => {
-      const b = el("button", { type: "button", class: "chip ghost", "aria-pressed": String(kind === "all"), "data-kind": kind }, [
+      const b = el("button", { type: "button", class: "chip ghost control-choice", "aria-pressed": String(kind === "all"), "data-kind": kind }, [
         el("span", { text: t({ all: "All", mail: "Mail", session: "Sessions", file: "Files", other: "Other" }[kind]) }),
         el("span", { class: "mono", text: " " + (kind === "all" ? summaries.length : counts[kind]) })]);
       b.onclick = () => { state.kind = kind; apply(); };
       return b;
     })) : null;
-  const filter = summaries.length > SOURCE_FILTER_AT ? el("input", { type: "search", class: "src-filter", placeholder: t("Filter sources…"), "aria-label": t("Filter sources") }) : null;
+  const filter = summaries.length > SOURCE_FILTER_AT ? el("input", { type: "search", class: "src-filter control-field", placeholder: t("Filter sources…"), "aria-label": t("Filter sources") }) : null;
   if (filter) filter.oninput = () => { state.query = filter.value.trim().toLowerCase(); apply(); };
   const more = el("button", { type: "button", class: "chip ghost src-more" });
   more.onclick = () => { state.all = true; apply(); };
@@ -1583,21 +1646,21 @@ function sheet(c, items) {
   const state = SHEET[c] = SHEET[c] || { sort: null, desc: false, filter: "all", text: "" };
   const wrap = el("div", { class: "sheet-box" });
   const bar = el("div", { class: "sheet-bar" });
-  const find = el("input", { type: "search", class: "sheet-find", placeholder: t("Filter {category}", { category: label(c).toLowerCase() }) + "…", "aria-label": t("Filter {category}", { category: label(c).toLowerCase() }), value: state.text });
+  const find = el("input", { type: "search", class: "sheet-find control-field", placeholder: t("Filter {category}", { category: label(c).toLowerCase() }) + "…", "aria-label": t("Filter {category}", { category: label(c).toLowerCase() }), value: state.text });
   const chips = el("div", { class: "seg", role: "group", "aria-label": t("Show") });
   const count = el("span", { class: "sheet-count mono" });
   bar.append(find, chips, count);
   const table = el("table", { class: "sheet" });
   const thead = el("thead"), tbody = el("tbody");
   table.append(thead, tbody);
-  const scroller = el("div", { class: "sheet-scroll", tabindex: "0", role: "region", "aria-label": t("{name} table", { name: label(c) }) }, [table]);
+  const scroller = el("div", { class: "sheet-scroll reader-sheet", tabindex: "0", role: "region", "aria-label": t("{name} table", { name: label(c) }) }, [table]);
   wrap.append(bar, scroller);
   const draw = () => {
     chips.textContent = "";
     for (const [key, name, test] of FILTERS) {
       const n = items.filter(r => test(r, facts(r))).length;
       if (key !== "all" && !n) continue;
-      const b = el("button", { type: "button", class: state.filter === key ? "on" : "", "aria-pressed": String(state.filter === key) }, [t(name), el("span", { class: "n", text: String(n) })]);
+      const b = el("button", { type: "button", class: "control-choice" + (state.filter === key ? " on" : ""), "aria-pressed": String(state.filter === key) }, [t(name), el("span", { class: "n", text: String(n) })]);
       b.onclick = () => { state.filter = key; draw(); };
       chips.appendChild(b);
     }
@@ -1618,7 +1681,7 @@ function sheet(c, items) {
     thead.appendChild(tr);
     tbody.textContent = "";
     for (const r of rows) {
-      const row = el("tr", { "data-href": href(r) });
+      const row = el("tr", { class: "reader-row", "data-href": href(r) });
       for (const c2 of cols) row.appendChild(el("td", { "data-empty": String(!knownValue(c2.cell(r, facts(r))?.textContent)), "data-label": t(c2.label), class: "c-" + c2.key + " " + (c2.cls || "") + (c2.num ? " num" : "") }, [c2.cell(r, facts(r))]));
       tbody.appendChild(row);
     }
@@ -1654,6 +1717,7 @@ const FAILED = /^(failed|abandoned|error|refused|timeout)/i;
 // on the curve it is the time the night was stuck awake, never part of a dream (#3379: a 108-minute loop drew as REM).
 const STUCK = /^(parked|discarded)/i;
 const STUCK_MINUTES = 15;
+const NOT_RUN = /^(pending|queued|waiting)/i;   // handed out, not yet worked on
 function stuckMinutes(run) {
   if (!STUCK.test(String(run.outcome || ""))) return 0;
   const minutes = Math.round((runEnd(run) - runTime(run)) / 60e3);
@@ -1740,16 +1804,18 @@ function changedValue(node, r, label) {
 }
 function weekChanges() {
   const asOf = new Date(REM.as_of).getTime() || Date.now(), since = asOf - 7 * DAY_MS, seen = new Map();
-  for (const run of REM.logs || REM.brief_logs || []) {
-    if (!(runTime(run) >= since)) continue;
-    const day = new Date(runTime(run)).toISOString().slice(0, 10);
-    for (const path of run.changed || []) { const r = byPath(path); if (r && (!seen.has(path) || seen.get(path).day < day)) seen.set(path, { r, day }); }
+  const visible = new Map(listedRecords().map(r => [r.path, r]));
+  for (const run of REM.week_additions || REM.logs || REM.brief_logs || []) {
+    const time = runTime(run);
+    if (!(time >= since && time < asOf + 1000)) continue;
+    const day = calendarDay(time);
+    for (const [path, count] of Object.entries(run.added_lines || {})) {
+      if (!visible.has(path) || !Number.isInteger(count) || count <= 0) continue;
+      const prior = seen.get(path);
+      seen.set(path, { r: visible.get(path), count: count + (prior?.count || 0), day: prior && prior.day > day ? prior.day : day });
+    }
   }
-  for (const r of listedRecords()) {
-    const m = /\b(?:investigated|updated|written)\s+(\d{4}-\d{2}-\d{2})/.exec((STAMP.exec(r.text) || [""])[0]);
-    if (m && new Date(m[1] + "T00:00:00").getTime() >= since && (!seen.has(r.path) || seen.get(r.path).day < m[1])) seen.set(r.path, { r, day: m[1] });
-  }
-  return [...seen.values()].filter(x => !x.r.catalog_parent && x.r.path !== "skills/catalog/index.md").sort((a, b) => b.day.localeCompare(a.day) || byActivity(a.r, b.r));
+  return [...seen.values()].sort((a, b) => b.day.localeCompare(a.day) || byActivity(a.r, b.r));
 }
 function listWords(words) {
   if (uiLanguage === "zh") return words.join("、");
@@ -1794,7 +1860,7 @@ function runMarkers(markers) {
 // gaps of three hours; a later stretch that begins between 09:00 and 18:00 local is dropped when a night precedes it.
 const NIGHT_GAP = 3 * HOUR;
 function localHour(t) {
-  return Number(new Date(t).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: REM.status?.timezone || "UTC" })) % 24;
+  return Number(new Date(t).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: notebookZone() })) % 24;
 }
 function nightOnly(runs) {
   const parts = [];
@@ -1818,24 +1884,85 @@ function hypnoScale(asOf) {
   return { runs, W, finished, start, end, segments: runSegments(runs, end - start), x: t => 4 + (W - 8) * (t - start) / (end - start) };
 }
 function hypnoTime(t) {
-  return new Date(t).toLocaleTimeString(uiLanguage === "zh" ? "zh-CN" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: REM.status?.timezone || "UTC" });
+  return new Date(t).toLocaleTimeString(uiLanguage === "zh" ? "zh-CN" : "en-GB", { hour: "2-digit", minute: "2-digit", timeZone: notebookZone() });
 }
-// A sleep chart, not a timeline (art director on #3371: «快速眼动期 and 深睡期 must be visible»). Each run is a step
-// to its stage: a run that changed pages is REM (dreaming: the night rewrote what it knew, drawn heavier), a run that
-// only read is light sleep, a run that stopped early woke him; between runs of one stretch the night dozes in light
-// sleep, and between stretches it sinks to deep sleep. The levels are named at the left when the chart is Today's.
+// A sleep chart, not a timeline (art director on #3371: «快速眼动期 and 深睡期 must be visible»), read like a real
+// hypnogram (art director on #3520): the top line is 清醒 and idle time stays on it; each run sinks from it to the
+// depth of its work, its stage's level in config.STAGE_LEVELS (REM.stage_levels), never its outcome (#3504, owner
+// 2026-11-29: «越深度的任务（如 Level 4）对应深睡，越浅的任务对应浅睡»). Level 1 sinks to 浅睡, Levels 2 and 3 to 熟睡,
+// investigation and Level 4 to the bottom, 深睡. A run that stopped early or got stuck never sinks: it stays on the
+// 清醒 line, told apart from idle time by its grey mark and its 卡住 caption (#3382). A run whose stage is unknown sinks
+// to the middle band and says 未标注. Visible words name depths, never level numbers. Every run is its own mark at
+// its depth and time; runs that touch cluster into one mark with a count, which a tap opens to its runs.
 // size "mid" is Today's desktop chart, "short" a phone's: two-thirds and half the height, so the first card's Send
 // stays in reach (D-10; owner, 2026-11-22: «手机上压缩时间轴»).
-const SLEEP_STAGES = ["Awake", "REM sleep", "Light sleep", "Deep sleep"];
-const STAGE_RANK = [1, 3, 2];  // which stage a merged cluster of runs shows: REM over light sleep over a stopped run
-function runStage(run) {
-  if (FAILED.test(String(run.outcome || "")) || STUCK.test(String(run.outcome || ""))) return 0;
-  return (run.changed || []).length ? 1 : 2;
+// The four bands, top to bottom, and which stage levels sink to each.
+const SLEEP_BANDS = ["awake", "light", "sound", "deep"];
+const BAND_LABELS = { awake: "Awake", light: "Light sleep", sound: "Sound sleep", deep: "Deep sleep" };
+const LEVEL_BANDS = { level1: "light", level2: "sound", level3: "sound", investigate: "deep", level4: "deep" };
+// Names a run's phase carries in the log that are not stage names: the round's own phases, and two-word phases
+// such as "investigate me" (run.stage, when it is a stage name, wins over the phase).
+const PHASE_STAGES = { "daily-translation": "translate", "daily-investigation": "investigate", "daily-update": "investigate", sync: "maintain" };
+function runStageName(run) {
+  const levels = REM.stage_levels || {};
+  for (const name of [run.stage, run.phase]) {
+    const key = String(name || "").trim().toLowerCase().replace(/\s+/g, "-");
+    if (levels[key]) return key;
+    const first = key.split("-")[0];
+    if (PHASE_STAGES[key] && levels[PHASE_STAGES[key]]) return PHASE_STAGES[key];
+    if (levels[first]) return first;
+  }
+  return "";
+}
+// The band a run sinks to; "unknown" sits on the middle band and says so in words.
+function runBand(run) {
+  // No work, no sleep: a run that failed, got stuck, or was only queued and never ran stays on 清醒 (#3603: a task
+  // still waiting to start drew a dip to 深睡 an hour before the night began).
+  if (FAILED.test(String(run.outcome || "")) || STUCK.test(String(run.outcome || "")) || NOT_RUN.test(String(run.outcome || ""))) return "awake";
+  return LEVEL_BANDS[(REM.stage_levels || {})[runStageName(run)]] || "unknown";
+}
+// A stage in the owner's words, never its identifier (no UI word names the data structure, #3140).
+const STAGE_LABELS = { "tag": "Tagging", "tag-node": "Tag summaries", "translate": "Translating", "extract": "Extracting", "sessions-summary": "Session summaries", "topic": "Topic pages", "same-person": "Same person", "plan": "Planning", "maintain": "Upkeep", "init": "First pages", "projects": "Project pages", "reply-draft": "Reply drafts", "native": "Round", "abstract": "Abstracting", "muse": "Musing", "claim-audit": "Claim audit", "insight-critic": "Insight review", "synthesize": "Synthesis", "task": "Tasks", "enrich": "Enriching", "investigate": "Investigating", "render": "Page render" };
+const BAND_DEPTH = { awake: 0, light: 1, unknown: 2, sound: 2, deep: 3 };
+// What one run did, in words, for its mark's hover and tap (#3504 point 2): its stage, how deep, how long, what came out.
+function runWords(run) {
+  const stage = runStageName(run), band = runBand(run), minutes = Math.max(1, Math.round((runEnd(run) - runTime(run)) / 60e3));
+  const changed = (run.changed || []).length, items = Number(run.items) || 0;
+  const depth = band === "awake" || band === "unknown" ? "" : t(BAND_LABELS[band]);
+  const outcome = stuckMinutes(run) ? t("stuck {n} min · skipped automatically", { n: stuckMinutes(run) })
+    : NOT_RUN.test(String(run.outcome || "")) ? t("not started yet")
+    : band === "awake" ? t("stopped early")
+    : changed ? t(changed === 1 ? "changed {n} page" : "changed {n} pages", { n: changed })
+    : items ? t(items === 1 ? "read {n} item" : "read {n} items", { n: num(items) }) : t("nothing came out");
+  return [hypnoTime(runTime(run)), stage ? t(STAGE_LABELS[stage] || "Unlabelled") : t("Unlabelled"), depth, t("{n} min", { n: minutes }), outcome].filter(Boolean).join(" · ");
+}
+// The curve's steps for one stretch of runs (#3603; owner, 2026-12-01: «夜间睡眠（深睡、浅睡）的时候才干活，清醒的时候
+// 是不干活的…第一页的 UI 是反过来的»). Two rules, both his: asleep means a run is working, and how deep is that run's
+// own work. Before, runs a few minutes apart were chained into one step drawn at the deepest work anywhere in the
+// chain, so one investigation among ninety lighter runs put the whole night on 深睡, and the idle minutes between two
+// runs of a stretch were drawn at the next run's depth. Now only runs at the same depth join into a step, a change of
+// work is a change of depth, and hypnogram() takes the line back to 清醒 across any gap of SLEEP_GAP units or more.
+// A stuck loop never merges with a run beside it (#3379): the loop must still read as awake.
+const SLEEP_GAP = 8;   // of the chart's 1000 units: the narrowest idle gap the line can rise through and be seen
+function sleepSteps(list, asOf, x) {
+  const steps = [];
+  for (const run of [...list].sort((a, b) => runTime(a) - runTime(b))) {
+    const x0 = x(runTime(run)), x1 = Math.max(x0 + 6, x(Math.min(asOf, runEnd(run)))), band = runBand(run), last = steps[steps.length - 1];
+    const stuck = stuckMinutes(run) > 0, wrote = (run.changed || []).length > 0;
+    if (last && x0 - last.x1 < SLEEP_GAP && !stuck && !last.stuck && band === last.band && band !== "awake") {
+      last.x1 = Math.max(last.x1, x1); last.wrote = last.wrote || wrote;
+    } else steps.push({ x0, x1, band, stuck, wrote });
+  }
+  return steps;
 }
 function hypnogram(asOf, size = "") {
   const short = size === "short", mid = size === "mid";
   const { runs, W, finished, start, end, segments, x } = hypnoScale(asOf);
-  const H = short ? 32 : mid ? 56 : 84, LEVEL = short ? [4, 12, 20, 28] : mid ? [6, 20, 34, 50] : [10, 28, 48, 72], DEEP = LEVEL[3], markers = [];
+  const H = short ? 32 : mid ? 56 : 84;
+  const top = short ? 3 : 6, bottom = H - (short ? 3 : 6), Y = {};
+  SLEEP_BANDS.forEach((band, i) => { Y[band] = +(top + (bottom - top) * i / (SLEEP_BANDS.length - 1)).toFixed(1); });
+  Y.unknown = Y.sound;
+  const AWAKE = Y.awake, markers = [], runDots = [];
   const pct = v => (100 * v / W).toFixed(2) + "%";
   const time = hypnoTime;
   const svg = ['<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" aria-hidden="true">'];
@@ -1844,61 +1971,108 @@ function hypnogram(asOf, size = "") {
     svg.push('<line class="grid" x1="' + x(t).toFixed(1) + '" y1="2" x2="' + x(t).toFixed(1) + '" y2="' + (H - 2) + '"/>');
     over.push('<span class="day" style="left:' + pct(x(t)) + '">' + esc(time(t)) + "</span>");
   }
-  // Each stage is a faint band line, so even a quiet night reads as levels of sleep and not a flat timeline.
-  if (size) LEVEL.forEach(y => svg.push('<line class="lv" x1="4" y1="' + y + '" x2="' + (W - 4) + '" y2="' + y + '"/>'));
-  let path = "M4," + DEEP, at = 4, level = DEEP;
-  const rem = [];
-  const num = v => String(+v.toFixed(1));  // 996, not 996.0
+  // Each band is a faint line, so even a quiet night reads as levels of sleep and not a flat timeline.
+  if (size) SLEEP_BANDS.forEach(band => svg.push('<line class="lv" x1="4" y1="' + Y[band] + '" x2="' + (W - 4) + '" y2="' + Y[band] + '"/>'));
+  let path = "M4," + AWAKE, at = 4, level = AWAKE;
+  const rem = [], used = new Set();
+  const num1 = v => String(+v.toFixed(1));  // 996, not 996.0
   const go = (toX, y) => {
     toX = Math.max(at, Math.min(W - 4, toX));
     if (y !== level) {
       const span = Math.max(0, toX - at), ramp = Math.min(18, Math.max(4, span * 0.42));
       const endX = Math.min(toX, at + ramp);
-      path += " C" + num(at + (endX - at) * 0.48) + "," + level + " " + num(at + (endX - at) * 0.52) + "," + y + " " + num(endX) + "," + y;
-      if (toX > endX) path += " L" + num(toX) + "," + y;
+      path += " C" + num1(at + (endX - at) * 0.48) + "," + level + " " + num1(at + (endX - at) * 0.52) + "," + y + " " + num1(endX) + "," + y;
+      if (toX > endX) path += " L" + num1(toX) + "," + y;
     } else if (toX > at) {
-      path += " L" + num(toX) + "," + y;
+      path += " L" + num1(toX) + "," + y;
     }
     at = toX; level = y;
   };
   for (const segment of segments) {
-    go(x(segment.start), DEEP);
-    // Runs closer than a few units apart are one step at the highest stage among them (REM over light over awake's
-    // absence), so a dense stretch reads as one block, not a comb.
-    const steps = [];
-    for (const run of [...segment.list].sort((a, b) => runTime(a) - runTime(b))) {
-      const x0 = x(runTime(run)), x1 = Math.max(x0 + 6, x(Math.min(asOf, runEnd(run)))), stage = runStage(run), last = steps[steps.length - 1];
-      const stuck = stuckMinutes(run) > 0;
-      // A stuck loop never merges with a run beside it: the run after it may change a page, and the loop must still
-      // read as awake (#3379). A brief stopped run inside a dense stretch still folds into the block (no comb).
-      if (last && x0 - last.x1 < 8 && !stuck && !last.stuck) { last.x1 = Math.max(last.x1, x1); if (STAGE_RANK[stage] > STAGE_RANK[last.stage]) last.stage = stage; }
-      else steps.push({ x0, x1, stage, stuck });
+    go(x(segment.start), AWAKE);  // idle time is awake; a stretch sinks from the top
+    const steps = sleepSteps(segment.list, asOf, x);
+    for (const run of segment.list) {
+      const x0 = x(runTime(run)), x1 = Math.max(x0 + 6, x(Math.min(asOf, runEnd(run)))), band = runBand(run);
+      runDots.push({ left: 100 * ((x0 + x1) / 2) / W, top: Y[band], band, words: runWords(run) });
     }
-    steps.forEach(({ x0, x1, stage }, i) => {
-      if (i && x0 > at) go(x0, LEVEL[2]);  // dozing between two runs of the same stretch
-      go(x1, LEVEL[stage]);
-      if (stage === 1) rem.push("M" + Math.max(4, x0).toFixed(1) + "," + LEVEL[1] + " L" + Math.min(W - 4, x1).toFixed(1) + "," + LEVEL[1]);
+    steps.forEach(({ x0, x1, band, wrote }, i) => {
+      used.add(band === "unknown" ? "sound" : band);
+      // Between two runs the night is awake again, wherever the gap is wide enough to draw (#3603).
+      if (i && x0 - steps[i - 1].x1 >= SLEEP_GAP) go(x0, AWAKE);
+      go(x0, Y[band]); go(x1, Y[band]);
+      // A run that rewrote pages is drawn heavier at its own depth: the night dreamt there.
+      if (wrote) rem.push("M" + Math.max(4, x0).toFixed(1) + "," + Y[band] + " L" + Math.min(W - 4, x1).toFixed(1) + "," + Y[band]);
     });
     const x0 = x(segment.start), x1 = Math.min(W - 4, Math.max(x0 + 6, x(Math.min(asOf, segment.end))));
     const range = time(segment.start) + "–" + time(segment.end);
-    if (segment.failed) markers.push({ kind: "woke", left: 100 * x0 / W, top: LEVEL[0], title: range + " · " + t("{n} runs stopped early", { n: segment.failed }) });
-    if (segment.stuck) markers.push({ kind: "woke", left: 100 * x0 / W, top: LEVEL[0], title: range + " · " + t("stuck {n} min · skipped automatically", { n: segment.stuck }) });
-    // The dot sits over the runs that changed pages, not the stretch's middle: after a loop the middle is the loop (#3379).
+    if (segment.stuck) markers.push({ kind: "woke", left: 100 * x0 / W, top: Y.awake, title: range + " · " + t("stuck {n} min · skipped automatically", { n: segment.stuck }) });
     const wrote = segment.list.filter(run => (run.changed || []).length);
     const wroteAt = wrote.length ? (x(runTime(wrote[0])) + x(Math.min(asOf, runEnd(wrote[wrote.length - 1])))) / 2 : (x0 + x1) / 2;
-    if (segment.changed) markers.push({ kind: "changed", left: 100 * Math.min(W - 4, wroteAt) / W, top: LEVEL[1], title: range + " · " + t("{n} runs · {m} pages changed", { n: segment.runs, m: segment.changed }) });
+    // It sits just over the run that changed pages, at that run's depth, not on a fixed band (#3504).
+    if (segment.changed) markers.push({ kind: "changed", left: 100 * Math.min(W - 4, wroteAt) / W, top: Math.min(H - 2, Y[runBand(wrote[0])] + (short ? 3 : 6)), title: range + " · " + t("{n} runs · {m} pages changed", { n: segment.runs, m: segment.changed }) });
   }
-  go(W - 4, DEEP);
-  svg.push('<path class="area" d="' + path + " L" + num(W - 4) + "," + DEEP + " L4," + DEEP + ' Z"/>', '<path class="trace" pathLength="1" d="' + path + '"/>');
+  go(W - 4, AWAKE);
+  // The shade fills what the night slept: between the 清醒 line and the curve below it.
+  svg.push('<path class="area" d="' + path + " L" + num1(W - 4) + "," + AWAKE + " L4," + AWAKE + ' Z"/>', '<path class="trace" pathLength="1" d="' + path + '"/>');
   if (rem.length) svg.push('<path class="rem" d="' + rem.join(" ") + '"/>');
   svg.push("</svg>");
-  // The stage names at the left. A phone's levels stand 8px apart, too close for four words, so it names two: the
-  // highest level tonight's curve reached and 深睡 (art director on #3382: an unnamed top level read as REM, so a
-  // stuck night says 清醒 there; a calm night says 快速眼动, as before).
-  const top = Math.min(...(path.match(/,(\d+(?:\.\d+)?)/g) || [",0"]).map(v => Number(v.slice(1))).filter(y => LEVEL.includes(y)), DEEP);
-  if (size) LEVEL.forEach((y, i) => { if (!short || y === top || y === DEEP) over.push('<span class="lvl" style="top:' + y + 'px">' + esc(t(SLEEP_STAGES[i])) + "</span>"); });
-  if (runs.length) over.push('<span class="dot dawn" style="left:' + pct(x(finished)) + ';top:' + DEEP + 'px" title="' + esc(t("Last run ended {time}", { time: fmtTime(new Date(finished).toISOString()) })) + '"></span>');
-  return '<div class="hypno' + (size ? " " + size : "") + '" role="img" aria-label="' + t("{n} runs in {m} stretches in the last pass; white dots mark pages changed; grey marks stopped runs; amber marks the last run ending", { n: runs.length, m: segments.length }) + '">' + svg.join("") + over.join("") + runMarkers(markers) + "</div>";
+  // The band names at the left (art director on #3520: plain depth names, the same words the marks use). A desk
+  // names all four; a phone names the highest and lowest bands tonight's curve uses (#3382), 清醒 and the deepest.
+  const deepest = [...SLEEP_BANDS].reverse().find(band => used.has(band) && band !== "awake") || "light";
+  const placed = short ? ["awake", deepest] : SLEEP_BANDS;
+  // Two names on adjacent phone bands stand closer than a line of text: the upper sits above its line, the lower
+  // below its own, so they never overlap.
+  const close = short && Y[placed[1]] - Y[placed[0]] < 13;
+  if (size) placed.forEach((band, i) => over.push('<span class="lvl" data-band="' + band + '" style="top:' + Y[band] + "px"
+    + (close ? ";transform:translateY(" + (i ? "-8%" : "-92%") + ")" : "") + '">' + esc(t(BAND_LABELS[band])) + "</span>"));
+  if (runs.length) over.push('<span class="dot dawn" style="left:' + pct(x(finished)) + ';top:' + AWAKE + 'px" title="' + esc(t("Last run ended {time}", { time: fmtTime(new Date(finished).toISOString()) })) + '"></span>');
+  return '<div class="hypno' + (size ? " " + size : "") + '" role="img" aria-label="' + t("{n} runs in {m} stretches in the last pass; idle time is awake at the top, each run sinks to the depth of its work; heavy strokes mark pages changed", { n: runs.length, m: segments.length }) + '">' + svg.join("") + over.join("") + runMarkers(markers) + runMarks(runDots, short) + "</div>";
+}
+// One mark per run at its depth (#3504). Marks that touch become one with a count; its words list every run in it.
+// A mark is not a control of its own (a 44px phone target, #3163, would cover the night-log row under a 32px curve):
+// the chart is the target. Hover shows a mark's words on a desk (its title); a tap or click on the chart opens the
+// nearest mark's words under it (runTip below). The chart's own label says how many runs it draws.
+function runMarks(dots, short) {
+  wireRunTips();
+  // Marks closer than a finger merge: a phone chart is about 300px wide, so 24px (WCAG 2.5.8) is 8%; a desk is
+  // hovered, not tapped, and keeps 1.6% (about 14px).
+  const gap = short ? 8 : 1.6, groups = [];
+  for (const dot of dots.sort((a, b) => a.left - b.left)) {
+    const last = groups[groups.length - 1];
+    // Chained: a run joins the group when it touches the group's last run, so a burst minutes apart is one mark.
+    if (last && dot.left - last.edge < gap) { last.runs.push(dot); last.edge = dot.left; if (BAND_DEPTH[dot.band] > BAND_DEPTH[last.band]) { last.band = dot.band; last.top = dot.top; } }
+    else groups.push({ left: dot.left, edge: dot.left, top: dot.top, band: dot.band, runs: [dot] });
+  }
+  return groups.map(group => {
+    const words = group.runs.map(dot => dot.words).join("\n"), count = group.runs.length;
+    group.left = (group.left + group.edge) / 2;
+    return '<span class="dot run" data-band="' + group.band + '" data-runs="' + count + '" style="left:' + group.left.toFixed(2)
+      + '%;top:' + group.top + 'px" title="' + esc(words) + '">' + (count > 1 ? '<span class="n">' + count + "</span>" : "") + "</span>";
+  }).join("");
+}
+// A tap or click on the curve opens the nearest run mark's words under it; another tap there, a tap elsewhere or
+// Escape closes them.
+function runTip(event) {
+  const chart = event.target.closest && event.target.closest(".hypno");
+  const opened = chart && chart.querySelector(".run-tip");
+  for (const tip of document.querySelectorAll(".hypno .run-tip")) tip.remove();
+  if (!chart || opened) return;
+  const box = chart.getBoundingClientRect(), marks = [...chart.querySelectorAll(".dot.run")];
+  if (!marks.length || !box.width) return;
+  const near = mark => Math.abs(mark.getBoundingClientRect().left + mark.offsetWidth / 2 - event.clientX);
+  const mark = marks.reduce((best, mark) => near(mark) < near(best) ? mark : best);
+  if (near(mark) > 32) return;
+  const tip = el("span", { class: "run-tip", role: "status" }, mark.title.split("\n").map(line => el("span", { class: "run-line", text: line })));
+  // It opens toward the side with room: from the mark's left edge on the left half, ending at its right on the right.
+  if (parseFloat(mark.style.left) > 50) tip.style.right = (100 - parseFloat(mark.style.left)).toFixed(2) + "%"; else tip.style.left = mark.style.left;
+  chart.appendChild(tip);
+}
+// Wired once, the first time a curve with run marks is drawn (as nightLogPopover wires its own close).
+function wireRunTips() {
+  if (wireRunTips.done || typeof document === "undefined" || !document.addEventListener) return;
+  wireRunTips.done = true;
+  document.addEventListener("click", runTip);
+  window.addEventListener("keydown", event => { if (event.key === "Escape") for (const tip of document.querySelectorAll(".hypno .run-tip")) tip.remove(); });
 }
 // The night under its curve (#3311, owner 2026-11-22: «那个线的下面，就是晚上做事情的时候»): each stretch's work sits
 // under the dip it made, on the curve's own time axis (hypnoScale), and opens to the pages it changed. Up to three
@@ -1985,8 +2159,8 @@ function nightBand(showActivityLink = true) {
   const stage = (heading, detail) => stages.appendChild(el("div", { class: "stat" }, [el("b", { class: "v", text: heading }), el("span", { class: "k", text: detail })]));
   stage(t(pass.items === 1 ? "Read {n} item" : "Read {n} items", { n: num(pass.items) }), pass.sources.length ? listWords(pass.sources) : t("items from your sources"));
   stage(t(firstBuild(pass) ? "Wrote {n} pages" : pass.changed.length === 1 ? "Rewrote {n} page" : "Rewrote {n} pages", { n: pass.changed.length }), t(firstBuild(pass) ? "Pages in your new notebook" : "Page rewrites; see memory changes for findings"));
-  stage(t(pass.runs.length === 1 ? "{n} run" : "{n} runs", { n: pass.runs.length }), t("Dips show how much each run read"));
-  stage(pass.failed.length ? t("{n} stopped early", { n: pass.failed.length }) : t("Nothing stopped early"), t("White: changed · grey: stopped · amber: run ended"));
+  stage(t(pass.runs.length === 1 ? "{n} run" : "{n} runs", { n: pass.runs.length }), t("Each mark is a run; deeper work sinks lower"));
+  stage(pass.failed.length ? t("{n} stopped early", { n: pass.failed.length }) : t("Nothing stopped early"), t("Heavy line: pages changed · top: stopped · amber: run ended"));
   band.appendChild(stages);
   if (pass.changed.length) {
     const changes = el("div", { class: "changes" }, [el("span", { class: "k", text: t(firstBuild(pass) ? "Pages written" : "Pages rewritten") })]);

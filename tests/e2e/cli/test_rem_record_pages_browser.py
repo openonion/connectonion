@@ -81,7 +81,7 @@ def reader(tmp_path, monkeypatch):
         page.on("pageerror", lambda error: errors.append(str(error)))
         context.route("http*://**/*", serve)
         page.goto(BASE)
-        page.locator("#main .count-line .count").wait_for()
+        page.locator("#main .home-heading h1").wait_for()  # the scrolling Home (a17) opens on its today line
 
         def open_page(hash_, width=1440, language="zh", live=False):
             page.set_viewport_size({"width": width, "height": 900})
