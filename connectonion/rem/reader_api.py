@@ -4,6 +4,8 @@ The transport chooses the generation. An OIP request has no switch to the local
 reader. All lookups stay inside one already-published data file.
 """
 
+import base64
+import gzip
 import hashlib
 import json
 from collections import Counter
@@ -29,6 +31,10 @@ class Empty(BaseModel):
 
 class View(Empty):
     generation: str = Field(default="", max_length=64, description="Pin follow-up reads to a returned generation.")
+
+
+class Inbox(View):
+    known: str = Field(default="", max_length=64)
 
 
 class ListView(View):
@@ -58,6 +64,9 @@ class Source(Page):
 VIEWS = {
     "capabilities": Empty,
     "shell": View,
+    "inbox": Inbox,
+    "lookup": Search,
+    **dict.fromkeys(("queue", "directory", "bot_list", "project_list", "brief", "questions"), View),
     "details": View,
     "today": View,
     "memory": View,
@@ -101,7 +110,7 @@ def _load(path: Path, mtime_ns: int, inode: int) -> dict:
     return data
 
 
-def _snapshot(root: Path, remote: bool, expected: str) -> tuple[dict, str]:
+def _snapshot(root: Path, remote: bool, expected: str, *, inbox: bool = False) -> tuple[dict, str]:
     build, name = ("remote", "remote-data.json") if remote else ("full", "data.json")
     manifest = reader._manifest(root)
     version = reader.reader_version(root)
@@ -111,19 +120,21 @@ def _snapshot(root: Path, remote: bool, expected: str) -> tuple[dict, str]:
     now = reader._now()
     if not file or reader._behind(row, version, now, build):
         reader._rebuild_stale(root, page, version, owner=True)
-    else:
-        if reader._unchecked(row, now):
-            reader._rebuild_stale(root, page, version, owner=True)
-        generation = hashlib.sha256(file.encode()).hexdigest()[:24]
-        if expected and generation != expected:
-            raise APIError(409, "stale", "Refresh the reader before loading this item.")
-        path = reader._cache_dir() / file
-        try:
-            stat = path.lstat()
-            return _load(path, stat.st_mtime_ns, stat.st_ino), generation
-        except (OSError, ValueError):
-            reader._replace(reader._cached(root, "invalid-" + build), file)
-            reader._spawn_refresh(root, [build])
+        # Serve only a recent published remote generation, never local or partial data.
+        if not (file and remote and (inbox or expected) and 0 <= now - row.get("built_at", 0) < 900):
+            raise APIError(503, "preparing", "REM is preparing the reader. Try again shortly.")
+    elif reader._unchecked(row, now):
+        reader._rebuild_stale(root, page, version, owner=True)
+    generation = hashlib.sha256(file.encode()).hexdigest()[:24]
+    if expected and generation != expected:
+        raise APIError(409, "stale", "Refresh the reader before loading this item.")
+    path = reader._cache_dir() / file
+    try:
+        stat = path.lstat()
+        return _load(path, stat.st_mtime_ns, stat.st_ino), generation
+    except (OSError, ValueError):
+        reader._replace(reader._cached(root, "invalid-" + build), file)
+        reader._spawn_refresh(root, [build])
     raise APIError(503, "preparing", "REM is preparing the reader. Try again shortly.")
 
 
@@ -164,6 +175,71 @@ def _listing(full: dict, name: str, params: ListView) -> dict:
     return result
 
 
+def _pick(data: dict, fields: str) -> dict:
+    return {k: data[k] for k in fields.split() if k in data}
+
+
+def _stub(row: dict) -> dict:
+    fields = ("path category title updated written last_activity service agent bot needs_review "
+              "catalog_parent private_project private privacy_tags masked_number written_in speaks tags "
+              "session_title_hidden")
+    return dict(_pick(row, fields), text="", translations={}, body_deferred=True)
+
+
+def _inbox(full: dict) -> dict:
+    rows = full.get("today_queue", [])
+    active = [r for r in rows if r["bucket"] == "mine" and not r.get("closed")][:24]
+    paths = {r["record"] for r in active}
+    data = _pick(full, "language timezone your_languages owner_language languages_from shared cover_sets "
+                 "categories counts totals owner thread_counts public_thread_counts public_threads_only "
+                 "connections ignored_senders task_questions release version")
+    return dict(data, mobile_inbox=True, page_query=True, today_queue=active, queue_more=len(rows) > len(active),
+                records=[_stub(r) for r in full["records"] if r["path"] in paths],
+                source_context={}, drafts=[], threads=[], logs=[], active_bots=[], tags=[], status={})
+
+
+def _section(full: dict, name: str, params: View) -> dict:
+    if name == "inbox":
+        return _inbox(full)
+    if name == "lookup":
+        needle = params.query.casefold()
+        matches = {}
+        for row in full["records"]:
+            lines = []
+            for line in row["text"].splitlines():
+                if needle in line.casefold():
+                    lines.append(line[:2048])
+                    if len(lines) == 3:
+                        break
+            if lines:
+                matches[row["path"]] = "\n".join(lines)
+        return {"matches": matches}
+    if name == "questions":
+        return _pick(full, "reviews contact_candidates contact_coverage")
+    if name == "brief":
+        summary = reader._today_data({**full, "records": []})
+        return _pick(summary, "calendar day_plan weather night_runs week_additions night_outcomes night_counts "
+                     "night_stall approval_pending approval_outcomes sent_by_rem policy_changes first_run_at "
+                     "night_throughput stage_levels brief_logs services coverage_gaps subscriptions logs "
+                     "idle_people chat_activity written_count untranslated_count")
+    if name == "directory":
+        return dict(_pick(full, "tags people_coverage person_marks public_projects services counts totals"),
+                    records=[_stub(r) for r in full["records"]])
+    if name in ("bot_list", "project_list", "queue"):
+        if name == "queue":
+            paths = {r["record"] for r in full.get("today_queue", [])}
+            rows = [r for r in full["records"] if r["path"] in paths]
+            fields = "today_queue threads drafts todos task_questions bot_work source_context source_labels"
+        else:
+            category = "bots" if name == "bot_list" else "projects"
+            rows = [r for r in full["records"] if r["category"] == category]
+            fields = ("active_bots bot_device bot_host bot_work" if category == "bots"
+                      else "inferred_projects project_activity public_projects")
+        subset = reader._today_data({**full, "records": rows})
+        return dict(_pick(subset, fields), records=[dict(r, body_deferred=True) for r in subset["records"]])
+    raise APIError(404, "unknown", "Unknown REM resource.")
+
+
 def _project(full: dict, name: str, params: View) -> dict:
     if isinstance(params, Page):
         return _page(full, params)
@@ -191,8 +267,17 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         raise APIError(400, "invalid", "Invalid REM query parameters.") from error
     if name == "capabilities":
         return {"version": 1, "resources": list(VIEWS), "read_only": True}
-    full, generation = _snapshot(root, remote, validated.generation)
-    result = _project(full, name, validated)
+    full, generation = _snapshot(root, remote, validated.generation, inbox=name == "inbox")
+    if isinstance(validated, Inbox) and validated.known == generation:
+        result = {"unchanged": True}
+    elif name in ("inbox", "queue", "directory", "project_list", "bot_list", "brief", "questions", "lookup"):
+        result = _section(full, name, validated)
+        if remote and name != "inbox":
+            raw = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
+            if len(raw) > 65536:
+                result = {"encoding": "gzip+base64", "data": base64.b64encode(gzip.compress(raw, 3, mtime=0)).decode()}
+    else:
+        result = _project(full, name, validated)
     if remote and name == "shell":
         result.pop("root", None)
         result.pop("root_display", None)
@@ -210,7 +295,18 @@ def _response_schema(name: str) -> dict:
         return _object(version={"const": 1}, resources={"type": "array", "items": text}, read_only={"const": True})
     row = _object(path=text, category=text, title=text)
     items = {"type": "array", "items": obj}
+    if name == "inbox":
+        return {"oneOf": [_object(generation=text, as_of=text, unchanged={"const": True}),
+                          _object(generation=text, as_of=text, mobile_inbox={"const": True},
+                                  records=items, today_queue=items, queue_more={"type": "boolean"})]}
     fields = {
+        "lookup": {"matches": obj},
+        "queue": {"records": items, "today_queue": items},
+        "directory": {"records": items},
+        "bot_list": {"records": items},
+        "project_list": {"records": items},
+        "brief": {},
+        "questions": {},
         "page": {"record": _object(**row["properties"], text=text), "source_context": obj},
         "source": {"id": text, "context": obj},
         "memory": {

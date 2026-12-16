@@ -177,3 +177,48 @@ def test_schema_and_method_errors(owner):
         cookie="co_rem=" + reader_token(owner.parent),
     )
     assert status == 405 and json.loads(body)["code"] == "method"
+
+
+def test_inbox_is_bounded_and_conditional(owner):
+    response = ask(owner, "inbox")
+    assert response["ok"]
+    inbox = response["result"]
+    assert inbox["mobile_inbox"] and inbox["records"] == []
+    assert "graph" not in inbox and "reviews" not in inbox and "root" not in inbox
+    assert "Replant" not in json.dumps(inbox)
+    generation = inbox["generation"]
+    assert ask(owner, "inbox", known=generation)["result"] == {
+        "unchanged": True, "generation": generation, "as_of": inbox["as_of"]
+    }
+    assert not request(owner, address="visitor", op="reader", version=1, resource="inbox")["ok"]
+    for view in ("queue", "directory", "bot_list", "project_list", "brief"):
+        assert ask(owner, view, generation="stale")["code"] == "stale"
+        assert ask(owner, view, generation=generation)["ok"]
+    assert "Replant" not in json.dumps(ask(owner, "directory"))
+
+
+def test_inbox_excludes_closed_and_unrelated_records():
+    from connectonion.rem.reader_api import _inbox
+
+    person = {"path": "people/one.md", "category": "people", "title": "One", "text": "Private body"}
+    data = {
+        "records": [person, {**person, "path": "people/two.md"}],
+        "today_queue": [{"bucket": "mine", "record": person["path"], "closed": False, "text": "Reply"}] * 40
+    }
+    result = _inbox(data)
+    assert len(result["today_queue"]) == 24 and result["queue_more"]
+    assert [r["path"] for r in result["records"]] == [person["path"]]
+    assert "Private body" not in json.dumps(result)
+
+
+def test_inbox_uses_recent_remote_publication_during_refresh(owner, monkeypatch):
+    first = ask(owner, "inbox")["result"]
+    started = []
+    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kw: started.append(args[1]))
+    Notebook(owner).write("projects/pending.md", "# Pending\n\nNot published.")
+    assert ask(owner, "inbox", known=first["generation"])["result"]["unchanged"]
+    assert started == [reader.REMOTE_PAGE]
+    assert "pending.md" not in json.dumps(ask(owner, "directory", generation=first["generation"]))
+    now = reader._now()
+    monkeypatch.setattr(reader, "_now", lambda: now + 901)
+    assert ask(owner, "inbox")["code"] == "preparing"
