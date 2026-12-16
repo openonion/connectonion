@@ -25,7 +25,9 @@ Match WIKI_RESULT by request_id. On success, result contains the same object as 
 | projects | Project metadata and inferred_projects. The client draws timeline, list and board. |
 | records, people | Page metadata, paged. records accepts category including orgs, skills and sessions. |
 | search | Required query, optional category. Case-insensitive substring over visible title and text. |
-| page | Required record path from a list. Returns record and cited source_context. |
+| page | Required record path from a list. Returns record, cited source_context, and tasks: the Tasks about that page as `{id, title, status, asking, reason}`, open or closed. |
+| todo | What waits on the owner, read live (no generation): `cards`, each `{id, kind, title, question, options, reason, bot, task, revision, asked_at, message}`. `kind` is approval, decision or collaboration; an approval of a night draft adds `draft: {id, version, revision, to, cc, subject, body}`, the words that will go out. Their generation is a token of the answer, not a snapshot to pin. Nothing else is a To Do card: progress and handled threads are not. |
+| history | What the owner answered, newest first, read live: `items`, each `{card, kind, title, answer, answered_by, device, answered_at, task, message}`. Optional before (an answered_at) and limit 1–200. |
 | source | Required record and id. Only an excerpt cited on that page and retained in this generation is available. |
 | graph, changes, agenda, settings | Graph, recent changes, calendar and tasks, or saved preferences. Local-only fields may be absent or null remotely. |
 | shell, details | Existing reader's initial data and deferred metadata as JSON. Merge records by path and load full bodies with page. |

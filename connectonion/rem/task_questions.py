@@ -65,6 +65,8 @@ def sent_draft(root, saved):
         if not task_records._summary(task["history"])["asking"]:
             task["history"].append(task_records._history_line(None, "owner", "done", {"draft": saved["id"]}))
         task_records._save(root, task)
+    from .todo import close_sent
+    close_sent(root, saved)
 
 
 def session_questions(root, session_id):
@@ -132,7 +134,7 @@ def runtime_ask(root, session_id, event):
         return _card(task_records.read(root, task["id"]))
 
 
-def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, wait=WRITE_WAIT_SECONDS):
+def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, device=None, wait=WRITE_WAIT_SECONDS):
     """Save one answer. A Bot keeps its Task while it continues working."""
     with maintenance_lock(root, wait=wait):
         task = task_records.read(root, task_id)
@@ -148,7 +150,7 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
         latest = datetime.fromisoformat(task["history"][-1]["at"])
         at = max(datetime.now(timezone.utc), latest + timedelta(seconds=1))
         at = at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        fields = {"q": card["q"], "value": option}
+        fields = {"q": card["q"], "value": option, "device": device}
         runtime = bool(card.get("request"))
         if runtime and not chat:
             io = approval_io(card["session"]) if approval_io else None

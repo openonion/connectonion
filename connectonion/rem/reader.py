@@ -648,7 +648,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     from .calendar import upcoming
     data['calendar'] = upcoming(root, records, owner) if local else None
     # His open to-dos as the night saved them (#3087); a shared page carries none.
-    from .todos import read as read_todos
+    from .microsoft_todo import read as read_todos
     data['todos'] = read_todos(root) if local else None
     from .weather import read as read_weather
     data['weather'] = read_weather(root) if local else None  # the forecast is for his place: his own reader only
@@ -1246,7 +1246,7 @@ def _render(root: Path, build: str, as_of: str | None = None) -> tuple[dict, str
         texts = {SHARED_PAGE: _page(full, live=False, compact=True)}
     elif build == "remote":
         from .calendar import upcoming
-        from .todos import read as read_todos
+        from .microsoft_todo import read as read_todos
         from .tags import privacy_marks
         full["shared"] = False  # The remote owner can open Agenda and To-do.
         full["calendar"] = upcoming(root, full["records"], full["owner"])

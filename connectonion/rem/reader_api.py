@@ -60,6 +60,11 @@ class Source(Page):
     id: str = Field(min_length=1, max_length=512)
 
 
+class History(Empty):
+    before: str = Field(default="", max_length=64, description="Page back: answers before this time.")
+    limit: int = Field(default=50, ge=1, le=200)
+
+
 # Each name has one schema for query parameters and signed params.
 VIEWS = {
     "capabilities": Empty,
@@ -81,6 +86,9 @@ VIEWS = {
     "settings": View,
     "graph": View,
     "agenda": View,
+    # Live, not pinned to a generation: an answer leaves To Do in the same request (#3765).
+    "todo": Empty,
+    "history": History,
 }
 FIELDS = {
     "today": (
@@ -267,6 +275,14 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         raise APIError(400, "invalid", "Invalid REM query parameters.") from error
     if name == "capabilities":
         return {"version": 1, "resources": list(VIEWS), "read_only": True}
+    if name in ("todo", "history"):
+        from . import todo
+        from .service import now
+        result = ({"cards": todo.todo(root)} if name == "todo"
+                  else {"items": todo.history(root, validated.before or None, validated.limit)})
+        # A token of these answers, so a client can tell an unchanged list from a new one.
+        token = hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()[:24]
+        return {**result, "generation": token, "as_of": now().isoformat()}
     full, generation = _snapshot(root, remote, validated.generation, inbox=name == "inbox")
     if isinstance(validated, Inbox) and validated.known == generation:
         result = {"unchanged": True}
@@ -278,6 +294,9 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
                 result = {"encoding": "gzip+base64", "data": base64.b64encode(gzip.compress(raw, 3, mtime=0)).decode()}
     else:
         result = _project(full, name, validated)
+        if type(validated) is Page:
+            from .todo import tasks_about
+            result["tasks"] = tasks_about(root, validated.record)
     if remote and name == "shell":
         result.pop("root", None)
         result.pop("root_display", None)
@@ -307,7 +326,7 @@ def _response_schema(name: str) -> dict:
         "project_list": {"records": items},
         "brief": {},
         "questions": {},
-        "page": {"record": _object(**row["properties"], text=text), "source_context": obj},
+        "page": {"record": _object(**row["properties"], text=text), "source_context": obj, "tasks": items},
         "source": {"id": text, "context": obj},
         "memory": {
             "categories": {"type": "array", "items": text},
@@ -322,6 +341,10 @@ def _response_schema(name: str) -> dict:
         "agenda": {"calendar": {"type": ["object", "null"]}, "todos": {"type": ["object", "null"]}},
         "settings": {"language": text, "owner_language": text},
     }
+    if name == "todo":
+        return _object(generation=text, as_of=text, cards=items)
+    if name == "history":
+        return _object(generation=text, as_of=text, items=items)
     listing = {"items": {"type": "array", "items": row}, "total": {"type": "integer"}}
     return _object(generation=text, as_of=text, **fields.get(name, listing))
 
