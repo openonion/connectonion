@@ -4077,7 +4077,11 @@ refused round inside an accepted investigation stays in the ledger with the
 sources no later round read (Corin Marsh's and Briar's, 2026-10-10 and 10-12), and
 the daily row shows it as `refused_rounds`.
 
-**Retries.** Every later run of the day retries ledger pages neither refused
+**Retries.** Only Markdown pages in a REM category enter the page retry queue.
+Older ledgers may contain parked reply draft IDs. REM skips those entries without
+deleting the drafts or changing their history.
+
+Every later run of the day retries ledger pages neither refused
 nor retried in the last 20 hours, oldest refusal first: from the held material when a sync refused it, otherwise by the
 page's own investigator. A page refused three times on the same material waits
 for new material, so a refusal that will always happen does not cost a turn a
