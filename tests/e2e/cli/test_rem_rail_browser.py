@@ -366,3 +366,13 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
         if not sent:
             assert "not sent" in page.locator(".bot-compose [role=status]").inner_text()
     page.close()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_bot_question_precedes_correspondence(browser, tmp_path, monkeypatch, width):
+    page = _page(browser, _open(tmp_path, monkeypatch), width, 844, "#view=open")
+    page.evaluate("setPrivacy('cover')", isolated_context=False)
+    question = page.locator(".task-questions").first
+    question.wait_for(timeout=3000)
+    assert question.bounding_box()["y"] < page.locator(".bau-dirs").bounding_box()["y"]
+    page.close()
