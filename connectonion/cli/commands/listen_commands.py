@@ -263,13 +263,58 @@ def version_line(name: str, inbox: Inbox, pid, *, installed: Optional[str]) -> s
     return ""
 
 
+def _lock_holder_pid(inbox: Inbox) -> Optional[int]:
+    """The pid a listener wrote inside listen.lock, from before listen.pid (#3702).
+
+    Those releases wrote the bare pid into the lock file, so it is the only
+    place naming the process that actually holds the lock. Windows keeps the
+    locked byte unreadable to every other process, so this answers on posix.
+    """
+    try:
+        return int(inbox.lock.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _stop_listener(name: str, inbox: Inbox, pid: int) -> Optional[int]:
+    """SIGTERM the listener `pid`; return the pid that was signalled, or None.
+
+    listen.pid can name a listener that is already gone: one started by an
+    older co holds the lock without recording its pid there. Those releases
+    wrote it inside listen.lock, so look for the real holder instead of
+    crashing with its traceback and leaving the old listener running.
+    """
+    import signal
+    try:
+        os.kill(pid, signal.SIGTERM)
+        return pid
+    except ProcessLookupError:
+        holder = _lock_holder_pid(inbox)
+        if not holder or holder <= 0:
+            errors.print(f"listen.pid names pid {pid}, which is gone, and {inbox.lock.name} names "
+                         f"no pid this co can read. Find the listener with `lsof {inbox.lock}` and "
+                         f"stop it, then run `co {name} listen`.", style="red")
+            return None
+        inbox.log(f"listen.pid named {pid}, which is gone; stopping {holder} from listen.lock")
+        try:
+            os.kill(holder, signal.SIGTERM)
+        except ProcessLookupError:
+            errors.print(f"pid {holder} in {inbox.lock.name} is gone too, yet the lock is held. "
+                         f"Find the listener with `lsof {inbox.lock}` and stop it, then run "
+                         f"`co {name} listen`.", style="red")
+            return None
+        return holder
+
+
 def _restart_listener(name: str, inbox: Inbox) -> None:
     """`listen --restart`: stop the running listener, start one in the background."""
-    import signal
     pid = inbox.listener_pid()
     if pid and pid > 0:
+        stopped = _stop_listener(name, inbox, pid)
+        if stopped is None:
+            sys.exit(1)
+        pid = stopped
         inbox.log(f"stopped by listen --restart (pid {pid})")
-        os.kill(pid, signal.SIGTERM)
         for _ in range(100):  # up to 10s for it to let go of the lock
             if inbox.listener_pid() is None:
                 break
