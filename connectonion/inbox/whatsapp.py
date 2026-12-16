@@ -85,6 +85,9 @@ SEND_TIMEOUT_SECONDS = 30.0
 # sending a message somebody was told had failed — and may have sent again.
 ABANDONED_AFTER_SECONDS = SEND_TIMEOUT_SECONDS + 5.0
 _SEND_POLL = 0.05
+# How long a held lock may go without a recorded pid before the listener
+# holding it counts as one from before pids were recorded (#3732).
+_PID_WAIT_SECONDS = 1.0
 
 
 def _sdk():
@@ -156,6 +159,22 @@ def outdated_message() -> str:
     installed, _ = _neonize_versions()
     return (f"WhatsApp rejected this client as outdated (405): the bundled WhatsApp protocol "
             f"(neonize {installed or 'unknown'}) is too old. Upgrade: {UPGRADE}")
+
+
+def _answer_error(name: str, payload: dict, error: str) -> str:
+    """The listener's error, unless it is the bare key a too-old listener gives.
+
+    A listener from before pictures and files reads every request as text and
+    fails on the missing key before sending anything, so its whole answer is
+    `'text'` (#3001, #3732). The version check before queueing cannot see every
+    such listener (one with no recorded pid, or a second one still draining the
+    same outbox), so the answer itself is read too: a request with no text that
+    comes back as `'text'` was taken by a listener that does not know its kind.
+    """
+    if error == "'text'" and "text" not in payload:
+        return (f"the listener that took this is from before pictures and files and read it as text, "
+                f"so nothing was sent. Next: co {name} listen --restart")
+    return error
 
 
 def _sending_failed(exc: Exception) -> str:
@@ -1351,13 +1370,23 @@ class WhatsApp:
 
         inbox = Inbox(self.name)
         pid = inbox.listener_pid()
-        if pid is None or pid < 0:
+        # -1 is a lock that is held with no pid written anywhere. A listener of
+        # this release writes listen.pid the moment it takes the lock, so that
+        # lasts an instant; one that stays is a listener from before listen.pid
+        # and listener.json, which is older than any `since` here. It used to be
+        # waved through, and it answered a picture with only "'text'" (#3732).
+        deadline = time.monotonic() + _PID_WAIT_SECONDS
+        while pid is not None and pid < 0 and time.monotonic() < deadline:
+            time.sleep(_SEND_POLL)
+            pid = inbox.listener_pid()
+        if pid is None:
             return
-        version = inbox.listener_version(pid)
+        version = inbox.listener_version(pid) if pid >= 0 else None
         if version and Version(version) >= Version(since):
             return
         running = f"runs {version}" if version else "started before version tracking"
-        raise RuntimeError(f"the running listener (pid {pid}) {running}, older than {since}, and cannot "
+        which = f"pid {pid}" if pid >= 0 else "pid not recorded"
+        raise RuntimeError(f"the running listener ({which}) {running}, older than {since}, and cannot "
                            f"{what}; nothing was sent. Next: co {self.name} listen --restart")
 
     def render(self, text: str) -> str:
@@ -1447,7 +1476,7 @@ class WhatsApp:
                     "listener rather than opening a second one. Next: co whatsapp listen"
                 )
         if result.get("error"):
-            raise RuntimeError(result["error"])
+            raise RuntimeError(_answer_error(self.name, payload, result["error"]))
         return result
 
     def _drain_outbox(self, inbox: Inbox, stop: threading.Event) -> None:
