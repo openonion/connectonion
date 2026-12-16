@@ -143,7 +143,17 @@ reviewed inputs. Unchanged evidence skips explicit publish, and a correction,
 new source revision, or `--rebuild` permits a new synthesis. If fresh evidence
 leaves the published Markdown byte-identical, use `fleet publish FILE --reviewed TOKEN
 --version VERSION --no-change "REASON"` to record the reviewed inputs and reason
-locally without creating a revision. A failed or deferred review stays due. The preview does
-not run the nightly Abstract model, assign collection across devices, manage
-failover, or promote fleet Markdown into the normal REM reader. #3627 is
-needed to coordinate a shared mailbox before collection and extraction.
+locally without creating a revision. A failed or deferred review stays due. Fleet publication does
+not run the nightly Abstract model, manage failover, or promote fleet Markdown
+into the normal REM reader. Use the separate collector commands below to
+coordinate a shared Gmail account before collection and extraction.
+
+## Share one Gmail collection schedule
+
+This preview uses two owner-verified computers and a single Gmail subscription per notebook. Set up both computers with the same Google account. Confirm that the original collector's cursor is the one you want to continue. The standby's earlier progress is replaced on takeover. Keep your notebooks backed up.
+
+1. On the standby run `co rem fleet collector bind --peer "$FIRST" --initial "$FIRST"`. On the first computer run `co rem fleet collector bind --peer "$STANDBY" --initial "$FIRST"`. Both schedules pause Gmail. Other subscriptions remain available.
+2. On the standby run `co rem fleet collector grant --file start.bundle`. Move the encrypted file to the first computer and run `co rem fleet collector accept --file start.bundle`. Check `co rem fleet collector status` on both. The initial grant leaves the first computer's progress intact.
+3. To switch, confirm the receiving device policy permits sensitive storage (`store_level: sensitive`) and no sharing restrictions apply. The default personal storage level cannot accept private mail checkpoints. Finish or discard any outstanding native batch, then grant on the active computer and accept on the other. Use a new filename each time. To recover a lost grant, grant again while paused. The old grant cannot be used after a later handoff.
+
+Grant stops acquisition before writing the file. It carries the Gmail cursor, pending message headers and the last saved extraction, which can contain private details. Only transfer to another trusted computer allowed to hold that content. Credentials stay local. Normal fleet publication still governs sharing project results. A model call lost before its output was saved can cost another call. A changed batch needs fresh extraction. There is no automatic failover. Never restore one side's old collector state while the other is running.

@@ -29,12 +29,12 @@ def settings():
     return read_json(_path("night"), {"gmail": False, "peers": {}, "enabled": False})
 
 
-def enable(local, route=None):
+def enable(local, route=None, *, outlook=False):
     config = settings()
     if config.get("local", local) != local:
         raise RemError("Local identity changed. Disable nightly checks before enrolling again.")
     if route is None:
-        config["gmail"] = True
+        config["outlook" if outlook else "gmail"] = True
     else:
         config["peers"][route["peer"]] = route
     job = DeviceNight().schedule()
@@ -68,7 +68,9 @@ def _check(args):
         if process.returncode == -9:
             reason = "timed out"
         elif "fresh signed cards" in output:
-            reason = "missing or expired Gmail cards"
+            reason = "missing or expired device cards"
+        elif "revoked" in output:
+            reason = "device revoked"
         elif "Gmail" in output:
             reason = "Gmail unavailable"
         elif "Missing or oversized device reply" in output:
@@ -77,8 +79,8 @@ def _check(args):
     return json.loads(output)
 
 
-def _scan(check):
-    result = check(["scan"])
+def _scan(check, outlook=False):
+    result = check(["scan", "--outlook"] if outlook else ["scan"])
     if not result["ok"]:
         return result
     data = result["data"]
@@ -91,11 +93,14 @@ def _verify(route, check):
     args = ["verify", route["peer"], "--ssh", route["ssh"], "--remote-co", route["remote_co"]]
     if route["ssh_only"]:
         args.append("--ssh-only")
+    if route.get("outlook"):
+        args.append("--outlook")
     result = check(args)
     if not result["ok"]:
         return {"peer": route["peer"], **result}
     return {"peer": route["peer"], "ok": True, "sealed_ping": result["data"]["sealed_ping"],
-            "same_google_account": result["data"]["same_google_account"]}
+            "same_google_account": result["data"]["same_google_account"],
+            "same_microsoft_account": result["data"].get("same_microsoft_account")}
 
 
 def run(local, *, scheduled=False, check=_check):
@@ -107,8 +112,9 @@ def run(local, *, scheduled=False, check=_check):
         result.update(ok=False, reason="Local identity changed. Re-enroll before checking devices.")
     else:
         gmail = _scan(check) if config["gmail"] else None
+        outlook = _scan(check, True) if config.get("outlook") else None
         peers = [_verify(route, check) for route in config["peers"].values()]
-        ok = (gmail is None or gmail["ok"]) and all(row["ok"] for row in peers)
-        result.update(ok=ok, gmail=gmail, peers=peers)
+        ok = (gmail is None or gmail["ok"]) and (outlook is None or outlook["ok"]) and all(row["ok"] for row in peers)
+        result.update(ok=ok, gmail=gmail, outlook=outlook, peers=peers)
     write_json(_path("last"), result)
     return result

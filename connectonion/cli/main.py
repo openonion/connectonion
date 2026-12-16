@@ -491,10 +491,13 @@ def deploy(
 @app.command(epilog="Example:  co auth  |  co auth status  |  co auth google  |  co auth notion  |  co auth asana")
 def auth(service: Optional[str] = typer.Argument(None, help="login, status, logout, or a service: google, microsoft, notion, feishu, lark, slack, asana"),
          scopes: Optional[str] = typer.Option(None, "--scopes", help="Google: comma-separated limited scopes. Default: Gmail, Calendar, Drive and YouTube."),
-         app_id: Optional[str] = typer.Option(None, "--app-id", metavar="cli_…",
-                                              help="Feishu/Lark: authorize an application you already have, keeping its groups and permissions"),
+         app_id: Optional[str] = typer.Option(None, "--app-id", metavar="APP_ID",
+                                              help="Feishu/Lark application, or your Microsoft public client ID with --read-only."),
+         tenant: Optional[str] = typer.Option(None, "--tenant", help="Microsoft directory ID for --read-only --app-id."),
+         read_only: bool = typer.Option(False, "--read-only",
+                                        help="Microsoft mail reader only. User.Read, Mail.Read, Mail.Read.Shared, offline_access. No send or write."),
          core: bool = typer.Option(False, "--core",
-                                   help="Microsoft: mail, calendar, contacts and people only, not OneNote, OneDrive, Teams and To Do"),
+                                   help="Microsoft: mail, calendar, contacts and people, including write and send. Default also includes OneNote, OneDrive, Teams and To Do."),
          paste: bool = typer.Option(False, "--paste",
                                     help="Asana: paste a token you make yourself instead; the co browser is not used at all. "
                                          "Notion: paste a token instead of the browser sign-in")):
@@ -505,7 +508,13 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
     if paste and service not in ("asana", "notion"):
         print("--paste is only supported for Asana and Notion. Next: co auth asana --help")
         raise typer.Exit(2)
-    if app_id is not None and service not in ("feishu", "lark"):
+    if (tenant or read_only) and (service != "microsoft" or not read_only or core):
+        print("Use co auth microsoft --read-only without --core.")
+        raise typer.Exit(2)
+    if read_only and bool(app_id) != bool(tenant):
+        print("Supply both --app-id and --tenant for a Microsoft public client.")
+        raise typer.Exit(2)
+    if app_id is not None and service not in ("feishu", "lark") and not read_only:
         print("--app-id is only supported for Feishu and Lark. Next: co auth feishu --help")
         raise typer.Exit(2)
     if core and service != "microsoft":
@@ -516,7 +525,7 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
         handle_google_auth(scopes=scopes)
     elif service == "microsoft":
         from .commands.auth_commands import handle_microsoft_auth
-        handle_microsoft_auth(core=core)
+        handle_microsoft_auth(core=core, read_only=read_only, app_id=app_id, tenant=tenant)
     elif service in ("feishu", "lark"):
         from .commands.feishu_auth import handle_feishu_auth
         handle_feishu_auth(brand=service, app_id=app_id)
@@ -3806,9 +3815,21 @@ def outlook_send(
     handle_outlook_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach, at=at, draft=draft)
 
 
-@outlook_app.command("inbox", rich_help_panel="Mail", epilog="Example:  co outlook inbox --unread -n 20")
+@outlook_app.command("folders", rich_help_panel="Mail", epilog="Example:  co outlook folders --mailbox quotes@example.com --json")
+def outlook_folders(
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Delegated mailbox address."),
+    json_output: bool = typer.Option(False, "--json", help="Folder paths, IDs and counts."),
+):
+    """List folders and subfolders. Read-only."""
+    from .commands.outlook_commands import handle_outlook_folders
+    handle_outlook_folders(mailbox, json_output)
+
+
+@outlook_app.command("inbox", rich_help_panel="Mail", epilog="Example:  co outlook inbox --unread -n 20  |  co outlook inbox --mailbox quotes@example.com --folder Inbox/Quotes --since 1d --json")
 def outlook_inbox(
-    last: int = typer.Option(10, "--last", "-n", help="How many emails to show"),
+    last: Optional[int] = typer.Option(None, "--last", "-n", min=1, help="Newest N. Defaults to 10, or all pages for --folder or --mailbox with --since."),
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Delegated mailbox address (read only)."),
+    folder: Optional[str] = typer.Option(None, "--folder", help="Path from co outlook folders, e.g. Inbox/Quotes."),
     unread: bool = typer.Option(False, "--unread", "-u", help="Only unread emails"),
     since: str = typer.Option(
         None, "--since", metavar="30d|2026-06-01",
@@ -3821,34 +3842,39 @@ def outlook_inbox(
 ):
     """List recent emails in your Outlook inbox. Read-only."""
     from .commands.outlook_commands import handle_outlook_inbox
-    handle_outlook_inbox(last=last, unread=unread, since=since, until=until,
-                         json_output=json_output)
+    options = {"mailbox": mailbox, "folder": folder} if mailbox is not None or folder is not None else {}
+    if last is None and not (options and since):
+        last = 10
+    handle_outlook_inbox(last=last, unread=unread, since=since, until=until, json_output=json_output, **options)
 
 
 @outlook_app.command("read", rich_help_panel="Mail", epilog="Example:  co outlook read 3 --listing <listing-id>")
 def outlook_read(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
-    mark_read: bool = typer.Option(False, "--mark-read", help="Mark the email as read after showing it"),
+    json_output: bool = typer.Option(False, "--json", help="One Graph message, including body, immutable ID and link."),
+    mark_read: bool = typer.Option(False, "--mark-read", help="Mark as read after showing it (own mailbox only)"),
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
 ):
     """Show one email's body without changing its unread state. Read-only unless --mark-read."""
     from .commands.outlook_commands import handle_outlook_read
-    handle_outlook_read(email_id, mark_read=mark_read, listing=listing)
+    handle_outlook_read(email_id, mark_read=mark_read, listing=listing, mailbox=mailbox, json_output=json_output)
 
 
 @outlook_app.command("download", rich_help_panel="Mail", epilog="Example:  co outlook download 3 --listing <listing-id> --to ./attachments")
 def outlook_download(
     email_id: str = typer.Argument(..., help="Full message ID, or row # together with --listing ID"),
-    out_dir: str = typer.Option(".", "--to", help="Directory to save attachments into"),
+    out_dir: str = typer.Option(".", "--to", "--dir", help="Directory to save attachments into"),
     include_inline: bool = typer.Option(
         False, "--include-inline",
         help="Also save embedded signature images and logos (skipped by default)",
     ),
+    mailbox: Optional[str] = typer.Option(None, "--mailbox", help="Same delegated address used by inbox."),
     listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed beside row numbers; required when using a number"),
 ):
     """Save an email's attachments to disk. Writes files into --to (default: this directory)."""
     from .commands.outlook_commands import handle_outlook_download
-    handle_outlook_download(email_id, out_dir, include_inline=include_inline, listing=listing)
+    handle_outlook_download(email_id, out_dir, include_inline=include_inline, listing=listing, mailbox=mailbox)
 
 
 @outlook_app.command("reply", rich_help_panel="Send", epilog="Examples:  co outlook reply 3 \"Sounds good\" --listing <listing-id>  |  "

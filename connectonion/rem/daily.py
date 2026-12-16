@@ -25,7 +25,7 @@ from .config import read_config
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 from .investigate import NothingFound, NothingNew, investigate
 from .page_runs import added_counts
-from .service import mail_client, notebook_today, now, run_logs, run_sync, status, subscriptions
+from .service import collection_sources as subscriptions, mail_client, notebook_today, now, run_logs, run_sync, status
 
 # At most this many calls for the first run's portion. It was "everything but
 # two", which at the old cap of 6 meant 4; at the default cap of 50 it would
@@ -246,6 +246,11 @@ def run_daily(root: Path, *, days: int = 30, scheduled: bool = False,
         result['same_person'] = early + _same_person(root, config, left, say)
     changed = [*(maintenance.get('changed') or []), *((result.get('run') or {}).get('changed') or [])]
     _translate_changed(root, config, maintenance, changed, translate_one, say)
+    if scheduled and result.get("outcome") in ("completed", "no_change"):
+        from . import briefings
+        with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+            if summary := briefings.scheduled(root):
+                result["briefings"] = summary
     return _record_scheduled_result(root, result, scheduled)
 
 

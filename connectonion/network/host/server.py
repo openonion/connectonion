@@ -532,6 +532,7 @@ def _create_route_handlers(
         "connect_auth": partial(authenticate_connect, replay_check=replay_check),
         "replay": replay_check,
         "ws_input": handle_ws_input,
+        "bot_agent": create_agent if create_agent.per_session else None,
         "ws_exec": handle_ws_exec,
         # Every connection with a session open, so a turn started on one
         # device streams to the others (#1606).

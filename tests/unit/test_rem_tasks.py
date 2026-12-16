@@ -727,3 +727,18 @@ def test_a_bot_decision_returns_to_the_receipted_native_thread(task_notebook, fa
     assert requests["thread/resume"]["threadId"] == receipt["session_id"]
     assert requests["turn/start"]["cwd"] == receipt["cwd"]
     assert "Which slot?\nThursday" in _turn_prompt(fake_codex)
+
+
+def test_no_local_worker_for_remote_bot(task_notebook, monkeypatch):
+    from connectonion.rem import bots, tasks, remote_bot
+    root = task_notebook
+    local, peer = "0x" + "1" * 64, "0x" + "2" * 64
+    monkeypatch.setattr(bots, "host_binding", lambda _: {"address": local, "directory": str(root.parent)})
+    monkeypatch.setattr(remote_bot, "peers", lambda *args: [peer])
+    monkeypatch.setattr(remote_bot, "dispatch", lambda *args: True)
+    bots.provision(root)
+    bots.configure(root, "bots/code", "codex", "", "", peer)
+    receipt = tasks.reserve(root, dict(key="k", keys=["k"], title="task", text="task"), bot="bots/code")
+    monkeypatch.setattr(tasks, "_in_tmux", lambda *args: pytest.fail("local worker started"))
+    with pytest.raises(RemError, match="Host"):
+        tasks.start(root, receipt["id"])

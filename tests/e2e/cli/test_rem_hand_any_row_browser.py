@@ -71,7 +71,7 @@ def live(tmp_path, monkeypatch, request):
     root, identity = tmp_path / "rem", tmp_path / "co"
     identity.mkdir()
     _notebook(root)
-    if getattr(request, "param", None) == "bots":
+    if getattr(request, "param", None) in ("bots", "paired"):
         from connectonion.rem import bots
         from connectonion.rem.files import Notebook
         bots.provision(root)
@@ -79,6 +79,10 @@ def live(tmp_path, monkeypatch, request):
         book = Notebook(root)
         path = "projects/fernhill.md"
         book.write(path, book.read(path).replace("## Open threads\n", "## Open threads\n- You owe Fern a reply about Tuesday.\n"))
+    if getattr(request, "param", None) == "paired":
+        from connectonion.rem import reader
+        monkeypatch.setattr(reader, "_spawn_refresh", lambda *args: False)
+        assert reader.refresh(root)
     cookie = "co_rem=" + live_host.reader_token(identity)
     call, errors = _host(root, identity), []
 
@@ -212,3 +216,42 @@ def test_recommended_bot_card_opens_chat_and_saves_runtime(live):
     chat.get_by_role("button", name="Save").click()
     expect(chat.get_by_role("status")).to_have_text("Saved")
     assert "model: sonnet" in (root / "bots/correspondence.md").read_text()
+
+
+@pytest.mark.parametrize("live", ["paired"], indirect=True)
+def test_paired_host_selector_survives_reload_and_revocation(live, monkeypatch):
+    from connectonion.rem import bots, remote_bot, reader
+    page, root = live
+    monkeypatch.setattr("connectonion.rem.policy_own.this_device", lambda: "devices/laptop")
+    local, peer = "0x" + "1" * 64, "0x" + "2" * 64
+    owned = [peer]
+    monkeypatch.setattr(bots, "host_binding", lambda _: {"address": local, "directory": str(root.parent)})
+    monkeypatch.setattr(remote_bot, "peers", lambda *args: owned)
+    probes = []
+    monkeypatch.setattr(remote_bot, "dispatch", lambda *args: probes.append(args) or True)
+
+    def open_settings(width):
+        page.goto("about:blank")
+        reader._cached(root, "current.json").unlink(missing_ok=True)
+        assert reader.refresh(root)
+        page.set_viewport_size({"width": width, "height": 844})
+        page.goto(BASE + "/rem#r=bots%2Fcorrespondence")
+        page.locator(".bot-head button").last.click(timeout=5000)
+        control = page.locator(".bot-panel .bot-settings:visible select").first
+        assert control.is_visible()
+        if SHOTS:
+            page.screenshot(path=str(Path(SHOTS) / f"bot-host-{width}-{len(owned)}.png"))
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        return control
+
+    control = open_settings(1440)
+    control.select_option(peer, timeout=5000)
+    page.locator(".bot-panel .bot-settings:visible button").click()
+    page.locator('.bot-panel .bot-settings:visible [role=status]').filter(has_text="Saved").wait_for(timeout=5000)
+    assert probes[0][3]["device"] == peer
+    assert open_settings(390).input_value() == peer
+    owned.clear()
+    control = open_settings(390)
+    assert control.input_value() == peer
+    assert control.locator("option:checked").get_attribute("disabled") is not None
+    assert page.locator(".bot-panel .bot-settings:visible button").is_disabled()

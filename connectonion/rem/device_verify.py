@@ -24,7 +24,7 @@ def check_cards(mailbox, local, peer, *, now=None):
     # Daily scans can run on either side of the previous day’s slot.
     for key in (local, peer):
         if key not in cards or now - cards[key]["seen"] >= timedelta(hours=36):
-            raise RemError("Both devices need fresh signed cards in the same Gmail. Run co rem devices scan on both.")
+            raise RemError("Both devices need fresh signed cards in the same account. Run co rem devices scan on both.")
     return account
 
 
@@ -86,6 +86,8 @@ def verify(keys, peer, account, target, remote_co="co"):
                'PATH="$HOME/.local/bin:$PATH" ' + remote_co + ' rem devices respond ' + keys["address"]]
     if account is None:
         command[-1] += " --ssh-only"
+    elif account.startswith("microsoft:"):
+        command[-1] += " --outlook"
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as ssh:
         deadline = Timer(60, ssh.kill)
         deadline.daemon = True
@@ -96,4 +98,6 @@ def verify(keys, peer, account, target, remote_co="co"):
         deadline.cancel()
     if ssh.returncode:
         raise RemError("Remote device check failed.")
-    return {"local": keys["address"], "peer": peer, "same_google_account": True if account else None, "sealed_ping": True}
+    return {"local": keys["address"], "peer": peer, "sealed_ping": True,
+            "same_google_account": True if account and account.startswith("google:") else None,
+            "same_microsoft_account": True if account and account.startswith("microsoft:") else None}

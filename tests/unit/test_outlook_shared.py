@@ -1,0 +1,168 @@
+"""Read-only shared mailbox pilot, #3738. All Graph requests are synthetic."""
+import json
+from unittest.mock import Mock
+
+import httpx
+import pytest
+from typer.testing import CliRunner
+
+from connectonion.cli.commands import auth_commands, outlook_commands
+from connectonion.cli.main import app
+from connectonion.provider_credentials import ProviderCredentials, ProviderCredentialError, refresh_credentials
+from connectonion.useful_tools.outlook import Outlook
+
+MAILBOX = "quotes@example.test"
+ROOT = f"/users/{MAILBOX}"
+APP_ID = "00000000-0000-0000-0000-000000000001"
+SCOPES = "User.Read Mail.Read Mail.Read.Shared"
+MESSAGE = {"id": "graph-id", "internetMessageId": "<mail@example.test>", "webLink": "https://example.test/a",
+           "parentFolderId": "child", "hasAttachments": True, "receivedDateTime": "2026-12-02T00:00:00Z"}
+
+
+@pytest.fixture
+def outlook(monkeypatch):
+    client = Outlook.__new__(Outlook)
+    client._credentials = ProviderCredentials("microsoft", {"MICROSOFT_SCOPES": SCOPES,
+                                                           "MICROSOFT_EMAIL": "reader@example.test"})
+    client._allow_external_attachments = True
+    monkeypatch.setattr(outlook_commands, "_outlook", lambda: client)
+    monkeypatch.setattr(outlook_commands, "resolve_provider_credentials", lambda key: client._credentials)
+    return client
+
+
+def invoke(*args):
+    result = CliRunner().invoke(app, ["outlook", *args, "--mailbox", MAILBOX])
+    assert result.exit_code == 0, (result.output, result.exception)
+    return result.stdout
+
+
+def test_paths_and_unbounded_window(outlook):
+    calls = []
+    def graph(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+        if path == ROOT + "/mailFolders":
+            return {"value": [{"id": "i", "displayName": "Inbox", "childFolderCount": 1}]}
+        if path.endswith("/childFolders"):
+            return {"value": [{"id": "child", "displayName": "Auto Quotes"}]}
+        if path == ROOT + "/mailFolders/child/messages":
+            return {"value": [dict(MESSAGE, id=str(n)) for n in range(10)],
+                    "@odata.nextLink": outlook.GRAPH_API_URL + path + "?skip=10"}
+        assert path == ROOT + "/mailFolders/child/messages?skip=10"
+        return {"value": [MESSAGE]}
+    outlook._request = graph
+    paths = json.loads(invoke("folders", "--json"))
+    assert [row["path"] for row in paths] == ["Inbox", "Inbox/Auto Quotes"]
+    rows = json.loads(invoke("inbox", "--folder", "Inbox/Auto Quotes", "--since", "2026-12-01",
+                             "--until", "2026-12-04", "--json"))
+    assert len(rows) == 11
+    assert rows[-1]["folderPath"] == "Inbox/Auto Quotes"
+    for key in ("internetMessageId", "webLink", "parentFolderId", "hasAttachments", "id"):
+        assert rows[-1][key] == MESSAGE[key]
+    assert all(method == "GET" for method, _, _ in calls)
+    assert all(c[2]["headers"]["Prefer"] == 'IdType="ImmutableId"' for c in calls[-2:])
+    assert "receivedDateTime ge 2026-12-01" in calls[-2][2]["params"]["$filter"]
+    assert "params" not in calls[-1][2]
+
+
+def test_shared_json_read_no_side_effects(outlook):
+    outlook._request = Mock(return_value={**MESSAGE, "body": {"content": "hello"}})
+    assert json.loads(invoke("read", "graph-id", "--json"))["body"]["content"] == "hello"
+    assert outlook._request.call_args.args == ("GET", ROOT + "/messages/graph-id")
+    blocked = CliRunner().invoke(app, ["outlook", "read", "graph-id", "--mailbox", MAILBOX, "--mark-read"])
+    assert blocked.exit_code != 0
+    assert outlook._request.call_count == 1
+
+
+def test_download_item_attachment(outlook, tmp_path):
+    mime = b"Subject: Test\r\n\r\nmessage"
+    outlook._request = Mock(side_effect=[{"value": [
+        {"@odata.type": "#microsoft.graph.itemAttachment", "id": "forward", "name": "../invoice.msg"},
+        {"@odata.type": "#microsoft.graph.referenceAttachment", "id": "skip"}]}, mime])
+    invoke("download", "graph-id", "--dir", str(tmp_path))
+    assert (tmp_path / "invoice.eml").read_bytes() == mime
+    assert outlook._request.call_args.args == ("GET", ROOT + "/messages/graph-id/attachments/forward/$value")
+
+
+def test_shared_grant_required_before_network(outlook):
+    outlook._credentials.values["MICROSOFT_SCOPES"] = "Mail.Read"
+    outlook._request = Mock()
+    with pytest.raises(ValueError, match="Mail.Read.Shared"):
+        outlook.list_folders(mailbox=MAILBOX)
+    outlook._request.assert_not_called()
+
+
+def test_read_only_sign_in_does_not_open_broad_consent(monkeypatch):
+    monkeypatch.setattr(auth_commands, "load_api_key", lambda: "test")
+    response = Mock(status_code=200)
+    response.json.return_value = {"auth_url": "https://example.test/?state=s&scope=Mail.Read+Mail.Send"}
+    monkeypatch.setattr(auth_commands.requests, "get", Mock(return_value=response))
+    opened = Mock()
+    monkeypatch.setattr(auth_commands.webbrowser, "open", opened)
+    result = CliRunner().invoke(app, ["auth", "microsoft", "--read-only"])
+    assert result.exit_code == 1 and "read-only" in result.output
+    opened.assert_not_called()
+    assert "admin-consent" not in result.output
+
+
+def test_no_send_on_read_only_token(outlook, monkeypatch):
+    send = Mock()
+    monkeypatch.setattr(httpx, "request", send)
+    with pytest.raises(ValueError, match="co auth microsoft"):
+        outlook.send("to@example.test", "hello", "test")
+    send.assert_not_called()
+
+
+def test_tenant_sign_in_and_rotation(monkeypatch, tmp_path):
+    monkeypatch.setattr("connectonion.environment.selected_env_file", lambda: tmp_path / "keys.env")
+    saved = Mock()
+    monkeypatch.setattr(auth_commands, "_save_microsoft_to_env", saved)
+    monkeypatch.setattr("time.sleep", lambda t: None)
+    token = {"access_token": "a", "refresh_token": "r", "expires_in": 3600, "scope": SCOPES}
+    post = Mock(side_effect=[httpx.Response(200, json={"device_code": "d", "expires_in": 200, "interval": 5,
+                                                       "message": "Sign in with the test code."}),
+                             httpx.Response(400, json={"error": "authorization_pending"}),
+                             httpx.Response(200, json=token)])
+    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx, "get", Mock(return_value=httpx.Response(200, json={"mail": "r@example.test"})))
+    result = CliRunner().invoke(app, ["auth", "microsoft", "--read-only", "--app-id", APP_ID, "--tenant", APP_ID])
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert set(post.call_args_list[0].kwargs["data"]["scope"].split()) == {*SCOPES.split(), "offline_access"}
+    data = saved.call_args.args[1]
+    assert data["microsoft_email"] == "r@example.test"
+    from connectonion.provider_credentials import _validated_values
+    record = ProviderCredentials("microsoft", {})
+    record.values = _validated_values(record, data)
+    post = Mock(return_value=httpx.Response(200, json=dict(token, access_token="b", refresh_token="s")))
+    monkeypatch.setattr("connectonion.provider_credentials.publish_values", lambda *a, **k: None)
+    assert refresh_credentials(record, backend="unused", api_key="", post=post) == "b"
+    assert post.call_args.args[0] == f"https://login.microsoftonline.com/{APP_ID}/oauth2/v2.0/token"
+    assert record.get("REFRESH_TOKEN") == "s"
+    post.return_value = httpx.Response(200, json=dict(token, scope=SCOPES + " Mail.Send"))
+    with pytest.raises(ProviderCredentialError):
+        refresh_credentials(record, backend="unused", api_key="", post=post)
+    assert record.get("REFRESH_TOKEN") == "s"
+
+
+def test_plain_listing_cannot_be_used_for_a_different_mailbox(outlook, tmp_path, monkeypatch):
+    monkeypatch.setattr(outlook_commands, "LISTINGS", tmp_path)
+    token = outlook_commands._save_listing(outlook, [MESSAGE], MAILBOX)
+    with pytest.raises(ValueError, match="another account"):
+        outlook_commands._resolve_email_id(outlook, "1", listing=token)
+    assert outlook_commands._resolve_email_id(outlook, "1", listing=token, mailbox=MAILBOX) == MESSAGE["id"]
+
+
+@pytest.mark.parametrize("link", ["https://example.test/next", Outlook.GRAPH_API_URL + ROOT + "/mailFolders"])
+def test_invalid_pagination_never_leaks_or_loops(outlook, link):
+    outlook._request = Mock(return_value={"value": [], "@odata.nextLink": link})
+    with pytest.raises(ValueError):
+        outlook.list_folders(mailbox=MAILBOX)
+    assert outlook._request.call_count == 1
+
+
+def test_controlled_window_enforces_limit_and_unread(outlook):
+    outlook._request = Mock(return_value={"value": [MESSAGE, dict(MESSAGE, id="2")],
+                                           "@odata.nextLink": outlook.GRAPH_API_URL + "/next"})
+    rows = json.loads(invoke("inbox", "--unread", "--last", "1", "--since", "2026-12-01", "--until", "2026-12-04", "--json"))
+    assert len(rows) == 1
+    assert outlook._request.call_count == 1
+    assert "isRead eq false" in outlook._request.call_args.kwargs["params"]["$filter"]

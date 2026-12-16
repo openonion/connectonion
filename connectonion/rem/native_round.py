@@ -109,7 +109,7 @@ def prepare(root, config, *, scheduled, carry=None):
     _upkeep(root, "tidy", lambda: tidy(root, lock_held=True) and None)
     from .tags import migrate_privacy
     migrate_privacy(root)
-    sources = service.subscriptions(root)
+    sources = service.collection_sources(root)
     _upkeep(root, "projects", lambda: collect_projects(root, sources, lock_held=True) and None)
     _upkeep(root, "repositories", lambda: project_pages.sync_project_repositories(root, now=moment) and None)
     _upkeep(root, "languages", lambda: refresh(root) and None)
@@ -517,6 +517,8 @@ def prepare_batch(root, cursor, config, directory):
     batch = cursor["batch"]
     if batch["done"]:
         return None
+    from .mail_collector import fence
+    fence(root, batch.get("kind"), batch.get("collector_epoch"))
     if read_json(state_path(root, "progress.json"), {}) != batch["progress_before"]:
         raise RemError("Source progress changed between tasks; run co rem next --discard")
     if batch["record"]["extracted"] and batch["digested"] is None:
@@ -940,6 +942,10 @@ def finish(root, cursor):
     outcome = "failed" if blocked else "partial" if deferred else "completed"
     cursor["run"].update(outcome=outcome, finished_at=service.now().isoformat(), changed=cursor["changed"],
                          night=recent(root, nights=1)[0])
+    if cursor["slot"] and outcome == "completed":
+        from . import briefings
+        if summary := briefings.scheduled(root):
+            cursor["run"]["briefings"] = summary
     if reason := blocked or deferred:
         cursor["run"]["reason"] = reason
     write_json(state_path(root, f"runs/{cursor['run']['id']}.json"), cursor["run"])
@@ -1012,7 +1018,7 @@ def _stopped_mailboxes(root, job):
     # investigated reads each connected mailbox (by address, or by name when it has none).
     reads_mail = job["kind"] not in ("project", "skill") and not (job["kind"] == "retry" and job["entry"].get("material"))
     stopped = fetch_stalls.stopped(root) if reads_mail else {}
-    return {kind: why for kind, why in stopped.items() if kind in daily._clients(service.subscriptions(root))}
+    return {kind: why for kind, why in stopped.items() if kind in daily._clients(service.collection_sources(root))}
 
 
 def _prepare_job(root, cursor, config, directory):
@@ -1128,8 +1134,8 @@ def _prepare_investigation(root, cursor, job, directory):
         title, handles = investigate.page_handles(Notebook(root), record)
         return investigate.investigate(
             root, record, title, job.get("addresses") or handles, days=job.get("days", 30),
-            clients=fetch_stalls.labelled(daily._clients(service.subscriptions(root))),
-            subscriptions=service.subscriptions(root),
+            clients=fetch_stalls.labelled(daily._clients(service.collection_sources(root))),
+            subscriptions=service.collection_sources(root),
             sent_only=job["kind"] == "owner", rounds=job.get("rounds"), retry_refused=job.get("retry_refused", False),
             prepare_only=True, lock_held=True, directory=directory, stage_progress=preparation_stage)
     except investigate.NothingFound as error:
@@ -1433,6 +1439,8 @@ def _advance_batch(root, cursor, task, result):
                                             batch["selected_feedback"], task, result)
         batch["progress_before"] = batch["updated"]
     if task["handler"] == "extract" and not result.get("discarded"):
+        from .mail_collector import remember
+        remember(root, batch["items"], batch["kind"], result["notes"])
         _digest(cursor, result["notes"])
     else:
         cursor["batch_index"] += 1
