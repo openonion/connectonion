@@ -278,9 +278,13 @@ def set_state(root, key, state, *, device=None, versions=None, keys=None, until=
     with maintenance_lock(root):
         keys = list(dict.fromkeys(item for requested_key in requested for item in _matching_keys(root, requested_key)))
         stamp = now().isoformat()
+        if state == 'open':
+            from .night import undo_handled
+            undo_handled(root, keys)
         for item in keys:
             value = _set_state(root, item, state, device=device, versions=versions, at=stamp, keys=keys, until=until)
-        from . import owner_today
+        from . import owner_today, task_records
+        task_records.sync_thread(root, keys, state)
         owner_today.record(root, 'mark', key=key, state=state, **({'until': until} if until else {}))
         return {**listing(root).get(key, value), 'keys': keys}
 

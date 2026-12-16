@@ -54,7 +54,7 @@ def test_private_org_and_unknown_fields_are_explicit(tmp_path, title, marker):
     book = notebook(tmp_path)
     book.write(ORG, f'# Fernhill Labs{title}\n\n## Facts\n{marker}\n')
     book.write(PERSON, '# Avery\n\n## Facts\n- Email: avery@fernhill.example\n')
-    rows = {row['path']: row for row in snapshot(tmp_path)['records']}
+    rows = {row['path']: row for row in snapshot(tmp_path, local=True)['records']}
     assert rows[ORG]['private'] is True
     assert rows[ORG]['to_you'] == ''
     assert rows[ORG]['people'] == []

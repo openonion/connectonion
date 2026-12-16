@@ -23,6 +23,7 @@ from . import quota, runner, service
 from .config import read_config, saved as saved_config
 from .daily import record_cap_stop
 from ..environment import selected_command
+from .schedule import publish_after_round
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, atomic_write, maintenance_lock, read_json, state_path, write_json
 
 
@@ -108,7 +109,7 @@ RUN_LIMITS = {"tag_nodes_per_round", "topic_min_pages", "runner_calls_per_day", 
               "investigation_quota_points", "quota_floor_percent", "cheap_ceiling_percent", "depth_quota_points",
               "depth_workers", "depth_pages_per_slot", "depth_slot_minutes",
               "investigations_per_night", "skill_pages_per_night", "abstract_rounds_per_night",
-              "summaries_per_round", "translations_per_round", "tags_per_round"}
+              "summaries_per_round", "translations_per_round", "tags_per_round", "policies_per_round"}
 # Evidence-sizing limits decide what a prepared task holds, so they are hashed.
 # A new default limit belongs in one of the two sets: unclassified it is hashed, and
 # every task the release before it prepared is parked "Task input changed" (2026-11-17,
@@ -224,8 +225,9 @@ def _audit_progress(task):
     if task["stage"] != "claim-audit":
         return None
     material = read_json(directory / "audit-material.json", {})
-    candidate = material["candidate"]
-    checked, total, unchecked = audit_progress(candidate, directory)
+    if "candidate" not in material:
+        return None  # A review can request another turn before supplying a citation packet.
+    checked, total, unchecked = audit_progress(material["candidate"], directory)
     now = "Now: all citations checked; write audit-output.json from the notes and run the Submit command."
     if unchecked:
         batch = " ".join(f"[{citation}]" for citation in unchecked[:AUDIT_BATCH_SIZE])
@@ -453,6 +455,13 @@ def _skip_stalled(root):
     stall = read_json(state_path(root, STALLED), {})
     if not stall:
         return []
+    from .native_round import ONBOARDING_STEPS, defer_onboarding
+    step = stall.get("step")
+    if step in ONBOARDING_STEPS:
+        defer_onboarding(root, at=stall.get("at") or service.now().isoformat(),
+                         seconds=stall.get("timings", {}).get(step))
+        state_path(root, STALLED).unlink()
+        return []
     state_path(root, STALLED).unlink()
     cursor = read_json(state_path(root, "round.json"), {})
     if not stall.get("record") and cursor:
@@ -481,7 +490,14 @@ def _stall_hold(root):
     count = cursor.get("unnamed_stalls", 0)
     if count < STALL_HOLD_AFTER:
         return ""
-    if service.now() - datetime.fromisoformat(cursor["unnamed_stall_at"]) >= timedelta(hours=STALL_HOLD_HOURS):
+    from .native_round import ONBOARDING_STEPS, UPKEEP, defer_onboarding
+    expired = service.now() - datetime.fromisoformat(cursor["unnamed_stall_at"]) >= timedelta(hours=STALL_HOLD_HOURS)
+    onboarding = cursor.get("unnamed_stall_step") in ONBOARDING_STEPS
+    if onboarding and not expired and "onboarding" not in read_json(state_path(root, UPKEEP), {}):
+        defer_onboarding(root, at=cursor["unnamed_stall_at"])
+    if expired or onboarding:
+        if onboarding:
+            _held(root, "")
         for key in ("unnamed_stalls", "unnamed_stall_step", "unnamed_stall_at"):
             cursor.pop(key, None)
         write_json(state_path(root, "round.json"), cursor)
@@ -503,6 +519,7 @@ def _watching(root):
         watcher.join()
 
 
+@publish_after_round
 def next_task(root, *, scheduled=False, discard=False, own=False, in_round=False):
     """`own`: the caller is the worker whose submit was just refused, so the
     pending task's claim is its own and the task is offered again (exec).
@@ -540,13 +557,13 @@ def _next_task(root, *, scheduled, discard, own=False, in_round=False):
     # Outermost: the interrupt is caught after the lock is released and the watcher has ended.
     with _deadline_interrupts(root, in_round), _watching(root), maintenance_lock(
             root, wait=WRITE_WAIT_SECONDS, operation="next", wait_for_native=True,
-            scheduled=scheduled) as waited_for, runner.private_task_mask():
+            scheduled=scheduled or in_round) as waited_for, runner.private_task_mask():
         _WATCH["deadline"] = time.monotonic() + NEXT_DEADLINE_SECONDS
         progress_step("preparing the next task")
         stall_notices = _skip_stalled(root)
         if hold := _stall_hold(root):
             _held(root, hold)
-            return {"outcome": "done", "reason": hold, "notices": stall_notices}
+            return {"outcome": "done", "reason": hold, "notices": stall_notices, "held": True}
         cursor = read_json(state_path(root, "round.json"), {})
         previous = read_json(state_path(root, f"tasks/{cursor['pending']}/task.json"), {}) if cursor.get("pending") else {}
         notices = stall_notices
@@ -665,7 +682,8 @@ def _next_round(root, cursor, *, scheduled, notices, driven=False):
                 return {"outcome": "done", "reason": "round done", "notices": notices}
             return {"outcome": "done", "reason": reason, "notices": notices}
     if not cursor or cursor.get("done"):
-        progress_step("starting a new round")
+        if translation_only:
+            progress_step(native_round.ROUND_START)
         cursor = (native_round.prepare_translation_round(root, config, scheduled=scheduled) if translation_only
                   else native_round.prepare(root, config, scheduled=scheduled))
         if cursor.get("reason"):
@@ -760,7 +778,10 @@ def _new_task(root, cursor, config, meter, notices, *, translation_only=False, m
         shutil.rmtree(directory)
         write_json(state_path(root, "round.json"), cursor)
         runner.scrub_finished_tasks(directory.parent)
-        return {"outcome": "done", "reason": prepared["stop"] if prepared else stop_reason or "round done", "notices": notices}
+        reason = prepared["stop"] if prepared else stop_reason or "round done"
+        partial = cursor.get("run", {}).get("upkeep_deferred") if cursor.get("done") else None
+        return {"outcome": "done", "reason": reason, "notices": notices,
+                **({"partial_reason": partial} if partial else {})}
     if prepared["phase"] in ("daily-investigation", "daily-update") and "investigation_left" in cursor:
         cursor["investigation_left"] -= 1
     run, _ = _reserve(root, prepared["phase"], 1, meter, moment=service.now())
@@ -768,6 +789,50 @@ def _new_task(root, cursor, config, meter, notices, *, translation_only=False, m
             "directory": str(directory), "run": run, "usage": None, "round_started_at": cursor["started_at"],
             "driven": driven}
     return {"outcome": "task", **_save(root, cursor, task), "notices": notices}
+
+
+def _prior_wechat_messages(root, cursor, sources):
+    """Older rounds kept the messages only in the accepted extract task."""
+    for path in state_path(root, "tasks").glob("native-*/task.json"):
+        prior = read_json(path, {})
+        if (prior.get("round_started_at") == cursor["started_at"] and prior.get("stage") == "extract"
+                and prior.get("status") == "accepted"):
+            items = read_json(path.parent / "material.json", [])
+            if {item["source"] for item in items} == set(sources):
+                return items
+    return []
+
+
+def _reroute_wechat(root, cursor, task):
+    """Reprepare an old new-page task refused on an existing WeChat contact (#3745)."""
+    from .leads import wechat_pages
+
+    batch = cursor.get("batch") or {}
+    refusal = task.get("last_result") or {}
+    if (task.get("status") != "pending" or task.get("operation") != "batch"
+            or task.get("stage") != "maintain" or task.get("record")
+            or batch.get("kind") != "wechat" or batch.get("leads") or cursor.get("batch_index")
+            or refusal.get("reason") != runner.NEW_PAGE_ONLY):
+        return False
+    claim = task.get("claimed_by")
+    if claim and _alive(claim["pid"]):
+        return False
+    items = batch["items"]
+    if batch.get("digested"):
+        items = batch.get("wechat_originals") or _prior_wechat_messages(root, cursor, items[0]["sources"])
+    pages = wechat_pages(Notebook(root), items)
+    if not pages or len(pages) > min(service.PAGES_PER_BATCH, batch["room"]):
+        return False
+    if batch.get("digested"):
+        batch["wechat_originals"] = items
+    # Retain the rejected draft. Only a new, reviewed page task may advance the batch.
+    batch["leads"] = pages
+    cursor["pending"] = None
+    write_json(state_path(root, "round.json"), cursor)
+    task.update(status="discarded", reason="Replaced by a prepared WeChat page task")
+    write_json(Path(task["directory"]) / "task.json", task, readable=True)
+    _log(root, task, "discarded", reason=task["reason"])
+    return True
 
 
 def _resume(root, cursor, task, *, discard, scheduled=False):
@@ -788,6 +853,8 @@ def _resume(root, cursor, task, *, discard, scheduled=False):
     committed = native_round.recover_commit(root, task)
     if committed is not None or _promoted(root, task):
         _accept(root, cursor, task, committed if committed is not None else _recovered_result(root, task))
+    elif _reroute_wechat(root, cursor, task):
+        return ["Reprepared an existing WeChat contact after a new-page refusal"]
     elif service.now() - datetime.fromisoformat(task["created_at"]) > timedelta(days=1):
         return _discard(root, cursor, task, "stale: older than the daily window")
     elif scheduled and task.get("status") == "pending" and _inputs_changed(root, task):
@@ -1000,7 +1067,7 @@ def _submit(root, task_id, *, usage):
     if not re.fullmatch(r"native-[0-9a-f]{32}", task_id):
         raise RemError("Invalid native task id")
     root = root.resolve()
-    with maintenance_lock(root, operation="submit"), runner.private_task_mask():
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS, operation="submit"), runner.private_task_mask():
         task = read_json(state_path(root, f"tasks/{task_id}/task.json"), {})
         if task.get("status") != "pending":
             raise TaskFault("Task does not exist or is not pending")
@@ -1045,7 +1112,7 @@ def _submission_output(task):
             raise RemError("Output must be a regular file within the one-megabyte limit")
         output["result"] = json.dumps({key: path.read_text(encoding="utf-8") if path.is_file() else ""
                                        for key, path in files.items()}, ensure_ascii=False)
-    elif task["handler"] in ("sessions", "translate", "same-person", "draft", "tag"):
+    elif task["handler"] in ("sessions", "translate", "same-person", "draft", "tag", "policy"):
         if not candidate.is_file():
             raise RemError(f"Write the output file: {candidate}")
         output["result"] = (json.dumps(read_json(candidate, None), ensure_ascii=False) if candidate.suffix == ".json"
@@ -1066,42 +1133,12 @@ def _check_submission(root, task):
         proposals = read_json(directory / "review-candidates.json", [])
         for proposal in proposals[:2] if isinstance(proposals, list) else []:
             _problem(root, proposal)
-        return _check_or_restore(root, task, output)
+        return native_round.check_task(root, task, output)
     except (RemError, json.JSONDecodeError) as error:
         if task["stage"] == "claim-audit" and isinstance(error, json.JSONDecodeError):
             return _continue_review(root, task, "Write valid JSON to audit-output.json. "
                                     "Continue checking from the notes and submit when every citation is checked.")
         return _refuse_submission(root, task, str(error))
-
-
-RESTORED = ("{count} the rewrite removed {was} put back unchanged beside its new text, because nothing else on the "
-            "page cited a quote or source the page had. A line removed on purpose is back too: review cannot "
-            "tell a deliberate cut from a lost one, and it is removed for good only by a rewrite that cites the "
-            "original contradicting it.")
-
-
-def _check_or_restore(root, task, output):
-    """Check the submission; one that would be parked only for lost quotes and sources is restored instead.
-
-    2026-11-17: told to improve and not append, a worker cut sentences that cited old
-    sources, its repairs could not bring them back, and the page was parked after three
-    refusals with a sound rewrite in it. The runner's own last resort (`restore_dropped`)
-    was never reached from a native submit."""
-    from . import native_round
-    directory = Path(task["directory"])
-    try:
-        return native_round.check_task(root, task, output)
-    except runner.RunFailed as error:
-        errors = read_json(directory / "review.json", {}).get("errors") or []
-        restorable = runner.restorable(errors) and str(error).endswith("; ".join(errors))
-        if not restorable or not _park_reason([*task.get("refusals", []), str(error)]):
-            raise
-    token = runner.RESTORE_DROPS.set(True)
-    try:
-        result = native_round.check_task(root, task, output)
-    finally:
-        runner.RESTORE_DROPS.reset(token)
-    return {**result, "restored_lines": read_json(directory / "review.json", {}).get("restored_lines", 0)}
 
 
 def _repair_findings(directory, reason):
@@ -1135,6 +1172,9 @@ def _repair_instructions(root, task, reason):
         corrections = runner.repair_instruction(
             task["record"], errors, directory, Path(task["task"]["root"]), native=True,
             inline="<material>" in task["render_instructions"])
+        if task["task"].get("patch"):
+            from .page_review import PATCH_NOTE
+            corrections += "\n" + PATCH_NOTE
         if not submits:
             corrections = corrections.replace(runner.REPAIR_SUBMITS, runner.REPAIR_DRIVEN)
         fix = directory / "repair-instructions.md"
@@ -1218,7 +1258,8 @@ def _batch_material(task, items):
     which cannot be made from ids. Other tasks are prepared again from their own queues."""
     if task["operation"] != "batch":
         return None
-    return [item for item in items if item.get("role") != "page"]
+    from .chat import retry_material
+    return retry_material([item for item in items if item.get("role") != "page"])
 
 
 def _park(root, task, why, *, cursor=None):
@@ -1257,7 +1298,7 @@ def park(root, task_id, why, *, record=None, usage=None):
     from .catchup import resume
     from .refusals import remember_refusal
     root = root.resolve()
-    with resume(root), maintenance_lock(root, operation="submit"), runner.private_task_mask():
+    with resume(root), maintenance_lock(root, wait=WRITE_WAIT_SECONDS, operation="submit"), runner.private_task_mask():
         task = read_json(state_path(root, f"tasks/{task_id}/task.json"), {})
         if task.get("status") == "pending" and read_json(state_path(root, "round.json"), {}).get("pending") == task_id:
             task.setdefault("refusals", [])
@@ -1292,7 +1333,7 @@ def settle(root, task_id, *, usage=None):
     pending" before Abstract, Translate or Deepen. `settled_by` tells exec that the
     task now pending was prepared inside its own worker's turn."""
     root = root.resolve()
-    with maintenance_lock(root, operation="submit"):
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS, operation="submit"):
         task = read_json(state_path(root, f"tasks/{task_id}/task.json"), {})
         usage = _turns_usage(task, usage)
         settled = _settled(task)
@@ -1333,14 +1374,14 @@ def _audit_instructions(root, task, text):
 
 def _request_review(root, task, result):
     result = {**result, "needs_review": _audit_instructions(root, task, result["needs_review"])}
+    # A repair can resubmit an unchanged page with an audit still in progress.
+    task["stage"] = "claim-audit"
+    task["instructions"], task["candidate"] = result["needs_review"], result["candidate"]
     if result.get("continue_review"):
-        task["instructions"] = result["needs_review"]
         _write_instructions(task)
         return _continue_review(root, task, result["continue_review"])
     directory = Path(task["directory"])
     task["review_unreserved"] = True
-    task["stage"] = "claim-audit"
-    task["instructions"], task["candidate"] = result["needs_review"], result["candidate"]
     _log(root, task, "pending", stage=task["render_stage"], pending_review=True)
     atomic_write(directory / "audit-instructions.md", task["instructions"])
     _write_instructions(task)
@@ -1420,17 +1461,19 @@ def _accept(root, cursor, task, result):
     review = read_json(Path(task["directory"]) / "review.json", {})
     audit = {key: review[key] for key in ("sources_unavailable", "factual_quality")
              if review.get("sources_unavailable")}
-    _log(root, task, "completed", changed=result.get("changed", []),
+    from .page_runs import added_counts
+    before = _before_pages(task["task"])
+    changed = result.get("changed", [])
+    # Only the page writer and abstract stage can create pages absent from their input snapshot.
+    measured = changed if task["handler"] in ("runner", "project", "tag-node") else [p for p in changed if p in before]
+    additions = result["added_lines"] if "added_lines" in result else added_counts(Notebook(root), before, measured)
+    _log(root, task, "completed", changed=changed, added_lines=additions,
          record=task["record"], report=result.get("report", ""), render_stage=task["render_stage"],
-         **({"restored_lines": result["restored_lines"]} if result.get("restored_lines") else {}),
          **({'draft': result['draft']} if task['handler'] == 'draft' and result.get('draft') else {}), **audit)
     write_json(Path(task["directory"]) / "task.json", task, readable=True)
     native_round.advance(root, cursor, task, result)
     runner.scrub_task(Path(task["directory"]))
-    lines = result.get("restored_lines")
-    said = {"notices": [RESTORED.format(count="1 line" if lines == 1 else f"{lines} lines",
-                                        was="was" if lines == 1 else "were")]} if lines else {}
-    return {"outcome": "accepted", "id": task["id"], "changed": result.get("changed", []), **said,
+    return {"outcome": "accepted", "id": task["id"], "changed": result.get("changed", []),
             **_what_next(task, bool(cursor.get("slot") or cursor.get("scheduled")))}
 
 
@@ -1462,7 +1505,7 @@ def _offer_review(root, task):
 
 
 def _source_view(root, task, *, handler):
-    if handler in ("extract", "translate", "sessions", "draft", "tag"):
+    if handler in ("extract", "translate", "sessions", "draft", "tag", "policy"):
         return None
     from .reader_model import _source_ids, cited_context, later_in_threads
     items = [*task.get("items", []), *task.get("prior_items", [])]

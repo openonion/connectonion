@@ -29,7 +29,6 @@ env file is a downgrade wearing the word "import" (#1497); scanning gets the
 same credential with the platform's consent instead of the operating system's.
 """
 
-import io
 import json
 import re
 import sys
@@ -38,6 +37,7 @@ from typing import Optional
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from ...environment import display_path, selected_env_file
+from ...terminal_qr import terminal_qr
 from ...env_file import upsert_env
 from ...inbox.feishu import SDK_MISSING
 from .command_tips import print_tip
@@ -272,18 +272,6 @@ def _offer_existing(brand: str = "feishu") -> None:
     print()
 
 
-def _qr(url: str) -> str:
-    import qrcode
-
-    code = qrcode.QRCode(border=1)
-    code.add_data(url)
-    out = io.StringIO()
-    # invert=True draws dark modules as light blocks, which is what a phone
-    # camera expects on the dark terminals most people use.
-    code.print_ascii(out=out, invert=True)
-    return out.getvalue()
-
-
 def handle_feishu_auth(brand: str = "feishu", app_id: Optional[str] = None) -> None:
     """Create the application by scanning, or authorize one you already have."""
     if app_id is not None:
@@ -316,7 +304,7 @@ def handle_feishu_auth(brand: str = "feishu", app_id: Optional[str] = None) -> N
 
     def show(info) -> None:
         url = cli_page_url(info.get("url", ""), brand)
-        print(_qr(url))
+        print(terminal_qr(url, border=1), end="")
         print(url)
         print()
         print(_link_life(info.get("expire_in")))

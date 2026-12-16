@@ -237,6 +237,36 @@ def _decoding(trace):
     return None
 
 
+def _map_devices(ctx, root, source: str, dry_run: bool):
+    """Preview or map local and SSH device evidence."""
+    from ...rem.devices import map_devices
+    from ...rem.files import Notebook, RemError, maintenance_lock
+    if source:
+        raise RemError("Device discovery uses local files. Run co rem map devices without --source")
+    if dry_run:
+        rows = map_devices(Notebook(root), dry_run=True)
+    else:
+        with maintenance_lock(root):
+            rows = map_devices(Notebook(root))
+    local = next((row for row in rows if row["source"] == "local"), None)
+    record = next((row["record"] for row in rows if row["record"]), "")
+    follow = ["map", "devices"] if dry_run else (["show", record] if record else ["init"])
+    if ctx.obj["json"]:
+        return {"record": local["record"] if local else "", "written": bool(local and local["written"] and not dry_run),
+                "dry_run": dry_run, "devices": rows}, follow
+    if not rows:
+        return "No local or SSH device evidence found.", follow
+    lines = []
+    for row in rows:
+        if row.get("ambiguous"):
+            lines.append(f"{row['name']}: several existing devices match ({', '.join(row['ambiguous'])})")
+            continue
+        changed = row["written"] or row["policy_written"]
+        said = ("would write" if dry_run else "written") if changed else "already up to date"
+        lines.append(f"{row['record']}: {said} ({row['source']})")
+    return "\n".join(lines), follow
+
+
 def _map_summary(report: dict, dry_run: bool) -> str:
     """`co rem map` in words: per source and kind, each count with its own names; names on the owner's terminal.
 
@@ -415,9 +445,14 @@ def _logged(root, record, phase, call, quiet=False):
         detail = f" ({processed}/{total})" if processed is not None and total is not None else ""
         turn.stage(f"{stage}{detail}")
 
+    from ...rem.files import Notebook
+    from ...rem.page_runs import added_counts
+    book = Notebook(root)
+    before = {record: book.read(record)} if book.exists(record) else {}
     try:
         with turn:
             result = call(update)
+        run["added_lines"] = added_counts(book, before, [record] if record in (result.get("changed") or []) else [])
         run.update(outcome="completed", usage=result.get("usage"), usage_by_stage=result.get("usage_by_stage") or {},
                    changed=result.get("changed") or [], items=result.get("items", 0),
                    chars_in=result.get("chars_gathered") or 0, coverage=result.get("coverage") or [],
@@ -556,7 +591,7 @@ def _investigate_me(root, *, days, quick, handle=(), quiet=False, rounds=None, m
     return result, record
 
 
-def _first_page_skipped(ctx, root, result, *, want, problem, fix, retry, init) -> str:
+def _first_page_skipped(ctx, root, result, *, want, problem, fix, retry, init, runner="") -> str:
     """Why init does not go on to write the owner's page, in one line, or ''.
 
     The owner decided (#1943) that investigating "me" starts by itself, so a
@@ -571,27 +606,36 @@ def _first_page_skipped(ctx, root, result, *, want, problem, fix, retry, init) -
                 "what you sent. Connect one with co auth google or co auth microsoft; "
                 "background updates prepare your page after sign-in.")
     if want is False or problem:
-        return f"Your page was not written: {_spending_skipped(ctx, want=want, problem=problem, fix=fix)} " \
+        return f"Your page was not written: {_spending_skipped(ctx, want=want, problem=problem, fix=fix, runner=runner)} " \
                "Background updates can write it when enabled."
     page = Notebook(root).path(owner["record"])
     status = next((line for line in page.read_text(encoding="utf-8").splitlines()
                    if line.startswith("Investigation:")), "") if page.is_file() else ""
     if status and "not investigated" not in status:
         return "Your page was already written; scheduled runs handle refreshes. Nothing spent."
-    shared = _spending_skipped(ctx, want=want, problem=problem, fix=fix)
+    shared = _spending_skipped(ctx, want=want, problem=problem, fix=fix, runner=runner)
     return f"Your page was not written: {shared} Background updates can write it when enabled." if shared else ""
 
 
-def _spending_skipped(ctx, *, want, problem, fix) -> str:
+def _spending_skipped(ctx, *, want, problem, fix, runner="") -> str:
     """Why init spends nothing on a model after the map, or ''.
 
     The same rules for the owner's page and the rest of the first run: an
-    explicit map-only request, or a runner that cannot run.
+    explicit map-only request, or a runner that cannot run. When the runner
+    cannot run, name it and how to switch (#2444): "Codex is not installed"
+    alone left people who expected Claude Code unsure what was configured.
     """
     if want is False:
         return "--no-investigate was given."
     if problem:
-        return f"{problem}; fix it with {fix}."
+        named = f"{problem} (configured runner: {runner})" if runner else problem
+        line = f"{named}; fix it with {fix}."
+        switch = {"codex": ["config", "set", "runner", "claude-code"],
+                  "claude-code": ["config", "set", "runner", "codex"],
+                  "coai": ["config", "set", "runner", "codex"]}.get(runner)
+        if switch:
+            line += f" Or switch with {_next(ctx, switch)}."
+        return line
     return ""
 
 
@@ -1410,7 +1454,7 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
         reason = _first_page_skipped(
             ctx, root, result, want=None if estimate_only else write_mine,
             problem="" if estimate_only else problem, fix=fix,
-            retry=retry_me, init=["init", *init_window])
+            retry=retry_me, init=["init", *init_window], runner=config["runner"])
         if not ctx.obj["json"]:
             # The map's summary and your page's facts first: value before any spending.
             text = render(result, "init")
@@ -1434,7 +1478,7 @@ def init_rem_flow(ctx, *, days=MAP_DAYS, skills_dir=(), mine=(), mail=(), name="
                 else "Translation: " + translation_skip)
         plan = rem_runner.PLAN.get(config["runner"], "on the configured runner")
         from ...rem.files import RemError
-        skipped = _spending_skipped(ctx, want=write_mine, problem=problem, fix=fix)
+        skipped = _spending_skipped(ctx, want=write_mine, problem=problem, fix=fix, runner=config["runner"])
         mapped_people = [row for row in result.get("people", []) if row.get("classification") != "account owner"]
         owner_material = _owner_material(root, result)
         if reason:
@@ -1638,7 +1682,9 @@ def make_rem_app(factory):
             # owner's real notebook and replaced their schedule: reading a help
             # page writes nothing.
             rest = [*getattr(ctx, "_protected_args", []), *ctx.args]
-            ctx.meta["rem_asks_help"] = "--help" in rest
+            from .rem_task_db import is_storage_command
+            ctx.meta["rem_skip_carry_over"] = ("--help" in rest or is_storage_command(rest)
+                                                or rest[:2] == ["policy", "migrate"])
             return super().invoke(ctx)
 
     rem.info.cls = RemGroup
@@ -1649,7 +1695,7 @@ def make_rem_app(factory):
                  json_out: bool = typer.Option(False, "--json", help="Machine-readable output with next command")):
         ctx.obj = {"root": (root or Path.home() / ".co/rem").expanduser().resolve(),
                    "default_root": root is None, "json": json_out}
-        if not ctx.resilient_parsing and not ctx.meta.get("rem_asks_help"):
+        if not ctx.resilient_parsing and not ctx.meta.get("rem_skip_carry_over"):
             _carry_over(ctx)
         if ctx.invoked_subcommand is None:
             if ctx.obj["json"]:
@@ -1659,7 +1705,7 @@ def make_rem_app(factory):
                 show("co rem")
                 typer.echo()
                 def operation(root):
-                    result = status(root)
+                    result = status(root, cached=True)
                     return result, ["investigate"] if result["configured"] else ["init"]
                 _handle(ctx, operation, ["config"], draw=_card(ctx))
 
@@ -2018,7 +2064,8 @@ def make_rem_app(factory):
                   launch: bool = typer.Option(True, "--launch/--no-launch"),
                   live: bool = typer.Option(False, "--live"),
                   local: bool = typer.Option(False, "--local"),
-                  morning: bool = typer.Option(False, "--morning")):
+                  morning: bool = typer.Option(False, "--morning"),
+                  pair: bool = typer.Option(False, "--pair")):
         from ...rem import reader
 
         def operation(root):
@@ -2037,8 +2084,9 @@ def make_rem_app(factory):
                 result = reader.open_morning(root, owner, launch=launch)
             elif local:
                 result = reader.open_snapshot(root, launch=launch, say=rem_look.step)
-            elif live:
-                result = reader.live_or_snapshot(root, owner, live=True, launch=launch, say=rem_look.step)
+            elif live or pair:
+                result = reader.live_or_snapshot(root, owner, live=True, launch=launch and not pair,
+                                                 say=rem_look.step, pair=pair)
             else:
                 result = reader.local_or_snapshot(root, owner, launch=launch, say=rem_look.step)
             return result, ["status"] if launch else ["open"], bool(result.get("live_startup_failed"))
@@ -2121,6 +2169,16 @@ def make_rem_app(factory):
 
         _handle(ctx, operation, ["doctor"])
 
+    @rem.command("headlines", cls=V("co rem headlines"))
+    def headlines(ctx: typer.Context, write: bool = typer.Option(False, "--write", help="Generate and save missing headlines and Bot roles")):
+        from ...rem.headlines import backfill
+        def operation(root):
+            report = backfill(root, write)
+            next_step = ["headlines", "--write"] if report["pending"] and not write else ["open"]
+            return report, next_step
+
+        _handle(ctx, operation, ["headlines"])
+
     @rem.command("translate", cls=V("co rem translate"))
     def translate_page(ctx: typer.Context, page: str = typer.Argument(""),
                        to: str = typer.Option("", "--to", help="Language tag; defaults to the language you read REM in"),
@@ -2180,6 +2238,18 @@ def make_rem_app(factory):
             summary += f"\nStopped at {result['current']} of {total}: {result['halted']}."
         return result if ctx.obj["json"] else summary, ["open"], bool(result["failed"])
 
+    @rem.command("privacy-migrate", cls=V("co rem privacy-migrate"))
+    def privacy_migrate(ctx: typer.Context, undo: bool = typer.Option(False, "--undo")):
+        """Move existing privacy labels to page tags, or restore the original pages."""
+        from ...rem.files import maintenance_lock
+        from ...rem.tags import migrate_privacy, undo_privacy_migration
+
+        def operation(root):
+            with maintenance_lock(root):
+                changed = undo_privacy_migration(root) if undo else migrate_privacy(root)
+            return {"changed": changed}, ["status"]
+        _handle(ctx, operation, ["status"])
+
     @rem.command("tag", cls=V("co rem tag"))
     def tag_pages(ctx: typer.Context, kind: str = typer.Argument("", metavar="KIND"),
                   name: str = typer.Argument("", metavar="NAME"),
@@ -2225,8 +2295,10 @@ def make_rem_app(factory):
         from ...rem.service import subscriptions
 
         def operation(root):
+            if kind == "devices":
+                return _map_devices(ctx, root, source, dry_run)
             if kind and kind not in onboard.KIND_WORDS:
-                raise RemError(f"KIND is one of {', '.join(onboard.KIND_WORDS)}: co rem map people --source wechat")
+                raise RemError(f"KIND is one of {', '.join(onboard.KIND_WORDS)}, devices: co rem map people --source wechat")
             if not kind and not source:
                 raise RemError("Name a source or a kind: co rem map people --source wechat, or co rem map people")
             subs = subscriptions(root)
@@ -2448,7 +2520,7 @@ def make_rem_app(factory):
         from .rem_status import status_next
 
         def operation(root):
-            value = status(root, include_quota=True)
+            value = status(root, include_quota=True, cached=True)
             if value.get("configured"):
                 value["schedule_window"] = codex_schedule.describe_schedule_window(read_config(root))
             last_upgrade = auto_upgrade.read_upgrade_state()
@@ -2462,8 +2534,12 @@ def make_rem_app(factory):
                 value.pop("schedule_window", None)
                 value.pop("auto_upgrade", None)
             return value, status_next(value)
-        _handle(ctx, operation, ["config"],
-                draw=_card(ctx, verbose, show_private))
+        from ...rem.tags import held
+        # The card asks for the run logs, the queues and the census again after
+        # `status` returns; one hold across both reads the notebook once (#3514).
+        with held(ctx.obj["root"]):
+            _handle(ctx, operation, ["config"],
+                    draw=_card(ctx, verbose, show_private))
 
     def _mark_record_kept(root, value):
         """The result with record_kept: False when the run its summary names was never written.
@@ -2592,8 +2668,10 @@ def make_rem_app(factory):
                   + (f" (candidate kept at {row['candidate']})"
                      if row.get('candidate') and Path(row['candidate']).is_file() else '')
                   for row in value.get("parked", [])]
-        return "\n".join([*value.get("notices", []), value.get("reason") or value["outcome"],
-                           *(value.get("changed") or []), *parked])
+        reason = value.get("reason") or value["outcome"]
+        if value.get("partial_reason"):
+            reason = f"Partial round. {value['partial_reason']}"
+        return "\n".join([*value.get("notices", []), reason, *(value.get("changed") or []), *parked])
 
     @rem.command("exec", cls=V("co rem exec"))
     def native_exec(ctx: typer.Context, scheduled: bool = typer.Option(False, "--scheduled")):
@@ -2772,6 +2850,211 @@ def make_rem_app(factory):
         from ...rem.tasks import stop
         _handle(ctx, lambda root: (stop(root, task_id), ["task", "status", task_id]), ["task", "status"])
 
+    @task_app.command("migrate", cls=V("co rem task migrate"))
+    def task_migrate(ctx: typer.Context, write: bool = typer.Option(False, "--write"),
+                     sqlite: bool = typer.Option(False, "--sqlite"),
+                     dry_run: bool = typer.Option(False, "--dry-run")):
+        from ...rem.task_records import migrate
+
+        if write and dry_run:
+            raise typer.BadParameter("Choose --write or --dry-run.")
+        if sqlite:
+            return rem_task_db.sqlite_migrate(ctx, _handle, write)
+
+        def draw(data):
+            verb = "Created" if data["write"] else "Would create"
+            counts = ", ".join(f"{value} {key.replace('_', ' ')}" for key, value in data["from"].items())
+            return (f"{verb} {data['created']} tasks, {data['existing']} already there; "
+                    f"{data['lines_added']} history lines.\nFrom: {counts}.")
+        _handle(ctx, lambda root: (migrate(root, write=write),
+                                   ["task", "status"] if write else ["task", "migrate", "--write"]),
+                ["task", "--help"], draw=draw)
+
+    from . import rem_task_db
+    rem_task_db.add_task_db_commands(task_app, _handle)
+
+    # ----------------------------------------------------------------- Bots
+
+    bots_app = factory(help="co rem bots", no_args_is_help=False)
+    bots_app.info.cls = verbatim("co rem bots", bots_app.info.cls)
+    rem.add_typer(bots_app, name="bots")
+
+    def _bots_lines(value):
+        return "\n".join(f"{row['record']}  {row['name']}  {row.get('role', '-')}  {row.get('status', 'active')}"
+                         for row in value["bots"]) or "No Bots yet. Create the default ones: co rem bots provision"
+
+    @bots_app.callback(invoke_without_command=True)
+    def bots_overview(ctx: typer.Context):
+        if ctx.invoked_subcommand is None:
+            from ...rem.bots import listing
+            _handle(ctx, lambda root: ({"bots": listing(root)}, ["bots", "packs"]), ["bots", "--help"], draw=_bots_lines)
+
+    @bots_app.command("list", cls=V("co rem bots list"))
+    def bots_list(ctx: typer.Context):
+        from ...rem.bots import listing
+        _handle(ctx, lambda root: ({"bots": listing(root)}, ["bots", "provision"]), ["bots", "--help"], draw=_bots_lines)
+
+    @bots_app.command("packs", cls=V("co rem bots packs"))
+    def bots_packs(ctx: typer.Context):
+        from ...rem.bots import packs
+
+        def draw(value):
+            return "\n".join(f"{pack['role']}  {pack['name']} · {pack['title']}  {'default' if pack['default'] else 'optional'}\n"
+                              f"    {pack['body'].splitlines()[0]}" for pack in value["packs"])
+        _handle(ctx, lambda root: ({"packs": packs()}, ["bots", "provision"]), ["bots", "--help"], draw=draw)
+
+    @bots_app.command("provision", cls=V("co rem bots provision"))
+    def bots_provision(ctx: typer.Context, role: list[str] = typer.Option([], "--role"),
+                       only: bool = typer.Option(False, "--only")):
+        from ...rem.bots import provision_now as provision
+
+        def draw(value):
+            return (f"Created: {', '.join(value['created']) or 'none'}\n"
+                    f"Kept: {', '.join(value['kept']) or 'none'}")
+        _handle(ctx, lambda root: (provision(root, role, defaults=not only), ["bots", "list"]), ["bots", "packs"], draw=draw)
+
+    def _memory_lines(value):
+        return "\n".join(f"{i}. ({m['kind']}) {m['text']}" for i, m in enumerate(value["memory"], 1)) or "Nothing remembered yet."
+
+    @bots_app.command("memory", cls=V("co rem bots memory"))
+    def bots_memory(ctx: typer.Context, slug: str = typer.Argument(...)):
+        from ...rem.bots import read_bot
+        from ...rem.files import RemError
+
+        def show(root):
+            bot = read_bot(root, slug)
+            if bot is None:
+                raise RemError("Unknown Bot.")
+            return {"memory": bot.get("memory", [])}, ["bots", "remember", slug, "TEXT"]
+        _handle(ctx, show, ["bots", "--help"], draw=_memory_lines)
+
+    @bots_app.command("remember", cls=V("co rem bots remember"))
+    def bots_remember(ctx: typer.Context, slug: str = typer.Argument(...), text: str = typer.Argument(...),
+                      kind: str = typer.Option("rule", "--kind")):
+        from ...rem.bots import remember
+        _handle(ctx, lambda root: ({"memory": remember(root, slug, text, kind)}, ["bots", "memory", slug]),
+                ["bots", "--help"], draw=_memory_lines)
+
+    @bots_app.command("forget", cls=V("co rem bots forget"))
+    def bots_forget(ctx: typer.Context, slug: str = typer.Argument(...), number: int = typer.Argument(...)):
+        from ...rem.bots import forget
+        _handle(ctx, lambda root: ({"memory": forget(root, slug, number)}, ["bots", "memory", slug]),
+                ["bots", "--help"], draw=_memory_lines)
+
+    # ----------------------------------------------------------------- Policy
+
+    policy_app = factory(help="co rem policy", no_args_is_help=False)
+    policy_app.info.cls = verbatim("co rem policy", policy_app.info.cls)
+    rem.add_typer(policy_app, name="policy")
+
+    def _policy(ctx, verb, call, following):
+        """One policy verb: the value for --json, its lines for a terminal, and the next command."""
+        from . import rem_policy
+
+        def operation(root):
+            import yaml
+            from ...rem.files import RemError
+            try:
+                value = call(rem_policy, root)
+            except yaml.YAMLError as error:
+                # A typo in a hand-edited policy file: PyYAML's own message names the file, the line and the text.
+                raise RemError(f"A policy file cannot be read: {error}") from None
+            return (value if ctx.obj["json"] else rem_policy.text(verb, value)), following
+        _handle(ctx, operation, ["policy"])
+
+    def _named(node):
+        """The node as the Next line spells it: a pasted page path loses its suffix."""
+        return node.strip().removesuffix(".policy.md").removesuffix(".md")
+
+    @policy_app.callback(invoke_without_command=True)
+    def policy_overview(ctx: typer.Context):
+        if ctx.invoked_subcommand is None:
+            _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "flows", "--owner"])
+
+    @policy_app.command("list", cls=V("co rem policy list"))
+    def policy_list(ctx: typer.Context):
+        _policy(ctx, "list", lambda policy, root: policy.listing(root), ["policy", "flows", "--owner"])
+
+    @policy_app.command("show", cls=V("co rem policy show"))
+    def policy_show(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE")):
+        _policy(ctx, "show", lambda policy, root: policy.show(root, node), ["policy", "flows", "--to", _named(node)])
+
+    @policy_app.command("flows", cls=V("co rem policy flows"))
+    def policy_flows(ctx: typer.Context, to: str = typer.Option("", "--to"),
+                     owner: bool = typer.Option(False, "--owner"),
+                     last: int = typer.Option(50, "--last", min=1),
+                     pending: bool = typer.Option(False, "--pending")):
+        _policy(ctx, "flows", lambda policy, root: policy.flows(root, to, owner, last, pending), ["policy"])
+
+    @policy_app.command("migrate", cls=V("co rem policy migrate"))
+    def policy_migrate(ctx: typer.Context, dry_run: bool = typer.Option(False, "--dry-run")):
+        from ...rem import policy_migration
+
+        command = ["policy", "migrate", "--dry-run"]
+        if not dry_run:
+            from .rem_help import show
+            show("co rem policy migrate")
+            return
+
+        def draw(report):
+            return (f"Round-tripped {report['policy_files']} policy files and {report['flows']} flow rows.\n"
+                    f"Exact owner choices: {report['explicit_open']}. Observed only: {report['observed_only']}. "
+                    f"Unbound open: {report['unbound_open']}. Cache-only never: {report['cache_only_never']}.")
+        _handle(ctx, lambda root: (policy_migration.dry_run(root), command), command, draw=draw)
+
+    @policy_app.command("write", cls=V("co rem policy write"))
+    def policy_write(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                     body_file: Optional[Path] = typer.Option(None, "--body-file"),
+                     identity: List[str] = typer.Option([], "--identity"),
+                     edge: List[str] = typer.Option([], "--edge"),
+                     seen: str = typer.Option("", "--seen")):
+        def call(policy, root):
+            body = body_file.read_text(encoding="utf-8") if body_file else ("" if sys.stdin.isatty() else sys.stdin.read())
+            return policy.write(root, node, body, identity, edge, seen)
+        _policy(ctx, "write", call, ["policy", "compile"])
+
+    @policy_app.command("open", cls=V("co rem policy open"))
+    def policy_open(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                    topic: str = typer.Option(..., "--topic"),
+                    evidence: str = typer.Option("", "--evidence"),
+                    tag: List[str] = typer.Option([], "--tag"),
+                    level: str = typer.Option("personal", "--level"),
+                    why: str = typer.Option("", "--why")):
+        _policy(ctx, "open", lambda policy, root: policy.open_topic(root, node, topic, tag, level, evidence, why),
+                ["policy", "compile"])
+
+    @policy_app.command("ask", cls=V("co rem policy ask"))
+    def policy_ask(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                   topic: str = typer.Option(..., "--topic"),
+                   tag: List[str] = typer.Option([], "--tag"),
+                   by: str = typer.Option("me", "--by"),
+                   seen: str = typer.Option("", "--seen")):
+        _policy(ctx, "ask", lambda policy, root: policy.ask(root, node, topic, tag, by, seen), ["policy", "compile"])
+
+    @policy_app.command("topic", cls=V("co rem policy topic"))
+    def policy_topic(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                     topic: str = typer.Argument(..., metavar="TOPIC"),
+                     mode: str = typer.Option(..., "--mode"),
+                     tag: List[str] = typer.Option([], "--tag"),
+                     by: str = typer.Option("me", "--by")):
+        _policy(ctx, "topic", lambda policy, root: policy.topic(root, node, topic, tag, mode, by),
+                ["policy", "show", _named(node)])
+
+    @policy_app.command("compile", cls=V("co rem policy compile"))
+    def policy_compile(ctx: typer.Context):
+        _policy(ctx, "compile", lambda policy, root: policy.compile(root), ["policy", "list"])
+
+    @policy_app.command("never", cls=V("co rem policy never"))
+    def policy_never(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                     words: str = typer.Argument(..., metavar="WORDS"),
+                     lift: bool = typer.Option(False, "--lift")):
+        _policy(ctx, "never", lambda policy, root: policy.never(root, node, words, lift), ["policy", "show", _named(node)])
+
+    @policy_app.command("level", cls=V("co rem policy level"))
+    def policy_level(ctx: typer.Context, node: str = typer.Argument(..., metavar="NODE"),
+                     level: str = typer.Argument(..., metavar="LEVEL")):
+        _policy(ctx, "level", lambda policy, root: policy.level(root, node, level), ["policy", "show", _named(node)])
+
     # --------------------------------------------------------------- Settings
 
     sources_app = factory(help="co rem sources", no_args_is_help=False)
@@ -2890,12 +3173,16 @@ def make_rem_app(factory):
             for stage, _ in routes:
                 if stage not in ROUTABLE:
                     raise RemError(f"route.{stage}: the stages are {', '.join(ROUTABLE)}")
-            config = set_config(root, rest) if rest else read_config(root)
+            config = set_config(root, rest, check=not no_check) if rest else read_config(root)
             for stage, model in routes:
                 if model == "default":
                     clear_route(root, stage)
                 else:
                     set_route(root, stage, config["runner"], model)
+            if routes and not no_check:
+                # The same night-time refusal a level gets, one stage narrower (#3496 PR 2).
+                from ...rem.models import check_models
+                check_models(config, set(), routes={stage: model for stage, model in routes if model != "default"})
             value = {"config": config, "routes": routing(root)}
             # The tier is measured when the model changes, never read off its name (#1847).
             if {"model", "models.level3", "runner"} & set(values[::2]) and not no_check:
@@ -2905,6 +3192,26 @@ def make_rem_app(factory):
                 value["check"] = check_and_record(root, config)
             return value, ["config"]
         _handle(ctx, operation, ["config"])
+
+    @rem.command("models", cls=V("co rem models"))
+    def list_models(ctx: typer.Context, as_json: bool = typer.Option(False, "--json")):
+        from ...rem.config import read_config
+        from ...rem.models import survey
+        from .rem_models import card
+
+        if as_json:
+            # The reader's Models sheet reads this, and people type the flag after the command (#3496).
+            ctx.obj["json"] = True
+
+        def operation(root):
+            # One question per provider, asked once: what it holds, where it answered, and whose money it
+            # spends (#3496). The runner's plan is read here rather than in the host: it can start Codex's
+            # app-server, which belongs to a command a person ran, not to every page build.
+            from ...rem import quota
+            from ...rem.inquiry import routing
+            config = read_config(root)
+            return survey(config, routes=routing(root), reading=quota.read(config)), ["config"]
+        _handle(ctx, operation, ["config"], draw=lambda value: card(value, lambda arguments: _next(ctx, arguments)))
 
     @rem.command("logs", cls=V("co rem logs"))
     def inspect_logs(ctx: typer.Context, run_id: str = typer.Argument(""),
@@ -3219,6 +3526,10 @@ def make_rem_app(factory):
     add_decisions_app(rem, factory, _handle)
     from .rem_import import add_import_app
     add_import_app(rem, factory, _handle)
+    from .rem_fleet import add_fleet_app
+    add_fleet_app(rem, factory, _handle)
+    from .rem_devices import add_devices_app
+    add_devices_app(rem, factory, _handle)
 
     # ------------------------------------------------ Compatibility aliases
 
@@ -3289,7 +3600,7 @@ def make_rem_app(factory):
         from ...rem.service import usage_report
         _handle(ctx, lambda root: (usage_report(root, days or None), ["logs"]), ["logs"])
 
-    order = ("init map collect investigate deepen enrich muse abstract decisions translate tag catchup open list show search start stop status exec next submit sources config upgrade logs morning doctor history sync "
+    order = ("init map collect investigate deepen enrich muse abstract decisions headlines translate tag privacy-migrate catchup open list show search start stop status exec next submit sources config models upgrade logs morning doctor history sync "
              "advanced scan backfill map-skills stub merge person reflect reflections propose review capture "
              "unfinished people daily subscriptions subscribe unsubscribe route usage").split()
     rem.registered_commands.sort(key=lambda command: order.index(command.name))

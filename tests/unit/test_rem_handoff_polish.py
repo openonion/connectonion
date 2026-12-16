@@ -108,7 +108,7 @@ def test_task_files_are_owner_only_and_confined_to_that_tasks_work_folder(host):
 def test_task_actions_validate_retry_draft_and_bulk_clear(host, monkeypatch):
     calls = []
     for name in ('retry', 'prepare_reply'):
-        monkeypatch.setattr(tasks, name, lambda root, key: calls.append(key) or {'id': key}, raising=False)
+        monkeypatch.setattr(tasks, name, lambda root, key, **kwargs: calls.append(key) or {'id': key}, raising=False)
         payload = json.dumps({'action': name, 'id': 'a' * 32}).encode()
         assert call(host.routes, 'POST', '/rem/task', body=payload)[0] == 401
         assert call(host.routes, 'POST', '/rem/task', cookie=f'co_rem={host.token}', body=payload)[0] == 200

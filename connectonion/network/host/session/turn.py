@@ -13,6 +13,10 @@ from .ui import session_to_chat_items
 logger = logging.getLogger(__name__)
 
 
+def session_agent(factory, session_id):
+    return factory(session_id) if getattr(factory, "per_session", False) is True else factory()
+
+
 def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, result_ttl: int,
                   session: dict | None = None, connection=None, images: list[str] | None = None,
                   files: list[dict] | None = None, requester: dict | None = None,
@@ -23,12 +27,15 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
     session_id = session.get('session_id')
     if not session_id:
         raise ValueError("session_id required in session dict")
+    if (getattr(create_agent, "per_session", False) is True and isinstance(session_id, str)
+            and session_id.startswith("bot-") and not is_admin):
+        raise ModeTransactionError(-32003, "Bot sessions require a Host admin")
     prior_mode = mode_of(session) if watch_event is not None else None
 
     # Preserve the legacy internal/scheduler order when no Host policy is in
     # play. Network routes always pass a policy and must claim before factory
     # side effects; standalone callers historically construct first.
-    agent = create_agent() if mode_policy is None else None
+    agent = session_agent(create_agent, session_id) if mode_policy is None else None
     record, server_newer = claim_host_prompt(
         storage,
         session_id,
@@ -52,7 +59,7 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
     turn_lock = None
     try:
         if agent is None:
-            agent = create_agent()
+            agent = session_agent(create_agent, session_id)
         turn_lock = getattr(agent, "_host_turn_lock", None)
         if turn_lock is not None:
             turn_lock.acquire()

@@ -87,7 +87,7 @@ function agLocale() { return uiLanguage === "zh" ? "zh-CN" : "en-GB"; }
 function agFormat(day, options) { return new Date(day + "T00:00:00Z").toLocaleDateString(agLocale(), { timeZone: "UTC", ...options }); }
 function agDate(day) { return agFormat(day, { weekday: "short", day: "numeric", month: "short" }); }
 // 24-hour in the notebook's zone, the zone calendarDay files the event under.
-function agTime(iso) { return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: REM.status?.timezone || "UTC" }); }
+function agTime(iso) { return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: notebookZone() }); }
 // Both calendars end an all-day event on the day after its last. A timed one runs to the day its last
 // minute falls on: ending at midnight is the day before, and a week away covers each of its days.
 function agLastDay(e, first) {
@@ -169,7 +169,7 @@ function agGuests(e) {
 // said in words here and on hover; the edge of a block is only the second cue.
 function agDetail(e, anchor) {
   document.querySelector(".cal-detail")?.remove();
-  const phone = innerWidth <= 640, close = el("button", { type: "button", class: "ibtn", "aria-label": agT("Close") }, [icon("x")]);
+  const phone = innerWidth <= 640, close = dismissControl("ibtn", { label: agT("Close") });
   const dialog = el("dialog", { class: "cal-detail" + (phone ? " n3-sheet" : ""), "aria-label": e.title }, [
     el("div", { class: "sheet-head" }, [el("h2", { text: e.title }), close]),
     el("p", { class: "cal-when", text: agWhen(e) }), agWeather(e.first) && e.first === e.last ? el("p", { class: "cal-wx-line", text: agWeatherSaid(agWeather(e.first)) }) : null,
@@ -218,8 +218,11 @@ function agDayClass(day, today) {
 }
 // A column's head: the weekday and the date; today is marked and says so.
 function agHead(day, today) {
-  return el("header", { class: "cal-head" + agDayClass(day, today), "data-day": day }, [day === today ? el("span", { class: "cal-today-word", text: agT("Today") }) : null,
-    el("span", { class: "cal-wd", text: agFormat(day, { weekday: "short" }) }), el("span", { class: "cal-num", text: String(Number(day.slice(8))) }), agWeatherMark(day)]);
+  const date = el("div", { class: "cal-head-date", "aria-current": day === today ? "date" : null }, [
+    el("span", { class: "cal-wd", text: agFormat(day, { weekday: "short" }) }),
+    el("span", { class: "cal-num", text: String(Number(day.slice(8))) }),
+    day === today ? el("span", { class: "cal-today-word", text: agT("Today") }) : null]);
+  return el("header", { class: "cal-head" + agDayClass(day, today), "data-day": day }, [date, agWeatherMark(day)]);
 }
 function agBar(bar, column) {
   const e = bar.entry, word = e.kind === "event" ? "" : agWhen(e) + " · ";
@@ -423,13 +426,13 @@ function agendaBar(range) {
   const week = agendaState.view === "week";
   const button = (text, attrs, act) => { const b = el("button", { type: "button", ...attrs }, [text]); b.onclick = act; return b; };
   const views = el("div", { class: "seg ag-views", role: "group" }, [["week", "Week"], ["month", "Month"]].map(([view, name]) =>
-    button(agT(name), { "aria-pressed": String(agendaState.view === view) }, () => { Object.assign(agendaState, { view, start: "", month: "", sel: "" }); agendaView(); })));
+    button(agT(name), { class: "control-choice", "aria-pressed": String(agendaState.view === view) }, () => { Object.assign(agendaState, { view, start: "", month: "", sel: "" }); agendaView(); })));
   const read = REM.calendar?.read?.length ? el("span", { class: "ag-source", text: REM.calendar.read.map(c =>
     agT("{name} · read {when}", { name: c.name, when: fmtTime(c.at) })).join(" · ") }) : null;
   return el("div", { class: "agenda-bar" }, [
-    button("‹", { class: "ag-step", "aria-label": agT(week ? "Previous week" : "Previous month") }, () => agStep(-1)),
-    button(agT("Today"), { class: "ag-today" }, () => { Object.assign(agendaState, { start: "", month: "", sel: "" }); agendaView(); }),
-    button("›", { class: "ag-step", "aria-label": agT(week ? "Next week" : "Next month") }, () => agStep(1)),
+    button("‹", { class: "ag-step", "data-action": "secondary", "aria-label": agT(week ? "Previous week" : "Previous month") }, () => agStep(-1)),
+    button(agT("Today"), { class: "ag-today", "data-action": "secondary" }, () => { Object.assign(agendaState, { start: "", month: "", sel: "" }); agendaView(); }),
+    button("›", { class: "ag-step", "data-action": "secondary", "aria-label": agT(week ? "Next week" : "Next month") }, () => agStep(1)),
     el("span", { class: "ag-range", text: range }), read, views]);
 }
 // Arrows move the chosen day (left and right a day, up and down a week) and the view follows it; T is today;
@@ -482,14 +485,9 @@ function todayCalendar() {
   if (REM.shared) return null;
   const entries = agendaEntries();
   agListen();
-  const button = (text, act, attrs = {}) => { const b = el("button", { type: "button", class: "chip ghost tcal-toggle", ...attrs, text }); b.onclick = act; return b; };
-  const open = view => { Object.assign(agendaState, { view, start: "", month: "", sel: "" }); agendaView(); };
-  const controls = todayCal.expanded
-    ? [button(t("Back to the day"), () => { todayCal.expanded = false; overview(); })]
-    : [button(t("Show the week"), () => open("week")), button(t("This month"), () => open("month"))];
-  return el("section", { class: "today-cal" + (todayCal.expanded ? " expanded" : ""), id: "today-calendar", "aria-label": t("Schedule") }, [
-    el("div", { class: "tcal-head" }, [el("h2", { text: t("Schedule") }), el("div", { class: "tcal-controls" }, controls)]),
-    agendaNote(), ...(todayCal.expanded ? [agendaBlock(entries)] : [el("div", { class: "tcal-frame" }, [tcalWeek(entries), tcalDay(entries)])])]);
+  return el("section", { class: "today-cal expanded", id: "today-calendar", "aria-label": t("Schedule") }, [
+    agendaNote(), agendaBlock(entries)]);
+
 }
 function tcalWeek(entries) {
   const today = agToday(), sel = todayCal.day || today, days = Array.from({ length: 7 }, (_, i) => agDay(today, i));
@@ -617,7 +615,7 @@ const PD_ZH = {
   ".": "。", "Where it stands": "现状", "Activity": "活动", "What was decided": "定下来的事", "Who is involved": "谁参与", "Sessions by date": "会话，按日期", "All {n} decisions": "全部 {n} 项决定",
   "Projects": "项目", "Timeline": "时间线", "List": "列表", "Board": "看板", "View": "视图", "Zoom": "刻度",
   "Week": "周", "Month": "月", "Quarter": "季", "Year": "年",
-  "Off track": "偏离", "At risk": "风险", "On track": "正常", "Quiet": "安静", "Done": "完成",
+  "Off track": "偏离", "At risk": "风险", "On track": "正常", "Quiet": "安静", "Done": "完成", "Done {day}": "{day} 完成",
   "A dated promise has passed": "有期限的约定已过期", "Due within 7 days, waiting over 14 days, or blocked": "7 天内到期、等了 14 天以上或受阻",
   "Activity within 30 days": "30 天内有活动", "No activity for 30 days": "30 天没有活动",
   "Of the {n} projects with a coverage record, REM read {r} / {a} inputs": "有覆盖记录的 {n} 个项目里，REM 读了 {r} / {a} 份输入",
@@ -697,7 +695,9 @@ const pdStateOpen = new Set();
 
 // ---- data: ported from the sprint-10 project views (their UI was rejected, their rules were not) ----
 function projectLast(r) { return facts(r).last || r.last_activity || ""; }
-function projectDone(r) { return (r.reasons || []).some(reason => reason.text === "Project explicitly marked completed"); }
+function projectDoneReason(r) { return (r.reasons || []).find(reason => reason.text === "Project explicitly marked completed"); }
+// The night marks a project done only when nothing is still owed; a step that appears later keeps it on the board.
+function projectDone(r) { return !!projectDoneReason(r) && !(r.open || []).some(item => item.kind !== "answerable" && !item.project_match?.needs_review); }
 function projectMapped(r) { return known(r).status === "Mapped"; }
 function projectTier(r) { return projectDone(r) ? "done" : PD_TIERS.includes(r.health) ? r.health : "quiet"; }
 // Health already accounts for dated promises and the 30-day activity rule. A moving project waits
@@ -1007,34 +1007,36 @@ function projectTimeline(all) {
   const canvas = el("div", { class: "pa-canvas" }, [paMonths(weeks), ...live.map(r => paStrip(r, weeks)),
     still.length ? el("div", { class: "pa-divider" }) : null, ...still.map(r => paStrip(r, weeks))]);
   const time = el("div", { class: "pa-time", tabindex: "0", role: "region", "aria-label": pdT("Activity by week. Left and right arrows move a month; Home returns to this week.") }, [canvas]);
-  const today = el("button", { type: "button", class: "pa-today", text: pdT("Today") });
+  const today = el("button", { type: "button", class: "pa-today", "data-action": "secondary", text: pdT("Today") });
   today.onclick = () => paToday(time);
   time.addEventListener("scroll", () => paEdge(time, rows), { passive: true });
   time.addEventListener("keydown", event => paKeyDown(event, time));
   return el("section", { class: "pa" }, [paKey(today), el("div", { class: "pa-grid" }, [el("div", { class: "pa-names" }, names), time])]);
 }
 function paStep(time) {
-  const cells = time.querySelector(".pa-strip").children;
-  return cells[1].offsetLeft - cells[0].offsetLeft;
+  const cells = time.querySelector(".pa-strip")?.children;
+  return cells?.length > 1 ? cells[1].offsetLeft - cells[0].offsetLeft : 0;
 }
 // The corner over the names says which year the weeks in view belong to; a month alone does not.
-function paYear(time) {
-  const cells = time.querySelector(".pa-strip").children, step = paStep(time);
+function paYear(time, step) {
+  const cells = time.querySelector(".pa-strip").children;
   const at = x => cells[Math.max(0, Math.min(cells.length - 1, Math.floor(x / step)))].dataset.w.slice(0, 4);
   const from = at(time.scrollLeft), to = at(time.scrollLeft + time.clientWidth - 1);
   time.parentNode.querySelector(".pa-corner").textContent = from === to ? from : from + " – " + to;
 }
 // This week sits two columns in from the right edge, so what comes next is visibly empty rather than cut off.
 function paToday(time) {
-  const upTo = paWeeks(paWin.from, paMeta().this_week).length;
   const step = paStep(time);
+  if (!step) return;
+  const upTo = paWeeks(paWin.from, paMeta().this_week).length;
   time.scrollLeft = Math.max(0, Math.ceil(((upTo + 2) * step - time.clientWidth) / step) * step);  // whole columns: no square is cut at the left
-  paYear(time);
+  paYear(time, step);
 }
 // Near either edge the window grows by half a year. Going back, the view is held where it was.
 function paEdge(time, rows) {
-  const step = paStep(time);
-  paYear(time);
+  const step = time.isConnected && paStep(time);
+  if (!step) return;  // A queued scroll can arrive while the timeline is hidden or being replaced.
+  paYear(time, step);
   if (time.scrollLeft < 8 * step) paExtend(time, rows, true);
   else if (time.scrollLeft + time.clientWidth > time.scrollWidth - 8 * step) paExtend(time, rows, false);
 }
@@ -1053,6 +1055,7 @@ function paKeyDown(event, time) {
   if (!dir) return;
   event.preventDefault();
   const step = paStep(time), weeks = paWeeks(paWin.from, paWin.to);
+  if (!step) return;
   let i = Math.round(time.scrollLeft / step) + dir;
   while (i > 0 && i < weeks.length - 1 && weeks[i].slice(0, 7) === weeks[i - 1].slice(0, 7)) i += dir;
   time.scrollLeft = Math.max(0, i) * step;
@@ -1122,9 +1125,9 @@ function projectHead(all, state) {
   return el("header", { class: "pd-head" }, [
     el("h1", { class: "pd-title" }, [pdT("Projects"), el("span", { class: "pd-count", text: String(all.length) })]),
     el("div", { class: "pd-views", role: "navigation", "aria-label": pdT("View") }, PD_VIEWS.map(([key, name]) =>
-      el("a", { href: pdHref({ view: key }), class: key === state.view ? "on" : "", ...(key === state.view ? { "aria-current": "page" } : {}), text: pdT(name) }))),
+      el("a", { href: pdHref({ view: key }), class: "control-tab" + (key === state.view ? " on" : ""), ...(key === state.view ? { "aria-current": "page" } : {}), text: pdT(name) }))),
     state.view === "board" ? el("div", { class: "pd-head-end" }, [el("div", { class: "pd-seg pd-asks", role: "group" }, PD_ASKS.map(([key, name]) =>
-      el("a", { href: pdHref({ ask: key }), class: key === state.ask ? "on" : "", "aria-pressed": String(key === state.ask), text: pdT(name) })))]) : null]);
+      el("a", { href: pdHref({ ask: key }), class: "control-choice" + (key === state.ask ? " on" : ""), "aria-current": key === state.ask ? "true" : null, "aria-pressed": String(key === state.ask), text: pdT(name) })))]) : null]);
 }
 function projectDot(r) {
   const tier = projectTier(r), word = pdT(PD_HEALTH[tier]);
@@ -1137,25 +1140,25 @@ function projectNameNode(r) {
 // ---- the list: the timeline's rows as a table, at body size ----
 function projectListRow(r) {
   const late = projectLiveLate(r), open = projectTodayCount(r);
-  return el("div", { class: "pl-row", role: "row", "data-path": r.path }, [
+  return el("div", { class: "pl-row reader-row", role: "row", "data-path": r.path }, [
     el("div", { class: "pl-name", role: "cell" }, [el("a", { class: "pa-title", href: href(r), text: r.title }), projectSayNode(r)]),
-    el("div", { class: "pl-state", role: "cell" }, [el("span", { text: projectStateWord(r) }), late ? el("span", { class: "red", text: pdT("{n} days late", { n: late.days }) }) : null]),
-    el("div", { class: "pl-last", role: "cell", "data-label": pdT("Last active"), text: projectLastWords(r) || "—" }),
+    el("div", { class: "pl-state", role: "cell" }, [el("span", { class: "reader-status", text: projectStateWord(r) }), late ? el("span", { class: "red reader-status reader-warning", text: pdT("{n} days late", { n: late.days }) }) : null]),
+    el("div", { class: "pl-last", role: "cell", "data-label": pdT("Last active"), text: projectLastWords(r) }),
     el("div", { class: "pl-strip", role: "cell" }, [paMini(r)]),
-    el("div", { class: "pl-open", role: "cell" }, [open ? projectTodayLink(r, pdT("{n} in Today", { n: open })) : el("span", { class: "mut", text: "—" })])]);
+    el("div", { class: "pl-open", role: "cell" }, [open ? projectTodayLink(r, pdT("{n} in Today", { n: open })) : null])]);
 }
 function projectList(all) {
   const [live, still] = paSplit(all);
   const head = el("div", { class: "pl-row pl-head", role: "row" }, ["Project", "Status", "Last active", "Last 12 weeks", "Open"].map(name =>
     el("div", { role: "columnheader", text: pdT(name) })));
   return el("section", { class: "pa pl-wrap" }, [paKey(),
-    el("div", { class: "pl", role: "table" }, [head, ...live.map(projectListRow),
+    el("div", { class: "pl reader-sheet", role: "table" }, [head, ...live.map(projectListRow),
       still.length ? el("div", { class: "pa-divider", text: paDividerWords(still.length) }) : null, ...still.map(projectListRow)])]);
 }
 
 // ---- the board: the axis is a question ----
 function projectCard(r, note, extra) {
-  return el("article", { class: "pd-card" + (projectTier(r) === "off_track" ? " late" : ""), "data-path": r.path }, [
+  return el("article", { class: "pd-card reader-sheet" + (projectTier(r) === "off_track" ? " late" : ""), "data-path": r.path }, [
     el("div", { class: "pd-card-head" }, [projectNameNode(r), el("span", { class: "pd-when", text: projectLastWords(r) })]),
     note ? projectNoteNode(note, true) : null, extra ? el("p", { class: "pd-card-extra", text: extra }) : null,
     el("div", { class: "pd-card-foot" }, [paMini(r)])]);
@@ -1172,22 +1175,30 @@ function projectColumn(title, caption, children, red = false) {
 // it waits on, quoted from a request, was not something to scan (#3096): open work is counted and lives in Today.
 function projectStateCard(r) {
   const late = projectLiveLate(r);
-  return el("article", { class: "pd-card pd-state-card" + (late ? " late" : ""), "data-path": r.path }, [
+  return el("article", { class: "pd-card pd-state-card reader-sheet" + (late ? " late" : ""), "data-path": r.path }, [
     el("a", { href: href(r), class: "pa-title pd-card-name", text: r.title }), projectSayNode(r, "pa-say pd-card-say"),
     el("div", { class: "pd-card-foot" }, [paMini(r), el("span", { class: "pd-card-when" }, [
-      late ? el("span", { class: "red", text: pdT("{n} days late", { n: late.days }) }) : null, el("span", { class: "pd-when", text: projectLastWords(r) })])])]);
+      late ? el("span", { class: "red reader-status reader-warning", text: pdT("{n} days late", { n: late.days }) }) : null, el("span", { class: "pd-when", text: projectCardWhen(r) })])])]);
+}
+// A finished card says when it finished, the day its page's Status names (#3539); every other card, when it last moved.
+function projectCardWhen(r) {
+  const day = projectDoneReason(r)?.day;
+  return day ? pdT("Done {day}", { day: pdDay(day, day.slice(0, 4) !== projectAsOfDay(REM.as_of).slice(0, 4)) }) : projectLastWords(r);
 }
 function projectStateColumn(state, name, rows) {
   const open = pdStateOpen.has(state) || rows.length <= PD_FOLD_AT + 1, shown = open ? rows : rows.slice(0, PD_FOLD_AT);
-  const more = el("button", { type: "button", class: "pd-fold-btn pd-col-more", text: pdT("Show {n} more", { n: rows.length - shown.length }) });
+  const more = el("button", { type: "button", class: "pd-fold-btn pd-col-more", "data-action": "quiet", text: pdT("Show {n} more", { n: rows.length - shown.length }) });
   more.onclick = () => { pdStateOpen.add(state); projectsView(); };
   return el("section", { class: "pd-colm pd-state-col" + (rows.length ? "" : " is-empty"), "data-state": state }, [
     el("h2", {}, [el("i", { class: "pd-state-dot " + state, "aria-hidden": "true" }), el("span", { text: pdT(name) }), el("small", { text: String(rows.length) })]),
-    ...shown.map(projectStateCard), shown.length < rows.length ? more : null, rows.length ? null : el("p", { class: "pd-empty", text: "—" })]);
+    ...shown.map(projectStateCard), shown.length < rows.length ? more : null, rows.length ? null : el("p", { class: "pd-empty", text: pdT("Nothing here") })]);
 }
 function projectBoardState(all) {
   const rows = paOrder(all);  // the one order of the page, in every column
-  return PD_STATES.map(([state, name]) => projectStateColumn(state, name, rows.filter(r => projectState(r) === state)));
+  // Done is the one lane a project reaches only when its page says it finished; empty, it was a dashed line under a
+  // zero that never filled (#3539), so it appears with its first finished project instead.
+  return PD_STATES.map(([state, name]) => [state, name, rows.filter(r => projectState(r) === state)])
+    .filter(([state, , held]) => state !== "done" || held.length).map(([state, name, held]) => projectStateColumn(state, name, held));
 }
 function projectBoardWaiting(all, notes) {
   const owedRows = all.filter(r => projectOwed(r).length), waitRows = all.filter(r => !owedRows.includes(r) && (r.open || []).some(i => i.kind === "waiting"));
@@ -1213,7 +1224,7 @@ function projectBoardDrop(all, notes) {
     .split("\u0000").flatMap((part, i) => i ? [el("span", { class: "pd-inf", text: pdT("can be set down") }), part] : [part]));
   const last = r => projectLast(r) ? pdDay(calendarDay(projectLast(r))) : "";
   return [say, [
-    projectColumn(pdT("Can be set down"), pdT("quiet and nobody waiting"), drop.length ? [el("span", { class: "tag", text: pdT("Inference") }), projectCompact(drop.sort((a, b) => projectLast(a).localeCompare(projectLast(b))), last)] : []),
+    projectColumn(pdT("Can be set down"), pdT("quiet and nobody waiting"), drop.length ? [el("span", { class: "tag reader-tag", text: pdT("Inference") }), projectCompact(drop.sort((a, b) => projectLast(a).localeCompare(projectLast(b))), last)] : []),
     projectColumn(pdT("Quiet, promises still open"), pdT("quiet, someone still waits"), open.map(r => projectCard(r, notes.get(r.path)))),
     projectColumn(pdT("Still moving"), pdT("activity within 30 days"), moving.length ? [projectCompact(moving.sort(projectRank), last)] : [])]];
 }
@@ -1222,9 +1233,9 @@ function projectBoardSame(all, pairs) {
   const touched = new Set(pairs.flatMap(p => p.rows || [p.a, p.b]));
   const rest = all.filter(r => !touched.has(r));
   // Names first, as links; then the basis and REM's reading of it, in pencil.
-  const pairCard = (rows, basis) => el("article", { class: "pd-card pd-pair" }, [
+  const pairCard = (rows, basis) => el("article", { class: "pd-card pd-pair reader-sheet" }, [
     el("div", { class: "pd-pair-names" }, rows.flatMap((r, i) => [i ? el("span", { class: "mut", text: rows.length === 2 ? " · " : pdT(", ") }) : null, el("a", { href: href(r), text: r.title })])),
-    el("p", { class: "pd-card-extra" }, [el("span", { class: "pd-inf", text: basis }), el("span", { class: "tag", text: pdT("Inference") })])]);
+    el("p", { class: "pd-card-extra" }, [el("span", { class: "pd-inf", text: basis }), el("span", { class: "tag reader-tag", text: pdT("Inference") })])]);
   const say = pdT("{g} groups may each be one project: {s} share sessions, {t} are marked on their page, {u} have similar names; the other {rest} show no signal. All are inferences; REM merges nothing by itself.",
     { g: pairs.length, s: sessions.length, t: page.length, u: name.length, rest: rest.length });
   return [say, [
@@ -1255,6 +1266,29 @@ function projectsView() {
   document.getElementById("main").replaceChildren(el("div", { class: "pd", "data-view": state.view }, [projectHead(all, state), body]));
   const time = document.querySelector(".pa-time");
   if (time) paToday(time);
+  document.querySelectorAll(".pd-card-say").forEach(fitClause);
+  pdWatchResize();
+}
+// Cards change width with the window, so their cuts are made again once a resize settles; wired on first draw.
+let pdFitFrame = null;
+function pdWatchResize() {
+  if (pdFitFrame !== null) return;
+  pdFitFrame = 0;
+  addEventListener("resize", () => {
+    cancelAnimationFrame(pdFitFrame);
+    pdFitFrame = requestAnimationFrame(() => document.querySelectorAll(".pd-card-say").forEach(fitClause));
+  });
+}
+// A two-line clamp cuts wherever the second line runs out, often after a verb with nothing left (「包括邮件、浏览…」,
+// #3540). An overflowing sentence is cut back to the last clause that fits; with no clause to cut at, the clamp stays
+// the net. The card's name opens the whole page.
+// The whole sentence is kept on the node, so a resize cuts again from it rather than from an earlier cut.
+function fitClause(node) {
+  const full = node.dataset.full ??= node.textContent, over = () => node.scrollHeight > node.clientHeight + 1;
+  node.textContent = full;
+  const cuts = [...full.matchAll(/[，、；：,;:]|\s[—–]\s/g)].map(match => match.index).filter(at => at >= 16);
+  for (let i = cuts.length - 1; i >= 0 && over(); i--) node.textContent = full.slice(0, cuts[i]).trimEnd() + "…";
+  if (over()) node.textContent = full;
 }
 
 // The hero line is a glance: each part is cut at its first clause.

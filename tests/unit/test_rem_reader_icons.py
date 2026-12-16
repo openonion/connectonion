@@ -66,7 +66,7 @@ def _referenced():
 
 def test_every_icon_a_caller_names_is_in_the_map():
     icons, named = _icons(), _referenced()
-    assert {'mail', 'phone', 'sun', 'calendar', 'book', 'doc', 'brand-github', 'at'} <= named  # the search itself still finds callers
+    assert {'mail', 'phone', 'house', 'calendar', 'book', 'doc', 'brand-github', 'at'} <= named  # the search itself still finds callers (the rail's Home, #3669)
     assert not sorted(named - set(icons)), 'a caller names a picture the map does not hold'
 
 

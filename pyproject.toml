@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "connectonion"
-version = "1.9.7rc35"
+version = "1.9.8a26"
 description = "Connect your AI agent to Gmail, a real browser and your files, one command each. The agent CLI harness."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -25,7 +25,7 @@ keywords = [
     "xray",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
@@ -52,6 +52,7 @@ dependencies = [
     "mnemonic>=0.20",
     "questionary>=2.0.0",
     "websockets>=14.0",  # 14 is the asyncio client whose connect() takes additional_headers (co discord as a user)
+    "python-socks[asyncio]>=2.4.3",  # websockets uses the system proxy for the Host relay.
     "google-auth>=2.0.0",
     "google-api-python-client>=2.0.0",
     # httpx 1.0 (on PyPI as 1.0.dev6 since before 1.8.8) removes HTTPError,
@@ -201,6 +202,7 @@ exclude = [
     "docs/testing",
     "docs/acceptance",
     "docs/releases/assets",
+    "docs/cli/rem-visual-atlas",
     "docs/superpowers",
     "docs/1.8-development-plan.md",
     "docs/SELLING_POINTS.md",
@@ -235,6 +237,7 @@ exclude = [
     "docs/testing",
     "docs/acceptance",
     "docs/releases/assets",
+    "docs/cli/rem-visual-atlas",
     "docs/superpowers",
     "docs/1.8-development-plan.md",
     "docs/SELLING_POINTS.md",
