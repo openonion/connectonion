@@ -434,3 +434,17 @@ def test_org_mail_does_not_admit_unrelated_notices(sender, subject):
     from connectonion.rem.mail import org_mail
     row = {'from': sender, 'to': ['me@lantern.example'], 'subject': subject}
     assert not org_mail(row, ['lantern.example'], {'me@lantern.example'}, {sender}, set(), set())
+
+
+def test_collect_keeps_every_header_it_listed_for_the_ledger():
+    """#3693: the scan lists every mail of the window; the ledger keeps those headers, also of a sender
+    the queue skips, so an investigation can answer from them instead of listing the mailbox again."""
+    client = FakeMail([mail(1, "2026-09-02T09:00:00+00:00"),
+                       mail(2, "2026-09-03T09:00:00+00:00", sender="noreply@shop.example", subject="Receipt")])
+    batch = collect_mail(subscription(), {}, 10, 100000, client, now=NOW)
+    assert references(batch) == ["outlook:m1"]                        # the queue still skips the automated sender
+    assert sorted(row["id"] for row in batch.listed) == ["m1", "m2"]  # the ledger keeps both
+    assert batch.listed_window == (datetime(2026, 9, 1, tzinfo=timezone.utc), NOW)
+    # The next scan starts where the cursor stopped (the last mail listed), so the windows join without a hole.
+    again = collect_mail(subscription(), batch.progress, 10, 100000, client, now=NOW)
+    assert again.listed_window == (datetime(2026, 9, 3, 9, tzinfo=timezone.utc), NOW)

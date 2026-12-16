@@ -707,3 +707,23 @@ def test_without_tmux_watch_says_the_progress_is_on_the_page(task_notebook):
     receipt = tasks.reserve(root, night.listing(root)[0])
     with pytest.raises(RemError, match='progress shows on the page'):
         tasks.watch(root, receipt['id'])
+
+
+def test_a_bot_decision_returns_to_the_receipted_native_thread(task_notebook, fake_codex, monkeypatch):
+    from connectonion.rem import bots, task_questions, task_records, tasks
+    root = task_notebook
+    bots.provision(root)
+    # Run the detached worker's actual entry point inline in this test.
+    monkeypatch.setattr(tasks, "start", lambda root, id, agent=None: tasks.execute(root, id))
+    bot = "bots/correspondence"
+    receipt = tasks.dispatch(root, night.listing(root)[0]["key"], bot=bot)
+    assert receipt["result"] == "completed"
+    assert receipt["decision_task"] in _turn_prompt(fake_codex)
+    task_records.ask(root, receipt["decision_task"], bot, "Which slot?", options=["Thursday"],
+                     from_=receipt["session_id"])
+    card, = task_questions.pending(root)
+    task_questions.answer(root, card["task"], card["revision"], "Thursday")
+    requests = _codex_requests(fake_codex)
+    assert requests["thread/resume"]["threadId"] == receipt["session_id"]
+    assert requests["turn/start"]["cwd"] == receipt["cwd"]
+    assert "Which slot?\nThursday" in _turn_prompt(fake_codex)

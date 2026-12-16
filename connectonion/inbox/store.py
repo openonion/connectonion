@@ -180,6 +180,8 @@ class Message:
     # Arrived as group history shared when the account joined, not live
     # (#2853): recorded, never queued, never answered.
     history: bool = False
+    # Discord snowflakes alone never tell a DM from a group or server.
+    chat_type: Optional[str] = None
 
     def to_dict(self, *, raw: bool = False) -> dict:
         record = {
@@ -196,6 +198,8 @@ class Message:
             "mentioned": self.mentioned,
             "at": self.at,
         }
+        if self.chat_type:
+            record["chat_type"] = self.chat_type
         if self.media is not None:
             record["media"] = self.media
         if self.attachments:
@@ -235,6 +239,7 @@ class Message:
             attachments=record.get("attachments") if isinstance(record.get("attachments"), list) else None,
             sender_ids=record.get("sender_ids") if isinstance(record.get("sender_ids"), dict) else None,
             history=record.get("history") is True,
+            chat_type=record.get("chat_type"),
         )
 
 
@@ -313,6 +318,8 @@ class Inbox:
             if self._queued(message.id) or self.already_replied(message.id):
                 return False
             original = self.lookup(message.id)
+            if original is not None and original.history:
+                return False  # Archived messages intentionally have no queue file.
             if original is not None:
                 message = original
             self.log(f"re-queued {message.id}: logged earlier but never queued")
@@ -506,6 +513,45 @@ class Inbox:
             record["media"] = media  # {kind, path, size}: what went with the caption (#1856)
         self._append(self.sent, json.dumps(record, ensure_ascii=False, separators=(",", ":")))
 
+    @_serialized
+    def record_conversation_history(self, incoming: list, outgoing: list) -> tuple[int, int]:
+        """Archive both directions under the same lock as live delivery, leaving the queue alone."""
+        if not incoming and not outgoing:
+            return 0, 0
+        known = self._history_ids(incoming)
+        return self._archive(self.received, incoming, known), self._archive(self.own, outgoing, known)
+
+    def _history_ids(self, incoming: list) -> set:
+        # Preserve the append-only log. Only a matching provider ID and chat
+        # can confirm a legacy row whose original delivery had no chat type.
+        candidates = {(m.id, m.chat) for m in incoming if m.chat_type == "direct"}
+        legacy = set()
+        known = self._ids_in(self.own)
+        for row in self._records(self.received):
+            known.add(str(row.get("id")))
+            key = str(row.get("id")), str(row.get("chat"))
+            if row.get("chat_type") in (None, "", "unknown") and key in candidates:
+                legacy.add(key)
+        if legacy:
+            path = self.root / "confirmed-direct.jsonl"
+            legacy.difference_update(self.confirmed_direct(self.root))
+            if legacy:
+                self._append(path, "\n".join(json.dumps({"id": mid, "chat": chat}) for mid, chat in sorted(legacy)))
+        # sent.jsonl holds receipts, not searchable messages. _ours deduplicates them.
+        return known
+
+    def _archive(self, path: Path, rows: list, known: set) -> int:
+        lines = []
+        for message in rows:
+            if message.id in known:
+                continue
+            message.history = True
+            lines.append(message.to_json())
+            known.add(message.id)
+        if lines:
+            self._append(path, "\n".join(lines))
+        return len(lines)
+
     def record_history(self, messages: list) -> int:
         """Lines in received.jsonl and nothing in the queue: what happened
         before we were here is read, never answered. Ids the log already has
@@ -605,6 +651,11 @@ class Inbox:
         turns.sort(key=lambda turn: str(turn.get("at", "")))
         return turns[max(0, len(turns) - count):]
 
+    @staticmethod
+    def confirmed_direct(root: Path) -> set:
+        return {(r["id"], r["chat"]) for r in Inbox._records(root / "confirmed-direct.jsonl")
+                if isinstance(r.get("id"), str) and isinstance(r.get("chat"), str)}
+
     def chats(self) -> list[dict]:
         """Every conversation this inbox has seen, busiest last.
 
@@ -616,6 +667,7 @@ class Inbox:
         was last heard from, and when.
         """
         seen = {}
+        confirmed = self.confirmed_direct(self.root) if self.provider == "discord" else set()
         for record in self._records(self.received):
             chat = record.get("chat")
             if not chat:
@@ -625,6 +677,13 @@ class Inbox:
                 "last_sender": "", "last_sender_name": "", "last_text": "", "last_at": "",
                 "group": str(chat).endswith("@g.us") or str(chat).startswith("oc_"),
             })
+            if self.provider == "discord":
+                kind = record.get("chat_type")
+                if not kind or kind == "unknown":
+                    key = (str(record.get("id")), chat)
+                    kind = "direct" if key in confirmed else row.get("chat_type", "unknown")
+                row["chat_type"] = kind
+                row["group"] = kind in ("group-dm", "server")
             row["messages"] += 1
             if record.get("mentioned"):
                 row["mentioned"] += 1

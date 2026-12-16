@@ -34,6 +34,7 @@ import typer
 from rich.console import Console
 
 from ...network.trust.tools import (
+    LOCAL,
     add_admin,
     block,
     demote_to_stranger,
@@ -240,16 +241,31 @@ def handle_trust_add(address: str, whitelist: bool = False, co_dir=None):
     _require_address(address)
     resolved = _resolved(co_dir)
     promote = promote_to_whitelist if whitelist else promote_to_contact
-    console.print(f"\n[green]✓[/green] {promote(address, resolved)}\n")
+    console.print(f"\n[green]✓[/green] {promote(address, resolved, by=LOCAL)}\n")
     _print_updated(resolved, "whitelist" if whitelist else "contacts")
 
     _print_targeted_tip("See every list: co trust list", co_dir)
 
 
+def _report(said: str, done: bool, color: str) -> None:
+    """Print what a removal said; exit 1 when it changed nothing or the address is where it was.
+
+    These three printed a tick whatever happened. `co trust unblock` against a
+    line stored in another case, or a wildcard line, said "unblocked" and left
+    the address blocked (#3563), and a script had no way to tell.
+    """
+    if done:
+        console.print(f"\n[{color}]✓[/{color}] {said}\n")
+        return
+    console.print(f"\n[red]✗[/red] {said}\n")
+    raise typer.Exit(1)
+
+
 def handle_trust_remove(address: str, co_dir=None):
     """Remove address from all lists (demote to stranger)."""
     resolved = _resolved(co_dir)
-    console.print(f"\n[yellow]✓[/yellow] {demote_to_stranger(address, resolved)}\n")
+    said = demote_to_stranger(address, resolved, by=LOCAL)
+    _report(said, said.endswith("demoted to stranger."), "yellow")
     _print_updated(resolved, "contacts", "whitelist")
 
     _print_targeted_tip("See every list: co trust list", co_dir)
@@ -259,7 +275,7 @@ def handle_trust_block(address: str, reason: str = "", co_dir=None):
     """Block an address."""
     _require_address(address)
     resolved = _resolved(co_dir)
-    console.print(f"\n[red]✓[/red] {block(address, reason, resolved)}\n")
+    console.print(f"\n[red]✓[/red] {block(address, reason, resolved, by=LOCAL)}\n")
     _print_updated(resolved, "blocklist")
 
     _print_targeted_tip("See every list: co trust list", co_dir)
@@ -268,7 +284,8 @@ def handle_trust_block(address: str, reason: str = "", co_dir=None):
 def handle_trust_unblock(address: str, co_dir=None):
     """Unblock an address."""
     resolved = _resolved(co_dir)
-    console.print(f"\n[green]✓[/green] {unblock(address, resolved)}\n")
+    said = unblock(address, resolved, by=LOCAL)
+    _report(said, said.endswith(" unblocked."), "green")
     _print_updated(resolved, "blocklist")
 
     _print_targeted_tip("See every list: co trust list", co_dir)
@@ -278,7 +295,7 @@ def handle_admin_add(address: str, co_dir=None):
     """Add an admin."""
     _require_address(address)
     resolved = _resolved(co_dir)
-    console.print(f"\n[green]✓[/green] {add_admin(address, resolved)}\n")
+    console.print(f"\n[green]✓[/green] {add_admin(address, resolved, by=LOCAL)}\n")
     _print_updated(resolved, "admins")
 
     _print_targeted_tip("See every list: co trust list", co_dir)
@@ -287,6 +304,7 @@ def handle_admin_add(address: str, co_dir=None):
 def handle_admin_remove(address: str, co_dir=None):
     """Remove an admin."""
     resolved = _resolved(co_dir)
-    console.print(f"\n[yellow]✓[/yellow] {remove_admin(address, resolved)}\n")
+    said = remove_admin(address, resolved, by=LOCAL)
+    _report(said, said.endswith("removed from admins."), "yellow")
     _print_updated(resolved, "admins")
     _print_targeted_tip("See every list: co trust list", co_dir)

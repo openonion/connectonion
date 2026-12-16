@@ -13,14 +13,14 @@ fallback the reader computes without writing.
 import re
 from pathlib import Path
 
-PRIVATE = re.compile(r"[\[［](?:sensitive|personal)[\]］]", re.I)
+from .tags import PRIVACY_LABELS, PRIVATE, page_tags
 LINE = re.compile(r"(?m)^Masked:[ \t]*(\d+)[ \t]*$")
 HIGH = "mask-numbers.json"
 
 
 def masked(content: str) -> bool:
-    """A page whose title carries a privacy mark."""
-    return bool(PRIVATE.search(content.partition("\n")[0]))
+    """A knowledge page with a privacy chip or a legacy marked title."""
+    return bool(PRIVATE.search(content.partition("\n")[0]) or PRIVACY_LABELS.keys() & page_tags(content))
 
 
 def number(content: str) -> int | None:

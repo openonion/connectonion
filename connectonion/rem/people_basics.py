@@ -14,15 +14,17 @@ DOMAIN_ZONES = {"sg": "Asia/Singapore", "hk": "Asia/Hong_Kong", "cn": "Asia/Shan
 SHARED = re.compile(r"\b(?:shared|role|team|family|assistant|delegate)\b", re.I)
 
 
-def own_addresses(book: Notebook, record="", text="", *, excluding=()) -> dict:
-    """A page's Email values, excluding marked shared/role mail and addresses shared by pages."""
+def own_addresses(book: Notebook, record="", text="", *, excluding=(), texts=None) -> dict:
+    """A page's Email values, excluding marked shared/role mail and addresses shared by pages.
+    `texts` ({path: text} of every person page) is what the reader already holds: no page is read again."""
     from .map import AGENT_ADDRESS, MACHINE, RELAY
     from .scan import AUTOMATED_HINT
     found, counts = {}, Counter()
-    for page in sorted(set(book.list("people")) | ({record} if record else set())):
+    listed = book.list("people") if texts is None else [page for page in texts if page.startswith("people/")]
+    for page in sorted(set(listed) | ({record} if record else set())):
         if page in excluding:
             continue
-        values = facts._lines(text if page == record else book.read(page)).get("Email", "")
+        values = facts._lines(text if page == record else book.read(page) if texts is None else texts[page]).get("Email", "")
         counts.update({address.casefold() for address in EMAIL.findall(values)})
         found[page] = {address.casefold() for part in facts._split(values) if not SHARED.search(part)
                          for address in EMAIL.findall(part)
@@ -36,7 +38,8 @@ def _set(text, label, value, message, zone):
     day = datetime.fromisoformat(message["time"]).astimezone(zone).date().isoformat()
     text, number = facts._cite(text, {"source": message["id"], "date": day})
     span = facts._bounds(text, "Facts")
-    body = re.sub(rf"(?m)^- {re.escape(label)}:[^\n]*$", lambda _: f"- {label}: {value} [{number}]",
+    from .tags import keep_privacy
+    body = re.sub(rf"(?m)^- {re.escape(label)}:[^\n]*$", lambda m: keep_privacy(m[0], f"- {label}: {value} [{number}]"),
                   text[span[0]:span[1]])
     return text[:span[0]] + body + text[span[1]:]
 

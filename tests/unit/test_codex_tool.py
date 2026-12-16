@@ -1414,3 +1414,37 @@ def test_with_nobody_to_approve_the_default_writes_inside_the_sandbox(tmp_path, 
     assert alone["thread/start"]["sandbox"] == "workspace-write"
     _, watched = _replayed(tmp_path, monkeypatch, agent=_Agent(_IO()))
     assert watched["thread/start"]["approvalPolicy"] == "untrusted"
+
+
+def test_bot_token_provider_reaches_native_thread_config(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    agent = SimpleNamespace(token_provider="studio", current_session={}, io=None)
+    _, requests = _replayed(tmp_path, monkeypatch, agent=agent, model="model-a", approval="auto")
+    assert requests["thread/start"]["config"]["model_provider"] == "studio"
+    assert requests["thread/start"]["model"] == "model-a"
+
+
+@pytest.mark.parametrize("turn_timeout", [False, True])
+def test_rem_archive_timeout_cannot_replace_the_turn(monkeypatch, caplog, turn_timeout):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
+
+    def slow_archive(self, method, params, timeout):
+        assert method == "thread/archive"
+        raise TimeoutError("thread/archive timed out after 10s")
+
+    def slow_turn(*args, **kwargs):
+        raise TimeoutError("turn timed out")
+
+    monkeypatch.setattr(FakeServer, "request", slow_archive)
+    if turn_timeout:
+        monkeypatch.setattr(FakeServer, "run_turn", slow_turn)
+    result = _run(prompt="Review a page")
+    if turn_timeout:
+        assert result["status"] == "timeout"
+        assert "turn timed out" in result["error"]
+    else:
+        assert result["exit_code"] == 0
+        assert result["usage"] == {"input_tokens": 5}
+        assert result["last_message"] == "Hello world"
+    assert "thread/archive timed out" in caplog.text
+    assert FakeServer.last.calls[-1] == "close"

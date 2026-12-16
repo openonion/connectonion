@@ -2,12 +2,12 @@
 // One layout over every real link, kept still so the owner learns where things sit; a search
 // or a click turns it into the neighbourhood of one record (art direction, knowledge round 1).
 const GRAPH_UI_ZH = {
-  "Show the map in 2D": "用平面图显示", "Show the map in 3D": "用立体图显示", "Drawing the map in 3D…": "正在画立体图……",
+  "Drawing the map in 3D…": "正在画立体图……",
   "Knowledge graph": "知识图谱", "Knowledge": "知识", "People": "人物", "Organisations": "组织", "Projects": "项目",
   "Skills · decisions": "技能 · 决定", "Sessions": "会话", "All": "全部", "People and orgs": "人和组织",
   "Tags": "标签", "Tag": "标签", "1 tag": "1 个标签", "{n} tags": "{n} 个标签",
 
-  "Search people, organisations, knowledge": "搜索人、组织、知识，看它连着谁", "Clear focus": "清除聚焦",
+  "Search people, organisations, knowledge": "搜索人、组织、知识，看它连着谁", "Search knowledge graph": "搜索知识图谱", "Clear focus": "清除聚焦",
   "A bigger mark has more links": "记号越大，连接越多", "{n} sessions folded into their projects": "{n} 个会话折进了项目",
   "{n} records link to nothing yet": "{n} 条还没连上任何记录", "Show the {n} unlinked records": "查看这 {n} 条", "Not linked yet": "还没连上的记录",
 
@@ -100,7 +100,7 @@ function graphModel() {
 function graphDegree(n) { return GRAPH.adj.get(n.id)?.size || 0; }
 // A labelled-private record keeps its name only on this Mac and only while passages are shown.
 // A private page's name on the knowledge graph shows only at "Show all": a label cannot be curtained (#2840).
-function graphHidden(n) { return n.private && (!n.r || privacyLevel !== "all"); }
+function graphHidden(n) { return (n.r?.privacy_tags ? pageCovered(n.r) : n.private && (!n.r || privacyLevel !== "all")) || publicClosedRecord(n.r); }
 // The name in the reading language when the page has a current translation: its translated heading.
 function graphTitle(n) {
   // Masking wins for a private page (#3385); a course or team code reads as one after that (#3389).
@@ -250,7 +250,7 @@ function knowledgeHead(mode) {
   const ways = [["graph", "Knowledge graph", "#view=graph"], ["entries", "Tag pages", "#c=knowledge&view=entries"]];
   return el("div", { class: "knowledge-head" }, [el("h1", { text: label("knowledge") }),
     el("nav", { class: "knowledge-switch theme-switch", "aria-label": label("knowledge") }, ways.map(([key, name, link]) =>
-      el("a", { href: link, class: "theme-btn" + (mode === key ? " active" : ""), ...(mode === key ? { "aria-current": "page" } : {}), "data-text": graphT(name), text: graphT(name) })))]);
+      el("a", { href: link, class: "theme-btn control-tab" + (mode === key ? " active" : ""), ...(mode === key ? { "aria-current": "page" } : {}), "data-text": graphT(name), text: graphT(name) })))]);
 }
 function graphView() {
   const main = document.getElementById("main");
@@ -280,12 +280,11 @@ function graphView() {
   const box = el("div", { class: "gx gx-map" }, [graphHead(model), el("div", { class: "gx-stage" }, [el("canvas", { class: "gx-canvas", "aria-label": graphT("Knowledge graph"), role: "img", tabindex: "0" }),
     el("div", { class: "gx-tip", hidden: "" })]), el("div", { class: "gx-foot" }, [graphLegend(model), graphZoom()]), el("aside", { class: "gx-panel", "aria-live": "polite" })]);
   main.appendChild(box);
-  if (!model.linked.length) { box.querySelector(".gx-stage").replaceWith(el("p", { class: "gx-empty", text: graphT("Nothing links here yet") })); return; }
+  if (!model.linked.length) { box.querySelector(".gx-stage").replaceWith(el("p", { class: "gx-empty reader-empty", text: graphT("Nothing links here yet") })); return; }
   graphListen();
   // WebGL that will not start (no GPU, blocked, a lost context) leaves the 2D map, never a blank stage.
   if (graphState.dim === "3d" && !graph3dStart(box)) { graphState.dim = "2d"; graphState.no3d = true; }
   box.dataset.space = graphState.dim;
-  graphDimsShow();
   graphBind(box);
   graphPanel();
   graphResize();
@@ -295,12 +294,12 @@ function graphView() {
   if (graphState.dim === "2d") graphLive();
 }
 function graphHead(model) {
-  const search = el("input", { type: "search", class: "gx-search", placeholder: graphT("Search people, organisations, knowledge"), "aria-label": graphT("Search people, organisations, knowledge"), autocomplete: "off" });
+  const search = el("input", { type: "search", class: "gx-search control-field", placeholder: graphT("Search knowledge graph"), "aria-label": graphT("Search knowledge graph"), autocomplete: "off" });
   const tabs = el("div", { class: "gx-tabs", role: "tablist" }, GRAPH_TABS.map(([key, name]) =>
-    el("button", { type: "button", role: "tab", "data-tab": key, "aria-selected": String(key === "all"), text: graphT(name) })));
+    el("button", { type: "button", role: "tab", class: "control-tab", "data-tab": key, "aria-selected": String(key === "all"), text: graphT(name) })));
   return el("header", { class: "gx-head" }, [el("div", { class: "gx-top" }, [knowledgeHead("graph"),
     el("div", { class: "gx-bar" }, [el("div", { class: "gx-find" }, [search, el("button", { type: "button", class: "gx-clear", "aria-label": graphT("Clear focus"), text: "✕", hidden: "" }),
-      el("ul", { class: "gx-results", role: "listbox", hidden: "" })]), tabs, graph3dOffered() ? graphDims() : null])]), graphSays(model), graph3dKey(model)]);
+      el("ul", { class: "gx-results", role: "listbox", hidden: "" })]), tabs])]), graphSays(model), graph3dKey(model)]);
 }
 // On the map a kind is drawn as its shape in 2D and its colour in 3D; the words beside the map say it the same way.
 function graphMarkFor(k, size, privateNode = false) { return graphState.dim === "3d" ? graph3dDot(k, privateNode) : graphGlyph(k, size, privateNode); }
@@ -311,9 +310,15 @@ function graphListed(parts) {
 // The first second (#3085): one sentence, counted from the map, that says what it shows. Each kind stands in
 // it beside its shape, so the sentence is also the key: no mark on the map is a shape alone, and the key is
 // where a newcomer starts reading, not under the fold. No instructions.
+// The map draws every page, but counts what the lists count (#3538): the owner is its hub, not one of the people he
+// knows, and a page held for review or a desk, bot or agent on a people page is drawn yet left out, as People leaves
+// them out. So the sentence's people and the unlinked ones add up to People's total.
+function graphTallied(nodes) {
+  return nodes.filter(n => !(REM.owner && n.id === REM.owner) && !n.r?.needs_review && !n.r?.service);
+}
 function graphSays(model) {
   const count = {};
-  for (const n of model.linked) count[n.k] = (count[n.k] || 0) + 1;
+  for (const n of graphTallied(model.linked)) count[n.k] = (count[n.k] || 0) + 1;
   const key = k => graphKey(k, count[k]), others = ["people", "projects", "orgs"].filter(k => count[k]).map(key);
   const hub = graphHubs(model.linked.filter(n => !graphHidden(n)), graphDegree, 1)[0];
   const open = hub && el("button", { type: "button", text: graphTitle(hub) });
@@ -325,25 +330,25 @@ function graphSays(model) {
 }
 // Under the map, quietly: what size means, and what the map does not draw.
 function graphLegend(model) {
-  const folded = REM.graph?.folded_sessions || 0, alone = {};
-  for (const n of model.isolated) alone[n.k] = (alone[n.k] || 0) + 1;
+  const folded = REM.graph?.folded_sessions || 0, alone = {}, isolated = graphTallied(model.isolated);
+  for (const n of isolated) alone[n.k] = (alone[n.k] || 0) + 1;
   const breakdown = Object.entries(alone).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => graphCount(k, n)).join(" · ");
   return el("footer", { class: "gx-legend" }, [el("span", { text: graphT("A bigger mark has more links") }),
     folded ? el("span", { text: graphT("{n} sessions folded into their projects", { n: folded }) }) : null,
-    model.isolated.length ? graphUnlinked(model, breakdown) : null]);
+    isolated.length ? graphUnlinked(isolated, breakdown) : null]);
 }
 // The records the map does not draw are one click away, as a list to open, never 372 dots (#3161). Tags give most of
 // them a link once the night tags them (#3093).
-function graphUnlinked(model, breakdown) {
-  const open = el("button", { type: "button", class: "gx-unlinked", text: graphT("Show the {n} unlinked records", { n: model.isolated.length }) });
+function graphUnlinked(isolated, breakdown) {
+  const open = el("button", { type: "button", class: "gx-unlinked", text: graphT("Show the {n} unlinked records", { n: isolated.length }) });
   open.onclick = () => {
     const kinds = new Map();
-    for (const n of model.isolated.filter(n => !graphHidden(n))) (kinds.get(n.k) || kinds.set(n.k, []).get(n.k)).push(n);
+    for (const n of isolated.filter(n => !graphHidden(n))) (kinds.get(n.k) || kinds.set(n.k, []).get(n.k)).push(n);
     openListSheet(graphT("Not linked yet"), el("div", { class: "gx-unlinked-list" }, [...kinds].map(([k, list]) =>
       el("section", {}, [el("h3", { text: graphCount(k, list.length) }), el("ul", {}, list.slice(0, 200).map(n =>
         el("li", {}, [n.r ? el("a", { href: href(n.r), text: graphTitle(n) }) : el("span", { text: graphTitle(n) })])))]))));
   };
-  return el("span", {}, [graphT("{n} records link to nothing yet", { n: model.isolated.length }) + ": " + breakdown + " · ", open]);
+  return el("span", {}, [graphT("{n} records link to nothing yet", { n: isolated.length }) + ": " + breakdown + " · ", open]);
 }
 function graphZoom() {
   return el("div", { class: "gx-zoom" }, [["+", "Zoom in", 1.4], ["−", "Zoom out", 1 / 1.4], ["⤢", "Fit", 0]].map(([text, name, by]) =>
@@ -576,7 +581,6 @@ function graphBind(box) {
     if (graphState.dim === "3d") graph3dData();
     graphDraw();
   };
-  for (const button of box.querySelectorAll("[data-dim]")) button.onclick = () => graphChooseDim(button.dataset.dim);
   graphSearchBind(box);
 }
 function graphTip(event, n) {
@@ -836,8 +840,7 @@ function graphDragBind(canvas) {
   canvas.addEventListener("touchcancel", () => { letGo(); drop(); });
 }
 
-// ---------- 2D or 3D ----------
-const GRAPH_DIM_KEY = "co-rem-graph-dim";
+// ---------- 3D, and the flat map where 3D cannot run ----------
 let GRAPH_WEBGL = null;
 function graphWebGL() {
   if (GRAPH_WEBGL === null) {
@@ -846,32 +849,13 @@ function graphWebGL() {
   }
   return GRAPH_WEBGL;
 }
-function graphChosenDim() {
-  try { return localStorage.getItem(GRAPH_DIM_KEY) || ""; } catch { return ""; }
-}
-// 3D is offered on a computer reading the live reader with WebGL: the Host serves the engine, so an offline
-// snapshot draws the 2D map, and a phone does too (it never carries the engine or shows the switch).
-function graph3dOffered() { return liveHere() && !!REM.graph_3d && !graphState.no3d && !graphPhone() && graphWebGL(); }
-// Where it is offered a computer opens in 3D, reduced motion opens the 2D map, and the owner's choice wins.
-function graphDimFor() {
-  const chosen = graphChosenDim();
-  if (!graph3dOffered() || chosen === "2d") return "2d";
-  if (chosen === "3d") return "3d";
-  return graphReduced() ? "2d" : "3d";
-}
-function graphDims() {
-  return el("div", { class: "gx-dims", role: "group", "aria-label": graphT("Knowledge graph") },
-    [["2d", "2D", "Show the map in 2D"], ["3d", "3D", "Show the map in 3D"]].map(([dim, text, name]) =>
-      el("button", { type: "button", "data-dim": dim, "aria-pressed": "false", "aria-label": graphT(name), title: graphT(name), text })));
-}
-function graphDimsShow() {
-  for (const button of document.querySelectorAll(".gx-map [data-dim]")) button.setAttribute("aria-pressed", String(button.dataset.dim === graphState.dim));
-}
-function graphChooseDim(dim) {
-  try { localStorage.setItem(GRAPH_DIM_KEY, dim); } catch { /* a private window keeps no choice; this view still switches */ }
-  graphState.left = null;
-  graphView();
-}
+// The map is 3D wherever 3D can run (owner, #3603: no second map and no switch). It can run on a computer
+// reading the live reader with WebGL, because the Host serves the engine. A snapshot has no Host, a phone and
+// the reader over the relay never carry the 1.4 MB engine, and a browser without WebGL or an engine that failed
+// to load cannot draw it: those get the flat map, and the page says nothing about dimensions.
+function graph3dCan() { return liveHere() && !!REM.graph_3d && !graphState.no3d && !graphPhone() && graphWebGL(); }
+// Reduced motion keeps the flat map: the 3D camera cannot stand still.
+function graphDimFor() { return graph3dCan() && !graphReduced() ? "3d" : "2d"; }
 
 // ---------- the 3D map (#3309) ----------
 // three.js and d3-force-3d, one pinned build (vendor/3d-force-graph-1.80.2.min.js, licences beside it), served by
@@ -1225,15 +1209,15 @@ function topicList() {
   const rows = items.map(r => ({ r, linked: topicRows(r).map(row => row.n), last: r.topic?.last || "" }))
     .sort((a, b) => b.linked.length - a.linked.length || b.last.localeCompare(a.last));
   main.appendChild(el("div", { class: "gx gx-topics" }, [knowledgeHead("entries"),
-    items.length ? el("ul", { class: "gx-rows" }, rows.map(topicEntry))
-      : el("p", { class: "gx-quiet-line gx-filed", text: graphT("REM files knowledge from your records on its night run.") }),
+    items.length ? el("ul", { class: "gx-rows reader-sheet" }, rows.map(topicEntry))
+      : el("p", { class: "gx-quiet-line gx-filed reader-empty", text: graphT("REM files knowledge from your records on its night run.") }),
     items.length > 0 && items.length < 3 && graphModel().linked.length
       ? el("p", { class: "gx-quiet-line" }, [el("a", { href: "#view=graph", text: graphT("Explore linked records →") })]) : null]));
 }
 function topicEntry({ r, linked, last }) {
   const shown = linked.slice(0, 4);
-  const masked = r.private && privacyLevel !== "all";
-  return el("li", {}, [el("a", { class: "gx-entry", href: href(r) }, [graphGlyph("knowledge", 16, r.private),
+  const masked = r.privacy_tags ? pageCovered(r) : r.private && privacyLevel !== "all";
+  return el("li", { class: "reader-row" }, [el("a", { class: "gx-entry", href: href(r) }, [graphGlyph("knowledge", 16, r.private),
       el("span", { class: "gx-row-body" }, [el("b", { text: topicName(pageName(r)) }), el("small", { text: masked ? "" : topicAliases(r).slice(1, 5).join(" · ") })])]),
     el("span", { class: "gx-entry-links" }, [...shown.map(n => el("a", { href: href(n.r), title: graphT(GRAPH_ONE[n.k]) }, [graphGlyph(n.k, 12, n.private), graphShort(graphTitle(n), 18)])),
       linked.length > shown.length ? el("span", { class: "gx-row-meta", text: "+" + (linked.length - shown.length) }) : null]),
@@ -1296,7 +1280,7 @@ function topicTimeline(r) {
     parts.push(svg, el("div", { class: "gx-time-ends" }, [el("span", { text: fmtDate(dates[0]) }),
       el("span", { text: graphT("{n} mentions, from {first} to {last}", { n: dates.length, first: fmtDate(dates[0]), last: fmtDate(dates.at(-1)) }) }), el("span", { text: fmtDate(dates.at(-1)) })]));
   }
-  if (written) parts.push(el("div", { class: "gx-prose", html: markdown(written, r.path) }));
+  if (written) parts.push(el("div", { class: "gx-prose reader-prose", html: markdown(written, r.path) }));
   return el("section", { class: "gx-sec" }, parts);
 }
 function topicDoubtful(r) {
@@ -1333,7 +1317,12 @@ const ENTRY_ZH = {
   "Linked from {list}": "{list}链接到这里", "{n} people": "{n} 个人", "1 person": "1 个人", "{n} organisations": "{n} 个组织",
   "1 organisation": "1 个组织", "{n} projects": "{n} 个项目", "1 project": "1 个项目", "named in {n} sessions": "{n} 个会话提到它",
   "named in 1 session": "1 个会话提到它", "last mentioned {date}": "最近一次提到是 {date}", "Still unknown: {names}": "还不知道：{names}",
-  "On this page": "本页内容"
+  "On this page": "本页内容",
+  "From 1 decision": "出自 1 项决定", "From {n} decisions": "出自 {n} 项决定", "seen {date}": "见于 {date}", "first seen {date}": "最早见于 {date}",
+  "last seen {date}": "最近见于 {date}", "You said this yourself": "你自己说过的", "REM read {m} decisions.": "REM 读了 {m} 项决定。",
+  "1 reason came back in three or more of them: inferred from what you decided, not a rule you declared.": "其中 1 个理由在三项以上的决定里反复出现：这是从你的决定里归纳出来的，不是你宣布过的规则。",
+  "{n} reasons came back in three or more of them: inferred from what you decided, not rules you declared.": "其中 {n} 个理由在三项以上的决定里反复出现：这些是从你的决定里归纳出来的，不是你宣布过的规则。",
+  "1 you said yourself.": "另有 1 条是你自己说过的。", "{n} you said yourself.": "另有 {n} 条是你自己说过的。"
 };
 function entryT(key, values = {}) {
   const words = uiLanguage === "zh" && ENTRY_ZH[key] || t(key);
@@ -1342,17 +1331,22 @@ function entryT(key, values = {}) {
 // The page as written, cut into what a reader sees apart: the text by section, the pages each section is drawn
 // from, and every Sources block (at either heading level) with the stretch of text it defines numbers for.
 function entryParse(body) {
+  // The label over the decisions a principle rests on, as rem-abstract writes it and as a translation renders it. With
+  // English only, a Chinese reader saw every inferred principle called "you said this yourself" (the translated page
+  // says 依据：), and the place counted none as inferred.
+  const drawnLabel = /^(?:drawn from|依据|出自|来自|源自|提炼自|归纳自)$/;
   const sections = [{ title: "", lines: [], drawn: [] }], scopes = [[]], aka = [];
   let mode = "text";
   for (const line of body.split("\n")) {
     const head = /^(#{2,3})\s+(.*?)\s*$/.exec(line), name = (head ? head[2] : line).trim().toLowerCase();
     const item = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
     const alias = !head && sections.length === 1 && /^\s*-?\s*(?:also known as|aka|别名)[:：]\s*(.*)$/i.exec(line);
-    const next = head && /^(?:sources?|来源)$/.test(name) ? "sources" : (head ? name === "drawn from" : /^drawn from[:：]$/.test(name)) ? "drawn"
+    const next = head && /^(?:sources?|来源)$/.test(name) ? "sources" : (drawnLabel.test(name.replace(/\*/g, "").replace(/[:：]$/, "")) && (head || /[:：]\**$/.test(name))) ? "drawn"
       : head?.[1].length === 2 ? "section" : alias ? "alias" : !line.trim() && mode !== "text" ? mode
       : mode === "sources" && !head ? "source" : mode === "drawn" && item ? "link" : "text";
     // Text after a Sources block starts a new stretch: its marks belong to the next block.
     if (mode === "sources" && !["sources", "source"].includes(next) && scopes.at(-1).length) scopes.push([]);
+    if (next === "drawn") sections.at(-1).drawnAt ??= sections.at(-1).lines.length;
     if (next === "section") sections.push({ title: head[2], lines: [], drawn: [] });
     else if (next === "alias") aka.push(...alias[1].split(/\s*[;；]\s*/).filter(Boolean));
     else if (next === "source") scopes.at(-1).push(line.trim());
@@ -1392,7 +1386,11 @@ function entryModel(body) {
     // A line that is wholly the owner's quoted words (and its marks) is set as a quote.
     return /^\s*[“「][^\n]*[”」]\s*(?:\[[^\]]+\]\s*)*$/.test(marked) ? "\n> " + marked.trim() + "\n" : marked;
   };
-  const read = sections.map(s => ({ title: s.title, text: s.lines.map(line).join("\n").trim(), drawn: s.drawn }));
+  const read = sections.map(s => {
+    const lines = s.lines.map(line);
+    return { title: s.title, text: lines.join("\n").trim(), drawn: s.drawn,
+      reach: s.drawnAt == null ? "" : lines.slice(s.drawnAt).join("\n").trim() };
+  });
   return { aka, sections: read.filter(s => s.text || s.drawn.length), sources, notes };
 }
 // What the reader shows of a page: unknown lines, the stamp and tool markers are already out (known()).
@@ -1405,8 +1403,59 @@ function entryOf(r) {
   const held = ENTRY.get(r);
   if (held?.text === r.text) return held.model;
   const model = entryModel(entryBody(r));
+  if (r.category === "principles") {
+    // Early writers saved sibling decision links as ./name.md. Resolve those in
+    // the parsed evidence so the directory, dates and record share the target.
+    for (const section of model.sections) section.drawn = section.drawn.map(item => item.replace(
+      /\]\(\.\/([^/)#\s]+\.md)(?=[)#])/g, (original, file) =>
+        !byPath(resolve(r.path, "./" + file)) && byPath("decisions/" + file) ? "](../decisions/" + file : original));
+  }
   ENTRY.set(r, { text: r.text, model });
   return model;
+}
+// ---------- a principle's standing (#3588) ----------
+// The owner saw four principles all dated the night the stage ran, each carrying its own "this is inferred" sentence.
+// What a principle rests on is on its page already: the decisions under Drawn from. Their evidence dates it.
+// The days a page's own evidence carries: the time REM recorded for a source, else the date on its line.
+function entryDays(r) {
+  const model = entryOf(r), trailer = model.sources.length ? [] : splitTrailers(r.text || "").sources.split(/,\s*/).filter(Boolean).map(text => ({ text }));
+  return [...model.sources, ...trailer].map(source => {
+    const context = (REM.source_context || {})[sourceId(source.text, source.plain)];
+    return context?.time ? calendarDay(context.time) : /\d{4}-\d{2}-\d{2}/.exec(source.text)?.[0] || "";
+  }).filter(Boolean);
+}
+// Inferred means it names decisions (rem-abstract's lift); one with none was said by the owner (rem-maintain) and is
+// dated by its own source. A decision that is named and no longer in the notebook still counts as named.
+function principleFacts(r) {
+  const decisions = principleDecisions(r);
+  const cited = decisions.map(d => d.r).filter(Boolean);
+  const days = (decisions.length ? cited : [r]).flatMap(entryDays).sort();
+  return { inferred: decisions.length > 0, count: decisions.length, first: days[0] || "", last: days.at(-1) || "" };
+}
+function principleStandingParts(r) {
+  const facts = principleFacts(r);
+  if (!facts.inferred) return [entryT("You said this yourself"), fmtDate(facts.last)].filter(Boolean);
+  const seen = !facts.first ? [] : facts.first === facts.last ? [entryT("seen {date}", { date: fmtDate(facts.first) })]
+    : [entryT("first seen {date}", { date: fmtDate(facts.first) }), entryT("last seen {date}", { date: fmtDate(facts.last) })];
+  return [entryT(facts.count === 1 ? "From 1 decision" : "From {n} decisions", { n: facts.count }), ...seen];
+}
+function principleStanding(r) {
+  return principleStandingParts(r).join(" · ");
+}
+// The reason reads as a sentence: a label in front of it ("Pattern:") is the writer's scaffolding, not the owner's words.
+function principleLead(text) {
+  const said = String(text || ""), rest = said.replace(/^\s*(?:Pattern|模式|规律)\s*[:：]\s*/i, "");
+  return rest === said ? said : rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+// Said once, on the place: how much was read, how many reasons passed the three-decision bar, and that those are
+// REM's inference. An entry does not repeat it.
+function principlesNote() {
+  const all = inCategory("principles").map(principleFacts), inferred = all.filter(facts => facts.inferred).length, stated = all.length - inferred;
+  const parts = inferred ? [entryT("REM read {m} decisions.", { m: inCategory("decisions").length }),
+    entryT(inferred === 1 ? "1 reason came back in three or more of them: inferred from what you decided, not a rule you declared."
+      : "{n} reasons came back in three or more of them: inferred from what you decided, not rules you declared.", { n: inferred })] : [];
+  if (stated) parts.push(entryT(stated === 1 ? "1 you said yourself." : "{n} you said yourself.", { n: stated }));
+  return parts.join(" ");
 }
 // A source in words: what it is, who it is from, when. The identifier stays behind the row.
 function entrySourceWords(source) {
@@ -1452,7 +1501,7 @@ function entryMarks(r, box) {
 }
 // The notebook pages a section rests on: where the learning came from, apart from the evidence under Sources.
 function entryDrawn(r, items, label = "Drawn from your notebook") {
-  return el("aside", { class: "entry-drawn" }, [el("span", { class: "entry-label", text: entryT(label) }),
+  return el("aside", { class: "entry-drawn reader-inset" }, [el("span", { class: "entry-label", text: entryT(label) }),
     el("ul", {}, items.map(item => el("li", { html: inline(item, r.path) })))]);
 }
 // A date in a sentence reads as a date ("27 Aug"), in the sentence's own language. The owner's quoted words and
@@ -1487,16 +1536,17 @@ function entryCounts(r) {
   return el("p", { class: "entry-counts", text: capFirst(parts.join(" · ")) });
 }
 function entryHead(r, model, written) {
-  const topic = r.category === "knowledge", masked = r.private && privacyLevel !== "all", title = topic ? topicName(pageName(r)) : pageName(r), same = text => text.toLowerCase().replace(/\s+/g, "");
+  const topic = r.category === "knowledge", masked = r.privacy_tags ? pageCovered(r) : r.private && privacyLevel !== "all", title = topic ? topicName(pageName(r)) : pageName(r), same = text => text.toLowerCase().replace(/\s+/g, "");
   const aka = masked ? [] : [...new Map([...model.aka, ...(r.topic?.aliases || [])].map(name => [same(name), name])).values()].filter(name => same(name) !== same(title) && same(name) !== same(r.title));
   const first = topic ? topicRows(r).map(row => row.date).filter(Boolean).sort()[0] : "";
   const unwritten = written ? "" : first ? graphT("REM has not written this page yet · named in {n} records since {date}", { n: topicRows(r).length, date: fmtDate(first) }) : graphT("REM has not written this page yet");
   const sources = model.sources.length;
-  return el("header", { class: "gx-topic-head" }, [el("a", { class: "gx-crumb", href: categoryHref(r.category), text: categoryName(r.category) }),
+  return el("header", { class: "gx-topic-head" }, [el("a", { class: "gx-crumb", "data-list-back": "", href: categoryHref(r.category), text: categoryName(r.category) }),
     el("div", { class: "gx-topic-name" }, [topic ? graphGlyph("knowledge", 32, r.private) : null, el("h1", { class: "gx-statement", text: title })]),
     aka.length ? el("p", { class: "entry-aka", text: entryT("Also known as {names}", { names: aka.join(" · ") }) }) : null,
     unwritten ? el("p", { class: "gx-lede", text: unwritten }) : null,
-    el("p", { class: "entry-meta" }, [entryT("Updated {date}", { date: fmtDate(r.updated) }),
+    // A principle is dated by what it rests on (#3588): the day the stage wrote the file says nothing about it.
+    el("p", { class: "entry-meta" }, [r.category === "principles" && written ? principleStanding(r) : entryT("Updated {date}", { date: fmtDate(r.updated) }),
       sources ? " · " : null, sources ? el("a", { href: href(r) + "&h=sources", text: entryT(sources === 1 ? "1 source" : "{n} sources", { n: sources }) }) : null]),
     pageTagRow(r), topic ? entryCounts(r) : null,
     // A tag page has the same Investigate control (#3140): it reads every page carrying the tag.
@@ -1509,6 +1559,16 @@ function permissionsPanel(r) {
   const lines = sec ? listItems(sec.text).filter(l => !isCalm(l)) : factItems;
   if (lines.length) {
     return panel("Permissions", [el("ul", { class: "perm-list" }, lines.map(line => el("li", { html: inline(line, r.path) })))]);
+  }
+  // On the owner's own reader the page's 策略 section says where they stand (#3542): the panel points there in
+  // one line instead of saying "none inferred yet" beside a section that has just said otherwise.
+  const policy = typeof policyOf === "function" ? policyOf(r) : null;
+  if (policy) {
+    const count = mode => policy.topics.filter(row => row.mode === mode).length;
+    const words = [t({ blocked: "Blocked", stranger: "Cannot reach your agent yet", contact: "Contact", whitelisted: "Whitelisted", admin: "Admin" }[policy.level] || "Stranger"),
+      ...[["auto", "{n} flow by themselves"], ["known", "{n} already discussed"], ["ask", "{n} ask first"], ["never", "{n} never"]]
+        .filter(([mode]) => count(mode)).map(([mode, words]) => t(words, { n: count(mode) }))];
+    return panel("Permissions", [el("p", { class: "perm-list" }, [el("a", { href: href(r) + "&h=policy", text: words.join(uiLanguage === "zh" ? "，" : ", ") })])]);
   }
   return panel("Permissions", [el("p", { class: "perm-empty", text: t("No permissions inferred yet") })]);
 }
@@ -1570,9 +1630,9 @@ function entryRail(r) {
   return parts.length ? el("div", { class: "gx gx-rail", "aria-label": graphT("About") }, parts) : null;
 }
 function entryFoot(r) {
-  const path = el("button", { class: "btn-action copy-path", type: "button", text: t("Copy the file path"), title: r.path });
+  const path = el("button", { class: "btn-action copy-path", "data-action": "", type: "button", text: t("Copy the file path"), title: r.path });
   path.onclick = () => copyToClipboard(REM.root + "/" + r.path, path, t("Path copied"));
-  const copy = el("button", { class: "btn-action", type: "button", text: t("Copy Markdown"), title: t("Copy the page as written, unknowns included") });
+  const copy = el("button", { class: "btn-action", "data-action": "", type: "button", text: t("Copy Markdown"), title: t("Copy the page as written, unknowns included") });
   copy.onclick = () => copyToClipboard(r.text, copy, t("Markdown copied"));
   return el("div", { class: "page-foot" }, [path, copy, languageBar(r)]);
 }
@@ -1588,8 +1648,9 @@ function entryPage(r) {
   graphModel();
   const k = known(r), model = entryOf(r), ids = new Set(["sources"]), related = splitTrailers(r.text).related;
   const drawnTimeline = r.category === "knowledge" && !!topicTimeline(r);
-  const sections = model.sections.filter(s => !(drawnTimeline && s.title.toLowerCase() === "timeline"));
-  const text = el("div", { class: "entry-text note" }, sections.map(s => entrySection(r, s, ids)));
+  const sections = model.sections.filter(s => !(drawnTimeline && s.title.toLowerCase() === "timeline"))
+    .map((s, i) => r.category === "principles" && !i ? { ...s, text: principleLead(s.text) } : s);
+  const text = el("div", { class: "entry-text note reader-prose" }, sections.map(s => entrySection(r, s, ids)));
   if (related) text.appendChild(entryDrawn(r, [related], "Related"));
   const refs = entryMarks(r, text), written = model.sections.length > 0;
   const missing = k.missing.length ? el("p", { class: "entry-missing", text: entryT("Still unknown: {names}", { names: k.missing.map(name => t(name)).join(uiLanguage === "zh" ? "、" : ", ") }) }) : null;
@@ -1661,9 +1722,12 @@ function graphRailBlock(r) {
   return el("div", { class: "gx gx-attach" }, [graphLocal(r), topics.length ? el("p", { class: "gx-topic-line" }, [el("span", { text: graphT("Knowledge here") + " " }),
     ...topics.flatMap((n, i) => [i ? "、" : "", el("a", { href: href(n.r), text: graphTitle(n) })])]) : null]);
 }
-function attachPageNav(main, r, extraPanels = []) {
-  const toc = collectColumnToc(main);
+// An entry of fewer headings than this is read in one go: the side column does not print its headings again (#3097).
+const ENTRY_OUTLINE_FROM = 5;
+function attachPageNav(main, r, extraPanels = [], outlineFrom = 0) {
+  let toc = collectColumnToc(main);
   if (main.querySelector("#sources") && !toc.some(item => item.id === "sources")) toc.push({ title: t("Sources"), id: "sources" });
+  if (toc.length < outlineFrom) toc = [];
   const tocNode = toc.length ? tocPanel([el("ul", { class: "toc" }, toc.map(item =>
     el("li", {}, [el("a", { href: href(r) + "&h=" + encodeURIComponent(item.id), "data-target": item.id, text: item.title })])))]) : null;
   const permNode = permissionsPanel(r);

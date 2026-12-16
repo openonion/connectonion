@@ -63,14 +63,22 @@ def test_default_open_page_loads_navigates_and_goes_back(tmp_path, monkeypatch):
             page.route("http://**/*", lambda route: route.abort())
             page.route("https://**/*", lambda route: route.abort())
             page.goto(data["link"])
-            contents = page.locator("#main .count-line .count")
-            contents.wait_for()
-            page.locator("a[href='#c=people']").first.click()
+            home = page.locator("#main .home-brief")
+            home.locator(".home-heading h1").wait_for()
+            assert home.locator(".home-waiting a[href='#view=open']").is_visible()
+            home_url = page.url
+            # People lives in Memory since the rail became three places (#3669): two clicks, as the issue promises.
+            page.locator("#nav a[href='#view=memory']").click()
+            page.locator("#main .hub a[href='#c=people']").click()
             page.locator(".r4-people h1").wait_for()
             assert page.evaluate("location.hash") == "#c=people"
             assert "Alice" in page.locator("#main").inner_text()
             page.go_back()
-            contents.wait_for()
+            page.locator("#main .hub").wait_for()  # back to Memory, then back to the day
+            page.go_back()
+            home.locator(".home-heading h1").wait_for()
+            assert page.url == home_url
+            assert home.locator(".home-waiting a[href='#view=open']").is_visible()
             assert not errors, errors
             assert not console, console
         finally:

@@ -1,0 +1,167 @@
+# REM task records
+
+Design: issue #3636, "定稿 · 1.9.8 数据结构". This page describes step one: a task is a file of its own.
+
+A task is something that should get done: a reply owed, a question for the owner, work handed to a Bot. Until
+1.9.8 a task was a line of text under a page's `## Open threads`, and its state lived elsewhere, keyed by that
+line's exact words (`.state/threads.json`, `.state/approvals.json`, receipts under `.state/tasks/`). Rewording
+the line lost the state. Now each task has an id and one file.
+
+## Where
+
+`<notebook>/tasks/<id>.md`, beside the page folders. It is not a page: `co rem list` and the reader's
+categories do not show it, the night does not investigate it, and no search indexes it.
+
+## Try the SQLite Task preview
+
+Start with a copy of your notebook. Preview the import, then move the
+copy's existing Task records to `notebook.db`.
+
+```bash
+co rem --root /path/to/notebook-copy task migrate --sqlite --dry-run
+co rem --root /path/to/notebook-copy task migrate --sqlite --write
+co rem --root /path/to/notebook-copy task verify
+```
+
+If the copy still holds legacy Open threads, marks or receipts, run
+`co rem --root /path/to/notebook-copy task migrate --write` to import them
+into the active Task store. Once SQLite is active, Task producers such
+as Gmail device discovery write there too. The original `tasks/*.md`
+files remain as the pre-import snapshot. These commands cover Tasks.
+Pages, the policy store and Today's existing inputs are outside the migration.
+
+Read a Task with `co rem task get TASK_ID`. `co rem task schema` prints
+the supported JSON input for `co rem task put < event.json`. A Task edit
+updates the history, summary and change journal in one transaction.
+Retrying an identical event keeps the original event. Task event input
+changes the local record. Flow execution and delivery use separate entry points.
+
+`co rem task backup /tmp/notebook-snapshot.db` takes a SQLite snapshot.
+Use `co rem task export /tmp/rem-tasks-export` to create a fresh Markdown
+tree with `tasks/<id>.md`. To verify the backup, place a copy named
+`notebook.db` in a separate notebook directory and run `co rem task verify`
+against that directory. Keep the original copy when trying the preview.
+
+[SQLite Task migration design](https://github.com/openonion/connectonion/issues/3662)
+
+## The file
+
+```markdown
+---
+id: t-01JF8Z3K6W4Q9V2M7N5B1C0XYZ
+title: Reply to the hiring panel about Thursday
+status: open
+about: [people/example.md]
+source: [mail:example-id, line:people/example.md#3f2a9c1d0b7e]
+bot: bots/correspondence
+draft: d-42
+---
+
+## Context
+
+### c1 · 2026-12-07T10:21:00Z · for=bots/correspondence · by=0xabc
+- page=people/example.md rev=3f2a9c1d0b7e sections="Facts, Where it stands"
+- source=mail:example-id quote="paragraphs 2-4"
+- note="Reply in Chinese, formally"
+- withheld=orgs/example.md why="sensitive for this Bot"
+- rule="devices/mac policy: correspondence may read personal"
+
+## History
+
+- 2026-12-07T10:20:00Z · night · create · title="Reply to the hiring panel about Thursday" about=people/example.md source=mail:example-id
+- 2026-12-07T10:21:00Z · owner · hand · bot=bots/correspondence c=c1
+- 2026-12-07T10:30:00Z · bots/correspondence · ask · q=q1 from=0xabc/s-91 text="Which slot?" options="[\"Tue\", \"Thu 3 pm\"]"
+- 2026-12-07T10:42:00Z · owner · answer · q=q1
+- 2026-12-07T10:50:00Z · bots/correspondence · done · draft=d-42
+```
+
+### History is the truth
+
+Every line is `- <at> · <who> · <verb> · key=value …`. `at` is UTC ISO time. A value with no space, quote or
+`·` is written bare; any other value is a JSON string. A key may repeat (`about=a.md about=b.md`).
+
+| Verb | Keys | Effect on the summary |
+|---|---|---|
+| `create` | `title`, `about`*, `source`* | sets title, about and source |
+| `hand` | `bot`, `c`, `receipt`, `result` | sets bot |
+| `ask` | `q`, `from`, `text`, `options` | a question for the owner |
+| `answer` | `q` | that question is answered |
+| `context` | `c` | records that block `c` was added |
+| `done` | `draft`, `via` | status done; `draft` sets draft |
+| `ignore` | | status ignored |
+| `reopen` | | status open |
+
+### A question is stored once
+
+Every question waiting for the owner lives in a task, as its `ask` line and nowhere else. `q` is `q1`, `q2`, …
+within the task, so the question's full id is `t-…#q2`. `from` is where the answer goes back to: the asking
+session's address, `flow:<id>` for a policy's "ask me first", `review:<id>` for the night's question. `options`
+is a JSON list. The session that asked keeps no copy, only a message citing `t-…#q2`. What the task is waiting on
+(`asking`) is the latest question with no later `answer`; it is computed when the file is read and never written
+into the frontmatter.
+
+### The summary
+
+The frontmatter is a summary rewritten from the history after every change. Never edit it by hand: the next
+write replaces it. A file whose frontmatter disagrees with its history is read by its history.
+
+### Context blocks are immutable
+
+`### c<n> · <at> · for=… · by=…` opens a block; its lines are `- key=value …`. A block records what was given to a
+Bot for this task, by reference: a page and the sha256 of its text (first 12 hex digits), a source and the part
+quoted, the owner's own words, and what was withheld and why. The text itself is expanded when it is delivered,
+into the session on that device, and is never copied into the notebook. A block is never changed: a correction is
+a new block, and a `context` history line says when it was added.
+
+### Merging two copies
+
+Two devices may each change the same task. The merge is the union of their history lines and of their context
+blocks, sorted by time; duplicates (the same line) collapse. Two different blocks with the same name keep the
+earlier one's name; the later one takes the next free number, and its `context` line is renamed with it. Then the
+summary is rewritten. There is no conflict to resolve.
+
+### Display state
+
+The reader shows one of: `waiting on you` (an open question), `with a Bot` (handed, not done), `to do`,
+`done`, `ignored`. It is computed from the summary, never stored.
+
+## Migrating existing state
+
+```
+co rem task migrate            # what would be created and updated; writes nothing
+co rem task migrate --write    # write tasks/
+```
+
+| From | Becomes |
+|---|---|
+| each line under `## Open threads` on every page | a task, `source: line:<page>#<sha256 of the line>[:12]` |
+| `.state/threads.json` marks | `done` / `ignore` lines; a put-off mark leaves the task open |
+| `.state/approvals.json` | a `hand` line for dispatched work, a `done` line (`via=reply`) for a sent reply |
+| `.state/tasks/do-*/receipt.json` | a `hand` line with `bot`, `receipt` and `result` |
+| `.state/reviews.json` questions | a task with an `ask` line, `from=review:<id>` |
+| unanswered "ask me first" flows in `.state/flows.jsonl` | an `ask` line, `from=flow:<id>`, in the approval's tasks or a task of its own |
+
+Link reviews stay a maintenance queue. Pages are not edited: their Open threads sections stay as they are until a
+later step generates them from the tasks. Running the migration again creates nothing twice: a task is found by its
+`source` key and a history line already present is not added again.
+
+To undo it, delete `<notebook>/tasks/`. Nothing else was written.
+
+
+### Local Today questions
+
+A Task question marked `from=local:today` appears in the owner's Today reader
+when it is open and has choices. The live reader records the chosen option
+against the exact version displayed. It closes the Task after its last
+question. Local answers are kept in Task history. The reader leaves questions
+addressed to a native session or Bot on their existing paths.
+
+## Decisions in the live reader
+
+The delivery receipt identifies a handoff by `decision_task`. A queued receipt can lack that field while maintenance owns the notebook. The Host binds the Task before submitting the first turn. A handed receipt means the session accepted the prompt. The Task stays open until the owner completes the work.
+
+Bot session reads include the pending cards for that session. The reader submits a Task id and the revision of the exact question when answering from chat. An explicit answer uses the same durable queue as To-do. Other text is ordinary conversation. Runtime prompts still need their own approval controls. Done, Ignore and Undo on a linked thread also write the corresponding Task event.
+
+An email question can use `task_records.ask(root, task_id, "bots/correspondence", "Send this reply?", from_="bot-correspondence", draft_id=draft_id)`. The history carries the draft id and source version. The owner reads the current envelope from the local reader. Sending completes that question after delivery, provided it is still the active question for that Task.
+
+Bot settings are accessible from the gear in chat and from Settings → Bots. Only the local execution Host is selectable. A discovered machine with no execution binding stays disabled.

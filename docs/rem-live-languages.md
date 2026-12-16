@@ -80,13 +80,20 @@ browser key, so it proves ownership through the file system:
 
 `.state/translations/<language>/<record>`, for example
 `.state/translations/zh/people/alice-chen.md`. The first line is
-`<!-- co rem translation of people/alice-chen.md sha256:<hash of the page> -->`.
+`<!-- co rem translation of people/alice-chen.md sha256:<hash of the index and translated text> -->`.
 
 - **Canonical page untouched.** The Markdown page is still the record. Upkeep,
   investigation and search never read translations.
-- **Stale = hash mismatch.** When the page changes, its translation stops
-  matching. The reader stops offering it as cached, and the next request makes
-  it again. Nothing has to watch for changes.
+- **Section reuse.** A second header records the original prose hash for the
+  lead and each Markdown section. When one bullet changes, the next request
+  translates that section and keeps the translated text of every matching
+  section. Source lists, tags, masking numbers and investigation stamps come
+  directly from the current page. A cache with the older whole-page hash gains
+  a section index before REM first edits its page. Reading a matching older cache still works.
+  On a disposable notebook copy, 754 of 978 Chinese translations were current
+  under both formats. After one new bullet in a 12-section page, the translation
+  task contained one section. A fixture reply for that section brought the count
+  back to 754.
 - **Made by co ai on the notebook's runner.** One `co ai --json --harness <runner>`
   turn (`runner.run_task`, stage `abstract`, Codex `workspace-write`) in a
   private `.state/tasks/translate-*` folder, from `page.md` to `translation.md`.
