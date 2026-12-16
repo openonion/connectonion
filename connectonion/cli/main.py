@@ -1645,18 +1645,19 @@ def skills_manifest(
 
 @skills_app.command("list", epilog="Example:  co skills list")
 def skills_list():
-    """List skills currently installed in ~/.co/skills/. Read-only."""
+    """List visible skills, their sources, deployment status and warnings. Read-only."""
     from .commands.skills_commands import handle_skills_list
     handle_skills_list()
 
 
-@skills_app.command("link", epilog="Example:  co skills link")
+@skills_app.command("link", epilog="Example:  co skills link  |  co skills link --only co-discord")
 def skills_link(
+    only: Optional[str] = typer.Option(None, "--only", help="Link just this bundled skill by its exact name."),
     force: bool = typer.Option(False, "--force", help="Replace directories you own"),
 ):
     """Link ConnectOnion's bundled skills into Claude Code and Codex. Creates symlinks in ~/.claude/skills and ~/.codex/skills."""
     from .commands.skills_commands import handle_skills_link
-    handle_skills_link(force=force)
+    handle_skills_link(force=force, only=only)
 
 
 @skills_app.command("index", epilog="Example:  co skills index  |  co skills index --remove")
@@ -2360,7 +2361,8 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     not_here = "" if media else f" Not supported on {name.capitalize()} yet; commands using this option fail and nothing is sent."
     group = group if group is not None else _typer_app(
         help=help_text,
-        epilog=f'Example:  {co} check  |  {co} receive -t 60  |  {co} reply {msg} "On it"')
+        epilog=('Example:  co discord setup  |  co discord server list  |  co discord channel list 123'
+                if name == "discord" else f'Example:  {co} check  |  {co} receive -t 60  |  {co} reply {msg} "On it"'))
     def refuses(what: str) -> Optional[str]:
         return None if writes else (f"{what} Not implemented for {name.capitalize()} yet: it refuses, "
                                     "names the API endpoint that would do it, and sends nothing. Read-only.")
@@ -2424,6 +2426,9 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         from .commands.listen_commands import handle_send
         handle_send(name, chat, text, reply_to=reply_to, plain=plain, image=image, file=file)
 
+    if name == "discord":
+        _send.__doc__ = ("Sends text immediately as the linked personal account or, if unlinked, the bot. "
+                         "Check identity with co discord check. For a bot preview use co discord channel send.")
     if with_send:
         group.command("send", cls=NegativeIds,
                       epilog="Example:  " + _SEND_EXAMPLES.get(
@@ -2432,7 +2437,9 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
 
     # Every verb that takes a chat or message id parses with NegativeIds:
     # Telegram ids start with "-" for groups and channels.
-    @group.command("reply", cls=NegativeIds,
+    discord_reply = ("Sends a text reply immediately as the linked personal account or, if unlinked, "
+                     "the bot. Check identity with co discord check. Prints the new message ID.")
+    @group.command("reply", cls=NegativeIds, help=discord_reply if name == "discord" else None,
                    epilog=f'Example:  {co} reply {msg} "On it"  |  {co} reply {msg} "One more thing" --again')
     def _reply(
         message_id: str = typer.Argument(..., help="Id of a received message"),
@@ -2448,32 +2455,38 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         from .commands.listen_commands import handle_reply
         handle_reply(name, message_id, text, again=again, plain=plain, image=image, file=file)
 
-    @group.command("edit", cls=NegativeIds, help=refuses("Edit a message this account sent."),
-                   epilog=f'Example:  {co} edit {msg} "Fixed typo"  |  echo "Fixed typo" | {co} edit {msg}')
-    def _edit(
-        message_id: str = typer.Argument(..., help="Id of a message this account sent"),
-        text: Optional[str] = typer.Argument(None, help="The new text; omitted means stdin"),
-        plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
-    ):
-        """Replace the text of a message this account sent. Prints the edit's id. Changes it for everyone in the chat."""
-        from .commands.listen_commands import handle_edit
-        handle_edit(name, message_id, text, plain=plain)
+    if name == "discord":
+        from .commands import discord_admin, discord_local, discord_backfill
+        discord_local.register(group)
+        discord_backfill.register(group)
+        discord_admin.register(group)
+    else:
+        @group.command("edit", cls=NegativeIds, help=refuses("Edit a message this account sent."),
+                       epilog=f'Example:  {co} edit {msg} "Fixed typo"  |  echo "Fixed typo" | {co} edit {msg}')
+        def _edit(
+            message_id: str = typer.Argument(..., help="Id of a message this account sent"),
+            text: Optional[str] = typer.Argument(None, help="The new text; omitted means stdin"),
+            plain: bool = typer.Option(False, "--plain", help="Send the text as typed, without reading it as Markdown"),
+        ):
+            """Replace the text of a message this account sent. Prints the edit's id. Changes it for everyone in the chat."""
+            from .commands.listen_commands import handle_edit
+            handle_edit(name, message_id, text, plain=plain)
 
-    @group.command("delete", cls=NegativeIds, help=refuses("Delete a message for everyone."), epilog=f"Example:  {co} delete {msg}")
-    def _delete(message_id: str = typer.Argument(..., help="Id of a message to delete for everyone")):
-        """Delete a message for everyone. Prints the deletion's id. Deletes it from the chat."""
-        from .commands.listen_commands import handle_delete
-        handle_delete(name, message_id)
+        @group.command("delete", cls=NegativeIds, help=refuses("Delete a message for everyone."), epilog=f"Example:  {co} delete {msg}")
+        def _delete(message_id: str = typer.Argument(..., help="Id of a message to delete for everyone")):
+            """Delete a message for everyone. Prints the deletion's id. Deletes it from the chat."""
+            from .commands.listen_commands import handle_delete
+            handle_delete(name, message_id)
 
-    @group.command("react", cls=NegativeIds, help=refuses("React to a message with an emoji."),
-                   epilog=f'Example:  {co} react {msg} "👍"  |  {co} react {msg} ""')
-    def _react(
-        message_id: str = typer.Argument(..., help="Id of any message, received or sent"),
-        emoji: str = typer.Argument(..., help='The emoji; "" removes our reaction'),
-    ):
-        """React to a message, anyone's. Prints the reaction's id. Sends a reaction; "" removes ours."""
-        from .commands.listen_commands import handle_react
-        handle_react(name, message_id, emoji)
+        @group.command("react", cls=NegativeIds, help=refuses("React to a message with an emoji."),
+                       epilog=f'Example:  {co} react {msg} "👍"  |  {co} react {msg} ""')
+        def _react(
+            message_id: str = typer.Argument(..., help="Id of any message, received or sent"),
+            emoji: str = typer.Argument(..., help='The emoji; "" removes our reaction'),
+        ):
+            """React to a message, anyone's. Prints the reaction's id. Sends a reaction; "" removes ours."""
+            from .commands.listen_commands import handle_react
+            handle_react(name, message_id, emoji)
 
     @group.command("done", cls=NegativeIds, epilog=f"Example:  {co} done {msg}")
     def _done(message_id: str = typer.Argument(..., help="Id of a taken message")):
@@ -2493,7 +2506,9 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         from .commands.listen_commands import handle_ls
         handle_ls(name)
 
-    @group.command("chats", epilog=f"Example:  {co} chats")
+    discord_chats = ("Read-only local conversations. Identifies direct, group-dm, server and bot-dm chats. "
+                     "Unclassified or older messages can appear as unknown.")
+    @group.command("chats", help=discord_chats if name == "discord" else None, epilog=f"Example:  {co} chats")
     def _chats():
         """List the chats this inbox has seen: chat id, group or direct, message count, how many were addressed to the bot, last activity. Read-only."""
         from .commands.listen_commands import handle_chats
@@ -2588,10 +2603,13 @@ app.add_typer(_people_verbs(_inbox_group("feishu", "Feishu bot as an inbox: list
 app.add_typer(_people_verbs(_inbox_group("lark", "Lark (global Feishu) bot as an inbox: listen, receive, send, reply, and find who to send to (lookup, groups, contacts). Sends as your bot."), "lark"), name="lark")
 # Discord too: its Gateway client is `websockets`, already a core dependency.
 # Experimental: ported in #1674 and tested against fakes only, never a live Gateway.
-# `link` (experimental) makes every verb act as the owner's own account instead.
 _discord_app = _inbox_group(
-    "discord", "Experimental: Discord as an inbox: listen, receive, send, reply. Sends as your bot, "
-               "or as your own account after co discord link (against Discord's terms; try a throwaway account first).")
+    "discord", "Experimental: Read local Discord messages with inbox, read and search. "
+               "Preview a personal DM history import with co discord backfill. "
+               "Manage Discord servers with a bot. Start with co discord setup and "
+               "co discord server list. Server changes and edit/delete/react preview until --yes. "
+               "Inbox send and reply send text immediately as the linked personal account or bot. "
+               "Discord forbids automating personal accounts.")
 
 
 @_discord_app.command("link", epilog="Example:  co discord link --yes  |  co discord link --token --yes  |  "
@@ -2607,7 +2625,7 @@ def _discord_link(
 
 
 app.add_typer(_discord_app, name="discord",
-              short_help="Experimental: Discord as an inbox, as your bot or your own account.")
+              short_help="Experimental: Read local Discord DMs. Manage servers, channels, members and roles with a bot.")
 # Slack over Socket Mode: the same outbound-WebSocket shape as Discord, the same
 # dependency. Experimental for 1.8.9: tested against fakes, never a live workspace.
 # Beside the inbox, four read verbs on Slack's Web API (#2051), for what was said

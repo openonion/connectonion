@@ -230,3 +230,22 @@ def test_what_a_person_does_is_never_folded(notebook, change):
             job(notebook, number)
     import_sessions(notebook[0], now=NOW)
     assert len(pages(notebook[0])) == (4 if change == "few" else 6)
+
+
+def test_compressing_the_first_run_keeps_one_job_and_all_counts(notebook):
+    import zstandard
+
+    root = notebook[0]
+    paths = [job(notebook, number) for number in range(1, 7)]
+    import_sessions(root, now=NOW)
+    record, = pages(root)
+    for path in paths[:2]:
+        path.with_suffix(".jsonl.zst").write_bytes(zstandard.ZstdCompressor().compress(path.read_bytes()))
+        path.unlink()
+    job(notebook, 7)
+    import_sessions(root, now=NOW)
+    index = read_json(state_path(root, "sessions.json"), {})
+    assert len(index["files"]) == 7
+    assert index["files"][str(paths[0]) + ".zst"]["record"] == record
+    assert "- Runs: 7 " in pages(root)[record]
+    assert not import_sessions(root, now=NOW)["changed"]

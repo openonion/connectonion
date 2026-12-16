@@ -142,16 +142,16 @@ def test_every_old_address_still_opens_and_lights_the_place_that_holds_it(browse
 
 
 def test_memory_lists_what_the_notebook_holds_with_counts_and_each_opens_its_place(browser, tmp_path, monkeypatch):
-    page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900, "#view=memory")
+    page = _page(browser, _open(tmp_path, monkeypatch), 390, 844, "#view=memory", phone=True)
     hub = page.locator("#main .hub")
     hub.wait_for()
     assert hub.locator("input[type=search]").count() == 1 and hub.locator('a[href="#view=graph"]').count() == 1
     links = hub.locator(".hub-section a").evaluate_all("as => as.map(a => [a.getAttribute('href'), a.querySelector('.hub-n')?.textContent || ''])")
     hrefs = [href for href, _ in links]
-    assert hrefs[:3] == ["#c=people", "#c=orgs", "#c=projects"] and hrefs[-1] == "#view=changes"
+    assert hrefs[:3] == ["#c=people", "#c=orgs", "#c=projects"] and hub.locator('a[href="#view=changes"]').is_visible()
     assert hrefs.index("#c=projects") < hrefs.index("#c=knowledge") < hrefs.index("#c=decisions") < hrefs.index("#c=works") < hrefs.index("#c=skills")
     assert "#c=keys" not in hrefs and "#c=devices" not in hrefs and "#c=bots" not in hrefs
-    assert hrefs.index("#c=skills") < hrefs.index("#c=sessions") < hrefs.index("#view=changes")  # sessions are memory
+    assert hrefs.index("#c=skills") < hrefs.index("#c=sessions")  # sessions are memory
     assert all(n.isdigit() for href, n in links if href != "#view=changes") and dict(links)["#c=people"] != "0"
     hub.locator('a[href="#c=orgs"]').click()
     page.wait_for_function("location.hash === '#c=orgs'")
@@ -202,6 +202,7 @@ def test_with_no_bot_yet_bots_says_so_and_how_they_come(browser, tmp_path, monke
 def test_keys_and_devices_are_in_settings(browser, tmp_path, monkeypatch):
     page = _page(browser, _open(tmp_path, monkeypatch), 1440, 900)
     page.locator(".rail .settings-open").click()
+    page.locator("#settings .settings-advanced > summary").click()
     page.locator('#settings a[href="#c=devices"]').wait_for()
     link = page.locator('#settings a[href="#c=keys"]')
     link.wait_for()
@@ -220,7 +221,7 @@ def test_a_place_shows_once_it_has_something_and_memory_always(browser, tmp_path
     page.locator("#main .hub").wait_for()
     sections = page.locator("#main .hub-section a").evaluate_all("as => as.map(a => a.getAttribute('href'))")
     assert {"#c=people", "#c=orgs", "#c=projects", "#c=knowledge", "#c=skills"} <= set(sections) and "#c=works" not in sections
-    page.evaluate("() => { threadEntries = () => []; render(); }", isolated_context=False)
+    page.evaluate("() => { threadEntries = () => []; connectionTasks = () => []; render(); }", isolated_context=False)
     rail = page.evaluate(RAIL)
     assert rail["places"] == ["#view=bots", "#view=memory"] and rail["brand"] == "#view=memory" and rail["current"] == ["#view=memory"]
 
@@ -287,6 +288,8 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
     page = browser.new_page(viewport={"width": width, "height": 844}, locale="en-US")
     page.set_default_timeout(4000)
 
+    sends = []
+
     def serve(route):
         path = route.request.url.split("#")[0]
         if path.endswith("/rem"):
@@ -294,6 +297,9 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
         if path.endswith("/rem/data.json"):
             return route.fulfill(json=reader._detail_data(data, data))
         if path.endswith("/rem/bots"):
+            if route.request.post_data_json["action"] == "say":
+                sends.append(route)
+                return
             bot = route.request.post_data_json["bot"]
             return route.fulfill(json={"ok": True, "messages": [],
                                        "questions": [q for q in data["task_questions"] if q["session"] and q["bot"] == bot]})
@@ -303,6 +309,11 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
     page.goto("http://127.0.0.1:8123/rem#view=bots")
     search = page.locator(".bot-search input")
     search.wait_for()
+    page.evaluate("setTheme('light')", isolated_context=False)
+    def surface():
+        return page.locator("#main").evaluate("node => getComputedStyle(node).backgroundColor")
+
+    assert surface() == "rgb(255, 255, 255)"
     assert page.locator(".bot-lead").count() == 1
     assert page.locator(".bot-chat").is_visible() == (width > 860)
     assert page.locator(".bot-avatar img").count() >= 5
@@ -315,6 +326,11 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
     box = page.locator(".bot-input")
     page.locator(".bot-log .task-question").wait_for()
     assert page.evaluate("REM.task_questions.some(q => q.task === 'local')", isolated_context=False)
+    assert surface() == "rgb(255, 255, 255)"
+    assert page.locator(".bot-compose").evaluate("e => getComputedStyle(e).backgroundColor") == surface()
+    page.evaluate("setTheme('dark')", isolated_context=False)
+    assert surface() == "rgb(22, 28, 24)"
+    page.evaluate("setTheme('light')", isolated_context=False)
     box.fill("Unsent invitation")
 
     def switch(role):
@@ -336,4 +352,17 @@ def test_bot_inbox_search_and_private_chat_drafts(browser, tmp_path, monkeypatch
     assert not page.locator(".bot-waiting").count()
     page.evaluate("setPrivacy('cover')", isolated_context=False)
     assert box.input_value() == "Unsent invitation"
+    for sent in (False, True):
+        page.locator(".bot-send").click()
+        switch("product")
+        assert box.input_value() == "Other draft"
+        switch("correspondence")
+        assert box.is_disabled() and page.locator(".bot-send").is_disabled()
+        assert len(sends) == 1
+        sends.pop().fulfill(json={"sent": sent})
+        page.locator(".bot-input:enabled").wait_for()
+        assert box.input_value() == ("" if sent else "Unsent invitation")
+        assert page.locator(".bot-send").is_disabled() == sent
+        if not sent:
+            assert "not sent" in page.locator(".bot-compose [role=status]").inner_text()
     page.close()

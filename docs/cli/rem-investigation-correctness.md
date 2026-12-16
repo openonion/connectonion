@@ -205,3 +205,18 @@ directory.
   writes it again.
 - The launchd label was already `ai.openonion.co-rem.<hash>` since #1932, and a
   `co-wiki` job is replaced on the first `co rem` command; nothing to change.
+
+## Resuming an audit with quoted messages
+
+A citation note can include double quotes inside the exact excerpt. For example,
+a message that reads `Please read "memo" today` can be checked with this line
+in the task's `notes.md` file.
+
+```text
+[1] PASS — excerpt: "Please read "memo" today"
+```
+
+REM checks the quoted text against the cited original. Use at least 20 consecutive
+characters, or the whole message when it is shorter. After a repair, `co rem next`
+shows any citations still missing from the audit. Keep the existing notes and
+use the printed submit command to resume.

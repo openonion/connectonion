@@ -362,6 +362,8 @@ def render(value, command: str, *, failed: bool = False) -> str:
         text = _investigation_text(value, failed)
     else:
         title = 'co rem ' + ('status' if command == 'rem' else command.replace('-', ' '))
+        if command == 'collect' and isinstance(value, dict) and value.get('dry_run') and 'collection' in value:
+            value = {('listed_mail' if k == 'collection' else k): v for k, v in value.items()}
         if command in ('status', 'rem') and isinstance(value, dict):
             value = dict(value)
             if str(value.get('state', '')).startswith('Not started'):

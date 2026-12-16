@@ -695,6 +695,45 @@ def merge_duplicate_definitions(text: str) -> str:
     return text[:section.start(1)] + ''.join(kept) + text[section.end(1):]
 
 
+def _split_wechat_sources(head: str, sources: str) -> tuple[str, str]:
+    """A grouped definition would give the reviewer only the first message."""
+    from .reader_model import SOURCE
+    entry = r'wechat:[0-9a-f]{12}(?:[ \t]+[—–][ \t]+\d{4}-\d{2}-\d{2})?'
+    grouped = re.compile(rf'(?m)^([ \t]*- \[(\d+)\] )({entry}(?:;[ \t]*{entry})+)[ \t]*$')
+    if not grouped.search(sources):
+        return head, sources
+    labels = {key: n for n, key in SOURCE.findall(sources)}
+    labels.update({m[3].split(';')[0].split()[0]: m[2] for m in grouped.finditer(sources)})
+    visible = CODE.sub(lambda m: ' ' * len(m[0]), prose(head))
+    citations = list(re.finditer(r'\[(\d{1,3})\](?!\()', visible))
+    used = set(labels.values()) | {m[1] for m in citations} | set(re.findall(r'\[(\d{1,3})\]', sources))
+    counter = (str(n) for n in range(1, 1000) if str(n) not in used)
+    replacements = {}
+
+    def split(match):
+        first, *rest = re.split(r';[ \t]*', match[3])
+        lines, markers = [match[1] + first], [match[2]]
+        for definition in rest:
+            source = definition.split()[0]
+            if source not in labels:
+                label = next(counter, None)
+                if label is None:
+                    raise RemError("No free WeChat citation numbers. Split the page before retrying.")
+                labels[source] = label
+                lines.append(f'- [{labels[source]}] {definition}')
+            markers.append(labels[source])
+        replacements[match[2]] = ''.join(f'[{n}]' for n in dict.fromkeys(markers))
+        return '\n'.join(lines)
+
+    sources = grouped.sub(split, sources)
+
+    parts, last = [], 0
+    for match in citations:
+        parts.extend((head[last:match.start()], replacements.get(match[1], match[0])))
+        last = match.end()
+    return ''.join(parts) + head[last:], sources
+
+
 def normalize_numbered_sources(text: str) -> str:
     """Accept Markdown's numbered-list spelling for an otherwise valid citation.
 
@@ -714,6 +753,7 @@ def normalize_numbered_sources(text: str) -> str:
     sources = re.sub(r'(?m)^([ \t]*)(\d+)\.[ \t]+', r'\1- [\2] ', sources)
     # `- [3] \`git:…\`` is the same id: 7 real git citations were dropped for the backticks (v192b3).
     sources = re.sub(r'(?m)^([ \t]*- (?:\[W?\d+\][ \t]*:?[ \t]*)?)`([^`\n]+)`', r'\1\2', sources)
+    head, sources = _split_wechat_sources(head, sources)
     return number_inline_sources(head + marker + sources + rest)
 
 
@@ -997,7 +1037,7 @@ CONTEXT_SOURCES = ("investigation:page", "investigation:coverage", "investigatio
 
 
 def _known_sources(items: list[dict]) -> set:
-    known = {i['source'] for i in items if i.get('source') and i['source'] != 'investigation:page'
+    known = {i['source'] for i in items if i.get('source') and i['source'] not in ('investigation:page', 'wechat')
              and i.get('role') != 'attachments-index'}
     # Fact extraction reads all gathered mail before a quick turn samples it.
     # A restored field may cite mail outside that sample; its provenance is in

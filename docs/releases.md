@@ -37,6 +37,20 @@ Stable **1.9.6** ([notes](releases/1.9.6.md)): `co init` starts a Host and leave
 
 ## Current preview
 
+Preview **1.9.8a26** shows WeChat collection progress and keeps distinct messages that share a local number. [Preview notes](releases/1.9.8a26.md).
+
+Preview **1.9.8a25** lets REM finish a citation review when the original message contains a blank line. [Preview notes](releases/1.9.8a25.md).
+
+Preview **1.9.8a24** preserves completed REM reviews during Codex archive delays and keeps original WeChat messages available for a retry. [Preview notes](releases/1.9.8a24.md).
+
+Preview **1.9.8a23** lets you search the REM Bot list, see which Bot needs an answer and keep a draft in each chat. [Preview notes](releases/1.9.8a23.md).
+
+Preview **1.9.8a22** helps REM resume WeChat catchup on an existing contact and count compressed Codex sessions once. [Preview notes](releases/1.9.8a22.md).
+
+Preview **1.9.8a21** adds offline Discord DM search, opt-in history import and bot-based server administration. Discord may terminate accounts for personal automation. [Preview notes](releases/1.9.8a21.md).
+
+Preview **1.9.8a20** lets REM finish an investigation when a cited message contains double quotes. [Preview notes](releases/1.9.8a20.md).
+
 Preview **1.9.8a19** keeps answers with the Task that asked. Review a Bot’s reply and its attachments in the conversation. [Preview notes](releases/1.9.8a19.md).
 
 Preview **1.9.8a18** checks selected devices overnight. REM Bots keep their conversations, privacy follows tags, and page updates preserve earlier entries. [Preview notes](releases/1.9.8a18.md).

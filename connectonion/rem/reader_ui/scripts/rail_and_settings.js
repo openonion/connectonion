@@ -175,18 +175,24 @@ function botVisibleText(text) {
 }
 // OpenOnion Design v1.0.0, assets/o.svg and assets/bots. Inline for offline readers.
 const BOT_FACES = {
-  context_manager: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-look="ink" aria-hidden="true"><path fill="#000000" d="M59 5C59 19 76 19 87 32C100 47 98 70 84 84C69 99 33 100 16 84C-2 67 2 39 22 26C35 18 47 18 54 5Q57 0 59 5Z"/><g transform="translate(56 51) rotate(-7)"><path class="eyes" d="M-12 -7V7M12 -7V7" stroke="white" stroke-width="12" stroke-linecap="round" fill="none"/></g></svg>',
-  correspondence: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-bulb" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(61 48) rotate(-16)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-bulb)" d="M56 5C53 24 94 24 94 58C94 81 75 96 48 96C20 96 6 78 6 58C6 26 39 26 49 5Q53 0 56 5Z" fill="#1084FB"/></svg>',
-  product: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-half" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(58 52) rotate(-10)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-half)" d="M41 10Q42 4 48 10C62 27 97 23 97 59C97 81 75 94 49 94S3 81 3 59C3 31 44 25 41 10Z" fill="#9158FD"/></svg>',
-  research: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-sprout" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(60 51) rotate(-19)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-sprout)" d="M44 26Q42 16 28 8Q41 3 50 17Q56 1 72 3Q69 17 56 23C64 31 93 34 93 61C93 82 75 96 50 96S7 82 7 60C7 35 34 32 44 26Z" fill="#01C971"/></svg>',
-  code: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-shallot" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(60 48) rotate(-15)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-shallot)" d="M37 8Q34 -1 44 5C58 21 90 26 92 57C94 82 75 96 49 96C23 96 7 82 7 59C7 31 44 25 37 8Z" fill="#FC2640"/></svg>',
-  marketing: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-bias" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(59 46) rotate(-12)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-bias)" d="M67 7C55 25 90 24 90 57C90 83 73 97 50 97S10 82 10 58C10 26 39 26 57 6Q72 -3 67 7Z" fill="#FF6600"/></svg>',
-  creator_ops: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-pearl" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="white"/><g transform="translate(62 49) rotate(-18)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="black" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-pearl)" d="M45 14Q44 5 49 10C60 20 92 22 94 54C96 79 76 96 51 96C23 96 6 79 6 55C6 27 41 26 45 14Z" fill="#FF309C"/></svg>',
+  context_manager: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-look="ink" aria-hidden="true"><path fill="var(--portrait-ink)" d="M59 5C59 19 76 19 87 32C100 47 98 70 84 84C69 99 33 100 16 84C-2 67 2 39 22 26C35 18 47 18 54 5Q57 0 59 5Z"/><g transform="translate(56 51) rotate(-7)"><path class="eyes" d="M-12 -7V7M12 -7V7" stroke="var(--portrait-paper)" stroke-width="12" stroke-linecap="round" fill="none"/></g></svg>',
+  correspondence: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-bulb" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(61 48) rotate(-16)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-bulb)" d="M56 5C53 24 94 24 94 58C94 81 75 96 48 96C20 96 6 78 6 58C6 26 39 26 49 5Q53 0 56 5Z" fill="var(--portrait-correspondence)"/></svg>',
+  product: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-half" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(58 52) rotate(-10)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-half)" d="M41 10Q42 4 48 10C62 27 97 23 97 59C97 81 75 94 49 94S3 81 3 59C3 31 44 25 41 10Z" fill="var(--portrait-product)"/></svg>',
+  research: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-sprout" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(60 51) rotate(-19)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-sprout)" d="M44 26Q42 16 28 8Q41 3 50 17Q56 1 72 3Q69 17 56 23C64 31 93 34 93 61C93 82 75 96 50 96S7 82 7 60C7 35 34 32 44 26Z" fill="var(--portrait-research)"/></svg>',
+  code: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-shallot" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(60 48) rotate(-15)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-shallot)" d="M37 8Q34 -1 44 5C58 21 90 26 92 57C94 82 75 96 49 96C23 96 7 82 7 59C7 31 44 25 37 8Z" fill="var(--portrait-code)"/></svg>',
+  marketing: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-bias" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(59 46) rotate(-12)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-bias)" d="M67 7C55 25 90 24 90 57C90 83 73 97 50 97S10 82 10 58C10 26 39 26 57 6Q72 -3 67 7Z" fill="var(--portrait-marketing)"/></svg>',
+  creator_ops: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><mask id="solid-pearl" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><rect width="100" height="100" fill="var(--portrait-paper)"/><g transform="translate(62 49) rotate(-18)"><path d="M-10 -6V6M10 -6V6" fill="none" stroke="var(--portrait-ink)" stroke-width="9" stroke-linecap="round"/></g></mask><path mask="url(#solid-pearl)" d="M45 14Q44 5 49 10C60 20 92 22 94 54C96 79 76 96 51 96C23 96 6 79 6 55C6 27 41 26 45 14Z" fill="var(--portrait-creator)"/></svg>',
 };
+// An offline SVG image has its own document, so resolve the portrait tokens before encoding it.
+function botPortrait(face) {
+  const sheet = getComputedStyle(document.documentElement);
+  const svg = face.replace(/var\((--portrait-[a-z]+)\)/g, (_, key) => sheet.getPropertyValue(key).trim());
+  return "data:image/svg+xml," + encodeURIComponent(svg);
+}
 function botAvatar(r) {
   const role = r.bot?.role || "custom";
   const face = Object.hasOwn(BOT_FACES, role) && BOT_FACES[role];
-  const picture = face ? el("img", {alt: "", src: "data:image/svg+xml," + encodeURIComponent(face)}) : icon(r.bot?.icon || "bot");
+  const picture = face ? el("img", {alt: "", src: botPortrait(face)}) : icon(r.bot?.icon || "bot");
   return el("span", {class: "bot-avatar bot-" + role, "aria-hidden": "true"}, [picture]);
 }
 // The chief of staff first, then the specialists in the packs' order; a Bot of the owner's own making after them.
@@ -209,8 +215,8 @@ function botsHub() {
   }
   main.replaceChildren(botHome(bots[0], true));
 }
-const botNarrow = matchMedia("(max-width: 860px)");
-botNarrow.addEventListener?.("change", () => {
+const botNarrow = globalThis.matchMedia?.("(max-width: 860px)");
+botNarrow?.addEventListener?.("change", () => {
   if (document.querySelector("#main > .bot-page.bots")) botsHub();
 });
 // The cards are written at once; the page shows them when the Host has rebuilt it with them (as_of moves on).
@@ -278,7 +284,7 @@ function botSettings(r) {
 // words in a bubble, the Bot's in plain text, the composer pinned below. Read and sent on the owner's Host.
 function botHome(r, hub = false) {
   const name = botTitle(r), others = [...inCategory("bots")].sort((a, b) => botOrder(a) - botOrder(b) || a.title.localeCompare(b.title));
-  const listOnly = hub && botNarrow.matches;
+  const listOnly = hub && botNarrow?.matches;
   const rows = others.map(bot => {
     const card = botCard(bot);
     if (bot.bot?.role === "context_manager") card.classList.add("bot-lead");
@@ -457,6 +463,7 @@ function botStepsLine(steps) {
 }
 // Keep unfinished messages in this tab only. Never surface the owner's draft in public mode.
 const botDrafts = new Map();
+const botSending = new Map();
 function botComposer(r, name, log) {
   const key = botId(r);
   const privateChat = privacyLevel !== "public" && !REM.shared;
@@ -469,14 +476,25 @@ function botComposer(r, name, log) {
       if (box.value) botDrafts.set(key, box.value);
       else botDrafts.delete(key);
     }
-    go.disabled = !box.value.trim();
+    go.disabled = box.disabled || !box.value.trim();
     box.style.height = "auto";
     box.style.height = Math.min(box.scrollHeight, 200) + "px";
   };
   if (privateChat && botDrafts.has(key)) {
     box.value = botDrafts.get(key);
-    go.disabled = !box.value.trim();
+    go.disabled = box.disabled || !box.value.trim();
     requestAnimationFrame(() => { if (box.isConnected) box.oninput(); });
+  }
+  // Navigation rebuilds the editor. Rejoin the original send without posting it twice.
+  if (privateChat && botSending.has(key)) {
+    box.disabled = go.disabled = true;
+    botSending.get(key).then(reply => {
+      if (!box.isConnected) return;
+      box.disabled = false;
+      if (!reply.ok || reply.sent === false) status.textContent = reply.error || t("Message not sent. Try again.");
+      else { box.value = ""; botRefresh(r, name, log); }
+      box.oninput();
+    });
   }
   box.onkeydown = event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); if (!go.disabled) go.click(); } };
   go.onclick = async () => {
@@ -492,7 +510,10 @@ function botComposer(r, name, log) {
       return;
     }
     // Only the question card can bind a reply to a Task, even if the message matches an option.
-    const reply = await hostPost("/rem/bots", {action: "say", bot: botId(r), text});
+    const sending = hostPost("/rem/bots", {action: "say", bot: key, text});
+    if (privateChat) botSending.set(key, sending);
+    const reply = await sending;
+    if (privateChat) botSending.delete(key);
     box.disabled = false;
     if (!reply.ok || reply.sent === false) {
       log.querySelector(".bot-thinking")?.remove();
@@ -503,10 +524,8 @@ function botComposer(r, name, log) {
     }
     log.pending = text;
     log.before = Math.max(0, log.querySelectorAll(".bot-msg:not(.bot-thinking)").length - 1);
-    // A newer editor can already hold a different draft if the user switched away during the send.
-    if (box.isConnected || !privateChat || botDrafts.get(key) === box.value) {
-      box.value = ""; box.oninput();
-    }
+    box.value = ""; box.oninput();
+    if (!box.isConnected) return;
     log.botSentAt = Date.now();
     botRefresh(r, name, log);
   };

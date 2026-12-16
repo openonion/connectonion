@@ -90,6 +90,10 @@ def _said(row: dict, kind: str) -> bool:
 
 def _item(kind: str, chat: str, row: dict, role: str, when: datetime, text: str) -> dict:
     identity = f"{chat}/{row['id']}"
+    if kind == "wechat":
+        # A local ID can recur in another database. Use the same identity
+        # even when the older database becomes available on a later scan.
+        identity += "@" + when.isoformat()
     return {"role": role,
             "speaker": "user" if role == "user" else (row.get("sender_name") or row.get("sender") or ""),
             "correspondent": chat, "text": text, "timestamp": when.isoformat(),
@@ -98,7 +102,7 @@ def _item(kind: str, chat: str, row: dict, role: str, when: datetime, text: str)
             "project": "", "subject": chat}
 
 
-def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: int) -> Batch:
+def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: int, *, max_chats=None) -> Batch:
     if not subscription.get("enabled") or not subscription.get("consented"):
         raise RemError("Source is disabled or not yet authorized; run start to confirm access")
     kind = subscription.get("kind", "whatsapp")
@@ -135,7 +139,7 @@ def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: 
 
     items, used = [], 0
     order = sorted(pending, key=lambda chat: min(entry[0] for entry in pending[chat]))
-    for chat in order:
+    for chat in order[:max_chats]:
         rows = sorted(pending[chat], key=lambda entry: (entry[0], entry[1]))
         if items and len(items) + len(rows) > max_items:
             break   # the next chat waits whole for the next batch
@@ -211,7 +215,7 @@ def _wechat_by_chat() -> dict:
 
 
 def wechat_window(subscription: dict, start: datetime, *, handles: set[str] | None = None,
-                  counterpart_only: bool = False) -> list[dict]:
+                  counterpart_only: bool = False, legacy: dict | None = None) -> list[dict]:
     """Read one authorized research window once. A person's DMs match exact handles."""
     if not subscription.get("enabled") or not subscription.get("consented"):
         raise RemError("Source is disabled or not yet authorized; run start to confirm access")
@@ -235,7 +239,14 @@ def wechat_window(subscription: dict, start: datetime, *, handles: set[str] | No
                 continue
             when = timestamp(row["at"])
             if when >= since and (text := _text(row, "wechat")).strip():
-                items.append((when, chat, row["id"], _item("wechat", chat, row, role, when, text)))
+                item = _item("wechat", chat, row, role, when, text)
+                if legacy:
+                    old = "wechat:" + hashlib.sha256(f"{chat}/{row['id']}".encode()).hexdigest()[:12]
+                    saved = legacy.get(old)
+                    if (saved and saved["time"] == item["timestamp"] and saved["excerpt"] == text
+                            and saved["sender"] == item["speaker"]):
+                        items.append((when, chat, row["id"], {**item, "source": old}))
+                items.append((when, chat, row["id"], item))
     return [item for _, _, _, item in sorted(items, key=lambda row: row[:3])]
 
 
@@ -247,6 +258,50 @@ def citable_chat_item(item: dict) -> dict:
     if "reference" in item and WECHAT_CITATION.fullmatch(item.get("source") or ""):
         return {key: value for key, value in item.items() if key != "reference"}
     return item
+
+
+def wechat_evidence(directory: Path, originals: list[dict]) -> dict:
+    """Make an extracted batch auditable for both manual and scheduled maintenance."""
+    path = directory / "wechat-originals.json"
+    write_json(path, originals, readable=True)
+    return {"role": "original_evidence", "source": "investigation:original-evidence",
+            "file": str(path), "timestamp": originals[-1]["timestamp"],
+            "text": f"Check the digest and citations against the original messages in {path}."}
+
+
+def retry_material(items, *, root=None):
+    """Keep the messages a parked WeChat page needs after its private task folder is scrubbed."""
+    digest = next((i for i in items if i.get("role") == "extract" and i.get("source") == "wechat"), None)
+    if not digest:
+        return items
+    files = [i for i in items if i.get("role") == "original_evidence"
+             and Path(i["file"]).name == "wechat-originals.json"]
+    if not files:
+        return items
+    wanted = set(digest["sources"])
+    messages = {m["source"]: m for item in files for m in read_json(Path(item["file"]), [])
+                if m.get("source") in wanted}
+    messages.update({m["source"]: m for m in items if m.get("source") in wanted})
+    if root is not None and wanted - messages.keys():
+        # A 1.9.8a22 ledger may outlive its evidence file. Use only
+        # currently authorized messages matching the original IDs.
+        from .service import subscriptions
+        sub = subscriptions(root).get("wechat", {})
+        if sub.get("enabled") and sub.get("consented"):
+            # A legacy hash alone cannot distinguish two uses of the same
+            # number. Reopen it only with corroborating retained evidence.
+            saved = {s: entry for s in wanted - messages.keys() if (entry := wechat_context(root, s, True))}
+            options = {"legacy": saved} if saved else {}
+            for row in wechat_window(sub, datetime.min.replace(tzinfo=timezone.utc), **options):
+                if row["source"] in wanted:
+                    messages.setdefault(row["source"], row)
+    if missing := wanted - messages.keys():
+        if root is not None:
+            raise RemError(f"WeChat retry is missing original messages ({len(missing)}). "
+                           "Check source access and sync WeChat for Mac before retrying.")
+        return items  # keep the digest and its IDs for a later retry
+    other = [i for i in items if i is not digest and i not in files and i.get("source") not in wanted]
+    return [*messages.values(), *other]
 
 
 def retain_wechat_originals(root: Path, items: list[dict], cited: set[str]) -> None:
