@@ -196,11 +196,16 @@ def start_server(
 
     # The first-party browser speaks OIP over /ws. Native Codex and Claude Code
     # delegation stay inside the Agent as provider adapters.
-    trust = "careful"
+    # The level is the one .co/host.yaml names, as for `co host`; careful only
+    # when the file says nothing (#3564). Passing "careful" here outranked the
+    # file, so a host.yaml that said `trust: strict` was ignored by `co ai`.
+    # An invite code still needs a TrustAgent to carry it, built at that level.
+    trust = None
     if invite_code is not None:
         from ...network.trust import TrustAgent
 
-        trust = TrustAgent("careful", invite_code=invite_code, co_dir=co_dir)
+        level = config.get("trust") or "careful"
+        trust = TrustAgent(level, invite_code=invite_code, co_dir=co_dir)
     if agent_factory is None:
         host(create, port=port, trust=trust, co_dir=co_dir, listen=listen)
         return
