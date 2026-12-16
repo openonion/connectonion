@@ -185,7 +185,7 @@ def ensure_draft_asks(root):
 # ----------------------------------------------------------------- the owner's commands
 
 def _remember(root, key, run):
-    """Run once per idempotency key; the first result is kept and returned again."""
+    """Run once per command, card and idempotency key; the first result is kept and returned again."""
     path = state_path(root, KEYS_FILE)
     keys = read_json(path, {})
     if key in keys:
@@ -229,7 +229,7 @@ def approve_draft(root, card_id, draft_id, version, revision, *, idempotency_key
         return {'card': card_id, 'status': item['status'], 'release_at': item.get('release_at'), 'message': None}
 
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
-        return _remember(root, idempotency_key, run)
+        return _remember(root, f"approve {card_id} {idempotency_key}", run)
 
 
 def undo_draft(root, card_id, *, idempotency_key, device=None):
@@ -260,7 +260,7 @@ def undo_draft(root, card_id, *, idempotency_key, device=None):
         return {'card': card_id, 'status': 'cancelled', 'message': None}
 
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
-        return _remember(root, idempotency_key, run)
+        return _remember(root, f"undo {card_id} {idempotency_key}", run)
 
 
 def close_sent(root, saved):
