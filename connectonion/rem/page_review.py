@@ -328,11 +328,13 @@ def retired_facts(original, candidate):
 
 
 def missing_cited_facts(original, proposed, computed=None):
-    """Check the model's omitted Facts values before schema cleanup can fill them back in."""
+    """Check the model's omitted Facts values before schema cleanup can fill them back in.
+
+    A `computed` field is the program's to write, even when newer sources moved its value (#3742)."""
     after = facts._lines(proposed)
     old = '\n'.join(f'- {label}: {raw}' for label, raw in facts._lines(original).items()
                     if (CITATION.search(raw) or PRIVATE_MARK.search(raw)) and not facts.values(after.get(label, ''))
-                    and _line_key(raw) != _line_key((computed or {}).get(label, '')))
+                    and not (computed or {}).get(label))
     return retention_errors('## Facts\n' + old, proposed) if old else []
 
 
@@ -2321,6 +2323,9 @@ Keep privacy marks on corrections. Omit the title, unchanged lines and metadata.
 PATCH_NOTE = PATCH_FORMAT + " Put new citation definitions under ## Sources using unused numbers."
 
 SUPERSEDED = re.compile(r'^- Superseded: (.+) — (.+?) (\[W?\d+\])(?: \[#?(?:personal|sensitive|private)\])*$')
+# The program writes a project's Last activity from the newest dated source (#2952), so a
+# quote round that cites a newer message moves it; that is not a dropped claim (#3742).
+COMPUTED_FACT = re.compile(r'^- Last activity:', re.M)
 METADATA = re.compile(r'^(?:- )?(?:Tags|Investigation|Masked):')
 
 
@@ -2351,6 +2356,8 @@ def retention_errors(before, after):
     for section, line in _body_rows(before):
         marks = privacy_marks(line)
         if not marks and not CITATION.search(line):
+            continue
+        if section == 'Facts' and COMPUTED_FACT.match(line) and COMPUTED_FACT.search(after):
             continue
         key = _line_key(line)
         kept = rows.get(key, [])
