@@ -110,14 +110,21 @@ def hollow_investigations(root) -> set:
     session, URL or file -- only the coverage note, the page, or the map. That
     is the founders@ page on the owner's notebook.
     """
+    from .tags import once
+    # `co rem status` asked for this three times, each reading every person page and
+    # every run record: 8 s of its 48 on a 1,352-person notebook (#3514).
+    return set(once(root, "hollow_investigations", lambda: _hollow_investigations(root)))
+
+
+def _hollow_investigations(root) -> set:
+    from .service import run_logs
     notebook = Notebook(root)
     hollow = {record for category in ("people", "orgs") for record in notebook.list(category)
               if _stamped_from_nothing(notebook.read(record))}
     from .merge import resolve
     latest = {}
-    for path in state_path(root, "runs").glob("run_*.json"):
-        run = read_json(path, {})
-        if not isinstance(run, dict) or run.get("phase") not in ("investigate", "investigate me"):
+    for run in run_logs(root):
+        if run.get("phase") not in ("investigate", "investigate me"):
             continue
         # A record merged since (#1976) is judged as the page it now lives in.
         record = resolve(root, run.get("record") or "")
@@ -143,7 +150,15 @@ def order(root, category: str, today: date | None = None) -> list[dict]:
     if category not in CATEGORIES:
         raise ValueError(category)
     from .service import notebook_today
+    from .tags import once
     today = today or notebook_today(root)
+    # Status and the page build ask for each queue several times; inside one
+    # `tags.held` they get the same answer, each caller its own copy (#3514).
+    rows = once(root, f"queue_order:{category}:{today.isoformat()}", lambda: _order(root, category, today))
+    return [dict(row) for row in rows]
+
+
+def _order(root, category: str, today: date) -> list[dict]:
     prefix = CATEGORIES[category]
     state = read_json(state_path(root, "map.json"), {})
     from .merge import resolve

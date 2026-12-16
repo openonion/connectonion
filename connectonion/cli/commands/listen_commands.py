@@ -868,7 +868,8 @@ def handle_chats(name: str) -> None:
         # Plain print, not Rich: Rich expands \t into spaces, and `cut -f1` has
         # to give the chat id — the one thing every other verb needs and nothing
         # else prints. The same reason `ls` writes its rows this way.
-        print(f"{row['chat']}\t{'group' if row['group'] else 'direct'}\t"
+        kind = row.get("chat_type") or ("group" if row["group"] else "direct")
+        print(f"{row['chat']}\t{kind}\t"
               f"{row['messages']}\t{row['mentioned']}\t{row['last_at']}\t{who}\t{text}")
     print_tip(f"Next: co {name} log --chat <id>")
 

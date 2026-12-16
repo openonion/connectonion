@@ -85,6 +85,12 @@ line of its `## Facts` section, in the format session pages already use:
 - `kind` is one of a closed list, `TAG_KINDS`: `course`, `team`, `organisation`,
   `project`, `role`, `topic`, `place`. There is no `person` kind: a tag is never
   a person's name.
+- **Where a person is reached is a tag** (#3687): the snapshot adds `mail`
+  (an address on the page, or mail counts) and `wechat` (a chat the night saw,
+  or an address-book friend) to each person record's `tags`, and both to
+  `data.tags` as kind `channel`, labelled in the interface language (邮件 /
+  微信). They are derived, never written to a page, and not drawn in the graph.
+  People has one chip row; there is no separate 来源 row or `src=` filter.
 - A **course** tag's slug is its number, as the owner says it (`9900`, `3900`);
   its label is the code (`COMP9900`) and the code is an alias.
 - Every notebook starts with the common roles (`ROLES`: student, tutor,

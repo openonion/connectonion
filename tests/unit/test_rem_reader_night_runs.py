@@ -67,3 +67,8 @@ def test_a_saved_cli_turn_counts_once_across_midnight(tmp_path):
     rows = reader.night_runs(logs, root=tmp_path)
     assert rows[0]["model_usage"]["tokens"] == {}
     assert rows[1]["model_usage"]["tokens"] == tokens
+
+
+def test_measured_zero_tokens_is_distinct_from_missing_usage():
+    run = {**_logs(1)[0], "usage": {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}}
+    assert reader.night_runs([run])[0]["model_usage"]["tokens"] == run["usage"]

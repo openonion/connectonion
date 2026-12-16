@@ -290,3 +290,42 @@ def test_nightly_waits_for_the_active_notebook_turn(tmp_path, monkeypatch):
     monkeypatch.setattr(auto_upgrade.time, "sleep", sleeps.append)
     assert auto_upgrade._wait_for_idle_notebook(tmp_path, scheduled=True)
     assert sleeps == [5, 5]
+
+
+def test_an_upgrade_keeps_the_onionwright_the_previous_environment_had(tmp_path, monkeypatch):
+    """#3654: the new uv tool environment is built fresh, so the browser driver installed into the old one
+    was gone after every upgrade, and the first `co browser` after it failed."""
+    home = tmp_path / "home"
+    rem_root = home / ".co" / "rem"
+    rem_root.mkdir(parents=True)
+    (rem_root / "config.yaml").write_text("version: 1\n")
+    uv_tools, uv_bin = tmp_path / "uv_tools", tmp_path / "uv_bin"
+    site = uv_tools / "connectonion" / "lib" / "python3.12" / "site-packages"
+    (site / "onionwright-0.0.17.dist-info").mkdir(parents=True)
+    uv_bin.mkdir()
+    monkeypatch.setattr(auto_upgrade, "detect_install_method", lambda **kw: {
+        "method": "uv_tool", "supported": True, "uv_tool_dir": str(uv_tools), "uv_bin_dir": str(uv_bin)})
+    monkeypatch.setattr(auto_upgrade, "current_version", lambda: "1.9.8a1")
+    monkeypatch.setattr(auto_upgrade, "find_uv", lambda: "/usr/bin/uv")
+    monkeypatch.setattr(auto_upgrade, "prewarm_reader", lambda root, python_bin, **kw: "ready")
+    installs = []
+
+    def fake_run(cmd, **kwargs):
+        env = kwargs.get("env") or {}
+        if cmd[:3] == ["/usr/bin/uv", "tool", "install"]:
+            installs.append(list(cmd))
+            (Path(env["UV_TOOL_DIR"]) / "connectonion" / "bin").mkdir(parents=True, exist_ok=True)
+            Path(env["UV_TOOL_BIN_DIR"]).mkdir(parents=True, exist_ok=True)
+            (Path(env["UV_TOOL_BIN_DIR"]) / "co").write_text("")
+        return CompletedProcess(cmd, 0, "1.9.8a2\n", "")
+
+    result = auto_upgrade.run_atomic_upgrade(home=home, root=rem_root, run=fake_run,
+                                             fetch=lambda url: {"releases": {"1.9.8a2": [{"yanked": False}]}})
+
+    assert result["outcome"] == "upgraded"
+    assert installs and all(cmd[cmd.index("--with") + 1].startswith("onionwright>=") for cmd in installs)
+    assert all(cmd[-1] == "connectonion==1.9.8a2" for cmd in installs)
+
+
+def test_an_upgrade_adds_no_onionwright_nobody_installed(tmp_path):
+    assert "--with" not in auto_upgrade._uv_install_args("/usr/bin/uv", "1.9.8a2", carry=auto_upgrade._carried(tmp_path))

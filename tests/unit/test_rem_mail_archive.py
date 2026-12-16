@@ -913,3 +913,25 @@ def test_keeping_a_fetched_mail_waits_for_a_busy_notebook_instead_of_failing_the
     mail_archive.retain_message(tmp_path, "gmail", {"id": "m1", "date": "2026-10-01", "from": "a@x.y"}, "body",
                                 fetched_at="2026-10-09T00:00:00Z")
     assert waits == [WRITE_WAIT_SECONDS] and WRITE_WAIT_SECONDS >= 300
+
+
+def test_the_header_ledger_extends_while_contiguous_and_restarts_after_a_gap(tmp_path):
+    """#3693: what the collect listed, by provider, and the one window it covers without a hole."""
+    from datetime import datetime
+    from connectonion.rem.mail_archive import header_rows, header_window, record_headers
+    t = datetime.fromisoformat
+    first = {"id": "a", "date": "2026-11-02T09:00:00+00:00", "from": "Rowan <rowan@example.org>",
+             "to": ["me@example.org"], "cc": [], "subject": "Pilot", "thread_id": "t1"}
+    later = {**first, "id": "b", "date": "2026-12-01T09:00:00+00:00", "thread_id": "t2"}
+    record_headers(tmp_path, "gmail", [first], t("2026-11-01T00:00:00+00:00"), t("2026-11-03T00:00:00+00:00"))
+    record_headers(tmp_path, "gmail", [first, later], t("2026-11-03T00:00:00+00:00"), t("2026-12-02T00:00:00+00:00"))
+    assert header_window(tmp_path, "gmail") == (t("2026-11-01T00:00:00+00:00"), t("2026-12-02T00:00:00+00:00"))
+    rows = header_rows(tmp_path, "gmail", t("2026-11-01T00:00:00+00:00"), t("2026-12-02T00:00:00+00:00"))
+    assert [row["id"] for row in rows] == ["a", "b"]                  # listed twice, kept once
+    assert rows[0]["thread"] == "t1" and rows[0]["source"] == "gmail" and rows[0]["to"] == ["me@example.org"]
+    assert [row["id"] for row in header_rows(tmp_path, "gmail", t("2026-11-10T00:00:00+00:00"),
+                                             t("2026-12-02T00:00:00+00:00"))] == ["b"]
+    assert header_window(tmp_path, "outlook") is None
+    # A scan that starts after the ledger ends leaves a hole: the window starts again.
+    record_headers(tmp_path, "gmail", [], t("2026-12-05T00:00:00+00:00"), t("2026-12-06T00:00:00+00:00"))
+    assert header_window(tmp_path, "gmail") == (t("2026-12-05T00:00:00+00:00"), t("2026-12-06T00:00:00+00:00"))

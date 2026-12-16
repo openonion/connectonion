@@ -379,6 +379,28 @@ class TestLinkCommand:
         assert "against" in result.output or "terms" in result.output
         assert not (box.root / user_module.SESSION_FILE).exists()
 
+    def test_qr_login_renders_the_code_and_links_the_account(self, box, monkeypatch):
+        from connectonion.cli.commands import discord_commands
+        from connectonion.terminal_qr import terminal_qr
+
+        url = remote.qr_url("fake-fingerprint")
+
+        async def ticket(show_qr, show_user, *, key):
+            show_qr(url)
+            show_user({"username": "owner"})
+            return "test-ticket"
+
+        monkeypatch.setattr(discord_commands, "ticket", ticket)
+        monkeypatch.setattr(discord_commands, "exchange", lambda http, key, ticket: TOKEN)
+
+        result = CliRunner().invoke(self._app(monkeypatch), ["discord", "link", "--yes"])
+
+        assert result.exit_code == 0, result.exception
+        assert terminal_qr(url, border=2).strip() in result.output
+        assert "linked @owner" in result.output
+        assert TOKEN not in result.output
+        assert json.loads((box.root / user_module.SESSION_FILE).read_text())["token"] == TOKEN
+
     def test_a_pasted_token_is_verified_and_kept_privately(self, box, monkeypatch):
         result = CliRunner().invoke(self._app(monkeypatch), ["discord", "link", "--token", "--yes"],
                                     input=TOKEN + "\n")

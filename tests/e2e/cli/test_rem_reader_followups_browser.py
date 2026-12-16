@@ -32,26 +32,25 @@ def test_every_rail_word_is_the_start_of_its_places_name(reader, lang):
     page.evaluate(f"setInterfaceLanguage('{lang}')", isolated_context=False)
     cells = page.locator(".rail .nav").evaluate_all("""nodes => nodes.filter(n => n.querySelector('.w') && n.getClientRects().length)
       .map(n => [n.querySelector('.w').textContent, n.getAttribute('aria-label')])""")
-    # #3091: every place the notebook has is in the rail at this height (ten of them), then Settings; no More.
-    assert len(cells) == 11 and all(name.startswith(word) for word, name in cells), cells  # no Agenda (#3152)
+    # #3669: at most three places (Home, Bots, Memory), then Settings; no More, no Agenda (#3152).
+    assert 3 <= len(cells) <= 4 and all(name.startswith(word) for word, name in cells), cells
     if lang == "en":  # what a voice-control user says is what they see
-        assert page.get_by_role("link", name="Orgs").get_attribute("href") == "#c=orgs"
-        assert "Organisations" in page.locator('#nav a[href="#c=orgs"]').get_attribute("aria-label")
+        assert page.get_by_role("link", name="Memory").get_attribute("href") == "#view=memory"
 
 
 @pytest.mark.parametrize("height", [540, 400])
-def test_more_opens_beside_its_button_in_a_low_window(reader, height):
+def test_a_low_window_holds_every_place_and_has_no_more(reader, height):
     page, uri = reader
     page.set_viewport_size({"width": 960, "height": height})
     page.goto(uri)
-    page.locator(".nav.more").click()  # #3091: a low rail folds its last places under More; it does not scroll
-    page.evaluate("Promise.all(document.getElementById('rail-more').getAnimations().map(a => a.finished))")  # measured settled, not mid pop-in
-    button, menu = page.locator(".nav.more").bounding_box(), page.locator("#rail-more").bounding_box()
-    _shot(page, f"rail-more-scrolled-{height}.png")
-    assert menu["y"] >= 0 and menu["y"] + menu["height"] <= height, menu      # none of it past the window
-    assert menu["y"] <= button["y"] + button["height"] and menu["y"] + menu["height"] >= button["y"], (menu, button)
-    assert abs(menu["y"] + menu["height"] - (button["y"] + button["height"])) <= 8 or menu["y"] <= 8, (menu, button)
-    assert page.locator("#rail-more a").last.evaluate("a => { a.scrollIntoView({block: 'nearest'}); const b = a.getBoundingClientRect(); return b.bottom <= innerHeight; }")
+    # #3604: every place is a cell of the rail and Settings stays in the window; with three places (#3669) even a
+    # low window holds them all.
+    assert not page.locator(".nav.more").is_visible() and page.locator("#rail-more a").count() == 0
+    _shot(page, f"rail-low-{height}.png")
+    last = page.locator("#nav > a.nav").last
+    last.scroll_into_view_if_needed()
+    assert last.evaluate("a => { const b = a.getBoundingClientRect(), n = a.parentElement.getBoundingClientRect(); return b.top >= n.top - 1 && b.bottom <= n.bottom + 1; }")
+    assert page.locator(".settings-open").evaluate("b => { const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }")
 
 
 def test_your_face_says_your_name_on_keyboard_focus(reader):
@@ -86,7 +85,8 @@ def test_phone_more_sheet_starts_every_label_in_one_column(reader, theme):
       return {places}; }""")
     _shot(page, f"phone-more-sheet-{theme}-390.png")
     # #3091: the sheet is one list of every place, so there is no second list to line up with.
-    assert len(starts["places"]) == 11 and len(set(starts["places"])) == 1, starts  # no Agenda (#3152)
+    # Home, Bots (always, #3707) and Memory, then Settings; no Agenda (#3152).
+    assert len(starts["places"]) == 4 and len(set(starts["places"])) == 1, starts
     assert page.locator("#rail-more .mi").count() == 0
 
 

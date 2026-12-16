@@ -104,6 +104,7 @@ SKILLS = {
     "agent-identity": "agent-identity",
     "browser-workflow-skill-builder": "browser-workflow-skill-builder",
     "co-browser": "co-browser",
+    "co-discord": "co-discord",
     "co-mail-and-drive": "co-mail-and-drive",
     "co-obsidian": "co-obsidian",
     "co-synology": "co-synology",

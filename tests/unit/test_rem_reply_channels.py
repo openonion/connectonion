@@ -108,3 +108,59 @@ def test_an_outlook_threads_draft_is_stored_and_sent_as_outlook(mail_only, monke
     assert listed.get("channel", "mail") == "mail" and listed["channel_defect"] is False
     drafts._send_locked(mail_only, ID)
     assert sent == [("m1", "Hi Sam, yes.")]
+
+
+@pytest.mark.parametrize("provider", ["gmail", "outlook"])
+def test_reviewed_mail_binds_envelope_and_file_to_revision(mail_only, monkeypatch, provider):
+    from pathlib import Path
+    saved = _saved(mail_only, provider=provider)
+    edit = dict(to="a@example.test,b@example.test", cc="c@example.test", bcc="d@example.test",
+                subject="New plan", body="Confirmed", revision=drafts.mail_revision(saved),
+                files=[{"name": "note.txt", "data": "YWJj"}])
+    sent = []
+
+    class Mail:
+        def reply(self, message, text, **kwargs):
+            assert Path(kwargs.pop("attachments")[0]).read_bytes() == b"abc"
+            sent.append((message, text, kwargs))
+            return {"ok": True}
+
+    monkeypatch.setattr(drafts, "mail_client", lambda p, *, attachments: Mail() if attachments else pytest.fail("attachments disabled"))
+    reviewed = drafts.save_mail(mail_only, ID, edit)
+    with pytest.raises(drafts.RemError, match="changed"):
+        drafts.save_mail(mail_only, ID, edit)
+    with pytest.raises(drafts.RemError, match="changed"):
+        drafts.send(mail_only, ID, revision=edit["revision"])
+    assert not sent
+    drafts.send(mail_only, ID, revision=reviewed["revision"])
+    assert sent == [("m1", "Confirmed", {k: edit[k] for k in ("to", "cc", "bcc", "subject")})]
+
+
+def test_mail_question_needs_provider_success(mail_only, monkeypatch):
+    from connectonion.rem import task_questions, task_records
+    saved = _saved(mail_only)
+    task = task_records.create(mail_only, "Reply to Sam")
+    task_records.ask(mail_only, task["id"], "bots/code", "Send?", from_="bot-code", draft_id=ID)
+    card, = task_questions.pending(mail_only)
+    assert card["draft"] == {"kind": "email", "id": ID, "version": "v1"}
+    assert task_questions.chat_question(mail_only, "bot-code") is None
+    with pytest.raises(drafts.RemError, match="Review"):
+        task_questions.answer(mail_only, task["id"], card["revision"], "yes")
+
+    class Mail:
+        accepted = False
+
+        def reply(self, *args, **kwargs):
+            if not self.accepted:
+                raise drafts.RemError("Rejected")
+            return {"ok": True}
+
+    client = Mail()
+    monkeypatch.setattr(drafts, "mail_client", lambda provider: client)
+    with pytest.raises(drafts.RemError, match="Rejected"):
+        drafts.send(mail_only, ID)
+    assert task_questions.pending(mail_only) == [card]
+    client.accepted = True
+    drafts.send(mail_only, ID, revision=drafts.mail_revision(saved))
+    assert task_records.read(mail_only, task["id"])["status"] == "done"
+    assert not task_questions.pending(mail_only)

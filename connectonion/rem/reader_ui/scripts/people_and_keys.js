@@ -40,10 +40,10 @@ function runTrace(run) {
 }
 function runItem(run) {
   const outcome = String(run.outcome || ""), u = run.usage || {};
-  const tone = /^(completed|pass)$/i.test(outcome) ? "" : FAILED.test(outcome) ? " warn" : " quiet";
+  const tone = /^(completed|pass)$/i.test(outcome) ? "" : FAILED.test(outcome) ? " warn reader-warning" : " quiet";
   const li = el("li", { class: FAILED.test(outcome) ? "failed-run" : "" }, [
     el("div", { class: "run-head" }, [el("span", { class: "mono", text: fmtTime(run.started_at) }),
-      el("span", { text: t(run.phase || "sync") }), el("span", { class: "pill" + tone, text: t(outcome) })]),
+      el("span", { text: t(run.phase || "sync") }), el("span", { class: "pill reader-status" + tone, text: t(outcome) })]),
     el("div", { class: "run-meta mono", text: t("{n} read", { n: run.items || 0 }) + (u.input_tokens == null ? "" : " · " + t("{n} in / {m} out tokens", { n: num(u.input_tokens), m: num(u.output_tokens) })) })]);
   if ((run.changed || []).length) li.appendChild(el("div", { class: "run-pages" }, [el("span", { class: "k", text: t("Changed") }), ...run.changed.map(pageLink)]));
   for (const x of unwritten(run)) li.appendChild(el("div", { class: "run-pages" }, [el("span", { class: "k warn", text: t(x.k) }), pageLink(x.page), el("span", { class: "why", text: x.why })]));
@@ -54,7 +54,7 @@ function runItem(run) {
 function activityShelf(title, records) {
   if (!records.length) return null;
   return el("details", { class: "activity-shelf" }, [el("summary", { text: t(title) + " · " + records.length }),
-    el("ul", { class: "hits" }, records.sort(byActivity).map(r => row(r)))]);
+    el("ul", { class: "hits reader-sheet" }, records.sort(byActivity).map(r => row(r)))]);
 }
 function activityView() {
   const main = document.getElementById("main");
@@ -227,7 +227,7 @@ function machineDirectory() {
   return el("details", { class: "contact-directory machine-directory" }, [
     el("summary", { text: t("{n} agents and services found in mail", { n: rows.length }) }),
     el("div", { class: "directory-body" }, [el("p", { class: "directory-note", text: t("Assistants, bots and services: their company's page says so, or you said so. They stay out of People.") }),
-      el("div", { class: "directory-scroll" }, [el("table", {}, [el("tbody", {}, rows)])])])]);
+      el("div", { class: "directory-scroll reader-sheet" }, [el("table", {}, [el("tbody", {}, rows)])])])]);
 }
 function contactDirectory() {
   const candidates = (REM.contact_candidates || []).filter(row => !row.machine);
@@ -240,13 +240,13 @@ function contactDirectory() {
     t("Found in {scope}. These headers have not established a person or a memory page. Search here before deciding whom REM should investigate.", { scope: t(coverage.scope || "mail") }) }));
   if (coverage.incomplete) body.appendChild(el("p", { class: "directory-note warn", text:
     t("Coverage is incomplete: {n} mailbox scan error(s). Retry init before treating this as every contact.", { n: coverage.mailbox_errors }) }));
-  const find = el("input", { type: "search", class: "directory-find", "aria-label": t("Search other contacts"), placeholder: t("Find a name or email…") });
+  const find = el("input", { type: "search", class: "directory-find control-field", "aria-label": t("Search other contacts"), placeholder: t("Find a name or email…") });
   const count = el("span", { class: "mono", "aria-live": "polite" });
   const table = el("table");
   table.appendChild(el("thead", {}, [el("tr", {}, ["Name", "Email", "Last contact", "Mails", "Memory"].map(name => el("th", { scope: "col", text: t(name) })))]));
   const tbody = el("tbody"); table.appendChild(tbody);
-  const scroller = el("div", { class: "directory-scroll", role: "region", tabindex: "0", "aria-label": t("Other contacts table") }, [table]);
-  const more = el("button", { type: "button", class: "directory-more", text: t("Show more contacts") });
+  const scroller = el("div", { class: "directory-scroll reader-sheet", role: "region", tabindex: "0", "aria-label": t("Other contacts table") }, [table]);
+  const more = el("button", { type: "button", class: "directory-more", "data-action": "secondary", text: t("Show more contacts") });
   let limit = 100;
   const draw = () => {
     const needle = find.value.trim().toLowerCase();
@@ -473,7 +473,7 @@ function personHead(r) {
   // the facts under one hairline as single-line rows. Nothing else floats in the header.
   return el("header", { class: "r4-head person-head hero" }, [
     // The crumb starts the page's one left edge (#3131), above the face, as on every reading page.
-    el("a", { class: "page-crumb", href: categoryHref("people"), text: categoryName("people") }),
+    el("a", { class: "page-crumb", "data-list-back": "", href: categoryHref("people"), text: categoryName("people") }),
     el("div", { class: "hero-top" }, [fusedFace(r, late, "xl"),
       el("div", { class: "hero-who" }, [
         el("div", { class: "hero-marks" }, [updatedMarker(r, true)]),
@@ -502,9 +502,9 @@ function personMeta(r, late) {
   if (chat && calendarDay(chat.last) >= (isoDay(lastValue) || "")) lastText = fmtDate(calendarDay(chat.last));
   // Who wrote last and since when: what the chats say before any model reads them (#3372).
   // The earliest date is one unbroken span: at 390 it must not wrap as "2024 / 年3月5日".
-  const wechat = chat ? el("span", {}, [t("WeChat · {n} messages in 90 days", { n: chat.n90 || 0 }),
-    chat.first ? " · " : "", chat.first ? el("span", { class: "hero-date", text: t("chatting since {when}", { when: fmtDate(calendarDay(chat.first)) }) }) : null])
-    : restingFriends().has(r.path) ? el("span", { text: t("WeChat friend · no chats yet") }) : null;
+  const wechat = chat ? el("span", {}, [t(chat.since ? "WeChat · {n} authorized messages in 90 days" : "WeChat · {n} messages in 90 days", { n: chat.n90 || 0 }),
+    chat.first ? " · " : "", chat.first ? el("span", { class: "hero-date", text: t(chat.since ? "earliest in scope {when}" : "chatting since {when}", { when: fmtDate(calendarDay(chat.first)) }) }) : null])
+    : restingFriends().has(r.path) ? el("span", { text: t("WeChat friend · no authorized chats yet") }) : null;
   // The place keeps its privacy mark, so a [personal] location hides with the others (the facts panel that used to
   // guard it is gone from person pages, #3131).
   const parts = [place ? el("span", { class: "hero-place", html: inline(place.value, r.path) }) : null,
@@ -750,7 +750,7 @@ function invWhy(s) {
 }
 function invParts(r, s, paint) {
   const run = s.run, running = run?.result === "running", live = liveHere();
-  const go = el("button", { type: "button", class: "inv-go", ...(live ? {} : { disabled: "disabled", title: t("This is a snapshot: investigate from the live reader.") }) },
+  const go = el("button", { type: "button", class: "inv-go", "data-action": "primary", "aria-busy": String(running), ...(live ? {} : { disabled: "disabled", title: t("This is a snapshot: investigate from the live reader.") }) },
     running ? [t("Investigating…")] : invLabel(s));
   if (running || s.label === "current") go.disabled = true;
   if (!running && s.label === "current") go.title = t("Nothing new to read") + (s.last ? " · " + t("Last investigated {date}", { date: fmtDate(s.last) }) : "");
@@ -967,8 +967,257 @@ function personPage(r) {
   const bentoKids = [personFuse(r), personQuotes(r),
     el("div", { class: "stack2" }, [railUnsure(r), railSources(r)].filter(Boolean)), personSessions(r)]
     .filter(n => n && (!n.classList?.contains("stack2") || n.childElementCount > 0));
-  return el("div", { class: "r4 r4-person n3-person" }, [personHead(r), personTimeline(r, { lead: true }),
+  return el("div", { class: "r4 r4-person n3-person" }, [personHead(r), personTimeline(r, { lead: true }), personTold(r), policySection(r),
     bentoKids.length ? el("div", { class: "bento" }, bentoKids) : null].filter(Boolean));
+}
+// What they know from me (#3547): each thing sent to them, newest first, as a sentence that says who sent it and how.
+// A record of the past, so no count and no action; a person who was told nothing has no section at all.
+const TOLD_SHOWN = 8;
+const TOLD_VIA = { outlook: "Outlook", gmail: "Gmail", lark: "Lark", whatsapp: "WhatsApp" };
+function personTold(r) {
+  if (!r.told?.length) return null;
+  const rows = r.told.map(row => {
+    const via = TOLD_VIA[row.via] || row.via;
+    const what = row.what.map(item => item.page && item.page !== r.path && byPath(item.page)
+      ? el("a", { href: "#r=" + encodeURIComponent(item.page), text: item.title }) : el("span", { text: item.title }));
+    const who = row.decided_by === "rem" ? t("REM wrote to them by {via}, on its own:", { via }) : t("You wrote to them by {via}:", { via });
+    const doubt = row.disagrees ? el("span", { class: "told-doubt", text: (uiLanguage === "zh" ? "" : " ") + t("The outbox and the draft do not agree about this send.") }) : null;
+    // Several sends about one thing on one day are one line with their count (the record keeps each).
+    const times = row.count > 1 ? el("span", { class: "told-count", text: " ×" + row.count }) : null;
+    return el("li", {}, [el("span", { class: "d", text: fmtDate(row.at) }), el("span", { class: "x" }, [who + (uiLanguage === "zh" ? "" : " "), ...what, times, doubt])]);
+  });
+  // A year of mail to one person is hundreds of rows: the newest eight, and the rest behind one button.
+  const list = el("ol", {}, rows.slice(0, TOLD_SHOWN));
+  const more = rows.length > TOLD_SHOWN ? el("button", { type: "button", class: "chip ghost tl-more", text: t("Show all {n} entries", { n: rows.length }) }) : null;
+  if (more) more.onclick = () => { list.append(...rows.slice(TOLD_SHOWN)); more.remove(); };
+  return el("section", { class: "widget r4-sec r4-told", id: "what-they-know" }, [widgetHead("message-square-reply", t("What they know from me")), list, more]);
+}
+// 策略 / Policy (#3542): what may flow to this counterpart, one row of words per topic, each in the one state the
+// owner chose: it flows by itself, it asks him first, or it is never mentioned. The same section on a person, an
+// organisation, an agent and a device; on the last two it opens with who else sees what arrives there, because
+// that is what the choice means for a shared agent or a client's machine. A node with no policy has no section.
+const POLICY_MODES = [["auto", "Flows by itself"], ["ask", "Ask me first"], ["never", "Never mention"]];
+const POLICY_LEVELS = { blocked: "Blocked: nothing goes to them and they cannot reach your agent.",
+  stranger: "They cannot reach your agent directly yet.", contact: "Contact: they can talk with your agent.",
+  whitelisted: "Whitelisted: they can run tools on this machine.", admin: "Admin: they can change who is trusted." };
+const POLICY_OVERRIDE = new Map();
+function policyOf(r) { return POLICY_OVERRIDE.get(r.path) || r.policy; }
+function policyName(id) {
+  if (id === "me") return t("you");
+  const page = byPath(id + ".md");
+  return page ? pageName(page) : id.split("/").pop().replace(/[-_]/g, " ");
+}
+function policyNames(ids) { return ids.map(policyName).join(uiLanguage === "zh" ? "、" : ", "); }
+// One edge as words: who, and "(not verified)" when nobody proved the link.
+function policyEdges(policy, rel, out) {
+  return policy.edges.filter(edge => edge.rel === rel && edge.out === out)
+    .map(edge => policyName(edge.other) + (edge.verified ? "" : t(" (not verified)")));
+}
+// What a list row says about an agent or a machine: which one it is, how it is reached, whose it is.
+function policyRowWords(r) {
+  const policy = policyOf(r);
+  if (!policy) return "";
+  const sep = uiLanguage === "zh" ? "，" : ", ";
+  if (r.category === "agents") {
+    const where = policyEdges(policy, "runs_on", true);
+    return [t("Works for you"), where.length ? t("runs on {where}", { where: where.join(sep) }) : ""].filter(Boolean).join(sep);
+  }
+  if (policy.this_machine) return t("This machine");
+  const owners = policy.edges.filter(edge => edge.rel === "belongs_to" && edge.out).map(edge => edge.other);
+  const whose = !owners.length ? t("nobody has said whose it is") : owners[0] === "me" ? t("yours")
+    : owners[0] === "someone-else" ? t("someone else's") : t("belongs to {who}", { who: policyName(owners[0]) });
+  return [...(policy.reach || []).map(String), whose].join(sep);
+}
+function policyFacts(r, policy) {
+  const join = list => list.join(uiLanguage === "zh" ? "、" : ", "), lines = [];
+  const say = (key, list) => { if (list.length) lines.push(t(key, { who: join(list) })); };
+  if (r.category === "agents") {
+    say("It acts for {who}.", policyEdges(policy, "acts_for", true));
+    say("It is managed by {who}.", policyEdges(policy, "manages", false));
+    if (policy.audience) lines.push(t({ private: "It answers only the people above.", delegate: "It speaks for them to other people.",
+      public: "Anyone can talk to it.", foreign: "It is run by someone else." }[policy.audience] || policy.audience));
+  }
+  if (r.category === "devices") {
+    if (policy.reach?.length) lines.push(t("Reached by {how}.", { how: join(policy.reach.map(how => how === "this machine" ? t("this machine") : String(how))) }));
+    say("It belongs to {who}.", policyEdges(policy, "belongs_to", true).map(who => who === "someone else" ? t("someone else") : who));
+    say("{who} can log in.", policyEdges(policy, "can_log_in", false));
+    if (policy.store_level) lines.push(t({ public: "It may hold what is public.", personal: "It may hold what is personal, not what is sensitive.",
+      sensitive: "It may hold everything, sensitive material included." }[policy.store_level] || policy.store_level));
+    if (policy.last_seen) lines.push(t("Last seen {date}.", { date: fmtDate(String(policy.last_seen)) }));
+  }
+  if ((policy.reaches || []).length) lines.push(t("What arrives here can be seen by: {who}.", { who: policyNames(policy.reaches) }));
+  return lines.length ? el("p", { class: "pol-facts", text: lines.join(uiLanguage === "zh" ? "" : " ") }) : null;
+}
+async function policySave(r, body, section) {
+  section.setAttribute("aria-busy", "true");
+  const response = await fetch("/rem/policy", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ page: r.path, ...body }) }).catch(() => null);
+  const result = response ? await response.json().catch(() => ({})) : {};
+  if (!response?.ok) {
+    section.removeAttribute("aria-busy");
+    policySay(section, result.error || t("Could not do that: {why}", { why: t("Try again") }));
+    return;
+  }
+  POLICY_OVERRIDE.set(r.path, result.policy);
+  const focus = document.activeElement?.dataset?.focus;
+  section.replaceWith(policySection(r));
+  if (focus) document.querySelector(`#policy [data-focus="${CSS.escape(focus)}"]`)?.focus();
+}
+// What the section has to say back (a refusal, "write the topic first"): one line under the input, made when needed.
+function policySay(section, words) {
+  const line = section.querySelector(".pol-say") || el("p", { class: "pol-say", role: "status" });
+  line.textContent = words;
+  if (!line.isConnected) (section.querySelector(".pol-add") || section.lastElementChild).after(line);
+}
+// The three-way choice, as words. Radio semantics: arrow keys move, the chosen one is the tab stop.
+function policyChoice(name, current, pick, key) {
+  const group = el("span", { class: "pol-choice", role: "radiogroup", "aria-label": name });
+  POLICY_MODES.forEach(([mode, words]) => {
+    const on = mode === current;
+    const button = el("button", { type: "button", role: "radio", class: "control-choice", "aria-checked": String(on), "data-mode": mode, "data-focus": key + ":" + mode,
+      tabindex: on || (!current && mode === "auto") ? "0" : "-1", text: t(words) });
+    button.onclick = () => { if (!on) pick(mode); };
+    button.onkeydown = event => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const all = [...group.children];
+      all[(all.indexOf(button) + step + all.length) % all.length].focus();
+    };
+    group.append(button);
+  });
+  return group;
+}
+function policyRow(r, row, section, index) {
+  const others = row.mode === "ask" && row.by && row.by !== "me";
+  const state = row.mode === "suggested" ? t("REM suggests opening this; waiting for your choice")
+    : others ? t("Ask {who} first", { who: policyName(row.by) })
+    : row.mode === "known" ? t("You already discuss this with them") : "";
+  // An ask that is someone else's to answer is shown, not changed here.
+  const end = !REM.live || others ? (others ? null : el("span", { class: "pol-word", text: t((POLICY_MODES.find(([mode]) => mode === row.mode) || [])[1] || "") }))
+    : policyChoice(row.topic, row.mode, mode => policySave(r, { action: "topic", words: row.topic, tags: row.tags, mode }, section), "t" + index);
+  return el("li", { "data-mode": row.mode }, [el("span", { class: "x" }, [el("span", { class: "pol-topic", text: row.topic }),
+    state ? el("span", { class: "pol-note", text: state }) : null]), end]);
+}
+// A project's policy (#3542): one sentence and one choice. What is already public about an open-source project
+// (its code, docs, published design and discussion) is everyone's, so he chooses once for the project and not
+// once per person. Until he does, the night's reason to think it is public is said and nothing follows from it.
+function projectPolicy(r) {
+  const policy = policyOf(r);
+  if (!policy?.project) return null;
+  const section = el("section", { class: "widget r4-sec r4-policy", id: "policy" }, [widgetHead("key", t("Policy"))]);
+  const why = policy.suggested && !policy.public ? el("p", { class: "pol-note-line", text: t("REM thinks this is an open-source project; waiting for your choice.") + (uiLanguage === "zh" ? "" : " ")
+    + (policy.suggested.repo ? t("The GitHub repository {repo} is public.", { repo: policy.suggested.repo })
+      : policy.suggested.page ? t("Its page says: {words}.", { words: policy.suggested.page }) : "") }) : null;
+  const words = policy.public ? "This project is public. What is already public about it (code, docs, published design and discussion):"
+    : "If this project is public, what is already public about it (code, docs, published design and discussion):";
+  const end = REM.live ? policyChoice(t("How this project's public content flows"), policy.public || "", mode => policySaveProject(r, mode, section), "p")
+    : el("span", { class: "pol-word", text: t((POLICY_MODES.find(([mode]) => mode === policy.public) || [])[1] || "") });
+  section.append(...[why, el("ul", { class: "pol-topics" }, [el("li", { "data-mode": policy.public || "none" }, [el("span", { class: "x pol-topic", text: t(words) }), end])])].filter(Boolean));
+  return section;
+}
+async function policySaveProject(r, mode, section) {
+  section.setAttribute("aria-busy", "true");
+  const response = await fetch("/rem/policy", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ page: r.path, action: "public", mode }) }).catch(() => null);
+  const result = response?.ok ? await response.json() : null;
+  if (result) {
+    POLICY_OVERRIDE.set(r.path, result.policy);
+    REM.public_projects = (REM.public_projects || []).filter(project => project.page !== r.path).concat(mode === "auto" ? [{ page: r.path, title: pageName(r) }] : []);
+  }
+  const focus = document.activeElement?.dataset?.focus;
+  section.replaceWith(projectPolicy(r));
+  if (focus) document.querySelector(`#policy [data-focus="${CSS.escape(focus)}"]`)?.focus();
+}
+// One answer for every topic he has not chosen for yet: with four "you already discuss this" rows, four taps
+// to say the same thing is work the page should not hand him. One request a row, then the section once.
+function policyAll(r, rows, section) {
+  if (!REM.live || rows.length < 2) return null;
+  const apply = async mode => {
+    section.setAttribute("aria-busy", "true");
+    let policy = null;
+    for (const row of rows) {
+      const response = await fetch("/rem/policy", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ page: r.path, action: "topic", words: row.topic, tags: row.tags, mode }) }).catch(() => null);
+      if (!response?.ok) break;
+      policy = (await response.json()).policy;
+    }
+    if (policy) POLICY_OVERRIDE.set(r.path, policy);
+    section.replaceWith(policySection(r));
+  };
+  const button = (mode, words) => {
+    const one = el("button", { type: "button", class: "pol-all-b", "data-all": mode, text: t(words) });
+    one.onclick = () => apply(mode);
+    return one;
+  };
+  return el("p", { class: "pol-all" }, [el("span", { text: t("Set these {n} to:", { n: rows.length }) }),
+    button("auto", "Flows by itself"), el("span", { "aria-hidden": "true", text: "·" }), button("ask", "Ask me first")]);
+}
+function policyAdd(r, section) {
+  const input = el("input", { type: "text", class: "pol-input control-field", maxlength: "200", "data-focus": "new",
+    "aria-label": t("A topic, in your own words"), placeholder: t("A topic, in your own words: fundraising, project progress…") });
+  const pick = mode => {
+    const words = input.value.trim();
+    if (!words) { input.focus(); policySay(section, t("Write the topic first, then choose.")); return; }
+    policySave(r, { action: "topic", words, mode }, section);
+  };
+  return el("div", { class: "pol-add" }, [input, policyChoice(t("How this topic flows"), "", pick, "new")]);
+}
+function policySection(r) {
+  const policy = policyOf(r);
+  if (!policy) return null;
+  // An organisation page is one column of words with no pictures (#3090), so its section head has no icon.
+  const head = r.category === "orgs" ? el("div", { class: "wt" }, [el("h2", { text: t("Policy") })]) : widgetHead("key", t("Policy"));
+  const section = el("section", { class: "widget r4-sec r4-policy", id: "policy" }, [head]);
+  const rows = policy.topics.map((row, index) => policyRow(r, row, section, index));
+  // Always the level, in words, a stranger's too: on a real notebook most people are strangers, and a section
+  // that opened on an empty input said nothing about where they stand.
+  const level = POLICY_LEVELS[policy.level] && !["agents", "devices"].includes(r.category)
+    ? el("p", { class: "pol-level", text: t(POLICY_LEVELS[policy.level]) }) : null;
+  // What the night wrote about them: the relationship and what they already know. Two lines at rest.
+  const body = policy.body ? el("p", { class: "pol-body", tabindex: "0", role: "button", "aria-expanded": "false", text: policy.body }) : null;
+  if (body) body.onclick = body.onkeydown = event => {
+    if (event.type === "keydown" && !["Enter", " "].includes(event.key)) return;
+    event.preventDefault();
+    body.setAttribute("aria-expanded", String(body.getAttribute("aria-expanded") !== "true"));
+  };
+  // The default for personal context still leaves room for explicit topic choices.
+  const claim = policy.unclaimed ? el("p", { class: "pol-claim" }, [el("span", { text: t("Personal context asks first by default. Whose device is this?") })]) : null;
+  if (claim && REM.live) {
+    claim.append(el("span", { id: "pol-mine-note", class: "pol-claim-note",
+      text: t("Marking this as yours lets personal context stay on this device by default.") }));
+    for (const [mode, words] of [["mine", "Mine"], ["other", "Someone else's"]]) {
+      const button = el("button", { type: "button", class: "pol-claim-b", "data-focus": "claim:" + mode,
+        ...(mode === "mine" ? { "aria-describedby": "pol-mine-note" } : {}), text: t(words) });
+      button.onclick = () => policySave(r, { action: "owner", mode }, section);
+      claim.append(button);
+    }
+  }
+  const problems = policy.problems.map(problem => el("p", { class: "pol-problem",
+    text: t("This line was not counted: {what}", { what: problem.entry }) + (uiLanguage === "zh" ? "（" : " (") + problem.why + (uiLanguage === "zh" ? "）" : ")") }));
+  const waiting = policy.waiting ? el("p", { class: "pol-waiting" }, [el("a", { href: "#view=open",
+    text: t(policy.waiting === 1 ? "1 thing for them is waiting for your answer" : "{n} things for them are waiting for your answer", { n: policy.waiting }) })]) : null;
+  const undecided = policy.topics.filter(row => ["known", "suggested"].includes(row.mode));
+  // Rows in four small groups, each under its own word, so the three things he chose and the ones still
+  // waiting for him are told apart at a glance. Inside a group a topic keeps the line it first appeared on.
+  const groups = [["auto", "Flows by itself"], ["ask", "Asks first"], ["never", "Never mentioned"], ["known", "Already discussed"]].map(([mode, words]) => {
+    const mine = policy.topics.map((row, index) => [row, rows[index]]).filter(([row]) => (row.mode === "suggested" ? "known" : row.mode) === mode);
+    return mine.length ? el("div", { class: "pol-group", "data-group": mode }, [el("h3", { class: "pol-group-k", text: t(words) }),
+      el("ul", { class: "pol-topics" }, mine.map(([, node]) => node))]) : null;
+  });
+  // Why a reply may reach them with no topic of theirs behind it: a project he said is public.
+  const open = (REM.public_projects || []).filter(project => byPath(project.page));
+  const publicLine = open.length && ["people", "orgs"].includes(r.category) ? el("p", { class: "pol-public" }, [
+    el("span", { text: t("Public projects:") + (uiLanguage === "zh" ? "" : " ") }),
+    ...open.flatMap((project, index) => [index ? (uiLanguage === "zh" ? "、" : ", ") : "",
+      el("a", { href: "#r=" + encodeURIComponent(project.page) + "&h=policy", text: project.title })]),
+    el("span", { text: (uiLanguage === "zh" ? "" : " ") + t("What is already public about them is sent to them without asking.") })]) : null;
+  const handed = (policy.handed || []).length ? el("div", { class: "pol-handed" }, [el("h3", { class: "pol-group-k", text: t("Work it did for you") }),
+    el("ol", {}, policy.handed.map(row => el("li", {}, [el("span", { class: "d", text: fmtDate(row.at) }), el("span", { class: "x", text: row.title })])))]) : null;
+  section.append(...[policyFacts(r, policy), handed, claim, level, body, ...groups,
+    policyAll(r, undecided, section), publicLine,
+    REM.live ? policyAdd(r, section) : null, ...problems, waiting].filter(Boolean));
+  return section;
 }
 // The fuse: a heavy line from the first exchange REM knows to today, one tick per dated
 // exchange in the record. Positions are the real dates; nothing is spaced for looks.
@@ -1108,7 +1357,7 @@ function railUnsure(r) {
   return button;
 }
 function openListSheet(title, body) {
-  const close = el("button", { type: "button", class: "ibtn", "aria-label": t("Close") }, [icon("x")]);
+  const close = dismissControl();
   const dialog = el("dialog", { class: "n3-sheet list-sheet", "aria-label": title }, [el("div", { class: "sheet-head" }, [el("h2", { text: title }), close]), body]);
   close.onclick = () => dialog.close();
   dialog.addEventListener("close", () => dialog.remove());
@@ -1229,7 +1478,7 @@ function personOrgCell(org) {
 function depthCell(status) {
   const mark = moon(status);
   mark.setAttribute("aria-hidden", "true");
-  return el("span", { class: "depth" }, [mark, t(status)]);
+  return el("span", { class: "depth reader-status" }, [mark, t(status)]);
 }
 const DEPTH_RANK = { "Investigated": 0, "Partly investigated": 1, "Mapped": 2 };
 const blank = value => value === "" || value == null ? null : value;
@@ -1280,7 +1529,7 @@ function peopleOrder(col, desc, tie = (a, b) => byTwoWay(a.r, b.r)) {
 function peopleChooser(draw, config = {}) {
   const columns = config.columns || PEOPLE_COLUMNS, translate = config.translate || t;
   const chosen = () => config.chosen ? config.chosen() : peopleColumns;
-  const button = el("button", { type: "button", class: "r4-btn sm ghost people-columns-open", "aria-expanded": "false", text: t("Columns") });
+  const button = el("button", { type: "button", class: "r4-btn sm ghost people-columns-open", "data-action": "secondary", "aria-expanded": "false", text: t("Columns") });
   const panel = el("div", { class: "people-columns", hidden: "" }, columns.filter(col => col.key !== "name").map(col => {
     const box = el("input", { type: "checkbox", value: col.key });
     box.checked = chosen().includes(col.key);
@@ -1295,10 +1544,12 @@ function peopleChooser(draw, config = {}) {
   button.onclick = () => { panel.hidden = !panel.hidden; button.setAttribute("aria-expanded", String(!panel.hidden)); };
   return el("div", { class: "people-chooser" }, [button, panel]);
 }
-// Who is not in the table, in one grey line under it: never a count of who is waiting.
+// Who is not in the table, in one grey line under it: never a count of who is waiting. It opens on everyone known
+// (#3538), the total the graph counts with, since the table above folds quiet friends away; the head stays the
+// page's name alone (#2991).
 function peopleFoot() {
   const { held, service } = peopleExclusions(), missing = REM.people_coverage?.missing;
-  const notes = [missing ? t("{n} people you write to have no page yet", { n: missing }) : "",
+  const notes = [t("{n} people known", { n: notebookTotal("people") }), missing ? t("{n} people you write to have no page yet", { n: missing }) : "",
     held ? t("{n} possible contacts are held for review, outside this list.", { n: held }) : "",
     service ? t("{n} service or institutional senders are excluded from People.", { n: service }) : ""].filter(Boolean);
   return el("div", { class: "r4-foot" }, [notes.length ? el("p", { class: "held-note", text: notes.join(" · ") }) : null, contactDirectory(), friendFold("resting"), friendFold("quiet"), machineDirectory()]);
@@ -1309,13 +1560,15 @@ function friendFold(which) {
   const people = listRows("people").filter(r => which === "resting" ? restingFriends().has(r.path) : quietFriend(r))
     .sort(which === "quiet" ? (a, b) => (chatActivity(b).last || "").localeCompare(chatActivity(a).last || "") : (a, b) => a.title.localeCompare(b.title));
   if (!people.length) return null;
-  const summary = which === "resting" ? "WeChat friends · no chats · {n}" : "WeChat friends · not in 90 days · {n}";
+  const summary = which === "resting" ? "WeChat friends · no authorized chats · {n}" : "WeChat friends · not in 90 days · {n}";
   const details = el("details", { class: "contact-directory friend-directory" });
   details.appendChild(el("summary", { text: t(summary, { n: people.length }) }));
-  const find = el("input", { type: "search", class: "directory-find", "aria-label": t("Find a friend…"), placeholder: t("Find a friend…") });
+  const find = el("input", { type: "search", class: "directory-find control-field", "aria-label": t("Find a friend…"), placeholder: t("Find a friend…") });
   const list = el("ul", { class: "friend-list", "aria-label": t("WeChat friends table") });
-  const more = el("button", { type: "button", class: "directory-more", text: t("Show more contacts") });
-  let limit = 100;
+  const more = el("button", { type: "button", class: "directory-more", "data-action": "secondary", text: t("Show more contacts") });
+  const saved = listControl(find, which, () => ({ text: find.value, limit }));
+  let limit = saved?.limit || 100;
+  find.value = saved?.text || "";
   const draw = () => {
     const needle = find.value.trim().toLowerCase();
     const matched = people.filter(r => !needle || r.title.toLowerCase().includes(needle));
@@ -1328,7 +1581,7 @@ function friendFold(which) {
   draw();
   details.appendChild(el("div", { class: "directory-body" }, [
     el("p", { class: "directory-note", text: t(which === "resting"
-      ? "In your WeChat address book, with no chats on this Mac yet. REM investigates each one once a chat or a mail arrives."
+      ? "In your WeChat address book, without messages in REM's authorized chat history. A readable chat or mail can make them eligible for investigation."
       : "WeChat friends you have chatted with, but not in the last 90 days. Each keeps its page.") }),
     find, list, more]));
   return details;
@@ -1339,14 +1592,16 @@ function peopleView(items, config = {}) {
   const category = config.category || "people", translate = config.translate || t;
   const main = document.getElementById("main");
   const thead = el("thead"), tbody = el("tbody");
-  const scroller = el("div", { class: "sheet-scroll people-scroll", tabindex: "0", role: "region", "aria-label": t("{name} table", { name: label(category) }) }, [el("table", { class: "sheet people-table " + (config.tableClass || "") }, [thead, tbody])]);
-  const sortSelect = el("select", { class: "people-sort", "aria-label": t("Sort by") });
-  const find = el("input", { type: "search", class: "people-find " + (config.findClass || ""), placeholder: translate(config.placeholder || "Filter name, company, role"), "aria-label": t("Filter {category}", { category: label(category).toLowerCase() }) });
+  const scroller = el("div", { class: "sheet-scroll people-scroll reader-sheet", tabindex: "0", role: "region", "aria-label": t("{name} table", { name: label(category) }) }, [el("table", { class: "sheet people-table " + (config.tableClass || "") }, [thead, tbody])]);
+  const sortSelect = el("select", { class: "people-sort control-field", "aria-label": t("Sort by") });
+  const find = el("input", { type: "search", class: "people-find control-field " + (config.findClass || ""), placeholder: translate(config.placeholder || "Filter name, company, role"), "aria-label": t("Filter {category}", { category: label(category).toLowerCase() }) });
   const empty = el("div", { class: "people-empty" });
   const moreWrap = el("div", { class: "people-more-wrap", style: "margin-top:12px" });
-  let pageLimit = 100;
+  const saved = listControl(find, "table", () => ({ text: state.text, sort: state.sort, desc: state.desc, pageLimit }));
+  let pageLimit = saved?.pageLimit || 100;
+  if (saved) Object.assign(state, { text: saved.text, sort: saved.sort, desc: saved.desc });
   const rows = config.rows || items.map(peopleRow);
-  const urlFiltered = !!(route().tag || route().src);
+  const urlFiltered = !!route().tag;
   for (const d of rows) if (!d.text) d.text = [d.r.title, d.org?.name || "", plainValue(d.f.company), plainValue(d.f.role), d.f.email].join(" ").toLowerCase();
   const draw = () => {
     const cols = columns.filter(col => chosen().includes(col.key));
@@ -1366,7 +1621,7 @@ function peopleView(items, config = {}) {
       return el("th", { scope: "col", class: "c-" + c.key + (c.key === "name" ? " name" : "") + (c.num ? " num" : ""), "aria-sort": sorted ? (state.desc ? "descending" : "ascending") : "none",
         ...(config.widths ? {style: `width:${(config.widths[c.key] || 10) / cols.reduce((sum, x) => sum + (config.widths[x.key] || 10), 0) * 100}%`} : {}) }, [button]);
     })));
-    tbody.replaceChildren(...slice.map(d => d.heading ? groupRow(d) : el("tr", { "data-href": href(d.r), class: config.rowClass || "" }, cols.map(c => {
+    tbody.replaceChildren(...slice.map(d => d.heading ? groupRow(d) : el("tr", { "data-href": href(d.r), class: config.rowClass ? config.rowClass + " reader-row" : "reader-row" }, cols.map(c => {
       const cell = c.cell(d, draw);
       return el("td", { class: "c-" + c.key + (c.key === "name" ? " name" : "") + (c.num ? " num" : ""), "data-label": translate(c.label), "data-empty": String(!!cell.classList?.contains("unk") && c.key !== "open") }, [cell]);
     }))));
@@ -1379,7 +1634,7 @@ function peopleView(items, config = {}) {
     scroller.hidden = !shown.length;
     const clearAll = config.clear || (() => { find.value = state.text = ""; if (urlFiltered) location.hash = "#c=" + category; else { draw(); find.focus(); } });
     empty.replaceChildren(...(shown.length ? [] : (rows.length || (urlFiltered && inCategory(category).length)) ? [emptyState("No matching pages", "Clear filters →", "#c=" + category, clearAll)]
-      : [emptyState(category === "orgs" ? "No pages yet" : "No contacts yet")]));
+      : [placeEmpty(category)]));
     sortSelect.replaceChildren(...cols.map(c => el("option", { value: c.key, text: translate(c.label) })));
     sortSelect.value = col ? col.key : "";
   };
@@ -1387,14 +1642,14 @@ function peopleView(items, config = {}) {
   find.value = state.text;
   find.oninput = () => { state.text = find.value; draw(); };
   // Enter opens the first match: type a name, press Enter, you are on the page.
-  find.onkeydown = event => { const first = tbody.querySelector("tr[data-href]"); if (event.key === "Enter" && first) location.hash = first.dataset.href; };
+  find.onkeydown = event => { const first = tbody.querySelector("tr[data-href]"); if (event.key === "Enter" && first) openListRecord(first.dataset.href); };
   tbody.addEventListener("click", event => {
     const row = event.target.closest("tr[data-href]");
-    if (row && !event.target.closest("a, button, input") && !String(window.getSelection())) location.hash = row.dataset.href;
+    if (row && !event.target.closest("a, button, input") && !String(window.getSelection())) openListRecord(row.dataset.href);
   });
   draw();
   main.appendChild(el("div", { class: "r4 r4-people wide " + (config.className || "") }, [
-    el("div", { class: "people-head" }, [el("h1", { text: config.title || label(category) }), config.views || null, find, sortSelect, peopleChooser(draw, config)]), config.filters ? config.filters(draw) : null, scroller, moreWrap, empty, config.foot ? config.foot() : category === "people" ? peopleFoot() : null]));
+    el("div", { class: "people-head" }, [el("h1", { text: config.title || label(category) }), config.total ? el("span", { class: "mono head-total", text: config.total }) : null, config.views || null, find, sortSelect, peopleChooser(draw, config)]), config.filters ? config.filters(draw) : null, scroller, moreWrap, empty, config.foot ? config.foot() : category === "people" ? peopleFoot() : null]));
 }
 
 function categoryCount(c, counts, total) {
@@ -1413,25 +1668,10 @@ function tagBarInto(c) {
   const main = document.getElementById("main"), bar = tagBar(c, inCategory(c));
   const title = main.querySelector(".category-head") || main.querySelector("h1");
   const head = title && title.parentElement !== main && !title.classList.contains("category-head") ? title.parentElement : title;
-  // 来源 sits right under the heading on People (#3346), the tag chips under it.
-  const sources = c === "people" && !main.querySelector(".source-bar") ? sourceBar() : null;
-  if (sources) head ? head.after(sources) : main.prepend(sources);
   if (!bar || main.querySelector(".tag-bar")) return;
-  // Right under the heading row (the title and its finder), above the rows it filters.
-  const after = sources || head;
-  after ? after.after(bar) : main.prepend(bar);
-}
-// 来源: People from mail or from WeChat (#3346); shown once both are there. One tap filters, a second clears.
-function sourceBar() {
-  const people = inCategory("people"), active = route().src;
-  const counts = { wechat: people.filter(r => personSources(r).includes("wechat")).length,
-    mail: people.filter(r => personSources(r).includes("mail")).length };
-  if (!counts.wechat || !counts.mail) return null;
-  const link = (src, words) => el("a", { class: "chip" + (src === active ? " on" : ""), href: src && src !== active ? "#c=people&src=" + src : "#c=people",
-    "aria-current": src === active ? "true" : null }, [words, ...(src ? [" ", el("span", { class: "chip-n", text: String(counts[src]) })] : [])]);
-  return el("nav", { class: "open-chips source-bar", "aria-label": t("Source") }, [
-    el("span", { class: "bar-label", text: t("Source") }),
-    link("", t("All")), link("wechat", t("WeChat")), link("mail", t("Mail"))]);
+  // Right under the heading row (the title and its finder), above the rows it filters. WeChat and Mail are chips in
+  // it like any tag (#3687): there is no second 来源 row.
+  head ? head.after(bar) : main.prepend(bar);
 }
 function category(c) {
   if (c === "keys") { keysView(); return; }
@@ -1440,6 +1680,7 @@ function category(c) {
   if (c === "orgs") { orgsView(); return; }
   if (c === "skills" && inCategory("skills").length) { skillsView(); return; }
   if (c === "knowledge") { topicList(); return; }
+  if (DESIGNED_PLACES.includes(c)) { placeView(c); return; }
   if (c === "agenda") { agendaView(); return; }
   const main = document.getElementById("main");
   main.textContent = "";
@@ -1459,6 +1700,8 @@ function category(c) {
     c !== "skills" && (items.length || other || hasCoverage) ? el("span", { class: "mono", text: categoryCount(c, counts, items.length)
       + (other ? " · " + t("{n} other contacts", { n: other }) : "") }) : null]);
   main.appendChild(head);
+  // Principles says once what an entry would otherwise repeat: how much was read and that the result is inferred (#3588).
+  if (c === "principles" && items.length) main.appendChild(el("p", { class: "principles-note", text: principlesNote() }));
   if (c === "people" && REM.people_coverage?.missing) main.appendChild(el("p", { class: "directory-note",
     text: t("{n} people you write to have no page yet", { n: REM.people_coverage.missing }) }));
   const { held, service } = c === "people" ? peopleExclusions() : { held: 0, service: 0 };
@@ -1469,7 +1712,8 @@ function category(c) {
     main.appendChild(note);
   }
   if (!items.length && !other && !(c === "people" && (REM.contact_coverage || {}).incomplete)) {
-    main.appendChild(emptyState(c === "people" ? "No contacts yet" : "No pages yet"));
+    main.appendChild(placeEmpty(c));
+    if (c === "devices") main.append(serviceList() || "");
     return;
   }
   if (c === "people") {
@@ -1477,7 +1721,16 @@ function category(c) {
     if (directory) main.appendChild(directory);
   }
   if (COLUMNS[c] && items.length) main.appendChild(sheet(c, items));
-  else if (items.length) main.appendChild(el("ul", { class: "hits" + (c === "skills" ? " skills" : "") }, items.sort(byActivity).map(r => row(r))));
+  else if (items.length) main.appendChild(el("ul", { class: "hits reader-sheet" + (c === "skills" ? " skills" : "") }, items.sort(byActivity).map(r => row(r))));
+  if (c === "devices") main.append(serviceList() || "");
+}
+// Services your content is processed by (#3542): not machines of yours and not a category, so they close the
+// Devices list as plain lines: what each is for and how long it keeps what it is given.
+function serviceList() {
+  if (!(REM.services || []).length) return null;
+  return el("section", { class: "pol-services", id: "services" }, [el("h2", { text: t("Services your content passes through") }),
+    el("ul", {}, REM.services.map(service => el("li", {}, [el("span", { class: "pol-topic", text: service.title }),
+      el("span", { class: "pol-note", text: [service.purpose, service.retention ? t("keeps it {how}", { how: service.retention }) : ""].filter(Boolean).join(uiLanguage === "zh" ? "；" : "; ") })])))]);
 }
 
 // ---------- 钥匙 / Keys (#3137, owner 2026-11-19: «类似于 LastPass 或者 1Password 那种») ----------
@@ -1507,6 +1760,14 @@ function keySite(r) {
   const parts = raw.split(".").filter(Boolean);
   const country = parts.length > 2 && parts.at(-1).length === 2 && /^(co|com|org|net|gov|edu|ac)$/.test(parts.at(-2));
   return parts.slice(country ? -3 : -2).join(".");
+}
+// A group named by a bare address (an IP, localhost, an app scheme) says nothing about whose it is, so it sorts
+// after every named service (#3451): on a notebook of imported sign-ins the first screen was all router addresses.
+function keySiteBare(site) {
+  return /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(site) || /^localhost(:\d+)?$/.test(site) || /^[a-z][a-z0-9+.-]*:$/.test(site) || !site.includes(".");
+}
+function keySiteOrder(a, b) {
+  return keySiteBare(a) - keySiteBare(b) || a.localeCompare(b, undefined, { numeric: true });
 }
 // Groups larger than KEY_GROUP_OPEN start folded; above KEY_MANY keys in all, every group starts folded (#3326).
 const KEY_GROUP_OPEN = 5, KEY_MANY = 30;
@@ -1541,7 +1802,7 @@ function keysView() {
 function keysTable(items) {
   const groups = new Map();
   for (const r of items) groups.set(keySite(r), [...(groups.get(keySite(r)) || []), r]);
-  const sites = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+  const sites = [...groups.keys()].sort(keySiteOrder);
   const many = items.length > KEY_MANY, phone = matchMedia("(max-width: 719px)").matches;
   const entry = r => ({ r, site: keySite(r), account: keyFact(r, "Account") || r.title, host: keyHost(r),
     purpose: keyFact(r, "Purpose"), used: keyFact(r, "Used in"), rotated: keyFact(r, "Rotated") });
@@ -1560,9 +1821,9 @@ function keysTable(items) {
     const link = e => el("a", { href: href(e.r), text: e.account });
     const host = e => (e.host !== site ? e.host : "");
     const rows = members.map(e => phone
-      ? el("li", { class: "key-row key-entry", "data-site": site, "data-find": find(e) }, [link(e),
+      ? el("li", { class: "key-row key-entry reader-row", "data-site": site, "data-find": find(e) }, [link(e),
         el("span", { class: "key-entry-meta", text: [host(e), varies("purpose") ? e.purpose : ""].filter(Boolean).join(" · ") })])
-      : el("tr", { class: "key-row", "data-site": site, "data-find": find(e) }, cols.map(([, field]) =>
+      : el("tr", { class: "key-row reader-row", "data-site": site, "data-find": find(e) }, cols.map(([, field]) =>
         field === "account" ? el("td", { class: "name" }, [link(e)]) : el("td", {}, [textCell(field === "host" ? host(e) : e[field])]))));
     for (const row of rows) row.hidden = !open;
     const head = phone ? el("li", { class: "key-group", "data-site": site }, [toggle])
@@ -1574,8 +1835,11 @@ function keysTable(items) {
   const body = blocks.flatMap(b => [b.head, ...b.rows]);
   const list = phone ? el("ul", { class: "key-list" }, body)
     : el("table", { class: "sheet" }, [el("thead", {}, [el("tr", {}, cols.map(([name]) => el("th", { text: t(name) })))]), el("tbody", {}, body)]);
-  const find = el("input", { type: "search", class: "key-search", placeholder: t("Find a site or account"), "aria-label": t("Find a site or account") });
+  const find = el("input", { type: "search", class: "key-search control-field", placeholder: t("Find a site or account"), "aria-label": t("Find a site or account") });
   const remembered = new Map(blocks.map(b => [b.site, b.toggle.getAttribute("aria-expanded") === "true"]));
+  // A filter with no match says so in words (#3451): the header row over an empty page read as a broken list.
+  // It is added when there is something to say: an empty paragraph left in the page is swept away with the others.
+  const none = el("p", { class: "quiet-line key-none reader-empty", role: "status" });
   find.oninput = () => {
     const q = find.value.trim().toLowerCase();
     for (const b of blocks) {
@@ -1585,10 +1849,25 @@ function keysTable(items) {
       b.toggle.setAttribute("aria-expanded", String(hits.some(Boolean)));
       b.rows.forEach((row, i) => { row.hidden = !hits[i]; });
     }
+    const missed = Boolean(q) && blocks.every(b => b.head.hidden);
+    none.textContent = missed ? t("No site or account matches “{q}”.", { q: find.value.trim() }) : "";
+    list.hidden = missed;
+    if (missed) find.parentNode.appendChild(none); else none.remove();
   };
   for (const b of blocks) b.toggle.addEventListener("click", () => { if (!find.value.trim()) remembered.set(b.site, b.toggle.getAttribute("aria-expanded") === "true"); });
-  return el("div", { class: "keys-list" }, [find, el("div", { class: "sheet-scroll keys-sheet" + (phone ? " keys-phone" : ""), tabindex: "0", role: "region",
+  const box = el("div", { class: "keys-list" }, [find, el("div", { class: "sheet-scroll keys-sheet reader-sheet" + (phone ? " keys-phone" : ""), tabindex: "0", role: "region",
     "aria-label": t("{name} table", { name: label("keys") }) }, [list])]);
+  const saved = listControl(find, "keys", () => ({ query: find.value,
+    open: [...remembered].filter(([, open]) => open).map(([site]) => site),
+    folded: blocks.filter(b => !b.head.hidden && b.toggle.getAttribute("aria-expanded") === "false").map(b => b.site) }));
+  if (saved) {
+    const open = new Set(saved.open), folded = new Set(saved.folded);
+    for (const b of blocks) remembered.set(b.site, open.has(b.site));
+    find.value = saved.query;
+    find.oninput();
+    if (find.value) for (const b of blocks) if (folded.has(b.site)) b.setOpen(false);
+  }
+  return box;
 }
 // co's own credentials (#3305, owner 2026-11-22: «我们自己的密钥是在 keys.env 里面»), grouped by service (#3326):
 // one row per service with "connected" and a count; settings that aren't secrets (scopes, expiry times, flags, the
@@ -1624,17 +1903,20 @@ function keysEnvSection(onLoad = () => {}) {
   return box;
 }
 function keyAdder(open = false) {
-  const field = (name, type = "text") => el("input", { type, name, placeholder: t(name), "aria-label": t(name), autocomplete: type === "password" ? "new-password" : "off" });
+  const field = (name, type = "text") => el("input", { type, name, class: "control-field", placeholder: t(name), "aria-label": t(name), autocomplete: type === "password" ? "new-password" : "off" });
   const service = field("Service"), account = field("Account"), secret = field("Password or key", "password"), purpose = field("Purpose");
-  const status = el("p", { class: "key-status", role: "status" });
-  const save = el("button", { type: "submit", class: "btn-act", text: t("Save to the Keychain") });
-  const form = el("form", { class: "key-add" }, [service, account, secret, purpose, save]);
+  const status = el("div", { class: "key-status", role: "status" });
+  const save = el("button", { type: "submit", class: "btn-act", "data-action": "", text: t("Save to the Keychain") });
+  const labels = [service, account, secret, purpose].map(input => el("label", { class: "key-field" }, [el("span", { text: t(input.name) }), input]));
+  const form = el("form", { class: "key-add" }, [...labels, save]);
   form.onsubmit = async event => {
     event.preventDefault();
     save.disabled = true;
+    save.setAttribute("aria-busy", "true");
     const reply = await hostPost("/rem/keys/add", { service: service.value, account: account.value, secret: secret.value, purpose: purpose.value });
     if (reply.ok) secret.value = "";
     save.disabled = false;
+    save.removeAttribute("aria-busy");
     status.setAttribute("role", reply.ok ? "status" : "alert");
     status.textContent = reply.ok ? t("Saved · the value is in the Keychain") : reply.error || t("Could not do that. Try again.");
   };
@@ -1642,14 +1924,23 @@ function keyAdder(open = false) {
   // The heading above already says 一键导入; this line only says where the values go (#3316 review).
   const safety = () => el("p", { class: "key-import-lead", text: t("Values go to the Keychain; the notebook keeps only what each key is.") });
   const importer = keyImporter();
+  const close = dismissControl("ibtn import-dismiss");
+  const adder = el("details", { class: "key-adder", open }, [summary, close]);
+  close.onclick = () => { adder.open = false; summary.focus(); };
+  adder.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !adder.open || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close.click();
+  });
   if (open) {
     // No keys yet: the import is the page's one action (he wants to click, not type). Typing one in by hand is the
     // folded fallback, and its save is an outline button so nothing competes with the sources (#3305 review).
     save.className = "btn-action";
     const manual = el("details", { class: "key-manual" }, [el("summary", { text: t("Add one by hand") }), form, status]);
-    return el("details", { class: "key-adder", open: "" }, [summary, importer, safety(), manual]);
-  }
-  return el("details", { class: "key-adder" }, [summary, form, status, safety(), importer]);
+    adder.append(importer, safety(), manual);
+  } else adder.append(form, status, safety(), importer);
+  return adder;
 }
 // One-click import (#3305, owner 2026-11-22: «那个按钮应该就是直接一键导入吧。里面可以选择 Chrome，还有 macOS
 // 本身、Apple 本身都可以导入»). One button opens the sources. A browser or the macOS Keychain waits on the
@@ -1685,7 +1976,7 @@ Object.assign(UI.zh, {
   "Add one by hand": "手动添加一条", "Values go to the Keychain; the notebook keeps only what each key is.": "密码存进钥匙串，笔记本只记每条是什么。", "co's own keys": "co 自己用的密钥", "They live in {where}. Values stay hidden.": "存在 {where} 里，数值不显示。", "hidden": "已隐藏",
   "{n} in the Keychain": "钥匙串里 {n} 条", "{n} in the Keychain · co's own {m}": "钥匙串里 {n} 条 · co 自己用的 {m} 项",
   "Nothing imported into the Keychain yet · co's own {m}, below": "钥匙串里还没有导入的密码 · co 自己用的 {m} 项在下面",
-  "{n} keys": "{n} 条", "1 key": "1 条", "Find a site or account": "找网站或账号", "Connected": "已连接", "Settings ({n})": "设置项（{n}）",
+  "{n} keys": "{n} 条", "1 key": "1 条", "Find a site or account": "找网站或账号", "No site or account matches “{q}”.": "没有网站或账号匹配“{q}”。", "Connected": "已连接", "Settings ({n})": "设置项（{n}）",
   "Loading co's own keys…": "正在读取 co 自己用的密钥…" });
 
 // #3364 Part A: Unify Settings translate-all and translationNotice onto the same authoritative count as the top bar.
@@ -1764,7 +2055,7 @@ function keyImporter() {
   };
   const run = async (body, name, hint) => {
     let cancelled = false;
-    const cancel = el("button", { type: "button", class: "btn-quiet", text: t("Cancel") });
+    const cancel = el("button", { type: "button", class: "btn-quiet", "data-action": "secondary", text: t("Cancel") });
     cancel.onclick = () => { cancelled = true; show(null); };
     waiting.textContent = "";
     waiting.append(el("span", { class: "key-spin", "aria-hidden": "true" }),
@@ -1783,7 +2074,7 @@ function keyImporter() {
     if (reply.ok) result.append(el("p", { class: "key-import-note", text: t("Delete the export file now: it holds every password in plain text.") }));
   };
   const source = (id, name, note) => {
-    const button = el("button", { type: "button", class: "key-source", "data-source": id }, [el("span", { text: name }), note ? el("small", { text: note }) : null]);
+    const button = el("button", { type: "button", class: "key-source", "data-action": "secondary", "data-source": id }, [el("span", { text: name }), note ? el("small", { text: note }) : null]);
     button.onclick = () => {
       if (id === "apple") { result.textContent = ""; result.className = "key-import-result"; result.removeAttribute("role");
         result.append(csvPanel(t("Apple's Passwords app doesn't let other programs read it. In Passwords, choose File → Export All Passwords…, save the CSV, then pick it here:"))); show(result); return; }
@@ -1802,9 +2093,9 @@ function keyImporter() {
 function keyPage(r) {
   const rows = ["Service", "Account", "Purpose", "Who else has it", "Used in", "Created", "Rotated", "Expires", "Link", "Vault"]
     .map(name => [name, keyFact(r, name)]).filter(([, value]) => value);
-  const value = el("code", { class: "key-value", hidden: "" }), status = el("span", { class: "key-status", role: "status" });
+  const value = el("code", { class: "key-value reader-inset", hidden: "" }), status = el("span", { class: "key-status", role: "status" });
   const reveal = async () => { const reply = await hostPost("/rem/keys/reveal", { page: r.path }); if (!reply.ok) status.textContent = reply.error || t("Could not do that. Try again."); return reply.ok ? reply.secret : null; };
-  const copy = el("button", { type: "button", class: "btn-act", text: t("Copy") }), show = el("button", { type: "button", class: "btn-quiet", text: t("Show") });
+  const copy = el("button", { type: "button", class: "btn-act", "data-action": "", text: t("Copy") }), show = el("button", { type: "button", class: "btn-quiet", "data-action": "secondary", text: t("Show") });
   copy.onclick = async () => {
     const secret = await reveal();
     if (secret == null) return;
@@ -1827,7 +2118,7 @@ function keyPage(r) {
     : el("p", { class: "quiet-line", text: t("The value is in this Mac's Keychain. Copy it from the reader on this Mac.") });
   return el("div", { class: "r4 key-page" }, [
     el("header", { class: "page-head" }, [el("h1", { text: r.title }), actions]),
-    el("dl", { class: "pc-list key-facts" }, rows.map(([name, text]) => el("div", { class: "pc-row" }, [el("dt", { class: "pc-k", text: t(name) }),
+    el("dl", { class: "pc-list key-facts reader-sheet" }, rows.map(([name, text]) => el("div", { class: "pc-row" }, [el("dt", { class: "pc-k", text: t(name) }),
       el("dd", { class: "pc-v" }, [/^https?:\/\//.test(text) ? el("a", { href: text, target: "_blank", rel: "noopener", text: text.replace(/^https?:\/\//, "") }) : el("span", { text })])]))),
     showNotes ? el("section", { class: "key-notes", style: "margin-top:20px" }, [el("h2", { class: "section", text: t("Notes") }), el("div", { class: "note", html: markdown(notesText, r.path) })]) : null]);
 }

@@ -74,7 +74,7 @@ from .http_router import (
 from .provider_workroom import prepare_provider_workroom_turn
 from .remote_browser import RemoteBrowserService
 from .replay import MemoryReplayStore, SignatureReplayStore
-from .revocation import stop_turn_when_revoked
+from .revocation import current_trust_level, stop_turn_when_revoked
 from .inbox import create_inbox_lifespan
 from .schedule import create_schedule_lifespan
 from .session import ActiveSessionRegistry, SessionStorage, SessionViewers, start_cleanup_job
@@ -128,8 +128,11 @@ def _make_ws_exec(create_agent, exec_permissions, trust_agent, record_dir=None):
             return {"status": "error",
                     "error": "forbidden: exec requires an authenticated caller"}
 
-        level = ('admin' if trust_agent.is_admin(requester_address)
-                 else trust_agent.get_level(requester_address))
+        # Blocked first, then admin: one function says a caller's level for the
+        # three gates in this file and for revocation. Each used to ask
+        # is_admin before the level, so an address in admins.txt that was also
+        # blocked ran as admin here while revocation called it blocked (#3563).
+        level = current_trust_level(trust_agent, requester_address)
         if level not in EXEC_REQUIRES:
             return {"status": "error",
                     "error": f"forbidden: exec requires a contact or admin, "
@@ -173,11 +176,7 @@ def _make_remote_browser(remote_browser_service, trust_agent, record_dir=None):
                 "warnings": [],
                 "next_actions": [],
             }
-        level = (
-            "admin"
-            if trust_agent.is_admin(requester_address)
-            else trust_agent.get_level(requester_address)
-        )
+        level = current_trust_level(trust_agent, requester_address)
         if level not in EXEC_REQUIRES:
             return {
                 "schema_version": "1",
@@ -414,20 +413,23 @@ def _create_route_handlers(
         from .auth import signature_already_used
         replay_check = signature_already_used
 
+    from .session.turn import session_agent
     controller = None
     if config.get('control_center'):
         from .control_center.controller import controller_from_config
         base_factory = create_agent
         controller = controller_from_config(config['control_center'],
             project_dir or project_root(), agent_metadata['address'], base_factory)
-        create_agent = lambda: controller.attach(base_factory())
+        def create_agent(session_id=None):
+            return controller.attach(session_agent(base_factory, session_id))
+        create_agent.per_session = getattr(base_factory, "per_session", False) is True
 
     agent_factory = create_agent
 
     stop_if_revoked = stop_turn_when_revoked(trust_agent)
 
-    def create_agent():
-        agent = agent_factory()
+    def create_agent(session_id=None):
+        agent = session_agent(agent_factory, session_id)
         agent._host_trust_dir = trust_agent._co_dir
         # A requester who disconnected sends no frame for the socket check to
         # catch, so every tool or model step of their turn re-checks trust.
@@ -436,6 +438,8 @@ def _create_route_handlers(
             if stop_if_revoked not in agent.events[event]:
                 agent.events[event].append(stop_if_revoked)
         return agent
+
+    create_agent.per_session = getattr(agent_factory, "per_session", False) is True
 
     def notify_result(result, prompt):
         if controller is not None:
@@ -448,10 +452,7 @@ def _create_route_handlers(
     def requester_for(requester_address):
         if not requester_address:
             return None
-        level = (
-            "admin" if trust_agent.is_admin(requester_address)
-            else trust_agent.get_level(requester_address)
-        )
+        level = current_trust_level(trust_agent, requester_address)
         requester = {'address': requester_address, 'level': level}
         return requester
 
@@ -934,7 +935,8 @@ def _create_handoff_lifespan(co_dir: Path):
 
 
 def _create_rem_upgrade_lifespan(rem_root):
-    """A Host that serves REM notices an upgrade under it and starts the build that replaces it when idle (#3112)."""
+    """A Host that serves REM notices an upgrade under it and starts the build that replaces it when idle (#3112),
+    and starts the owner's remote page (REMOTE_PAGE) at once so the first remote open finds it (#3573)."""
     if rem_root is None:
         return None, None
     from ...rem import live_host
@@ -951,6 +953,11 @@ def _create_rem_upgrade_lifespan(rem_root):
 
     async def on_startup():
         threading.Thread(target=watch, name="rem-upgrade-watch", daemon=True).start()
+        # The remote reader's page is started now, not on the first WIKI_READ: the cache sits in the
+        # OS temp folder, which macOS clears, and a missing page answered "preparing" (#3573).
+        if rem_root.is_dir():
+            from ...rem.reader import REMOTE_PAGE, cached_page
+            threading.Thread(target=cached_page, args=(rem_root, REMOTE_PAGE), name="rem-remote-prewarm", daemon=True).start()
 
     async def on_shutdown():
         stop.set()
@@ -1093,7 +1100,6 @@ def _create_relay_lifespan(relay_url: str, addr_data: dict, summary: str, port: 
 
     async def on_startup():
         nonlocal relay_task
-        endpoints = announce.get_endpoints(port)
 
         async def relay_loop():
             # Long-lived supervisor: keep the agent registered on the relay across ANY
@@ -1115,6 +1121,7 @@ def _create_relay_lifespan(relay_url: str, addr_data: dict, summary: str, port: 
                     # CLOSE-WAIT per reconnect (#548). The announce message is
                     # built by callback, after the connection, because it is
                     # signed and has to be fresh for the socket it announces on.
+                    endpoints = await asyncio.to_thread(announce.get_endpoints, port)
                     await relay.serve_once(
                         relay_url,
                         lambda: announce.create_announce_message(
@@ -1346,6 +1353,9 @@ def host(
     if _port_in_use(port):
         raise SystemExit(_port_taken_message(port, co_dir))
 
+    if getattr(create_agent, 'per_session', False) is True and hasattr(create_agent, 'rem_root'):
+        create_agent.rem_root = _rem_root(rem_root, config)
+
     # Extract metadata once at startup
     agent_metadata, sample = _extract_agent_metadata(create_agent, config.get("name"))
     _refuse_silent_outer_model(config.get("model"), agent_metadata["model"])
@@ -1441,6 +1451,9 @@ def host(
     )
     _configure_admin_home(trust_agent, sample)
     route_handlers["rem_root"] = _rem_root(rem_root, config)
+    if getattr(create_agent, "per_session", False) is True and route_handlers["rem_root"]:
+        from .rem_http import configure_bot_sessions
+        configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
     # Where the local reader's token lives (rem_http.py): beside this Host's key.
     route_handlers["identity_dir"] = co_dir
     # The host signs its half of a sealed direct channel with this.
@@ -1494,7 +1507,7 @@ def host(
     sched_startup, sched_shutdown = create_schedule_lifespan(
         co_dir, create_agent, storage, result_ttl, console=Console(),
         extra_tick=approval_tick(route_handlers['rem_root'], create_agent, storage, result_ttl,
-                                 route_handlers['control_center'].tick if route_handlers['control_center'] else None),
+                                 route_handlers['control_center'].tick if route_handlers['control_center'] else None, routes=route_handlers),
     )
     on_startup = _both(on_startup, sched_startup)
     on_shutdown = _both(sched_shutdown, on_shutdown)   # stop the clock first

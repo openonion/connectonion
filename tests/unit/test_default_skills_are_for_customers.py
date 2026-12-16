@@ -8,6 +8,7 @@ EXPECTED_DEFAULTS = {
     "install-connectonion",
     "co-browser",
     "co-mail-and-drive",
+    "co-discord",
     "handoff",
     "rem-init",
     "rem-investigate",

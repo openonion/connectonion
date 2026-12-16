@@ -24,7 +24,7 @@ import json
 import re
 from pathlib import Path
 
-from .chat import CHAT_KINDS
+from .chat import CHAT_KINDS, citable_chat_item
 from .files import RemError, read_json, safe_path, state_path, write_json
 
 INDEX = "index.md"
@@ -95,6 +95,7 @@ def _split(group: str, entries: list[dict]):
 
 def write_evidence(directory: Path, items: list[dict]) -> dict:
     """Write every item, oldest first within each file; return the index path and every citable id."""
+    items = [citable_chat_item(item) for item in items]
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     originals = directory / "originals.json"
     write_json(originals, items)

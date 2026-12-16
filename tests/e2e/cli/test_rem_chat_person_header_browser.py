@@ -83,7 +83,9 @@ def test_the_last_message_is_covered_by_default_and_readable_at_show_all(reader)
     page.wait_for_timeout(200)
     curtain = page.locator(".hero-preview .curtain:not(.lifted)")
     assert curtain.count() == 1
-    assert curtain.evaluate("node => getComputedStyle(node).color") in ("rgba(0, 0, 0, 0)", "transparent")
+    # Frosted (#3604): what is drawn is a blurred stand-in, and the message's own words are out of the page.
+    assert curtain.evaluate("node => getComputedStyle(node.querySelector(':scope > .frost')).filter").startswith("blur(")
+    assert PREVIEW not in page.locator(".hero-preview").evaluate("node => node.textContent")
     page.evaluate("() => setPrivacy('all')", isolated_context=False)
     page.wait_for_timeout(200)
     assert PREVIEW in page.locator(".hero-preview").inner_text()

@@ -21,17 +21,25 @@ conversation rather than from a week of several interleaved ones.
 
 import hashlib
 import json
+import re
+import sqlite3
+import threading
+import time
 from collections import defaultdict
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .files import RemError
+from .files import KEY_SHAPES, RemError, read_json, state_path, write_json
 from .source import MAX_MESSAGE_CHARS, TRUNCATION_NOTE, Batch, timestamp
 
 CHAT_KINDS = ("whatsapp", "wechat")
 # WeChat is read straight from WeChat for Mac's own databases (read-only), with no intermediate files;
 # "*" stands for every one-to-one chat: people, never groups (@chatroom) or official accounts (gh_).
 EVERY_PERSON = "*"
+WECHAT_SNAPSHOT_SECONDS = 120
+_WECHAT_LOCK = threading.Lock()
+_wechat_snapshot: tuple | None = None
 # Records that are not someone saying something: an emoji on a message, a
 # group changing its subject. They stay in the inbox; they are not material.
 NOT_SAID = {"reaction", "revoke", "protocol", "group", "senderkeydistribution"}
@@ -72,7 +80,29 @@ def _text(row: dict, kind: str) -> str:
     return text
 
 
-def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: int) -> Batch:
+def _chat_chosen(chat: str, chats: set[str], row: dict) -> bool:
+    return chat in chats or (EVERY_PERSON in chats and _one_to_one(chat) and not row.get("not_person"))
+
+
+def _said(row: dict, kind: str) -> bool:
+    return row.get("kind") not in NOT_SAID and (kind != "wechat" or row.get("kind") != "system")
+
+
+def _item(kind: str, chat: str, row: dict, role: str, when: datetime, text: str) -> dict:
+    identity = f"{chat}/{row['id']}"
+    if kind == "wechat":
+        # A local ID can recur in another database. Use the same identity
+        # even when the older database becomes available on a later scan.
+        identity += "@" + when.isoformat()
+    return {"role": role,
+            "speaker": "user" if role == "user" else (row.get("sender_name") or row.get("sender") or ""),
+            "correspondent": chat, "text": text, "timestamp": when.isoformat(),
+            "source": f"{kind}:" + hashlib.sha256(identity.encode()).hexdigest()[:12],
+            **({"reference": f"{kind}:{identity}"} if kind != "wechat" else {}),
+            "project": "", "subject": chat}
+
+
+def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: int, *, max_chats=None) -> Batch:
     if not subscription.get("enabled") or not subscription.get("consented"):
         raise RemError("Source is disabled or not yet authorized; run start to confirm access")
     kind = subscription.get("kind", "whatsapp")
@@ -80,7 +110,6 @@ def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: 
     updated = dict(progress)
     if not chats:
         return Batch([], updated)
-    wanted = (lambda chat: chat in chats or (EVERY_PERSON in chats and _one_to_one(chat)))
     since = timestamp(subscription["since"])
     pending = defaultdict(list)
     if kind == "wechat":
@@ -93,9 +122,7 @@ def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: 
     for role, rows in streams:
         for row in rows:
             chat = row["chat"]
-            if not wanted(chat):
-                continue
-            if (row.get("kind") or "text") in NOT_SAID:
+            if not _chat_chosen(chat, chats, row) or not _said(row, kind):
                 continue
             try:
                 when = timestamp(str(row.get("at") or ""))
@@ -112,16 +139,12 @@ def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: 
 
     items, used = [], 0
     order = sorted(pending, key=lambda chat: min(entry[0] for entry in pending[chat]))
-    for chat in order:
+    for chat in order[:max_chats]:
         rows = sorted(pending[chat], key=lambda entry: (entry[0], entry[1]))
         if items and len(items) + len(rows) > max_items:
             break   # the next chat waits whole for the next batch
         for when, message_id, role, row, text in rows:
-            item = {"role": role,
-                    "speaker": "user" if role == "user" else (row.get("sender_name") or row.get("sender") or ""),
-                    "correspondent": chat, "text": text, "timestamp": when.isoformat(),
-                    "source": f"{kind}:" + hashlib.sha256(f"{chat}/{message_id}".encode()).hexdigest()[:12],
-                    "reference": f"{kind}:{chat}/{message_id}", "project": "", "subject": chat}
+            item = _item(kind, chat, row, role, when, text)
             size = len(json.dumps(item, ensure_ascii=False))
             if len(items) >= max_items or (items and used + size > max_chars):
                 return Batch(items, updated)
@@ -148,16 +171,159 @@ def _wechat_streams():
     from ..useful_tools import wechat as engine
     db_storage = engine.db_storage_in_use()
     if db_storage is None:
-        raise RemError("WeChat for Mac is not readable: run `co wechat` to grant access and capture keys")
+        why = engine.container_problem()
+        raise RemError("WeChat for Mac is not readable: run `co wechat` to grant access and capture keys"
+                       + (f" ({why})" if why else ""))
     if not engine.KEY_MAP.is_file():
         raise RemError("No WeChat keys saved: run `co wechat key capture`")
     owner = engine.owner_username(db_storage)
-    known = engine.names(engine.open_readonly(engine.decrypt_db(db_storage / "contact" / "contact.db",
-                                                                engine.key_for(db_storage / "contact" / "contact.db"))))
+    try:
+        with closing(_open_wechat_contacts(engine, db_storage)) as contacts:
+            known = engine.names(contacts)
+            verified = engine.verified_accounts(contacts)
+    except (ValueError, sqlite3.Error, OSError) as error:
+        raise RemError("WeChat contacts could not be read; run `co wechat doctor`") from error
     other, mine = [], []
     for row in engine.every_message(db_storage, known):
+        if row["chat"] == owner or row["chat"] in verified:
+            row = {**row, "not_person": True}
         (mine if row["sender"] == owner else other).append(row)
     return (("other", other), ("user", mine))
+
+
+def _open_wechat_contacts(engine, db_storage):
+    path = db_storage / "contact" / "contact.db"
+    key = engine.key_for(path)
+    if not key:
+        raise RemError("No WeChat contact database key; run `co wechat key capture`")
+    return engine.open_readonly(engine.decrypt_db(path, key))
+
+
+def _wechat_by_chat() -> dict:
+    """Share one short-lived, in-memory snapshot across research jobs in a process."""
+    global _wechat_snapshot
+    with _WECHAT_LOCK:
+        if (_wechat_snapshot is not None and _wechat_snapshot[0] is _wechat_streams
+                and time.monotonic() - _wechat_snapshot[1] < WECHAT_SNAPSHOT_SECONDS):
+            return _wechat_snapshot[2]
+        indexed = defaultdict(list)
+        for role, rows in _wechat_streams():
+            for row in rows:
+                indexed[row["chat"]].append((role, row))
+        _wechat_snapshot = (_wechat_streams, time.monotonic(), indexed)
+        return indexed
+
+
+def wechat_window(subscription: dict, start: datetime, *, handles: set[str] | None = None,
+                  counterpart_only: bool = False, legacy: dict | None = None) -> list[dict]:
+    """Read one authorized research window once. A person's DMs match exact handles."""
+    if not subscription.get("enabled") or not subscription.get("consented"):
+        raise RemError("Source is disabled or not yet authorized; run start to confirm access")
+    chats = set(subscription.get("chats") or [])
+    if not chats:
+        return []
+    since = max(start, timestamp(subscription["since"])) if subscription.get("since") else start
+    items = []
+    for chat, rows in _wechat_by_chat().items():
+        if not _chat_chosen(chat, chats, rows[0][1]):
+            continue
+        if counterpart_only and (not _one_to_one(chat) or rows[0][1].get("not_person")):
+            continue
+        if handles is not None and _one_to_one(chat) and chat.lower() not in handles:
+            continue
+        for role, row in rows:
+            if not _said(row, "wechat"):
+                continue
+            if counterpart_only and (role != "other" or (row.get("sender") or "").casefold() != chat.casefold()
+                                     or row.get("kind", "text") != "text"):
+                continue
+            when = timestamp(row["at"])
+            if when >= since and (text := _text(row, "wechat")).strip():
+                item = _item("wechat", chat, row, role, when, text)
+                if legacy:
+                    old = "wechat:" + hashlib.sha256(f"{chat}/{row['id']}".encode()).hexdigest()[:12]
+                    saved = legacy.get(old)
+                    if (saved and saved["time"] == item["timestamp"] and saved["excerpt"] == text
+                            and saved["sender"] == item["speaker"]):
+                        items.append((when, chat, row["id"], {**item, "source": old}))
+                items.append((when, chat, row["id"], item))
+    return [item for _, _, _, item in sorted(items, key=lambda row: row[:3])]
+
+
+WECHAT_CITATION = re.compile(r"wechat:[0-9a-f]{12}")
+
+
+def citable_chat_item(item: dict) -> dict:
+    """Hide legacy WeChat storage references when laying out evidence."""
+    if "reference" in item and WECHAT_CITATION.fullmatch(item.get("source") or ""):
+        return {key: value for key, value in item.items() if key != "reference"}
+    return item
+
+
+def wechat_evidence(directory: Path, originals: list[dict]) -> dict:
+    """Make an extracted batch auditable for both manual and scheduled maintenance."""
+    path = directory / "wechat-originals.json"
+    write_json(path, originals, readable=True)
+    return {"role": "original_evidence", "source": "investigation:original-evidence",
+            "file": str(path), "timestamp": originals[-1]["timestamp"],
+            "text": f"Check the digest and citations against the original messages in {path}."}
+
+
+def retry_material(items, *, root=None):
+    """Keep the messages a parked WeChat page needs after its private task folder is scrubbed."""
+    digest = next((i for i in items if i.get("role") == "extract" and i.get("source") == "wechat"), None)
+    if not digest:
+        return items
+    files = [i for i in items if i.get("role") == "original_evidence"
+             and Path(i["file"]).name == "wechat-originals.json"]
+    if not files:
+        return items
+    wanted = set(digest["sources"])
+    messages = {m["source"]: m for item in files for m in read_json(Path(item["file"]), [])
+                if m.get("source") in wanted}
+    messages.update({m["source"]: m for m in items if m.get("source") in wanted})
+    if root is not None and wanted - messages.keys():
+        # A 1.9.8a22 ledger may outlive its evidence file. Use only
+        # currently authorized messages matching the original IDs.
+        from .service import subscriptions
+        sub = subscriptions(root).get("wechat", {})
+        if sub.get("enabled") and sub.get("consented"):
+            # A legacy hash alone cannot distinguish two uses of the same
+            # number. Reopen it only with corroborating retained evidence.
+            saved = {s: entry for s in wanted - messages.keys() if (entry := wechat_context(root, s, True))}
+            options = {"legacy": saved} if saved else {}
+            for row in wechat_window(sub, datetime.min.replace(tzinfo=timezone.utc), **options):
+                if row["source"] in wanted:
+                    messages.setdefault(row["source"], row)
+    if missing := wanted - messages.keys():
+        if root is not None:
+            raise RemError(f"WeChat retry is missing original messages ({len(missing)}). "
+                           "Check source access and sync WeChat for Mac before retrying.")
+        return items  # keep the digest and its IDs for a later retry
+    other = [i for i in items if i is not digest and i not in files and i.get("source") not in wanted]
+    return [*messages.values(), *other]
+
+
+def retain_wechat_originals(root: Path, items: list[dict], cited: set[str]) -> None:
+    """Keep only cited WeChat material in the owner's private notebook."""
+    from .project_material import REDACTED
+
+    for item in items:
+        source, body = item.get("source", ""), item.get("text")
+        if source not in cited or not WECHAT_CITATION.fullmatch(source) or not isinstance(body, str):
+            continue
+        path = state_path(root, f"chat-sources/{source.split(':', 1)[1]}.json")
+        if not path.is_file():
+            write_json(path, {"source": source, "excerpt": KEY_SHAPES.sub(REDACTED, body),
+                              "time": item.get("timestamp", ""), "sender": item.get("speaker", ""),
+                              "truncated": False})
+
+
+def wechat_context(root: Path, source: str, private: bool) -> dict | None:
+    if not private or not WECHAT_CITATION.fullmatch(source):
+        return None
+    saved = read_json(state_path(root, f"chat-sources/{source.split(':', 1)[1]}.json"), {})
+    return {**saved, "source": "wechat"} if saved.get("source") == source else None
 
 
 # Characters that render as nothing or as a blank: Hangul fillers and zero-width marks people put in WeChat names.
@@ -191,7 +357,7 @@ def wechat_title(username: str, *names: str) -> str:
     return f"微信好友（无名字 · …{username[-4:]}）"
 
 
-def wechat_people(min_messages: int = 1) -> list[dict]:
+def wechat_people(min_messages: int = 1, *, chats=None, since="", strict=False) -> list[dict]:
     """Candidate people from WeChat for Mac: every friend in the address book, plus anyone with a one-to-one chat.
 
     Shape matches the map's mail rows ({address, name, mails, sent, received}), with the bare WeChat id as
@@ -204,29 +370,42 @@ def wechat_people(min_messages: int = 1) -> list[dict]:
     from ..useful_tools import wechat as engine
     db_storage = engine.db_storage_in_use()
     if db_storage is None or not engine.KEY_MAP.is_file():
+        if strict:
+            raise RemError("WeChat is not readable; run `co wechat doctor`")
         return []
     try:
-        contacts = engine.open_readonly(engine.decrypt_db(
-            db_storage / "contact" / "contact.db", engine.key_for(db_storage / "contact" / "contact.db")))
+        contacts = _open_wechat_contacts(engine, db_storage)
         known = engine.names(contacts)
         verified = engine.verified_accounts(contacts)
         book = engine.friends(contacts)
-    except Exception:
+    except RemError:
+        if strict:
+            raise
+        return []
+    except (ValueError, sqlite3.Error, OSError) as error:
+        if strict:
+            raise RemError("WeChat contacts could not be read; run `co wechat doctor`") from error
         return []
     owner = engine.owner_username(db_storage)
+    chosen = set(chats if chats is not None else (EVERY_PERSON,))
+    start = timestamp(since).isoformat() if since else ""
+    def is_person(handle):
+        return (_one_to_one(handle) and handle != owner and handle not in verified
+                and (EVERY_PERSON in chosen or handle in chosen))
+
     # When the owner last talked with each friend, and how much lately: People's columns read these (#3346).
     cutoff = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
     counts = {}
     for row in engine.every_message(db_storage, known):
         chat = row["chat"]
         # A verified account (verify_flag set: a brand, a company or a service) is not a person (#3339).
-        if not _one_to_one(chat) or chat == owner or chat in verified:
+        at = row.get("at") or ""
+        if not is_person(chat) or not _said(row, "wechat") or at < start:
             continue
         c = counts.setdefault(chat, {"name": row["chat_name"], "mails": 0, "sent": 0, "received": 0,
                                      "last": "", "last_mine": None, "n90": 0, "first": "", "preview": ""})
         c["mails"] += 1
         c["sent" if row["sender"] == owner else "received"] += 1
-        at = row.get("at") or ""
         if at >= c["last"]:
             c["last"], c["last_mine"] = at, row["sender"] == owner
             # What was last said, for the page header before any investigation (#3372); the reader curtains it.
@@ -251,7 +430,7 @@ def wechat_people(min_messages: int = 1) -> list[dict]:
     # The rest of the address book: a friend with no chat on this Mac is still someone the owner knows (#3347).
     for f in book:
         chat, name = f["username"], wechat_title(f["username"], f["remark"], f["nick_name"])
-        if chat in counts or not _one_to_one(chat) or chat == owner or chat in verified or not name or name == chat:
+        if chat in counts or not is_person(chat) or not name or name == chat:
             continue
         people.append({"address": chat, "name": name, "mails": 0, "sent": 0, "received": 0, "kind": "wechat",
                        "friend": True, "remark": chat in remarked})
@@ -268,6 +447,6 @@ def seed_chat_people(root, subscriptions: dict) -> list[str]:
     created = []
     for name, sub in (subscriptions or {}).items():
         if sub.get("kind") == "wechat" and sub.get("enabled") and sub.get("consented"):
-            people = onboard.plan(root, onboard.rows(root, name, sub, 0), ("people",), write=True)["people"]
+            people = onboard.onboard(root, name, sub, 0)["people"]
             created += [row["record"] for row in people["create"]]
     return created
