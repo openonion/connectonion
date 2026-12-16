@@ -149,3 +149,37 @@ class TestNothingElseChanges:
 
         assert "<p" not in out and "<b>" not in out
         assert "hello" in out and "there" in out
+
+
+class TestAnAddressWithoutADoubleSlash:
+    """The stripper only spares an address that starts `scheme://`.
+
+    A mailto:, a tel: or a relative link has no `//`, so the tag that carries
+    it looked like markup and was deleted — the same loss the class above
+    describes, for the addresses that do not look like web links.
+    """
+
+    def test_a_mailto_link_keeps_its_target(self):
+        out = body_rendered_from('<p>Write to <a href="mailto:ana@example.com">ana</a>.</p>')
+
+        assert "mailto:ana@example.com" in out
+
+    def test_a_tel_link_keeps_its_target(self):
+        out = body_rendered_from('<p>Call <a href="tel:+15550100">the office</a>.</p>')
+
+        assert "tel:+15550100" in out
+
+    def test_a_relative_link_keeps_its_target(self):
+        out = body_rendered_from(
+            '<p>Unsubscribe <a href="/unsubscribe?token=abc">here</a>.</p>'
+        )
+
+        assert "/unsubscribe?token=abc" in out
+
+    def test_a_web_link_still_reads_the_same_way(self):
+        # The convention does not change for the addresses that already worked.
+        out = body_rendered_from(
+            '<p>Open <a href="https://example.com/docs">the docs</a>.</p>'
+        )
+
+        assert "the docs <https://example.com/docs>" in out

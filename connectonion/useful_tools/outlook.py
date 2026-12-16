@@ -485,7 +485,10 @@ class Outlook:
                 # twice reads as two different links.
                 if not text or unescape(text) == unescape(url):
                     return url
-                return f"{text} <{url}>"
+                # Written as entities, not as `<url>`: the tag stripper below
+                # only knows how to spare a `scheme://` address, so a mailto:,
+                # a tel: or a relative link would be eaten back out again.
+                return f"{text} &lt;{url}&gt;"
 
             body_content = re.sub(
                 r'<a\b[^>]*\bhref=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
