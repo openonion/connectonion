@@ -225,3 +225,48 @@ def test_an_install_into_a_new_user_site_is_seen_by_this_process(tmp_path, monke
 
     monkeypatch.setattr(installer.subprocess, "run", pip)
     assert installer.install_onionwright().already_installed is False
+
+
+def _no_pip_then(monkeypatch, uv="/usr/local/bin/uv", second=0):
+    """A Python without pip (a uv tool environment): the first command fails as such."""
+    calls = []
+
+    def run(command, check=False, capture_output=False, text=False):
+        calls.append(command)
+        if len(calls) == 1:
+            return SimpleNamespace(returncode=1, stdout="", stderr="/x/python: No module named pip\n")
+        return SimpleNamespace(returncode=second, stdout="", stderr="uv refused" if second else "")
+
+    monkeypatch.setattr(installer.subprocess, "run", run)
+    monkeypatch.setattr(installer.shutil, "which", lambda name: uv if name == "uv" else None)
+    versions = iter([None, "0.0.16"])
+    monkeypatch.setattr(installer, "_installed_version", lambda: next(versions, "0.0.16"))
+    return calls
+
+
+def test_a_python_without_pip_installs_through_uv_into_the_same_interpreter(monkeypatch):
+    """#3654: `co rem upgrade run` puts co in a uv tool environment, which has no pip."""
+    calls = _no_pip_then(monkeypatch)
+
+    result = installer.install_onionwright()
+
+    assert result.version == "0.0.16" and not result.already_installed
+    assert calls[1][:5] == ["/usr/local/bin/uv", "pip", "install", "--python", installer.sys.executable]
+    assert calls[1][-1] == "onionwright>=0.0.16"
+
+
+def test_a_python_without_pip_and_without_uv_says_both(monkeypatch):
+    calls = _no_pip_then(monkeypatch, uv=None)
+
+    with pytest.raises(installer.OnionwrightInstallError, match="No module named pip") as caught:
+        installer.install_onionwright()
+
+    assert len(calls) == 1
+    assert "uv" in str(caught.value)
+
+
+def test_a_uv_failure_shows_what_uv_said(monkeypatch):
+    _no_pip_then(monkeypatch, second=2)
+
+    with pytest.raises(installer.OnionwrightInstallError, match="uv refused"):
+        installer.install_onionwright()

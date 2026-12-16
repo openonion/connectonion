@@ -141,7 +141,9 @@ def serve_project(project: Path, *, port: int | None = None, model: str | None =
         global_dir = global_config_dir()
         configured = (yaml.safe_load(host_yaml.read_text(encoding='utf-8')) or {}).get('trust')
         trust_level = configured if isinstance(configured, str) and configured.strip() else 'strict'
-        options = {'trust': TrustAgent(trust_level, co_dir=global_dir), 'rem_root': global_dir/'rem'}
+        # The same notebook the Host serves is where each counterpart's policy file lives (#3542).
+        options = {'trust': TrustAgent(trust_level, co_dir=global_dir, notebook=global_dir/'rem'),
+                   'rem_root': global_dir/'rem'}
     host(host_agent_factory(project, co_dir, model), port=port, co_dir=co_dir, **options)
 
 

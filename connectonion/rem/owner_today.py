@@ -74,10 +74,12 @@ def actions(root: Path) -> list[dict]:
         if run.get('started_at', '') >= since and run.get('record'):
             out.append({'at': run['started_at'], 'kind': 'investigate', 'record': run['record'],
                         'text': f"investigated this page ({run.get('mode', 'full')}, {run.get('result', 'running')})"})
+    # direct_send._record writes `by` and `reason`, and always has; a tier REM set in its nightly refresh is
+    # `by: rem` and is not something the owner did (it once reached the night as his choice, with no reason).
     for row in _jsonl(state_path(root, 'direct_send.jsonl')):
-        if row.get('at', row.get('when', '')) >= since and row.get('who', 'owner') in ('owner', 'you'):
-            out.append({'at': row.get('at', row.get('when', '')), 'kind': 'send-policy', 'record': row.get('page', ''),
-                        'text': f"set send policy to {row.get('value', '')}: {row.get('why', '')}"})
+        if row['at'] >= since and row['by'] == 'owner':
+            out.append({'at': row['at'], 'kind': 'send-policy', 'record': row['page'],
+                        'text': f"set send policy to {row['value']}: {row['reason']}"})
     return sorted(out, key=lambda row: row['at'])
 
 

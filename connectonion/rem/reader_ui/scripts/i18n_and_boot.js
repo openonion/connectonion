@@ -18,9 +18,9 @@ let peopleColumns = [];
 const UI = {
   // One English word, two meanings: each has a key of its own. And the rail's cell is 56 wide: three English
   // names do not fit under a picture at 11px, so the rail has a short word for each (the names stay in aria-label).
-  en: { "More of this card": "More", "Waiting on you, in the rail": "Waiting", "Organisations, in the rail": "Orgs", "Agent sessions, in the rail": "Sessions", "Opportunities, in the rail": "Opps", "Memory changes, in the rail": "Changes" },
+  en: { "Never mention": "Never", "More of this card": "More", "Waiting on you, in the rail": "Waiting", "Organisations, in the rail": "Orgs", "Agent sessions, in the rail": "Sessions", "Opportunities, in the rail": "Opps", "Memory changes, in the rail": "Changes" },
   zh: {
-    "No model calls recorded": "没有记录到模型调用",
+    "No model calls recorded": "没有记录到模型调用", "{n} run · tokens not recorded": "跑了 {n} 次 · 没有记录用量", "{n} runs · tokens not recorded": "跑了 {n} 次 · 没有记录用量", "not started yet": "还没开始",
     "Token count unavailable": "暂无 token 用量",
     "{n} tokens recorded · partial": "已记录 {n} tokens（部分）",
     "{n} tokens": "{n} tokens",
@@ -167,7 +167,6 @@ const UI = {
     "Pages are translated when you open them.": "打开页面时会翻译成中文。",
     "Getting to know them": "待了解",
     "More to learn": "还有待了解",
-    "No contacts yet": "还没有联系人",
     "No memory yet": "还没有记忆",
     "Contact · 52 weeks": "联系频率 · 52周",
     "Mail contact": "邮件往来",
@@ -195,7 +194,7 @@ const UI = {
     "At least {duration}": "至少 {duration}",
     "Outcome not recorded": "结果未记录",
     "Assistant activity · not archived": "助手活动 · 未归档",
-    "This archive keeps your turns and the final reply. Intermediate replies and tool results were not retained.": "本档案保留了你的发言和最终回复，中间回复及工具结果未被保留。",
+    "This archive keeps your turns and the agent's reply to each. This turn has no reply here, and tool results are not kept.": "本档案保留了你的每句话和智能体对它的回复。这一句在这里没有回复，工具结果不保留。",
     "Archived commands · execution order not retained": "已归档命令 · 执行顺序未保留",
     "Terminal": "终端",
     "Tool output not archived": "工具输出未归档",
@@ -238,7 +237,8 @@ const UI = {
     "Meeting location (required)": "见面地点（必填）",
     "Type your answer": "写下你的回答",
     "Your call": "我这边",
-    "1 choice left: ": "还有 1 处要选：", "{n} choices left: ": "还有 {n} 处要选：",
+    "1 choice left": "还有 1 处要选", "{n} choices left": "还有 {n} 处要选", "to choose": "待选",
+    "As proposed: {time}": "就按原定：{time}", "Choose {n} times, or enter your own.": "选 {n} 个时段，也可以手动填写。",
     "1 more person": "还有 1 人", "{n} more people": "还有 {n} 人",
     "Sent to {name}.": "已发给 {name}。",
     "Sending to {name} at {time}.": "{time} 发给 {name}。",
@@ -262,6 +262,9 @@ const UI = {
     "Completed the requested program run": "程序跑完了", "The requested program run failed": "程序运行失败",
     "Compiling the requested C program": "正在编译", "Compiled the requested C program": "编译完成", "Could not compile the requested C program": "编译失败",
     "Compiling the requested C11 program": "正在编译", "Compiled the requested C11 program": "编译完成", "Could not compile the requested C11 program": "编译失败",
+    "Marked done by REM": "REM 已标为完成", "Ready to hand over": "已准备好，等你交出去", "Backlog ({n})": "积压 ({n})",
+    "{shown} of {total} · {hidden} hidden": "{shown} / {total} · {hidden} 件已隐藏",
+    "{n} uncached input tokens": "{n} 个未缓存输入 tokens", "{n}/{runs} runs measured": "{n}/{runs} 轮有记录",
     "Preparing workspace file changes": "正在改文件", "Workspace files updated": "文件改好了", "Workspace file change failed": "改文件失败了",
     "Inspecting workspace context": "正在读项目", "Workspace inspection completed": "读完了项目", "Completed the workspace inspection": "读完了项目",
     "Workspace inspection failed": "读项目失败", "The workspace inspection failed": "读项目失败",
@@ -322,7 +325,7 @@ const UI = {
     "Find": "查找",
     "Overnight": "昨夜",
     "REM drafted: ": "REM 已起草：",
-    "What REM did overnight": "昨夜 REM 处理情况", "Replied to 1 person for you": "替你回了 1 个人", "Replied to {n} people for you": "替你回了 {n} 个人", "1 thing has a reply drafted": "1 件起草好了回信", "{n} things have a reply drafted": "{n} 件起草好了回信",
+    "What REM handled": "REM 处理情况", "Replied to 1 person for you": "替你回了 1 个人", "Replied to {n} people for you": "替你回了 {n} 个人", "1 thing has a reply drafted": "1 件起草好了回信", "{n} things have a reply drafted": "{n} 件起草好了回信",
     "Prepared 1 task": "准备好 1 件任务", "Prepared {n} tasks": "准备好 {n} 件任务", "1 thing needs no reply": "1 件不用回", "{n} things need no reply": "{n} 件不用回",
     "1 thing was already handled": "1 件已经办完", "{n} things were already handled": "{n} 件已经办完",
     "Could not draft for 1 person": "有 1 个人没能起草", "Could not draft for {n} people": "有 {n} 个人没能起草",
@@ -351,6 +354,9 @@ const UI = {
     "Saving…": "保存中…",
     "Not saved": "未保存",
     "Try again": "重试",
+    "Opening this page…": "正在打开这一页…",
+    "The Host did not answer.": "主机没有回应。",
+    "The Host could not open this page.": "主机打不开这一页。",
     "New mail · {date}": "新邮件 · {date}",
     "Subject": "主题",
     "Body": "正文",
@@ -446,7 +452,7 @@ const UI = {
     "Show the whole letter": "展开全文",
     "REM drafted this reply from the thread.": "REM 根据这段往来起草了这封回复。",
     "Discard your changes to this reply?": "放弃对这封回复的修改？",
-    "Answer REM's question on the right first: {what}": "先在右边回答 REM 的问题：{what}",
+    "Answer in Reply assistance first: {what}": "请先在「回复辅助」中回答：{what}",
     "Reply body": "回信正文",
     "The thread": "往来邮件",
     "Skip": "跳过",
@@ -530,6 +536,21 @@ const UI = {
     "You put this off on {date}; it is back as you asked.": "你在 {date} 推后了这件事；到了你定的时间，所以回来了。",
     "This card is the most pressing 1 of the {n} waiting on you.": "等你处理的有 {n} 件，这张卡片是最要紧的 1 件。",
     "These cards are the most pressing {k} of the {n} waiting on you.": "等你处理的有 {n} 件，这些卡片是最要紧的 {k} 件。", "See all {n} →": "看全部 {n} 件 →",
+    // Today's top as 3–4 summary rows (owner, 2026-11-29, sprint review): what it is, how long, and why it is here.
+    "The most pressing {k} of the {n} waiting on you.": "等你处理的有 {n} 件，这里是最要紧的 {k} 件。",
+    "Open this item": "打开这一条", "· and {n} more": "· 另有 {n} 条", "{name}: what is being asked": "{name}：要你做什么",
+    "Draft ready": "草稿已备", "Draft ready — about 30 seconds to send.": "草稿已备，30 秒可发。",
+    // Why a line is at the top (owner, 2026-11-30): a line with work says the work, a line without it says the days.
+    "REM prepared this — it only needs your yes/no.": "REM 已备好，等你一句话。",
+    // A finished agent's row says what it did in one clause and what the owner must do (owner, 2026-11-30).
+    "{agent} is done": "{agent} 已做完", "{agent} {what}": "{agent} {what}",
+    "{agent} {what}, {wait}": "{agent} {what}，{wait}", "waiting for your yes": "等你确认",
+    "No reply needed": "无需回复", "FYI": "知会", "1d": "1 天", "{n}d": "{n} 天",
+    "You can let this go today.": "今天可以不管。", "Handed over — you can let this go today.": "已交给智能体 — 今天可以不管。",
+    "{n} asks on the same thing.": "{n} 条是同一件事。", "Promised, and {n} days late.": "承诺过，已经拖了 {n} 天。",
+    "Waiting {n} days for an answer.": "已经等了 {n} 天没回。", "On your list today.": "今天要处理。", "· {name} on the same thing": "· 同一件事还有 {name}",
+    "Open {name}'s page": "打开 {name} 的页面", "+{n} more · all {total}": "还有 {n} 件 · 全部 {total} 件",
+    "Also on this:": "同一件事还有：", "{channel} thread": "{channel} 会话",
     "Handing 1 thing to {agent}…": "正在把 1 件事交给 {agent}…", "Handing {n} things to {agent}…": "正在把 {n} 件事交给 {agent}…",
     "{agent} is working on 1 thing": "{agent} 正在做 1 件事", "{agent} is working on {n} things": "{agent} 正在做 {n} 件事",
     "{agent} finished 1 thing": "{agent} 做完了 1 件事", "{agent} finished {n} things": "{agent} 做完了 {n} 件事",
@@ -723,7 +744,7 @@ const UI = {
     "No agent sessions yet.": "还没有智能体会话。",
     "See what you worked on with your coding agents, including decisions and follow-ups.": "在这里回顾你与编程智能体的工作、决定和后续事项。",
     "Search sessions": "搜索会话",
-    "Search what you typed and what the agent replied": "搜你说过的话和 agent 的回复",
+    "Search messages and replies": "搜索消息和回复",
     "Agent": "智能体",
     "Agent request": "给智能体的请求",
     "Owner unconfirmed": "待确认负责人",
@@ -750,6 +771,70 @@ const UI = {
     "Unknown": "未知",
     "Sessions": "会话",
     "Mentioned in sessions": "在会话中提及",
+    "What they know from me": "对方从我这里知道的",
+    "Policy": "策略", "Flows by itself": "自动", "Ask me first": "先问我", "Never mention": "不提",
+    "Agents": "Agent", " (not verified)": "（未核实）",
+    "Blocked: nothing goes to them and they cannot reach your agent.": "已拉黑：什么都不会发给对方，对方也联系不上你的 Agent。",
+    "They cannot reach your agent directly yet.": "对方还不能直接找你的 Agent。", "Cannot reach your agent yet": "还不能直接找你的 Agent",
+    "Asks first": "先问", "Never mentioned": "不提", "Already discussed": "聊过", "Work it did for you": "替你做过",
+    "Public projects:": "公开项目：", "What is already public about them is sent to them without asking.": "的公开内容会自动发给对方。",
+    "REM thinks this is an open-source project; waiting for your choice.": "REM 认为这是开源项目，等你选。",
+    "REM thinks these are open-source projects; each waits for your choice on its page:": "REM 认为这些是开源项目，各自在它的页面上等你选：",
+    "The GitHub repository {repo} is public.": "GitHub 仓库 {repo} 是公开的。", "Its page says: {words}.": "它的页面写着：{words}。",
+    "This project is public. What is already public about it (code, docs, published design and discussion):": "这个项目是公开的。关于它已经公开的内容（代码、文档、已发布的设计和讨论）：",
+    "If this project is public, what is already public about it (code, docs, published design and discussion):": "如果这个项目是公开的，关于它已经公开的内容（代码、文档、已发布的设计和讨论）：",
+    "How this project's public content flows": "这个项目的公开内容怎么流动",
+    "Contact: they can talk with your agent.": "联系人：对方可以和你的 Agent 对话。",
+    "Whitelisted: they can run tools on this machine.": "白名单：对方可以在这台电脑上执行工具。",
+    "Admin: they can change who is trusted.": "管理员：对方可以修改信任名单。",
+    "It acts for {who}.": "它替{who}办事。", "It is managed by {who}.": "由 {who} 管理。",
+    "It answers only the people above.": "只回应上面这些人。", "It speaks for them to other people.": "它会代表他们对外说话。",
+    "Anyone can talk to it.": "任何人都可以和它对话。", "It is run by someone else.": "它由别人运行。",
+    "Reached by {how}.": "连接方式：{how}。", "It belongs to {who}.": "属于{who}。", "{who} can log in.": "{who} 可以登录。",
+    "It may hold what is public.": "可以存放公开内容。", "It may hold what is personal, not what is sensitive.": "可以存放个人内容，不能存放敏感内容。",
+    "It may hold everything, sensitive material included.": "可以存放全部内容，包括敏感内容。",
+    "Last seen {date}.": "最近一次在线：{date}。",
+    "What arrives here can be seen by: {who}.": "到这里的内容，这些人都能看到：{who}。",
+    "REM suggests opening this; waiting for your choice": "REM 建议放开，等你选",
+    "Ask {who} first": "先问 {who}",
+    "A topic, in your own words": "用你自己的话写一个话题",
+    "A topic, in your own words: fundraising, project progress…": "用你自己的话写一个话题：融资、项目进度……",
+    "Write the topic first, then choose.": "先写话题，再选。",
+    "How this topic flows": "这个话题怎么流动",
+    "This line was not counted: {what}": "这一条没有生效：{what}",
+    "Personal context asks first by default. Whose device is this?": "个人信息默认先问你。这台设备是谁的？",
+    "Marking this as yours lets personal context stay on this device by default.": "标记为你的设备后，个人信息默认可以保存在这台设备上。",
+    "Discovery source": "发现来源", "SSH endpoint": "连接地址",
+    "SSH config": "SSH 配置", "Known host": "SSH 已知主机", "SSH config · Known host": "SSH 配置 · SSH 已知主机",
+    "Blocked": "已拉黑", "Stranger": "陌生人", "Contact": "联系人", "Whitelisted": "白名单", "Admin": "管理员",
+    "{n} flow by themselves": "{n} 个自动", "{n} ask first": "{n} 个先问", "{n} never": "{n} 个不提",
+    "You already discuss this with them": "你和对方聊过这个", "Already discussed:": "聊过：",
+    "{n} already discussed": "{n} 个聊过的话题",
+    "this machine": "就是这台电脑", "This machine": "这台机器", "Works for you": "替你办事", "runs on {where}": "运行在 {where}",
+    "nobody has said whose it is": "还没说是谁的", "yours": "你的", "someone else's": "别人的", "belongs to {who}": "属于 {who}",
+    "Set these {n} to:": "这 {n} 个都设为：",
+    "Mine": "我的", "Someone else's": "别人的", "someone else": "别人",
+    "1 thing for them is waiting for your answer": "有 1 件给对方的内容在等你决定",
+    "{n} things for them are waiting for your answer": "有 {n} 件给对方的内容在等你决定",
+    "1 to decide before it goes": "1 件发出前等你决定", "{n} to decide before they go": "{n} 件发出前等你决定",
+    "Before it goes": "发出前", "Waiting for {name} to agree": "等 {name} 同意",
+    "“{what}” would go to {to}.": "「{what}」要发给 {to}。",
+    "May I share “{what}” with {to}?": "我可以把「{what}」告诉 {to} 吗？",
+    "You blocked {name}.": "你已经拉黑了 {name}。", "You said never to mention this to {name}: {term}": "你说过别跟 {name} 提：{term}",
+    "You set this to ask you first: {topic}": "你设过：{topic} 要先问你", "This is {approver}'s to release; it needs their yes.": "这是 {approver} 的事，要对方同意。",
+    "It touches one of your red lines: {term}": "碰到了你的红线：{term}", "It carries sensitive content.": "内容里有敏感信息。",
+    "Nobody has written a policy for this recipient yet.": "还没有人给这个收件人写过策略。", "Who they are has not been verified yet.": "对方身份还没核实。",
+    "This agent answers anyone, so what it is given is public.": "这个 Agent 谁都能问，交给它就等于公开。",
+    "You have not yet said this can be discussed with {name}.": "你还没说过可以和 {name} 聊这个。",
+    "REM was not sure this should go.": "REM 拿不准该不该发。", "REM could not check this, so it asks.": "REM 没能判断，所以先问你。",
+    "Unanswered, it is not sent after {when}.": "到 {when} 还没有答复，就不发。",
+    "Don't send": "不发", "They agreed": "对方同意了", "They did not agree": "对方不同意", "Not sent": "没有发出",
+    "Policies changed": "策略变化", "Who may be told what": "谁可以知道什么",
+    "Flows by itself:": "自动流动：", "Waits for you:": "等你决定：", "Waits for someone else:": "等别人同意：",
+    "Services your content passes through": "内容会经过的服务", "keeps it {how}": "保留 {how}",
+    "You wrote to them by {via}:": "你通过 {via} 写给对方：",
+    "REM wrote to them by {via}, on its own:": "REM 自己通过 {via} 写给对方：",
+    "The outbox and the draft do not agree about this send.": "发件箱和草稿对这次发送的记录不一致。",
     "Summary": "摘要",
     "Follow-ups": "后续事项",
     "Artifacts": "工作产物",
@@ -804,7 +889,7 @@ const UI = {
     "No coding-session input was assigned to this project in this {n}-day investigation.": "本次 {n} 天的调查没有为此项目分配编程会话输入。",
     "On ": "来自 ",
     "{n} person": "{n} 人",
-    "{n} people": "{n} 人",
+    "{n} people": "{n} 人", "{n} people known": "已知 {n} 人",
     "Read complete finding": "展开发现",
     "Read complete relationship": "展开关系",
     "Read full context": "展开背景",
@@ -898,7 +983,12 @@ const UI = {
     "Open in Agent sessions →": "在智能体会话中打开 →",
     "Clear": "清除",
     "Original note · all fields · citations": "原始笔记 · 全部字段 · 引用",
-    "Memory": "记忆",
+    "Memory": "记忆", "Home": "首页", "Bots": "Bots",
+    "No Bots yet. REM creates them on its first pass: a chief of staff and four specialists.": "还没有 Bot。REM 第一轮会为你建好：一位工作总管和四位专家。",
+    "Create the default Bots": "建好默认的 Bot", "Creating…": "正在建…", "To create them now:": "现在就建：", "Ready": "待命", "Paused": "已暂停", "Retired": "已退役",
+    "{n} needs you": "{n} 件等你", "{n} working": "{n} 件在做", "{n} planned": "{n} 件待做", "Nothing yet": "还没有事", "Needs you": "等你",
+    "In progress": "进行中", "Planned": "待做", "Done": "完成", "Automations": "自动任务", "Off": "未开启", "On": "已开启", "Notes and role": "角色与笔记",
+    "Nothing handed to this Bot yet.": "还没有交给这个 Bot 的事。",
     "About this snapshot": "关于此快照",
     "Previous session": "上一个会话",
     "Next session": "下一个会话",
@@ -914,7 +1004,11 @@ const UI = {
     "Best match": "最相关的结果",
     "Session id": "会话 ID",
     "{n} turn": "{n} 轮",
+    "ran {n} times": "跑了 {n} 次",
     "{n} turns": "{n} 轮",
+    "{n} sessions with this title": "同标题会话 {n} 个",
+    "{n} turns in all": "共 {n} 轮",
+    "content not recorded": "内容没有记下来",
     "Older": "较早",
     "Newer": "较新",
     "Not summarised yet": "尚未总结",
@@ -1023,15 +1117,18 @@ const UI = {
     "Last activity": "最近动态",
     "{n} other contacts found in mail": "邮件中发现的其他联系人：{n} 位",
     "Others seen in mail · {n}": "邮件里出现过的其他人 · {n} 位",
-    "WeChat friends · no chats · {n}": "微信好友 · 暂无聊天 {n} 位",
+    "WeChat friends · no authorized chats · {n}": "微信好友 · 授权范围内暂无聊天 {n} 位",
     "WeChat friends · not in 90 days · {n}": "微信好友 · 近 90 天没聊过 {n} 位",
     "WeChat friends you have chatted with, but not in the last 90 days. Each keeps its page.": "和你在微信上聊过、但近 90 天没聊过的好友。每人都有自己的页面。",
     "WeChat": "微信",
     "WeChat · {n} messages in 90 days": "微信 · 近 90 天 {n} 条",
-    "WeChat friend · no chats yet": "微信好友 · 暂无聊天",
+    "WeChat · {n} authorized messages in 90 days": "微信 · 近 90 天授权范围内 {n} 条",
+    "WeChat friend · no authorized chats yet": "微信好友 · 授权范围内暂无聊天",
+    "WeChat message": "微信消息",
+    "earliest in scope {when}": "范围内最早 {when}",
     "You said last:": "你最后说：", "They said last:": "对方最后说：", "chatting since {when}": "最早 {when}",
     "Last message:": "最后一条：", "Copy WeChat ID": "复制微信号", "WeChat ID copied": "已复制微信号",
-    "In your WeChat address book, with no chats on this Mac yet. REM investigates each one once a chat or a mail arrives.": "在你的微信通讯录里，这台 Mac 上还没有和他们的聊天记录。一有聊天或邮件，REM 就会调查。",
+    "In your WeChat address book, without messages in REM's authorized chat history. A readable chat or mail can make them eligible for investigation.": "这些好友在你的微信通讯录里，REM 授权范围内暂时没有他们的聊天记录。有可读的微信消息或邮件后，就可以进入调查队列。",
     "Find a friend…": "查找好友…",
     "No chats yet": "暂无聊天",
     "WeChat friends table": "微信好友表",
@@ -1251,6 +1348,9 @@ const UI = {
     "{n} personal sessions": "{n} 个个人会话",
     "Shown only on this Mac": "只在这台 Mac 上显示",
     "Earlier sessions": "更早的会话",
+    "{agent} session": "{agent} 会话", "{n} session": "{n} 个会话", "newest {when}": "最新 {when}",
+    "{n} of {m} sessions shown": "已显示 {n} / {m} 个会话", "All {m} sessions shown": "已显示全部 {m} 个会话",
+    "a row that folds several sessions counts each of them": "折叠成一行的会话按个数计",
     "You stopped here": "你上次停在这里",
     "Unfinished": "没做完",
     "Continue in {tool}": "在 {tool} 里接着做",
@@ -1338,7 +1438,8 @@ const UI = {
     "1 page cites mail no longer in {provider}; REM stopped waiting for it": "1 页引用的邮件已不在 {provider}，不再等",
     "{n} pages cite mail no longer in {provider}; REM stopped waiting for them": "{n} 页引用的邮件已不在 {provider}，不再等",
     "Around today": "今天的其他事",
-    "See": "看", "REM handled 1 thing overnight": "昨夜 REM 处理了 1 件待办", "REM handled {n} things overnight": "昨夜 REM 处理了 {n} 件待办",
+    "Times in UTC: this notebook has no timezone set.": "时间按 UTC 显示：这本笔记还没有设定时区。",
+    "See": "看", "REM handled 1 thing": "REM 处理了 1 件待办", "REM handled {n} things": "REM 处理了 {n} 件待办",
     "Skip to the next card": "跳到下一张", "Contact rhythm": "往来节奏", "In Today · {n} days overdue": "今天 · 逾期 {n} 天", "Relationships": "关系",
     "source": "来源", "sources": "来源", "session mentions them": "次会话提到 TA", "sessions mention them": "次会话提到 TA", "{n} entries": "{n} 条",
     "Waiting on you, in the rail": "等你处理", "Organisations, in the rail": "组织",
@@ -1370,6 +1471,13 @@ function setInterfaceLanguage(language, draw = render) {
 // The one language control (#3143, owner 2026-11-19: «'一键翻译整个页面'的按钮，应该跟我们前端里面的翻译按钮合并成同一个
 // 按钮…放到同一个位置»): beside the EN/中 toggle, one quiet line says how far the Chinese pages are and offers to
 // finish or stop them. Page bodies carry no translate button or "not translated yet" line.
+// The sleep curve (#3504): a run's stage in the owner's words, its level, and what it did.
+Object.assign(UI.zh, { "Tagging": "打标签", "Tag summaries": "整理标签", "Translating": "翻译", "Extracting": "摘取", "Session summaries": "会话总结", "Topic pages": "主题页", "Same person": "合并同一人", "Planning": "计划", "Upkeep": "整理", "First pages": "初建", "Project pages": "项目页", "Reply drafts": "回复草稿", "Round": "日常一轮", "Abstracting": "抽象", "Musing": "沉思", "Claim audit": "核查", "Insight review": "洞察复核", "Synthesis": "综合", "Tasks": "任务", "Enriching": "补充", "Investigating": "调查", "Page render": "成页",
+  "Sound sleep": "熟睡", "Unlabelled": "未标注", "{n} min": "{n} 分钟",
+  "stopped early": "提前停止", "changed {n} page": "改了 {n} 页", "changed {n} pages": "改了 {n} 页", "nothing came out": "没有产出",
+  "Each mark is a run; deeper work sinks lower": "每个点是一次运行，越深的工作沉得越低",
+  "Heavy line: pages changed · top: stopped · amber: run ended": "粗线：改了页面 · 顶部：提前停止 · 琥珀色：运行结束",
+  "{n} runs in {m} stretches in the last pass; idle time is awake at the top, each run sinks to the depth of its work; heavy strokes mark pages changed": "上次更新共 {n} 次运行，分为 {m} 段；空闲时在顶部清醒，每次运行沉到它所做工作的深度；粗线表示改了页面" });
 Object.assign(UI.zh, { "Chinese {n} / {m}": "中文版 {n} / {m}", "{n} pages not in Chinese yet": "{n} 页还没有中文版", "Translate": "翻译",
   "tonight": "今晚翻译", "Stop": "停止", "Reading co's own keys…": "正在读取 co 自己用的密钥…",
   "Permissions": "权限", "No permissions inferred yet": "还没推理出权限", "Night log": "巡检摘要",
@@ -1411,49 +1519,20 @@ function langParts() {
 function renderLangProgress() {
   const box = document.getElementById("lang-progress");
   if (!box) return;
-  const { parts, busy, left, job } = langParts();
-  // An open menu stays open while the count moves (the Host polls during a translation); only its words change.
-  const wasOpen = !!box.querySelector(".lang-menu");
-  refreshDisplayLang(parts);
-  if (!parts.length) { box.replaceChildren(); box.hidden = true; renderDisplayMenu(); return; }
-  // A small count beside the toggle; while it translates, its progress.
-  const badge = el("button", { type: "button", class: "lang-badge", "aria-haspopup": "menu", "aria-expanded": "false",
-    title: parts.map(part => part.textContent).join(" · ") }, langBadgeWords(busy && job.total != null ? job : null, left));
-  badge.onclick = event => { event.stopPropagation(); toggleLangMenu(); };
-  box.replaceChildren(badge);
-  box.hidden = false;
-  if (wasOpen) toggleLangMenu(true);
+  box.replaceChildren();
+  box.hidden = true;
+  const settings = document.getElementById("settings-lang-progress");
+  if (settings) settings.replaceChildren(...langParts().parts);
   renderDisplayMenu();
 }
-// The badge says what it counts, in words (rc35 check: a bare "373" pill beside 遮敏感 / EN read as nothing); a narrower
-// bar swaps to the short words, never to the number alone.
-Object.assign(UI.zh, { "{n} untranslated": "{n} 页待翻译", "{n} to do": "{n} 待译", "Translating {n}/{m}": "翻译中 {n}/{m}" });
-function langBadgeWords(job, left) {
-  if (job) return [el("span", { text: t("Translating {n}/{m}", { n: job.done, m: job.total }) })];
-  return [el("span", { class: "lb-long", text: t("{n} untranslated", { n: left }) }), el("span", { class: "lb-short", text: t("{n} to do", { n: left }) })];
-}
-function refreshDisplayLang(parts) {
-  const pop = document.querySelector(".display-pop");
-  if (!pop) return;
-  const shown = pop.querySelector(".dp-lang");
-  if (!parts.length) { shown?.remove(); return; }
-  const fresh = el("div", { class: "dp-lang" }, parts);
-  if (shown) shown.replaceWith(fresh); else pop.querySelector(".dp-row").after(fresh);
-}
-function toggleLangMenu(open) {
-  const box = document.getElementById("lang-progress"), badge = box.querySelector(".lang-badge"), shown = box.querySelector(".lang-menu");
-  if (shown || open === false) { shown?.remove(); badge?.setAttribute("aria-expanded", "false"); return; }
-  askTranslateStatus();
-  const menu = el("div", { class: "lang-menu", role: "menu", "aria-label": t("Language") }, langParts().parts);
-  box.appendChild(menu);
-  badge.setAttribute("aria-expanded", "true");
-}
-// The phone's one control (rc34 check): language, translation and privacy in one 显示 menu, nothing truncated.
 function renderDisplayMenu() {
   const button = document.getElementById("display-menu");
   if (!button) return;
-  button.textContent = t("Display");
-  button.setAttribute("aria-label", t("Display") + ": " + t(PRIVACY_WORDS[privacyLevel][0]));
+  const [word] = PRIVACY_WORDS[privacyLevel];
+  const [, description] = PRIVACY_WORDS[privacyScope()];
+  button.textContent = t(word);
+  button.title = t(description);
+  button.setAttribute("aria-label", t("Display") + " · " + t(word));
   button.onclick = event => { event.stopPropagation(); toggleDisplayMenu(); };
 }
 function toggleDisplayMenu(open) {
@@ -1466,18 +1545,11 @@ function toggleDisplayMenu(open) {
     item.onclick = () => { toggleDisplayMenu(false); button.focus(); if (uiLanguage !== code) document.getElementById("lang-toggle").click(); };
     return item;
   });
-  const levels = PRIVACY_LEVELS.map(level => {
-    const item = el("button", { type: "button", role: "menuitemradio", "aria-checked": String(level === privacyLevel), "data-level": level },
-      [el("span", { text: t(PRIVACY_WORDS[level][0]) }), el("small", { text: t(PRIVACY_WORDS[level][1]) })]);
-    item.onclick = () => { toggleDisplayMenu(false); button.focus(); setPrivacy(level); };
-    return item;
-  });
-  const { parts } = langParts();
+  const levels = privacyMenuItems(toggleDisplayMenu, button);
   const cmdBtn = el("button", { type: "button", role: "menuitem", class: "dp-cmd", style: "display:block;width:100%;min-height:44px;margin-top:6px;padding:8px 12px;border:0;border-radius:var(--radius);background:var(--well);color:var(--ink);font:inherit;text-align:left;cursor:pointer", text: "⌘K · " + t("Command palette") });
   cmdBtn.onclick = () => { toggleDisplayMenu(false); openPalette(); };
   const pop = el("div", { class: "display-pop", role: "menu", "aria-label": t("Display") }, [
     el("p", { class: "dp-h", text: t("Language") }), el("div", { class: "dp-row" }, lang),
-    parts.length ? el("div", { class: "dp-lang" }, parts) : null,
     el("p", { class: "dp-h", text: t("Privacy") }), ...levels, cmdBtn].filter(Boolean));
   host.appendChild(pop);
   button.setAttribute("aria-expanded", "true");
@@ -1499,3 +1571,15 @@ function renderLangToggle() {
     drawKeepingView(true);
   });
 }
+
+Object.assign(UI.zh, {
+  "{source} needs attention": "{source} 读取异常", "Open draft": "看草稿", "Recheck": "需复核", "Ready for review": "待确认", "Needs attention": "需处理",
+  "1 needs your reply": "1 件要你回",
+  "What REM finished overnight": "昨晚 REM 做完的", "Draft ready": "草稿已备好", "Item closed": "事项已完成",
+  "Completed: ": "已办完：", "Drafted reply: ": "已起草回复：",
+  "No overnight results": "昨晚没有新结果", "No replies pending": "目前没有在等的回复", "No visible items": "没有可显示的事项",
+  "Full schedule": "完整日程", "Today's meetings": "今日会议", "No meetings today": "今天没有会议",
+  "1 meeting today": "今天 1 个会", "{n} meetings today": "今天 {n} 个会", "{n} need your reply": "{n} 件要你回", "Back to to-do": "返回待办",
+  "Updated {time}": "更新于 {time}", "Waiting on you today": "要你回的", "Nothing waiting on you": "暂时没有要你回的事",
+  "All to-dos ({n}) →": "全部待办 ({n}) →", "Backlog ({n})": "积压 ({n})"
+});

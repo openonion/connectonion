@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .files import Notebook, archive_path, read_json, state_path, write_json
+from .files import Notebook, RemError, archive_path, read_json, state_path, write_json
 from .page_review import prose
 
 ALIASES = "aliases.json"
@@ -36,16 +36,59 @@ MAP_LINES = re.compile(r"^- (?:File|Discovery|Status|Sessions|First seen|Last se
 
 def aliases(root: Path) -> dict:
     """Old record -> the record it was merged into."""
-    return read_json(state_path(root, ALIASES), {})
+    return _table(root)[0]
 
 
 def resolve(root: Path, record: str) -> str:
     """The page an old record now lives in, following merges of merges."""
-    table, seen = aliases(root), set()
+    return _follow(_table(root)[0], record)
+
+
+def records_for(root: Path, record: str) -> set:
+    """This record and every old record merged into it, from one table read (#3523)."""
+    return {record, *_table(root)[1].get(record, ())}
+
+
+def _follow(table: dict, record: str) -> str:
+    """The page a record lives in, following merges of merges."""
+    seen = set()
     while record in table and record not in seen:
         seen.add(record)
         record = table[record]["into"]
     return record
+
+
+# The table and its reverse index, per notebook, re-read only when aliases.json changes.
+_TABLES: dict = {}
+
+
+def _table(root: Path) -> tuple[dict, dict]:
+    """(`aliases.json`, {page: the old records merged into it}), one stat per call after the first.
+
+    A round asked for this table once per alias of every person and re-read the file each
+    time: 377,864 reads, 155 s of a `co rem next` that should take seconds (#3523). The file
+    is small, and every write of it is atomic, so its own mtime and size answer "still the
+    table I have". The reverse index is why `last_activity` scans no aliases per page.
+    """
+    key = str(root)
+    kept = _TABLES.get(key)
+    try:
+        if kept is None:
+            if len(_TABLES) >= 32:  # a Host may name many notebooks; keep the map small
+                _TABLES.clear()
+            kept = _TABLES[key] = {"path": state_path(root, ALIASES), "stamp": None,
+                                   "table": {}, "reverse": {}}
+        info = kept["path"].stat()
+    except (OSError, RemError):
+        return {}, {}
+    stamp = (info.st_mtime_ns, info.st_size)
+    if kept["stamp"] != stamp:
+        table = read_json(kept["path"], {})
+        reverse = {}
+        for old in table:
+            reverse.setdefault(_follow(table, old), set()).add(old)
+        kept.update(stamp=stamp, table=table, reverse=reverse)
+    return kept["table"], kept["reverse"]
 
 
 def mapped_only(page: str) -> bool:

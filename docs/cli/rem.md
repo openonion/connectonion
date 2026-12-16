@@ -13,6 +13,93 @@ also available through `co rem --help` and each subcommand's `--help` page.
 Old command names (`unfinished`, `people`, `daily`, `subscribe`, `subscriptions`,
 `unsubscribe`, `route`, `usage`) remain compatibility aliases and print their new name.
 
+## One sentence per to-do
+
+Today and To-do show a short headline in the notebook owner’s reading language. Open
+the row to see its full obligation and citations. Overnight results use the same
+headline. Rows awaiting a headline show their existing text.
+
+```bash
+co rem headlines
+co rem headlines --write
+```
+
+The first command counts rows missing a headline or a suitable active Bot role without calling a model. The second uses
+the notebook’s configured translation model in batches of 16. It saves each complete
+batch, so rerunning picks up the remaining items. New obligations get their headline
+in the night’s page-writing turn. The backfill preserves the original pages.
+
+Waiting on others shows threads with a person or organisation. Session requests
+about a repository or project remain in Memory. Each waiting list folds items
+whose latest activity is older than 30 days under its own Backlog. Overdue and reopened items stay visible.
+
+## Try Task storage in SQLite
+
+Run these commands against a copy of the notebook:
+
+```bash
+co rem --root /path/to/notebook-copy task migrate --sqlite --dry-run
+co rem --root /path/to/notebook-copy task migrate --sqlite --write
+co rem --root /path/to/notebook-copy task verify
+```
+
+After activation, Task changes go to `notebook.db`. Use `co rem task get
+TASK_ID` to read one record, `co rem task schema` and `co rem task put` for
+explicit JSON events, and `co rem task export DIRECTORY` to recover Markdown
+in a new folder. `co rem task backup FILE` takes a checked SQLite snapshot.
+[Task storage and migration](https://github.com/openonion/connectonion/blob/main/docs/rem-task-records.md#try-the-sqlite-task-preview)
+
+## Find your other device through Gmail
+
+On each device, connect the same Google account with `co auth google` and
+keep a distinct ConnectOnion identity. Run `co rem devices scan` on both
+devices, then repeat it on the first device. The command prints the other
+device's full address and the ID of its pending question in the notebook's
+`tasks/<id>.md`. Add `--json` before `devices` for machine-readable output.
+
+The command creates or refreshes an unsent, recipient-free Gmail draft. It
+holds the device name, public key, Google account ID, and last published
+time. A new name or a scan after 12 hours refreshes your own card. This
+preview discovers candidates and records pending questions. Today approval,
+ownership and notebook storage permissions are separate steps.
+
+To remove your announcement, delete the “ConnectOnion REM device card
+(do not send)” draft whose body contains the address printed for your
+own card. Disable recurring scans first. Pending Task records stay local.
+
+### Check devices overnight
+
+Run `co rem devices scan --nightly` once on each Mac or Linux machine that
+should publish a card. Each machine scans at its configured local upgrade
+time plus 15 minutes (normally 01:15). The job runs even on days without
+a new version. A device can find a card while its peer sleeps.
+
+For a live test, confirm the peer address on that device and use a known SSH
+host with noninteractive login. Both machines need this preview. Gmail mode
+checks both signed cards against each machine's Google login and requires
+cards less than 36 hours old. Both machines initiate an encrypted challenge
+over one SSH connection.
+
+```sh
+co rem devices verify <peer-address> --ssh <host> --nightly
+co rem devices nightly status
+co rem devices nightly run
+```
+
+Omit `--nightly` for a single check. Add `--ssh-only` to verify keys without
+mailbox access on a server. The account result then stays unset. Only a
+successful explicit verification can enroll a route. A card cannot choose
+an SSH destination. No check grants admin rights or transfers notebook data.
+
+Use `co rem devices nightly disable` to remove the schedule and all saved
+routes. The latest report stays in `~/.co/device-last.json`.
+
+## Paired project Markdown preview
+
+Use `co rem fleet` to exchange reviewed Markdown for one agreed project
+between two paired devices. A receiving device applies revisions without
+calling a model. See the [preview walkthrough](rem-fleet-preview.md).
+
 ## What it is
 
 **co rem enables decentralized context flow.** It connects context from your
@@ -694,7 +781,7 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem scan people --days 150 --min-mails 1` | Enumerate correspondent signals from Gmail/Outlook; no model. Repeat `--mine <address>` for own addresses. |
 | `co rem scan orgs --days 180 --min-people 2` | List work domains that two or more people write from — where an organisation page earns its place. No model. |
 | `co rem scan projects --days 150` | Enumerate session working directories and local Git repository identities; no model. |
-| `co rem import sessions --days 30` | Agent sessions: one page per Codex or Claude Code conversation you typed in, under `sessions/`, linked to the project whose folder it ran in (a worktree counts as its repository). Your typed messages and the final reply, with what the session produced (pull requests, commits, branches, changed files). No model. Automation, harness prompts, subagents, `/tmp` probes and REM's own runs stay out; init and sync run it. |
+| `co rem import sessions --days 30` | Agent sessions: one page per Codex or Claude Code conversation you typed in, under `sessions/`, linked to the project whose folder it ran in (a worktree counts as its repository). Your typed messages, the agent's reply to each (its last words before your next turn, text only: 1,500 characters a reply, 60,000 a page, and the page says so when it cut something) and the final reply, with what the session produced (pull requests, commits, branches, changed files). No model. A turn you sent from the desktop or phone app counts as typed. Automation, harness prompts, compaction summaries, subagents, `/tmp` probes and REM's own runs stay out; five or more one-turn sessions in one folder that open with the same line (a program's job) are one page that says how often it ran, and pages written for the other runs move to `.state/archived/`. init and sync run it. |
 | `co rem import sessions --summarise` | Also ask the configured model, eight sessions per turn, for each session's title, summary, topic tags, outcome, your decisions (kept only when quoted word for word) and open follow-ups. `--limit` caps it (default 40). The reader's **Agent sessions** list searches and filters them. |
 | `co rem stub person "Alice" --email alice@example.org --handle 艾丽丝` | Create the canonical person skeleton if absent. |
 | `co rem stub org "UNSW" --domain unsw.edu.au --person people/rowan-ashdown.md` | Create an organisation skeleton; `People here` holds links, not copies. |
@@ -716,10 +803,13 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem start` | Print the source/model/schedule summary (a diff after changes), then proceed in a terminal. First approval runs a bounded sync and installs upkeep; after `stop`, resume without a batch. Use `co rem sync` for an update now. Noninteractive runs ask nothing; new consent needs `--yes`. |
 | `co rem start --yes` | Explicit noninteractive consent for start. |
 | `co rem stop` | Remove that notebook's background job; preserve pages and progress. |
+| `co rem models` | Which model providers REM can reach — Ollama, the managed `co/` models, OpenAI, Anthropic, Gemini, Groq, OpenRouter, xAI, Mistral — the endpoint each answers on, the models each holds (Ollama with parameter count, quantisation and context), and the one command that connects one that does not. Reads only. `co rem config set models.levelN ollama/<model>` then saves under runner `coai` and is refused, with the fix, under `codex` or `claude-code`. |
 | `co rem sync` | The whole update: one batch of new material; then the day's first run investigates unfinished pages, most recent first, and every later run updates only the people and projects with something new. What the schedule runs (`sync --scheduled`). |
 | `co rem collect [--source NAME] [--with ADDRESS] [--dry-run]` | Read one batch of approved new material only, using the existing extraction/page updates. No investigation, deepen, abstract or translation. Dry run reads metadata only. |
 | `co rem map [people\|orgs\|projects\|knowledge] --source NAME [--dry-run]` | Make pages for what one source holds, without a model (#3331). Each source yields its own kinds of page: gmail/outlook people and orgs, wechat people, codex/claude-code projects; `co rem sources` lists them. A person already on a page from another source gets the new handle on that page; nothing is removed or rewritten. A kind the source doesn't yield is refused (exit 2, nothing written). `co rem map people` maps people from every enabled source. Next: `co rem investigate people --source NAME --new`. |
+| `co rem map devices [--dry-run]` | Preview or write private device pages and their matching policies for this machine and devices named by local SSH files. No SSH connection or model call. `co rem init` runs the same discovery during its map stage. Open **Devices**, choose a device, and review its **Policy**. [SSH discovery and device policy](../rem-policy.md#review-a-discovered-device) (#3506, #3542). |
 | `co rem investigate people --source NAME [--new\|--existing\|--all] [--limit N] [--list]` | Investigate the people pages one source reaches by handle, never-investigated pages first; an investigated page is appended to (#3105). |
+| WeChat catchup (#3745) | A direct chat that matches one eligible person by saved handle can update their existing page even if the messages omit their name. Group chats and shared handles do not select a person automatically. Run `co rem catchup --nights 1` to resume. A saved checkpoint can include a page still waiting for review. Its retry keeps the original messages. New messages must first sync to WeChat on this Mac. |
 | Adding a source onboards it (#3331) | `co rem sources add NAME` maps an approved source at once. Each night maps the local sources that grow on their own (WeChat contacts). A widened source (`--since`, `--chat`, `--project`) is mapped again. The people pages it made, or gave a new handle, go first in the investigation queue until investigated; a page investigated before is appended to. `co rem sources` and `co rem status` show per source when it was mapped, what it made and what still waits. Mail and coding sources are also mapped by `co rem init` and `co rem map`, not at night: a mail map is a 180-day metadata scan over the network. |
 | `co rem sources add codex --project /path/to/repo --since 30d` | Save a scoped source choice. |
 | `co rem sources add whatsapp --chat <id>` | Read one WhatsApp chat (group or person) from the files `co whatsapp listen` keeps; ids from `co whatsapp chats`. Repeat per chat; the next `co rem start` prints the diff and proceeds in a terminal. `co rem sources remove whatsapp --chat <id>` stops one chat. |
@@ -731,12 +821,31 @@ line's shares). The same rows are under `stages` in `--json`, each sentence whol
 | `co rem upgrade [status\|run\|enable\|disable\|morning]` | Manage staged overnight upgrades and the optional morning reader schedule. REM rebuilds an incompatible derived index before publishing the reader cache and switches its owned Host on the same port when idle. Use `status` to check the nightly job and preparation failures. Upgrades apply to eligible uv tool installations. |
 | `co rem open --local` | Open the saved self-contained HTML page (a `file://` link, works offline). A notebook changed since that page was rendered still opens at once; a newer page is built behind it and the next open shows it. The very first open renders once, synchronously. |
 | `co rem open --live` | Open the live view in O Chat, read from your `co ai` Host over OIP. Reuses an online Host or starts `co ai` automatically in the background, without channel listeners or an extra chat tab; the Host `co rem` started before an upgrade is replaced first. Opens live REM only after readiness; failure names `.co/rem-live-host.log` and labels the snapshot fallback. Default notebook only; `--no-launch` still starts the Host but only prints the URL. |
+| `co rem open --live --pair` | For a phone or browser that O Chat shows as "not allowed on this Host": prints the live link with a one-time code in its fragment, and a QR code. Opening it there makes that browser an administrator of this Host; the code works once, for 10 minutes. Opens nothing on this computer. Undo with `co trust admin remove ADDRESS` (#3699). |
 | `co rem open --no-launch` | Print the page without opening the browser. |
 
 The local HTTP reader waits for its Host to start and refreshes `live.html` and
 `data.json` without building an offline `file.html`. Use `--local` when you want
 that self-contained snapshot. Thread marks and language requests save immediately
 without rebuilding the notebook; translation progress polls only while a job runs.
+
+If the saved live build is at least 30 minutes old or comes from a previous day in the
+notebook’s time zone, its first screen is dimmed and dated. The page swaps to the fresh
+build when it arrives. An O Chat snapshot shows its build time at the top. A completed
+background turn requests a new owner snapshot even when the local reader is closed.
+
+**Waiting on you** in Home, To-do, the owner snapshot and `co rem status` uses one
+grouped list. In a shared or public view, the count includes its scope, for example
+**31 of 43 · 12 hidden**. Home and To-do keep old obligations under **Backlog**. A due date
+takes precedence, followed by an explicit event date and then the last known activity. Items over 30 days old
+move into the collapsed group. Automated notices and identified sales pitches also leave
+the obligations list. An **already handled** finding closes all copies of the item
+with a **Marked done by REM** entry. **Undo** reopens it.
+
+Source health uses the mailbox header ledger’s `through` time and includes enabled,
+consented Codex and Claude Code sessions. Status JSON reports `mail_backlog` separately
+when at least 100 listed messages are waiting. A prepared task says **Ready to hand
+over**. Home shows overnight drafts and closures. Task details date older failure receipts.
 
 Cited attachments appear under Documents and in the source drawer. Locally saved
 PDFs and raster images preview inline in the HTTP reader, including scanned PDFs
@@ -805,25 +914,10 @@ correction: …`); the task's instructions file lists up to five in full. Two
 audit refusals are the same reason only when they fail the same claims: the
 sentence above the findings is the same for every audit, so comparing it
 parked a page whose second refusal was about something else (#3083).
-One refusal is settled without parking. When the refusal that would park a
-page names nothing but lost quotes or sources (`Dropped quote the page had`,
-`Dropped source id the page had`), review puts the lines that cited them back
-unchanged beside the rewrite and accepts the page, as enrich and muse do. The
-repair before it asks for the sentence that cited each one, with its citation:
-a Sources entry no sentence cites is removed again, so adding the id alone was
-refused for the same ids until the page parked (2026-11-17). The submit says
-how many lines came back, and the run record keeps the count
-(`restored_lines`). A line the worker removed on purpose is back too: review
-cannot tell a deliberate cut from a lost one. A page accepted this way has no
-cited-claim audit; its `review.json` says `not automatically assessed`.
-A source counts as one the page had only when a sentence of the old page
-cites it. An id that was merely listed, or cited only inside a diagram, is
-removed from every candidate as uncited, so no repair could keep it and the
-restore had no line to bring back: a real run put 4 lines back and still
-parked the page for one such id (2026-11-17). It is no longer refused.
-The restore runs only when every error left is a dropped quote or source; a
-refusal that also names another error (a capture's format, a quote not in its
-source) is repaired by the worker and parked on the usual count.
+A refusal for lost evidence names the missing line, quote or source. The canonical
+page stays available while the worker repairs the candidate. Listing a source
+without the sentence it supports does not repair a missing claim.
+
 A cited mail deleted from the mailbox (Graph or Gmail 404/410), for its body or
 its attachments, is that mail's gap and never the page's (#3101): a copy REM saved
 is read from the archive; otherwise the mail is left out of the page's material
@@ -1076,6 +1170,17 @@ numbers; existing pages are not rewritten, and the reader gathers both shapes
 into one list.
 Knowledge passes the same promotion/review path and joins translation discovery
 alongside decisions and principles.
+
+**Principles in the reader** (#3588). The place says once how many decisions were
+read, how many reasons came back in three or more of them, that those are
+inferred and not rules you declared, and how many you said yourself. A principle
+that names decisions under `Drawn from:` is inferred: its row and its page say
+"From N decisions" with the first and last day the reason was seen, taken from
+the evidence of the decisions it names, never from the day the file was written.
+One with no such list is one you said, dated by its own source. A label before
+the reason (`Pattern:`) is not printed, and in Chinese a link whose words are a
+decision's own title reads as that decision's Chinese title.
+
 Translation includes appended experience while preserving every source definition
 and the original investigation stamp. The Knowledge reader shows settled learning
 and its Drawn from links alongside any existing topic content.
@@ -1166,22 +1271,30 @@ project page that has never been investigated is written whole from its
 sources, as before. A page investigated before is **appended to**: the writer
 gets the page, only the material since the page's last investigation, and a
 note pointing at the saved mail archive and attachments, so it can search the
-older threads the new mail continues. Its task is additions and corrections in
-place that keep the old value ("Role: CEO (was CTO until 2026-10-01)"); it
-removes nothing. Append runs no whole-page synthesis, hedge-editing or quote
-round, because those rewrite lines the update did not touch. Your own page
-(`investigate me`) is still written whole from your recent work.
+older threads the new mail continues. It returns a section patch. Existing tag pages, knowledge, skills,
+principles and decisions also use patches. First writes produce complete pages.
 
-The append rule is checked by the program, not trusted to the prompt. Before
-the page is saved, review compares the draft with the page it started from:
-every `“…”` quote, every cited source id and every cited line outside the lead,
-`History` and `Uncertainties` must still be on the page, word for word or
-extended, or be marked corrected (a line close to the old one that says "was",
-"until", "previously" or "corrected"). Facts lines keep their own guard. A draft
-that drops one is sent back for repair with "Dropped claim line the page had:";
-what the repair still drops is put back beside the new work, as dropped quotes
-and sources already are. The lead, `History` (folded by the program at sixteen
-lines) and `Uncertainties` (questions that get answered) are excluded on purpose.
+For example, a correction to a cited delivery date can include:
+
+```markdown
+## History
+- Superseded: Delivery is due on 12 December — The carrier confirmed a new date [4]
+- Delivery is due on 14 December. [4]
+
+## Sources
+- [4] gmail:delivery-update
+```
+
+Use the words of the old line as its key. Leave out the bullet, citations and
+privacy marks. Put new findings under their section headings and lead additions
+under `## Lead`. An empty patch keeps the page. The merger keeps untouched lines,
+including their privacy marks and History entries. A missing cited line without
+a cited retirement is a refusal. Tag pages use source numbers supplied with the
+task, and code builds their Sources and member lists.
+
+**Pages added to this week** on Home shows each page's count of newly added
+lines. Edits to Tags, investigation stamps and title marks do not contribute.
+Translations reuse unchanged sections when a new finding arrives.
 
 A page over the 20,000-character limit keeps every line too. Before the size
 check, the program moves the page's oldest dated `History` lines, word for word,
@@ -1323,10 +1436,8 @@ register it, or remove the citation and any claim resting on it alone). On
 2026-11-16 a muse run with five insights rated good was refused for this, and
 neither the Skill nor the repair text said what a capture was (#3083).
 
-Both send dropped `“…”` quotes or pre-existing `Sources` ids back for repair;
-if one repair cannot restore them, the lost lines are put back as they were,
-with citations renumbered, so the page keeps its new work. A quote the page
-had that is not in its cited source is not guarded.
+Both send dropped quotes and sources back for repair. An unresolved loss
+leaves the previous page in place.
 
 Both print whether the page changed and its size before and after, record a
 run in `co rem logs` (with usage, counted in the separate deepening budget),
@@ -1403,6 +1514,31 @@ translation-only exec rounds skip the slot.
 
 ### What the reader shows
 
+**Principles, Decisions, Opportunities, Works (#3095).** Each of these places has
+its own page; none is the generic list.
+
+- **Principles** in Porcelain appear one per row. Open a title to read the
+  principle, or expand “From 3 decisions” (出自 3 项决定) to inspect its evidence.
+  The principle supported by the most decisions appears first.
+- **Decisions** are grouped under the project each was made in, the project with
+  most decisions first and "No project" (未归入项目) last. A row opens in place
+  (click, Enter or Space) and shows Chosen, Why, What it cost, the principle drawn
+  from it and the source in words ("Your words · Sep 7 · the session's page"),
+  with "Open the full page →" for the rest. "Decided Sep 2" appears only when the
+  page itself states the day ("Chosen 2026-09-02"); a page that states none shows
+  none, never the day the file was written.
+- **Opportunities** and **Works** are one row each: the name, one sentence, and
+  the day the page states, newest first.
+- **An empty place** says what it will hold and names the command that fills it:
+  `co rem abstract` for Decisions and Principles, `co rem investigate` for
+  People and Projects, `co rem sync` for Opportunities, Works and Devices,
+  `co rem map-skills` for Skills. Knowledge keeps its own sentence (it is filed
+  on the night run) and Organisations its own until its list calls the same
+  component. You run the command in a terminal; the reader has no run button
+  yet (#3086).
+
+The design rules are in [rem-visual-system.md](rem-visual-system.md).
+
 **The Investigate button (#3105).** A person's, organisation's and project's head
 has one button whose verb never changes: **Investigate** (调查), or **Up to date**
 (已是最新), greyed, when there is nothing to do. The reason is the line under it,
@@ -1430,6 +1566,30 @@ measured run of it; there is no estimator, so nothing is guessed. Your own page
 has no button (it is `investigate me`). In a file snapshot the button is off,
 with the snapshot line pointing at the live reader. A name in a mail card with no
 page has no "create and investigate" yet: `co rem stub` can make the page.
+
+**Models in Settings (#3496 PR 2).** Settings → Advanced carries the model
+mapping, which used to be reachable only through `co rem config set`: a runner
+row — Codex, Claude Code, ConnectOnion, each with the one thing it cannot do
+("Runs its own model catalogue; a local model cannot run here.") — then one row
+per level showing `provider · model at effort` and a picker built from
+`GET /rem/models` (the same document as `co rem models --json`, asked when
+Advanced opens, never during a page build). A stage can be given its own model
+(`route.<stage>`) from the row it belongs to, and the row then says
+"translate uses ollama/x, the rest of level 1 uses ollama/y". Two one-click
+switches apply atomically — *Use Ollama for every level* (which also moves the
+runner to ConnectOnion, because that is the loop that can run a local model)
+and *Use my cloud models* — and each says what it will do, including the stage
+overrides it clears, before it is pressed. A provider that does not answer is
+listed with the one command that connects it, never hidden.
+
+Every change is one `POST /rem/models` — `save`, `runner`, `preset` or `undo` —
+and goes through `set_config(check=True)`, so a model the runner cannot run is
+refused here in the same words the CLI uses, and nothing is written. Undo puts
+back the exact files the change replaced (`config.yaml`, `.state/config-explicit.json`,
+`.state/routing.json`), byte for byte, so a saved value that equals an old
+default is not silently rewritten as today's; it is one step, held in memory by
+the Host, and it goes when the Host restarts. A saved copy shows the mapping
+read-only and says so.
 
 Opening is a file read. The reader keeps its last render outside the notebook,
 in a private per-user folder in the temporary directory (`co-rem-cache-<uid>`,
@@ -1498,6 +1658,69 @@ pages, and says so; a Host that `co rem open` started and that exited soon
 after is named with its log, `rem-live-host.log`, on the next open. Before this (1.9.3rc62) every open
 rebuilt the whole notebook: on a 31,136-file notebook the key alone took 17 s
 and the render 35 s, plus 73 s for the details.
+
+### Privacy tags and reader levels
+
+Open **Edit tags** on a page in the live reader. Choose 私人 (`personal`) for personal context or 敏感
+(`sensitive`) for details that need a cover. Click the same chip again to remove it. These tags live on the
+page’s `- Tags:` line and work in list filters and `tag:` searches. For an individual open thread, use its
+line actions. You can also put `[#sensitive]` or `[#personal]` directly on a Markdown line. Older
+`[sensitive]`, `[personal]` and `[private]` marks still work.
+
+| Reader setting | What you can read |
+|---|---|
+| 全部显示 · Show all | Every page and line available on this device |
+| 遮敏感 · Cover sensitive | Personal material is visible. Tap a sensitive page or passage to reveal it locally. |
+| 隐藏标注内容 · Hide labelled passages | Both privacy levels are hidden. Notebook sections remain open. |
+| 只看公开 · Public only | Both privacy levels are hidden. Places about the owner close for screen sharing. |
+
+Shared and remote snapshots remove sensitive pages and lines before sending data. Public snapshots also
+remove personal material. Bots stay accessible in every preset. Their individual labelled lines still follow
+the chat’s privacy rules.
+
+The night runs `co rem privacy-migrate` once. It moves title marks to Tags, keeps inline marks and existing
+Masked numbers, and gives devices a sensitive tag and personal organisations and journal projects a personal
+tag. To restore the original pages, run `co rem privacy-migrate --undo`. If a migrated page has since
+changed, the command identifies it so you can reconcile those edits first.
+
+A session turn is a labelled passage when its heading carries a level (`### 09:12 [sensitive]`) or the mark is
+typed in its words. Nothing labels a turn when a session is captured, so a transcript nobody marked is shown in full
+at 遮住敏感; at 只看公开 Sessions is a closed place.
+
+**The rule for 只看公开.** A place whose rows are your own people, open items, keys, machines or sessions holds
+nothing anyone marked public, so it is closed: it shows its name, one sentence saying why, how many things it holds,
+and a button back to 遮住敏感.
+
+| Place | At 只看公开 |
+|---|---|
+| Today (and its calendar) | closed; says how many items wait on you |
+| Bots and individual Bot chats | Bot names and pictures stay visible. Labelled preview lines show a placeholder. |
+| 等你处理 | closed; says how many items are open |
+| People, and every person page | closed; says how many people |
+| Keys, and every key page | closed; says how many keys |
+| Devices, and every device page | closed; says how many devices |
+| Sessions, and every session page | closed; says how many sessions |
+| Organisations, Projects, Agents, Skills, Knowledge, Decisions, Principles, Memory changes | drawn, with labelled passages taken out |
+| Search and the knowledge graph | leave out pages of the closed places |
+
+A place is closed when you choose **Public only**, in the menu or command palette,
+or when this device restores that choice. Remote readers begin at **Cover sensitive**. A prepared shared snapshot keeps the sections already chosen for its
+reader. Open sections can still mention people in their unlabelled text.
+
+**How a covered passage is drawn.** At 遮住敏感 a sensitive passage is frosted glass, the way a chat app hides a
+spoiler: it keeps its length, its line breaks and its place, so clearing it moves nothing. What is blurred is a
+stand-in, the same shape with every letter and digit swapped for another, and the passage's own words are taken out
+of the page until you clear it. So selecting across it copies nothing, the browser's find does not land on it, a
+screen reader hears "sensitive, tap to show" and not the words, a print stays covered, and a screenshot has nothing
+to sharpen. One tap, or Enter on it, clears it; the small lock after a cleared passage covers it again. The owner's
+own reader still holds his notebook as its data (that is what it draws from), so this protects the screen, not the
+file: for a reader someone else opens, the passages are taken out on the server.
+
+One item is one cover: when a row has several covered passages (its sentence, its hand-off line, its snippet), each
+is frosted where it stands, the first is the one control, and one tap clears all of them. The words between covered
+passages stay readable.
+The rail badge, the tab and the "hidden" line count the same items: at 只看公开 a labelled item leaves the list and
+the badge together, and the page's hidden line counts the rows left out as well as the passages.
 
 ### Which server serves the reader
 
@@ -1580,10 +1803,24 @@ When pages already exist but no background schedule is authorized, its status
 says **Background updates off** and offers `co rem start`; the written pages
 remain available. A wholly empty notebook still says **Not started**.
 The foot of the rail holds **Settings** and your own face. **Settings** opens one
-sheet: **EN · 中文**, **Auto · Light · Dark**, Reduce motion, Hide labelled
-passages, the notebook's languages, REM's state in words, the legend, and last
-the release (**co 1.9.3**, read from the installed package and the same in both
-languages) with the snapshot time and **Keyboard shortcuts**. The primary
+sheet. Its first row opens **Connections** (`#view=connections`). Below it are
+**Interface language** with translation progress and **Theme** (Auto, Light,
+Dark). Open **Advanced** for skins, reduced motion, notebook language settings,
+models, providers, maintenance information and keyboard shortcuts.
+
+Connections shows Gmail, Outlook, both calendars, Teams, WeChat, WhatsApp,
+Codex, Claude Code, Slack, Asana, Notion, Feishu and Lark. Mail and calendar
+grants are checked separately. Slack, Asana, Notion, Feishu and Lark show
+**Credentials saved** when their local credential is present. A stalled source shows the last read date when known.
+Click **Connect** or **Reconnect** on the live reader to start the CLI flow in
+Terminal on the Host computer. If the Host cannot open a window, or you open
+a saved copy, the row gives the command to run there.
+
+On a fresh notebook **To-do → Waiting on you** offers a mailbox and a calendar.
+Choose either to see the providers for that task. A failed or stale source
+gets its own recovery row. The live list checks again when you return to it
+and while it stays open. The task disappears when the underlying state recovers.
+Signing in and approving which sources the notebook reads are separate steps. The primary
 language control is the one-click button at the top right of every page (in the
 phone header too): it names the language it switches to (**EN** while in
 Chinese, **中** while in English), saves the same choice as **EN · 中文**, and
@@ -1601,41 +1838,32 @@ then a Chinese browser language, then English.
 Older notebooks without saved language detection read your own sent mail and
 typed sessions on opening, without writing to the notebook. Configured
 languages still take precedence. Page prose stays as written. On phones the sidebar's places sit in a floating tab bar at the bottom edge
-(Today, Waiting, People, Search, More); **More** opens every place as a sheet, in the rail's order. Today's Send is not
+(Home, To-do, Bots, Memory, Search, More); **More** opens the sheet with Settings and you. Today's Send is not
 pinned to that edge: it comes into view with the draft.
 
-- **Home** is a morning brief, read top to bottom. A date line and one
-  sentence count what matters ("1 change overnight · 1 overdue · 1 due soon · 4 waiting
-  on you"); a quiet line under it summarises the last pass, with its
-  hypnogram one click away in **How co rem processed the last pass**.
-  Overdue and due-soon counts are separate. First-build wording uses the
-  notebook's earliest run, even when only recent runs fit in the snapshot.
-  **Overnight** lists only verified field changes from the run log (old and
-  new value, with a link to the source). In 中文 mode the new value comes
-  from the page's cached translation when it matches; a value with no
-  translation is shown as written with a small 原文 mark. A page rewrite
-  alone is not a change, and a quiet night says so. **Today** lists open threads, in either
-  direction, that are overdue, due within three days, or new today.
-  **Open threads** shows the three most important things waiting on you that
-  Today did not already show. **Find** is a search field with task entry
-  points (who do I owe, what changed this week, people, projects,
-  everything). **Worth remembering** and **Gone quiet** sit beside the brief on
-  desktop. **Pages rewritten this week** stays collapsed. The owner's page is
-  pinned as **You**.
-- **Today's order, and what every action does** (since sprint 22, #3072, #3085;
-  this replaces the order described under **Your day** and **To-dos** below).
-  Today opens on what can be acted on and ends on what is only read:
-  1. the count of things waiting on you and the faces of who waits;
-  2. **work in hand**, one line, only while there is some (see below);
-  3. the deck of cards, one in front, with **Waiting on others** at its side;
-  4. **N have gone quiet for a long time · Look**;
-  5. **Finished today: N** and **Put off: N**;
-  6. **To-dos** (your Microsoft To Do tasks, which have no buttons here);
-  7. **Your day** (calendar events and the proposed half hours);
-  8. the folds (overnight changes, pages rewritten, how the last pass ran).
+- **Home** opens with the notebook date, today's meeting and waiting counts, and the update time.
+  A broken source adds a red line with its recovery action just below the date.
+  Every meeting today shows its time and location or join link. The next six days appear in a compact strip underneath.
+  **Waiting on you** starts with the first five requests, ordered by due date and then newest activity.
+  Scroll for the remaining requests. Expand **Backlog (N)** at the end for obligations older than 30 days.
+  **Waiting on others** lists your own conversations, newest first. **What REM finished overnight**
+  links to each ready draft and closed item from the night. The phone follows the same order.
+- **To-do** opens from **All to-dos** or the rail. Switch between **Waiting on you** and
+  **Waiting on others**. Select a subject to read the evidence. **Open draft** leads to the prepared
+  reply for review. **Done** checks off an item, and **More** holds **Snooze** and **Details**.
+  Older requests waiting on you sit in the collapsed **Backlog** at the bottom.
+  Connected Microsoft To Do tasks appear here when there are open tasks.
+  Translation progress is under **Settings** beside the language controls.
+
+<details><summary>Earlier preview layouts and interaction history</summary>
+
+  The chart heading uses the dates the runs span in the notebook’s time zone. The usage line
+  subtracts cached input for each measured run and gives coverage, for example **6/170 runs
+  measured**. A run missing either input or cache usage contributes to the denominator only.
+  The night tally includes blocked and private drafts. Private names stay out of the list.
 
   **Every action on a card moves on.** Mark done, Not now, Ignore, Send and
-  Hand to Codex / Claude all take the item off the deck at the click, and the
+  Hand to the recommended Bot all take the item off the deck at the click, and the
   card that followed it comes forward. When the card still has other rows for
   the same person it stays in front with the next row moved up; it is never
   the first card dealt again (before sprint 22 the deck went back to its first
@@ -1694,7 +1922,7 @@ pinned to that edge: it comes into view with the draft.
   from the same receipts the rows carry (`.state/tasks/do-<id>/receipt.json`);
   there is no second store. The card of a row an agent is working on is out of
   the deck until the run ends; the count still includes it, and this line says
-  so. **Hand to Codex** no longer waits for the Host before moving on: the row
+  so. **Hand to the recommended Bot** no longer waits for the Host before moving on: the row
   is the agent's from the click, and if the Host refuses, the card comes back in
   front and says why in red (*Codex did not take this: REM is not answering
   right now. Try again in a moment.*). A page that can no longer reach REM at
@@ -1708,8 +1936,7 @@ pinned to that edge: it comes into view with the draft.
   Held until … · Undo*), not in this strip.
 
   **Show more** (更多背景) is the last control of every row's strip, where
-  **More ▾** was: *Mark done · Not now · Ignore · Hand to Codex · Hand to
-  Claude · Show more*, the row's lead still in bold. It opens the item's second
+  **More ▾** was: *Mark done · Not now · Ignore · Hand to the recommended Bot · Other Bots · Show more*, the row's lead still in bold. It opens the item's second
   level without leaving the card: a panel at the right of a wide page, a sheet
   from the foot of a phone. It holds **Why it is here** (the whole line, its
   due date and since when the person has waited, and the put-off note),
@@ -1767,7 +1994,7 @@ pinned to that edge: it comes into view with the draft.
   with their time zone. You can also enter a time. Check the wording in the
   letter before pressing **Send**. **Edit in Gmail/Outlook drafts** creates an
   unsent provider draft. The card keeps **Mark done**, **Not now**, **Ignore**
-  and both agent hand-offs in view. **Not now** lets you choose when the item
+  and the Bot hand-off in view. **Not now** lets you choose when the item
   returns. New mail can bring it back sooner.
   Done and Not now offer **Undo** for five seconds; the record page keeps Undo
   available later, including a collapsed history if the original thread text
@@ -1858,7 +2085,7 @@ pinned to that edge: it comes into view with the draft.
   which an undated thread goes quiet), is not counted among the people waiting
   and has no red. It is triage of the past, so it is not in the side column: one folded grey line under the
   desk, **N have gone quiet for a long time · Look** (N 件很久没动静 · 看看), opens in place, each row with the strip every Today row carries (**Mark done** · **Not now** · **Ignore**,
-  then the hand-offs) and, beside the name, **Still open**, which brings it back to the count, and **Mark all N done**
+  then the hand-offs) and, beside the name, **Still open**, which records a request to keep it open, and **Mark all N done**
   (都标为完成（N）, N counting the ones the fold does not show too) closes every one of them, each as its own mark
   (never linked as one thread), with one notice and one **Undo** that reopens only the marks the notebook kept;
   any it refused get one *Not saved · Try again* for just those;
@@ -1866,31 +2093,20 @@ pinned to that edge: it comes into view with the draft.
   Today's own **Gone quiet** fold leaves these promises out, so an item is one row on the page; Waiting's section
   lists them. A fold draws its rows when it is first opened. The Projects headline names
   only a live late promise in red and mentions stale ones in grey; both read the thread's last cited message.
-  A promise with no dated message stays live. **Still open** is kept on this
+  Backlog uses the most recent activity date. Overdue promises and items reopened by new mail stay visible. **Still open** is kept on this
   device with its day and holds for another 60 days, then Today asks again. Stale promises are counted with the
   quiet threads everywhere else too: not in the Waiting count, not red on **Waiting on you** or the People list.
   **The night chart gives its row back** when the last three nights hold fewer
   than two runs of reading or rewriting: it becomes one grey line under its
   title (*Last 3 days: no mail read and no page rewritten; REM handled 6 things
   in Today*, the same count as the side line) and the people waiting take the row.
-- **Hand to Codex / Hand to Claude** (交给 Codex / 交给 Claude, D-100) sit as two
-  quiet text buttons on every unfinished row: Today's cards, its long-quiet and **Gone quiet** folds, all three
-  bands of **Waiting on you** (yours, on others, other open context) and its **Gone quiet** section, whether or
-  not the night prepared it. A click posts `{"action": "run", "key": <the item's key>, "agent": "codex" | "claude"}`
-  to `/rem/task`; a row the night did not prepare gets its task reserved on the
-  spot from the row itself (its page, its text, its source), with the same
-  receipt, prompt shape, Stop, Take back and status as a prepared one. The row then
-  says where the work is, in place (on a Today card the row instead leaves the
-  deck at the click and shows under **work in hand**, see **Today's order**
-  above), and follows it by itself: **Codex is
-  working · Stop · Take back from Codex**, then **Codex finished · See result ·
-  Take back from Codex**; **See result** opens what the agent wrote (its
-  deliverable, else its last message, `{"action": "result", "id"}`) under the
-  row, and **Take back from Codex** (从 Codex 撤回交办) removes the work and
-  brings the two buttons back; it never reads **Undo**, which undoes the item.
-  The strip carries the row's three ways to close it, as words on screen, never an icon, before and after a
-  hand-off, in one order everywhere (Today, its folds, Waiting on you): **Mark done** · **Not now** · **Ignore** ·
-  **Hand to Codex** · **Hand to Claude** · **Show more** (**More** until sprint 22). In a saved snapshot (no Host, or a `file://` page) the
+</details>
+
+- **Hand to [Bot name]** starts work on an unfinished row. The nightly headline and `co rem headlines --write` save the active Bot role that fits the obligation. When that role is unavailable, REM uses the prepared work, repository, tags and wording. **Other Bots** lets you choose a different colleague.
+  The owner reader posts the Task ID, question revision and selected option to `/rem/task-answer`. It saves the answer in Task history and submits it to the asking Bot’s Host session.
+
+  The live reader posts `{"action":"run","key":"…","bot":"bots/correspondence"}` to `/rem/task`. Set `harness: codex` or `harness: claude-code` in the Bot card’s YAML header to choose its runtime. The Host uses `codex` when the `harness` field is absent. The receipt keeps the Bot and runtime together. Older pages can still send `agent`, and notebooks with no active Bots retain the two runtime choices.
+  The row names the Bot while it works. **See result** opens its report, and **Take back** returns the item to you. In a saved snapshot (no Host, or a `file://` page) the
   closes and hand-offs are still shown but disabled, since nothing would carry a snapshot's mark to the notebook:
   each button says why when pointed at, and each card, band and fold says once, in words, *This is an offline
   snapshot; open REM to mark it.* (这是离线快照，打开 REM 后才能标记), with **Open the live reader** when this
@@ -1931,10 +2147,10 @@ pinned to that edge: it comes into view with the draft.
   without a hover or a tap, on a desktop and a phone alike; the notes under it (also on, the draft's reason,
   a task's result) still open on hover or tap. Since sprint 14 each card has one primary, chosen by what the
   item is: a ready reply's **Send**, else the card's green step (**Draft now**, **Approve**, a mark of several
-  handled rows), else one row's control in bold: **Hand to Codex** for a debt the night prepared as a task, or
+  handled rows), else one row's control in bold: **Hand to the recommended Bot** for a debt the night prepared as a task, or
   **Mark done**. **Open** *name* is no longer a step (the name already opens the page). On Today the row strip is
-  *Mark done · Not now · Ignore · Hand to Codex · Hand to Claude · Show more*, the lead among them in bold: the closes
-  and the two hand-offs stay visible words (D-100), and **Talk it over** sits in the item's second level, behind
+  *Mark done · Not now · Ignore · Hand to the recommended Bot · Other Bots · Show more*, the lead among them in bold: the closes
+  and the hand-off and Bot menu stay visible (D-100), and **Talk it over** sits in the item's second level, behind
   **Show more** (更多背景; it folded under a worded **More** from sprint 14 to sprint 22). On a phone the three closes are the first line and the hand-offs and More the second. The card
   head's **S** button is **Next card** (下一张), shown with its word beside the glyph (the multi-row tick reads
   **Mark all done**): it only deals the next card and records nothing. A snapshot keeps Mark
@@ -1945,56 +2161,42 @@ pinned to that edge: it comes into view with the draft.
   and no answer to try again shortly. In a snapshot the buttons are disabled and
   the page's one snapshot line says why, with a link to the live reader on this
   computer when it has one. Nothing in the reader says a task is recorded but not run.
-- **Talk it over ▾** (聊一聊 ▾) ends the same line, *Hand to Codex · Hand to Claude ·
-  Talk it over ▾* (since sprint 22 its two choices are in the **Show more** panel of the row, on Today and in
-  Waiting on you alike), and opens the agent choice (**With Codex**, **With Claude**;
-  和 Codex 聊这件事). A choice opens a conversation under the row: REM gives the
-  agent the item (page, text, project folder, a work folder of its own), its
-  first answer shows in the page, and the box under it sends the next message as
-  one more turn of the same agent session (`POST /rem/talk`, actions `begin`,
-  `say`, `read`; the page polls while the agent answers). Each turn runs through
-  co ai's harness like a task, with the same access and the same "never push,
-  merge, send or post" line. Replies, and **See result**, render as the
-  notebook's own Markdown (paragraphs, lists, inline code, fenced code as a code
-  block, links), escaped first so no HTML from the model runs; the transcript is kept at `.state/talks/ID/talk.json`.
-  Opening it again returns the same conversation. When the live reader loads a
-  newer page, the open conversation returns under its row with its context,
-  replies and any unsent message; its composer continues the same agent session.
+- **Talk it over** opens the recommended Bot’s conversation from the row’s **Show more** panel. Notebooks without active Bots retain the existing per-item conversations through `/rem/talk`.
 - **The reader's pictures are two published sets, never drawn by hand**: interface icons are Lucide
   0.468.0 (ISC) and service marks are Simple Icons 16.34.0 (CC0), copied from the published files;
   `connectonion/_licenses/rem-reader-icons.txt` names every key, its source and both notices.
-- **The rail** (D-132, #3091) is a 72px column of places, each a picture with
-  its word under it, in ONE order that reads from what you act on, to who and
-  what it is about, to what the notebook concluded, to the raw material it was
-  built from. A short hairline parts the four groups:
-  **Today**, **Waiting on you** (*Waiting*) | **People**,
-  **Organisations** (*Orgs*), **Projects** | **Knowledge**, **Decisions**,
-  **Principles**, **Skills** | **Agent sessions** (*Sessions*),
-  **Opportunities** (*Opps*), **Works**, **Memory changes** (*Changes*). At
-  the foot are **Settings** and your face.
-  **The rail shows as many places as its height holds, in that order, and only
-  what does not fit goes under More**: at 1440×900 twelve cells fit (eleven
-  places and More, or all twelve places of a notebook with no Opportunities or
-  Works yet), at 720 the first eight and More, and from about 1000 px every
-  place is in the rail and **More is not there at all**. The rail never scrolls
-  and never clips a cell; it refits when the window changes height. **More**
-  opens beside its button and lists the folded places in the same order.
-  **Which places show**: the first eight every notebook has (Today to
-  Projects, Knowledge, Skills) and Memory changes always show, and their pages
-  have an empty state; Decisions, Principles, Agent sessions, Opportunities and
-  Works show once they hold a page (or while you are on one), as they did
-  under More.
-  A short word is the start of the place's accessible name (*Orgs* is named
-  "Orgs · Organisations"), so saying the word you see finds it. Tab moves
-  through the places in the order you see them, then More, Settings and you;
-  the current place is in ink, in bold, on a raised cell and is announced as
-  the current page (`aria-current`), also when it sits under More. Your face
-  opens your own page and shows **You · name** beside it on hover and on
-  keyboard focus. Only **Waiting on you** carries a number; a category's size
-  is not something to do. On a phone the rail gives way to the tab bar (Today,
-  Waiting, People, Search, More); **More** opens a sheet with every place by
-  its full name in the rail's order, the same hairlines between the groups,
-  and Settings and you at its foot. There is
+- **The rail** (#3669, DD-084; owner, 2026-12-07: "我们只需要有三个部分就够了"; 2026-12-11:
+  "点击 Logo 就是首页", "第一个标签应该是 To Do List") is the mark, then three
+  places, each a picture with its word under it: **To-do** (待办), **Bots** and
+  **Memory** (记忆). At the foot are **Settings** and your face.
+  - **Home** is Today: the mark at the top of the rail opens it and is the
+    current page there. Home has no cell of its own. The calendar's old
+    addresses open as before and light the mark.
+  - **To-do** (`#view=open`) is every open thread and task in one list, and its
+    cell carries the rail's one number, what is waiting on you.
+  - **Bots** (`#view=bots`) opens the conversation list with the Chief of Staff at the top. On a wide screen the chat opens beside the list. On a phone, tap a Bot to chat and use Back to return. Search by name or preview. Unsent chat text stays with that Bot in this tab until you send it or reload. Select the Bot’s name for its role, notes and open Tasks, or the gear for its runtime settings. See [REM Bots](rem-bots.md).
+
+  - **Memory** (`#view=memory`) has search and the knowledge graph on top, then
+    People, Organisations, Projects · Knowledge, Decisions, Principles,
+    Opportunities, Works · Skills and Agent sessions, each with its count, and
+    Memory changes last. Every page of those lights Memory: an imported Codex or
+    Claude Code session is memory material, not a Bot.
+
+  - **Which places show.** Memory and Bots always. Home and To-do once anything
+    has waited on you (a thread or a task, open or done, so clearing every ask
+    keeps them and their empty states). With no Home, the mark opens Memory. Inside
+    Memory the rail's old rule holds: People, Organisations, Projects,
+    Knowledge and Skills are always listed (their empty states say what they
+    will hold); Decisions, Principles, Opportunities, Works and Agent sessions
+    once they hold a page.
+  - **Keys, Devices and Agents** are machinery: Settings has a row for each
+    (Agents once one has a page); `#c=keys`, `#c=devices` and `#c=agents` open
+    as before and light no place.
+  - Every old `#c=` and `#view=` address still opens its page.
+  Tab moves through the mark, the places, then Settings and you; the current
+  place is announced as the current page (`aria-current`). Your face opens
+  your own page. On a phone, which has no mark, the rail gives way to the tab
+  bar (Home, To-do, Bots, Memory, Search, More); **More** opens the sheet with Settings and you. There is
   no **Questions & connections** entry any more, as with Activity;
   `#reviews=1` still opens it, and **Memory changes** carries its one quiet
   link, beside **REM activity**.
@@ -2090,8 +2292,8 @@ pinned to that edge: it comes into view with the draft.
   size and drops the sentences describing its sort order and board axes. The
   [category heading audit](rem-heading-audit.md) records each keep/drop decision
   and inventories the former All records paths.
-- **Your day** (今天的安排) sits on Today below the cards and the to-dos (it
-  opened the page until sprint 22; see **Today's order** above) (#3058).
+<details><summary>Day plans and Microsoft To Do in earlier previews</summary>
+
   The night saves `.state/day-plan.json` immediately after `.state/calendar.json`
   in the same background function, for today and tomorrow in `schedule.timezone`.
   This is deterministic: it uses saved events and Today's existing ranked items,
@@ -2166,14 +2368,11 @@ pinned to that edge: it comes into view with the draft.
   *Google Tasks are not read: Google must be reconnected with access to tasks*;
   REM never adds a scope or starts a login by itself. Only the owner's own
   reader carries to-dos; a shared page has none.
-- **The calendar is part of Today** (#3152, owner 2026-11-19: «把我的日程放在 today 里面的一个 component，而不是单独的
-  一个 category»). Under the action cards, **Schedule** shows the coming seven days as a strip (weather, how much
-  is on each day, and bars for what spans days) over the chosen day's timeline (hours, events, the now line).
-  Clicking a day switches the timeline; clicking an event opens its detail (join link, organiser, notes). The day
-  plan's proposals with a time are dashed **Suggested** blocks in the timeline: one click raises that item's card,
-  × dismisses it for the day. **Show the week / This month** opens the grids described below in place, and
-  **Back to the day** folds them. There is no Agenda place in the rail; `#c=agenda` and `#view=agenda` open
-  Today with the calendar open. On Today the arrow keys move the calendar only while it has the focus.
+</details>
+
+- **Full schedule** on Home opens the week in place. Both `#c=agenda` and `#view=agenda`
+  open it directly. Select an event to see its organiser, location and join link.
+
 - **The week and month grids** (#2998) are drawn as a calendar: **‹ Today ›**,
   the range in words, **Week / Month**, and under them one small line saying
   which calendars were read. **Week** is a time grid starting today (‹ › move
@@ -2500,6 +2699,42 @@ pinned to that edge: it comes into view with the draft.
   queued for the next pass or background updates are off. A page simply in
   English with nothing requested says nothing. Opening the page only queues
   it, so the reader never says "translating"; cached translations preserve the original Sources lines.
+- **What they know from me** (**对方从我这里知道的**, #3547): on your own reader,
+  under the exchanges, every reply that reached this person, newest first, one
+  sentence each: the date, who sent it and how ("You wrote to them by Outlook:"
+  or "REM wrote to them by Outlook, on its own:") and its subject, linked to the
+  page its thread belongs to when that is another page. No count, no button. A
+  person nobody told anything has no such section, and a shared page never
+  carries one. The rows are derived when the page is built, read-only, from
+  `.state/approvals.json` and `.state/drafts/` by `connectonion/rem/flows.py`,
+  whose docstring holds the one flow schema; a recipient (the reply's `to`, and
+  an Outlook reply's cc) is matched to a person by the addresses on that
+  person's own Email line, and a chat recipient with no address is kept as
+  `<channel>:<to>`. When the outbox and the
+  draft tell one send differently, both are kept and the row says they do not
+  agree. A send-tier change, a consent and a mark tell nobody anything and are
+  not flows. Since #3542 the rows come first from the flow record,
+  `.state/flows.jsonl` (`connectonion/rem/policy.py`): every send writes a
+  delivery row when it leaves, and the night copies older sends in from the two
+  files once each. What the old files say and nobody copied yet is still shown,
+  so the page is the same before and after.
+- **A reply or hand-off REM would make by itself asks the policy first**
+  (#3542). When the person or agent it goes to has a policy file
+  (`people/<name>.policy.md`), `should_flow` decides: what is open to them goes
+  out through the usual 10-minute hold; anything else becomes **one card in
+  Today's approve list** that says what would go to whom and which line stopped
+  it. Approve answers it and the reply enters the same hold, with the same
+  Undo; Decline records a no and nothing is sent; unanswered for 24 hours it is
+  cancelled with that reason, and the reply stays yours to send. When the yes
+  is someone else's to give (a topic you marked "ask them first", or material
+  about a third person), the card reads as waiting on that person and your
+  click records their answer. With no policy file the direct-send tier decides
+  exactly as before. While a reply REM queued is held, the tier line on the
+  page and the policy are read again each minute: "never" said during the hold
+  stops it. Your own Send is never asked about; it is recorded as yours.
+- **The morning digest by email** goes only to an address the notebook knows
+  as your own; any other `notify.target` fails the send and `co rem doctor`
+  says why.
 - **Candidate correction for Related pages (#2624):** repeated snippets may be
   compacted only when their text, origin page, citation IDs, privacy state and
   original/translated state match. A destination page's introduction is never
@@ -2648,6 +2883,88 @@ default. Old coai configs which retained the unused Codex default migrate to
 their previous effective behavior (COAI's default). No credential belongs in
 co rem configuration.
 
+### Which providers REM can reach
+
+`co rem models` asks every provider once — Ollama's `/api/tags`, `/models` for
+the OpenAI-compatible ones — and prints the endpoint each answers on, the models
+it holds, and, for one that does not answer, the single command that connects
+it:
+
+```
+Provider         endpoint
+  ✓ ollama       http://localhost:11434/v1 · 10 models · this Mac
+                 deepseek-v4.1-flash:cloud  763B · FP8 · 1M ctx
+  ✓ co           https://oo.openonion.ai/v1 · connected, managed catalogue · OpenOnion credits
+  ✗ openai       https://api.openai.com/v1 · not connected · your OpenAI key
+                 → co env set OPENAI_API_KEY <key>
+```
+
+Every row also says **whose money it spends**, because that is the question in
+front of a switch. `ollama` runs on this Mac — except a model named `:cloud`,
+which bills to your Ollama plan; `co` spends OpenOnion credits and `co rem models
+--json` carries the balance when it can be read; every other provider bills the
+key you gave it. OpenAI, Anthropic, Google, Groq, OpenRouter, xAI and Mistral
+publish no remaining balance for a project key, so the row names the key and does
+not invent a number.
+
+The last block is the runner's own plan, read the same way `co rem status` reads
+it: Codex reports a used percentage without starting a model turn.
+
+```
+Funding          whose money, and what is left of it
+  plan           your Codex plan · 18% used
+```
+
+A level's row names the funding it will spend (`· your Codex plan`), which is the
+one thing a switch cannot tell you after the fact.
+
+The provider list is the one `co ai` routes with, so a name means the same thing
+in both: `ollama/<model>`, `co/<model>`, `groq/<model>`, `openrouter/<model>`,
+`grok/<model>`, `mistral/<model>`, plus the bare families (`gpt-*`,
+`claude-*`, `gemini-*`) that `co ai` infers. `OLLAMA_BASE_URL` moves Ollama's
+endpoint, and the command shows the one in force, not the default.
+
+`--json` prints the same rows as a document the reader's Models sheet draws
+without parsing prose; every provider carries the same keys whether or not it
+answered:
+
+```json
+{"provider": "ollama", "endpoint": "http://localhost:11434/v1",
+ "reachable": true, "connected": true, "reason": "", "detail": "",
+ "models": [{"id": "deepseek-v4.1-flash:cloud", "params": "763B",
+             "quantization": "FP8", "context": 1048576}],
+ "connect_command": ""}
+```
+
+`connect_command` is empty when there is nothing to fix, and otherwise the one
+command that connects the provider (`ollama serve`, `co auth`,
+`co env set OPENAI_API_KEY <key>`). There is no cost or quota field: a local
+model has no plan window, so what a level may spend is a REM setting, not a
+provider property.
+
+**A provider-qualified model runs on runner `coai` only.** `codex` and
+`claude-code` run on their own catalogue and cannot be handed an `ollama/`
+name; the save is refused before anything is written, naming the command that
+fixes it:
+
+```bash
+co rem config set runner coai models.level1 ollama/deepseek-v4.1-flash:cloud
+```
+
+Saving a `models.level*`/`models.investigate` value checks three things, and
+every refusal names the fix: the provider is known, it answers (a dead
+`OLLAMA_BASE_URL` is refused with the variable's name and `ollama serve`), and
+the model is in its list (`ollama pull <model>` when it is not). `--no-check`
+saves without asking the provider, and without the tier check.
+
+Each level may use a different provider, so a local model can take `tag` and
+`translate` while a cloud model does `abstract` and investigation:
+
+```bash
+co rem config set models.level1 ollama/deepseek-v4.1-flash:cloud
+co rem config set models.investigate co/gemini-3.8-flash
+```
+
 ### Models and reasoning effort by stage
 
 Codex routes each stage through its model level. Defaults are:
@@ -2664,7 +2981,9 @@ Set `models.level1` through `models.level4` and the matching `efforts.level1`
 through `efforts.level4` separately. `models.investigate` and
 `efforts.investigate` control the independent investigation group. `route.<stage>`
 overrides a stage's model; `default` clears that override. `co rem status`
-lists the model, effort and stages for each level.
+lists the provider, model, effort and stages for each level — `codex ·
+gpt-6-luna` for the harness's own catalogue, `ollama/deepseek-v4.1-flash:cloud`
+for a provider-qualified one.
 
 ```bash
 co rem config set models.level1 gpt-6-luna efforts.level1 medium
@@ -3065,9 +3384,9 @@ a later maintenance failure. Reported tokens are not account quota or dollars.
 The input-character limit bounds gathered/digested material, not every tool
 read a delegated agent may perform.
 
-### Overnight usage in Today
+### Overnight usage in earlier previews
 
-**Last night** shows the recorded input and output tokens for the same overnight
+The former **Last night** panel showed the recorded input and output tokens for the same overnight
 runs as the chart. **Night log** shows the exact breakdown. Cached inputs are
 already included in input tokens. When a saved run used a model but did not
 report usage, the total is labeled partial or unavailable. Completed Codex CLI
@@ -4154,6 +4473,32 @@ old content is true. Additions may still affect discourse meaning; actual model
 and current native desktop/phone/accessibility acceptance remain unverified.
 Existing notebook pages are not automatically corrected.
 
+## Policy files: `co rem policy` (#3542)
+
+Every person, organisation, agent, device and service can have a policy file beside its page
+(`people/mira-osei.policy.md`): who they are to the owner, what flows to them by itself, what asks first
+and whose call that is, and what is never mentioned. The night writes them for whoever had activity that
+day; the owner corrects them in a sentence. [Policy files](../rem-policy.md) has the file format, the flow
+record, the classes and who may write which field.
+
+| Command | What it does |
+| --- | --- |
+| `co rem policy` (`list`) | Every node with a policy file: level, open / ask / suggested / never counts, and what the last compile refused. |
+| `co rem policy show NODE` | One node as code reads it, with its relations and everyone a flow to it reaches. |
+| `co rem policy flows [--to NODE] [--owner] [--pending] [--last N]` | Rows of the flow record. `--owner` rows are the evidence an `open` entry cites; `--pending` lists asks waiting, with approver and expiry. |
+| `co rem policy topic NODE TOPIC --mode auto\|ask\|never [--tag T] [--by NODE]` | **The owner's verb.** One choice per topic and node: it flows by itself, it asks first (and whose call), or never. |
+| `co rem policy never NODE WORDS [--lift]` | **The owner's verb.** A never line in his words, or lift one. |
+| `co rem policy level NODE LEVEL` | **The owner's verb.** The node's trust level. |
+| `co rem policy write NODE [--body-file F] [--identity ID] [--edge REL:NODE] [--seen WHERE]` | The night's verb: the body, and identities and relations seen, each recorded as unverified. Cannot change never, open, ask or the level. |
+| `co rem policy open NODE --topic T [--tag T] [--evidence ID] [--why W]` | The night's verb: open a topic on the evidence of a row the owner decided. Without evidence it is a suggestion that opens nothing. |
+| `co rem policy ask NODE --topic T [--tag T] [--by NODE]` | The night's verb: mark a topic ask-first and whose call it is. Never over a topic the owner already chose. |
+| `co rem policy compile` | Read every policy file into `.state/subjects.json`; report refused entries as Problems (exit 0). |
+
+The night's `policy` stage runs between portions of investigation, after tag pages, and at the round's
+close. It takes up to `limits.policies_per_round` (default 24) counterparts whose page changed since
+their policy was last written, 8 a level-2 turn, and writes its report to `.state/policy-changes.json`:
+per counterpart, what flows by itself, what waits for the owner, what waits for someone else.
+
 ## Native round: next and submit
 
 A Codex exec or desktop Scheduled session can do the model work itself. The `rem` skill
@@ -4263,6 +4608,36 @@ each repair) is a thread of its own, and the record kept only the last one's
 tokens (0.91M input tokens recorded of 9.2M used on 2026-11-17). A turn closed
 at its deadline adds what the adapter reported before the task is parked. A
 `--usage-json` given by hand still replaces the task's usage.
+
+### How REM investigates WeChat
+
+REM reads the chats available in WeChat for Mac within the source's authorized
+window. Approved WeChat chats take turns with mail even while a scheduled round
+is still investigating. Nightly onboarding maps people from the chosen direct
+chats and keeps friends with no readable messages waiting for evidence. A new
+chat can wake a known person, including when it synced to the Mac after the
+last round started. WeChat only includes groups explicitly chosen and approved.
+
+Run `co rem collect --source wechat --dry-run` to see collected message IDs and
+chats with saved progress. The dry run reads only the checkpoint. The mail queue
+counts listed mail separately. Run `co rem collect --source wechat` to process
+one more batch. A saved checkpoint can include a page still awaiting review.
+Messages with a reused local number and a different time have distinct citations.
+Manual and scheduled batches keep the originals available during review.
+
+Person investigation uses the mapped WeChat handle to read both sides of a
+direct chat. Recent WeChat activity counts toward automatic deepening. Enrich
+follows open leads and Muse studies the evidence and previous questions.
+Accepted WeChat citations have private originals for later research and the
+local reader. Chat labels and private handles stay out of public searches.
+
+### When WeChat onboarding passes the preparation deadline
+
+The next call skips WeChat onboarding for this round and resumes from the saved
+upkeep steps. Mail and later stages can continue. REM retries onboarding in the
+next round and records the reason and the elapsed time when available. A round
+that finishes with onboarding deferred is recorded as `partial`. A background
+turn that did no work because it was held is recorded as `held`.
 
 ### When a mailbox fails on one page
 

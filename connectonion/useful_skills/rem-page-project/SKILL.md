@@ -68,7 +68,11 @@ Keep this order for those shown:
 - `Status`: a phrase the evidence earns: `active — commits weekly on
   origin/main`, `quiet since 2026-08-10`, `exploring, nothing chosen`;
   never a licence, language or README topic, and never `Unknown` while
-  commits or messages are dated.
+  commits or messages are dated. Work the evidence shows finished (an event
+  held, the scope delivered and accepted) with nothing left open leads with
+  the finished verb and its day: `done — handed over 2026-10-02`,
+  `delivered 2026-11-17`, `held on 2026-08-20`. That lead word is what moves
+  the project to Done on the board; never lead with it while work remains.
 - `Last activity`: the newer of the latest commit on the current line and
   the latest message that names this project, with what it was:
   `2026-10-15 — Gemini 4 Argon made selectable (commit e25df6e) [n]`.
