@@ -1,6 +1,6 @@
 # Approving Sarah's reply from my phone
 
-I was on the train when REM's correspondence Bot finished the reply to Sarah. The Mac at home had it on To Do. My paired iPhone showed nothing: the remote reader left out drafts, approvals and Bot questions, and reported itself read-only.
+In our test notebook, REM's correspondence Bot finishes the reply to Sarah while I am away from my Mac. The Mac has it on To Do. A paired iPhone showed nothing: the remote reader left out drafts, approvals and Bot questions, and reported itself read-only.
 
 The first question was who may approve. We had planned to make the phone a lesser device. The owner settled it on 2026-12-16: approving is a person's act, not a device's. If I paired the phone, I can approve on it.
 
