@@ -17,7 +17,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .files import CATEGORIES, notebook_path, read_json, state_path, write_json
+from .files import notebook_path, read_json, record_path_error, state_path, write_json
 
 REFUSED = "refused-investigations.json"
 # A refused page is retried at most this often: the same material refused
@@ -64,8 +64,7 @@ def causes_in_words(causes: list[str]) -> str:
 
 def _page_record(record: str) -> bool:
     """A parked task's record can also be a reply draft ID (#3757)."""
-    category, _, name = record.partition("/")
-    return category in CATEGORIES and notebook_path(record) and Path(name).suffix == ".md"
+    return notebook_path(record) and record_path_error(record) is None
 
 
 def refused_pages(root: Path) -> dict:

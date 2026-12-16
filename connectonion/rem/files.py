@@ -89,6 +89,17 @@ def notebook_path(relative: str) -> bool:
     return _relative_form(relative) and not _hidden(relative)
 
 
+def record_path_error(record: str) -> str | None:
+    """Check the logical page name without opening the notebook."""
+    path = PurePosixPath(record)
+    parts = path.parts
+    if len(parts) < 2 or parts[0] not in CATEGORIES or path.suffix != ".md":
+        return "expected a Markdown record inside a co rem category"
+    if parts[0] == "skills" and (len(parts) < 3 or parts[1] not in ("catalog", "candidates", "approved")):
+        return "skill notes belong in skills/catalog or skills/candidates"
+    return None
+
+
 def safe_path(root: Path, relative: str) -> Path:
     """Reject traversal and links instead of following them into another store."""
     if not _relative_form(relative):
@@ -454,13 +465,11 @@ class Notebook:
             # repr, because this is the one place the path has not yet been checked for control characters.
             raise RemError(f"{record!r}: {error}") from error
         parts = PurePosixPath(record).parts
-        if parts[0] not in CATEGORIES or len(parts) < 2 or path.suffix != ".md":
-            raise RemError(f"{record}: expected a Markdown record inside a co rem category")
+        if error_message := record_path_error(record):
+            raise RemError(f"{record}: {error_message}")
         if writing and (path.name.lower() in ("agents.md", "skill.md", "claude.md")
                         or parts[:2] == ("skills", "approved")):
             raise RemError("Runtime instructions and approved Skills are not writable notebook targets")
-        if parts[0] == "skills" and (len(parts) < 3 or parts[1] not in ("catalog", "candidates", "approved")):
-            raise RemError(f"{record}: skill notes belong in skills/catalog or skills/candidates")
         if path.is_file() and path.stat().st_nlink != 1:
             raise RemError(f"{record}: hardlinked files are not supported notebook content")
         return path

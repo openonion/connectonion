@@ -178,11 +178,13 @@ def test_legacy_draft_ids_do_not_block_page_retries(tmp_path, monkeypatch, night
     monkeypatch.setattr(catchup, "number", lambda root: night)
     record = "people/rowan.md"
     Notebook(tmp_path).stub_person(record, "Rowan", ["rowan"])
-    ledger = {key: {"at": "2026-01-01", "stage": "parked"} for key in
-              ["a" * 32, "b" * 32, "drafts/wrong.md", "people/../bad.md", "people/one.json", record]}
+    skill = "skills/catalog/valid.md"
+    invalid = ["a" * 32, "b" * 32, "drafts/wrong.md", "people/../bad.md", "people/one.json", "skills/bad.md"]
+    ledger = {key: {"at": "2026-01-01", "stage": "parked"} for key in [*invalid, record, skill]}
     write_json(state_path(tmp_path, refusals.REFUSED), ledger)
 
     retries = due_for_retry(tmp_path)
+    assert set(retries) == {record, skill}
     assert [key for key in retries if Notebook(tmp_path).exists(key)] == [record]
     assert refusals.refused_pages(tmp_path) == ledger
 
