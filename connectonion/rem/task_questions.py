@@ -1,14 +1,14 @@
 """Owner-only questions whose answer stays in the notebook's Task history."""
 
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import logging
+from datetime import datetime, timedelta, timezone
 from time import time_ns
 from uuid import uuid4
 
 from . import task_records
-from .files import WRITE_WAIT_SECONDS, RemError, maintenance_lock, read_json, write_json, state_path
+from .files import WRITE_WAIT_SECONDS, RemError, maintenance_lock, read_json, state_path, write_json
 
 LOCAL = "local:today"
 
@@ -45,6 +45,41 @@ def _card(task):
 
 def pending(root):
     return [card for task in task_records.listing(root) if (card := _card(task))]
+
+
+def is_bot_choice(card):
+    """Only plain Bot choices can cross the owner decision bridge."""
+    from .tags import privacy_marks
+    if not card or not card["bot"] or not card["options"] or card.get("draft") or card.get("request"):
+        return False
+    return not any(privacy_marks(text) for text in
+                   (card["title"], card["question"], card["bot"], *card["options"]))
+
+
+def bot_choices(root):
+    keys = ("task", "revision", "bot", "title", "question", "options")
+    result = []
+    for task in task_records.listing(root):
+        card = _card(task)
+        if not is_bot_choice(card):
+            continue
+        if not card["session"]:
+            try:
+                _asking_receipt(root, {"bot": card["bot"], "answer_q": card["q"]}, task["history"])
+            except RemError:
+                # A local question without a resumable Bot cannot take a remote reply.
+                continue
+        result.append({key: card[key] for key in keys})
+    return result
+
+
+def answer_choice(root, choice, *, bot_turn, ensure_owner):
+    if (not isinstance(choice, dict) or set(choice) != {"task", "revision", "option"}
+            or not all(isinstance(v, str) and 0 < len(v.encode("utf-8")) <= 4096 for v in choice.values())):
+        raise RemError("Expected task, revision and option.")
+    result = answer(root, choice["task"], choice["revision"], choice["option"],
+                    bot_turn=bot_turn, ensure_owner=ensure_owner, choice_only=True)
+    return {"accepted": True, "task": result["task"], "revision": choice["revision"]}
 
 
 def chat_question(root, session_id):
@@ -132,7 +167,7 @@ def runtime_ask(root, session_id, event):
         return _card(task_records.read(root, task["id"]))
 
 
-def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, wait=WRITE_WAIT_SECONDS):
+def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, choice_only=False, wait=WRITE_WAIT_SECONDS):
     """Save one answer. A Bot keeps its Task while it continues working."""
     with maintenance_lock(root, wait=wait):
         task = task_records.read(root, task_id)
@@ -141,6 +176,10 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
             if chat:
                 return None
             raise RemError("This question has changed or already been answered. Refresh Today.")
+        if choice_only and (not is_bot_choice(card) or (card["session"] and not ensure_owner)):
+            raise RemError("Open this question on the Host.")
+        if choice_only and not card["session"]:
+            _asking_receipt(root, {"bot": card["bot"], "answer_q": card["q"]}, task["history"])
         if card.get("draft"):
             raise RemError("Review and send this email from the draft.")
         if not option.strip() or not chat and card["options"] and option not in card["options"]:

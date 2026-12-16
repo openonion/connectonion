@@ -175,6 +175,10 @@ async def handle_rem_http(scope, receive, send, routes):
         return
     if scope["path"].startswith("/rem/api/v1/"):
         await _reader_api(scope, send, root)
+    elif scope["method"] == "GET" and scope["path"] == "/rem/task-choices":
+        from ...rem.task_questions import bot_choices
+        cards = await asyncio.to_thread(bot_choices, root)
+        await _reply(send, 200, json.dumps({"choices": cards}), "application/json")
     elif scope["method"] == "GET" and scope["path"] in ("/rem", "/rem/data.json"):
         from ...rem.reader import cached_page
         # The saved page at once; a stale one is rebuilt by a detached process
@@ -234,7 +238,7 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers, root)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/tag", "/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/tag", "/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-choice", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
         await _action(scope, receive, send, root, headers, routes)
     else:
         await _reply(send, 404, "not found")
@@ -437,7 +441,12 @@ async def _action(scope, receive, send, root, headers, routes):
     from ...rem.files import RemError
     from ...rem import drafts, threads, translate
     bot_turn = local_bot_sender(routes)
-    if scope["path"] == "/rem/task-answer":
+    if scope["path"] == "/rem/task-choice":
+        from ...rem import task_questions
+        operation = lambda: task_questions.answer_choice(
+            root, body, bot_turn=bot_turn if routes.get("bot_turn") else None,
+            ensure_owner=routes.get("ensure_bot_owner"))
+    elif scope["path"] == "/rem/task-answer":
         from ...rem import task_questions
         if not all(isinstance(body.get(key), str) for key in ("task", "revision", "option")):
             await _reply(send, 400, json.dumps({"error": "Expected task, revision and option"}), "application/json")

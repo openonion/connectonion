@@ -38,6 +38,15 @@ async def handle_rem_read(data, send_msg, conn, routes):
             response["error"] = "co rem is available only to the Host owner"
         elif root is None or not root.is_dir():
             response["error"] = "co rem is not available on this Host"
+        elif data.get("op") == "task_choices":
+            from ....rem.files import RemError
+            from ....rem.task_questions import bot_choices
+
+            try:
+                cards = await asyncio.to_thread(bot_choices, root)
+                response.update(ok=True, result={"choices": cards})
+            except (OSError, RemError, ValueError):
+                response["error"] = "Unable to load Bot choices."
         elif data.get("op") == "reader":
             from ....rem.reader_api import APIError, read
 
@@ -85,3 +94,36 @@ async def handle_rem_read(data, send_msg, conn, routes):
             else:
                 response.update(ok=True, html=html)
     await send_msg(response)
+
+
+async def handle_rem_answer(data, send_msg, conn, routes):
+    """Signed choice only. Never dispatch a write through WIKI_READ."""
+    from ....rem import reader, task_questions
+    from ....rem.files import RemError
+    from ..auth import authenticated_command_payload
+    from ..rem_http import local_bot_sender
+
+    request = data.get("request_id")
+    if not isinstance(request, str) or not 1 <= len(request) <= 128:
+        return
+    reply = {"type": "REM_TASK_RESULT", "request_id": request, "ok": False}
+    owner, trust, root = conn.get("agent_address"), routes.get("trust_agent"), routes.get("rem_root")
+    if (not conn.get("authenticated") or conn.get("session_sync_only") or not owner
+            or not trust or not trust.is_admin(owner) or not root or not root.is_dir()):
+        return await send_msg({**reply, "error": "Owner required"})
+    if not conn.get("signed_commands"):
+        data, error = authenticated_command_payload(
+            data, owner, conn.get("recipient_address"), replay_check_for(conn, routes))
+        if error:
+            return await send_msg({**reply, "error": "Signature required"})
+    if data.get("type") != "REM_TASK_ANSWER" or data.get("request_id") != request:
+        return await send_msg({**reply, "error": "Invalid command"})
+    try:
+        result = await asyncio.to_thread(
+            task_questions.answer_choice, root, data.get("choice"),
+            bot_turn=local_bot_sender(routes) if routes.get("bot_turn") else None,
+            ensure_owner=routes.get("ensure_bot_owner"))
+    except (ValueError, RemError, OSError):
+        return await send_msg({**reply, "error": "Refresh this question on the Host."})
+    await send_msg({**reply, "ok": True, "result": result})
+    await asyncio.to_thread(reader.owner_changed, root)
