@@ -158,10 +158,14 @@ def test_without_a_host_yaml_consume_answers_as_before_and_says_so(project, co, 
 def test_the_host_answers_only_whom_its_trust_admits_and_records_who_they_are(tmp_path, co, monkeypatch):
     monkeypatch.setenv("CO_INBOX_HOME", str(tmp_path / "inbox"))
     (co / "host.yaml").write_text("trust: strict\n")
-    fake, turns = FakeWhatsApp(), []
+    fake, turns, owners = FakeWhatsApp(), [], []
 
     def input_handler(create_agent, storage, prompt, result_ttl, session=None, **kwargs):
-        turns.append(session["requester"])
+        # The requester is the handler's argument, not a key of the session dict: in there it was
+        # thrown away by claim_host_prompt and the turn ran as the operator (#3562).
+        assert "requester" not in session
+        turns.append({key: kwargs["requester"][key] for key in ("address", "level")})
+        owners.append(kwargs["owner"])
         return {"result": "ok"}
 
     monkeypatch.setattr(Inbox, "ensure_listener", lambda self, **_: 1)
@@ -183,6 +187,23 @@ def test_the_host_answers_only_whom_its_trust_admits_and_records_who_they_are(tm
     asyncio.run(shutdown())
 
     assert turns == [{"address": STAFF, "level": "whitelist"}]
+    assert owners == ["inbox:whatsapp:120363000000000000@g.us"], "the session is the group's, the turn is the sender's"
+
+
+def test_a_member_admitted_by_their_group_is_not_stopped_as_revoked_mid_turn(co):
+    """Now that an inbox turn carries its requester, revocation re-checks it at every step. Read from
+    the address alone a group member has no entry and would be stopped; it is read as it was granted."""
+    from connectonion.network.host.revocation import lost_access
+    from connectonion.network.trust import TrustAgent
+
+    (co / "contacts.txt").write_text(GROUP + "\n")
+    trust, member = TrustAgent("strict", co_dir=co), "whatsapp:+61455555555"
+
+    assert lost_access(trust, member, "contact", GROUP) == (False, "contact")
+    assert lost_access(trust, member, "contact")[0], "without the group they are a stranger"
+
+    (co / "blocklist.txt").write_text(member + "\n")
+    assert lost_access(trust, member, "contact", GROUP) == (True, "blocked")
 
 
 # ---- per-level tools in restricted: ------------------------------------------
