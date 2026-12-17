@@ -45,3 +45,38 @@ def test_signed_work_requires_admin(tmp_path, monkeypatch):
         asyncio.run(rem.handle_rem_answer(msg, capture, conn, routes))
         assert replies[-1]["ok"] == (who=="owner")
         assert len(work.rows(tmp_path)) == int(who=="owner")
+
+
+def test_handoff_is_bound_to_one_record(tmp_path):
+    from connectonion.rem import bots
+    from connectonion.rem.files import Notebook
+    prepare(tmp_path)
+    bots.provision(tmp_path)
+    Notebook(tmp_path).write("people/ada.md", "# Ada")
+    calls = []
+    request = dict(action="compose", key="b"*32, title="Review", bot="bots/research",
+                   refs='["people/ada.md"]', planned="2026-12-21T15:00", notes="Include evidence")
+    def submit(sid, prompt):
+        calls.append((sid, prompt))
+        return True
+    for _ in range(2):
+        result = work.command(tmp_path, request, submit)
+        assert result["sent"] and result["bot"] == request["bot"]
+    assert len(calls) == 1 and calls[0][0] == "bot-research"
+    assert all(v in calls[0][1] for v in ("Review", result["id"], "people/ada.md", request["notes"], request["planned"]))
+    assert task_records.read(tmp_path, result["id"])["about"] == ["people/ada.md"]
+    with pytest.raises(RemError):
+        work.command(tmp_path, dict(request, bot="bots/code"), submit)
+    with pytest.raises(RemError):
+        work.command(tmp_path, dict(request, key="c"*32, refs='["../private"]'), submit)
+    assert len(calls) == 1
+
+
+def test_failed_handoff_not_resent(tmp_path):
+    from connectonion.rem import bots
+    prepare(tmp_path)
+    bots.provision(tmp_path)
+    request = dict(action="compose", key="d"*32, title="Test", bot="bots/code")
+    assert not work.command(tmp_path, request, lambda *_: False)["sent"]
+    assert not work.command(tmp_path, request, lambda *_: pytest.fail())["sent"]
+    assert not work.rows(tmp_path)[0]["sent"]

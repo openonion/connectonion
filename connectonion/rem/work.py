@@ -3,10 +3,12 @@ import base64
 import json
 import re
 import tempfile
+from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
 from . import task_records as tasks
-from .files import RemError, maintenance_lock, state_path
+from .files import Notebook, RemError, maintenance_lock, state_path
 
 PREFIX = "rem-personal:"
 MARK = "\n\n[REM attached files] "
@@ -14,18 +16,69 @@ MARK = "\n\n[REM attached files] "
 
 def _personal(task):
     return (len(task["source"]) == 1 and task["source"][0].startswith(PREFIX)
-            and not task["asking"] and not task["bot"] and task["status"] in ("open", "done"))
+            and not task["asking"] and task["status"] in ("open", "done"))
 
 
 def _row(task):
-    return dict(id=task["id"], title=task["title"], done=task["status"] == "done")
+    fields = dict(task["history"][0]["keys"])
+    row = dict(id=task["id"], title=task["title"], done=task["status"] == "done")
+    for key in ("planned", "notes"):
+        if fields.get(key):
+            row[key] = fields[key]
+    if task["about"]:
+        row["refs"] = task["about"]
+    if fields.get("target"):
+        row.update(bot=fields["target"], sent=task["bot"] == fields["target"])
+    return row
 
 
 def rows(root: Path) -> list[dict]:
     return [_row(t) for t in reversed(tasks.listing(root)) if _personal(t)]
 
 
-def command(root: Path, request: dict) -> dict:
+def _details(root, request):
+    from . import bots
+    target, notes, planned, raw = [request.get(k, default) for k, default in
+                                   (("bot", ""), ("notes", ""), ("planned", ""), ("refs", "[]"))]
+    if not all(isinstance(v, str) for v in (target, notes, planned, raw)) or len(raw) > 8192:
+        raise RemError("Invalid task details")
+    if target and (not target.startswith("bots/") or not bots.SLUG.fullmatch(target[5:])
+                   or not bots.read_bot(root, target[5:])):
+        raise RemError("Unknown Bot")
+    if len(notes) > 2000 or (planned and not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", planned)):
+        raise RemError("Invalid task notes or time")
+    if planned:
+        datetime.strptime(planned, "%Y-%m-%dT%H:%M")
+    refs = json.loads(raw)
+    if not isinstance(refs, list) or len(refs) > 10:
+        raise RemError("Invalid references")
+    book = Notebook(root)
+    for path in refs:
+        if (not isinstance(path, str) or not path.isprintable() or not path.endswith(".md")
+                or not book.exists(path)):
+            raise RemError("Missing memory")
+    return dict(target=target, notes=" ".join(notes.split()), planned=planned, about=list(dict.fromkeys(refs)))
+
+
+def _dispatch(root, task, send):
+    row = _row(task)
+    if not row.get("bot"):
+        return row
+    target = row["bot"]
+    prompt = "\n".join(filter(None, [row["title"], row.get("notes"), row.get("planned"),
+        *["#" + path for path in row.get("refs", [])],
+        f"REM Task {row['id']} · {target}"]))
+    try:
+        accepted = send("bot-" + target[5:], prompt)
+    except (RemError, OSError, RuntimeError):
+        return row
+    if accepted:
+        tasks.append(root, row["id"], "owner", "hand", bot=target)
+        row["sent"] = True
+    return row
+
+
+def command(root: Path, request: dict, send: Callable | None = None) -> dict:
     action = request.get("action")
     if action == "transcribe":
         from ..audio_asr import asr
@@ -37,22 +90,27 @@ def command(root: Path, request: dict) -> dict:
             path.write_bytes(audio)
             return asr(path)
     with maintenance_lock(root):
-        if action == "create":
+        if action in ("create", "compose"):
             key, title = request.get("key"), request.get("title")
             if (not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key)
                     or not isinstance(title, str) or not 1 <= len(title.strip()) <= 300 or not title.isprintable()):
                 raise RemError("Invalid task")
+            details = _details(root, request)
+            if details["target"] and send is None:
+                raise RemError("Bot unavailable")
             source = PREFIX + key
             for task in tasks.listing(root):
                 if task["source"] == [source]:
-                    if task["title"] != title.strip():
+                    fields = dict(task["history"][0]["keys"])
+                    if (task["title"] != title.strip() or task["about"] != details["about"]
+                            or any(fields.get(k, "") != details[k] for k in ("target", "planned", "notes"))):
                         raise RemError("Task already exists")
                     return _row(task)
-            line = tasks._history_line(None, "owner", "create", {"title": title.strip(), "source": [source]})
+            line = tasks._history_line(None, "owner", "create", {"title": title.strip(), "source": [source], **details})
             task = dict(id=tasks._new_id(), history=[line], context=[])
         elif action in ("finish", "reopen") and isinstance(request.get("task"), str):
             task = tasks.read(root, request["task"])
-            if not _personal(task):
+            if not _personal(task) or task["bot"]:
                 raise RemError("Task needs its own decision")
             if (task["status"] == "done") == (action == "finish"):
                 return _row(task)
@@ -60,7 +118,8 @@ def command(root: Path, request: dict) -> dict:
         else:
             raise RemError("Invalid action")
         tasks._save(root, task)
-        return _row(tasks.read(root, task["id"]))
+        saved = tasks.read(root, task["id"])
+    return _dispatch(root, saved, send) if action in ("create", "compose") else _row(saved)
 
 
 def _decode(raw):

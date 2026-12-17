@@ -7,3 +7,5 @@ An owner can attach up to five files totaling 3 MB to a turn. The Host places ea
 Personal tasks use the same task history as other work. A creation key protects retries and the completion commands only accept personal tasks without a pending question or Bot assignment. An owner can also explicitly submit a short M4A recording to the configured cloud transcription service. The returned text is a draft until the owner sends it.
 
 The signed transport and the local helper exercise the same code. Run the REM work, Bot choices and reader API tests before updating the Host.
+
+A task with a Bot, memory links, time or notes uses the owner-only `compose` action. A Host that only supports simple tasks rejects it before writing anything. The Host records the request key, validates local memory paths and passes the task to the chosen Bot. The time is a planning hint, with no scheduled execution. An unconfirmed handoff stays visible and retrying the same key never queues a second turn. Check the conversation for a reply.

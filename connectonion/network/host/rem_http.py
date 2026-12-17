@@ -425,6 +425,13 @@ def bot_conversation(routes, bot: str) -> dict:
     return {**view, "events": todo.bot_events(root, bot), "bot": bot}
 
 
+def local_bot_sender_checked(routes, send):
+    def submit(sid, prompt):
+        ensure = routes.get("ensure_bot_owner")
+        return bool(ensure and ensure(sid) and send(sid, prompt) is not False)
+    return submit
+
+
 def local_bot_sender(routes, *, retry=False):
     loop = asyncio.get_running_loop()
 
@@ -464,9 +471,9 @@ async def _action(scope, receive, send, root, headers, routes):
     elif scope["path"] == "/rem/bots" and body.get("action") == "profile":
         from ...rem.bots import owner_profile
         operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"))
-    elif scope["path"] == "/rem/bots" and body.get("action") in ("create", "finish", "reopen", "transcribe"):
+    elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "finish", "reopen", "transcribe"):
         from ...rem import work
-        operation = lambda: work.command(root, body)
+        operation = lambda: work.command(root, body, local_bot_sender_checked(routes, bot_turn))
     elif scope["path"] == "/rem/task-draft":
         from ...rem import todo
         action = body.get("action")
