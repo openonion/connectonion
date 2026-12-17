@@ -107,3 +107,25 @@ def test_loopback_choices_require_owner_cookie_and_answer_same_session(choice):
     assert json.loads(exchange(body)[1])["accepted"]
     assert exchange(body)[0] == 409
     assert calls == [("bot-code", "Tue")]
+
+
+def test_signed_conversation_post_requires_admin_and_valid_bot(choice):
+    root, _ = choice
+    calls = []
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda who: who == 'owner'),
+                  ensure_bot_owner=lambda sid: sid == 'bot-code',
+                  bot_turn=lambda sid, text, **kw: calls.append((sid, text)))
+
+    def send(bot, owner='owner'):
+        replies = []
+        async def capture(msg):
+            replies.append(msg)
+        cmd = dict(type='REM_BOT_SAY', request_id='m1', bot=bot, text='Follow up')
+        conn = dict(authenticated=True, signed_commands=True, agent_address=owner)
+        asyncio.run(rem.handle_rem_answer(cmd, capture, conn, routes))
+        return replies[0]
+    assert not send('bots/code', 'other')['ok']
+    assert not send('bots/../code')['ok']
+    assert not send('bots/missing')['ok']
+    assert send('bots/code')['result']['sent']
+    assert calls == [('bot-code', 'Follow up')]

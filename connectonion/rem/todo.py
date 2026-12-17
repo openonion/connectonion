@@ -50,8 +50,14 @@ def _draft(root, fields):
     from . import drafts
     saved = read_json(drafts.path(root, fields['draft_id']), {})
     # What he says yes to travels with the card, so any device shows the words that will go out.
-    return saved, {'id': fields['draft_id'], 'version': fields['version'], 'revision': drafts.mail_revision(saved),
+    result = {'id': fields['draft_id'], 'version': fields['version'], 'revision': drafts.mail_revision(saved),
                    **{key: saved.get(key, '') for key in ('to', 'cc', 'subject', 'body')}}
+    for key in ('from', 'bcc', 'private'):
+        if saved.get(key):
+            result[key] = saved[key]
+    if saved.get('files'):
+        result['files'] = [{k: f.get(k) for k in ('name', 'size')} for f in saved['files']]
+    return saved, result
 
 
 def _card(root, task):
@@ -63,10 +69,11 @@ def _card(root, task):
     kind = _kind(fields)
     result = {'id': f"{task['id']}#{card['q']}", 'kind': kind, 'title': card['title'], 'question': card['question'],
               'options': card['options'], 'reason': _reason(fields, kind), 'bot': card['bot'], 'task': task['id'],
-              'revision': card['revision'], 'asked_at': event['at'], 'message': fields.get('message')}
+              'revision': card['revision'], 'asked_at': event['at'], 'about': task['about'],
+              'message': fields.get('message') or f"{task['id']}#{card['q']}"}
     if fields.get('draft_id'):
         saved, result['draft'] = _draft(root, fields)
-        if saved.get('status') != 'prepared':
+        if saved.get('status') != 'prepared' or saved.get('version') != fields['version']:
             return None   # held for sending, or gone: approved on another page, or the night will ask again
     return result
 
@@ -74,7 +81,59 @@ def _card(root, task):
 def todo(root):
     """Every open question, oldest first."""
     cards = [card for task in task_records.listing(root) if (card := _card(root, task))]
+    from . import drafts
+    from .writer_mail import attach_writer_mail
+    pairs = [(card['draft'], read_json(drafts.path(root, card['draft']['id']), {}))
+             for card in cards if card.get('draft')]
+    # Do not walk the notebook for every phone request. Unclassified originals stay covered.
+    if pairs:
+        attach_writer_mail(root, [saved for _, saved in pairs if saved.get('status') == 'prepared'
+                                  and all(saved.get(k) for k in ('thread', 'version', 'provider', 'to'))], records=[])
+        for envelope, saved in pairs:
+            original = (saved.get('writer_mail') or {}).get('original')
+            if original and saved.get('version') == envelope['version']:
+                envelope['original'] = {k: original[k] for k in ('sender','time','subject','excerpt','truncated','level')
+                                        if k in original}
     return sorted(cards, key=lambda card: card['asked_at'])
+
+
+def _bot(event):
+    sender = _fields(event).get('from') or ''
+    return 'bots/' + sender[4:] if sender.startswith('bot-') else event['who'].removesuffix('.md')
+
+
+def bot_events(root, bot: str) -> list[dict]:
+    """Project task events into the conversation without injecting messages into model context."""
+    from . import approvals
+    queue = read_json(state_path(root, 'approvals.json'), {})
+    events = []
+    for task in task_records.listing(root):
+        asks = _asks(task)
+        cancelled = {_fields(e).get('q') for e in task['history']
+                     if e['verb'] == 'answer' and _fields(e).get('value') == 'undone'}
+        for e in task['history']:
+            fields = _fields(e)
+            q = fields.get('q')
+            if not q or q not in asks or _bot(asks[q]) != bot:
+                continue
+            card = f"{task['id']}#{q}"
+            row = dict(card=card, task=task['id'], title=task['title'], at=e['at'], message=card)
+            if e['verb'] == 'ask':
+                row.update(event='ask', text=fields.get('text', ''), draft=bool(fields.get('draft_id')))
+            elif e['verb'] == 'answer' and e['who'] == 'owner':
+                answer = fields.get('value', '')
+                kind = answer if fields.get('draft') and answer in ('approved', 'undone') else 'answer'
+                row.update(event=kind, text=answer, message=card + '/' + kind)
+                if kind == 'approved':
+                    key = approvals._id('reply', fields['draft'] + fields['version'])
+                    item = queue.get(key, {})
+                    row.update(delivery='cancelled' if q in cancelled else item.get('status', 'unknown'),
+                               release_at=item.get('release_at'))
+            else:
+                continue
+            events.append(row)
+    # Undo and the reopened question can share a timestamp.
+    return sorted(events, key=lambda x: (x['at'], x['event'] != 'undone'))[-200:]
 
 
 def history(root, before=None, limit=50):
@@ -88,10 +147,11 @@ def history(root, before=None, limit=50):
                 asks[fields.get('q')] = fields
             elif event['verb'] == 'answer' and event['who'] == 'owner' and fields.get('q') in asks:
                 kind = _kind(asks[fields['q']])
-                items.append({'card': f"{task['id']}#{fields['q']}", 'kind': kind, 'title': task['title'],
+                ask = _asks(task)[fields['q']]
+                items.append({'bot': _bot(ask), 'about': task['about'], 'card': f"{task['id']}#{fields['q']}", 'kind': kind, 'title': task['title'],
                               'answer': fields.get('value', ''), 'answered_by': 'owner',
                               'device': fields.get('device'), 'answered_at': event['at'], 'task': task['id'],
-                              'message': fields.get('message')})
+                              'message': fields.get('message') or f"{task['id']}#{fields['q']}"})
     items = [item for item in items if not before or item['answered_at'] < before]
     items.sort(key=lambda item: item['answered_at'], reverse=True)
     return items[:limit]
@@ -226,7 +286,7 @@ def approve_draft(root, card_id, draft_id, version, revision, *, idempotency_key
         task['history'].append(task_records._history_line(_after(task), 'owner', 'answer', {
             'q': card['q'], 'value': 'approved', 'draft': draft_id, 'version': version, 'device': device}))
         task_records._save(root, task)
-        return {'card': card_id, 'status': item['status'], 'release_at': item.get('release_at'), 'message': None}
+        return {'card': card_id, 'status': item['status'], 'release_at': item.get('release_at'), 'message': card_id + '/approved'}
 
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         return _remember(root, f"approve {card_id} {idempotency_key}", run)
@@ -257,7 +317,7 @@ def undo_draft(root, card_id, *, idempotency_key, device=None):
         who = _asks(task)[q]['who']
         task['history'].append(_draft_ask(saved, task_records._next_q(task['history']), at, who=who))
         task_records._save(root, task)
-        return {'card': card_id, 'status': 'cancelled', 'message': None}
+        return {'card': card_id, 'status': 'cancelled', 'message': card_id + '/undone'}
 
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         return _remember(root, f"undo {card_id} {idempotency_key}", run)
