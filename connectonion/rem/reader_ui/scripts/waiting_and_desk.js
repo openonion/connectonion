@@ -360,12 +360,13 @@ function taskView(kind) {
     el("a", { class: "bau-dir control-tab" + (d === dir ? " on" : ""), role: "tab", "data-hidden": hiddenWaiting(d.id) || null, "aria-selected": String(d === dir),
       href: openHref({ dir: d.id, tag: "" }) }, [t(d.title), el("span", { class: "bau-dir-n",
         text: waitingCount(d.id, counts[d.id]) })])));
-  main.appendChild(el("div", { class: "bau-open quiet-todo" }, [tabs,
-    entries.length || setupRows.length ? el("ul", { class: "waiting-list" }, [...setupRows, ...entries.map(entry => waitingRow(entry))]) : emptyState(hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
+  // Pending Bot replies come before the correspondence queue.
   if (dir.id === "mine" && !tag && privacyLevel !== "public") {
     const questions = taskQuestionSection((REM.task_questions || []).filter(card => card.bot));
     if (questions) main.appendChild(questions);
   }
+  main.appendChild(el("div", { class: "bau-open quiet-todo" }, [tabs,
+    entries.length || setupRows.length ? el("ul", { class: "waiting-list" }, [...setupRows, ...entries.map(entry => waitingRow(entry))]) : emptyState(hiddenWaiting(dir.id) ? "No visible items" : "Nothing open")]));
   // Bottom in-place completion toast (lets you Undo or Hide completed cleanly)
   document.querySelector(".bau-toast")?.remove();
   if (openSessionDone.size) {
