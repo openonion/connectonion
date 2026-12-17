@@ -175,3 +175,30 @@ def test_reader_api_serves_todo_and_history_remote_and_local(night):
         assert reader_api.read(night, 'todo', {}, remote=remote)['generation']
     capabilities = reader_api.read(night, 'capabilities', {}, remote=True)
     assert {'todo', 'history'} <= set(capabilities['resources'])
+
+
+def test_bot_events_follow_approval_and_undo(night):
+    card = _card(night, 'approval')
+    draft = card['draft']
+    assert card['message'] == card['id']
+    assert SARAH in card['about']
+    result = todo.approve_draft(night, card['id'], draft['id'], draft['version'], draft['revision'],
+                                idempotency_key='yes')
+    events = todo.bot_events(night, 'bots/correspondence')
+    assert [e['event'] for e in events] == ['ask', 'approved']
+    assert events[-1]['delivery'] == 'held' and events[-1]['message'] == result['message']
+    todo.undo_draft(night, card['id'], idempotency_key='no')
+    events = todo.bot_events(night, 'bots/correspondence')
+    assert [e['event'] for e in events] == ['ask', 'approved', 'undone', 'ask']
+    assert events[1]['delivery'] != 'held'
+    assert not todo.bot_events(night, 'bots/other')
+    assert len({e['message'] for e in events}) == 4
+
+
+def test_draft_envelope_is_revision_bound(night):
+    _draft(night, bcc='pat@example.org', files=[{'name':'agenda.txt','size':42,'id':'hidden'}])
+    card = _card(night, 'approval')
+    assert card['draft']['bcc'] == 'pat@example.org'
+    assert card['draft']['files'] == [{'name':'agenda.txt','size':42}]
+    _draft(night, version='v2')
+    assert not any(c.get('draft') for c in todo.todo(night))

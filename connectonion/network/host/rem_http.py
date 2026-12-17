@@ -238,7 +238,7 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers, root)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/tag", "/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-choice", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/tag", "/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-choice", "/rem/task-draft", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
         await _action(scope, receive, send, root, headers, routes)
     else:
         await _reply(send, 404, "not found")
@@ -407,6 +407,20 @@ def configure_bot_sessions(routes, storage, registry, directory, address):
     bots.provision(root, defaults=False, storage=storage, owner=owner)
 
 
+def bot_conversation(routes, bot: str) -> dict:
+    from ...rem import bots, todo
+    from ...rem.files import RemError
+    if not isinstance(bot, str) or not bot.startswith("bots/") or not bots.SLUG.fullmatch(bot[5:]):
+        raise RemError("Invalid Bot")
+    session_id = "bot-" + bot[5:]
+    root = routes["rem_root"]
+    if not routes.get("bot_storage") or not bots.read_bot(root, bot[5:]):
+        raise RemError("No such Bot")
+    active = routes["bot_registry"].get(session_id)
+    view = bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"))
+    return {**view, "events": todo.bot_events(root, bot), "bot": bot}
+
+
 def local_bot_sender(routes, *, retry=False):
     loop = asyncio.get_running_loop()
 
@@ -441,7 +455,22 @@ async def _action(scope, receive, send, root, headers, routes):
     from ...rem.files import RemError
     from ...rem import drafts, threads, translate
     bot_turn = local_bot_sender(routes)
-    if scope["path"] == "/rem/task-choice":
+    if scope["path"] == "/rem/bots" and body.get("action") == "conversation" and routes.get("bot_storage") is not None:
+        operation = lambda: bot_conversation(routes, body.get("bot"))
+    elif scope["path"] == "/rem/task-draft":
+        from ...rem import todo
+        action = body.get("action")
+        names = ("card", "idempotency_key") + (("draft_id", "version", "revision") if action == "approve" else ())
+        if action not in ("approve", "undo") or not all(
+                isinstance(body.get(k), str) and 0 < len(body[k].encode()) <= 256 for k in names):
+            await _reply(send, 400, json.dumps({"error": "Invalid approval"}), "application/json")
+            return
+        def operation():
+            args = {"idempotency_key": body["idempotency_key"], "device": "Mac"}
+            if action == "undo":
+                return todo.undo_draft(root, body["card"], **args)
+            return todo.approve_draft(root, body["card"], body["draft_id"], body["version"], body["revision"], **args)
+    elif scope["path"] == "/rem/task-choice":
         from ...rem import task_questions
         operation = lambda: task_questions.answer_choice(
             root, body, bot_turn=bot_turn if routes.get("bot_turn") else None,
@@ -673,7 +702,7 @@ async def _action(scope, receive, send, root, headers, routes):
                                                         and (result or {}).get("result") == "running")
             or scope["path"] in ("/rem/talk", "/rem/translate-all")
             # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
-            or scope["path"] == "/rem/bots" and body.get("action") in ("session", "say", "remember", "forget") and not result.get("answered")):
+            or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "session", "say", "remember", "forget") and not result.get("answered")):
         if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
             await asyncio.to_thread(owner_changed, root, builds=("live",))

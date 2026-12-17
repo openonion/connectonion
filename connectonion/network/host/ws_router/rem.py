@@ -38,6 +38,14 @@ async def handle_rem_read(data, send_msg, conn, routes):
             response["error"] = "co rem is available only to the Host owner"
         elif root is None or not root.is_dir():
             response["error"] = "co rem is not available on this Host"
+        elif data.get("op") == "bot_session":
+            from ..rem_http import bot_conversation
+            from ....rem.files import RemError
+            try:
+                view = await asyncio.to_thread(bot_conversation, routes, data.get("bot"))
+                response.update(ok=True, result=view)
+            except (RemError, ValueError, OSError):
+                response["error"] = "Conversation unavailable"
         elif data.get("op") == "task_choices":
             from ....rem.files import RemError
             from ....rem.task_questions import bot_choices
@@ -147,7 +155,7 @@ async def handle_rem_draft(data, send_msg, conn, routes):
 
 
 async def handle_rem_answer(data, send_msg, conn, routes):
-    """Signed choice only. Never dispatch a write through WIKI_READ."""
+    """Explicit signed writes only. Never dispatch a write through WIKI_READ."""
     from ....rem import reader, task_questions
     from ....rem.files import RemError
     from ..auth import authenticated_command_payload
@@ -166,6 +174,20 @@ async def handle_rem_answer(data, send_msg, conn, routes):
             data, owner, conn.get("recipient_address"), replay_check_for(conn, routes))
         if error:
             return await send_msg({**reply, "error": "Signature required"})
+    if data.get("type") == "REM_BOT_SAY" and data.get("request_id") == request:
+        from ....rem import bots
+        bot, text = data.get("bot"), data.get("text")
+        if (not _text(bot, 128) or not bot.startswith("bots/") or not bots.SLUG.fullmatch(bot[5:])
+                or not _text(text, 16000) or not text.strip() or not routes.get("ensure_bot_owner")):
+            return await send_msg({**reply, "error": "Invalid message"})
+        sid = "bot-" + bot[5:]
+        try:
+            if not await asyncio.to_thread(routes["ensure_bot_owner"], sid):
+                raise RemError("Unknown Bot")
+            result = await asyncio.to_thread(task_questions.say, root, sid, text.strip(), local_bot_sender(routes))
+        except (RemError, OSError, ValueError):
+            return await send_msg({**reply, "error": "Message unavailable"})
+        return await send_msg({**reply, "ok": True, "result": result})
     if data.get("type") != "REM_TASK_ANSWER" or data.get("request_id") != request:
         return await send_msg({**reply, "error": "Invalid command"})
     try:
