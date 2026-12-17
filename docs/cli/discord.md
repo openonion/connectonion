@@ -256,6 +256,10 @@ is retried after a timeout returns the message Discord already posted rather
 than posting it twice. `co discord reply --again` is a deliberate second post
 and gets a fresh one.
 
+`co discord edit`, `delete` and `react` exist so the verbs match every other
+provider; they check support before requiring credentials, exit `1` with
+`co discord <verb> is not implemented. WhatsApp is the only provider with it so far; ... Next: co discord send`.
+
 ## When the connection drops
 
 The listener heartbeats at the interval Discord asks for. If a heartbeat goes
