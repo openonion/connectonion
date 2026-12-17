@@ -129,3 +129,26 @@ def test_signed_conversation_post_requires_admin_and_valid_bot(choice):
     assert not send('bots/missing')['ok']
     assert send('bots/code')['result']['sent']
     assert calls == [('bot-code', 'Follow up')]
+
+
+def test_profile_owner_only_and_revision_bound(choice):
+    from connectonion.rem import bots
+    import json
+    root, _ = choice
+    bots.provision(root)
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda who: who == 'owner'))
+    def send(edit=None, owner='owner'):
+        replies = []
+        async def capture(msg):
+            replies.append(msg)
+        cmd = dict(type='REM_BOT_PROFILE', request_id='p1', bot='bots/correspondence', edit=edit)
+        conn = dict(authenticated=True, signed_commands=True, agent_address=owner)
+        asyncio.run(rem.handle_rem_answer(cmd, capture, conn, routes))
+        return replies[0]
+    assert not send(owner='other')['ok']
+    view = send()['result']
+    assert 'session' not in view
+    edit = json.dumps(dict(revision=view['revision'], name='Writer', instructions='Draft only', shape=3))
+    assert send(edit)['result']['name'] == 'Writer'
+    assert not send(edit)['ok']
+    assert send()['result']['instructions'] == 'Draft only'

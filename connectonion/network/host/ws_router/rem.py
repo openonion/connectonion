@@ -104,7 +104,7 @@ async def handle_rem_read(data, send_msg, conn, routes):
     await send_msg(response)
 
 
-DRAFT_COMMANDS = ("REM_DRAFT_APPROVE", "REM_DRAFT_UNDO")
+DRAFT_COMMANDS = ("REM_DRAFT_APPROVE", "REM_DRAFT_UNDO", "REM_DRAFT_EDIT")
 
 
 def _text(value, limit):
@@ -136,12 +136,14 @@ async def handle_rem_draft(data, send_msg, conn, routes):
             return await send_msg({**reply, "error": "Signature required"})
     kind = data.get("type")
     device = data.get("device") if _text(data.get("device"), 64) else None
-    fields = ("card", "idempotency_key") + (("draft_id", "version", "revision") if kind == "REM_DRAFT_APPROVE" else ())
+    fields = ("card", "idempotency_key") + (("draft_id", "version", "revision") if kind != "REM_DRAFT_UNDO" else ())
     if (kind not in DRAFT_COMMANDS or data.get("request_id") != request
             or not all(_text(data.get(field), 256) for field in fields)):
         return await send_msg({**reply, "error": "Invalid command"})
     try:
-        if kind == "REM_DRAFT_APPROVE":
+        if kind == "REM_DRAFT_EDIT":
+            result = await asyncio.to_thread(todo.edit_draft, root, data)
+        elif kind == "REM_DRAFT_APPROVE":
             result = await asyncio.to_thread(
                 todo.approve_draft, root, data["card"], data["draft_id"], data["version"], data["revision"],
                 idempotency_key=data["idempotency_key"], device=device)
@@ -174,6 +176,16 @@ async def handle_rem_answer(data, send_msg, conn, routes):
             data, owner, conn.get("recipient_address"), replay_check_for(conn, routes))
         if error:
             return await send_msg({**reply, "error": "Signature required"})
+    if data.get("type") == "REM_BOT_PROFILE" and data.get("request_id") == request:
+        from ....rem.bots import owner_profile
+        try:
+            result = await asyncio.to_thread(owner_profile, root, data.get("bot"), data.get("edit"))
+        except (RemError, OSError, ValueError):
+            return await send_msg({**reply, "error": "Reload Bot settings"})
+        await send_msg({**reply, "ok": True, "result": result})
+        if "edit" in data:
+            await asyncio.to_thread(reader.owner_changed, root)
+        return
     if data.get("type") == "REM_BOT_SAY" and data.get("request_id") == request:
         from ....rem import bots
         bot, text = data.get("bot"), data.get("text")

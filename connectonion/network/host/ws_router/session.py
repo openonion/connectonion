@@ -487,11 +487,11 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                 from .control_center import handle_control_center
                 await handle_control_center(data, send_msg, conn, route_handlers)
 
-            elif msg_type in ("REM_TASK_ANSWER", "REM_BOT_SAY"):
+            elif msg_type in ("REM_TASK_ANSWER", "REM_BOT_SAY", "REM_BOT_PROFILE"):
                 from .rem import handle_rem_answer
                 await handle_rem_answer(data, send_msg, conn, route_handlers)
 
-            elif msg_type in ("REM_DRAFT_APPROVE", "REM_DRAFT_UNDO"):
+            elif msg_type in ("REM_DRAFT_APPROVE", "REM_DRAFT_UNDO", "REM_DRAFT_EDIT"):
                 from .rem import handle_rem_draft
                 await handle_rem_draft(data, send_msg, conn, route_handlers)
 

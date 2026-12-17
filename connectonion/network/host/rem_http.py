@@ -445,7 +445,7 @@ async def _action(scope, receive, send, root, headers, routes):
         await _reply(send, 415, "application/json required")
         return
     try:
-        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] == "/rem/draft" else 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
+        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] in ("/rem/draft", "/rem/task-draft") else 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
     except (ValueError, UnicodeDecodeError):
         await _reply(send, 400, json.dumps({"error": "Invalid JSON"}), "application/json")
         return
@@ -457,15 +457,20 @@ async def _action(scope, receive, send, root, headers, routes):
     bot_turn = local_bot_sender(routes)
     if scope["path"] == "/rem/bots" and body.get("action") == "conversation" and routes.get("bot_storage") is not None:
         operation = lambda: bot_conversation(routes, body.get("bot"))
+    elif scope["path"] == "/rem/bots" and body.get("action") == "profile":
+        from ...rem.bots import owner_profile
+        operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"))
     elif scope["path"] == "/rem/task-draft":
         from ...rem import todo
         action = body.get("action")
-        names = ("card", "idempotency_key") + (("draft_id", "version", "revision") if action == "approve" else ())
-        if action not in ("approve", "undo") or not all(
+        names = ("card", "idempotency_key") + (("draft_id", "version", "revision") if action != "undo" else ())
+        if action not in ("approve", "undo", "edit") or not all(
                 isinstance(body.get(k), str) and 0 < len(body[k].encode()) <= 256 for k in names):
             await _reply(send, 400, json.dumps({"error": "Invalid approval"}), "application/json")
             return
         def operation():
+            if action == "edit":
+                return todo.edit_draft(root, body)
             args = {"idempotency_key": body["idempotency_key"], "device": "Mac"}
             if action == "undo":
                 return todo.undo_draft(root, body["card"], **args)
@@ -702,6 +707,7 @@ async def _action(scope, receive, send, root, headers, routes):
                                                         and (result or {}).get("result") == "running")
             or scope["path"] in ("/rem/talk", "/rem/translate-all")
             # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
+            or scope["path"] == "/rem/bots" and body.get("action") == "profile" and "edit" not in body
             or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "session", "say", "remember", "forget") and not result.get("answered")):
         if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
