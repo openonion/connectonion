@@ -202,3 +202,25 @@ def test_draft_envelope_is_revision_bound(night):
     assert card['draft']['files'] == [{'name':'agenda.txt','size':42}]
     _draft(night, version='v2')
     assert not any(c.get('draft') for c in todo.todo(night))
+
+
+def test_overview_keeps_the_mail_and_binds_a_label_to_one_revision(night):
+    card = _card(night, 'approval')
+    assert card['overview_title'] == 'Reply to Sarah'
+    revision = card['draft']['revision']
+    todo.save_overview_titles(night, {revision: '确认下周的线上会议'})
+    current = _card(night, 'approval')
+    assert current.pop('overview_title') == '确认下周的线上会议'
+    card.pop('overview_title')
+    assert current == card
+    assert all(c.get('overview_title') != '确认下周的线上会议' for c in todo.todo(night) if c['kind'] != 'approval')
+    assert todo._short_title('Subject ' * 20) == ''
+    assert todo._short_title('person@example.org') == ''
+    assert todo._short_title('确认会议时间') == '确认会议时间'
+
+
+def test_writer_title_and_private_fallback(night):
+    _draft(night, overview_title='Confirm Tuesday with Sarah')
+    assert _card(night, 'approval')['overview_title'] == 'Confirm Tuesday with Sarah'
+    _draft(night, private=True, overview_title='Confirm Tuesday with Sarah')
+    assert _card(night, 'approval')['overview_title'] == 'Review reply'
