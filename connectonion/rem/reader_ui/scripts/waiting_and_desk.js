@@ -319,7 +319,8 @@ function taskView(kind) {
     main.appendChild(el("a", { class: "rem-activity", href: "#reviews=1", text: t("Questions & connections →") }));
     return;
   }
-  main.appendChild(el("h1", { text: t("To-do") }));
+  main.appendChild(el("div", {class:"todo-title"}, [el("h1", {text:uiLanguage === "en" ? "To Do" : t("To-do")}),
+    el("a", {href:"#view=agenda", class:"ibtn", "aria-label":label("agenda")}, [icon("calendar")])]));
   approvalUndoBar(false);
   const snapshot = snapshotLine();
   if (snapshot) main.appendChild(snapshot);

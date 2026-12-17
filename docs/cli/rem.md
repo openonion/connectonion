@@ -1514,6 +1514,17 @@ translation-only exec rounds skip the slot.
 
 ### What the reader shows
 
+The reader opens on **To Do**. Use the calendar button to inspect a day. **Bot**
+opens conversations. Select a Bot’s portrait to inspect its settings. **Memory**
+starts with the categories. Open Knowledge to switch between entries and
+the graph. Reviews opens the existing run history.
+
+On a phone the three destinations share a floating bar. Search and settings
+remain in the top row. When reading a person, expand More for secondary facts.
+On wide screens an adjacent list lets you move between nearby records.
+The list heading opens the complete category. Source and privacy controls
+continue to apply to the same notebook.
+
 **Principles, Decisions, Opportunities, Works (#3095).** Each of these places has
 its own page; none is the generic list.
 

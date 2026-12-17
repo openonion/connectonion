@@ -38,7 +38,9 @@ def test_default_openonion_palette_and_contrast():
     root = root_match.group(1)
     colors = dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-fA-F]{6});", root))
 
-    assert colors["--canvas"] == colors["--paper"] == "#fdfbf7"
+    assert colors["--canvas"] == "#e9ecf0"
+    assert colors["--paper"] == "#ffffff"
+    assert colors["--well"] == "#f3f5f7"
     assert colors["--raised"] == "#ffffff"
     assert colors["--ink"] == "#0f1411"
 

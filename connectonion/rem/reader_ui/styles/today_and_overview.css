@@ -565,7 +565,7 @@
 
 .waiting-handoff { display: flex; align-items: baseline; flex-wrap: wrap; gap: .45rem; }
 @media (max-width: 640px) {
-  .waiting-row .waiting-handoff { grid-column: 2 / -1; grid-row: 3; }
+  .waiting-row .waiting-handoff { grid-column: 2 / -1; grid-row: 4; }
 }
 
 /* One scrollable conversation. The composer occupies its own row on both screen sizes. */

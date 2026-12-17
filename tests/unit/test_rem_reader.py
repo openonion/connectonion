@@ -3620,12 +3620,12 @@ RETIRED_RAIL_DRAWINGS = ['M8.5 4h7A4.5 4.5 0 0 1 20 8.5v7', 'M12 4.5 20.5 19h-17
 # Three places under the logo (#3669, owner 2026-12-07 and 2026-12-11): the logo is Home, then To-do, Bots, Memory,
 # then Settings. #3152: the calendar is part of Today (Home), so it has no place of its own; Keys moved into Settings.
 RAIL_LINKS = ['#view=open', '#view=bots', '#view=memory']
-RAIL_PICTURES = ['list-todo', 'bot', 'brain', 'settings']
+RAIL_PICTURES = ['list-todo', 'chat', 'recall', 'settings']
 RAIL = {
-    'en': {'names': ['To-do', 'Bots', 'Memory', 'Settings'], 'words': ['To-do', 'Bots', 'Memory', 'Settings'],
-           'you': 'You · Ada Example', 'tabs': ['Home', 'To-do', 'Bots', 'Memory', 'Search', 'More']},
-    'zh': {'names': ['待办', 'Bots', '记忆', '设置'], 'words': ['待办', 'Bots', '记忆', '设置'],
-           'you': '你 · Ada Example', 'tabs': ['首页', '待办', 'Bots', '记忆', '搜索', '更多']},
+    'en': {'names': ['To Do', 'Bot', 'Memory', 'Settings'], 'words': ['To Do', 'Bot', 'Memory', 'Settings'],
+           'you': 'You · Ada Example', 'tabs': ['To Do', 'Bot', 'Memory']},
+    'zh': {'names': ['待办', 'Bot', '记忆', '设置'], 'words': ['待办', 'Bot', '记忆', '设置'],
+           'you': '你 · Ada Example', 'tabs': ['待办', 'Bot', '记忆']},
 }
 
 
@@ -3651,7 +3651,7 @@ def _rail(language, room=2000, active='skills', filled=True):
         querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, removeAttribute() {}, classList: {add() {}}});
       const shown = n => (n.class || '').split(' ').includes('nav') && (n.hidden === undefined || n.hidden === false);
       const nodes = {nav: {...node(), parentNode: {clientHeight: STAND_ROOM}, get offsetHeight() { return this.children.filter(shown).length * 56 - 4; }},
-        'rail-end': {...node(), offsetHeight: 0}, tabbar: node(), 'brand-sub': node(), q: node(),
+        'rail-end': {...node(), offsetHeight: 0}, tabbar: node(), 'phone-search':node(), 'brand-sub': node(), q: node(),
         'lang-toggle': {...node(), setAttribute(name, value) { this[name] = value; }, getAttribute(name) { return this[name]; }}}, toggle = node();
       nodes.nav.querySelector = selector => selector === '[aria-current="page"]'
         ? nodes.nav.children.find(child => child['aria-current'] === 'page') || null : null;
@@ -3673,7 +3673,7 @@ def _rail(language, room=2000, active='skills', filled=True):
         badge: child(entry, 'n')?.text ?? null});
       const cells = [...nodes.nav.children, ...nodes['rail-end'].children].filter(shown);
       const menu = nodes.nav.children.find(n => n.id === 'rail-more');
-      const tabs = [...nodes.tabbar.children.slice(0, 5), {children: toggle.children}];
+      const tabs = nodes.tabbar.children;
       console.log(JSON.stringify({cells: cells.map(cell), menu: menu.children.map(a => a.href),
         menuCurrent: menu.children.filter(a => a['aria-current'] === 'page').map(a => a.href),
         tabs: tabs.map(tab => [picture(tab), tab.children.find(c => c.tag === 'span' && c.text && !c.class)?.text]),
@@ -3836,7 +3836,7 @@ def test_an_empty_to_do_section_says_one_thing_and_never_no_to_dos_over_an_unrea
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_phone_tab_bar_uses_the_rail_pictures_and_keeps_its_words(language):
-    assert _rail(language)['tabs'] == list(map(list, zip(['house', 'list-todo', 'bot', 'brain', 'search', 'ellipsis'], RAIL[language]['tabs'])))
+    assert _rail(language)['tabs'] == list(map(list, zip(['list-todo', 'chat', 'recall'], RAIL[language]['tabs'])))
 
 
 def test_the_mark_is_the_sleeping_face():

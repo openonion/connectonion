@@ -47,18 +47,18 @@
   </aside>
   <div class="stage">
     <header class="top">
-      <div class="crumb" id="crumb"></div>
+      <button class="nav-toggle" aria-expanded="false" aria-controls="rail-menu" type="button">Menu</button><div class="crumb" id="crumb"></div>
       <div class="search">
         <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
         <input id="q" type="search" placeholder="Search" autocomplete="off" aria-label="Search the notebook">
         <button id="q-clear" class="search-clear" type="button" aria-label="Clear search" title="Clear search">✕</button>
         <button class="kbd" type="button" aria-label="Command palette">⌘K</button>
       </div>
-      <div class="top-end"><span id="lang-progress" class="lang-progress" role="status" aria-live="polite" hidden></span><span class="privacy-level-host"><button id="privacy-level" class="privacy-level" type="button" aria-haspopup="menu" aria-expanded="false"></button></span><button id="lang-toggle" class="lang-toggle" type="button"></button><span class="display-menu-host"><button id="display-menu" class="display-menu" type="button" aria-haspopup="menu" aria-expanded="false"></button></span><button id="rem-state" class="sync" type="button" aria-haspopup="dialog" aria-controls="settings"></button></div>
+      <div id="phone-search"></div><div class="top-end"><span id="lang-progress" class="lang-progress" role="status" aria-live="polite" hidden></span><span class="privacy-level-host"><button id="privacy-level" class="privacy-level" type="button" aria-haspopup="menu" aria-expanded="false"></button></span><button id="lang-toggle" class="lang-toggle" type="button"></button><span class="display-menu-host"><button id="display-menu" class="display-menu" type="button" aria-haspopup="menu" aria-expanded="false"></button></span><button id="rem-state" class="sync" type="button" aria-haspopup="dialog" aria-controls="settings"></button></div>
     </header>
     <main id="main" tabindex="-1"></main>
   </div>
-  <nav class="tabbar" id="tabbar" aria-label="Tabs"><button class="nav-toggle" aria-expanded="false" aria-controls="rail-menu" type="button">Menu</button></nav>
+  <nav class="tabbar" id="tabbar" aria-label="Tabs"></nav>
 </div>
 <dialog id="settings" class="n3-sheet reader-settings" aria-labelledby="settings-title">
   <div class="sheet-head"><h2 id="settings-title">Settings</h2><button type="button" class="ibtn settings-close dismiss-control" aria-label="Close"></button></div>

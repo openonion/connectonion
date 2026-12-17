@@ -31,6 +31,7 @@ function render() {
   if (!REM) return;
   const state = route();
   const main = document.getElementById("main");
+  document.getElementById("record-list")?.remove();
   if (revealedPage !== state.record) revealedPage = "";
   const closed = publicClosedPlace(state);
   main.dataset.layout = readerPageLayout(state, closed);
@@ -105,10 +106,11 @@ function render() {
   else if (c === "agenda" || view === "agenda") { todayCal.expanded = true; overview(); document.getElementById("today-calendar")?.scrollIntoView({ block: "start" }); }
   else if (c) { category(c); tagBarInto(c); }
   else { overview(); if (curHash === "#today-calendar") document.getElementById("today-calendar")?.scrollIntoView({ block: "start" }); }
+  if (!closed && !query && !reviews && reading) recordList(reading, main);
   quietLaterPrimaries(document.getElementById("main"));
   tidyText(document.getElementById("main"));
   document.title = (reviews ? t("Questions & connections") : closed && r ? label(closed) : r ? (pageCovered(byPath(r)) || privateTopicHidden(byPath(r) || {}) ? t("Hidden labelled passage") : byPath(r)?.title || t("Missing page")) : query ? t("Search: ") + query :
-    view === "connections" ? t("Connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
+    view === "connections" ? t("Connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? "Bot" : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes") : view === "activity" ? t("Activity") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : t("Today")) + " · co rem";
   for (const link of document.querySelectorAll("#nav a.active")) link.setAttribute("aria-current", "page");
   const viewKey = r || c || view || (reviews ? "reviews" : query ? "search" : "today");
   if (viewKey !== entranceView) document.querySelectorAll("#main .fresh-label, #main .updated-label, #main .changed-value").forEach(node => node.classList.add("memory-enter"));
@@ -119,12 +121,33 @@ function render() {
 }
 
 // Where you are, in the top bar: the day on Today, the list a record belongs to, or the page's name.
+function recordList(current, main) {
+  if (!["people","orgs","projects","principles","decisions","knowledge"].includes(current.category)) return;
+  const rows = inCategory(current.category);
+  if (rows.length < 2) return;
+  // Bound directory work for large notebooks. The heading always opens the full list.
+  const offset = Math.max(0,rows.findIndex(r => r.path === current.path) - 10);
+  const links = rows.slice(offset,offset + 24).map(r => el("a", {
+    href:href(r), text: privateTopicHidden(r) ? t("Hidden labelled passage") : pageName(r),
+    "aria-current":r.path === current.path ? "page" : null
+  }));
+  const category = label(current.category);
+  main.before(el("nav",{id:"record-list","aria-label":category}, [
+    el("a",{href:categoryHref(current.category),text:category}), ...links]));
+}
+
 function renderCrumb({ record: r, category: c, query, view, reviews }) {
   const page = r && byPath(r);
   const rCat = !page && r ? r.split("/")[0] : "";
-  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "connections" ? t("Connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? t("Bots") : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes")
+  const name = query ? t("Search") : reviews ? t("Questions & connections") : view === "connections" ? t("Connections") : view === "skin-guide" ? t("Skin design guide") : view === "memory" ? t("Memory") : view === "bots" ? "Bot" : view === "open" ? t("To-do") : view === "changes" ? t("Memory changes")
     : view === "activity" || c === "logs" || c === "notes" ? t("Activity") : view === "agenda" ? label("agenda") : view === "graph" || c === "all" ? label("knowledge") : c ? label(c) : rCat && CATEGORY_LABEL[rCat] ? label(rCat) : todayCrumb();
-  document.getElementById("crumb").replaceChildren(page ? el("a", { "data-list-back": "", href: categoryHref(page.category), text: page.category === "notes" ? label("notes") : categoryName(page.category) }) : name);
+  const crumb = document.getElementById("crumb");
+  if (!page && (c || view === "graph" || view === "activity" || view === "changes" || view === "agenda")) {
+    const agenda = view === "agenda" || c === "agenda";
+    crumb.replaceChildren(el("a",{href:agenda ? "#view=open" : "#view=memory", text:"‹ " + (agenda ? t("To-do") : t("Memory"))}));
+    return;
+  }
+  crumb.replaceChildren(page ? el("a", { "data-list-back": "‹ ", href: categoryHref(page.category), text: "‹ " + (page.category === "notes" ? label("notes") : categoryName(page.category)) }) : name);
 }
 function sourceFind(excerpt, quote) {
   const input = el("input", { type: "search", id: "evidence-find-input", "aria-label": t("Find in archived source") });
@@ -664,7 +687,7 @@ function todayActions() {
 }
 function paletteItems() {
   const go = link => () => { location.hash = link; };
-  const pages = [["Today", "#"], ["Waiting on you", "#view=open"], ["Memory changes", "#view=changes"]]
+  const pages = [["Calendar", "#view=agenda"], ["Waiting on you", "#view=open"], ["Memory changes", "#view=changes"]]
     .map(([title, link]) => [t(title), link]).concat(memoryCategories().map(c => [label(c), "#c=" + c]), [[graphT("Knowledge graph"), "#view=graph"]])
     .map(([title, link]) => ({ id: "page:" + link, label: t("Open {page}", { page: title }), hint: t("Page"), run: go(link) }));
   const skinSettings = { id: "skin:settings", label: t("Choose a skin"), hint: t("Settings"), run: () => {
