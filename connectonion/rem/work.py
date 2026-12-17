@@ -89,7 +89,8 @@ def command(root: Path, request: dict, send: Callable | None = None) -> dict:
             path = Path(folder) / "voice.m4a"
             path.write_bytes(audio)
             return asr(path)
-    with maintenance_lock(root):
+    # Wait out a short write without replaying a Bot dispatch.
+    with maintenance_lock(root, wait=3.0):
         if action in ("create", "compose"):
             key, title = request.get("key"), request.get("title")
             if (not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key)
