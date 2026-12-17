@@ -9,3 +9,9 @@ Personal tasks use the same task history as other work. A creation key protects 
 The signed transport and the local helper exercise the same code. Run the REM work, Bot choices and reader API tests before updating the Host.
 
 A task with a Bot, memory links, time or notes uses the owner-only `compose` action. A Host that only supports simple tasks rejects it before writing anything. The Host records the request key, validates local memory paths and passes the task to the chosen Bot. The time is a planning hint, with no scheduled execution. An unconfirmed handoff stays visible and retrying the same key never queues a second turn. Check the conversation for a reply.
+
+## Keep Codex Bot turns out of Recents
+
+The scheduled notebook pass uses `codex exec --ephemeral`. REM Bot chats still need App Server for interactive approvals and steering. The Host now starts each Codex Bot turn with `ephemeral: true` and ignores legacy provider thread IDs. Archiving after a turn would still expose it while running.
+
+REM keeps the conversation. Each turn gets the current card and memory plus up to 32 previous visible messages, capped at 24,000 characters. Older messages stay in REM. The Host adds the transcript just before inference to avoid copying it into each invocation trace. Internal reminders and tool output are excluded. Normal Codex sessions and existing conversations are unchanged.

@@ -11,8 +11,8 @@ A Bot file holds, in our own Agent session structure:
     session {messages, trace, requester, ...}                  its one conversation
     host {status, prompt, result, revision, ...}               the Host's own bookkeeping for that session
 
-At run time the Host converts the file into a native Codex or Claude Code session and resumes it by the native id its
-trace recorded (D9.5); the file stays the long-term record. The Host's SessionStorage reads and writes `bot-<slug>`
+Codex Bot turns use ephemeral threads with recent messages from this file. Claude Code can resume its native id.
+The file stays the long-term record. The Host's SessionStorage reads and writes `bot-<slug>`
 here, so no second copy exists. A role pack (bot_packs/<role>.md) is the template a new Bot is made from; five are
 created on the first pass, the other two on request. A Bot that exists is never rewritten by provisioning.
 """
