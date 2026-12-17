@@ -455,7 +455,7 @@ async def _action(scope, receive, send, root, headers, routes):
     from ...rem.files import RemError
     from ...rem import drafts, threads, translate
     bot_turn = local_bot_sender(routes)
-    if scope["path"] == "/rem/bots" and body.get("action") == "conversation":
+    if scope["path"] == "/rem/bots" and body.get("action") == "conversation" and routes.get("bot_storage") is not None:
         operation = lambda: bot_conversation(routes, body.get("bot"))
     elif scope["path"] == "/rem/task-draft":
         from ...rem import todo
