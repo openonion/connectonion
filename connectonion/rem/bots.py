@@ -268,7 +268,10 @@ def session_view(record, running=False) -> dict:
         if event.get("type") == "provider_invocation" and event.get("invocationId"):
             steps.setdefault(event["invocationId"], {}).update(
                 {key: event[key] for key in ("status", "provider", "currentSummary", "elapsedMs") if key in event})
-    return {"messages": messages, "steps": list(steps.values()), "running": bool(running)}
+    view = {"messages": messages, "steps": list(steps.values()), "running": bool(running)}
+    if not running and getattr(record, "status", None) in ("failed", "interrupted"):
+        view["failed"] = True
+    return view
 
 
 def _migrate_card(root, slug_: str, pack: dict | None, storage=None) -> bool:

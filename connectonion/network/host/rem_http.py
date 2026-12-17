@@ -418,6 +418,10 @@ def bot_conversation(routes, bot: str) -> dict:
         raise RemError("No such Bot")
     active = routes["bot_registry"].get(session_id)
     view = bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"))
+    from ...rem.work import display
+    for message in view["messages"]:
+        if message["role"] == "user":
+            message["text"] = display(message["text"])
     return {**view, "events": todo.bot_events(root, bot), "bot": bot}
 
 
@@ -445,7 +449,7 @@ async def _action(scope, receive, send, root, headers, routes):
         await _reply(send, 415, "application/json required")
         return
     try:
-        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] in ("/rem/draft", "/rem/task-draft") else 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
+        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] in ("/rem/draft", "/rem/task-draft", "/rem/bots") else 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
     except (ValueError, UnicodeDecodeError):
         await _reply(send, 400, json.dumps({"error": "Invalid JSON"}), "application/json")
         return
@@ -460,6 +464,9 @@ async def _action(scope, receive, send, root, headers, routes):
     elif scope["path"] == "/rem/bots" and body.get("action") == "profile":
         from ...rem.bots import owner_profile
         operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"))
+    elif scope["path"] == "/rem/bots" and body.get("action") in ("create", "finish", "reopen", "transcribe"):
+        from ...rem import work
+        operation = lambda: work.command(root, body)
     elif scope["path"] == "/rem/task-draft":
         from ...rem import todo
         action = body.get("action")
@@ -650,7 +657,8 @@ async def _action(scope, receive, send, root, headers, routes):
                     return
                 say = local_bot_sender(routes)
                 from ...rem import task_questions
-                operation = lambda: task_questions.say(root, session_id, text.strip(), say,
+                from ...rem.work import with_files
+                operation = lambda: task_questions.say(root, session_id, with_files(root, text.strip(), body.get("files")), say,
                                                         body.get("task"), body.get("revision"))
             else:
                 registry, storage = routes["bot_registry"], routes["bot_storage"]
@@ -708,7 +716,7 @@ async def _action(scope, receive, send, root, headers, routes):
             or scope["path"] in ("/rem/talk", "/rem/translate-all")
             # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
             or scope["path"] == "/rem/bots" and body.get("action") == "profile" and "edit" not in body
-            or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "session", "say", "remember", "forget") and not result.get("answered")):
+            or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "session", "say", "remember", "forget", "transcribe") and not result.get("answered")):
         if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
             await asyncio.to_thread(owner_changed, root, builds=("live",))
