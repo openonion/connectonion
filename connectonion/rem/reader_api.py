@@ -198,6 +198,9 @@ def _inbox(full: dict) -> dict:
     rows = full.get("today_queue", [])
     active = [r for r in rows if r["bucket"] == "mine" and not r.get("closed")][:24]
     paths = {r["record"] for r in active}
+    # The profile avatar is visible before the directory has been requested.
+    if not full.get("shared") and full.get("owner"):
+        paths.add(full["owner"])
     data = _pick(full, "language timezone your_languages owner_language languages_from shared cover_sets "
                  "categories counts totals owner thread_counts public_thread_counts public_threads_only "
                  "connections ignored_senders task_questions release version")
