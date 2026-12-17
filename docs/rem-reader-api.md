@@ -25,7 +25,9 @@ Match WIKI_RESULT by request_id. On success, result contains the same object as 
 | projects | Project metadata and inferred_projects. The client draws timeline, list and board. |
 | records, people | Page metadata, paged. records accepts category including orgs, skills and sessions. |
 | search | Required query, optional category. Case-insensitive substring over visible title and text. |
-| page | Required record path from a list. Returns record and cited source_context. |
+| page | Required record path from a list. Returns record, cited source_context, and tasks: the Tasks about that page as `{id, title, status, asking, reason}`, open or closed. |
+| todo | What waits on the owner, read live (no generation): `cards`, each `{id, kind, title, question, options, reason, bot, task, revision, asked_at, message}`. `kind` is approval, decision or collaboration; an approval of a night draft adds `draft: {id, version, revision, to, cc, subject, body}`, the words that will go out. Their generation is a token of the answer, not a snapshot to pin. Nothing else is a To Do card: progress and handled threads are not. |
+| history | What the owner answered, newest first, read live: `items`, each `{card, kind, title, answer, answered_by, device, answered_at, task, message}`. Optional before (an answered_at) and limit 1–200. |
 | source | Required record and id. Only an excerpt cited on that page and retained in this generation is available. |
 | graph, changes, agenda, settings | Graph, recent changes, calendar and tasks, or saved preferences. Local-only fields may be absent or null remotely. |
 | shell, details | Existing reader's initial data and deferred metadata as JSON. Merge records by path and load full bodies with page. |
@@ -33,6 +35,17 @@ Match WIKI_RESULT by request_id. On success, result contains the same object as 
 Listings accept limit 1–200 (default 50), offset, query and tag. Responses include items and total. Every data read returns as_of and generation. Send that opaque generation on follow-up reads to prevent mixing editions. On stale (409) reload the first screen. On preparing (503) back off and retry. Invalid input (400), missing content (404) and the OIP size limit (size) require a different request. A cold reader can serve capabilities before its generation exists.
 
 The local session reads data.json. Remote reads only use the Host's remote-data.json and retain its redaction rules. Treat both as private owner data. Requests cannot select a more privileged projection. Edits made outside REM are detected on the scheduled reader tree check. A corrupt generation schedules a rebuild. Sending, approving, changing credentials and running Bots remain outside the reader API.
+
+## Approve a night draft
+
+Approving is the owner's act, not a device's: any device he paired, Mac or phone, may send these two signed frames over the same owner session. A Bot or any other peer is not the owner and is refused with `Owner required`.
+
+| Frame | Fields | Result |
+| --- | --- | --- |
+| REM_DRAFT_APPROVE | request_id, card, draft_id, version, revision, idempotency_key, device (optional label) | `{card, status, release_at, message}`: the reply is held for ten minutes with Undo, as on Today |
+| REM_DRAFT_UNDO | request_id, card, idempotency_key, device | `{card, status: cancelled}`; the card is back on To Do |
+
+The answer comes as `REM_DRAFT_RESULT` with `ok`, and `result` or `error`. Take card, draft_id, version and revision from a `todo` card. A changed draft answers `error: "stale"`: read todo again. A repeated idempotency_key returns the first result and sends nothing twice, so a client may retry a frame it is unsure of with the same key. Both are recorded on the card's Task and appear in history with the device label.
 
 ## Verification
 

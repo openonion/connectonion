@@ -48,11 +48,18 @@ def session_owner(record) -> str | None:
     someone else's session id handed you their conversation (#696).
 
     None for a session stored before this was read -- nobody inherits those.
+
+    A session that many people speak in, or nobody does, names its owner
+    outright: a chat channel's conversation belongs to the chat
+    (`inbox:<provider>:<chat>`) while each turn's requester is whoever sent
+    that message, and a scheduled run belongs to the Host's schedule and has
+    no requester at all. Those were unowned, with an id anyone could compute,
+    so naming the id handed over the chat (#3562).
     """
     if not record or not record.session:
         return None
     requester = record.session.get("requester") or {}
-    return requester.get("address")
+    return record.session.get("owner") or requester.get("address")
 
 
 def _exclusive(path: Path, wait: bool = True, attempts: int = 3000,

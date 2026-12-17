@@ -244,22 +244,26 @@ def _approve(root, ids, *, bodies=None, by='owner', release_at=None, revisions=N
 
 def undo(root, ids):
     with maintenance_lock(root):
-        queue = read_json(state_path(root, 'approvals.json'), {})
-        results = []
-        for key in dict.fromkeys(ids):
-            item = queue.get(key)
-            try:
-                if not item or item['status'] != 'held' or service.now() >= datetime.fromisoformat(item['release_at']):
-                    raise RemError('This send is no longer held')
-                if item.get('receipt'):
-                    drafts.mail_client('outlook').cancel_scheduled(item['receipt']['id'])
-                saved = read_json(drafts.path(root, item['draft_id']), {})
-                if saved.get('version') == item['version'] and saved.get('status') == 'held':
-                    write_json(drafts.path(root, item['draft_id']), {**saved, 'status': 'prepared'})
-                results.append(_save(root, queue, {**item, 'status': 'cancelled'}))
-            except (RemError, ValueError, RequestException, HTTPError, HttpError) as error:
-                results.append({'id': key, 'status': 'error', 'error': str(error)})
-        return {'results': results}
+        return _undo(root, ids)
+
+
+def _undo(root, ids):
+    queue = read_json(state_path(root, 'approvals.json'), {})
+    results = []
+    for key in dict.fromkeys(ids):
+        item = queue.get(key)
+        try:
+            if not item or item['status'] != 'held' or service.now() >= datetime.fromisoformat(item['release_at']):
+                raise RemError('This send is no longer held')
+            if item.get('receipt'):
+                drafts.mail_client('outlook').cancel_scheduled(item['receipt']['id'])
+            saved = read_json(drafts.path(root, item['draft_id']), {})
+            if saved.get('version') == item['version'] and saved.get('status') == 'held':
+                write_json(drafts.path(root, item['draft_id']), {**saved, 'status': 'prepared'})
+            results.append(_save(root, queue, {**item, 'status': 'cancelled'}))
+        except (RemError, ValueError, RequestException, HTTPError, HttpError) as error:
+            results.append({'id': key, 'status': 'error', 'error': str(error)})
+    return {'results': results}
 
 
 def release(root, *, at=None, dispatch=None):
@@ -267,6 +271,8 @@ def release(root, *, at=None, dispatch=None):
     at = at or service.now()
     with maintenance_lock(root):
         _stop_what_changed(root)
+        from .todo import _ensure_locked
+        _ensure_locked(root)  # a night draft becomes its To Do card within a tick (#3765)
         queue = read_json(state_path(root, 'approvals.json'), {})
         ready = [item for item in queue.values() if
                  (item['status'] == 'held' and at >= datetime.fromisoformat(item['release_at']))

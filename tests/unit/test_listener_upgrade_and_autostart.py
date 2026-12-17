@@ -102,6 +102,48 @@ def test_listen_restart_stops_the_old_listener_and_starts_one_in_the_background(
     assert "60001" in capsys.readouterr().out
 
 
+def test_restart_stops_the_lock_holder_when_listen_pid_names_a_gone_pid(monkeypatch):
+    """An older co wrote its pid inside listen.lock, not listen.pid (#3702)."""
+    monkeypatch.setattr(lc, "provider", lambda name: Provider())
+    Inbox("whatsapp").lock.write_text("5150\n", encoding="utf-8")
+    held = iter([4242, None])
+    monkeypatch.setattr(Inbox, "listener_pid", lambda self: next(held, None))
+    killed = []
+
+    def kill(pid, sig):
+        if pid == 4242:
+            raise ProcessLookupError(3, "No such process")
+        killed.append((pid, sig))
+
+    monkeypatch.setattr(lc.os, "kill", kill)
+    started = []
+    monkeypatch.setattr(Inbox, "ensure_listener",
+                        lambda self, settle=0.0: started.append(True) or 60003)
+    monkeypatch.setattr(lc.time, "sleep", lambda s: None)
+    lc.handle_listen("whatsapp", restart=True)
+    assert killed == [(5150, signal.SIGTERM)] and started
+    assert "stopping 5150 from listen.lock" in Inbox("whatsapp").logfile.read_text()
+
+
+def test_restart_says_how_to_stop_a_lock_no_pid_names(monkeypatch, capsys):
+    """Neither listen.pid nor a readable lock names a live listener (#3702)."""
+    monkeypatch.setattr(lc, "provider", lambda name: Provider())
+    monkeypatch.setattr(Inbox, "listener_pid", lambda self: 4242)
+
+    def kill(pid, sig):
+        raise ProcessLookupError(3, "No such process")
+
+    monkeypatch.setattr(lc.os, "kill", kill)
+    started = []
+    monkeypatch.setattr(Inbox, "ensure_listener",
+                        lambda self, settle=0.0: started.append(True) or 60004)
+    with pytest.raises(SystemExit) as stop:
+        lc.handle_listen("whatsapp", restart=True)
+    assert stop.value.code == 1 and started == []
+    printed = capsys.readouterr()
+    assert "4242" in printed.err and "lsof" in printed.err
+
+
 def test_send_starts_the_background_listener_when_none_runs(monkeypatch, capsys):
     p = Provider()
     monkeypatch.setattr(lc, "provider", lambda name: p)

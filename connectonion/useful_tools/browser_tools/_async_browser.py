@@ -839,7 +839,7 @@ class AsyncBrowserCore:
                         **launch_options,
                     )
                     self.playwright = playwright
-                    self.browser = paid_run.closable
+                    self.browser = paid_run.page.context
                     self._paid_run = paid_run
                     if policy is not None and policy.native_preflight is not None:
                         # The paid path gets the same positive control as the
@@ -881,6 +881,8 @@ class AsyncBrowserCore:
                     if policy is not None:
                         raise native_egress_failure() from None
                     raise
+                if paid_run.closable is not self.browser:
+                    return "Attached to the existing WTF Browser session."
                 status = resolution.public_status()
                 price = status.get("interval_usd")
                 cost = (
@@ -2505,6 +2507,7 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
         try:
             await self._operations_idle.wait()
             async with self._lifecycle_lock:
+                attached = self._paid_run is not None and self._paid_run.closable is not self.browser
                 warnings = await self._teardown_unlocked()
         finally:
             async with self._operation_state_lock:
@@ -2512,6 +2515,8 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
                 self._close_complete.set()
         if warnings:
             return "Browser closed with cleanup warnings: " + "; ".join(warnings)
+        if attached:
+            return "Detached from WTF Browser. The app is still open."
         if not was_open:
             # Same words as a client that finds no daemon at all: one state, one sentence.
             return "No browser is open — nothing to close."

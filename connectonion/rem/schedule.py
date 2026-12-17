@@ -571,7 +571,7 @@ def _todos_round(root, moment):
     from .daily import _reserve
     from .files import write_json
     from .service import notebook_zone
-    from .todos import save
+    from .microsoft_todo import save
     try:
         result = save(root, moment, notebook_zone(read_config(root)))
     except Exception as error:  # same background isolation as the calendar snapshot

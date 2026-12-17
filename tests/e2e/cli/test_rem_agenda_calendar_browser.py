@@ -50,7 +50,7 @@ def agenda(tmp_path, monkeypatch):
     from connectonion.rem import weather
     seed_weather(root, weather)  # an invented forecast for the first five days, saved by the night's own code
     # His open to-dos, read in the same step of the night (#3087): Graph's own task objects, invented.
-    from connectonion.rem import todos
+    from connectonion.rem import microsoft_todo as todos
     monkeypatch.setattr(todos, "available", lambda: True)
     monkeypatch.setattr(todos, "google_tasks", lambda: "reconnect")
     monkeypatch.setattr(todos, "todo_tasks", lambda zone: TODOS)

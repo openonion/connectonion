@@ -62,13 +62,50 @@ def get_onboard_requirements(trust_agent) -> dict | None:
     return doors_that_open(onboard, trust_agent.get_self_address())
 
 
-async def handle_onboard_submit(data, send_msg, route_handlers):
+def wrong_recipient(data, route_handlers) -> bool:
+    """True when a signed payload names a recipient that is not this host.
+
+    A payload that names none is still accepted: the Python client signs `to`
+    from this release on, and the TypeScript SDK and older clients do not yet,
+    so refusing a missing `to` would lock them out. A payload that does name
+    one cannot have it removed without breaking the signature, so for every
+    client that signs it a captured message is no good at another agent (#3565).
+    """
+    to = (data.get("payload") or {}).get("to")
+    if to is None:
+        return False
+    # This agent's own address, as CONNECT checks it. (trust_agent's
+    # get_self_address is the owner's, not this agent's.)
+    here = (route_handlers.get("agent_metadata") or {}).get("address")
+    return bool(here) and to != here
+
+
+async def handle_onboard_submit(data, send_msg, route_handlers, conn=None):
     """Handle ONBOARD_SUBMIT message from client. Returns the verified agent_address on success."""
     trust_agent = route_handlers["trust_agent"]
 
     _, agent_address, sig_valid, err = route_handlers["auth"](data, "open")
     if err or not sig_valid:
         await send_msg({"type": "ERROR", "message": err or "invalid signature"})
+        return
+
+    if wrong_recipient(data, route_handlers):
+        await send_msg({"type": "ERROR", "message": "unauthorized: wrong recipient"})
+        return
+
+    # One signature, one onboard, as for CONNECT and the admin routes. Without
+    # this a captured submit could be sent again for its five-minute window,
+    # and an invite that grants a level made each replay worth more (#3565).
+    from ..host.replay import ReplayProtectionError
+    from ..host.ws_router.connect import replay_check_for
+
+    try:
+        already_used = replay_check_for(conn or {}, route_handlers)(data)
+    except ReplayProtectionError:
+        await send_msg({"type": "ERROR", "message": "misconfigured: replay protection unavailable"})
+        return
+    if already_used:
+        await send_msg({"type": "ERROR", "message": "unauthorized: signature already used"})
         return
 
     if trust_agent.is_blocked(agent_address):

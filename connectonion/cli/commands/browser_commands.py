@@ -194,6 +194,7 @@ def handle_browser(args, headless: bool = False, engine_mode: str = "auto") -> i
         # nothing anywhere had said which engine was about to bill (#1510).
         print(
             "⏱  The WTF Browser bills for the session this starts.\n"
+            "   If WTF Browser is already open, check its window for the connection approval prompt.\n"
             "   A site you are already logged into rarely needs it:  "
             "co browser --engine system <verb>",
             file=sys.stderr,

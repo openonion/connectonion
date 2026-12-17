@@ -96,6 +96,56 @@ async def handle_rem_read(data, send_msg, conn, routes):
     await send_msg(response)
 
 
+DRAFT_COMMANDS = ("REM_DRAFT_APPROVE", "REM_DRAFT_UNDO")
+
+
+def _text(value, limit):
+    return isinstance(value, str) and 0 < len(value.encode("utf-8")) <= limit
+
+
+async def handle_rem_draft(data, send_msg, conn, routes):
+    """The owner's yes, or Undo, to a night draft, from any device he paired (#3767).
+
+    Approval is a person's act, so the check is the owner's signature, not the device type. A Bot or any
+    other peer is not the owner and is refused. The idempotency key makes a retried frame harmless.
+    """
+    from ....rem import reader, todo
+    from ....rem.files import RemError
+    from ..auth import authenticated_command_payload
+
+    request = data.get("request_id")
+    if not isinstance(request, str) or not 1 <= len(request) <= 128:
+        return
+    reply = {"type": "REM_DRAFT_RESULT", "request_id": request, "ok": False}
+    owner, trust, root = conn.get("agent_address"), routes.get("trust_agent"), routes.get("rem_root")
+    if (not conn.get("authenticated") or conn.get("session_sync_only") or not owner
+            or not trust or not trust.is_admin(owner) or not root or not root.is_dir()):
+        return await send_msg({**reply, "error": "Owner required"})
+    if not conn.get("signed_commands"):
+        data, error = authenticated_command_payload(
+            data, owner, conn.get("recipient_address"), replay_check_for(conn, routes))
+        if error:
+            return await send_msg({**reply, "error": "Signature required"})
+    kind = data.get("type")
+    device = data.get("device") if _text(data.get("device"), 64) else None
+    fields = ("card", "idempotency_key") + (("draft_id", "version", "revision") if kind == "REM_DRAFT_APPROVE" else ())
+    if (kind not in DRAFT_COMMANDS or data.get("request_id") != request
+            or not all(_text(data.get(field), 256) for field in fields)):
+        return await send_msg({**reply, "error": "Invalid command"})
+    try:
+        if kind == "REM_DRAFT_APPROVE":
+            result = await asyncio.to_thread(
+                todo.approve_draft, root, data["card"], data["draft_id"], data["version"], data["revision"],
+                idempotency_key=data["idempotency_key"], device=device)
+        else:
+            result = await asyncio.to_thread(
+                todo.undo_draft, root, data["card"], idempotency_key=data["idempotency_key"], device=device)
+    except (RemError, OSError, ValueError) as error:
+        return await send_msg({**reply, "error": "stale" if str(error) == "stale" else str(error)})
+    await send_msg({**reply, "ok": True, "result": result})
+    await asyncio.to_thread(reader.owner_changed, root)
+
+
 async def handle_rem_answer(data, send_msg, conn, routes):
     """Signed choice only. Never dispatch a write through WIKI_READ."""
     from ....rem import reader, task_questions

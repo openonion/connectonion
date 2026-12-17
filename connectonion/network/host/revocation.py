@@ -22,9 +22,19 @@ def current_trust_level(trust_agent, address):
     return "admin" if trust_agent.is_admin(address) else level
 
 
-def lost_access(trust_agent, address, granted):
-    """Return (revoked, level): blocked, or now holding less than `granted`."""
-    level = current_trust_level(trust_agent, address)
+def lost_access(trust_agent, address, granted, group=None):
+    """Return (revoked, level): blocked, or now holding less than `granted`.
+
+    A chat-channel sender names the `group` the message came through: their
+    level may be the group's (channel_level), so it is re-read the same way it
+    was granted. Read from the address alone, a member admitted by their group
+    is a stranger and every such turn would be stopped as revoked.
+    """
+    if group is not None:
+        from ..trust.channel import channel_level
+        level = channel_level(address, group, trust_agent._co_dir)
+    else:
+        level = current_trust_level(trust_agent, address)
     revoked = level == "blocked" or TRUST_GRANTS.get(level, 0) < TRUST_GRANTS.get(granted, 0)
     return revoked, level
 
@@ -34,7 +44,8 @@ def stop_turn_when_revoked(trust_agent):
     def check(agent):
         requester = agent.current_session.get("requester") or {}
         address = requester.get("address")
-        if not address or not lost_access(trust_agent, address, requester.get("level"))[0]:
+        if not address or not lost_access(trust_agent, address, requester.get("level"),
+                                          requester.get("group"))[0]:
             return
         Console().print(f"Host: stopped the running turn of {address}; their access was revoked.",
                         markup=False, soft_wrap=True)
