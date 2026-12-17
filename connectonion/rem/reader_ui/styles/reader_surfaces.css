@@ -120,7 +120,7 @@
   background:var(--paper); border-radius:var(--r-card); padding-top:24px;
   min-height:calc(100dvh - 96px);
 }
-#main:has(.hub,.todo-title) { max-width:800px }
+#main:has(.hub,.todo-title,.home-brief) { max-width:800px }
 .todo-title { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px }
 .todo-title h1 { margin:0 }
 .hub-top .hub-find { min-height:44px; border:0; border-radius:var(--r-inner); background:var(--well) }
@@ -180,7 +180,7 @@
 #main.reading::before {box-shadow:none;border:none}
 #main .hero .inv-go:disabled, #main .hero .hero-acts:has(.inv-go:disabled) .snapshot-line {display:none}
 @media(min-width:641px) {
-  :root .stage #main[data-layout]:has(>.hub,>.todo-title) {max-width:800px}
+  :root .stage #main[data-layout]:has(>.hub,>.todo-title,>.home-brief) {max-width:800px}
   .hub .hub-top {display:none}
 }
 @media(min-width:1200px) {

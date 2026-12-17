@@ -237,6 +237,7 @@ function mailMessage(context, quote) {
 }
 // Match original words only; offsets keep whitespace and punctuation intact.
 function spanMatch(text, phrase, wholeWords = false) {
+  if (phrase.trim().length > 60000) return null;
   const pattern = phrase.trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
   const bounded = wholeWords ? "(?<![\\p{L}\\p{N}])" + pattern + "(?![\\p{L}\\p{N}])" : pattern;
   const match = new RegExp(bounded, "iu").exec(text.slice(0, 60000));
@@ -312,7 +313,8 @@ function evidenceSentence(trigger, line) {
   return text.slice(start, end).trim();
 }
 function evidenceLine(trigger) {
-  const line = trigger.closest("li, p, dd, blockquote") || trigger.closest(".focus-head") || trigger.parentElement;
+  if (trigger === document.body) return { text: "", numbers: [] };
+  const line = trigger.closest("li, p, dd, blockquote, .ov-say") || trigger.closest(".focus-head") || trigger.parentElement;
   const copy = (line.querySelector(".focus-statement") || line).cloneNode(true);
   const path = new URLSearchParams((trigger?.hash || location.hash || "").slice(1)).get("r");
   const chips = [...line.querySelectorAll("a.cite")].filter(chip => new URLSearchParams(chip.hash.slice(1)).get("r") === path);

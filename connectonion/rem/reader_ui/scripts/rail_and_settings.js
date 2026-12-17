@@ -107,10 +107,13 @@ const CATEGORY_ICON = { agents: "agent", devices: "layers", bots: "bot", knowled
 // then the name is one hover away and in the accessible name, which starts with the word you see (WCAG 2.5.3:
 // saying "Orgs" finds Orgs · Organisations). The phone sheet reads data-name.
 // #3783: a place stays reachable even when its list is empty.
+function railHas(key) {
+  return key !== "open" || !REM.shared || threadEntries().length > 0;
+}
 function railPlaces() {
   return [["open", "list-todo", uiLanguage === "en" ? "To Do" : t("To-do"), "#view=open", undefined, 0],
     ["bots", "chat", "Bot", "#view=bots", undefined, 0],
-    ["memory", "recall", t("Memory"), "#view=memory", undefined, 0]];
+    ["memory", "recall", t("Memory"), "#view=memory", undefined, 0]].filter(([key]) => railHas(key));
 }
 function railPlace(key) {
   if (key === "today" || key === "agenda") return "open";

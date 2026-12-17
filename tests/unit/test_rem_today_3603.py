@@ -167,6 +167,8 @@ def test_home_opens_the_week_and_shares_its_rows_with_to_do(tmp_path):
     html_path.write_text(rem_reader.render(root, local=True), encoding="utf-8")
     pw, browser, page = _open_rendered(html_path, 1440, 900)
     try:
+        page.goto(page.url + "#view=today")
+        page.locator(".home-brief").wait_for()
         page.locator(".home-meetings .home-link").click()
         assert page.locator("#today-calendar .agenda-week").is_visible()
         page.locator(".home-meetings .home-link").click()
