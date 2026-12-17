@@ -32,6 +32,8 @@ def test_opening_a_row_that_shares_a_topic_keeps_the_page_and_opens_its_thread(t
 
     pw, browser, page = _open_rendered(html_path, 1440, 900)
     try:
+        page.goto(page.url + "#view=today")
+        page.locator(".home-brief").wait_for()
         rows = page.locator(".home-waiting .waiting-row")
         assert rows.count() == 2
         first = rows.first.locator(".waiting-subject")

@@ -1,6 +1,9 @@
 Icons in the REM reader (connectonion/rem/reader.html, the ICONS map)
 
-Every picture in ICONS is copied from one of two published sets; none is drawn by hand.
+OpenOnion Design supplies the Recall F mark and the CK memory category artwork.
+   recall -> OpenOnion-Recall-F
+
+Other pictures in ICONS are copied from the two published sets below.
 The path data is the published file's, with two mechanical changes: Lucide's <rect> elements
 are written as the same rectangle in path form (the reader's style sheet owns every radius
 attribute), and the reader's own style sheet sets the stroke (1.75 wide, round caps and joins).

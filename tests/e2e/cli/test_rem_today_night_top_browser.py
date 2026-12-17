@@ -47,7 +47,7 @@ MIXED_NIGHT = """() => {
 @pytest.mark.parametrize("night", [BUSY_NIGHT, STUCK_NIGHT, MIXED_NIGHT], ids=["busy", "stuck", "mixed"])
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 def test_night_diagnostics_are_absent_from_home(browser, tmp_path, monkeypatch, width, height, night):
-    page = _page(browser, _open(tmp_path, monkeypatch), width, height, phone=width == 390)
+    page = _page(browser, _open(tmp_path, monkeypatch), width, height, route="#view=today", phone=width == 390)
     page.evaluate(night, isolated_context=False)
     home = page.locator(".home-brief")
     assert home.is_visible()

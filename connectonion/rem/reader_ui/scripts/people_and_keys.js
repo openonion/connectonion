@@ -61,7 +61,7 @@ function activityView() {
   main.textContent = "";
   main.appendChild(el("div", { class: "mobile-back" }, [el("a", { href: "#" }, ["← " + t("Contents")])]));
   main.appendChild(el("div", { class: "eyebrow", text: t("Activity") }));
-  main.appendChild(el("h1", { text: t("Activity") }));
+  main.appendChild(el("h1", { text: uiLanguage === "zh" ? "复盘" : "Reviews" }));
   main.appendChild(el("p", { class: "lede", text: t("What co rem did on each run: what it read, the pages it changed, and the ones it would not write.") }));
   main.appendChild(nightBand(false));
   const runs = REM.logs || [];
@@ -635,7 +635,7 @@ function profileCard(r) {
   // labels are the card's tooltip, not a line of "not found".
   const flat = PROFILE_GROUPS.flatMap(([name]) => rows[name] || []);
   if (!flat.length) return null;
-  const list = el("dl", { class: "pc-list" }, flat.map(row => {
+  const facts = flat.map(row => {
     const values = row.values.map(value => value.node || profileValue(value.item, r, row.label, value.copy));
     const dd = el("dd", { class: "pc-v" }, values.slice(0, 2));
     if (values.length > 2) {
@@ -644,9 +644,16 @@ function profileCard(r) {
       dd.append(more);
     }
     return el("div", { class: "pc-row" }, [el("dt", { class: "pc-k", text: t(row.label) }), privateFallback(dd)]);
-  }));
+  });
+  const primary = [], more = [];
+  const contact = ["Email","Phone","Handles","Discord","Their agent"];
+  flat.forEach((row,i) => (contact.includes(row.label) ? primary : more).push(facts[i]));
+  const list = el("dl", {class:"pc-list"}, primary.length ? primary : more);
+  const secondary = primary.length && more.length ? el("details", {class:"more-facts"}, [
+    el("summary", {text: uiLanguage === "zh" ? "更多资料" : t("More")}),
+    el("dl", {class:"pc-list"}, more)]) : null;
   const title = missing.length ? t(missing.length === 1 ? "1 fact not found" : "{n} facts not found", { n: missing.length }) + ": " + missing.map(label => t(label)).join(" · ") : null;
-  return el("div", { class: "pcard", role: "group", "aria-label": t("Facts"), ...(title ? { title } : {}) }, [list]);
+  return el("div", { class: "pcard", role: "group", "aria-label": t("Facts"), ...(title ? { title } : {}) }, [list,secondary]);
 }
 // One value: email, phone and handle copy on a click and say so; everything else reads as the fact card does.
 // Its sources are small numbers after it; a labelled value hides with the labelled passages.

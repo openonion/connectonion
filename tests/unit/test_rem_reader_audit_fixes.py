@@ -78,18 +78,30 @@ def _go(tab, fragment, level=None):
     tab.wait_for_timeout(300)
 
 
-def test_a_narrow_today_row_reads_its_ask_on_two_lines_with_no_room_held_for_hover(browser, reader_file):
+def test_a_narrow_todo_row_reads_its_ask_on_two_lines_with_no_room_held_for_hover(browser, reader_file):
     tab = _open(browser, reader_file, width=390, height=844)
-    # Today's line is the Waiting-for-you row since #3603, so the ask is its .what: the same promise, on the shared row.
-    tab.wait_for_selector(".today-brief .today-row .what")
-    ask = tab.evaluate("""() => { const node = document.querySelector('.today-brief .today-row .what'), style = getComputedStyle(node);
+    tab.wait_for_selector(".todo-title")
+    tab.wait_for_selector(".waiting-list .waiting-row .waiting-subject")
+    ask = tab.evaluate("""() => { const node = document.querySelector('.waiting-list .waiting-row .waiting-subject'), style = getComputedStyle(node);
       return { pad: style.paddingRight, clamp: style.webkitLineClamp, space: style.whiteSpace,
                room: node.clientWidth - parseFloat(style.paddingRight), over: document.documentElement.scrollWidth - innerWidth }; }""")
     assert ask["pad"] == "0px" and ask["room"] >= 280, ask      # it was 252px of padding in a 324px line
     assert ask["clamp"] == "2" and ask["space"] == "normal", ask
     assert ask["over"] <= 0, ask
     # No verbs sit over the words on a narrow screen that has a pointer: the row's reserved place is given back.
-    assert tab.evaluate("getComputedStyle(document.querySelector('.today-brief .today-row .bau-hover-acts')).display") == "none"
+    for row in tab.locator(".waiting-list .waiting-row").all():
+        text = row.locator(".waiting-subject").bounding_box()
+        for button in row.locator(".waiting-check,.waiting-action").all():
+            assert button.bounding_box()["y"] + button.bounding_box()["height"] <= text["y"] + 1
+    assert tab.locator("#tabbar a").count() == 3
+    tab.locator("#tabbar a[href='#view=memory']").click()
+    tab.locator(".hub-link[href='#c=people']").click()
+    tab.locator('#main a[href^="#r="]').first.click()
+    tab.wait_for_selector(".person-head")
+    assert not tab.locator("#record-list").is_visible()
+    tab.set_viewport_size({"width": 1440, "height": 900})
+    tab.wait_for_selector("#record-list a[aria-current=page]")
+    assert tab.locator("#record-list").bounding_box()["x"] < tab.locator("#main").bounding_box()["x"]
 
 
 def test_a_row_the_owner_uncovered_stays_uncovered_until_he_covers_everything_again(browser, reader_file):

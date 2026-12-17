@@ -26,7 +26,8 @@ def _light_tokens() -> dict:
 
 def test_openonion_paper_distinguishes_page_from_raised_surfaces():
     tokens = _light_tokens()
-    assert tokens["--canvas"] == tokens["--paper"] == "#fdfbf7"
+    assert tokens["--canvas"] == "#e9ecf0"
+    assert tokens["--paper"] == "#ffffff"
     assert tokens["--rail-bg"] == tokens["--raised"] == "#ffffff"
 
 
@@ -103,10 +104,12 @@ def test_hover_and_more_keep_the_waiting_row_in_place(tmp_path):
 
 EDGES = """() => {
   const main = document.querySelector('#main'), stage = document.querySelector('.stage').getBoundingClientRect();
+  const list = document.querySelector('#record-list');
+  const leftEdge = list?.offsetWidth ? list.getBoundingClientRect().right : stage.left;
   const content = main.querySelector('.quiet-todo, .home-brief');
   const boxes = (content ? [content] : [...main.querySelectorAll(':scope > *, :scope > * > *')]).map(e => e.getBoundingClientRect()).filter(r => r.width > 1);
   const before = main.classList.contains('reading') ? getComputedStyle(main, '::before') : null;
-  return { left: Math.min(...boxes.map(r => r.left)) - stage.left, right: stage.right - Math.max(...boxes.map(r => r.right)),
+  return { left: Math.min(...boxes.map(r => r.left)) - leftEdge, right: stage.right - Math.max(...boxes.map(r => r.right)),
            stage: getComputedStyle(document.querySelector('.stage')).backgroundColor,
            sheetLeft: before ? parseFloat(before.left) : null };
 }"""
@@ -120,11 +123,11 @@ def test_each_page_decides_what_its_right_half_is_for(tmp_path):
         page.locator(".quiet-todo .waiting-row").first.wait_for()
         waiting = page.evaluate(EDGES)
         assert abs(waiting["left"] - waiting["right"]) <= 24, waiting
-        assert "rgb(25" in waiting["stage"], waiting  # 253..255 on every channel
+        assert waiting["stage"] == "rgb(233, 236, 240)", waiting
         assert page.locator(".quiet-todo .waiting-row").first.evaluate(
             "e => getComputedStyle(e).borderTopStyle === 'solid' && parseFloat(getComputedStyle(e).borderTopWidth) >= 1")
         # Home now shares the centered reading width and scrolls its sections in order.
-        page.goto(html.as_uri() + "#")
+        page.goto(html.as_uri() + "#view=today")
         page.locator(".home-results").wait_for()
         home = page.evaluate(EDGES)
         assert abs(home["left"] - waiting["left"]) <= 1 and abs(home["right"] - waiting["right"]) <= 1

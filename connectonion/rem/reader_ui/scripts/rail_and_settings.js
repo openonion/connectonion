@@ -3,7 +3,7 @@ function route() {
   const hash = typeof location !== "undefined" ? location.hash : "";
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   return { record: params.get("r"), category: params.get("c"), query: params.get("q"), related: params.get("related") || "", heading: params.get("h"),
-    view: params.get("view"), task: params.get("task"), project: params.get("project"), reviews: params.has("reviews"),
+    view: !hash || hash === "#" ? "open" : params.get("view"), task: params.get("task"), project: params.get("project"), reviews: params.has("reviews"),
     ...Object.fromEntries(["find", "agent", "when", "from", "to", "person", "tag", "outcome", "dir", "item"].map(key => [key, params.get(key) || ""])) };
 }
 function railActive() {
@@ -31,6 +31,7 @@ function nightlyUpdatesOff() {
 // Strokes come from .ic, never from here, and a Lucide rect is the same shape as a path, because the sheet owns
 // every radius attribute. connectonion/_licenses/rem-reader-icons.txt lists each key's source.
 const ICONS = {
+  recall: '<path d="M21 16.8C17.5 22.1 10.1 22.8 5.5 18.3C.2 13.1 2.8 3 11.7 3C19.1 3 22.3 10.2 18 14.4C14.2 18.2 7.8 16.5 7.8 11.9C7.8 8.6 11.8 7.2 13.8 9.3Q15 10.6 14.1 12"/>',
   "arrow-left": '<path d="M20 12H4m7-7-7 7 7 7"/>',
   "arrow-up": '<path d="M12 20V4m-7 7 7-7 7 7"/>',
   house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -105,41 +106,34 @@ const CATEGORY_ICON = { agents: "agent", devices: "layers", bots: "bot", knowled
 // [key, picture, name, link, word, group]. The word is the name unless the English name is wider than the cell;
 // then the name is one hover away and in the accessible name, which starts with the word you see (WCAG 2.5.3:
 // saying "Orgs" finds Orgs · Organisations). The phone sheet reads data-name.
-// The logo is Home (owner, 2026-12-11: "首页应该跟我们的 Logo 合成一个，点击 Logo 就是首页"), so the rail's first place
-// is the To-do list ("我们的第一个标签应该是 To Do List"), then Bots and Memory.
-function homePlace() { return ["today", "house", t("Home"), "#", undefined, 0]; }
-function railPlaces(active) {
-  return [["open", "list-todo", t("To-do"), "#view=open", undefined, 0],
-    ["bots", "bot", t("Bots"), "#view=bots", undefined, 0],
-    ["memory", "brain", t("Memory"), "#view=memory", undefined, 0]].filter(([key]) => railHas(key));
-}
-// Which places show (owner, 2026-12-07, 2026-12-10): Memory and Bots always, Bots' empty state saying how Bots come;
-// Home and the To-do list once anything has waited on you (a thread or a task, open or done, so clearing every ask
-// keeps them and their empty states).
+// #3783: a place stays reachable even when its list is empty.
 function railHas(key) {
-  if ((key === "today" || key === "open") && connectionTasks().length) return true;
-  return key === "today" || key === "open" ? threadEntries().length > 0 : true;
+  return key !== "open" || !REM.shared || threadEntries().length > 0;
 }
-// Which place holds a route (#3707): Today is Home, lit on the logo; what waits on you is the To-do list; our Bots
-// are Bots; agent sessions are memory like everything else the notebook knows; Keys, devices and agents are
-// machinery in Settings and light no place, like search and the skin guide.
-const BOT_KEYS = ["bots"], NO_PLACE = ["today", "open", "keys", "devices", "agents", "search", "skin-guide", "connections"];
+function railPlaces() {
+  return [["open", "list-todo", uiLanguage === "en" ? "To Do" : t("To-do"), "#view=open", undefined, 0],
+    ["bots", "chat", "Bot", "#view=bots", undefined, 0],
+    ["memory", "recall", t("Memory"), "#view=memory", undefined, 0]].filter(([key]) => railHas(key));
+}
 function railPlace(key) {
-  return BOT_KEYS.includes(key) ? "bots" : NO_PLACE.includes(key) ? key : "memory";
+  if (key === "today" || key === "agenda") return "open";
+  return ["bots","open","keys","devices","agents","skin-guide","connections"].includes(key) ? key : "memory";
 }
-// Memory and Bots as pages (#3669): what used to be rail places, in the rail's old order, by the rail's old rule:
-// People, Organisations, Projects, Knowledge and Skills are always listed, so their empty states stay one click
-// away; the categories that came later show once they hold a page. Memory changes closes Memory, as raw material
-// closed the rail.
-const MEMORY_SECTIONS = [["people", "orgs", "projects"], ["knowledge", "decisions", "principles", "opportunities", "works"], ["skills", "sessions"]];
-const HUB_ICON = { people: "users", orgs: "building-2", projects: "folder", skills: "zap" };
-const HUB_FILLED = ["decisions", "principles", "opportunities", "works", "sessions"];
+// The last section leads to the existing run history, not to a new record store.
+const MEMORY_SECTIONS = [["people","orgs","opportunities"], ["sessions","decisions","principles"],
+  ["projects","works","knowledge"], ["skills","reviews"]];
+const STAMPS = ["people","orgs","projects","knowledge","decisions","principles","opportunities","works","graph","skills","sessions","reviews"];
 function hubLink(c) {
-  return el("a", { href: "#c=" + c, class: "hub-link" }, [icon(HUB_ICON[c] || CATEGORY_ICON[c] || "doc"),
-    el("span", { class: "hub-name", text: label(c) }), el("span", { class: "hub-n", text: String(inCategory(c).length) })]);
+  const review = c === "reviews";
+  const name = review ? (uiLanguage === "zh" ? "复盘" : "Reviews") : c === "sessions" && uiLanguage === "zh" ? "会话" : label(c);
+  const link = review ? "#view=activity" : c === "knowledge" ? "#c=knowledge&view=entries" : "#c=" + c;
+  const count = review ? "" : String(inCategory(c).length);
+  return el("a", {href:link, class:"hub-link", }, [
+    el("span", {class:"memory-stamp","aria-hidden":"true",style:"background-position-x:" + STAMPS.indexOf(c) * 100 / 11 + "%"}), el("span",{class:"hub-name", text:name}),
+    count && el("span",{class:"hub-n",text:count})]);
 }
 function hubPage(title, groups, top = [], tail = []) {
-  const sections = groups.map(group => group.filter(c => memoryCategories().includes(c) && (!HUB_FILLED.includes(c) || inCategory(c).length)).map(hubLink))
+  const sections = groups.map(group => group.filter(c => !REM.shared || memoryCategories().includes(c) || (c === "reviews" && REM.logs?.length)).map(hubLink))
     .concat(tail.length ? [tail] : []).filter(links => links.length);
   document.getElementById("main").replaceChildren(el("div", { class: "hub" }, [el("h1", { text: title }), ...top,
     ...sections.map(links => el("nav", { class: "hub-section", "aria-label": title }, links))]));
@@ -149,20 +143,14 @@ function memoryHub() {
   find.onkeydown = event => { if (event.key === "Enter" && find.value.trim()) location.hash = "q=" + encodeURIComponent(find.value.trim()); };
   const graph = el("a", { href: "#view=graph", class: "hub-graph" }, [icon("activity"), el("span", { text: t("Knowledge graph") })]);
   const changes = el("a", { href: "#view=changes", class: "hub-link" }, [icon("activity"), el("span", { class: "hub-name", text: t("Memory changes") })]);
-  const recent = weekChanges().slice(0, 3);
-  const activity = ["projects", "people"].flatMap(c => [...inCategory(c)].sort(byActivity).slice(0, 2));
-  const link = (row, detail) => el("a", {class: "memory-recent", href: href(row)}, [
-    el("strong", {text: row.title}), el("span", {text: detail})]);
-  const top = [el("div", {class: "hub-top"}, innerWidth <= 860 ? [find, graph] : [graph])];
-  if (recent.length) top.push(el("h2", {text: t("Pages updated this week")}),
-    ...recent.map(({r, day}) => link(r, day)));
-  if (!activity.length && !recent.length && !REM.shared)
+  const top = [el("div", {class:"hub-top"}, [find])];
+  if (!REM.shared && !REM.records.length)
     top.push(el("a", {class:"btn-line", href:"#view=connections", text:t("Connect a source to start building memory") + " →"}));
-  top.push(changes);
-  if (activity.length) top.push(el("h2", {text: t("Recent activity")}),
-    ...activity.map(r => link(r, label(r.category))));
-  top.push(el("h2", {text: t("Browse memory")}));
   hubPage(t("Memory"), MEMORY_SECTIONS, top);
+  const hub = document.querySelector("#main .hub");
+  if (!REM.shared || REM.logs?.length) hub.append(el("details", {class:"memory-history"}, [
+    el("summary",{text:t("More")}), graph, changes]));
+
 }
 // Each card opens one conversation. Task decisions are shared with To-do.
 function botId(r) { return r.path.replace(/\.md$/, ""); }
@@ -208,7 +196,7 @@ function botsHub() {
       const reply = await hostPost("/rem/bots", { action: "provision" });
       if (reply.ok) botsArrive(); else { make.disabled = false; make.textContent = reply.error || t("Could not do that. Try again."); }
     };
-    main.replaceChildren(el("div", { class: "hub bots" }, [el("h1", { text: t("Bots") }), el("div", { class: "bots-empty" }, [
+    main.replaceChildren(el("div", { class: "hub bots" }, [el("h1", { text: "Bot" }), el("div", { class: "bots-empty" }, [
       el("p", { text: t("No Bots yet. REM creates them on its first pass: a chief of staff and four specialists.") }),
       liveHere() ? make : el("p", { class: "bots-how" }, [t("To create them now:") + " ", el("code", { text: "co rem bots provision" })])])]));
     return;
@@ -315,7 +303,8 @@ function botChat(r, name) {
   const who = el("button", {type: "button", class: "bot-who", "aria-expanded": "false", "aria-controls": "bot-profile",
     title: t("Profile")}, [el("h1", {text: name}), el("span", {class: "bot-sub", text: name === r.title.split(" · ")[1] ? "" : r.title.split(" · ")[1] || ""})]);
   who.onclick = () => { panel.hidden = !panel.hidden; who.setAttribute("aria-expanded", String(!panel.hidden)); };
-  const face = el("span", {class: "bot-face" + (r.bot?.running ? " working" : "")}, [botAvatar(r)]);
+  const face = el("button", {type:"button", "aria-label":t("Profile"), "aria-controls":"bot-profile", class: "bot-face" + (r.bot?.running ? " working" : "")}, [botAvatar(r)]);
+  face.onclick = () => who.click();
   const gear = el("button", {type: "button", class: "ibtn", title: t("Bot settings"), "aria-label": t("Bot settings")}, [icon("settings")]);
   gear.onclick = () => {
     if (!panel.hidden && panel.querySelector(".bot-settings").open) return who.click();
@@ -609,16 +598,11 @@ function renderRail(routeKey) {
       ...(current ? { "aria-current": "page" } : {}) }, picture, name, word,
       key === "open" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null);
   });
-  // The mark is Home and is lit there; with no Home yet, it opens Memory, the place that is always there.
-  const brand = document.querySelector(".rail .brand"), home = railHas("today");
-  brand?.setAttribute("href", home ? "#" : "#view=memory");
-  if (home && active === "today" && !ownerOpen) brand?.setAttribute("aria-current", "page");
-  else brand?.removeAttribute("aria-current");
+  document.querySelector(".rail .brand")?.setAttribute("href", "#view=open");
   nav.replaceChildren(...cells, ...railMore([], active));
   fitRail();
   renderRailEnd(ownerOpen, ["skin-guide", "connections"].includes(routeKey));
-  // The phone has no rail mark, so its tab bar names Home first.
-  renderTabbar(ownerOpen ? "owner" : active, (railHas("today") ? [homePlace()] : []).concat(places).slice(0, 4), mine);
+  renderTabbar(ownerOpen ? "owner" : active, places, mine);
   renderLangToggle();
   renderPrivacyControl();
   renderDisplayMenu();
@@ -642,23 +626,25 @@ function renderRailEnd(ownerOpen, skinGuideOpen) {
   // A notebook with no owner page yet has no face: handing replaceChildren `undefined` printed the word.
   end.replaceChildren(...[settings, link].filter(Boolean));
 }
-// Phone (D-123): the rail and the ⌘K bar give way to a floating tab bar: 今天 · 等你 · 人物 · 搜索 · 更多.
+// Search and account controls belong above the page, never in the three tabs.
 function renderTabbar(active, places, mine) {
-  const bar = document.getElementById("tabbar"), toggle = bar.querySelector(".nav-toggle");
+  const bar = document.getElementById("tabbar"), toggle = document.querySelector(".nav-toggle");
   const tabs = places.map(([key, picture, name, link]) => el("a", {
     href: link, class: "tab" + (active === key ? " active" : ""), "aria-current": active === key ? "page" : null,
     "aria-label": key === "open" && mine ? name + " · " + mine : name
   }, [icon(picture), key === "open" && mine ? el("span", { class: "n", text: String(mine) }) : null, el("span", { text: name })]));
-  const search = el("button", { type: "button", class: "tab tab-search", "aria-current": active === "search" ? "location" : null }, [icon("search"), el("span", { text: t("Search") })]);
+  const search = el("button", { type: "button", class: "tab tab-search", "aria-label":t("Search"), "aria-current": active === "search" ? "location" : null }, [icon("search"), el("span", { text: t("Search") })]);
   search.onclick = () => { document.body.classList.add("searching"); document.getElementById("q").focus(); };
   const close = dismissControl("ibtn", { existing: document.querySelector(".rail-dismiss") });
   close.onclick = () => { closeNav(); toggle.focus(); };
   bar.setAttribute("aria-label", t("Tabs"));
-  toggle.replaceChildren(icon("ellipsis"), el("span", { text: t("More") }));
-  toggle.classList.add("tab");
+
   if (active === "search" || places.some(([key]) => key === active)) toggle.removeAttribute("aria-current");
   else toggle.setAttribute("aria-current", "location");
-  bar.replaceChildren(...tabs, search, toggle);
+  bar.replaceChildren(...tabs);
+  document.getElementById("phone-search").replaceChildren(search);
+  toggle.setAttribute("aria-label",t("Settings"));
+  toggle.replaceChildren(icon("settings"));
 }
 // Keys, devices and agents are machinery (#3669, #3707): Settings holds the way to them, the rail does not. Agents
 // get a row once they have a page; keys and devices always, so their empty pages stay one step away.

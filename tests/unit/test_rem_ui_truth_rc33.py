@@ -173,6 +173,8 @@ def test_3479_write_full_screen_visible_on_today_reply_cards_all_skins_and_mobil
 
     pw, browser, page = _open_rendered(html_path, 1440, 900)
     try:
+        page.goto(page.url + "#view=today")
+        page.locator(".home-brief").wait_for()
         page.evaluate(
             """async () => {
               await loadDetails();
@@ -290,6 +292,8 @@ def test_3439_3438_3437_3364_browser_truthfulness_end_to_end(tmp_path, monkeypat
 
     pw, browser, page = _open_rendered(html_path, 1440, 900)
     try:
+        page.goto(page.url + "#view=today")
+        page.locator(".home-brief").wait_for()
         # ---- 1. #3439: Elapsed same-day appointment draft is demoted below current item & marked needs-recheck ----
         page.evaluate(
             """async () => {
