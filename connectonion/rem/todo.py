@@ -73,9 +73,47 @@ def _card(root, task):
               'message': fields.get('message') or f"{task['id']}#{card['q']}"}
     if fields.get('draft_id'):
         saved, result['draft'] = _draft(root, fields)
+        result['overview_title'] = saved.get('overview_title')
         if saved.get('status') != 'prepared' or saved.get('version') != fields['version']:
             return None   # held for sending, or gone: approved on another page, or the night will ask again
     return result
+
+
+def _short_title(value):
+    """Only a short, single action may replace a subject on the overview."""
+    if not isinstance(value, str) or '@' in value or '://' in value or '【' in value:
+        return ''
+    text = ' '.join(value.split())
+    return text if len(text) <= 42 and sum(2 if ord(c) > 255 else 1 for c in text) <= 44 else ''
+
+
+def save_overview_titles(root, titles):
+    """Backfill legacy drafts by exact mail revision without editing mail or task history."""
+    with maintenance_lock(root):
+        path = state_path(root, 'todo-titles.json')
+        active = {c['draft']['revision'] for c in todo(root) if c.get('draft')}
+        if not set(titles) <= active or not all(_short_title(v) for v in titles.values()):
+            raise RemError('Check the title length and refresh the drafts.')
+        labels = read_json(path, {}) | titles
+        write_json(path, {r: _short_title(labels[r]) for r in active if r in labels})
+
+
+def _overview(card, labels, zh):
+    draft = card.get('draft')
+    if not draft:
+        return _short_title(card['title']) or card['title']
+    generic = '确认回信草稿' if zh else 'Review reply'
+    if draft.get('private'):
+        return generic
+    title = _short_title(labels.get(draft['revision'])) or _short_title(card.get('overview_title'))
+    if title:
+        return title
+    # Old drafts may have no title. Never expose a whole address or a relay token.
+    name = str(draft.get('to', '')).split('@')[0].split('.')[0]
+    if name.isalpha() and len(name) <= 14 and name.lower() not in ('express', 'info', 'support', 'noreply'):
+        name = name.capitalize()
+        return f'确认给 {name} 的回信' if zh else f'Reply to {name}'
+    return generic
 
 
 def todo(root):
@@ -94,6 +132,11 @@ def todo(root):
             if original and saved.get('version') == envelope['version']:
                 envelope['original'] = {k: original[k] for k in ('sender','time','subject','excerpt','truncated','level')
                                         if k in original}
+    from .languages import owner_language
+    labels = read_json(state_path(root, 'todo-titles.json'), {})
+    zh = (owner_language(root) or '').startswith('zh')
+    for card in cards:
+        card['overview_title'] = _overview(card, labels, zh)
     return sorted(cards, key=lambda card: card['asked_at'])
 
 

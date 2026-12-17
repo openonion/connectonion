@@ -280,6 +280,9 @@ def prepare(root, row, config, *, directory):
               + f'The material is {material}; the owner reads {native_name(language)} ({language}): write gist, why '
               'and every 【需要你：…】 slot in it, even when the thread and the body are in another language; '
               'the body follows the skill\'s language rule (the thread\'s language unless the table says otherwise). '
+              'Include overview_title in the owner language, a short action for the To Do list. '
+              'Name the decision and person or topic, e.g. “Confirm Tuesday with Sarah”. '
+              'Use at most 18 Chinese characters or 40 Latin characters. No addresses, subject prefixes or reasons. '
               + today_note(root) + ' '
               f'Write JSON to {candidate} as the skill says. Never send or contact anyone. Reply DONE.')
     return {'row': row, 'person': identities['person'], 'verdict': read_json(directory / 'verdict.json', {}),
@@ -429,7 +432,7 @@ def check(task, output):
     his_choice = (named.get('topic') in task.get('auto_topics', []) and verdict == 'reply'
                   and '【需要你' not in body and not needs_owner)
     send = 'now' if his_choice else _check_send(task, value, body, needs_owner)
-    notes = {key: value[key].strip() for key in ('gist', 'why') if isinstance(value.get(key), str) and value[key].strip()}
+    notes = {key: value[key].strip() for key in ('gist', 'why', 'overview_title') if isinstance(value.get(key), str) and value[key].strip()}
     return {key: val for key, val in task['row'].items() if key not in ('material', 'obligations')} | {
         'body': body, 'sources': value['sources'], 'verdict': verdict, 'send': send, 'needs_owner': needs_owner} | notes | named
 
@@ -635,6 +638,7 @@ def save_mail(root, draft_id, edit):
             saved[key] = ",".join(addresses)
         if not re.fullmatch(r"[^\r\n]+", edit.get("subject", "")) or not edit.get("body", "").strip():
             raise RemError("Enter a subject and a message")
+        saved.pop("overview_title", None)  # The writer described the previous envelope.
         saved.update(subject=edit["subject"], body=edit["body"], files=_review_files(root, saved, edit.get("files", [])),
                      send="owner", reviewed=True)
         write_json(path(root, draft_id), saved)
