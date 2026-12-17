@@ -26,7 +26,7 @@ def test_chinese_home_and_to_do(browser, tmp_path, monkeypatch, width, height):
 
     monkeypatch.setattr(rail, "_notebook", busy_week)
     monkeypatch.setattr("connectonion.rem.today.notebook_today", lambda root: FROZEN.date())
-    page = _page(browser, _open(tmp_path, monkeypatch), width, height, phone=width == 390)
+    page = _page(browser, _open(tmp_path, monkeypatch), width, height, route="#view=today", phone=width == 390)
     page.evaluate("""() => {
       setInterfaceLanguage('zh');
       const day = agToday();
