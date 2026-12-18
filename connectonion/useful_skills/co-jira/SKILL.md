@@ -9,8 +9,10 @@ Read `co jira --help` and the selected leaf help before executing. For an
 answer-only request, explain the command without executing tools.
 
 Use verify for connection, projects for accessible project keys, issues for
-known keys, changes for a selected project's changed items, and show for one
-live issue. Keep an explicit --env-file selector on every command.
+known keys, changes for what changed (by default the issues the user is
+involved in), and show for one live issue. If a command was run with
+`co --env-file PATH`, keep that selector on every later command; otherwise
+add none.
 
 Never guess project or issue keys. changes needs --since with a timezone;
 without --project it reads the issues the user is involved in, with --project

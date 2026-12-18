@@ -968,6 +968,7 @@ def _show_item(detail: dict) -> dict:
                                    "co notion show 1f2e3d4c5b6a79881726354433221100 --json")
 @_reported
 def show(target: str = typer.Argument(..., help=PAGE_HELP),
+         listing: Optional[str] = typer.Option(None, "--listing", help=LISTING_HELP),
          as_json: bool = typer.Option(False, "--json", help=SHOW_JSON_HELP)):
     """Show one page as it is now, as co notion page does; --json gives the shape REM reads. Read-only.
 
@@ -977,7 +978,7 @@ def show(target: str = typer.Argument(..., help=PAGE_HELP),
     its last edit, so a reader can tell it changed since it was cited. A page
     deleted or no longer shared exits 1. Changes nothing in Notion.
     """
-    detail = api.read_page(target)
+    detail = api.read_page(_ref(target, listing))
     if as_json:
         _dump(_show_item(detail))
         return _tip(f"co notion page {detail['id']}", True)

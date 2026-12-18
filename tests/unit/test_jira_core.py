@@ -535,3 +535,21 @@ def test_issue_items_raises_when_all_requested_keys_missing():
     with patch("connectonion.useful_tools.jira.httpx.get", get):
         with pytest.raises(ValueError, match="ALPHA-1"):
             Jira().issue_items("ALPHA", {"ALPHA-1"})
+
+
+@pytest.mark.parametrize("body,expected", [
+    ({"errorMessages": ["An issue with key 'ALPHA-999' does not exist for field 'key'."], "errors": {}},
+     "An issue with key 'ALPHA-999' does not exist for field 'key'."),
+    ({"errorMessages": [], "errors": {"jql": "The value 'NOPE' does not exist for the field 'project'."}},
+     "The value 'NOPE' does not exist for the field 'project'."),
+    (None, "HTTP 400."),
+])
+def test_a_refused_query_says_why_instead_of_an_unexpected_status(body, expected):
+    """Jira answers an unknown or unseen key or project with 400 and its reason: pass the reason on."""
+    get, _ = _mock_get({"/rest/api/3/search/jql": (400, body)})
+    with patch("httpx.get", side_effect=get):
+        with pytest.raises(ValueError) as caught:
+            Jira().show_issue("ALPHA-999")
+    message = str(caught.value)
+    assert expected in message and "may not exist" in message
+    assert "unexpected HTTP" not in message

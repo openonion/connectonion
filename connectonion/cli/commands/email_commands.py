@@ -459,9 +459,13 @@ def _unsellable_name_reason(token: str, name: str) -> str | None:
     except requests.RequestException:
         return None
     if not checked.ok:
+        # Only the validator's own refusal (400 or 422) speaks about the name. A 401, a 429 or
+        # an outage page can contain "invalid" or "must be" too, and must not stop the preview.
+        if checked.status_code not in (400, 422):
+            return None
         try:
             message = _err(checked)
-        except ValueError:
+        except (ValueError, AttributeError):
             return None
         return message if _name_rule_refuses(message) else None
     try:

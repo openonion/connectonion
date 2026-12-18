@@ -1152,3 +1152,11 @@ def test_changes_and_show_print_a_title_with_line_breaks_on_one_line(notion):
     assert "Sleep Week 1" in run("changes", "--since", "2026-11-20T00:00Z").stdout
     assert run("show", uid(82)).stdout.splitlines()[0] == f"Sleep Week 1  {uid(82)}"
     assert json.loads(run("show", uid(82), "--json").stdout)["title"] == "Sleep\nWeek 1"
+
+
+def test_show_takes_a_row_number_from_the_last_list_as_its_help_says(notion):
+    assert run("pages").exit_code == 0
+    expected = json.loads(run("page", "1", "--json").stdout)["id"]
+    result = run("show", "1", "--json")
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["id"] == expected

@@ -300,3 +300,27 @@ def test_a_name_check_that_cannot_answer_still_shows_the_price(cloud, check):
     assert result.exit_code == 0, result.output
     assert 'ops@steadmail.com: $9.90' in result.output and '--buy' in result.output
     cloud[1].assert_not_called()
+
+
+def _text_page(status, text):
+    return Mock(ok=False, status_code=status, text=text, headers={'content-type': 'text/html'},
+                json=Mock(side_effect=ValueError('not json')))
+
+
+@pytest.mark.parametrize('check', [
+    response({'detail': 'Invalid or expired token'}, 401),
+    response({'detail': 'Requests must be spaced out'}, 429),
+    _text_page(502, '<html>The upstream sent an invalid response</html>'),
+    response(['unexpected'], 400),
+])
+def test_only_the_validators_own_refusal_withholds_the_price(cloud, check):
+    """A 401, 429 or outage page that happens to say "invalid" or "must be" is not about the name."""
+    def get(url, params=None, **kwargs):
+        if str(url).endswith('/email/check-name'):
+            return check
+        return response(SETTINGS)
+    cloud[0].side_effect = get
+    result = CliRunner().invoke(app, ['email', 'setup', 'ops', '--domain', 'steadmail.com'])
+    assert result.exit_code == 0, result.output
+    assert 'ops@steadmail.com: $9.90' in result.output and '--buy' in result.output
+    cloud[1].assert_not_called()

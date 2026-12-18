@@ -54,6 +54,22 @@ def _jql_date(value: datetime.date) -> str:
     return f'"{value.isoformat()}"'
 
 
+def _reason(response) -> str:
+    """Jira's own errorMessages for a refused request, one line and bounded; a fallback when it gives none."""
+    try:
+        data = response.json()
+    except Exception:
+        data = None
+    found = []
+    if isinstance(data, dict):
+        found = [m for m in data.get("errorMessages") or [] if isinstance(m, str)]
+        errors = data.get("errors")
+        if isinstance(errors, dict):
+            found += [m for m in errors.values() if isinstance(m, str)]
+    text = " ".join(" ".join(found).split())[:300]
+    return (text.rstrip(".") + ".") if text else f"HTTP {response.status_code}."
+
+
 class Jira:
     """Read-only Jira Cloud client: account check, projects, selected issues, live changes."""
 
@@ -138,6 +154,11 @@ class Jira:
                 f"Jira is temporarily unavailable (HTTP {response.status_code}). "
                 "Try again in a few minutes."
             )
+        if response.status_code == 400:
+            # Jira answers a key or project that does not exist (or that this account cannot see)
+            # with 400 and its reason, e.g. "An issue with key 'ALPHA-9' does not exist for field 'key'".
+            raise ValueError(f"Jira refused the request: {_reason(response)} "
+                             "The issue or project may not exist, or this account cannot see it.")
         try:
             response.raise_for_status()
         except Exception as exc:

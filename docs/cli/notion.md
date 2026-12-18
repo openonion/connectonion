@@ -85,7 +85,7 @@ API version, set `NOTION_VERSION` the same way.
 | `co notion db ROW\|LINK [--where …] [--sort …] [--cursor C] [--source S]` | rows with every property, numbered, filtered and sorted | Read-only |
 | `co notion columns ROW\|LINK [--source S]` | column names, ids, types and options | Read-only |
 | `co notion changes --since TIME [--json]` | pages edited since a time, oldest edit first | Read-only |
-| `co notion show LINK [--json]` | one page as it is now, in the shape REM reads | Read-only |
+| `co notion show ROW\|LINK [--json]` | one page as it is now, in the shape REM reads | Read-only |
 | `co notion create PARENT "<title>" [--text T] [--yes]` | a new page under a page | Creates |
 | `co notion append PAGE "<text>" [--start-at N] [--yes]` | content at the end of a page; nothing there changes | Adds |
 | `co notion add DATABASE "<title>" --set "Col=value" [--yes]` | a new record in a data source | Creates |
