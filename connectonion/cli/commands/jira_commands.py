@@ -43,62 +43,145 @@ def _jira():
     return Jira()
 
 
-def _live_item(issue: dict, site: str) -> dict:
-    """CLI JSON shape for a live issue; never a stored adapter reference."""
+class _UsageError(ValueError):
+    """A wrong argument: exit 2, like the parser's own errors, before any credential is read."""
+
+
+def _version(key: str, updated: str) -> str:
+    """Changes and show agree on it: Jira bumps updated on every edit and every new comment."""
     import hashlib
-    from ...useful_tools.jira_adf import adf_to_text
+    return hashlib.sha256(f"{key}\n{updated}".encode()).hexdigest()
+
+
+def _person(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _live_item(issue: dict, site: str) -> dict:
+    """The changes row for one live issue; never a stored adapter reference."""
     fields = issue.get("fields") or {}
     if not isinstance(fields, dict) or not isinstance(fields.get("updated"), str):
         raise ValueError("Jira returned invalid issue fields or update time; no item was emitted.")
-    author = fields.get("creator") or fields.get("reporter") or {}
-    if not isinstance(author, dict):
-        raise ValueError("Jira returned invalid author metadata; no item was emitted.")
-    text = adf_to_text(fields.get("description"))
-    item = {"id": issue["key"], "title": fields.get("summary") or "(untitled)",
-            "text": text, "author": author.get("displayName"),
-            "author_id": author.get("accountId"), "time": fields.get("updated"),
-            "link": f"{site}/browse/{issue['key']}", "source": f"jira:{issue['key']}"}
-    item["version"] = hashlib.sha256(json.dumps(item, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    return item
+    key = issue["key"]
+    return {"id": key, "version": _version(key, fields["updated"]), "time": fields["updated"],
+            "title": fields.get("summary") or "(untitled)", "project": key.rsplit("-", 1)[0],
+            "status": (_person(fields.get("status"))).get("name"),
+            "link": f"{site}/browse/{key}"}
+
+
+def _comment(comment: dict, me: str) -> dict:
+    from ...useful_tools.jira_adf import adf_to_text
+    author = _person(comment.get("author"))
+    return {"author": author.get("displayName"), "author_id": author.get("accountId"),
+            "you": bool(me) and author.get("accountId") == me,
+            "time": comment.get("created"), "text": adf_to_text(comment.get("body"))}
+
+
+def _show_item(issue: dict, comments: list[dict], site: str, me: str) -> dict:
+    """One issue now, in the shape REM reads from every source, with its comments and state.
+
+    "you" and "assigned_to_you" compare account IDs, never display names: two people can share a name.
+    """
+    from ...useful_tools.jira_adf import adf_to_text
+    item = _live_item(issue, site)
+    fields = issue["fields"]
+    author = _person(fields.get("creator") or fields.get("reporter"))
+    assignee = _person(fields.get("assignee"))
+    said = [_comment(c, me) for c in comments]
+    text = [adf_to_text(fields.get("description")) or "(no description)"]
+    if said:
+        text += ["", "Comments (oldest first):"] + [
+            f"- {c['time']} {c['author']}{' (you)' if c['you'] else ''}: {c['text']}" for c in said]
+    return {"id": item["id"], "title": item["title"], "text": "\n".join(text),
+            "author": author.get("displayName"), "author_id": author.get("accountId"),
+            "time": item["time"], "link": item["link"], "source": f"jira:{item['id']}",
+            "version": item["version"], "project": item["project"], "status": item["status"],
+            "resolved_at": fields.get("resolutiondate"),
+            "assignee": assignee.get("displayName"), "assignee_id": assignee.get("accountId"),
+            "assigned_to_you": bool(me) and assignee.get("accountId") == me,
+            "due": fields.get("duedate"), "comments": said}
+
+
+def _check_arguments(*, since, project, issues, issue) -> None:
+    """Every argument check happens here, before credentials load or the network is touched."""
+    from datetime import datetime, timezone
+    import re
+    if project is not None and not re.fullmatch(r"[A-Z][A-Z0-9]*", project):
+        raise _UsageError("--project takes a Jira project key such as ALPHA (co jira projects lists them).")
+    if issues and project is None:
+        raise _UsageError("--issues narrows a project: add --project with the issues' project key.")
+    for key in ([issue] if issue is not None else issues or []):
+        if not re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", key) or (project and not key.startswith(project + "-")):
+            raise _UsageError(f"{key} is not an issue key in {project}." if project
+                              else f"{key} is not an issue key; use one such as ALPHA-1.")
+    if since is not None:
+        try:
+            moment = datetime.fromisoformat(since.replace("Z", "+00:00"))
+        except ValueError:
+            raise _UsageError(f"--since takes a time with its zone, like 2026-11-01T09:00+11:00, not {since!r}.") from None
+        if moment.utcoffset() is None or moment > datetime.now(timezone.utc):
+            raise _UsageError("--since must include a timezone and not be in the future.")
 
 
 def handle_jira_live(*, since=None, project=None, issues=None, issue=None, as_json=False):
-    """Live CLI source boundary; only stdout is data in JSON mode."""
+    """Live CLI source boundary; under --json only stdout is data and Next goes to stderr."""
     from datetime import datetime, timezone
-    import re
     try:
-        if project is not None and not re.fullmatch(r"[A-Z][A-Z0-9]*", project):
-            raise ValueError("--project requires a Jira project key such as ALPHA.")
-        for key in ([issue] if issue is not None else issues or []):
-            if not re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", key) or (project and not key.startswith(project + "-")):
-                raise ValueError("Issue key must belong to the explicitly selected project.")
-        if since is not None:
-            moment = datetime.fromisoformat(since.replace("Z", "+00:00"))
-            if moment.utcoffset() is None or moment > datetime.now(timezone.utc):
-                raise ValueError("--since must include a timezone and not be in the future.")
-        until = datetime.now(timezone.utc).isoformat()
+        _check_arguments(since=since, project=project, issues=issues, issue=issue)
+        until = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
         client = _jira()
         if issue is not None:
-            result = _live_item(client.show_issue(issue, project_key=project), client._base)
-            next_command = "co jira projects"
+            row = client.show_issue(issue, project_key=project)
+            me = client.verify_connection().get("accountId", "")
+            result = _show_item(row, client.issue_comments(issue), client._base, me)
+            next_command = "co jira changes --since " + until
         else:
+            moment = datetime.fromisoformat(since.replace("Z", "+00:00"))
             rows = client.changed_issues(project, since, issue_keys=issues or None)
             items = [_live_item(row, client._base) for row in rows]
             result = {"since": moment.isoformat(), "until": until,
-                      "scope": {"project": project, "issues": issues or []},
-                      "items": [{k: row[k] for k in ("id", "version", "time", "title", "link")} for row in items]}
-            next_command = f"co jira show {items[0]['id']} --json" if items else "co jira projects"
+                      "scope": {"project": project, "issues": issues or [],
+                                "involved": "you" if project is None else None},
+                      "items": items}
+            next_command = f"co jira show {items[0]['id']}" if items else "co jira projects"
+    except _UsageError as exc:
+        mark_next_step_named()
+        _error(f"✗ {exc}", markup=False)
+        _error(f"Next: {selected_command('co jira --help')}", markup=False)
+        raise SystemExit(2)
     except ValueError as exc:
         mark_next_step_named()
-        _error(str(exc), markup=False)
-        _error(f"Next: {selected_command('co jira --help')}", markup=False)
+        _error(f"✗ {exc}", markup=False)
+        _, recovery = _failure_details(exc)
+        _error(f"Next: {selected_command(recovery)}", markup=False)
         raise SystemExit(1)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
     mark_next_step_named()
     if as_json:
-        _error(f"Next: {selected_command(next_command)}", markup=False)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        _error(f"Next: {selected_command(next_command + ' --json')}", markup=False)
+        return
+    if issue is not None:
+        _print_issue(result)
     else:
-        _next(next_command)
+        _print_changes(result, project)
+    _next(next_command)
+
+
+def _print_issue(item: dict) -> None:
+    head = [f"{item['id']}  {escape(item['title'])}",
+            f"  {escape(item['status'] or 'no status')} · assignee {escape(item['assignee'] or 'none')}"
+            f"{' (you)' if item['assigned_to_you'] else ''} · updated {item['time']}",
+            f"  {item['link']}", ""]
+    for line in head + [escape(item["text"])]:
+        _print(line)
+
+
+def _print_changes(result: dict, project) -> None:
+    items = result["items"]
+    scope = f"in {project}" if project else "you are involved in"
+    _print(f"{style.count(len(items))} {'issue' if len(items) == 1 else 'issues'} {scope} changed since {result['since']}")
+    for item in items:
+        _print(f"  {style.muted(item['time'])}  {item['id']:<12}  {escape(item['status'] or '')}  {escape(item['title'])}")
 
 
 def _failure_details(exc: Exception) -> tuple[str, str]:
@@ -106,14 +189,14 @@ def _failure_details(exc: Exception) -> tuple[str, str]:
     from ...useful_tools.jira import JiraConfigError, JiraAuthError, JiraPermissionError
 
     if isinstance(exc, OSError):
-        return "storage_error", "co jira --help"
+        return "local_error", "co jira --help"
     if isinstance(exc, JiraAuthError):
         return "reauth_required", "co jira verify"
     if isinstance(exc, JiraPermissionError):
         return "permission_denied", "co jira --help"
     if isinstance(exc, JiraConfigError):
         return "invalid_configuration", "co jira verify --help"
-    return "import_failed", "co jira --help"
+    return "read_failed", "co jira --help"
 
 def _handle_error(exc: Exception, as_json: bool, *, scope: dict | None = None) -> None:
     msg = str(exc).strip()
@@ -215,43 +298,53 @@ def handle_jira_issues(
 
 
 jira_app = typer.Typer(
-    help="Read-only Jira Cloud access: verify credentials, list projects, read selected issues, or list live changes. No source copies are stored. "
+    help="Read-only Jira Cloud access: verify credentials, list projects, read issues and their comments, or list live changes. No source copies are stored. "
          "Set JIRA_URL and JIRA_EMAIL with co env set; follow co jira verify --help for hidden token setup.",
     epilog="Example: co jira verify",
 )
 
-@jira_app.command("changes", epilog="Example: co jira changes --project ALPHA --since 2026-11-01T00:00:00Z --json")
+@jira_app.command("changes", epilog="Example: co jira changes --since 2026-11-01T00:00:00Z  |  "
+                                    "co jira changes --project ALPHA --since 2026-11-01T00:00:00Z --json")
 def _jira_changes(
-    since: str = typer.Option(..., "--since", help="Read changes since an ISO time with timezone"),
-    project: str = typer.Option(..., "--project", help="Explicit Jira project key; no all-project default"),
-    issues: Optional[List[str]] = typer.Option(None, "--issues", help="Narrow to an issue key; repeat as needed"),
+    since: str = typer.Option(..., "--since", help="Read changes since an ISO time with its zone"),
+    project: Optional[str] = typer.Option(None, "--project", help="Read every issue in this project instead of yours"),
+    issues: Optional[List[str]] = typer.Option(None, "--issues", help="With --project: only this issue key; repeat as needed"),
     as_json: bool = typer.Option(False, "--json", help="Print since, until, scope and items as JSON"),
 ):
-    """Read-only: list changed Jira issues in one selected project; writes no files.
+    """Read-only: list Jira issues changed since a time, oldest first; writes no files.
 
-    --issues narrows the project to named issues. Results include stable issue
-    keys, update times, titles and content versions. Pass until as the next
-    --since and deduplicate overlapping results by id/version. Deleted or
-    inaccessible issues are not listed. Exit 0 includes empty results; exit 1
-    means reading failed (no partial success), exit 2 means invalid CLI usage.
-    Next: co jira show ALPHA-1 --json
+    Without --project it reads the issues you are involved in (assignee,
+    reporter or watcher) in every project your token can read. With
+    --project it reads every issue in that project instead; repeated
+    --issues narrows that project to named issues. A new comment changes
+    an issue too. Each item has id, version, time, title, project, status
+    and link. Pass until as the next --since and keep one item per
+    id/version: an issue changed while it was read can appear twice.
+    Deleted or inaccessible issues are not listed. Exit 0 includes empty
+    results; exit 1 means reading failed (no partial list), exit 2 means a
+    wrong argument. Under --json, Next goes to stderr.
+    Next: co jira show ALPHA-1
     """
     handle_jira_live(since=since, project=project, issues=issues, as_json=as_json)
 
 
-@jira_app.command("show", epilog="Example: co jira show ALPHA-1 --json")
+@jira_app.command("show", epilog="Example: co jira show ALPHA-1  |  co jira show ALPHA-1 --json")
 def _jira_show(
-    issue: str = typer.Argument(..., help="One explicitly selected issue key, e.g. ALPHA-1"),
+    issue: str = typer.Argument(..., help="One issue key, e.g. ALPHA-1"),
     project: Optional[str] = typer.Option(None, "--project", help="Reject an issue outside this project"),
-    as_json: bool = typer.Option(False, "--json", help="Print live issue text, author, time, link and version"),
+    as_json: bool = typer.Option(False, "--json", help="Print the issue as the JSON item REM reads"),
 ):
-    """Read-only: read one explicitly selected Jira issue live; writes no files.
+    """Read-only: read one Jira issue live, with its comments; writes no files.
 
-    Citations jira:ALPHA-1 resolve with co jira show ALPHA-1. The current
-    version can differ from the version seen earlier. A deleted or inaccessible
-    issue fails honestly; no stored snapshot is substituted. Exit 0 on success,
-    1 on source failure, 2 on invalid CLI usage.
-    Next: co jira projects
+    text is the description, then every comment oldest first with its
+    author and time, "(you)" after your own. --json also gives status,
+    assignee, assigned_to_you, due, resolved_at, comments (each with
+    author_id) and version. Citations jira:ALPHA-1 resolve with co jira
+    show ALPHA-1; the version can differ from the one cited. A deleted or
+    inaccessible issue fails honestly; no stored snapshot is substituted.
+    Attachments and the change history are not read. Exit 0 on success,
+    1 on source failure, 2 on a wrong argument.
+    Next: co jira changes --since 2026-11-01T00:00:00Z
     """
     handle_jira_live(issue=issue, project=project, as_json=as_json)
 
@@ -278,8 +371,8 @@ def _jira_verify(
     Token input is hidden and saved encrypted; never put its literal value in a command argument.
     To fix an invalid URL, repeat only the JIRA_URL command above, then verify.
 
-    After success, run co jira projects, then select one project with changes
-    or one issue key with show. Follow REM's source approval separately.
+    After success, run co jira changes --since <time> for the issues you are
+    involved in, or co jira projects to pick one project.
     Next: co jira projects
     Exit 0 confirms connectivity, not access to every project; exit 1 reports
     configuration, authentication, permission or provider failure with recovery.

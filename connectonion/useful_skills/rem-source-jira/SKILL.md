@@ -6,9 +6,10 @@ description: Read explicitly selected Jira issues live through co jira changes/s
 # Jira source rules
 
 Use the selected source's CLI help. Read changed items with
-`co jira changes --project KEY --since ISO_TIME --json`; optional repeated
-`--issues KEY-1` narrows the project. Read one selected item with
-`co jira show KEY-1 --project KEY --json`. Keep any explicit --env-file selector.
+`co jira changes --since ISO_TIME --json` (the issues the owner is involved
+in), or add `--project KEY` for a whole project; repeated `--issues KEY-1`
+narrows that project. Read one item, with its comments, with
+`co jira show KEY-1 --json`. Keep any explicit --env-file selector.
 
 Never infer consent from a working token. Follow REM's saved source selection
 and approval; never fetch an unselected source or expand project/issue scope.
@@ -20,8 +21,8 @@ report changed or unavailable content honestly. An absent change-list entry is
 not evidence of deletion. Do not create a local source store or source_versions.
 
 Keep site and explicit account IDs separate from display names. Reporter,
-creator and assignee are different roles; do not identify the notebook owner
-from their names. Jira update time is not proof of completed work. A Done
+creator and assignee are different roles; identify the notebook owner only by
+"you" and "assigned_to_you", which compare account IDs, never by names. Jira update time is not proof of completed work. A Done
 status does not prove testing, deployment or completion of every requirement.
 
 Use existing People or Projects pages where supported; do not create a Jira

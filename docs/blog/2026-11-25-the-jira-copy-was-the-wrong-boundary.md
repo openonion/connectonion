@@ -33,6 +33,17 @@ They do not establish live Jira acceptance or prove that every nightly stage
 consumes the commands; those still require the revised branch's user journey
 and the generic REM audit.
 
+One more boundary moved when we merged it. The first live version asked for a
+project on every `changes` call and returned only an issue's description. Both
+were careful, and both cost the person something: someone who works across
+three projects had to know and repeat all three keys, and REM saw that an issue
+changed without seeing the comment that changed it. Asana's command already
+answered the same question differently, by reading the tasks assigned to you
+unless you name a project. Jira now does the same with the issues you are
+assignee, reporter or watcher of, and `show` carries every comment with its
+author's account ID. Scope still comes from the account and the person, not
+from a list they have to maintain.
+
 The lesson is that a correct export is not automatically the right integration.
 Once the command is the boundary, provenance can stay explicit without making
 each source another storage and lifecycle subsystem inside the notebook.

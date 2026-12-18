@@ -12,9 +12,10 @@ Use verify for connection, projects for accessible project keys, issues for
 known keys, changes for a selected project's changed items, and show for one
 live issue. Keep an explicit --env-file selector on every command.
 
-Never guess project or issue keys. changes requires --project and --since with
-a timezone; repeated --issues narrows that scope. show's --project rejects a
-cross-project key. Do not broaden the user's selection.
+Never guess project or issue keys. changes needs --since with a timezone;
+without --project it reads the issues the user is involved in, with --project
+every issue there, and repeated --issues narrows that project. show reads one
+issue with its comments; its --project rejects a cross-project key.
 
 All commands read live and write no source store. Cite the returned jira:KEY-1
 source, retain time and attribution, and compare versions when rereading.

@@ -1,4 +1,4 @@
-"""Jira tool unit tests — F13FCAKE-9, F13FCAKE-10, F13FCAKE-18."""
+"""Jira tool unit tests: configuration, HTTP failures, pagination and scope checks."""
 
 import datetime
 import httpx
@@ -376,23 +376,6 @@ def test_issue_items_raises_before_network_when_no_issue_keys_selected():
     with patch("connectonion.useful_tools.jira.httpx.get", get):
         with pytest.raises(ValueError, match="non-empty"):
             Jira().issue_items("ALPHA", set())
-    assert call_count[0] == 0
-
-
-def test_issue_items_rejects_unknown_project_key_before_collection():
-    """10-6b: project not in accessible_keys -> ValueError, 0 HTTP requests."""
-    call_count = [0]
-
-    def get(url, **kwargs):
-        call_count[0] += 1
-        raise AssertionError("HTTP should not be called when project not accessible")
-
-    with patch("connectonion.useful_tools.jira.httpx.get", get):
-        with pytest.raises(ValueError):
-            Jira().issue_items(
-                "GAMMA", {"GAMMA-1"},
-                accessible_keys={"ALPHA", "BETA"},
-            )
     assert call_count[0] == 0
 
 

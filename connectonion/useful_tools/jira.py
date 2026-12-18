@@ -2,6 +2,9 @@
 
 Methods return raw Jira API dictionaries. No source copies, snapshots or checkpoints
 are written. Credentials use the existing selected environment and secret store.
+Without a project, changes reads the issues you are involved in (assignee, reporter
+or watcher) across every project the token can see, as co asana changes reads the
+tasks assigned to you.
 """
 
 import datetime
@@ -28,8 +31,8 @@ _MAX_PAGES = 50
 # Fields explicitly requested from the enhanced search endpoint.
 # Without an explicit fields param, Jira Cloud returns each issue with only
 # {"id": ...} — key and all application fields are omitted.
-# The set covers everything the shared record maps (F13FCAKE-11): content, type, status,
-# priority, people, labels, dates, parent and attachment metadata.
+# The set covers what show and changes return: content, type, status, priority,
+# people, labels, dates, parent and attachment metadata.
 ISSUE_FIELDS = ("summary", "description", "issuetype", "status", "priority", "labels",
                 "assignee", "reporter", "creator", "created", "updated", "duedate",
                 "resolutiondate", "parent", "attachment")
@@ -52,7 +55,7 @@ def _jql_date(value: datetime.date) -> str:
 
 
 class Jira:
-    """Read-only Jira Cloud integration: project listing, issue collection, source.yaml."""
+    """Read-only Jira Cloud client: account check, projects, selected issues, live changes."""
 
     def __init__(self):
         from ..secret_store import SecretStoreError
@@ -116,12 +119,9 @@ class Jira:
             ) from exc
         if response.status_code == 401:
             raise JiraAuthError(
-                "Jira authentication failed.\n"
-                "Re-generate your token at https://id.atlassian.com/manage-profile/security/api-tokens, "
-                "then set it temporarily (never saved to disk):\n"
-                "  Bash/Git Bash: read -rsp \"Jira API token: \" JIRA_API_TOKEN; echo; export JIRA_API_TOKEN\n"
-                "  zsh:           read -rs \"JIRA_API_TOKEN?Jira API token: \"; echo; export JIRA_API_TOKEN\n"
-                "Then run your co jira command, then: unset JIRA_API_TOKEN"
+                "Jira authentication failed: JIRA_EMAIL and JIRA_API_TOKEN were not accepted.\n"
+                "Create a new token at https://id.atlassian.com/manage-profile/security/api-tokens "
+                "and save it again as co jira verify --help shows (hidden input, saved encrypted)."
             )
         if response.status_code == 403:
             raise JiraPermissionError(
@@ -177,7 +177,7 @@ class Jira:
     def project_items(self) -> list[dict]:
         """GET /rest/api/3/project/search — all accessible projects, offset-based pagination.
 
-        Pagination: startAt / isLast / values (confirmed in Step 0).
+        Pagination: startAt / isLast / values.
         Empty values with isLast=false → raises ValueError (non-progressing page guard).
         """
         results: list[dict] = []
@@ -213,7 +213,6 @@ class Jira:
         selected_issue_keys: set[str],
         *,
         max_results: int = 50,
-        accessible_keys: set[str] | None = None,
     ) -> list[dict]:
         """GET /rest/api/3/search/jql — selected issues, cursor-based pagination.
 
@@ -228,12 +227,11 @@ class Jira:
         - selected_issue_keys is empty
         - any key's prefix does not match project_key
         - any key contains JQL metacharacters (single quote, space, JQL keywords, etc.)
-        - accessible_keys provided and project_key not in it
 
         Repeated nextPageToken → raises ValueError (non-progressing cursor guard).
         HTTP 403 → raises JiraPermissionError containing the project key, never the server body.
         After all pages: raises ValueError listing any requested keys absent from the response
-        so callers can detect silently-missing issues before writing any files.
+        so a missing issue is a failure, never a shorter successful list.
         """
         if not selected_issue_keys:
             raise ValueError(
@@ -252,12 +250,6 @@ class Jira:
                     f"Issue key {key!r} does not belong to project {project_key!r}. "
                     "All keys in selected_issue_keys must be prefixed with the project key."
                 )
-        if accessible_keys is not None and project_key not in accessible_keys:
-            raise ValueError(
-                f"Project {project_key!r} is not in accessible_keys {accessible_keys!r}. "
-                "No HTTP request was made."
-            )
-
         keys_clause = ", ".join(sorted(selected_issue_keys))
         jql = f"project = {project_key} AND key IN ({keys_clause})"
 
@@ -314,20 +306,22 @@ class Jira:
 
     def scoped_issues(
         self,
-        project_key: str,
+        project_key: str | None,
         *,
         issue_keys: list[str] | None = None,
         since: str | None = None,
         max_results: int = 50,
     ) -> list[dict]:
-        """GET /rest/api/3/search/jql — project-scoped issue collection for incremental import (F13FCAKE-19).
+        """GET /rest/api/3/search/jql — issues in one project, or the issues you are involved in.
 
         JQL is built from explicit arguments only; raw JQL strings are not accepted.
 
-        Modes:
-          since=None, issue_keys=None  → full project query
-          since=<ISO 8601>             → incremental query: updated >= since
-          issue_keys=[...]             → add key IN (...) filter (validated; project prefix required)
+        Scope:
+          project_key=None             → issues where you are assignee, reporter or watcher,
+                                         in every project the token can read
+          project_key="ALPHA"          → every issue in that project
+          since=<ISO 8601>             → only issues with updated >= since
+          issue_keys=[...]             → add key IN (...) filter (requires project_key; prefix checked)
 
         Results are ordered by updated ASC, key ASC for stable cursor advancement.
         Missing issue_keys in incremental results are normal (not an error).
@@ -341,9 +335,11 @@ class Jira:
         - since is not a parseable ISO 8601 datetime or date string
         - max_results is not an integer in [1, 100]
         """
-        if not isinstance(project_key, str) or not project_key:
+        if project_key is not None and (not isinstance(project_key, str) or not project_key):
             raise ValueError("project_key must be a non-empty string.")
-        if not re.match(r'^[A-Z][A-Z0-9]*$', project_key):
+        if project_key is None and issue_keys is not None:
+            raise ValueError("issue_keys narrows a project; pass project_key with it.")
+        if project_key is not None and not re.match(r'^[A-Z][A-Z0-9]*$', project_key):
             raise ValueError(
                 f"Invalid project key {project_key!r}. "
                 "Project keys must match [A-Z][A-Z0-9]* (e.g. ALPHA). "
@@ -409,7 +405,10 @@ class Jira:
                 f"max_results must be between 1 and 100, got {max_results}."
             )
 
-        clauses = [f"project = {project_key}"]
+        if project_key is None:
+            clauses = ["(assignee = currentUser() OR reporter = currentUser() OR watcher = currentUser())"]
+        else:
+            clauses = [f"project = {project_key}"]
         if since is not None:
             clauses.append(f'updated >= {since}')
         if issue_keys is not None:
@@ -432,6 +431,8 @@ class Jira:
             try:
                 page = self._get("search/jql", **params)
             except JiraPermissionError:
+                if project_key is None:
+                    raise
                 raise JiraPermissionError(
                     f"Jira returned 403 for project {project_key!r}. "
                     "Check that your API token has read access to this project."
@@ -469,11 +470,12 @@ class Jira:
             "Aborting to prevent an infinite loop."
         )
 
-    def changed_issues(self, project_key: str, since: str, *, issue_keys=None) -> list[dict]:
-        """Read current changed issues in one explicit project; return raw API data.
+    def changed_issues(self, project_key: str | None, since: str, *, issue_keys=None) -> list[dict]:
+        """Read current changed issues: one explicit project, or the issues you are involved in.
 
         Query by minute-safe JQL then filter by the exact aware instant, so an
         inclusive overlap does not skip changes. No cursor or content is written.
+        A new comment updates an issue, so it appears here too.
         """
         moment = datetime.datetime.fromisoformat(since.replace("Z", "+00:00"))
         if moment.utcoffset() is None or moment > datetime.datetime.now(datetime.timezone.utc):
@@ -483,7 +485,8 @@ class Jira:
         result = []
         for row in rows:
             key = row.get("key", "")
-            if not _KEY_PATTERN.fullmatch(key) or not key.startswith(project_key + "-") or (selected and key not in selected):
+            if (not _KEY_PATTERN.fullmatch(key) or (project_key and not key.startswith(project_key + "-"))
+                    or (selected and key not in selected)):
                 raise ValueError("Jira returned an issue outside the selected scope; no results were emitted.")
             try:
                 updated = datetime.datetime.fromisoformat(row["fields"]["updated"].replace("Z", "+00:00"))
@@ -504,3 +507,27 @@ class Jira:
         if len(rows) != 1 or rows[0].get("key") != issue_key:
             raise ValueError("Jira returned an unexpected issue; no results were emitted.")
         return rows[0]
+
+    def issue_comments(self, issue_key: str) -> list[dict]:
+        """GET /rest/api/3/issue/<key>/comment — every comment, oldest first, across pages.
+
+        A page that does not advance, or a total that is never reached, fails the read:
+        a missing comment is never reported as a shorter complete list.
+        """
+        if not _KEY_PATTERN.fullmatch(issue_key):
+            raise ValueError("Use an issue key such as ALPHA-1, not a URL or a row number.")
+        comments: list[dict] = []
+        for _ in range(_MAX_PAGES):
+            page = self._get(f"issue/{issue_key}/comment", startAt=len(comments), maxResults=100, orderBy="created")
+            batch, total = page.get("comments"), page.get("total")
+            if (not isinstance(batch, list) or not isinstance(total, int)
+                    or any(not isinstance(c, dict) for c in batch)):
+                raise ValueError("Jira returned malformed comment metadata. Retry or contact your Jira administrator.")
+            comments.extend(batch)
+            if len(comments) >= total:
+                return comments
+            if not batch:
+                raise ValueError("Jira comment pagination stopped before every comment was read; nothing was emitted.")
+        raise ValueError(
+            f"Jira comment pagination exceeded {_MAX_PAGES} pages; nothing was emitted."
+        )

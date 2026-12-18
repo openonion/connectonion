@@ -10,6 +10,10 @@ def test_scoped_live_reads_make_only_get_requests(monkeypatch):
         monkeypatch.setenv(name, value)
     seen = []
     def get(url, **kwargs):
+        if url.endswith("/myself"):
+            return httpx.Response(200, request=httpx.Request("GET", url), json={"accountId": "me-1", "displayName": "Me"})
+        if url.endswith("/issue/ALPHA-1/comment"):
+            return httpx.Response(200, request=httpx.Request("GET", url), json={"comments": [], "total": 0})
         seen.append(kwargs["params"]["jql"])
         return httpx.Response(200, request=httpx.Request("GET", url), json={
             "issues": [{"key": "ALPHA-1", "fields": {"summary": "Synthetic", "description": "Only test data",

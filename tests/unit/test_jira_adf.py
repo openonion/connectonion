@@ -1,4 +1,4 @@
-"""Jira ADF → readable text unit tests — F13FCAKE-11."""
+"""Jira ADF → readable text unit tests."""
 
 from connectonion.useful_tools.jira_adf import adf_to_text
 
