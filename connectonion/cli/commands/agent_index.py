@@ -91,7 +91,10 @@ def _write(path: Path, new_block: str) -> None:
 
 def refresh(app=None) -> List[Tuple[Path, Optional[str], str]]:
     """Write the block wherever it is missing or stale and can be written; (file, old, new) for each one changed."""
-    from .skills_commands import link_missing, writable
+    from .skills_commands import link_missing, repair_broken_links, writable
+    # Host startup has no co callback in front of it, and a broken link must
+    # not wait for the next version bump to be repaired (#2390).
+    repair_broken_links()
     changes = [(path, old) for path, old in stale() if writable(path)]
     if not changes:
         return []

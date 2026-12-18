@@ -92,6 +92,29 @@ class TestGenerated:
 class TestWrite:
 
     @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    def test_refresh_repairs_a_broken_skill_link_without_a_version_change(self, tmp_path, monkeypatch):
+        """Host startup with a current index still repairs what a deleted venv broke (#2390)."""
+        from connectonion.cli.commands import skills_commands
+
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+        bundled = tmp_path / "bundled"
+        (bundled / "silver-fox").mkdir(parents=True)
+        (bundled / "silver-fox" / "SKILL.md").write_text("# silver-fox\n", encoding="utf-8")
+        monkeypatch.setattr(skills_commands, "BUNDLED_SKILLS", bundled)
+        roots = [root for _, root in skills_commands.link_targets()]
+        for root in roots:
+            root.mkdir(parents=True)
+            (root / "silver-fox").symlink_to(tmp_path / "deleted-venv", target_is_directory=True)
+        for path in agent_index.targets():
+            path.write_text(agent_index.block("Current index"), encoding="utf-8")
+
+        assert agent_index.refresh() == []
+
+        for root in roots:
+            assert (root / "silver-fox").resolve() == (bundled / "silver-fox").resolve()
+
+    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
     def test_refresh_links_new_bundled_skills_after_upgrade(self, tmp_path, monkeypatch):
         from connectonion.cli.commands import skills_commands
 

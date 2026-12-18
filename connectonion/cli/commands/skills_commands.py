@@ -526,6 +526,29 @@ def link_missing() -> list[str]:
     return linked
 
 
+def repair_broken_links() -> list[str]:
+    """Point bundled skill links whose install was deleted back at this one.
+
+    Runs on every co command, so it only touches a link that already points at
+    nothing: a throwaway venv that took the links and was then deleted (#2390).
+    A missing skill stays missing (the user may have removed it on purpose),
+    and a working link or a user's own directory is never touched.
+    """
+    repaired = []
+    for _, root in link_targets():
+        if not root.is_dir() or not writable(root):
+            continue
+        for skill in BUNDLED_SKILLS.iterdir():
+            target = root / skill.name
+            if not target.is_symlink() or target.exists():
+                continue
+            if not (skill / "SKILL.md").exists():
+                continue
+            _link_one(skill, target, force=False)
+            repaired.append(skill.name)
+    return repaired
+
+
 def handle_skills_link(force: bool = False, brief: bool = False, only: Optional[str] = None):
     """Link the bundled ConnectOnion skills into ~/.claude/skills and ~/.codex/skills.
 

@@ -6,6 +6,7 @@ Tests cover:
 - a directory the user owns is never silently destroyed
 - --force replaces it
 - a stale symlink pointing elsewhere is repointed
+- every co command repairs a link a deleted install left broken, and only that
 - the packaged skills all carry the frontmatter the tools read
 """
 
@@ -155,6 +156,76 @@ class TestSkillsLink:
 
         assert (link / "SKILL.md").read_text(encoding="utf-8") == "Bundled instructions"
         assert capsys.readouterr().out == ""
+
+    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    def test_every_command_repairs_only_broken_links(self, targets, tmp_path, monkeypatch, capsys):
+        """The per-command check fixes what a deleted venv broke and nothing else (#2390)."""
+        bundled = tmp_path / "bundled"
+        for name in ("silver-fox", "amber-owl", "grey-heron", "red-kite"):
+            (bundled / name).mkdir(parents=True)
+            (bundled / name / "SKILL.md").write_text(f"# {name}\n", encoding="utf-8")
+        monkeypatch.setattr(skills_commands, "BUNDLED_SKILLS", bundled)
+        root = targets[0]
+        root.mkdir(parents=True)
+        venv_copy = tmp_path / "throwaway-venv/site-packages/connectonion/useful_skills/silver-fox"
+        venv_copy.mkdir(parents=True)
+        (root / "silver-fox").symlink_to(venv_copy, target_is_directory=True)
+        shutil.rmtree(tmp_path / "throwaway-venv")
+        live = tmp_path / "my-checkout" / "amber-owl"
+        live.mkdir(parents=True)
+        (live / "SKILL.md").write_text("mine", encoding="utf-8")
+        (root / "amber-owl").symlink_to(live, target_is_directory=True)
+        (root / "grey-heron").mkdir()
+        (root / "grey-heron" / "SKILL.md").write_text("my own", encoding="utf-8")
+        # red-kite is absent: the user may have removed it on purpose.
+
+        assert skills_commands.repair_broken_links() == ["silver-fox"]
+
+        assert (root / "silver-fox").resolve() == (bundled / "silver-fox").resolve()
+        assert (root / "amber-owl").resolve() == live.resolve()
+        assert not (root / "grey-heron").is_symlink()
+        assert (root / "grey-heron" / "SKILL.md").read_text(encoding="utf-8") == "my own"
+        assert not (root / "red-kite").exists() and not (root / "red-kite").is_symlink()
+        assert not targets[1].exists()                       # nothing created in an empty tool
+        assert skills_commands.repair_broken_links() == []
+        assert capsys.readouterr().out == ""
+
+    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    def test_any_co_command_repairs_a_link_left_by_a_deleted_venv(self, targets, tmp_path, monkeypatch):
+        """Not only co init: the next command of any kind brings the skill back (#2390)."""
+        from typer.testing import CliRunner
+        from connectonion.cli.main import app
+
+        bundled = tmp_path / "bundled"
+        (bundled / "silver-fox").mkdir(parents=True)
+        (bundled / "silver-fox" / "SKILL.md").write_text("# silver-fox\n", encoding="utf-8")
+        monkeypatch.setattr(skills_commands, "BUNDLED_SKILLS", bundled)
+        gone = tmp_path / "throwaway-venv" / "silver-fox"
+        gone.mkdir(parents=True)
+        link = targets[1] / "silver-fox"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(gone, target_is_directory=True)
+        shutil.rmtree(tmp_path / "throwaway-venv")
+
+        result = CliRunner().invoke(app, ["skills", "--help"])
+
+        assert result.exit_code == 0, result.output
+        assert link.resolve() == (bundled / "silver-fox").resolve()
+
+    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    def test_a_read_only_skills_folder_is_left_alone(self, targets, tmp_path, monkeypatch):
+        """Codex's sandbox keeps ~/.codex read-only; the check must not fail there."""
+        bundled = tmp_path / "bundled"
+        (bundled / "silver-fox").mkdir(parents=True)
+        (bundled / "silver-fox" / "SKILL.md").write_text("# silver-fox\n", encoding="utf-8")
+        monkeypatch.setattr(skills_commands, "BUNDLED_SKILLS", bundled)
+        root = targets[1]
+        root.mkdir(parents=True)
+        (root / "silver-fox").symlink_to(tmp_path / "gone", target_is_directory=True)
+        monkeypatch.setattr(skills_commands, "writable", lambda path: False)
+
+        assert skills_commands.repair_broken_links() == []
+        assert (root / "silver-fox").is_symlink() and not (root / "silver-fox").exists()
 
     def test_repairs_a_dangling_symlink_from_a_removed_install(self, targets, tmp_path):
         """An upgrade that moves the package must not leave a dangling link."""
