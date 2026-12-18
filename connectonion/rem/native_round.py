@@ -59,6 +59,20 @@ def scheduled_slot(root, config):
 # resumes after it instead of redoing it; a start that completes clears the record.
 UPKEEP = "round-upkeep.json"
 UPKEEP_HOURS = 12
+ROUND_START = "starting a new round"
+ONBOARDING_STEP = f"{ROUND_START}: onboarding"
+# Older builds gave the same upkeep step a different prefix when carrying a round.
+ONBOARDING_STEPS = {ONBOARDING_STEP, "preparing the next task: onboarding"}
+
+
+def defer_onboarding(root, *, at, seconds=None):
+    """Checkpoint a timed-out WeChat scan for this start only."""
+    path = state_path(root, UPKEEP)
+    steps = read_json(path, {})
+    elapsed = f" after {seconds} seconds" if seconds is not None else ""
+    reason = f"WeChat onboarding passed its deadline{elapsed}. It will retry in the next round"
+    steps["onboarding"] = {"at": at, "value": [], "deferred": {"reason": reason, "seconds": seconds}}
+    write_json(path, steps)
 
 
 def _upkeep(root, name, step):
@@ -76,7 +90,7 @@ def _upkeep(root, name, step):
 
 def prepare(root, config, *, scheduled, carry=None):
     from .catchup import identity, limit_runs
-    from .native import preparation_stage
+    from .native import preparation_stage, progress_step
     moment = service.now()
     slot = scheduled_slot(root, config) if scheduled else None
     if scheduled and slot is None:
@@ -86,16 +100,22 @@ def prepare(root, config, *, scheduled, carry=None):
     from .tidy import tidy
     from .languages import refresh
     from .project_material import extract as collect_projects
+    progress_step(ROUND_START)
     preparation_stage("mailboxes")
     service.refresh_init_mailboxes(root, lock_held=True)
     service._resume_archive(root)
     preparation_stage("sessions")
     imported = sessions.import_sessions(root, consented_only=True, lock_held=True)
     _upkeep(root, "tidy", lambda: tidy(root, lock_held=True) and None)
+    from .tags import migrate_privacy
+    migrate_privacy(root)
     sources = service.subscriptions(root)
     _upkeep(root, "projects", lambda: collect_projects(root, sources, lock_held=True) and None)
     _upkeep(root, "repositories", lambda: project_pages.sync_project_repositories(root, now=moment) and None)
     _upkeep(root, "languages", lambda: refresh(root) and None)
+    # The default Bots, once, on the first night a notebook has none (#3707, owner 2026-12-01: we create them).
+    from .bots import first_pass
+    _upkeep(root, "bots", lambda: first_pass(root) and None)
     from .topic_map import backfill_topics
     # co rem next never calls a model: the native round reuses this week's proposal only.
     topics = _upkeep(root, "topics", lambda: backfill_topics(Notebook(root), lock_held=True))
@@ -108,8 +128,11 @@ def prepare(root, config, *, scheduled, carry=None):
                              lambda: list(refresh_basics(root)) + list(project_pages.refresh_last_activity(root)))
     # Adding a source onboards it (#3331): the night maps each local source that is new, widened or grows on its
     # own (WeChat contacts), and puts the people pages it made or reached first in the investigation queue.
-    from .onboard import run_due
+    from .onboard import STATE as ONBOARD_STATE, _scope, run_due
     basics_changed = basics_changed + _upkeep(root, "onboarding", lambda: list(run_due(root, sources, night=True)))
+    onboarding = read_json(state_path(root, UPKEEP), {}).get("onboarding", {}).get("deferred")
+    if onboarding:
+        set_aside.append(onboarding["reason"])
     # How much of each source REM can read (#3353): a gap (e.g. WeChat databases with no key after a history
     # migration) is stored for Today's one line, instead of being found later by the owner.
     from .coverage import record as record_coverage
@@ -128,9 +151,16 @@ def prepare(root, config, *, scheduled, carry=None):
     recent = limit_runs(root, logs, service.notebook_zone(config))
     first = not any(row.get("phase") == "daily-investigation" for row in recent)
     phase = "daily-investigation" if first else "daily-update"
+    wechat = sources.get("wechat", {})
+    mapped_chat = read_json(state_path(root, ONBOARD_STATE), {}).get("wechat", {})
+    wechat_mapped = (wechat.get("enabled") and wechat.get("consented") and wechat.get("chats")
+                     and not onboarding and not mapped_chat.get("error")
+                     and mapped_chat.get("scope", _scope(wechat)) == _scope(wechat))
+    first_chats = _wechat_priority(config) if wechat_mapped else 0
+    jobs = _with_parked(root, _with_waiting(root, _jobs(root, first, logs, sources, set_aside)))
     cursor = {"phase": phase, "started_at": moment.isoformat(), "slot": slot.isoformat() if slot else None,
               "batch": batch, "batch_index": 0, "summaries": sessions._summary_candidates(root, config["limits"]["summaries_per_round"]),
-              "jobs": _queue(_with_parked(root, _with_waiting(root, _jobs(root, first, logs, sources, set_aside)))),
+              "jobs": _queue(jobs, wechat_first=first_chats),
               "job_index": 0, "current": None,
               "changed": basics_changed + topics["created"], "topics": topics, "same_left": 3, "same_new_left": 10, "translations": [], "translated": 0, "sessions": imported,
               "mail_slot": slot.isoformat() if slot else None, "set_aside": set_aside, **identity(root)}
@@ -139,20 +169,19 @@ def prepare(root, config, *, scheduled, carry=None):
         # draft and remaining jobs. New mail can invalidate that draft as usual.
         carry['run'].update(outcome='partial', finished_at=moment.isoformat(), changed=carry['changed'])
         write_json(state_path(root, f"runs/{carry['run']['id']}.json"), carry['run'])
-        jobs = {job['record']: job for job in carry['jobs'][carry['job_index']:]}
-        # The pages that round passed over for a used share are not behind its index.
-        for job in [*cursor['jobs'], *carry.get('waiting', [])]:
-            jobs.setdefault(job['record'], job)
+        merged = _carry_jobs(carry, jobs)
         # Task material is retained while its originating round is unfinished.
         # Keep that work's origin so cleanup cannot delete a carried inquiry plan.
         # The open page's draft belongs to the first job: it keeps that place.
         opened = bool(carry.get('current') or carry.get('project_quote'))
-        cursor.update(started_at=carry['started_at'], jobs=_queue(list(jobs.values()), keep_first=opened),
+        cursor.update(started_at=carry['started_at'], jobs=_queue(merged, keep_first=opened, wechat_first=first_chats),
                       current=carry.get('current'), project_quote=carry.get('project_quote'))
     if not batch["done"] and batch["digested"] is not None:
         _digest(cursor, batch["digested"])
     record, path = daily._reserve(root, phase, 0, {}, moment=moment)
     record.update(outcome="pending", native_round=True, batch=batch["record"])
+    if onboarding:
+        record["upkeep_deferred"] = onboarding["reason"]
     write_json(path, record)
     cursor["run"] = record
     write_json(state_path(root, "round.json"), cursor)
@@ -161,24 +190,28 @@ def prepare(root, config, *, scheduled, carry=None):
 
 
 def read_new_mail(root, cursor, config, slot):
-    """A round can run all day; each scheduled slot reads the next mailbox into it.
+    """A round can run all day; each scheduled slot reads the next inbox into it.
 
-    Mail used to be read only when a round began, so a 14-hour round left every
-    mailbox unread since morning. The batch runs before the round's remaining jobs.
+    The batch runs before the round's remaining jobs. WeChat shares the rotation
+    so a long investigation backlog and nonempty mailboxes cannot starve it.
     """
     # A slot's read is one source batch; the coding sessions are read when a round begins.
     stopped = fetch_stalls.stopped(root)
     selected = service._selected_sources(root, "")
     mailboxes = {name: source for name, source in selected.items() if source.get("kind") in service.MAIL_KINDS}
     usable = {name: source for name, source in mailboxes.items() if source["kind"] not in stopped}
+    usable.update({name: source for name, source in selected.items() if source.get("kind") == "wechat"
+                   and source.get("consented") and source.get("chats")})
     if mailboxes and not usable:
         # Every mailbox is stopped this turn: the slot reads nothing, not the sessions mid-round.
         cursor["mail_slot"] = slot.isoformat()
         return
-    batch = _read_sources(root, usable or selected, read_json(state_path(root, "progress.json"), {}), config,
+    batch = _read_sources(root, usable if mailboxes else selected, read_json(state_path(root, "progress.json"), {}), config,
                           cursor.setdefault("set_aside", []))
     batch["progress_before"] = read_json(state_path(root, "progress.json"), {})
     cursor.update(batch=batch, batch_index=0, mail_slot=slot.isoformat())
+    if batch.get("kind") == "wechat" and batch.get("items") and not (cursor.get("current") or cursor.get("project_quote")):
+        _prioritize_collected_wechat(root, cursor, config, batch["items"])
     if batch["record"].get("items"):
         cursor["run"]["batch"] = batch["record"]
         write_json(state_path(root, f"runs/{cursor['run']['id']}.json"), cursor["run"])
@@ -242,12 +275,13 @@ def _jobs(root, first, logs, sources, set_aside=None):
     if first:
         resting = daily._found_nothing_lately(root)
         rows = [{**row, "record": row["path"], "kind": daily._route(root, row["path"])}
-                for row in daily.unfinished_by_recency(root) if row["path"] not in resting]
+                for row in daily.unfinished_by_recency(root)
+                if row["path"] not in resting or row.get("wechat_update") or row.get("onboarded") == "wechat"]
         if number(root) is None:
             return daily._owner_due(root) + rows
     else:
         rows = [{**row, "kind": "person"} for row in people_queue(root)
-                if row["mode"] == "full" or row["last_activity"] > previous]
+                if row["mode"] == "full" or row.get("wechat_update") or row["last_activity"] > previous]
         rows += [{**row, "kind": "project"} for row in project_pages.queue(root, since=previous, include_backlog=True, now=service.now())]
         queued = {row["record"] for row in rows}
         resting = daily._found_nothing_lately(root)
@@ -279,7 +313,7 @@ def _with_parked(root, jobs):
     waiting, due = fetch_stalls.waiting(root), fetch_stalls.due(root)
     jobs = [job for job in jobs if job["record"] not in waiting]
     queued = {job["record"] for job in jobs}
-    return jobs + [job for record, job in due.items() if record not in queued]
+    return jobs + [_without_wechat_priority(job) for record, job in due.items() if record not in queued]
 
 
 # The pages a night's share did not reach, kept for the next round. Not under catchup/<night>/:
@@ -293,10 +327,76 @@ def _share(job):
     return "skill_pages" if job.get("kind") == "skill" and not job.get("retry_refused") else "investigations"
 
 
-def _queue(jobs, *, keep_first=False):
-    """Skill pages after every other page, each group in the order it came."""
+def _wechat_priority(config):
+    limit = config["limits"]["investigations_per_night"]
+    return max(1, limit // 4) if limit else 0
+
+
+def _queue(jobs, *, keep_first=False, wechat_first=0):
+    """Keep the opened page and reserve early opportunities for first WeChat investigations."""
     head, rest = (jobs[:1], jobs[1:]) if keep_first else ([], jobs)
+    promoted = sorted((job for job in rest if job.get("kind") == "person" and job.get("wechat_first_at")),
+                      key=lambda job: job["wechat_first_at"], reverse=True)[:wechat_first]
+    if promoted:
+        owners = [job for job in rest if job.get("kind") == "owner"]
+        promoted_records = {job["record"] for job in promoted + owners}
+        head += owners + promoted
+        rest = [job for job in rest if job["record"] not in promoted_records]
     return head + sorted(rest, key=lambda job: _share(job) == "skill_pages")
+
+
+def _carry_jobs(carry, listed):
+    """Use today's priority on a carried job without replacing its prepared work."""
+    priority = {job["record"]: job.get("wechat_first_at") for job in listed}
+    merged = {}
+    for job in [*carry["jobs"][carry["job_index"]:], *listed, *carry.get("waiting", [])]:
+        # A skipped share can only be represented in the waiting list.
+        record = job["record"]
+        if record not in merged:
+            merged[record] = _without_wechat_priority(job)
+            if priority.get(record):
+                merged[record]["wechat_first_at"] = priority[record]
+    return list(merged.values())
+
+
+def _without_wechat_priority(job):
+    return {key: value for key, value in job.items() if key != "wechat_first_at"}
+
+
+def _prioritize_collected_wechat(root, cursor, config, items):
+    """Refresh the unused part of an existing round from a newly collected batch."""
+    from .chat import _one_to_one
+    from .onboard import _roster
+    from .people_pages import RECENT_DAYS, queue
+    from .refusals import due_for_retry, parked_waiting, waiting_for_material
+
+    index = cursor.get("job_index", 0)
+    jobs = cursor.get("jobs", [])
+    if index >= len(jobs):
+        return
+    handles, _ = _roster(Notebook(root))
+    now = service.now()
+    cutoff = (now - timedelta(days=RECENT_DAYS)).isoformat()
+    latest = {}
+    for item in items:
+        handle = item.get("correspondent", "")
+        record = handles.get(handle.casefold())
+        if record and _one_to_one(handle) and item["source"].startswith("wechat:") and item["timestamp"] >= cutoff:
+            latest[record] = max(latest.get(record, ""), item["timestamp"])
+    if not latest:
+        return
+    consumed = {job["record"] for job in jobs[:index]}
+    blocked = consumed | fetch_stalls.waiting(root) | due_for_retry(root).keys() | parked_waiting(root).keys()
+    spent = waiting_for_material(root)
+    fresh = {row["record"]: {**row, "kind": "person", "wechat_first_at": latest[row["record"]]}
+             for row in queue(root, now=now, collected_wechat=latest)
+             if row.get("wechat_first_at") and row["record"] in latest and row["record"] not in blocked
+             and (row["record"] not in spent or _newer(latest[row["record"]], spent[row["record"]]))}
+    pending = [_without_wechat_priority(job) for job in jobs[index:]]
+    for i, job in enumerate(pending):
+        if job.get("kind") == "person" and job["record"] in fresh:
+            pending[i] = fresh.pop(job["record"])
+    cursor["jobs"] = jobs[:index] + _queue(pending + list(fresh.values()), wechat_first=_wechat_priority(config))
 
 
 def _with_waiting(root, jobs):
@@ -308,7 +408,8 @@ def _with_waiting(root, jobs):
     this round gives it, and the backlog cannot push a person with new mail back for weeks."""
     queued, book = {job["record"] for job in jobs}, Notebook(root)
     waited = read_json(state_path(root, WAITING), {}).get("jobs", [])
-    return [job for job in waited if job["record"] not in queued and book.exists(job["record"])] + jobs
+    return [_without_wechat_priority(job) for job in waited
+            if job["record"] not in queued and book.exists(job["record"])] + jobs
 
 
 def _night_shares(root, config):
@@ -430,6 +531,9 @@ def prepare_batch(root, cursor, config, directory):
                     "timestamp": service.now().isoformat(), "text": Notebook(root).read(record)}
             items = [page, *(i for i in items if not i.get("feedback_revision")
                             or record in i["feedback_pending_targets"])]
+        if batch.get("wechat_originals"):
+            from .chat import wechat_evidence
+            items = [*items, wechat_evidence(directory, batch["wechat_originals"])]
         task = runner.prepare(Notebook(root), items, config, batch["kind"], directory=directory, native=True)
         return _task("runner", task, cursor, stage="maintain", record=record, operation="batch")
     batch["done"] = True
@@ -437,6 +541,7 @@ def prepare_batch(root, cursor, config, directory):
         if read_json(state_path(root, "progress.json"), {}) != batch["progress_before"]:
             raise RemError("Source progress changed between tasks; run co rem next --discard")
         write_json(state_path(root, "progress.json"), batch["updated"])
+    batch.pop("wechat_originals", None)
     extract.forget_digest(root)
     return None
 
@@ -539,7 +644,14 @@ def prepare_task(root, cursor, config, directory):
 def _summary_turn(root, cursor, config, directory):
     """The next session summary of the round's (`limits.summaries_per_round`), or None when none waits."""
     # A session still being written changes under its task: wait for a later round (#3099).
-    cursor["summaries"] = [row for row in cursor["summaries"] if not sessions.being_written(root, row["key"])]
+    # A newer import may have folded a queued session into another page.
+    index = read_json(state_path(root, "sessions.json"), {}).get("sessions", {})
+    book = Notebook(root)
+    cursor["summaries"] = [
+        row for row in cursor["summaries"]
+        if index.get(row["key"], row["record"]) == row["record"] and book.exists(row["record"])
+        and not sessions.being_written(root, row["key"])
+    ]
     if not cursor["summaries"]:
         return None
     rows = cursor["summaries"][:1]
@@ -823,11 +935,13 @@ def prepare_tag_node(root, cursor, config, directory):
 def finish(root, cursor):
     from .night_stats import recent
     cursor.update(done=True, pending=None)
-    outcome = 'failed' if cursor.get('blocked_reason') else 'completed'
+    blocked = cursor.get("blocked_reason")
+    deferred = cursor["run"].get("upkeep_deferred")
+    outcome = "failed" if blocked else "partial" if deferred else "completed"
     cursor["run"].update(outcome=outcome, finished_at=service.now().isoformat(), changed=cursor["changed"],
                          night=recent(root, nights=1)[0])
-    if cursor.get('blocked_reason'):
-        cursor['run']['reason'] = cursor['blocked_reason']
+    if reason := blocked or deferred:
+        cursor["run"]["reason"] = reason
     write_json(state_path(root, f"runs/{cursor['run']['id']}.json"), cursor["run"])
     if cursor["slot"]:
         write_json(state_path(root, "worker.json"), {**service.worker_state(root), "last_scheduled_slot": cursor["slot"],
@@ -948,7 +1062,8 @@ def _prepare_job(root, cursor, config, directory):
     task["draft_only"] = True
     task["draft_before"] = state.get("draft", state["before"])
     task["prior_items"] = [item for part in state["parts"][:state["number"] - 1] for item in part]
-    Path(task["candidate"]).write_text(state.get("draft", state["before"]), encoding="utf-8")
+    if not task.get("patch"):
+        Path(task["candidate"]).write_text(state.get("draft", state["before"]), encoding="utf-8")
     task["input_paths"] = task_inputs
     if state.get("findings_path"):
         task["prompt"] += f"\nRead inquiry findings at {state['findings_path']}."
@@ -1053,8 +1168,14 @@ def _final_investigation(book, cursor, config, directory, state):
     task = runner.prepare(book, items, config, stage="investigate", directory=directory, native=True)
     task["before"] = {record: state["before"]}
     task["input_paths"] = state.get("input_paths", [])
-    Path(task["candidate"]).write_text(state["draft"], encoding="utf-8")
-    task["prompt"] = f"Investigation rounds are complete. Submit {task['candidate']} for the final claim audit. " + runner.today_note(book.root)
+    if task.get("patch"):
+        task["draft_before"] = state["draft"]
+        task["audit_draft"] = True
+        task["prompt"] = f"The drafted additions are ready. Submit the empty {task['candidate']} to audit the merged page."
+    else:
+        Path(task["candidate"]).write_text(state["draft"], encoding="utf-8")
+        task["prompt"] = f"Investigation rounds are complete. Submit {task['candidate']} for the final claim audit."
+    task["prompt"] += " " + runner.today_note(book.root)
     return {**_task("runner", task, cursor, stage="investigate", record=record,
                    number=state["number"], operation="investigation"), "pass": "final"}
 
@@ -1122,6 +1243,7 @@ def check_task(root, task, output):
     if handler == "sessions":
         result = sessions.check(prepared, output)
         plan = sessions.prepare_summaries(root, result["summaries"], read_config(root))
+        result["added_lines"] = sessions.summary_additions(root, plan)
         result["changed"] = [entry["snapshot"]["record"] for entry in plan["entries"]]
         return _commit(root, task, plan, result)
     if handler == "inquiry":
@@ -1152,8 +1274,6 @@ def check_task(root, task, output):
         candidate = Path(prepared["candidate"])
         if candidate.is_file() and investigate._cut_too_much(before, candidate.read_text(encoding="utf-8")):
             raise runner.RunFailed("Editing round cut the lead or a third of the page; fix the candidate")
-        if candidate.is_file():
-            candidate.write_text(investigate.keep_editing(before, candidate.read_text(encoding="utf-8")), encoding="utf-8")
     if handler == "project":
         result = project_pages.check(prepared, output, lock_held=True, native=True)
     else:
@@ -1164,7 +1284,8 @@ def check_task(root, task, output):
         return {"changed": [], "no_change": True, "report": output["result"]}
     if prepared.get("draft_only"):
         from .evidence import additional_research
-        return {"changed": [], "draft": Path(prepared["candidate"]).read_text(encoding="utf-8"),
+        draft = Path(prepared["directory"]) / "merged.md" if prepared.get("patch") else Path(prepared["candidate"])
+        return {"changed": [], "draft": draft.read_text(encoding="utf-8"),
                 "research": additional_research(root, Path(task["directory"]), prepared["items"]), "report": output["result"]}
     record = task["record"]
     receipt = read_json(Path(task["directory"]) / "promotion.json", {})
@@ -1248,6 +1369,8 @@ def recover_commit(root, task):
 
 def _digest(cursor, notes):
     batch = cursor["batch"]
+    if batch.get("kind") == "wechat" and notes.strip() != extract.NOTHING:
+        batch["wechat_originals"] = batch["items"]
     batch["digested"] = notes
     batch["items"] = [] if notes.strip() == extract.NOTHING else [extract.extraction_item(notes, batch["items"])]
 

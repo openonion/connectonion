@@ -5,7 +5,10 @@ import json
 
 from .connect import replay_check_for
 
-MAX_WIKI_BYTES = 16 * 1024 * 1024
+# A bound, so a runaway notebook cannot become an unbounded frame -- but not below what real
+# notebooks reach: the owner's remote page was 17 MiB when 16 refused it (#3699). The
+# Host-relay budget is MAX_WEBSOCKET_MESSAGE_BYTES (256 MiB); O Chat names this number.
+MAX_WIKI_BYTES = 64 * 1024 * 1024
 
 
 async def handle_rem_read(data, send_msg, conn, routes):
@@ -35,6 +38,44 @@ async def handle_rem_read(data, send_msg, conn, routes):
             response["error"] = "co rem is available only to the Host owner"
         elif root is None or not root.is_dir():
             response["error"] = "co rem is not available on this Host"
+        elif data.get("op") == "bot_session":
+            from ..rem_http import bot_conversation
+            from ....rem.files import RemError
+            try:
+                view = await asyncio.to_thread(bot_conversation, routes, data.get("bot"))
+                response.update(ok=True, result=view)
+            except (RemError, ValueError, OSError):
+                response["error"] = "Conversation unavailable"
+        elif data.get("op") == "task_choices":
+            from ....rem.files import RemError
+            from ....rem.task_questions import bot_choices
+
+            try:
+                cards = await asyncio.to_thread(bot_choices, root)
+                response.update(ok=True, result={"choices": cards})
+            except (OSError, RemError, ValueError):
+                response["error"] = "Unable to load Bot choices."
+        elif data.get("op") == "reader":
+            from ....rem.reader_api import APIError, read
+
+            try:
+                if type(data.get("version")) is not int or data["version"] != 1:
+                    raise APIError(400, "version", "Expected REM API version 1.")
+                result = await asyncio.to_thread(read, root, data.get("resource"), data.get("params", {}), remote=True)
+                if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_WIKI_BYTES:
+                    raise APIError(413, "size", "Reader result exceeds the frame limit.")
+                response.update(ok=True, result=result)
+            except APIError as error:
+                response.update(code=error.code, error=str(error))
+        elif data.get("op") == "page":
+            # One page of the remote reader, opened on another device (#3699).
+            from ....rem.files import RemError
+            from ....rem.reader import page_record
+
+            try:
+                response.update(ok=True, result=await asyncio.to_thread(page_record, root, str(data.get("record") or "")))
+            except RemError as error:
+                response["error"] = str(error)
         elif data.get("op"):
             from ....rem import store
             from ....rem.files import RemError
@@ -43,20 +84,118 @@ async def handle_rem_read(data, send_msg, conn, routes):
                 result = await asyncio.to_thread(store.dispatch_query, root, data, max_privacy="all")
                 encoded = json.dumps(result, ensure_ascii=False).encode("utf-8")
                 if len(encoded) > MAX_WIKI_BYTES:
-                    response["error"] = "co rem query result exceeds the 16 MiB limit"
+                    response["error"] = "co rem query result exceeds the 64 MiB limit"
                 else:
                     response.update(ok=True, result=result)
             except (RemError, ValueError, TypeError) as error:
                 response["error"] = str(error)
         else:
-            from ....rem.reader import SHARED_PAGE, cached_page
+            from ....rem.reader import REMOTE_PAGE, cached_page
 
-            html, building = await asyncio.to_thread(cached_page, root, SHARED_PAGE)
+            # Only the owner reads this (is_admin above): his own page, not the redacted share (#3573).
+            html, building = await asyncio.to_thread(cached_page, root, REMOTE_PAGE)
             if html is None:
                 response["error"] = ("REM is preparing your remote snapshot. Try again shortly." if building
                                      else "The REM remote snapshot is unavailable. Check the Host's reader log.")
             elif len(html.encode("utf-8")) > MAX_WIKI_BYTES:
-                response["error"] = "co rem reader exceeds the 16 MiB limit"
+                response["error"] = "co rem reader exceeds the 64 MiB limit"
             else:
                 response.update(ok=True, html=html)
     await send_msg(response)
+
+
+DRAFT_COMMANDS = ("REM_DRAFT_APPROVE", "REM_DRAFT_UNDO")
+
+
+def _text(value, limit):
+    return isinstance(value, str) and 0 < len(value.encode("utf-8")) <= limit
+
+
+async def handle_rem_draft(data, send_msg, conn, routes):
+    """The owner's yes, or Undo, to a night draft, from any device he paired (#3767).
+
+    Approval is a person's act, so the check is the owner's signature, not the device type. A Bot or any
+    other peer is not the owner and is refused. The idempotency key makes a retried frame harmless.
+    """
+    from ....rem import reader, todo
+    from ....rem.files import RemError
+    from ..auth import authenticated_command_payload
+
+    request = data.get("request_id")
+    if not isinstance(request, str) or not 1 <= len(request) <= 128:
+        return
+    reply = {"type": "REM_DRAFT_RESULT", "request_id": request, "ok": False}
+    owner, trust, root = conn.get("agent_address"), routes.get("trust_agent"), routes.get("rem_root")
+    if (not conn.get("authenticated") or conn.get("session_sync_only") or not owner
+            or not trust or not trust.is_admin(owner) or not root or not root.is_dir()):
+        return await send_msg({**reply, "error": "Owner required"})
+    if not conn.get("signed_commands"):
+        data, error = authenticated_command_payload(
+            data, owner, conn.get("recipient_address"), replay_check_for(conn, routes))
+        if error:
+            return await send_msg({**reply, "error": "Signature required"})
+    kind = data.get("type")
+    device = data.get("device") if _text(data.get("device"), 64) else None
+    fields = ("card", "idempotency_key") + (("draft_id", "version", "revision") if kind == "REM_DRAFT_APPROVE" else ())
+    if (kind not in DRAFT_COMMANDS or data.get("request_id") != request
+            or not all(_text(data.get(field), 256) for field in fields)):
+        return await send_msg({**reply, "error": "Invalid command"})
+    try:
+        if kind == "REM_DRAFT_APPROVE":
+            result = await asyncio.to_thread(
+                todo.approve_draft, root, data["card"], data["draft_id"], data["version"], data["revision"],
+                idempotency_key=data["idempotency_key"], device=device)
+        else:
+            result = await asyncio.to_thread(
+                todo.undo_draft, root, data["card"], idempotency_key=data["idempotency_key"], device=device)
+    except (RemError, OSError, ValueError) as error:
+        return await send_msg({**reply, "error": "stale" if str(error) == "stale" else str(error)})
+    await send_msg({**reply, "ok": True, "result": result})
+    await asyncio.to_thread(reader.owner_changed, root)
+
+
+async def handle_rem_answer(data, send_msg, conn, routes):
+    """Explicit signed writes only. Never dispatch a write through WIKI_READ."""
+    from ....rem import reader, task_questions
+    from ....rem.files import RemError
+    from ..auth import authenticated_command_payload
+    from ..rem_http import local_bot_sender
+
+    request = data.get("request_id")
+    if not isinstance(request, str) or not 1 <= len(request) <= 128:
+        return
+    reply = {"type": "REM_TASK_RESULT", "request_id": request, "ok": False}
+    owner, trust, root = conn.get("agent_address"), routes.get("trust_agent"), routes.get("rem_root")
+    if (not conn.get("authenticated") or conn.get("session_sync_only") or not owner
+            or not trust or not trust.is_admin(owner) or not root or not root.is_dir()):
+        return await send_msg({**reply, "error": "Owner required"})
+    if not conn.get("signed_commands"):
+        data, error = authenticated_command_payload(
+            data, owner, conn.get("recipient_address"), replay_check_for(conn, routes))
+        if error:
+            return await send_msg({**reply, "error": "Signature required"})
+    if data.get("type") == "REM_BOT_SAY" and data.get("request_id") == request:
+        from ....rem import bots
+        bot, text = data.get("bot"), data.get("text")
+        if (not _text(bot, 128) or not bot.startswith("bots/") or not bots.SLUG.fullmatch(bot[5:])
+                or not _text(text, 16000) or not text.strip() or not routes.get("ensure_bot_owner")):
+            return await send_msg({**reply, "error": "Invalid message"})
+        sid = "bot-" + bot[5:]
+        try:
+            if not await asyncio.to_thread(routes["ensure_bot_owner"], sid):
+                raise RemError("Unknown Bot")
+            result = await asyncio.to_thread(task_questions.say, root, sid, text.strip(), local_bot_sender(routes))
+        except (RemError, OSError, ValueError):
+            return await send_msg({**reply, "error": "Message unavailable"})
+        return await send_msg({**reply, "ok": True, "result": result})
+    if data.get("type") != "REM_TASK_ANSWER" or data.get("request_id") != request:
+        return await send_msg({**reply, "error": "Invalid command"})
+    try:
+        result = await asyncio.to_thread(
+            task_questions.answer_choice, root, data.get("choice"),
+            bot_turn=local_bot_sender(routes) if routes.get("bot_turn") else None,
+            ensure_owner=routes.get("ensure_bot_owner"))
+    except (ValueError, RemError, OSError):
+        return await send_msg({**reply, "error": "Refresh this question on the Host."})
+    await send_msg({**reply, "ok": True, "result": result})
+    await asyncio.to_thread(reader.owner_changed, root)

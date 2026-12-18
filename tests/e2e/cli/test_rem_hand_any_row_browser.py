@@ -60,7 +60,7 @@ def _host(root, identity):
 
 
 @pytest.fixture
-def live(tmp_path, monkeypatch):
+def live(tmp_path, monkeypatch, request):
     from patchright.sync_api import sync_playwright
     from connectonion.rem import live_host
     monkeypatch.setenv("CODEX_CMD", str(NATIVE / "fake_codex_app_server.py"))
@@ -71,6 +71,14 @@ def live(tmp_path, monkeypatch):
     root, identity = tmp_path / "rem", tmp_path / "co"
     identity.mkdir()
     _notebook(root)
+    if getattr(request, "param", None) == "bots":
+        from connectonion.rem import bots
+        from connectonion.rem.files import Notebook
+        bots.provision(root)
+        (root.parent / "address.json").write_text('{"address":"0xfern"}')
+        book = Notebook(root)
+        path = "projects/fernhill.md"
+        book.write(path, book.read(path).replace("## Open threads\n", "## Open threads\n- You owe Fern a reply about Tuesday.\n"))
     cookie = "co_rem=" + live_host.reader_token(identity)
     call, errors = _host(root, identity), []
 
@@ -89,7 +97,8 @@ def live(tmp_path, monkeypatch):
         page.on("pageerror", lambda error: errors.append(str(error)))
         context.route("http*://**/*", serve)
         page.goto(BASE + "/rem#view=open")
-        page.get_by_role("heading", name="Open threads").wait_for()
+        page.evaluate("setPrivacy('cover')", isolated_context=False)
+        page.get_by_role("heading", name="To-do").wait_for()
         try:
             yield page, root
         finally:
@@ -181,3 +190,25 @@ def test_agent_text_is_markdown_and_no_html_from_the_model_runs(live):
     assert shown['items'][1] == 'docs' and shown['link'] == 'https://docs.connectonion.com'
     assert shown['scripts'] == 0 and shown['js'] == 0 and shown['pwned'] == 0
     assert '<script>window.pwned = 1</script>' in shown['text']
+
+
+@pytest.mark.parametrize("live", ["bots"], indirect=True)
+def test_recommended_bot_card_opens_chat_and_saves_runtime(live):
+    from patchright.sync_api import expect
+    page, root = live
+    row = page.locator(".waiting-row").filter(has_text="reply about Tuesday")
+    expect(row.get_by_role("button", name="Hand to 往来管家")).to_be_visible()
+    row.get_by_text("Other Bots").click()
+    expect(row.get_by_role("button", name="Hand to 代码高手")).to_be_visible()
+    page.goto(BASE + "/rem#r=bots%2Fcorrespondence.md")
+    chat = page.locator(".bot-home")
+    link = chat.get_by_role("link", name="Open chat")
+    expect(link).to_have_attribute("href", "https://chat.openonion.ai/0xfern/bot-correspondence")
+    expect(link).to_have_attribute("target", "_blank")
+    expect(chat.locator("textarea")).to_have_count(0)
+    chat.locator(".bot-settings summary").click()
+    chat.get_by_label("Runtime").select_option("claude-code")
+    chat.get_by_label("Model").fill("sonnet")
+    chat.get_by_role("button", name="Save").click()
+    expect(chat.get_by_role("status")).to_have_text("Saved")
+    assert "model: sonnet" in (root / "bots/correspondence.md").read_text()

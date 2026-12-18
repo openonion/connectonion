@@ -11,7 +11,7 @@ Experimental: its commands may still change between 1.9.x releases.
 
 Build
   init          Build the notebook from mail, chats and coding sessions, then offer daily updates.
-  map           Make pages for what one source holds, any time: people, orgs, projects. No model.
+  map           Make pages for what one source holds, any time: people, orgs, projects, or local devices. No model.
 Collect — read new mail and sessions
   collect       Read one batch of new material into the notebook.
 Investigate — fill pages from originals
@@ -39,6 +39,7 @@ Keep it current
   stop          Turn the schedule off. Pages and approvals stay.
   status        Show coverage, upkeep, and each stage's waiting count and last run.
   task          Run, inspect or stop work owed by the owner.
+  bots          Your Bots: list them, see the role packs, create the default ones.
 Background machinery
   exec          Run the configured background upkeep round, including its deepen slot.
   next          Prepare the next task for this session, without calling a model.
@@ -46,11 +47,15 @@ Background machinery
 Settings
   sources       Which mailboxes, coding tools and chats the notebook reads.
   config        Model, schedule times and limits.
+  models        Which providers REM can reach, and what each level runs on.
   upgrade       Atomic overnight ConnectOnion upgrades and morning REM reader schedule.
   logs          What each run did, and what it cost.
   morning       Preview or send one quiet morning note.
   doctor        Check that everything the notebook needs is installed.
   history       Check or archive old background investigation chats for this notebook.
+Exchange Markdown
+  fleet         Exchange reviewed Markdown revisions with one paired device.
+  devices       Find candidate devices through your connected Gmail account.
 
 Options (before the command):
   --root DIR    The notebook folder (default ~/.co/rem).
@@ -70,7 +75,8 @@ Add --no-start to leave background updates off. An existing schedule stays on.
 Example:      co rem search "term sheet" --in people
 Every page:   co rem <command> --help
 Advanced:     co rem advanced --help   (scan, backfill, map-skills, import, stub, merge, reflect,
-              reflections, propose, review, capture, projects, policy)
+              reflections, propose, review, capture, projects, policy, headlines,
+              privacy-migrate)
 Old names:    unfinished, people, daily, subscriptions, subscribe, unsubscribe, route
               and usage remain compatibility aliases and print their new name.
 Compatibility: sync — Collect, then investigate what is unfinished; use co rem collect
@@ -245,7 +251,7 @@ Words:
                    tags are how pages connect.
   entity           Not used in REM. It means any page in the knowledge graph.
 
-Name the kind, then the page: co rem investigate person "Jalaj Jain". A plural kind (people, tags) means every page of that kind that is due.
+Name the kind, then the page: co rem investigate person "Mara Ostrowski". A plural kind (people, tags) means every page of that kind that is due.
 
 Use only the supplied sources. Before replacing a page, check that citations
 point to those sources and quotes match them word for word. For people,
@@ -312,7 +318,7 @@ Usage:
 
 Examples:
   co rem investigate
-  co rem investigate person "Jalaj Jain"
+  co rem investigate person "Mara Ostrowski"
   co rem investigate org UNSW --enrich
   co rem investigate project connectonion
   co rem investigate tag "AI Agent"
@@ -445,8 +451,8 @@ after two rounds that each add at most 1 in total across quotes, sources and
 insights, with a size change under 600 characters. Count from the last round.
 
 Selection details:
-  value = mail count for people, session count for projects, or the total mail
-          count of an organisation's mapped people.
+  value = mail and WeChat message counts for people, session count for projects,
+          or the total mail count of an organisation's mapped people.
   recent = 2 for activity within 30 days, otherwise 1.
   thin = 1 / (1 + quotes/3 + sources/10).
   priority = log2(2 + value) ** 2 * recent * thin / (1 + rounds).
@@ -527,7 +533,7 @@ Back:     co rem --help
 ```
 Open the notebook in your web browser to read it. Read-only: pages do not change.
 
-Usage:    co rem open [--local | --live | --morning] [--no-launch]
+Usage:    co rem open [--local | --live [--pair] | --morning] [--no-launch]
 Example:  co rem open
           Opens a current view on this computer. Its language menu can translate
           a page. Starts co ai in the background on a stable local port (default
@@ -540,12 +546,18 @@ Example:  co rem open
           Works offline and starts nothing; run it again to see newer pages.
           co rem open --live
           Opens the live view in O Chat, for reading from another device.
+          co rem open --live --pair
+          For a phone or browser that says "Not allowed on this Host": prints
+          the live link with a one-time code, and a QR code to scan. Opening it
+          there makes that browser an administrator of this Host. The code
+          works once, for 10 minutes; undo with co trust admin remove ADDRESS.
           co rem open --morning
           Safe daily morning open: runs only in a local graphical session with
           an initialized notebook, opens at most once per local day, and skips
           opening a second tab when a reader tab is already active.
           --no-launch prints the link without opening a browser.
-Effects:  Reads pages and changes none. May start a background server using your
+Effects:  Reads pages and changes none; --pair writes only the code's hash
+          (.state/remote-pair.json). May start a background server using your
           co ai identity. Its log (rem-live-host.log) and access token
           (rem-reader-token) are in the selected .co identity folder.
           Its link includes that token. After an upgrade, replaces the server
@@ -556,6 +568,20 @@ Effects:  Reads pages and changes none. May start a background server using your
           version. Only the default notebook has a live reader. Message
           listeners stay off; no extra chat tab opens.
 Next:     co rem show PAGE   (to read one page in the terminal)
+Back:     co rem --help
+```
+
+## co rem headlines
+
+```
+Preview missing obligation headlines in your reading language.
+
+Usage:    co rem headlines [--write]
+Example:  co rem headlines
+          co rem headlines --write
+Options:  --write  Generate missing headlines and Bot roles in batches of 16 on the
+                   notebook's translation model. Completed batches survive a retry.
+          Without --write, count rows needing a headline or role without a model call.
 Back:     co rem --help
 ```
 
@@ -600,6 +626,19 @@ Next:     co rem open
 Back:     co rem --help
 ```
 
+## co rem privacy-migrate
+
+```
+Move legacy privacy labels into page tags. The night runs this once.
+
+Usage:    co rem privacy-migrate [--undo]
+Example:  co rem privacy-migrate --undo
+
+Options:
+  --undo    Restore the original pages when they still match the migration.
+Back:     co rem advanced
+```
+
 ## co rem tag
 
 ```
@@ -612,7 +651,7 @@ Words:
   entity           Not used in REM. It means any page in the knowledge graph.
 
 Tag every page that has no tag yet; a tag that names a person, organisation or project links to its page.
-Name the kind, then the page, to tag one: co rem tag person "Jalaj Jain". A page
+Name the kind, then the page, to tag one: co rem tag person "Mara Ostrowski". A page
 waits when it was never tagged or its text changed since. A tag that names a
 page (by its title, an alias or its file name) is a link to that page. A tag no
 page is named for, shared by two or more pages, gets a tag page: co rem
@@ -620,7 +659,7 @@ investigate tag NAME writes it. Reads pages, never mail or sessions.
 
 Usage:    co rem tag [KIND NAME] [--pages N] [--dry-run]
 Example:  co rem tag
-          co rem tag person "Jalaj Jain"
+          co rem tag person "Mara Ostrowski"
           co rem tag --dry-run
 Options:  KIND NAME   Tag this one page, waiting or not. KIND is person, org, project,
                       skill, decision or principle; NAME is its title or an alias.
@@ -656,6 +695,7 @@ source gets the new handle added to that page.
 
 Usage:    co rem map [people|orgs|projects|knowledge] --source NAME [--dry-run]
           co rem map people          people from every enabled source
+          co rem map devices [--dry-run]  this machine and devices named in local SSH files (#3506, #3542)
 Example:  co rem map people --source wechat --dry-run
           --source    a source from co rem sources (enabled and approved)
           --dry-run   print what it would create and merge; writes nothing
@@ -663,6 +703,10 @@ Example:  co rem map people --source wechat --dry-run
 
 Writes:   new pages under people/, orgs/ or projects/, and handles on existing
           people pages. Read-only with --dry-run.
+          devices: private pages and their matching policies from local facts,
+          literal Host aliases and named entries in ~/.ssh/known_hosts.
+          No SSH connection or keys recorded. Review the device's Policy section;
+          personal context to an unclaimed device asks first. co rem init maps these too.
 Next:     co rem investigate people --source NAME --new
           If the nightly schedule is on, new pages are investigated automatically,
           first in the queue; check progress with co rem status
@@ -977,7 +1021,10 @@ Back:     co rem --help
 
 ```
 Show or change settings. Changing validates every value before saving and never
-starts a run on your mail or sessions.
+starts a run on your mail or sessions. A model that names a provider
+(ollama/<model>, co/<model>, ...) is checked against that provider first:
+`co rem models` lists what is reachable, and runner coai is the one that can run
+one.
 
 Usage:    co rem config
           co rem config set KEY VALUE [KEY VALUE]... [--no-check]
@@ -1037,6 +1084,35 @@ Next:     co rem status
 Back:     co rem --help
 Tasks:    tasks.auto is true by default: the night starts owed work after its drafts.
           co rem config set tasks.auto false leaves it for morning approval.
+```
+
+## co rem models
+
+```
+Which providers REM can reach, the endpoint each one answers on, and what each
+level will run.
+
+Usage:    co rem models [--json]
+Example:  co rem models
+
+Effects:  reads only. One request per provider (Ollama's /api/tags; /models for
+          the rest); nothing is downloaded, saved or started. A provider that
+          does not answer shows the one command that connects it, and the
+          endpoint in use — OLLAMA_BASE_URL moves Ollama's.
+          ollama shows each model with its parameter count, quantisation and
+          context window when the server publishes them.
+          A provider-qualified model — ollama/<model>, co/<model>, groq/<model>,
+          openrouter/<model>, grok/<model>, mistral/<model> — runs on runner
+          coai only; codex and claude-code keep their own catalogue. Saving one
+          asks for both keys at once:
+          co rem config set runner coai models.level1 ollama/<model>
+          --json prints {"provider", "endpoint", "reachable", "connected",
+          "reason", "models": [{"id", "params", "quantization", "context"}],
+          "connect_command"} per provider, the document the reader's Models
+          sheet draws from. There is no cost or quota field: a local model has
+          no plan window, so what a level may spend is a REM setting.
+Next:     co rem config
+Back:     co rem --help
 ```
 
 ## co rem upgrade
@@ -1104,10 +1180,16 @@ bad value saves nothing. Never starts a run on your mail or sessions.
 Usage:    co rem config set KEY VALUE [KEY VALUE]... [--no-check]
 Example:  co rem config set models.level3 gpt-6-luna limits.runner_calls_per_day 4
 Keys:     the list on co rem config --help
-          --no-check  save a new model or runner without checking its tier
+          --no-check  save a new model or runner without checking its tier or
+                      asking its provider
 Output:   The saved configuration, as co rem config prints it, and the tier.
 Effects:  Writes config.yaml. A new schedule time takes effect at the next run.
-          A new model or runner runs the capability check: one investigation of a
+          A new provider-qualified model is checked before anything is written:
+          the provider must be known and reachable, the model must be in its
+          list, and the runner must be coai (ollama/<model> under runner codex
+          could never run, and failed hours later, in the night). Every refusal
+          names the command that fixes it. A new model or runner runs the
+          capability check: one investigation of a
           built-in fixture page (two if tools fail), graded, then records the tier
           (agent or summary) in .state/tier.json. Calls the model; reads none of your data.
 Next:     co rem config
@@ -1161,6 +1243,8 @@ Build by hand
   import        Write one page per Codex / Claude Code session you typed in. No model.
   stub          Create one empty page by hand, with every section marked Unknown.
 Manage pages
+  headlines     Preview or fill missing to-do headlines and Bot roles.
+  privacy-migrate  Move old privacy labels into page tags (the night runs it once); --undo restores.
   merge         Fold one page into another; archive the old page and keep its name as an alias.
   person        Mark one address or chat handle as not a person (an assistant, bot or service), or a person again.
   policy        Who each counterpart is and what may flow to them: one policy file per person, organisation, agent or device.
@@ -1202,6 +1286,7 @@ Read
   list          Every node with a policy file: level, open and never counts, and what the last compile refused.
   show          One node as code reads it: level, never, open with evidence, edges, who it reaches.
   flows         Rows of the flow record; the ids are what an open entry cites.
+  migrate       Check policy files and flows against a candidate SQLite import.
 The night's verbs
   write         Write a node's body, and identities and relations seen, each recorded as unverified.
   open          Open a topic to a node, citing a flow to it that the owner decided; without evidence, suggest it.
@@ -1295,6 +1380,24 @@ Example: co rem policy flows --owner --to people/mira-osei
          co rem policy flows --pending
          co rem policy flows --last 20
 Next: co rem policy open NODE --topic TOPIC --tag TAG --evidence ID
+Back: co rem policy --help
+```
+
+
+## co rem policy migrate
+
+```
+co rem policy migrate — Preflight the SQLite policy migration on an existing notebook.
+
+Usage:   co rem policy migrate --dry-run
+Example: co rem policy migrate --dry-run
+
+  --dry-run      Round-trip policy files and flow rows in memory and print counts.
+
+Counts distinguish exact owner choices, observed flow history, unbound open rules,
+and never terms carried only by the current compiled index.
+
+Writes: no files, changes no flow decisions.
 Back: co rem policy --help
 ```
 
@@ -1806,6 +1909,147 @@ Back:     co rem projects --help
 ```
 
 
+## co rem bots
+
+```
+Your Bots: one Bot, one session, one chat, one file each in bots/<slug>.json.
+No model. Nothing is sent.
+
+Words:
+  Bot           One conversation you have with it, its memory, its job and its runtime
+                (Codex or Claude Code), all in its file. It runs as a native session of
+                that runtime and resumes it each time you write.
+  role pack     The template a new Bot is made from. Seven ship with REM: five are created
+                for you on the first pass (工作总管, 往来管家, 深度研究员, 产品大师, 代码高手);
+                营销策划 and 自媒体主编 wait until you ask for them.
+
+Usage: co rem [--root DIR] [--json] bots [COMMAND]
+
+Commands:
+  list          Every Bot with its role, status and pack version.
+  packs         Every role pack: what it does, and whether it is a default.
+  provision     Create the default Bots that are missing, and any pack you name.
+  memory        What one Bot remembers, numbered.
+  remember      Add one thing to a Bot's memory.
+  forget        Drop one thing from a Bot's memory, by its number.
+
+With no command: list.
+
+Example: co rem bots
+         co rem bots packs
+         co rem bots provision --role marketing
+Back: co rem --help
+```
+
+
+## co rem bots list
+
+```
+Every Bot with its role, status and pack version. No model.
+
+Usage: co rem [--root DIR] [--json] bots list
+
+Output:   One line a Bot: bots/SLUG.md  name  role  status. --json returns {"bots": [...]}.
+Effects:  Reads bots/. Writes nothing.
+
+Example: co rem bots list
+         co rem --root /tmp/mara-rem --json bots list
+Next: co rem show bots/SLUG.md
+Back: co rem bots --help
+```
+
+
+## co rem bots packs
+
+```
+Every role pack shipped with REM, defaults first: its role key, name, and what it does. No model.
+
+Usage: co rem [--root DIR] [--json] bots packs
+
+Output:   One line a pack: ROLE  name · title  default|optional, then what it does.
+          --json returns {"packs": [...]} with each pack's skills, automations and first useful result.
+Effects:  Reads the packs inside the installed package. Writes nothing.
+
+Example: co rem bots packs
+Next: co rem bots provision --role ROLE
+Back: co rem bots --help
+```
+
+
+## co rem bots provision
+
+```
+Create the Bots that are missing: the five default packs, plus any pack named with --role.
+No model. Nothing is sent, and nothing starts working.
+
+Usage: co rem [--root DIR] [--json] bots provision [--role ROLE ...] [--only]
+
+Options:
+  --role        A role key from co rem bots packs; repeat for more.
+  --only        Create only the --role packs, not the defaults.
+
+Output:   Created: the new Bots. Kept: the Bots that were already there.
+Effects:  Writes bots/SLUG.json for each Bot that is missing. A Bot that exists is never
+          rewritten. An older card (bots/SLUG.md) becomes its file once, with its notes as
+          memory; the card stays beside it as SLUG.md.migrated. The night does the same once,
+          when a notebook has no Bot yet, so you never have to.
+Undo:     Delete the Bot's file (rm ~/.co/rem/bots/SLUG.json).
+
+Example: co rem bots provision
+         co rem bots provision --role creator_ops --only
+         co rem --root /tmp/mara-rem bots provision
+Next: co rem bots list
+Back: co rem bots --help
+```
+
+## co rem bots memory
+
+```
+What one Bot remembers: its rules, your preferences, facts and its work log, numbered.
+No model. Nothing is sent.
+
+Usage: co rem [--root DIR] [--json] bots memory SLUG
+
+Example: co rem bots memory correspondence
+Next: co rem bots forget SLUG N
+Back: co rem bots --help
+```
+
+## co rem bots remember
+
+```
+Add one thing to a Bot's memory. The Bot reads its memory each time a new native session
+starts, and runs this itself when you tell it to remember something.
+
+Usage: co rem [--root DIR] [--json] bots remember SLUG TEXT [--kind KIND]
+
+Options:
+  --kind        rule, preference, fact or log (default rule).
+
+Effects:  Adds one line to bots/SLUG.json. Nothing else changes.
+Undo:     co rem bots forget SLUG N
+
+Example: co rem bots remember correspondence "Write to Mara in English"
+Next: co rem bots memory SLUG
+Back: co rem bots --help
+```
+
+## co rem bots forget
+
+```
+Drop one thing from a Bot's memory, by its number in co rem bots memory.
+
+Usage: co rem [--root DIR] [--json] bots forget SLUG N
+
+Effects:  Removes that one line from bots/SLUG.json.
+Undo:     co rem bots remember SLUG TEXT
+
+Example: co rem bots forget correspondence 2
+Next: co rem bots memory SLUG
+Back: co rem bots --help
+```
+
+
 ## co rem task
 
 ```
@@ -1817,6 +2061,13 @@ Commands:
   run           Start a prepared task by ID; repeated calls return its receipt.
   status        Read a receipt by ID, or list ready tasks and IDs. No model calls.
   stop          Stop a task by ID and its children; keep all files.
+  migrate       Import legacy Tasks, or move Task records to SQLite with --sqlite.
+  get           Read one Task's history and context.
+  schema        Show the JSON schema for an explicit Task event.
+  put           Append a validated Task event from stdin to SQLite.
+  verify        Check the Task database and replay its changes.
+  export        Export SQLite Tasks to Markdown in a new folder.
+  backup        Take a checked snapshot of the Task database.
 
 Codex runs on models.level4, Claude Code on its own model; both with full
 access, as co ai --harness runs them: the web and your accounts. The prompt keeps pushing, merging,
@@ -1904,6 +2155,97 @@ Back: co rem task --help
 ```
 
 
+## co rem task migrate
+
+```
+Import legacy Tasks or move existing Task records into notebook.db. No model calls.
+
+Usage: co rem [--root DIR] [--json] task migrate [--sqlite] [--write | --dry-run]
+
+Options:
+  --sqlite      Preview an import of tasks/*.md into notebook.db. With --write,
+                activates SQLite for Task readers and writers in this notebook.
+  --dry-run     Show counts without writing. This is the default.
+  --write       Apply the migration.
+
+Start with a copy of the notebook. Without --sqlite, imports Open threads,
+marks, approvals and receipts into the Task store this notebook uses.
+With --sqlite, imports existing Task Markdown and keeps those files as a
+snapshot. Policy, other pages and the Today view keep their existing stores.
+Effects:  --write changes the Task store only. A second SQLite import adds no rows.
+Undo:     Keep the original notebook when trying the preview on a copy.
+          To take SQLite Task edits back to Markdown, use co rem task export DIR.
+Example:  co rem task migrate --sqlite --dry-run
+          co rem task migrate --sqlite --write
+Next:     co rem task verify
+Back:     co rem task --help
+```
+
+## co rem task get
+
+```
+Read a Task with its history, context and current status.
+Usage:    co rem [--root DIR] [--json] task get TASK_ID
+Example:  co rem task get t-01JFF000000000000000000000
+Effects:  Read-only. Prints Markdown, or a structured record with --json before task.
+Back:     co rem task --help
+```
+
+## co rem task schema
+
+```
+Show the JSON schema for an explicit Task event.
+Usage:    co rem task schema
+Example:  co rem task schema
+Effects:  Read-only. Prints the fields and permitted event types.
+Next:     co rem task put --help
+Back:     co rem task --help
+```
+
+## co rem task put
+
+```
+Append one JSON Task event to an enabled notebook.db.
+Usage:    co rem task put < event.json
+Example:  co rem task put < event.json
+Input:    One JSON object with task, at, who, verb and data.
+          Inspect the format with co rem task schema. Retries with the same
+          event are safe. This edits the Task history independently of delivery.
+Effects:  Writes the event, summary and journal in one transaction.
+Next:     co rem task get TASK_ID
+Back:     co rem task --help
+```
+
+## co rem task verify
+
+```
+Check the Task database and replay its changes into a temporary SQLite database.
+Usage:    co rem task verify
+Example:  co rem task verify
+Effects:  Read-only. Returns an error when stored records and replay differ.
+Back:     co rem task --help
+```
+
+## co rem task export
+
+```
+Export SQLite Task records into a new directory as tasks/<id>.md.
+Usage:    co rem task export DIRECTORY
+Example:  co rem task export /tmp/rem-tasks-export
+Effects:  Creates DIRECTORY with Markdown. Existing paths stay intact.
+Back:     co rem task --help
+```
+
+## co rem task backup
+
+```
+Write a consistent, checked copy of notebook.db to a new file.
+Usage:    co rem task backup FILE
+Example:  co rem task backup /tmp/rem-tasks-snapshot.db
+Effects:  Writes FILE. Refuses to overwrite an existing path.
+Back:     co rem task --help
+```
+
 ## co rem morning
 
 ```
@@ -1959,4 +2301,240 @@ Example: co rem morning --dry-run
          co rem --root /tmp/fern-rem morning
 Next: co rem open
 Back: co rem --help
+```
+
+## co rem fleet
+
+```
+Exchange reviewed Markdown revisions with one paired device. Experimental.
+Both devices need active device pages, verified policies and the same project ID and publisher.
+Run from the project with the paired ConnectOnion identity.
+Usage:    co rem fleet [COMMAND]
+
+Commands
+  pair       Pair the notebook for one project.
+  add        Keep a reviewed contribution or owner correction.
+  status     See history, provenance, and whether the publisher has new evidence.
+  publish    Save a reviewed synthesis against the current input set.
+  export     Write eligible revisions awaiting acknowledgment.
+  send       Export with current policy and send to the paired device.
+  apply      Apply one signed bundle and write its ACK.
+  ack        Record acknowledgment for exact revisions.
+  show       Print exact Markdown bytes for the current synthesis or a revision.
+
+Use fleet send to deliver a fresh bundle to the paired device and co receive
+to find its path. Apply that explicit path and return its ACK with co send.
+This preview uses synthetic Markdown and standalone project history. It runs
+on explicit commands and does no model work. See docs/cli/rem-fleet-preview.md.
+Example:  co rem fleet status
+Back:     co rem --help
+```
+
+## co rem fleet pair
+
+```
+Pair this notebook with one device for one project.
+Usage:    co rem fleet pair PEER --page projects/ID --publisher ADDRESS
+Use the full peer and publisher addresses. Publisher is one of the two paired
+addresses. Both notebooks need active pages and verified policies for both
+devices. Choose the shared project ID from established project identity or
+supporting citations.
+Example:  co rem fleet pair "$DESKTOP" --page projects/aurora --publisher "$LAPTOP"
+Back:     co rem fleet
+```
+
+## co rem fleet add
+
+```
+Preserve exact Markdown as a source contribution or owner correction.
+Usage:    co rem fleet add FILE --source NAME --ref REF --source-revision REV --version VERSION
+Options:  --ref may repeat. Use stable, scoped evidence refs and a source revision.
+          --version identifies the summarizer or authoring method.
+          --level public|personal|sensitive applies to the entire revision,
+          including citations and metadata. Default sensitive withholds export.
+          --correction records an owner correction as a separate input.
+Use a stable source name per device. To retain divergent legacy Markdown, each
+device adds its own original under the same paired project only where identity
+or citations support the match. Originals remain in their original locations.
+Example:  co rem fleet add mail.md --source mail --ref mail:demo:42 --source-revision v1 --version manual-v1 --level personal
+Back:     co rem fleet
+```
+
+## co rem fleet status
+
+```
+List the project's revisions and provenance, the current synthesis, and whether
+the designated publisher has changed evidence. Reviewed is the token for the
+exact inputs in this view. This command does no model work.
+Usage:    co rem fleet status
+Example:  co rem fleet status
+Back:     co rem fleet
+```
+
+## co rem fleet publish
+
+```
+Save reviewed synthesis Markdown on the designated publisher.
+Usage:    co rem fleet publish FILE --reviewed TOKEN --version VERSION
+Options:  --level public|personal|sensitive applies to the entire revision and
+          must be at least as restrictive as every input. Default sensitive.
+          --rebuild explicitly revises a synthesis against unchanged evidence.
+          --no-change REASON records a successful local assessment for reviewed
+          evidence if FILE is byte-identical to current Markdown. No revision.
+Read the current contributions with fleet show and use the Reviewed token from
+fleet status. Publish skips unchanged evidence and corrections by default.
+Example:  co rem fleet publish synthesis.md --reviewed "$REVIEWED" --version manual-v1 --level personal
+Back:     co rem fleet
+```
+
+## co rem fleet export
+
+```
+Write a signed, recipient-encrypted bundle of reviewed revisions that policy
+allows to the paired device. Only locally authored, unacknowledged revisions are eligible.
+Usage:    co rem fleet export NEW_FILE [--revision REVISION ...]
+If no revisions are eligible, no file is written. Transfer only the bundle
+produced by a fresh export immediately before transfer. After a policy change,
+discard older exports and check policy again.
+Example:  co rem fleet export aurora.bundle
+Back:     co rem fleet
+```
+
+## co rem fleet send
+
+```
+Recheck policy, export a fresh encrypted bundle and deliver it to the paired
+device using co send. For delivery retries run this command again. Revisions
+already acknowledged are omitted. If none are eligible, sends nothing.
+Usage:    co rem fleet send [--revision REVISION ...]
+Example:  co rem fleet send
+Back:     co rem fleet
+```
+
+## co rem fleet apply
+
+```
+Apply one explicitly named encrypted, signed bundle without calling a model.
+Write an encrypted, signed ACK for accepted revisions, including revisions
+already present. Replay the bundle with a new ACK path after a lost ACK. If
+synthesis inputs are missing, replay the bundle once those inputs arrive.
+Usage:    co rem fleet apply FILE --ack NEW_FILE [--local-file]
+By default FILE needs an authenticated receipt for the paired sender at that
+path with that checksum. --local-file accepts an explicitly copied file outside
+the co receive inbox and still verifies its signature, pairing and policy.
+Example:  co rem fleet apply .co/inbox/files/2026-12-06/rem-fleet.bundle --ack aurora-ack.bundle
+Back:     co rem fleet
+```
+
+## co rem fleet ack
+
+```
+Record an encrypted, signed acknowledgment from the paired device for exact exported
+revisions. Further exports omit those revisions.
+Usage:    co rem fleet ack FILE [--local-file]
+By default FILE needs a matching co receive receipt. Use --local-file for a
+manually copied ACK, which must still be signed by the paired device.
+Example:  co rem fleet ack .co/inbox/files/2026-12-06/aurora-ack.bundle
+Back:     co rem fleet
+```
+
+## co rem fleet show
+
+```
+Print exact Markdown bytes for the current synthesis or for a revision from
+fleet status. With REM's --json, return the Markdown string in the JSON result.
+Usage:    co rem fleet show [REVISION]
+Example:  co rem fleet show
+Back:     co rem fleet
+```
+
+
+## co rem devices
+
+```
+Discover devices and verify selected peers now or overnight.
+Usage:    co rem devices COMMAND
+
+Commands:
+  scan     Publish a signed Gmail card and find other devices.
+  verify   Check both device keys over an existing SSH connection.
+  nightly  Inspect, run or disable recurring checks.
+  respond  Answer one check over SSH. Called by verify.
+
+Effects:  Only --nightly schedules checks. No command grants admin access.
+Example:  co rem devices scan --nightly
+Next:     co rem devices nightly --help
+Back:     co rem --help
+```
+
+## co rem devices respond
+
+```
+Answer a single device check on the authenticated SSH connection.
+Usage:    co rem devices respond ADDRESS [--ssh-only]
+Example:  co rem devices respond <caller-address> --ssh-only
+Input:    Protocol frames on standard input. The initiating CLI runs this command.
+Effects:  Answer and initiate a sealed ping. No trust or schedule changes.
+Next:     co rem devices verify --help
+Back:     co rem devices --help
+```
+
+## co rem devices nightly
+
+```
+Run the device checks you selected, or see the latest result.
+Usage:    co rem devices nightly [status|run|disable]
+Example:  co rem devices scan --nightly
+          co rem devices verify <address> --ssh <host> --ssh-only --nightly
+          co rem devices nightly run
+Schedule: Daily at local upgrade time + 15 minutes (normally 01:15), even
+          without an upgrade. Separate from model turns. Uses the default notebook.
+Effects:  Only scan --nightly enables Gmail discovery. Only verify --nightly
+          saves a successful route for repeat checks. Drafts never supply routes.
+          SSH-only skips Google. A new key still needs your decision in Today.
+          The latest report replaces the previous one in ~/.co/device-last.json.
+Undo:     co rem devices nightly disable removes the job and clears all routes.
+          It keeps existing drafts, tasks and the last report.
+Back:     co rem devices --help
+```
+
+## co rem devices verify
+
+```
+Verify two live device keys and the same Google account over existing SSH access.
+Usage:    co rem devices verify ADDRESS --ssh HOST [--ssh-only] [--nightly]
+Example:  co rem devices verify <full-peer-address> --ssh onion@parrot.local
+Use --ssh-only for two signed, encrypted pings without Gmail. This checks control
+of both keys through SSH and leaves ownership unverified. For Gmail verification,
+run co rem devices scan in the home directory on both machines first. Gmail cards must be
+under 36 hours old. For nightly Gmail checks, enable scan --nightly on both.
+Both modes need this version of co and distinct identities.
+Use a trusted SSH alias or user@host with a known host key and noninteractive login.
+For an isolated install, pass --remote-co /absolute/path/to/co.
+Add --nightly to repeat this route daily after the first successful check.
+Undo:     co rem devices nightly disable clears all nightly device checks.
+The remote co runs from home. Each device initiates a sealed ping. It does not
+establish permanent ownership, resolve a task or grant call or file access.
+Back:     co rem devices --help
+```
+
+## co rem devices scan
+
+```
+Publish this device's card and look for other devices in your Gmail drafts.
+Usage:    co rem devices scan [--nightly]
+Example:  co rem devices scan
+          co rem --json devices scan
+Run it on two distinct devices after connecting the same Gmail account with co auth google.
+Run it again on the first device to see the second device's card.
+Output:   Card created, updated, or unchanged. Each candidate shows its full address
+          and local Task ID under the notebook’s tasks/ folder. Invalid cards are counted.
+Effects:  Writes one signed card without recipients into Gmail Drafts and one
+          pending local Task per device. No email is sent. Discovery grants no access.
+Undo:     Delete this device's “ConnectOnion REM device card (do not send)” draft
+          in Gmail. Match the address in its body to “Your Gmail device card” above.
+          Local Tasks remain. Add --nightly to repeat discovery daily.
+          Stop all recurring device checks with co rem devices nightly disable.
+Next:     co rem devices scan
+Back:     co rem devices --help
 ```

@@ -23,6 +23,9 @@ PRAGMA foreign_keys = ON;
 
 Incremental auto-vacuum is configured before creating any tables on a new file.
 A matching schema with the wrong on-disk auto-vacuum setting is also rebuilt.
+Mail refresh compares the current projection with indexed rows and writes only
+new, changed, or removed messages. A change to the notebook owner's addresses
+also refreshes fallback thread grouping.
 WAL and auto-vacuum persist in the file; synchronous and foreign-key settings
 are applied on each writer connection. Plain external SQLite connections must
 enable their own foreign-key enforcement.
@@ -81,9 +84,9 @@ Cache sync runs independently of the page group:
   `attachments.extract_text(path, limit=20_000)`, then again only when size or
   nanosecond mtime changes. Hidden fetch markers are excluded.
 - `.state/translations/<lang>/<record>` follows the translation writer's exact
-  layout. Only translations with a current source hash and matching source
-  citations are cached, without the hash header. Editing or removing the
-  original page also invalidates its translations.
+  layout. The store caches the assembled translation when all its prose sections
+  match the page, with current source definitions and metadata. Cache headers
+  stay out of the reader text.
 - `.state/research/*/*.json` caches each dated capture separately. Privacy-marked
   capture text is omitted by default when reading the cache.
 

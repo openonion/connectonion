@@ -348,13 +348,36 @@ _MICROSOFT_FULL = "mail, calendar, contacts, OneNote, OneDrive, SharePoint, Team
 _MICROSOFT_CORE = "mail, calendar, contacts and the people you work with"
 
 
+def _print_admin_link() -> None:
+    """The one link an organisation's admin opens once to approve every scope above
+    for everyone (oo-api#310); after it, no user is asked for consent again."""
+    console.print("   If your organisation needs an administrator to approve OpenOnion, send them this"
+                  " link once; then run co auth microsoft again:", style="dim", markup=False)
+    console.print(f"   {backend_url()}/api/v1/oauth/microsoft/admin-consent", markup=False, soft_wrap=True)
+
+
 def _interactive() -> bool:
     import sys
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def handle_microsoft_auth(core: bool = False):
-    """Connect Microsoft: everything a user can grant alone, or --core for mail and calendar only."""
+def handle_microsoft_auth(core: bool = False, *, read_only=False, app_id=None, tenant=None, add=False):
+    """Connect a Microsoft account with explicit consent for the requested operations."""
+    if read_only and app_id:
+        import httpx
+        from ...microsoft_reader import authorize
+        try:
+            credentials = authorize(app_id, tenant)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+            console.print("Microsoft read-only sign-in failed. Check the public client, tenant and delegated mail consent.")
+            raise typer.Exit(1) from None
+    else:
+        credentials = _microsoft_broker(core, read_only)
+    _finish_microsoft(credentials, add=add)
+
+
+def _microsoft_broker(core, read_only):
+    """Use the broker profile selected by the caller. Never widen read-only consent."""
 
     # Check if user is authenticated with OpenOnion first
     api_key = load_api_key()
@@ -364,51 +387,70 @@ def handle_microsoft_auth(core: bool = False):
         console.print("  [bold]co auth[/bold]     Get your OpenOnion API key\n")
         raise typer.Exit(1)
 
-    profile = "core" if core else "full"
+    profile = "read-only" if read_only else "core" if core else "full"
     while True:
         try:
-            credentials = _authorize_microsoft(api_key, profile)
-            break
+            return _authorize_microsoft(api_key, profile)
         except _Refused as refused:
+            if read_only:
+                console.print("Microsoft read-only sign-in was refused. No account changes made.")
+                raise typer.Exit(1)
             if profile == "core":
                 console.print(f"\n❌ Microsoft authorization was cancelled ({refused}).", style="red")
+                _print_admin_link()
                 raise typer.Exit(1)
             # Microsoft's consent is all or nothing, and some organisations block
             # this much; the core set is what worked before 1.8.9 (#1887).
             console.print(f"\n❌ Microsoft did not grant {_MICROSOFT_FULL} ({refused}).", style="red")
-            console.print("   Cancelled, or your organisation blocks apps from asking for this much;"
-                          " at a university, IT may need to approve OpenOnion once.", style="dim")
+            console.print("   Cancelled, or your organisation blocks apps from asking for this much.", style="dim")
+            _print_admin_link()
             if _interactive() and typer.confirm(f"Sign in with {_MICROSOFT_CORE} only?", default=True):
                 profile = "core"
                 continue
             console.print(f"Next: co auth microsoft --core   ({_MICROSOFT_CORE} only)", markup=False)
             raise typer.Exit(1)
 
-    # Save credentials
+
+def _finish_microsoft(credentials, add=False):
     console.print("\n💾 Saving credentials...", style="cyan")
 
     from ...environment import selected_env_file
-    env_file = selected_env_file()
+    from ...microsoft_accounts import AccountError, default_email, saved_path_for
+    try:
+        env_file = saved_path_for(credentials["microsoft_email"], add=True) if add else selected_env_file()
+    except AccountError as error:
+        print(error)
+        raise typer.Exit(1) from None
     _save_microsoft_to_env(env_file, credentials)
     console.print(f"   ✓ Saved to {env_file}", style="green")
+    if env_file != selected_env_file():
+        email = credentials["microsoft_email"]
+        console.print(f"\n✅ Added {email} beside your default account {default_email()}.", markup=False)
+        print(f"Next: co outlook --account {email} inbox   (or make it the default: "
+              f"co outlook accounts default {email})")
+        return
 
     # Success message
     console.print("\n✅ [bold green]Microsoft account connected![/bold green]")
     console.print(f"   Email: {credentials['microsoft_email']}", style="green")
+    from ...environment import selected_command
+    if credentials.get("mail_reader"):
+        console.print("Read-only mail connected. Sending and mailbox writes are disabled.")
+        console.print(f"Next: {selected_command('co outlook folders')}", markup=False)
+        return
     console.print("\n📧 You can now use Microsoft tools in your agents:")
     console.print("   [dim]from connectonion import Outlook, MicrosoftCalendar[/dim]")
     console.print("   [dim]agent = Agent('assistant', tools=[Outlook()])[/dim]\n")
 
-    from ...environment import selected_command
     console.print(f"Next: {selected_command('co outlook inbox')}", markup=False)
 
 
 def _authorize_microsoft(api_key: str, profile: str) -> dict:
-    """One Microsoft sign-in for `profile` (core or full). Raises _Refused when not granted."""
+    """One Microsoft sign-in for `profile` (read-only, core or full). Raises _Refused when not granted."""
     api_url = f"{backend_url()}/api/v1/oauth"
     headers = {"Authorization": f"Bearer {api_key}"}
 
-    # Get OAuth URL
+    read_only = profile == "read-only"
     console.print("🔑 Initializing Microsoft OAuth...", style="cyan")
 
     handoff_private_key = PrivateKey.generate()
@@ -427,10 +469,21 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
             timeout=OAUTH_REQUEST_TIMEOUT_SECONDS,
         )
         if response.status_code != 200:
+            if read_only:
+                console.print("Read-only sign-in unavailable. Use co auth microsoft --read-only --app-id APP_ID --tenant TENANT_ID.")
+                raise typer.Exit(1)
             console.print(f"\n❌ Failed to initialize OAuth (HTTP {response.status_code}). Next: co auth microsoft", style="red")
             raise typer.Exit(1)
 
         auth_url = response.json()['auth_url']
+        if read_only:
+            from ...microsoft_reader import check_scopes
+            scopes = parse_qs(urlparse(auth_url).query).get("scope", [])
+            try:
+                check_scopes(" ".join(scopes))
+            except ValueError:
+                console.print("No read-only consent offered. Use co auth microsoft --read-only --app-id APP_ID --tenant TENANT_ID.")
+                raise typer.Exit(1) from None
         state = parse_qs(urlparse(auth_url).query).get("state", [None])[0]
         if not state:
             console.print("\n❌ OAuth response did not contain a state", style="red")
@@ -444,7 +497,9 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
         webbrowser.open(auth_url)
 
         console.print("⏳ Waiting for authorization...", style="yellow")
-        console.print("   (Complete the authorization in your browser)\n", style="dim")
+        console.print("   (Complete the authorization in your browser)", style="dim")
+        if not read_only:
+            _print_admin_link()
 
         deadline = monotonic() + 300
         while not callback_result and monotonic() < deadline:
@@ -454,6 +509,10 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
             raise _Refused(callback_result.get("reason") or callback_result["error"])
         if "ciphertext" not in callback_result:
             console.print("\n❌ Authorization timed out", style="red")
+            if read_only:
+                console.print("Retry with co auth microsoft --read-only.")
+                raise typer.Exit(1)
+            _print_admin_link()
             console.print("Please try again with: [bold]co auth microsoft[/bold]\n")
             raise typer.Exit(1)
         try:
@@ -461,6 +520,9 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
                 handoff_private_key,
                 callback_result["ciphertext"],
             )
+            if read_only:
+                credentials["scopes"] = check_scopes(credentials["scopes"])
+                credentials["mail_reader"] = "1"
         except ValueError:
             console.print("\n❌ Microsoft OAuth handoff was invalid", style="red")
             raise typer.Exit(1)

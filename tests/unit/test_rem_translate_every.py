@@ -265,7 +265,7 @@ def test_a_crashed_holder_or_a_reused_pid_never_blocks_the_night_or_a_new_run(no
     (notebook / "people/avery-lin.md").write_text(ENGLISH.replace("Fridays", "Mondays"))
     result = CliRunner().invoke(app, ["rem", "--root", str(notebook), "translate", "--all"])
     assert result.exit_code == 0, result.output
-    assert calls == ["# Avery Lin"] and not state_path(notebook, "translate-all.json").exists()
+    assert calls == ["## Summary"] and not state_path(notebook, "translate-all.json").exists()
 
 
 def test_a_status_read_never_translates_nor_rebuilds_the_reader(notebook, tmp_path_factory, monkeypatch):

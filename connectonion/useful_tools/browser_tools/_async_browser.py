@@ -839,7 +839,9 @@ class AsyncBrowserCore:
                         **launch_options,
                     )
                     self.playwright = playwright
-                    self.browser = paid_run.closable
+                    self.browser = paid_run.page.context
+                    if policy is not None and paid_run.closable is not self.browser:
+                        raise native_egress_failure()
                     self._paid_run = paid_run
                     if policy is not None and policy.native_preflight is not None:
                         # The paid path gets the same positive control as the
@@ -881,6 +883,8 @@ class AsyncBrowserCore:
                     if policy is not None:
                         raise native_egress_failure() from None
                     raise
+                if paid_run.closable is not self.browser:
+                    return "Attached to the existing WTF Browser session."
                 status = resolution.public_status()
                 price = status.get("interval_usd")
                 cost = (
@@ -981,6 +985,38 @@ class AsyncBrowserCore:
             if had_previous_state:
                 return f"Previous stale browser state closed. Browser opened with persistent profile: {profile_dir}"
             return f"Browser opened with persistent profile: {profile_dir}"
+
+    def _profile_status(self) -> str:
+        """Describe the local Chromium user-data directory without opening a page."""
+        if self.browser is None or self._engine_resolution is None:
+            return "Browser profile: no active browser"
+        directory = _lock_dir_for(self._launch_policy, self._engine_resolution.resolved)
+        session = self._paid_run.session if self._paid_run else None
+        owner_pid = getattr(session, "owner_pid", None)
+        if getattr(session, "browser_owned", False):
+            # Onionwright can attach to an existing app before applying launch
+            # options. Only attribute a directory to it when the lock agrees.
+            candidates = [directory] if directory else []
+            if sys.platform == "darwin":
+                from onionwright.browser_owned import product_profile
+                candidates.append(product_profile())
+            directory = next((path for path in candidates
+                              if owner_pid and _profile_lock_holder(path) == owner_pid), None)
+        elif directory is None and session is not None:
+            directory = session.client.home / "profiles" / session.licence.license_address
+        if directory is not None and owner_pid is None:
+            owner_pid = _profile_lock_holder(directory)
+        pid = f" · PID {owner_pid}" if owner_pid and _pid_alive(owner_pid) else ""
+        lines = [f"Browser user-data directory: {directory or 'unknown'}{pid}"]
+        if directory and directory.is_dir():
+            for folder in sorted(directory.iterdir()):
+                # New profiles exist before Chromium flushes Preferences.
+                standard = folder.name == "Default" or (
+                    folder.name.startswith("Profile ") and folder.name[8:].isdigit()
+                )
+                if folder.is_dir() and (standard or (folder / "Preferences").is_file()):
+                    lines.append(f"Profile on disk: {folder}")
+        return "\n".join(lines)
 
     async def engine_status(self) -> dict:
         """Return the immutable engine decision without secrets or local paths."""
@@ -2505,6 +2541,7 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
         try:
             await self._operations_idle.wait()
             async with self._lifecycle_lock:
+                attached = self._paid_run is not None and self._paid_run.closable is not self.browser
                 warnings = await self._teardown_unlocked()
         finally:
             async with self._operation_state_lock:
@@ -2512,6 +2549,8 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
                 self._close_complete.set()
         if warnings:
             return "Browser closed with cleanup warnings: " + "; ".join(warnings)
+        if attached:
+            return "Detached from WTF Browser. The app is still open."
         if not was_open:
             # Same words as a client that finds no daemon at all: one state, one sentence.
             return "No browser is open — nothing to close."

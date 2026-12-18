@@ -27,6 +27,8 @@ import uuid
 from pathlib import Path
 
 from . import tags
+from .tags import PRIVATE
+from .page_review import prose as visible_prose
 from .files import Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 
 MIN_MEMBERS = 2          # default for limits.topic_min_pages: a tag on one page stays a plain link
@@ -42,8 +44,6 @@ TAG_LINES = 6            # plus up to this many of its lines naming the tag
 LEDGER = "tag-nodes.json"
 TURN_BASE = 70_000
 SOURCE_DEF = re.compile(r"(?m)^- \[(W?\d+)\][ \t]+(.+)$")
-# A privacy mark as the reader reads one (reader_model.PRIVATE): a tag page's title never carries it (#3385).
-PRIVATE = re.compile(r"[\[［](?:sensitive|personal)[\]］]", re.I)
 
 
 def _title(text: str, record: str) -> str:
@@ -75,6 +75,8 @@ def _pages_for_tags(root: Path) -> dict[str, str]:
                 index.setdefault(name, record)
     found = {}
     for slug, entry in tags.vocabulary(root).items():
+        if slug in tags.PRIVACY_LABELS:
+            continue
         for name in (slug, entry.get("label", ""), *entry.get("aliases", [])):
             record = index.get(tags.normalise(name)) if name else None
             if record:
@@ -94,7 +96,7 @@ def topic_slug(root: Path, target: str) -> str:
         value = Path(value).stem
     vocabulary, found = tags.vocabulary(root), members(root)
     slug = tags.resolve(vocabulary, value) or (tags.normalise(value) if tags.normalise(value) in found else None)
-    if not slug or slug in pages_for_tags(root):
+    if not slug or slug in tags.PRIVACY_LABELS or slug in pages_for_tags(root):
         return ""
     if target.startswith("knowledge/") and node_record(root, slug) != target:
         return ""
@@ -135,7 +137,8 @@ def _members(root: Path) -> dict[str, list[str]]:
     book, found = Notebook(root), {}
     for record in book.list():
         for slug in tags.page_tags(book.read(record)):
-            found.setdefault(slug, []).append(record)
+            if slug not in tags.PRIVACY_LABELS:
+                found.setdefault(slug, []).append(record)
     return {slug: sorted(r for r in records if r != f"knowledge/{slug}.md") for slug, records in found.items()}
 
 
@@ -179,7 +182,7 @@ def _table(before: str, texts: dict[str, str]) -> tuple[dict, dict]:
 
     Returns ({number: definition}, {record: {local: number}})."""
     table, by_id, local = {}, {}, {}
-    for number, definition in SOURCE_DEF.findall(before):
+    for number, definition in SOURCE_DEF.findall(visible_prose(before)):
         table[number] = definition.strip()
         by_id.setdefault(definition.split()[0], number)
     following = max((int(n.lstrip("W")) for n in table), default=0)
@@ -203,6 +206,8 @@ def _skill() -> str:
 
 def prepare(root: Path, slug: str, *, directory: Path, native: bool = False) -> dict:
     """The files the model reads for one tag, and the task the review checks against."""
+    if slug in tags.PRIVACY_LABELS:
+        raise RemError("Privacy tags filter pages and have no tag page")
     book, entry = Notebook(root), tags.vocabulary(root).get(slug, {"label": slug, "kind": "topic", "aliases": []})
     record, records = node_record(root, slug), members(root).get(slug, [])
     before = book.read(record) if record in book.list("knowledge") else ""
@@ -221,9 +226,12 @@ def prepare(root: Path, slug: str, *, directory: Path, native: bool = False) -> 
     before_file.write_text(before or "(no tag page yet)\n", encoding="utf-8")
     output = directory / "candidate.md"
     label = entry.get("label") or slug
+    from .page_review import PATCH_FORMAT
+    form = (PATCH_FORMAT + " Code owns Pages and Sources. Use only the supplied source numbers."
+            if before else "Write a whole new page.")
     task = (f"<co_rem_task> Write the knowledge node for the tag \"{label}\" ({entry.get('kind', 'topic')}), carried by "
             f"{len(records)} pages. Members: {directory / 'members.md'}. Source numbers: {directory / 'sources.md'}. "
-            f"The node as it stands: {before_file}. Write the page to {output}. </co_rem_task>")
+            f"The node as it stands: {before_file}. {form} Write the result to {output}. </co_rem_task>")
     if native:
         prompt = "/rem-tag-node " + task
     else:
@@ -234,53 +242,32 @@ def prepare(root: Path, slug: str, *, directory: Path, native: bool = False) -> 
             "candidate": str(output), "prompt": prompt, "digest": _digest(root, records)}
 
 
-def _sections(text: str) -> list[tuple[str, list[str]]]:
-    parts, heading = [("", [])], ""
-    for line in text.splitlines():
-        if line.startswith("## "):
-            heading = line
-            parts.append((heading, []))
-        else:
-            parts[-1][1].append(line)
-    return parts
-
-
-def _keep_lines(before: str, after: str) -> str:
-    """Every cited line the node had, put back under its heading when the rewrite dropped it (#3105)."""
-    def key(line):
-        return " ".join(re.sub(r"\[(W?\d+)\]", "", line).split()).casefold()
-    kept = {key(line) for line in after.splitlines()}
-    lost = [(heading, line) for heading, lines in _sections(_prose(before)) for line in lines
-            if re.search(r"\[(W?\d+)\](?!\()", line) and key(line) not in kept]
-    if not lost:
-        return after
-    out = after.rstrip("\n").split("\n")
-    for heading, line in lost:
-        at = next((i for i, row in enumerate(out) if heading and row == heading), None)
-        if at is None:
-            out.append(line)
-            continue
-        end = next((i for i in range(at + 1, len(out)) if out[i].startswith("## ")), len(out))
-        while end > at + 1 and not out[end - 1].strip():
-            end -= 1
-        out.insert(end, line)
-    return "\n".join(out) + "\n"
-
-
 def _prose(text: str) -> str:
     """The page without what code owns: the Tags line, the member list, the stamp and the Sources."""
-    text = re.sub(r"(?m)^Investigation:[^\n]*\n?", "", tags.without_tags(text))
-    return re.split(r"(?m)^## (?:Pages|Sources)[ \t]*$", text)[0].rstrip() + "\n"
+    owned = re.compile(r"(?ms)^(?:(?:Investigation:|- Tags:)[^\n]*\n?|## (?:Pages|Sources)[ \t]*\n.*?(?=^## |\Z))")
+    for match in reversed(list(owned.finditer(visible_prose(text)))):
+        text = text[:match.start()] + text[match.end():]
+    return text
 
 
 def check(root: Path, task: dict, output: dict) -> str:
     """The reviewed node page, or RemError saying why it is refused."""
     path = Path(task["candidate"])
     raw = path.read_text(encoding="utf-8") if path.is_file() else str(output.get("result") or "")
-    prose = _prose(raw.strip() + "\n")
+    before = task["before"]
+    if before:
+        from .page_review import merge_patch
+        merged = merge_patch(before, raw)
+        if re.search(r"(?m)^## (?:Pages|Sources)$", raw):
+            raise RemError("The tag patch may add prose only. Code writes Pages and Sources.")
+        prose = _prose(merged)
+    else:
+        merged = _prose(raw.strip() + "\n")
+        prose = merged
+    prose = visible_prose(prose)
     if not re.match(r"# \S", prose) or len(re.findall(r"(?m)^# ", prose)) != 1:
         raise RemError("The tag page needs exactly one title line, first")
-    if PRIVATE.search(prose.partition("\n")[0]):
+    if not before and PRIVATE.search(prose.partition("\n")[0]):
         raise RemError("A tag page's title never carries [personal] or [sensitive]: the reader would show it as "
                        "\"Personal\", like every other marked page. Put the mark on the passage that is private")
     cited = re.findall(r"\[(W?\d+)\](?!\()", prose)
@@ -289,17 +276,51 @@ def check(root: Path, task: dict, output: dict) -> str:
     unknown = sorted({n for n in cited if n not in task["sources"]}, key=lambda n: int(n.lstrip("W")))
     if unknown:
         raise RemError("The tag page cites " + ", ".join(f"[{n}]" for n in unknown) + ", not in sources.md")
-    return _keep_lines(task["before"], prose) if task["before"] else prose
+    return merged
+
+
+def _owned_section(page, name, rows):
+    section = re.compile(rf"(?ms)^## {name}[ \t]*\n.*?(?=^## |^Investigation:|\Z)")
+    block = f"## {name}\n" + "\n".join(rows)
+    visible = visible_prose(page)
+    if match := section.search(visible):
+        original = page[match.start():match.end()]
+        title, _, body = original.partition("\n")
+        if name == "Sources":
+            # A locally annotated definition keeps its spelling, spacing and number.
+            defined = dict(SOURCE_DEF.findall(body))
+            extra = [row for row in rows if SOURCE_DEF.match(row)[1] not in defined]
+            if not extra:
+                return page
+            block = original.rstrip("\n") + "\n" + "\n".join(extra)
+        else:
+            if [line.strip() for line in body.splitlines() if line.strip()] == rows:
+                return page
+            block = title + "\n" + "\n".join(rows)
+        gap = original[len(original.rstrip("\n")):]
+        return page[:match.start()] + block + gap + page[match.end():]
+    at = re.search(r"(?m)^(?:Investigation:|## Sources$)", visible) if name == "Pages" else None
+    if at:
+        return page[:at.start()] + block + "\n\n" + page[at.start():]
+    return page + "\n" + block + "\n"
 
 
 def _page(root: Path, task: dict, prose: str) -> str:
     book = Notebook(root)
-    page = tags.with_tags(prose, [{"tag": task["slug"], "citation": ""}])
+    page = prose if tags.page_tags(prose) == [task["slug"]] else tags.with_tags(
+        prose, [{"tag": task["slug"], "citation": ""}])
     links = [f"- [{_title(book.read(r), r)}](../{r})" for r in task["records"]]
     from .service import now
     stamp = f"Investigation: investigated {now().date().isoformat()} (tag page, from {len(task['records'])} pages)"
-    used = sorted({n for n in re.findall(r"\[(W?\d+)\](?!\()", prose)}, key=lambda n: int(n.lstrip("W")))
+    used = sorted({n for n in re.findall(r"\[(W?\d+)\](?!\()", visible_prose(_prose(prose)))}, key=lambda n: int(n.lstrip("W")))
     sources = [f"- [{n}] {task['sources'][n]}" for n in used if n in task["sources"]]
+    if task["before"]:
+        page = _owned_section(_owned_section(page, "Pages", links), "Sources", sources)
+        visible = visible_prose(page)
+        if match := re.search(r"(?m)^Investigation:.*$", visible):
+            return page[:match.start()] + stamp + page[match.end():]
+        at = re.search(r"(?m)^## Sources$", visible).start()
+        return page[:at] + stamp + "\n\n" + page[at:]
     return (page.rstrip("\n") + "\n\n## Pages\n" + "\n".join(links) + "\n\n" + stamp + "\n\n## Sources\n"
             + "\n".join(sources) + "\n")
 
@@ -308,7 +329,8 @@ def commit(root: Path, task: dict, prose: str) -> list[str]:
     """Write the node and mark its members read; the caller may hold the maintenance lock."""
     from .page_review import PAGE_REFUSED
     book, ledger = Notebook(root), read_json(state_path(root, LEDGER), {})
-    if task["before"] and book.read(task["record"]) != task["before"]:
+    current = book.read(task["record"]) if book.exists(task["record"]) else ""
+    if current != task["before"]:
         return []  # changed since it was read: it waits for the next turn
     page = _page(root, task, prose)
     if len(page) > PAGE_REFUSED:
@@ -368,7 +390,10 @@ def write_nodes(root: Path, *, limit: int = 50, only: str = "", run=None, ready=
                 envelope = (run or runner.run_task)(Path(temporary), task["prompt"], settings, "tag-node")
                 prose = check(root, task, envelope)
                 with maintenance_lock(root, wait=60):
-                    record["written"] += commit(root, task, prose)
+                    from .page_runs import added_counts
+                    changed = commit(root, task, prose)
+                    record["written"] += changed
+                    record.setdefault("added_lines", {}).update(added_counts(Notebook(root), {task["record"]: task["before"]}, changed))
             record["usage"] = _add(record["usage"], envelope.get("usage"))
         except (runner.RunFailed, RemError, OSError) as error:
             record["failed"] += 1

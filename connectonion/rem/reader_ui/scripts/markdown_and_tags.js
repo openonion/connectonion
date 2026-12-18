@@ -13,7 +13,8 @@ function tagResolve(text) {
   if (vocabulary[wanted]) return wanted;
   return Object.keys(vocabulary).find(slug => tagNorm(vocabulary[slug].label) === wanted || (vocabulary[slug].aliases || []).some(alias => tagNorm(alias) === wanted)) || null;
 }
-function tagLabel(slug) { return REM.tags?.[slug]?.label || slug; }
+// WeChat and Mail (#3687) are the reader's own words, so they follow the interface language.
+function tagLabel(slug) { const entry = REM.tags?.[slug]; return entry?.kind === "channel" ? t(entry.label) : entry?.label || slug; }
 // A tag is a link to a page (#3140): the person, organisation, project or topic page it names; only a tag with
 // no page yet opens the list of pages that carry it.
 function tagHref(slug) {
@@ -34,17 +35,72 @@ function tagLinks(r, said = []) {
   const already = new Set(said.filter(Boolean).map(word => tagNorm(String(word))));
   const repeats = slug => already.has(tagNorm(REM.tags[slug].page || "")) || already.has(tagNorm(tagLabel(slug)));
   const slugs = (r.tags || []).filter(slug => REM.tags?.[slug] && REM.tags[slug].page !== r.path && !repeats(slug));
-  return slugs.length ? el("span", { class: "tag-links" }, slugs.map(slug => el("a", { class: "tag-link", href: tagHref(slug), text: tagLabel(slug) }))) : null;
+  return slugs.length ? el("span", { class: "tag-links" }, slugs.map(slug => el("a", { class: "tag-link reader-tag", href: tagHref(slug), text: tagLabel(slug) }))) : null;
 }
 // One row of a page's tags under its title, on every kind (owner, 2026-11-19): the same links the person card shows,
 // each opening the page the tag names or the tag's own page. Nothing when the page has no tag.
 function pageTagRow(r, said = []) {
   const links = tagLinks(r, [r.title, ...said]);
-  return links ? el("p", { class: "page-tags" }, [el("span", { class: "page-tags-label", text: t("Tags") }), links]) : null;
+  const editor = tagEditor(r);
+  return links || editor ? el("div", { class: "page-tags" }, [el("span", { class: "page-tags-label", text: t("Tags") }), links, editor]) : null;
+}
+
+function threadTagEditor(entry) {
+  const words = entry.t?.originalText || entry.t?.text;
+  const line = (entry.r?.original || entry.r?.text)?.split("\n").find(row => row.replace(/^\s*[-*]\s*/, "").trim() === words);
+  return line ? tagEditor(entry.r, line) : null;
+}
+
+function tagEditor(r, line = null) {
+  if (!liveHere() || REM.shared || (!line && r.category === "bots")) return null;
+  const choices = Object.entries(REM.tags || {}).filter(([slug, entry]) => entry.kind === "privacy" ||
+    (!line && entry.kind !== "channel"));
+  const panel = el("details", { class: "chip-more" }, [el("summary", { class: "chip", text: uiLanguage === "zh" ? "编辑标签" : "Edit tags" })]);
+  const status = el("span", { role: "status" });
+  for (const [slug] of choices) {
+    const active = line ? [...line.matchAll(/[\[［]#?(personal|sensitive|private)[\]］]/gi)].some(m =>
+      (m[1].toLowerCase() === "private" ? "personal" : m[1].toLowerCase()) === slug) : r.tags?.includes(slug);
+    const button = el("button", { type: "button", class: "chip", "aria-pressed": String(!!active), text: tagLabel(slug) });
+    button.onclick = async () => {
+      button.disabled = true;
+      const reply = await hostPost("/rem/tag", { record: r.path, tag: slug, enabled: !active, line });
+      if (reply.ok) {
+        const lineIndex = line ? (r.original || r.text).split("\n").indexOf(line) : -1;
+        const source = byPath(r.path) || r;
+        source.text = reply.text;
+        source.original = reply.text;
+        source.shown = "";
+        source.translations = {};
+        if (line) {
+          const stripBullet = value => value.replace(/^\s*[-*]\s*/, "").trim();
+          const oldWords = stripBullet(line);
+          const newWords = stripBullet(reply.text.split("\n")[lineIndex] || line);
+          const oldKey = doneKey({r, t: {text: oldWords}}), newKey = doneKey({r, t: {text: newWords}});
+          for (const row of REM.today_queue || []) {
+            if (row.key === oldKey) Object.assign(row, {key: newKey, text: newWords, headline: ""});
+            row.keys = row.keys.map(key => key === oldKey ? newKey : key);
+          }
+        }
+        threadEntries.cached = null;
+        r = source;
+        r.tags = [...reply.tags, ...(r.tags || []).filter(tag => REM.tags[tag]?.kind === "channel")];
+        r.privacy_tags = reply.tags.filter(tag => REM.tags[tag]?.kind === "privacy");
+        r.private = !!r.privacy_tags.length;
+        render();
+      } else {
+        button.disabled = false;
+        status.textContent = reply.error || t("Try again");
+      }
+    };
+    panel.appendChild(button);
+  }
+  panel.appendChild(status);
+  return panel;
 }
 // The tag page: every page carrying it, grouped by kind, each group with its count (#3093 point 2).
 // The tag's page: knowledge/<slug>.md, or the knowledge entry named for the tag (tag_nodes.node_record).
 function tagWritten(slug) {
+  if (REM.tags?.[slug]?.kind === "privacy") return null;
   const page = REM.tags?.[slug]?.page;
   if (page?.startsWith("knowledge/")) return byPath(page) || null;
   const names = new Set([slug, tagLabel(slug)].map(name => String(name).toLowerCase()));
@@ -65,7 +121,7 @@ function tagPage(slug) {
   main.appendChild(el("h1", { class: "tag-title", text: tagLabel(slug) }));
   // The tag page REM wrote from these pages (#3140, `co rem tag`): what the tag is, how its pages connect, when.
   const written = tagWritten(slug);
-  if (written) main.appendChild(el("article", { class: "tag-written note", "aria-label": t("Tag page") }, [
+  if (written) main.appendChild(el("article", { class: "tag-written note reader-prose", "aria-label": t("Tag page") }, [
     el("div", { html: markdown(tagProse(written), written.path) }),
     el("a", { class: "tag-written-open", href: href(written), text: t("Open the tag page →") })]));
   main.appendChild(el("p", { class: "lede", text: pages.length ? t(pages.length === 1 ? "1 page carries this tag" : "{n} pages carry this tag", { n: pages.length })
@@ -75,7 +131,7 @@ function tagPage(slug) {
     const group = pages.filter(r => r.category === kind);
     if (!group.length) continue;
     main.appendChild(el("section", { class: "tag-group" }, [sectionHead(label(kind), String(group.length)),
-      el("ul", { class: "hits" }, group.map(r => row(r, { kind: false, hideZeroUsage: true })))]));
+      el("ul", { class: "hits reader-sheet" }, group.map(r => row(r, { kind: false, hideZeroUsage: true })))]));
   }
 }
 // A list's tag chips: the tags its pages carry, with counts, most used first; one tap filters, a second clears.
@@ -114,7 +170,7 @@ function privateMaskLabel(r) {
 }
 // Any page's name in a link: masked when private below Show all (#3387), else coded org name or title.
 function pageName(r) {
-  if (r?.private && privacyLevel !== "all") return privateMaskLabel(r);
+  if (r?.privacy_tags ? pageCovered(r) : r?.private && privacyLevel !== "all") return privateMaskLabel(r);
   return codedOrgName(r) || r?.title;
 }
 function chipName(slug) {
@@ -148,17 +204,17 @@ function tagBar(c, records) {
     if (chip.name.length > same.name.length) same.name = chip.name;
   }
   const keyOf = chip => chip.slugs.join(",");
-  const shown = chips.filter(chip => chip.paths.size > 1 || keyOf(chip) === active || chip.slugs.includes(active));
+  const shown = chips.filter(chip => REM.tags[chip.slug]?.kind === "privacy" || chip.paths.size > 1 || keyOf(chip) === active || chip.slugs.includes(active));
   const allReadable = shown.filter(chip => chip.readable).sort((a, b) => b.paths.size - a.paths.size);
   const readable = allReadable.slice(0, 12);
   const coded = [...allReadable.slice(12), ...shown.filter(chip => !chip.readable).sort((a, b) => b.paths.size - a.paths.size)];
   if (!readable.length && !coded.length) return null;
   const curParams = new URLSearchParams(location.hash.slice(1));
-  const extra = ["v", "family", "src"].filter(k => curParams.get(k)).map(k => `&${k}=${encodeURIComponent(curParams.get(k))}`).join("");
+  const extra = ["v", "family"].filter(k => curParams.get(k)).map(k => `&${k}=${encodeURIComponent(curParams.get(k))}`).join("");
   const base = "#c=" + c + extra;
   const link = chip => {
     const on = keyOf(chip) === active || (chip.slugs.length === 1 && chip.slugs[0] === active);
-    return el("a", { class: "chip" + (on ? " on" : ""), href: on ? base : base + "&tag=" + encodeURIComponent(keyOf(chip)),
+    return el("a", { class: "chip control-choice" + (on ? " on" : ""), href: on ? base : base + "&tag=" + encodeURIComponent(keyOf(chip)),
       "aria-current": on ? "true" : null, title: chip.slugs.map(tagLabel).join(" · ") }, [chip.name, " ", el("span", { class: "chip-n", text: String(chip.paths.size) })]);
   };
   const more = coded.length ? el("details", { class: "chip-more" + (coded.some(chip => keyOf(chip) === active || chip.slugs.includes(active)) ? " on" : "") }, [
@@ -167,7 +223,7 @@ function tagBar(c, records) {
   if (more?.classList.contains("on")) more.open = true;
   return el("nav", { class: "open-chips tag-bar", "aria-label": t("Filter by tag") }, [
     el("span", { class: "bar-label", text: t("Tags") }),
-    el("a", { class: "chip" + (active ? "" : " on"), href: base, "aria-current": active ? null : "true", text: t("All") }),
+    el("a", { class: "chip control-choice" + (active ? "" : " on"), href: base, "aria-current": active ? null : "true", text: t("All") }),
     ...readable.map(link), more]);
 }
 const TAG_LISTS = ["people", "orgs", "agents", "devices", "projects", "skills", "decisions", "principles"];
@@ -297,7 +353,7 @@ function sourceChannel(kind) {
   // left a web source's card with its header alone (rc35 hunt).
   kind = String(kind || "");
   if (!kind) return "";
-  return t(({ gmail: "Gmail", outlook: "Outlook", codex: "Session", claude: "Session", "project-source": "Repo", whatsapp: "WhatsApp", github: "GitHub", web: "Web" })[kind]
+  return t(({ gmail: "Gmail", outlook: "Outlook", codex: "Session", claude: "Session", "project-source": "Repo", wechat: "WeChat", whatsapp: "WhatsApp", github: "GitHub", web: "Web" })[kind]
     || (/^(codex|claude)[- ]/.test(kind) ? "Session" : kind.charAt(0).toUpperCase() + kind.slice(1)));
 }
 // A web source is named for a person, never by its URL-encoded query (rc35 hunt: "duckduckgo.com/?q=%22…"): a saved
@@ -427,6 +483,14 @@ function ownerAsYou(text) {
 // Privacy labels trail a sentence or clause in either writing system. Keep
 // code and link targets atomic so a filename's dot cannot expose its prefix.
 function privatePassages(text, replace) {
+  // The tag token labels its entire line, including earlier sentences.
+  if (/[\[［]#(?:personal|sensitive|private)[\]］]/i.test(text)) {
+    return String(text).split("\n").map(line => {
+      const tag = /[\[［]#(personal|sensitive|private)[\]］]/i.exec(line);
+      if (!tag) return privatePassages(line, replace);
+      return replace(line, /[\[［]#?sensitive[\]］]/i.test(line) ? "sensitive" : "personal");
+    }).join("\n");
+  }
   const protectedParts = [];
   const protect = part => {
     protectedParts.push(part);
@@ -439,11 +503,11 @@ function privatePassages(text, replace) {
   value = value.replace(/&(?:#\d+|#x[\da-f]+|\w+);/g, protect);
   // A mark that opens a line labels the whole line, as a trailing one labels its sentence (#3410). The passage regex
   // below reads a mark only after its words, so a leading "[sensitive] …" showed the raw mark and left its words bare.
-  value = value.replace(/(^|\n)([ \t]*(?:[-*•][ \t]+)?)([\[［](?:personal|sensitive)[\]］])[ \t]*([^\n]+)/gi,
+  value = value.replace(/(^|\n)([ \t]*(?:[-*•][ \t]+)?)([\[［]#?(?:personal|sensitive|private)[\]］])[ \t]*([^\n]+)/gi,
     (m, start, bullet, mark, rest) => start + bullet + protect(replace(restore(rest) + " " + mark, /sensitive/i.test(mark) ? "sensitive" : "personal")));
   // Decimal numbers, email addresses and domains do not start a new sentence.
   value = value.replace(/(?<=[\p{L}\p{N}])\.(?=[\p{L}\p{N}])/gu, protect);
-  value = value.replace(/(?<=^|[\n.!?;:,。！？；：，](?:\s*[\[［](?:personal|sensitive|W?\d+)[\]］])*\s*)(?!\s|[\[［](?:personal|sensitive|W?\d+)[\]］])([^\n.!?。！？]*?[.!?;:,。！？；：，]?)\s*[\[［](personal|sensitive)[\]］]((?:\s*[\[［](?:personal|sensitive|W?\d+)[\]］])*)([.!?;:,。！？；：，]?)/gi,
+  value = value.replace(/(?<=^|[\n.!?;:,。！？；：，](?:\s*[\[［]#?(?:personal|sensitive|private|W?\d+)[\]］])*\s*)(?!\s|[\[［]#?(?:personal|sensitive|private|W?\d+)[\]］])([^\n.!?。！？]*?[.!?;:,。！？；：，]?)\s*[\[［]#?(personal|sensitive|private)[\]］]((?:\s*[\[［]#?(?:personal|sensitive|private|W?\d+)[\]］])*)([.!?;:,。！？；：，]?)/gi,
     (passage, sentence, level) => replace(restore(passage), level.toLowerCase()));
   return restore(value);
 }
@@ -460,7 +524,13 @@ function mendCuts(text) {
     .replace(/([ \t]?)\u0006+[ \t]*/g, "$1");
 }
 function hasPrivacy(text) {
-  return /[\[［](?:personal|sensitive)[\]］]/i.test(text);
+  return /[\[［]#?(?:personal|sensitive|private)[\]］]/i.test(text);
+}
+// A link whose words are the linked page's own title follows the reader's language as that title does (#3588):
+// a Chinese principle listed its decisions by their English titles. Words the writer chose stay the writer's, and
+// a name (a person, an organisation, a project) is never swapped.
+function linkWords(target, words) {
+  return target && STATEMENT_CATEGORIES.includes(target.category) && target.title_original && words.trim() === target.title_original ? target.title : words;
 }
 function inline(text, from) {
   let s = esc(String(text ?? "").replace(/<\/?artifact-content-authored-by-others\s*\/?>/gi, ""));
@@ -474,7 +544,7 @@ function inline(text, from) {
     if (!link) return /\.md(#.*)?$/i.test(url) ? '<span class="dead-link" title=t("This page is no longer in the notebook")>' + lbl + "</span>" : lbl;
     const target = !link.external && typeof resolve === "function" ? byPath(resolve(from || "", rawUrl.split("#")[0])) : null;
     if (target && privateTopicHidden(target)) return esc(privateMaskLabel(target));
-    const shown = target?.private && privacyLevel !== "all" ? esc(pageName(target)) : lbl;
+    const shown = target?.private && privacyLevel !== "all" ? esc(pageName(target)) : lbl === esc(target?.title_original || "") ? esc(linkWords(target, target.title_original)) : lbl;
     const attrs = link.external ? ' target="_blank" rel="noopener noreferrer"' : "";
     links.push('<a href="' + esc(link.href) + '"' + attrs + ">" + shown + "</a>");
     return "\u0002" + (links.length - 1) + "\u0002";
@@ -495,13 +565,13 @@ function inline(text, from) {
   });
   if (uiLanguage === "zh") s = s.replace(/\bUnknown\b/g, t("Unknown"));
   s = privatePassages(s, (passage, level) => '<span class="private" data-level="' + level + '">' +
-    passage.replace(/[\[［](personal|sensitive)[\]］]/gi, (_, tag) => '<span class="privacy-tag ' + tag.toLowerCase() + '">' + esc(t(tag.toLowerCase() === "sensitive" ? "Sensitive" : "Personal passage")) + '</span>') + '</span>');
+    passage.replace(/[\[［]#?(personal|sensitive|private)[\]］]/gi, (_, tag) => '<span class="privacy-tag ' + tag.toLowerCase() + '">' + esc(t(tag.toLowerCase() === "sensitive" ? "Sensitive" : "Personal passage")) + '</span>') + '</span>');
   // A mark the passage rule could not attach to its words (one beside a citation, one inside a link's text) is still a
   // label, never a word: printed raw it showed even at 只看公开 (#3425). The line it sits on is covered at its level,
   // whole, because the words it labels are not known; covering too much is safe, showing them is not.
-  const stray = /[\[［](personal|sensitive)[\]］]/gi;
+  const stray = /[\[［]#?(personal|sensitive|private)[\]］]/gi;
   if (stray.test(s.replace(/<span class="privacy-tag[^"]*">[^<]*<\/span>/g, ""))) {
-    const level = /[\[［]sensitive[\]］]/i.test(s) ? "sensitive" : "personal";
+    const level = /[\[［]#?sensitive[\]］]/i.test(s) ? "sensitive" : "personal";
     s = '<span class="private" data-level="' + level + '">' + s.replace(stray, "").replace(/[ \t]{2,}/g, " ") + '</span>';
   }
   // Full-width citation brackets carry the same source ids.
@@ -723,7 +793,7 @@ function markdown(text, from) {
       i += 2;
       const rows = [];
       while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(cells(lines[i++]));
-      out.push('<div class="table-scroll" role="region" aria-label="Table" tabindex="0"><table><thead><tr>' + head.map(c => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>" +
+      out.push('<div class="table-scroll reader-sheet" role="region" aria-label="Table" tabindex="0"><table><thead><tr>' + head.map(c => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>" +
         rows.map(r => "<tr>" + r.map(c => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>");
       continue;
     }
@@ -760,9 +830,10 @@ function splitTrailers(text) {
 
 function sourceLabel(id) {
   const parts = id.split(":");
+  const context = REM.source_context?.[id];
+  if (/^wechat:[0-9a-f]{12}$/i.test(id)) return t("WeChat message");
   const opaque = /^(?:[0-9a-f]{32,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
   if (/\.[^/\\]+$/.test(parts.at(-1)) || !parts.some(part => opaque.test(part))) return id;
-  const context = REM.source_context?.[id];
   const session = /^(codex|claude-code):/.exec(id);
   if (session && context?.time) return t(session[1] === "codex" ? "Codex session" : "Claude Code session") + " · " + threadDate(calendarDay(context.time));
   return parts.map(part => opaque.test(part) ? part.slice(0, 8) + "…" : part).join(":");
@@ -772,7 +843,7 @@ function sourceChips(text) {
   for (const part of text.split(/,\s*(?=[a-z][a-z-]*:)/i)) {
     const m = /^([a-z][a-z-]*:[^\s(]+)\s*(?:\(([^)]*)\))?/i.exec(part.trim());
     if (!m) continue;
-    const chip = el("span", { class: "chip", text: sourceLabel(m[1]), title: m[1] });
+    const chip = el("span", { class: "chip reader-tag", text: sourceLabel(m[1]), title: m[1] });
     if (m[2]) chip.appendChild(el("span", { class: "d", text: m[2] }));
     chips.push(chip);
   }
@@ -813,6 +884,10 @@ const STAMP = /^Investigation:[^\n]*$/m;
 const COMMENT = /<!--[\s\S]*?-->/g;
 // A person page's lead as mapping writes it (files.py PERSON_LEAD, #1974): a slot, not a finding.
 const UNFILLED_LEAD = /^(?:Unknown\s*—\s*not investigated yet\.?(?:\s*Last contact[:：]\s*Unknown\.?)?|未知\s*[—–-]+\s*尚未调查[。.]?)$/i;
+function sshDeviceSource(r) {
+  if (r.category !== "devices") return "";
+  return /^- Discovery source: (SSH config · Known host|SSH config|Known host) \[/m.exec(r.original ?? r.text)?.[1] || "";
+}
 const KNOWN = new Map();
 function known(r) {
   const uiLang = typeof uiLanguage !== "undefined" ? uiLanguage : "en";
@@ -852,8 +927,9 @@ function known(r) {
   // The page's own last activity (census.py), never the file's mtime: a map
   // rewrites every project page, and "Recently active" dated them all today.
   const mapLast = r.category === "people" ? (r.mail?.last || "") : "";
-  const last = r.category === "skills" ? (skillUsage(r)?.last || "") : r.last_activity !== undefined ? (r.last_activity || mapLast)
-    : (/\blast(?: contact)?[:：]\s*(\d{4}-\d{2}-\d{2})/i.exec(r.text) || [])[1] || mapLast || String(r.updated || "").slice(0, 10);
+  const sshLast = r.category === "devices" && sshDeviceSource(r) ? /^- Last activity: (\d{4}-\d{2}-\d{2})\b/m.exec(r.original ?? r.text)?.[1] || "" : null;
+  const last = sshLast ?? (r.category === "skills" ? (skillUsage(r)?.last || "") : r.last_activity !== undefined ? (r.last_activity || mapLast)
+    : (/\blast(?: contact)?[:：]\s*(\d{4}-\d{2}-\d{2})/i.exec(r.text) || [])[1] || mapLast || String(r.updated || "").slice(0, 10));
   const summary = r.category === "sessions" ? [parseFacts(r).get("Agent")?.[0]?.value, r.session_time,
     plainLine(parseFacts(r).get("Project")?.[0]?.value || "")].filter(Boolean).join(" · ")
     : plainLine((intro ? { text: intro } : kept.find(k => !MECHANICAL.has(k.title.toLowerCase())) || { text: "" }).text);
@@ -904,11 +980,11 @@ function byActivity(a, b) {
   return auto(a) - auto(b) || rank(a) - rank(b) || known(b).last.localeCompare(known(a).last) || a.title.localeCompare(b.title);
 }
 function statusPill(r) {
-  if (r.category === "sessions") return null;
+  if (r.category === "sessions" || (r.category === "devices" && sshDeviceSource(r))) return null;
   const st = known(r).status;
   // A skill's research state ("Source reviewed", "Getting to know them") is nothing the owner can act on (sprint 13).
   if (st === "Investigated" || r.category === "skills") return null;
   const label = ({Mapped: "Getting to know them", "Partly investigated": "More to learn"})[st] || st;
-  return el("span", { class: "pill status" + (st === "Mapped" ? " mapped" : ""), title: st === "Partly investigated" ? t("Some sections are filled from sources; the rest are not investigated yet.") : known(r).stamp || label }, [moon(st), t(label)]);
+  return el("span", { class: "pill status reader-status" + (st === "Mapped" ? " mapped" : ""), title: st === "Partly investigated" ? t("Some sections are filled from sources; the rest are not investigated yet.") : known(r).stamp || label }, [moon(st), t(label)]);
 }
 

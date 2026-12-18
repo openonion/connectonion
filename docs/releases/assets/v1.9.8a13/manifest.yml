@@ -1,0 +1,16 @@
+version: v1.9.8a13
+images:
+- file: home-no-bots-before.webp
+  alt: The live reader's Home in 1.9.8a12 with only Home and Memory in the rail
+  caption: Before, the live Home left Bots out until a page that loads the whole notebook was opened.
+  scenario: Live Home in English, fixture notebook served as the Host serves it, released baseline.
+  viewport: 1440x900@1x
+  commit: 136452f54
+  source_run: tests/e2e/cli/test_rem_rail_browser.py live fixture screenshots, issue 3698
+- file: home-bots-after.webp
+  alt: The live reader's Home with Home, Bots and Memory in the rail
+  caption: The live Home shows Home, Bots and Memory from the first screen.
+  scenario: Live Home in English, fixture notebook served as the Host serves it.
+  viewport: 1440x900@1x
+  commit: 136452f54
+  source_run: tests/e2e/cli/test_rem_rail_browser.py live fixture screenshots, issue 3698

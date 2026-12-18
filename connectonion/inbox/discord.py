@@ -272,7 +272,7 @@ class Discord:
     def _account(self) -> str:
         return self._me_name or self._me_id or "unknown"
 
-    def to_message(self, event: dict, *, raw: bool = False) -> Optional[Message]:
+    def to_message(self, event: dict, *, raw: bool = False, include_self: bool = False) -> Optional[Message]:
         """A MESSAGE_CREATE as a Message, or None for bots, webhooks, our own
         messages and anything without an author, channel or id."""
         author = event.get("author") or {}
@@ -280,7 +280,7 @@ class Discord:
         channel_id = str(event.get("channel_id", ""))
         message_id = str(event.get("id", ""))
         if (not author_id or not channel_id or not message_id or author.get("bot")
-                or event.get("webhook_id") or (self._me_id and author_id == self._me_id)):
+                or event.get("webhook_id") or (not include_self and self._me_id and author_id == self._me_id)):
             return None
         attachments = event.get("attachments") or []
         kind = _kind_of(attachments[0]) if attachments else "text"
@@ -296,6 +296,7 @@ class Discord:
         return Message(
             id=message_id,
             chat=channel_id,
+            chat_type="server" if event.get("guild_id") is not None else self._private_kind(channel_id),
             thread=None,
             sender=author_id,
             sender_name=str(author.get("global_name") or author.get("username") or ""),
@@ -308,6 +309,9 @@ class Discord:
             at=str(event.get("timestamp") or iso_utc()),
             raw=event if raw else None,
         )
+
+    def _private_kind(self, channel_id: str) -> str:
+        return "bot-dm"
 
     def _quoted(self, event: dict) -> Optional[dict]:
         replied = event.get("referenced_message")

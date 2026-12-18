@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [network/asgi/, network/host/ws_router/ (run_ws_session), network/trust/, network/host/session/, network/host/auth.py, network/host/http_router.py, network/announce.py, network/relay.py] | imported by [network/__init__.py as host()] | tested by [tests/e2e/test_host.py]
   Data flow: host(create_agent, port, trust) → _create_route_handlers() wraps all routes → asgi_create_app() creates FastAPI/Starlette app → uvicorn.run() starts server → each request calls create_agent() for fresh instance → executes via input_handler()/ws_input() → returns result + session | trust enforcement via extract_and_authenticate() at request boundary
   State/Effects: starts HTTP server on specified port | creates .co/logs/ directory | stores sessions in SessionStorage (in-memory with TTL) | refreshes managed-key balance metadata every minute | optionally announces a display profile to the relay (alias/tools/model + project-level skills only — user/builtin skills stay private) | each request gets fresh agent instance (no state bleeding)
-  Integration: exposes host(create_agent, port=8000, trust=None, result_ttl=3600, relay_url=UNSET) | omitted relay resolves from host.yaml then the shared backend selector | creates ASGI app with routes: POST /input, GET /sessions, GET /sessions/{id}, GET /health, GET /info, WebSocket /ws, admin endpoints | trust accepts: "open"/"careful"/"strict" (level), markdown string (policy), or Agent (custom verifier)
+  Integration: exposes host(create_agent, port=8000, trust=None, result_ttl=3600, relay_url=UNSET) | omitted relay resolves from host.yaml then the shared backend selector | creates ASGI app with routes: POST /input, GET /sessions, GET /sessions/{id}, GET /health, GET /info, WebSocket /ws, admin endpoints | trust accepts: "open"/"careful"/"strict" (level), markdown string (policy), or a TrustAgent (subclass it for custom checks); anything else raises TypeError at start
   Performance: factory pattern creates fresh agent per request (thread-safe) | SessionStorage auto-expires old results via TTL | WebSocket supports real-time bidirectional I/O | relay connection runs in background thread
   Errors: trust errors return 401/403 via extract_and_authenticate() | missing sessions return None (404) | raises if port already in use
 Host an agent over HTTP/WebSocket.
@@ -254,6 +254,21 @@ def _parse_trust_config(trust: Union[str, "Agent"]) -> dict | None:
     return None
 
 
+def _trust_level(trust) -> str:
+    """A level or policy path for TrustAgent; anything else is refused at start (#3564).
+
+    A custom trust Agent used to become "careful" without a word, so the operator's own checks never ran.
+    """
+    if trust is None:
+        return "careful"
+    if isinstance(trust, (str, Path)):
+        return str(trust)
+    raise TypeError(
+        "trust must be a level (open, careful, strict), a path to a policy file, or a TrustAgent; "
+        f"got {type(trust).__name__}. Subclass TrustAgent to bring your own checks."
+    )
+
+
 def _trust_label(trust) -> str:
     """Published trust label: preserve TrustAgent's level instead of calling it 'custom'."""
     value = trust.trust if isinstance(trust, TrustAgent) else trust
@@ -413,20 +428,23 @@ def _create_route_handlers(
         from .auth import signature_already_used
         replay_check = signature_already_used
 
+    from .session.turn import session_agent
     controller = None
     if config.get('control_center'):
         from .control_center.controller import controller_from_config
         base_factory = create_agent
         controller = controller_from_config(config['control_center'],
             project_dir or project_root(), agent_metadata['address'], base_factory)
-        create_agent = lambda: controller.attach(base_factory())
+        def create_agent(session_id=None):
+            return controller.attach(session_agent(base_factory, session_id))
+        create_agent.per_session = getattr(base_factory, "per_session", False) is True
 
     agent_factory = create_agent
 
     stop_if_revoked = stop_turn_when_revoked(trust_agent)
 
-    def create_agent():
-        agent = agent_factory()
+    def create_agent(session_id=None):
+        agent = session_agent(agent_factory, session_id)
         agent._host_trust_dir = trust_agent._co_dir
         # A requester who disconnected sends no frame for the socket check to
         # catch, so every tool or model step of their turn re-checks trust.
@@ -435,6 +453,8 @@ def _create_route_handlers(
             if stop_if_revoked not in agent.events[event]:
                 agent.events[event].append(stop_if_revoked)
         return agent
+
+    create_agent.per_session = getattr(agent_factory, "per_session", False) is True
 
     def notify_result(result, prompt):
         if controller is not None:
@@ -930,7 +950,8 @@ def _create_handoff_lifespan(co_dir: Path):
 
 
 def _create_rem_upgrade_lifespan(rem_root):
-    """A Host that serves REM notices an upgrade under it and starts the build that replaces it when idle (#3112)."""
+    """A Host that serves REM notices an upgrade under it and starts the build that replaces it when idle (#3112),
+    and starts the owner's remote page (REMOTE_PAGE) at once so the first remote open finds it (#3573)."""
     if rem_root is None:
         return None, None
     from ...rem import live_host
@@ -947,6 +968,11 @@ def _create_rem_upgrade_lifespan(rem_root):
 
     async def on_startup():
         threading.Thread(target=watch, name="rem-upgrade-watch", daemon=True).start()
+        # The remote reader's page is started now, not on the first WIKI_READ: the cache sits in the
+        # OS temp folder, which macOS clears, and a missing page answered "preparing" (#3573).
+        if rem_root.is_dir():
+            from ...rem.reader import REMOTE_PAGE, cached_page
+            threading.Thread(target=cached_page, args=(rem_root, REMOTE_PAGE), name="rem-remote-prewarm", daemon=True).start()
 
     async def on_shutdown():
         stop.set()
@@ -1089,7 +1115,6 @@ def _create_relay_lifespan(relay_url: str, addr_data: dict, summary: str, port: 
 
     async def on_startup():
         nonlocal relay_task
-        endpoints = announce.get_endpoints(port)
 
         async def relay_loop():
             # Long-lived supervisor: keep the agent registered on the relay across ANY
@@ -1111,6 +1136,7 @@ def _create_relay_lifespan(relay_url: str, addr_data: dict, summary: str, port: 
                     # CLOSE-WAIT per reconnect (#548). The announce message is
                     # built by callback, after the connection, because it is
                     # signed and has to be fresh for the socket it announces on.
+                    endpoints = await asyncio.to_thread(announce.get_endpoints, port)
                     await relay.serve_once(
                         relay_url,
                         lambda: announce.create_announce_message(
@@ -1234,10 +1260,10 @@ def host(
                       a fresh Agent per request. A factory isolates state but also
                       pays the full construction cost on every request.
         port: HTTP port (default: 8000 or from .co/host.yaml)
-        trust: Trust level, policy, or Agent (default: from .co/host.yaml or "careful")
+        trust: Trust level, policy, or TrustAgent (default: from .co/host.yaml or "careful")
             - Level: "open", "careful", "strict"
             - Policy: Natural language or file path
-            - Agent: Custom trust agent
+            - TrustAgent: subclass it for custom checks; any other object raises TypeError
         result_ttl: How long to keep results in seconds (default: 86400 or from config)
         workers: Number of worker processes (default: 1 or from config)
         reload: Auto-reload on code changes (default: False or from config)
@@ -1342,6 +1368,9 @@ def host(
     if _port_in_use(port):
         raise SystemExit(_port_taken_message(port, co_dir))
 
+    if getattr(create_agent, 'per_session', False) is True and hasattr(create_agent, 'rem_root'):
+        create_agent.rem_root = _rem_root(rem_root, config)
+
     # Extract metadata once at startup
     agent_metadata, sample = _extract_agent_metadata(create_agent, config.get("name"))
     _refuse_silent_outer_model(config.get("model"), agent_metadata["model"])
@@ -1408,10 +1437,7 @@ def host(
     if isinstance(trust, TrustAgent):
         trust_agent = trust
     else:
-        trust_agent = TrustAgent(
-            trust if isinstance(trust, str) else "careful",
-            co_dir=co_dir,
-        )
+        trust_agent = TrustAgent(_trust_level(trust), co_dir=co_dir,)
 
     # Load the permission whitelist that gates direct execution (WS EXEC).
     # Same list the LLM approval flow reads: template safe defaults + this
@@ -1437,6 +1463,9 @@ def host(
     )
     _configure_admin_home(trust_agent, sample)
     route_handlers["rem_root"] = _rem_root(rem_root, config)
+    if getattr(create_agent, "per_session", False) is True and route_handlers["rem_root"]:
+        from .rem_http import configure_bot_sessions
+        configure_bot_sessions(route_handlers, storage, registry, co_dir, addr_data["address"])
     # Where the local reader's token lives (rem_http.py): beside this Host's key.
     route_handlers["identity_dir"] = co_dir
     # The host signs its half of a sealed direct channel with this.
@@ -1490,7 +1519,7 @@ def host(
     sched_startup, sched_shutdown = create_schedule_lifespan(
         co_dir, create_agent, storage, result_ttl, console=Console(),
         extra_tick=approval_tick(route_handlers['rem_root'], create_agent, storage, result_ttl,
-                                 route_handlers['control_center'].tick if route_handlers['control_center'] else None),
+                                 route_handlers['control_center'].tick if route_handlers['control_center'] else None, routes=route_handlers),
     )
     on_startup = _both(on_startup, sched_startup)
     on_shutdown = _both(sched_shutdown, on_shutdown)   # stop the clock first
@@ -1595,10 +1624,7 @@ def create_app(create_agent: Callable, storage=None, trust="careful", result_ttl
     if isinstance(trust, TrustAgent):
         trust_agent = trust
     else:
-        trust_agent = TrustAgent(
-            trust if isinstance(trust, str) else "careful",
-            co_dir=replay_dir,
-        )
+        trust_agent = TrustAgent(_trust_level(trust), co_dir=replay_dir,)
 
     from ...useful_plugins.tool_approval.approval import load_permission_patterns
     replay_store = SignatureReplayStore(replay_dir / "replay.sqlite3")

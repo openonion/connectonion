@@ -11,10 +11,11 @@ from test_rem_reader import _run_reader_js
 def search_result(query, selected="", *, hidden=True, unique=False, no_details=False,
                   first_title='Aster Vale', second_title='Aster Vale', second_alias='', extra_titles=()):
     page = TEMPLATE.read_text()
-    names = ["search", "searchSnippet", "localDates", "listedRecords", "identityChoices", "identityDetails", "nameMatches", "recordedNames", "tagNorm", "tagResolve", "tagged"]
+    names = ["search", "listControl", "searchSnippet", "localDates", "listedRecords", "identityChoices", "identityDetails", "nameMatches", "recordedNames", "tagNorm", "tagResolve", "tagged"]
     functions = "\n".join(match.group(0) for name in names
                           if (match := re.search(r"function " + name + r"\(.*?\n\}", page, re.S)))
     script = r'''
+      let restoringList;
       const rows = [], ACTIVITY = new Set(['logs', 'sessions']);
       const document = {getElementById: () => ({appendChild: x => rows.push(x)}),
         documentElement: {classList: {contains: () => HIDDEN}}};
@@ -30,7 +31,7 @@ def search_result(query, selected="", *, hidden=True, unique=False, no_details=F
       REM.records.push(...EXTRA_TITLES.map((title, i) => ({path:'people/extra-' + i + '.md', title, category:'people', text:''})));
       if (UNIQUE) REM.records.splice(1, 1);
       if (NO_DETAILS) REM.records.forEach(r => {r.text = "";});
-      const el = (tag, attrs={}, children=[]) => ({tag, ...attrs, children,
+      const el = (tag, attrs={}, children=[]) => ({tag, dataset: {}, ...attrs, children,
         appendChild(x) {this.children.push(x);}});
       const href = r => '#r=' + encodeURIComponent(r.path), label = c => c;
       const connectedContext = r => ({relatedFor: r.path});

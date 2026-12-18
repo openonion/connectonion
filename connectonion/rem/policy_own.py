@@ -59,11 +59,29 @@ def servers(servers_file: Path = None) -> dict:
     return {name: entry.get('ssh', '') for name, entry in listed.items() if isinstance(entry, dict)}
 
 
+def ensure_this_device(root: Path, node_id: str, name: str) -> bool:
+    return nodes.ensure(root, node_id, {'kind': 'device', 'name': name or 'this machine', 'this_machine': True,
+                                        'store_level': 'sensitive', 'reach': ['this machine'], 'edges': [OWNED]})
+
+
+def _local_node(root: Path) -> str:
+    """Use the already mapped local identity, including after a rename or a name collision."""
+    from .files import Notebook
+    book = Notebook(root)
+    host = socket.gethostname().strip()
+    for page in book.list('devices'):
+        text = book.read(page)
+        if f'[1] hostname — socket.gethostname() on this machine returned {host}\n' in text and '- Role: owner [4]' in text:
+            return page[:-3]
+    return this_device()
+
+
 def ensure(root: Path, servers_file: Path = None) -> list[str]:
     """Create the policy file of every agent and device code knows of and nobody wrote. Returns those created."""
-    here, made = this_device(), []
-    wanted = {here: {'kind': 'device', 'name': _host() or 'this machine', 'this_machine': True,
-                     'store_level': 'sensitive', 'reach': ['this machine'], 'edges': [OWNED]}}
+    here, made = _local_node(root), []
+    wanted = {}
+    if ensure_this_device(root, here, _host()):
+        made.append(here)
     handed = [target[7:] for row in record.rows(root) if row.get('flow') == 'hand' for target in row.get('to', [])
               if target.startswith('agents/')]
     # Every agent REM can hand to, not only those it already has: a notebook set up yesterday still lists them.
