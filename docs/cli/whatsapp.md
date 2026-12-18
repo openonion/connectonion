@@ -167,6 +167,7 @@ fetched afterwards:
 ```bash
 co whatsapp download 3EB0C127D8F1A2B4E5F6             # → ~/.co/inbox/whatsapp/media/3EB0….pdf
 co whatsapp download 3EB0C127D8F1A2B4E5F6 --to ./files
+co whatsapp download 3EB0C127D8F1A2B4E5F6 --to ./video --max-size 2G
 ```
 
 It needs no listener: it is one HTTPS request to WhatsApp's media server and a
@@ -179,8 +180,16 @@ that file.
 **When it fails, it says so.** An expired or unreachable file leaves
 `{"media":{"error":"…"}}` on the record and a line in `log`, and writes no
 file — a zero-byte document is worse than an error, because a consumer reads
-it as an empty document. Anything over 64 MB is refused the same way rather
-than filling the disk the inbox lives on.
+it as an empty document.
+
+**Large files.** The listener does not fetch anything over 64 MB on arrival,
+so an inbox cannot fill the disk it lives on. Such a record says
+`{"media":{"skipped":"too large to fetch on arrival","size":…,"next":"co whatsapp download <id>"}}`
+and keeps its keys. `co whatsapp download` streams to disk instead of holding
+the file in memory, so a document up to WhatsApp's 2 GB ceiling (how people
+send an uncompressed video) can be fetched; `--max-size 500M` sets a lower
+cap. Files over 100 MB print progress every 100 MB, and no partial file is
+left behind if any check fails (#3079).
 
 **What `kind` means.** It names what a person sent: `text`, `image`, `audio`
 and so on. WhatsApp also attaches delivery metadata to messages

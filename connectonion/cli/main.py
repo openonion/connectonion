@@ -2790,14 +2790,16 @@ _whatsapp_app.add_typer(_whatsapp_contacts, name="contacts")
 
 
 @_whatsapp_app.command(
-    "download", epilog="Example:  co whatsapp download 3EB0C127D8F1A2B4E5F6  |  co whatsapp download 3EB0C127D8F1A2B4E5F6 --to ./files")
+    "download", epilog="Example:  co whatsapp download 3EB0C127D8F1A2B4E5F6  |  co whatsapp download 3EB0C127D8F1A2B4E5F6 --to ./files --max-size 2G")
 def _whatsapp_download(
     message_id: str = typer.Argument(..., help="Id of a received message with a photo, video, voice note or document, from `co whatsapp log`"),
     to: Optional[str] = typer.Option(None, "--to", metavar="DIR", help="Folder to save into (default: the inbox's media folder)"),
+    max_size: Optional[str] = typer.Option(None, "--max-size", metavar="SIZE",
+                                           help="Refuse files larger than this, e.g. 500M or 2G (default 2G, WhatsApp's own ceiling)"),
 ):
-    """Fetch a received message's photo, video, voice note or document again, including ones shared as group history. Prints the saved path. Exits 4 when WhatsApp no longer has the file. Writes one file; sends nothing."""
+    """Fetch a received message's photo, video, voice note or document again, including ones shared as group history and files too large for the listener to fetch on arrival. Streams to disk and checks every hash. Prints the saved path. Exits 4 when WhatsApp no longer has the file. Writes one file; sends nothing."""
     from .commands.whatsapp_commands import handle_download
-    handle_download(message_id, to)
+    handle_download(message_id, to, max_size)
 app.add_typer(_whatsapp_app, name="whatsapp")
 # Telegram keeps the `send` it shipped with and gains every other inbox verb on
 # the same group, with the same TELEGRAM_BOT_TOKEN.

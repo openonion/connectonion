@@ -1151,6 +1151,18 @@ class WhatsApp:
         mime = _mime_of(event.Message, message.kind)
         file_name = _file_name_of(event.Message) if message.kind == "document" else ""
         target = directory / f"{safe}{_media_suffix(message.kind, file_name, mime)}"
+        variant = _variant_of(event.Message, message.kind)
+        declared = int(getattr(variant, "fileLength", 0) or 0)
+        if declared > MEDIA_MAX_BYTES:
+            # Not fetched on arrival, so an inbox cannot fill a disk; the keys
+            # are on the record, so the owner can still fetch it (#3079).
+            message.media = {"skipped": "too large to fetch on arrival", "size": declared,
+                             "next": f"co {self.name} download {message.id}"}
+            if file_name:
+                message.media["name"] = file_name
+            inbox.log(f"media of {message.id} is {declared} bytes; not fetched on arrival. "
+                      f"Next: co {self.name} download {message.id}")
+            return
         try:
             directory.mkdir(parents=True, exist_ok=True)
             client.download_any(event.Message, str(target))

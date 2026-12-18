@@ -96,14 +96,34 @@ def handle_group_ls(search: str = "", as_json: bool = False) -> None:
 EXIT_GONE = 4
 
 
-def handle_download(message_id: str, to: Optional[str] = None) -> None:
-    """Fetch a stored message's media again. Prints the path it was saved to."""
+def parse_size(text: str) -> int:
+    """`500M`, `2G` or a number of bytes."""
+    units = {"K": 1024, "M": 1024 ** 2, "G": 1024 ** 3}
+    text = text.strip().upper().rstrip("B")
+    try:
+        if text and text[-1] in units:
+            return int(float(text[:-1]) * units[text[-1]])
+        return int(text)
+    except ValueError:
+        raise ValueError(f"--max-size takes a size like 500M or 2G, not {text!r}") from None
+
+
+def handle_download(message_id: str, to: Optional[str] = None, max_size: Optional[str] = None) -> None:
+    """Fetch a stored message's media again. Prints the path it was saved to.
+
+    Streams to disk, so a document of a gigabyte or more (how people send an
+    uncompressed video) arrives without being held in memory (#3079)."""
     from pathlib import Path
 
     from ...inbox import Inbox
     from ...inbox.whatsapp import MEDIA_KINDS, _media_suffix
-    from ...inbox.whatsapp_media import MediaError, MediaGone, decrypt, fetch
+    from ...inbox.whatsapp_media import MAX_STREAMED, MediaError, MediaGone, download_to
 
+    try:
+        limit = parse_size(max_size) if max_size else MAX_STREAMED
+    except ValueError as exc:
+        errors.print(str(exc), style="red")
+        sys.exit(2)
     inbox = Inbox("whatsapp")
     message = inbox.lookup(message_id)
     if message is None:
@@ -112,18 +132,25 @@ def handle_download(message_id: str, to: Optional[str] = None) -> None:
     ref = next((a for a in message.attachments or [] if a.get("direct_path")), None)
     if ref is None:
         _no_reference(message, MEDIA_KINDS)
+    folder = Path(to) if to else inbox.root / "media"
+    folder.mkdir(parents=True, exist_ok=True)
+    safe = "".join(ch if ch.isalnum() or ch in "_.-" else "_" for ch in message.id)
+    target = folder / f"{safe}{_media_suffix(ref['kind'], ref.get('file_name', ''), ref.get('mime', ''))}"
+    shown = [0]
+
+    def progress(done: int, total: int) -> None:
+        # One line per 100 MB, and only for files big enough to wait on.
+        if total >= 100 * 1024 * 1024 and done - shown[0] >= 100 * 1024 * 1024:
+            shown[0] = done
+            errors.print(f"  {done // (1024 * 1024)} of {total // (1024 * 1024)} MB", style="dim")
+
     try:
-        data = decrypt(fetch(ref), ref)
+        download_to(ref, target, max_bytes=limit, progress=progress)
     except MediaGone as exc:
         errors.print(f"{exc}. Nothing was saved.", style="red")
         sys.exit(EXIT_GONE)
     except MediaError as exc:
         _refused("whatsapp", exc)
-    folder = Path(to) if to else inbox.root / "media"
-    folder.mkdir(parents=True, exist_ok=True)
-    safe = "".join(ch if ch.isalnum() or ch in "_.-" else "_" for ch in message.id)
-    target = folder / f"{safe}{_media_suffix(ref['kind'], ref.get('file_name', ''), ref.get('mime', ''))}"
-    target.write_bytes(data)
     print(target)
 
 
