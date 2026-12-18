@@ -400,7 +400,16 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a1
+## Current Version: 1.9.9a2
+
+Preview 1.9.9a2 fixes `co browser` where it stalled or failed without saying why: a sandboxed process that may not
+reach the running browser now says so instead of starting a second one, a named tab no longer takes over the WTF Browser
+window you are using, a macOS Keychain prompt and the first-run engine download are named when a command times out,
+and `co browser status` shows which co version the running browser came from. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a2.md).
+
+- 1.9.9a2 (co browser fixes, #3812).
+
+## Previous preview: 1.9.9a1
 
 Preview 1.9.9a1 adds the connector features planned for 1.9.9 in one build (#3786, #3787): Outlook shared mailboxes
 with a read-only sign-in, several Microsoft accounts, OneDrive and SharePoint folders shared by link, WhatsApp groups by

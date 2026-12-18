@@ -29,6 +29,13 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
+Preview **1.9.9a2** fixes `co browser` where it stalled or failed without saying why: sandboxed agents, named tabs
+in the WTF Browser, the macOS Keychain prompt, the first engine download and a browser left running from an older co ([#3812](https://github.com/openonion/connectonion/pull/3812)). [Preview notes](releases/1.9.9a2.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a2'
+```
+
 Preview **1.9.9a1** adds the planned 1.9.9 connector features: Outlook shared mailboxes with a read-only sign-in,
 several Microsoft accounts, OneDrive links, WhatsApp groups by name, mentions and voice notes, Google Drive checks and
 sharing, Google Sheets rows, Notion writes, live Notion, Jira and OneNote reads for REM, and Antigravity as a harness and token provider ([#3786](https://github.com/openonion/connectonion/issues/3786)). [Preview notes](releases/1.9.9a1.md).
