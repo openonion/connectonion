@@ -123,7 +123,7 @@ def test_pointing_at_a_mark_lights_what_it_touches_and_a_card_says_why(reader, w
     assert page.locator(".gx-rings-svg [data-id]:not(.on)").count() == 1
     page.wait_for_function("() => getComputedStyle(document.querySelector('.gx-rings-svg g.far text')).opacity === '1'")
     # The card is Related pages' own entry: the kind and who linked, the name, the sentence, its citation.
-    assert card.locator(".relation-kind").inner_text().startswith("Organisation · Linked from this page")
+    assert card.locator(".relation-kind").inner_text().startswith("Organisation · Mentioned on this page")  # relationCard's words for a link written on this page
     assert card.locator("strong").inner_text() == "Tern Yard"
     assert card.locator(".relation-basis").inner_text() == "Ida works at Tern Yard on the depot plan."
     assert card.locator(".relation-provenance .cite").count() == 1
