@@ -265,8 +265,9 @@ co whatsapp send "Acme onboarding" "Can you check the invoice?" --mention 614111
 co whatsapp reply 3EB0C4A1 "Done" --mention Priya --mention 61422222222
 ```
 
-Typing `@61411111111` into the text is not enough: WhatsApp notifies only the
-people listed in the message's mentions, and the text alone lists nobody.
+WhatsApp notifies only the people listed in the message's mentions. A phone
+number typed as `@61411111111` in the text is listed for you, but a saved name
+or a LID typed there is not; `--mention` lists all three.
 `@<number>` is added to the front of the text for anyone it does not already
 show, so the others in the group see who the message is for. A mention goes
 with text, not with a picture or file yet, and a number and a LID cannot be
