@@ -618,7 +618,16 @@ class AsyncBrowserCore:
             if page is None or page.is_closed():
                 claimed = {id(candidate) for candidate in self._pages.values()}
                 page = None
-                for candidate in list(getattr(self.browser, "pages", [])):
+                # Attached to a WTF Browser the person already has open: its
+                # other tabs are theirs. The main tab is the page Onionwright
+                # attached to; a named tab gets a new page instead of taking
+                # over (and navigating away) one of theirs (#3689).
+                if self._paid_run is not None and self._paid_run.closable is not self.browser:
+                    attached_page = getattr(self._paid_run, "page", None)
+                    candidates = [attached_page] if key is None and attached_page is not None else []
+                else:
+                    candidates = list(getattr(self.browser, "pages", []))
+                for candidate in candidates:
                     try:
                         usable = not candidate.is_closed()
                     except Exception:
