@@ -575,7 +575,7 @@ class OpenAILLM(LLM):
         api_kwargs = {
             "model": self.model,
             "messages": messages,
-            **kwargs  # Pass through user kwargs (max_tokens, temperature, etc.)
+            **_without_unsupported_temperature(self.model, kwargs)  # max_tokens, temperature, etc.
         }
 
         if tools:
@@ -626,7 +626,7 @@ class OpenAILLM(LLM):
             model=self.model,
             input=messages,
             text_format=output_schema,
-            **kwargs  # Pass through temperature, max_tokens, etc.
+            **_without_unsupported_temperature(self.model, kwargs)  # temperature, max_tokens, etc.
         )
 
         raw_usage = getattr(response, "usage", None)
@@ -947,6 +947,38 @@ def _normalize_gemini_chat_kwargs(model: str, kwargs: Dict[str, Any]) -> Dict[st
     return normalized
 
 
+def _is_openai_reasoning_model(model: str) -> bool:
+    """OpenAI's reasoning models: the o-series and the gpt-5 family.
+
+    `model` may carry a route prefix ("openai/o4-mini" on OpenRouter). The
+    gpt-5 chat variants are ordinary chat models and keep their temperature.
+    """
+    name = model.removeprefix("openai/")
+    if name.startswith(OPENAI_REASONING_PREFIXES):
+        return True
+    return name.startswith("gpt-5") and "chat" not in name
+
+
+def _without_unsupported_temperature(model: str, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """Drop a temperature an OpenAI reasoning model would refuse (#2701).
+
+    These models accept only the default temperature and answer any other
+    value with a 400. A side call (a plugin, a scorer) that pins one for a
+    steady answer on other models should not fail the turn on these, and the
+    caller asked for an answer, not for that number, so the model's default
+    is used instead. Same idea as the Gemini 3.8 sampling parameters above.
+    """
+    if "temperature" not in kwargs or kwargs["temperature"] == 1:
+        return kwargs
+    if not _is_openai_reasoning_model(model):
+        return kwargs
+    kept = dict(kwargs)
+    kept.pop("temperature")
+    logger.debug("%s accepts only the default temperature; dropped temperature=%s",
+                 model, kwargs["temperature"])
+    return kept
+
+
 class GeminiLLM(LLM):
     """Google Gemini LLM implementation using OpenAI-compatible endpoint."""
 
@@ -1255,7 +1287,7 @@ class OpenRouterLLM(LLM):
         api_kwargs = {
             "model": self.model,
             "messages": messages,
-            **kwargs
+            **_without_unsupported_temperature(self.model, kwargs)
         }
 
         # OpenRouter returns generated images only when the request asks for
@@ -1319,7 +1351,7 @@ class OpenRouterLLM(LLM):
             model=self.model,
             messages=structured_messages,
             response_format={"type": "json_object"},
-            **kwargs,
+            **_without_unsupported_temperature(self.model, kwargs),
         ))
         self.last_structured_usage = _chat_usage(getattr(completion, "usage", None), self.model)
         content = completion.choices[0].message.content or "{}"
@@ -1578,7 +1610,7 @@ class OpenOnionLLM(LLM):
         api_kwargs = {
             "model": self.model,
             "messages": messages,
-            **kwargs  # Pass through user kwargs (temperature, max_tokens, etc.)
+            **_without_unsupported_temperature(self.model, kwargs)  # temperature, max_tokens, etc.
         }
 
         # Add tools if provided
@@ -1669,7 +1701,7 @@ class OpenOnionLLM(LLM):
             model=self.model,
             messages=messages,
             response_format=output_schema,
-            **kwargs
+            **_without_unsupported_temperature(self.model, kwargs)
         ))
         raw_usage = getattr(completion, "usage", None)
         self.last_structured_usage = (
