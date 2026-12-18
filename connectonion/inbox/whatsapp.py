@@ -666,7 +666,7 @@ class WhatsApp:
 
     # ---- inbound -----------------------------------------------------------
 
-    def run(self, inbox: Inbox, *, raw: bool = False, phone: str = "") -> None:
+    def run(self, inbox: Inbox, *, raw: bool = False, phone: str = "", transcribe: bool = False) -> None:
         """Hold the linked connection and write every message. Blocks.
 
         Also drains the outbox, because this process owns the only socket.
@@ -794,6 +794,8 @@ class WhatsApp:
             # Before `take`, because the queue record is what a consumer reads:
             # a path that arrives after delivery arrives after the answer.
             self.fetch_media(inbox, message, event, _client)
+            if transcribe:
+                self.transcribe_voice(inbox, message)
             self.take(inbox, message, raw=raw)
 
         # Things that happen to this account which are not somebody typing. They
@@ -1183,6 +1185,32 @@ class WhatsApp:
         if file_name:
             message.media["name"] = file_name
         inbox.log(f"media of {message.id} saved to {target} ({size} bytes)")
+
+    def transcribe_voice(self, inbox: Inbox, message: Message) -> None:
+        """Put a voice note's words in `text`, so an agent can answer it (#1861).
+
+        Only with `listen --transcribe`, because each one calls a model and
+        costs credits. The transcript goes in before `take`, so a consumer
+        reads it as it reads typed text, with `transcribed: true` to say it
+        was spoken. Never raises: a failure leaves the record as it was, with
+        `media.transcript_error`, and the file is still there to listen to.
+        """
+        path = (message.media or {}).get("path") if message.kind == "audio" else None
+        if not path:
+            return
+        try:
+            from ..transcribe import transcribe
+
+            words = (transcribe(path) or "").strip()
+            if not words:
+                raise RuntimeError("the model heard no words")
+        except Exception as exc:
+            message.media["transcript_error"] = f"{type(exc).__name__}: {exc}"
+            inbox.log(f"voice note {message.id} not transcribed: {exc}")
+            return
+        message.text = words
+        message.transcribed = True
+        inbox.log(f"voice note {message.id} transcribed ({len(words)} characters)")
 
     def read_history(self, inbox: Inbox, message: Message, event) -> None:
         """Expand a group history bundle into the messages it holds (#2853).

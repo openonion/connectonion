@@ -202,6 +202,21 @@ metadata is not a message and is not recorded. Before #1837 it was recorded,
 and because the sender's real first message shares its id, the real message
 was then dropped as a duplicate.
 
+### Voice notes as text
+
+A voice note arrives as `kind: "audio"` with no words, so an agent has nothing
+to answer. Start the listener with `--transcribe` and each voice note is turned
+into text as it arrives: the transcript goes in `text`, with
+`transcribed: true`, before the message is queued, so a consumer reads it as it
+reads typed text. It is off unless set, because every voice note calls a model
+and costs credits. When transcription fails the record stays as it was, with
+`media.transcript_error`, and the `.ogg` file is still there. The flag is kept
+across `listen --restart` and automatic upgrades.
+
+```bash
+co whatsapp listen --transcribe
+```
+
 ## Joining a group: its earlier messages
 
 When someone adds this number to a group with WhatsApp's "share recent

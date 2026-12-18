@@ -2377,8 +2377,12 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
                                     "names the API endpoint that would do it, and sends nothing. Read-only.")
 
     if name == "whatsapp":
-        @group.command("listen", epilog=f"Example:  {co} listen  |  {co} listen --phone +61412345678  |  {co} listen --raw")
+        @group.command("listen", epilog=f"Example:  {co} listen  |  {co} listen --phone +61412345678  |  {co} listen --transcribe")
         def _listen(raw: bool = typer.Option(False, "--raw", help="Also save each message's full raw WhatsApp data in inbox.jsonl"),
+                    transcribe: bool = typer.Option(False, "--transcribe",
+                                                    help="Turn each voice note into text as it arrives, so an agent can "
+                                                         "answer it. Calls a model for every voice note, which costs "
+                                                         "credits; off unless set"),
                     restart: bool = typer.Option(False, "--restart",
                                                  help="Stop the running listener and start a new one in the background, "
                                                       "using the co installed now"),
@@ -2399,7 +2403,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
                 except ValueError as exc:
                     errors.print(str(exc), style="red")
                     raise typer.Exit(2)
-            handle_listen(name, raw=raw, restart=restart, phone=digits)
+            handle_listen(name, raw=raw, restart=restart, phone=digits, transcribe=transcribe)
     else:
         @group.command("listen", epilog=f"Example:  {co} listen  |  {co} listen --raw")
         def _listen(raw: bool = typer.Option(False, "--raw", help="Keep the provider payload in inbox.jsonl"),

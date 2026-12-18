@@ -182,6 +182,9 @@ class Message:
     history: bool = False
     # Discord snowflakes alone never tell a DM from a group or server.
     chat_type: Optional[str] = None
+    # The text is a voice note's transcript, not typed (#1861): an agent
+    # quoting it back should know the person spoke it.
+    transcribed: bool = False
 
     def to_dict(self, *, raw: bool = False) -> dict:
         record = {
@@ -208,6 +211,8 @@ class Message:
             record["sender_ids"] = self.sender_ids
         if self.history:
             record["history"] = True
+        if self.transcribed:
+            record["transcribed"] = True
         if raw and self.raw is not None:
             record["raw"] = self.raw
         return record
@@ -240,6 +245,7 @@ class Message:
             sender_ids=record.get("sender_ids") if isinstance(record.get("sender_ids"), dict) else None,
             history=record.get("history") is True,
             chat_type=record.get("chat_type"),
+            transcribed=record.get("transcribed") is True,
         )
 
 
@@ -761,7 +767,7 @@ class Inbox:
 
     # The listen flags a replacement listener carries over (#1882). Only these:
     # the record is a file, and nothing else in it may become argv.
-    LISTEN_FLAGS = ("--raw",)
+    LISTEN_FLAGS = ("--raw", "--transcribe")
 
     def record_listener(self, version: str, flags=()) -> None:
         payload = {"pid": os.getpid(), "version": version, "started_at": _now_iso(),
