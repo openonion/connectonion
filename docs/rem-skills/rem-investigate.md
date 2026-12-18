@@ -35,13 +35,28 @@ reader filtering.
 Labelled inference with cited reasoning is welcome; quoted words remain exact.
 A claim audit finding returns to the existing repair turn (or pending native
 writer) before final refusal. Supported existing page content stays in place;
-15k characters remains the aim, with superseded/duplicated content removed.
-The instruction budget grew to 22.5k so these rules can be added without
-compressing or removing the existing rules and examples.
+the 15k character aim applies to first writes. For existing pages the skill asks
+for new cited bullets under their section headings. A cited Superseded entry
+names the old line and explains its retirement. This lets review distinguish a
+correction from a paraphrase that would duplicate or erase an earlier finding.
 
-Earlier offline-run notes below describe historical behavior; they are
-superseded by this policy and the runtime skills. No live investigation or
-rendered notebook review was performed for this change; the owner runs the pilot.
+The earlier offline-run notes below describe previous versions of the skill.
+
+## Weekly additions on Home (2026-12-12)
+
+An independent AI review found a high-priority privacy issue. A weekly row
+used the raw page title and summary, which could disclose a private finding
+during screen sharing. Rows now use the reader’s masked page name and show the
+number of added lines. The reader can open the page for details.
+
+The recheck used the generated local reader with 24 invented runs. One run
+added two lines to Harbour and one to a private page. English and Chinese DOM
+checks at simulated widths of 375 and 1440 pixels found exactly those two rows.
+Under **Cover sensitive**, the private row read “Personal item 1” or “个人事项 1”. The raw title and summary were absent from the collapsed and expanded
+fold. **Show all** revealed the title, and switching back masked it again.
+The Harbour link opened its page. **Public only** closed Home, and a week with
+zero additions hid the fold. Pixel layout and typography remain unverified
+because Chromium and Firefox exited during sandboxed startup.
 
 ## Group replies after a recipient is dropped
 
@@ -443,6 +458,18 @@ into "launch must follow that review".
 ## Reading the CLI reference only when a command is run (#1960)
 
 The rule used to say "read the CLI reference first". In the 1.9.0a1 acceptance run (2026-09-30), the model obeyed it in every investigation: its first action was to `cat` the 12.6k-character reference. A 14.8k turn really carried about 27k, which undid the 15k ceiling from #1851. Offline runs, the common case, never run a `co` command, so they never need the reference.
+
+## Exact research calls instead of "run `--help` first" (#3083)
+
+The research block opened with "run `co commands` and the relevant `--help`
+first". In one audited day of real runs (2026-11-16) that was obeyed on every
+task: 145 help calls, 7–14 per investigation, each a model request that re-sent
+the whole context. The Skill now gives the calls it expects, with flags copied
+from each command's own `--help` (`co search`, `co fetch`, the `co browser` tab
+commands, `co gmail`/`co outlook` search, read, attachments and download), and
+keeps one sentence: `--help` is for a command not listed. It is the same lesson
+as #1960 below. When a flag of one of these commands changes, change the Skill
+with it; `tests/unit/test_rem_research.py` pins the calls.
 
 ## Moved out of the runtime Skill when it was split by page kind (2026-09-30)
 

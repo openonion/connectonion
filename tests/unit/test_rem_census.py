@@ -160,7 +160,7 @@ def test_shared_thread_census_excludes_third_parties_skills_and_quiet(tmp_path):
         "people/me.md": "# Ellis Yew\n",
         "people/mara.md": "# Mara\n\n## Open threads\n"
         "- The user owes Mara: reply since 2026-10-15.\n"
-        "- The user asked Mara: answer since 2026-08-17.\n"  # exactly 60 days stays active
+        "- The user asked Mara: answer since 2026-08-17.\n"  # older than 30 days folds into backlog
         "- Mara owes the user: deck since 2026-08-16.\n"
         "- Yu owes Corin: funds since 2026-10-15.\n"
         "- The user owes Mara: contract since 2026-08-01, due 2026-10-17.\n"
@@ -178,7 +178,7 @@ def test_shared_thread_census_excludes_third_parties_skills_and_quiet(tmp_path):
     found = {record: {"category": record.split('/')[0], "held": record == "people/held.md",
                       "service": False, "duplicate": False} for record in records}
     assert open_threads(tmp_path, found, as_of=date(2026, 10, 16)) == {
-        "mine": 3, "theirs": 2, "other": 1, "quiet": 2, "open": 6}
+        "mine": 3, "theirs": 1, "other": 1, "quiet": 2, "open": 5}
 
 
 
@@ -284,3 +284,108 @@ def test_a_support_desk_that_replies_is_a_service_and_its_engineer_a_person(tmp_
     found = pages(tmp_path)
     assert found["people/acmecloud.md"]["service"] and found["people/acme-help.md"]["service"]
     assert not found["people/mia.md"]["service"] and listed(found["people/mia.md"])
+
+
+# #3157 (bug hunt on the owner's notebook): People listed a shop's ordering inbox, a notifications sender, and an
+# agent's own mailbox as people. A page whose every address is a desk, a bot or an agent is not a person.
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("emails", [["orders@fine-wines.example"], ["notifications@app.example"],
+                                      ["0xab12cd34ef@mail.openonion.ai"], ["bookings@harbour-hotel.example"],
+                                      ["enquiries@council.example", "alerts@council.example"],
+                                      # rc35 hunt: a desk word after one prefix is still a desk.
+                                      ["kiln.orders@mail.fernhill.example"], ["team-notifications@app.example"]])
+def test_a_page_whose_every_address_is_a_desk_a_bot_or_an_agent_is_not_a_person(emails):
+    from connectonion.rem.census import non_person
+    text = "# Somebody\n\n## Facts\n- Email: " + "; ".join(emails) + "\n"
+    assert non_person("Somebody", text, emails, None, set())
+
+
+@_pytest.mark.parametrize("emails", [["ines.halvorsen@fernhill.example"], ["ody@gmail.com", "0xab12cd34ef@mail.openonion.ai"],
+                                      # Only one prefix, and only before a whole desk word: a person stays a person.
+                                      ["mara.ostrowski@fernhill.example"], ["theo.salesky@fernhill.example"]])
+def test_a_person_with_their_own_address_stays_a_person(emails):
+    from connectonion.rem.census import non_person
+    assert not non_person("Ines Halvorsen", "# Ines Halvorsen\n", emails, None, set())
+
+
+# rc34 check (Mac session): an AI assistant writing for someone, and a fund named like a company, were still
+# listed as people. The page says so itself in its Role line, or its title is a company's name.
+@_pytest.mark.parametrize("title, role", [
+    ("Pip", "- Role: Not a person: the shared team inbox [1]"),
+    ("Pip", "- Role: AI assistant that writes on Mara's behalf [2]"),
+    ("Pip", "- Role: Agent mailbox used for order tests [3]"),
+    ("Harbour Street Ventures", "- Role: Unknown"),
+    ("Fernhill Capital", "- Role: Unknown"),
+    ("Kiln Works Pty Ltd", "- Role: Unknown"),
+    # rc35 check: a mailbox described mid-line still led People as an unnamed row.
+    ("orders@kiln.example", "- Role: Automated order-intake and result mailbox for the Kiln pilot [8]"),
+    ("frontdesk@kiln.example", "- Role: Building management (shared mailbox used by successive managers) [7]"),
+])
+def test_an_assistant_agent_or_company_page_is_not_a_person(title, role):
+    from connectonion.rem.census import non_person
+    text = f"# {title}\n\n## Facts\n- Email: pip@kiln.example\n{role}\n"
+    assert non_person(title, text, ["pip@kiln.example"], None, set())
+
+
+@_pytest.mark.parametrize("title, role", [
+    ("Mara Ostrowski", "- Role: Executive assistant to the CEO [2]"),
+    ("Theo Capitalé", "- Role: Partner at Fernhill [1]"),
+    ("Ines Halvorsen", "- Role: Head of agent platforms [1]"),
+    ("Quinn Avery", "- Role: Research Assistant, Fernhill University [2]"),
+    ("Quinn Avery", "- Role: Office manager; looks after the team's shared calendar [2]"),
+])
+def test_a_human_assistant_or_a_name_like_a_company_word_stays_a_person(title, role):
+    from connectonion.rem.census import non_person
+    text = f"# {title}\n\n## Facts\n- Email: someone@kiln.example\n{role}\n"
+    assert not non_person(title, text, ["someone@kiln.example"], None, set())
+
+
+def test_public_and_owner_share_waiting_total_without_private_words(tmp_path):
+    from connectonion.rem import census, reader
+    prepare(tmp_path)
+    Notebook(tmp_path).write("people/fern.md", "# Fern\n\n## Open threads\n"
+                             "- You owe Fern a review.\n- You owe Fern the secret budget [personal].\n")
+    owner = reader.snapshot(tmp_path, local=True)
+    shared = reader.snapshot(tmp_path, public_only=True)
+    assert owner['thread_counts']['mine'] == shared['thread_counts']['mine'] == census.open_threads(tmp_path)['mine'] == 2
+    assert shared['public_thread_counts']['mine'] == 1
+    assert 'secret budget' not in str(shared['today_queue'])
+
+
+def test_old_obligation_folds_and_automated_candidate_is_excluded(tmp_path):
+    from datetime import date
+    from connectonion.rem import today
+    prepare(tmp_path)
+    book = Notebook(tmp_path)
+    # Overdue with a chase this month stays up front; overdue and quiet for 30 days folds like any old row
+    # (the owner's notebook led Home with an April due date nobody had touched since).
+    book.write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern slides due 2026-11-10; Fern chased 2026-12-09.\n'
+               '- You owe Fern notes since 2026-11-09.\n- You owe Fern the poster due 2026-11-05.\n')
+    book.write('people/notices.md', '# Notices\n- Correspondent classification: automated candidate; not verified as a person.\n'
+               '\n## Open threads\n- You owe Notices an access review.\n')
+    rows = today.queue(tmp_path, as_of=date(2026, 12, 11))
+    assert [(r['bucket'], bool(r['section'])) for r in rows] == [('mine', True), ('backlog', False), ('backlog', False)]
+
+
+def test_relayed_notices_and_labelled_vendor_pitch_leave_personal_request(tmp_path):
+    from connectonion.rem.today import queue
+    prepare(tmp_path)
+    Notebook(tmp_path).write('people/fern.md', '# Fern\n\n## Open threads\n'
+        '- Fern asked you for Drive access to the cover. The Drive lines are automated notices.\n'
+        '- Fern asked you for Drive access to the preview.\n'
+        '- Fern asked you to book a sales demo [marketing].\n'
+        '- Fern asked you to compare packages; the current 20% offer is valid through Friday.\n'
+        '- Fern asked you to send the report.\n')
+    assert [row['text'] for row in queue(tmp_path)] == ['Fern asked you to send the report.']
+
+
+def test_recent_activity_keeps_past_event_visible(tmp_path):
+    from datetime import date
+    from connectonion.rem.today import queue
+    prepare(tmp_path)
+    Notebook(tmp_path).write('people/fern.md', '# Fern\n\n## Open threads\n'
+                             '- Fern asked you to attend the meeting on November 1, 2026; last moved 2026-12-09.\n')
+    row = queue(tmp_path, as_of=date(2026, 12, 11))[0]
+    assert row['bucket'] == 'mine' and row['section'] == 'morning'

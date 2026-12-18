@@ -543,14 +543,15 @@ def test_codex_audit_sends_private_sources_over_stdin(tmp_path, monkeypatch, spe
         return SimpleNamespace(returncode=0, stdout=json.dumps(event), stderr='')
 
     monkeypatch.setattr(runner.subprocess, 'run', completed)
-    config = {'runner': 'codex', 'model': 'gpt-6-luna', 'speed': speed, 'limits': {'timeout_seconds': 600}}
+    config = {'runner': 'codex', 'model': 'gpt-6-luna', 'speed': speed, 'effort': 'low',
+              'limits': {'timeout_seconds': 600}}
     result = runner.run_claim_task(tmp_path, 'PRIVATE SOURCE BODY', config, 'claim-audit')
     assert seen['input'] == 'PRIVATE SOURCE BODY'
     assert 'PRIVATE SOURCE BODY' not in ' '.join(seen['command'])
-    if speed == 'fast':
-        assert seen['command'][seen['command'].index('-c') + 1] == 'service_tier="priority"'
-    else:
-        assert '-c' not in seen['command']
+    settings = [seen['command'][n + 1] for n, word in enumerate(seen['command']) if word == '-c']
+    # The audit runs at the notebook's effort, never the owner's own ~/.codex setting.
+    assert 'model_reasoning_effort=low' in settings
+    assert ('service_tier="priority"' in settings) == (speed == 'fast')
     assert result['usage'] == {'input_tokens': 42, 'cached_input_tokens': 0, 'output_tokens': 4}
 
 
@@ -643,3 +644,45 @@ def test_audit_repair_keeps_only_unchanged_verified_claims(tmp_path):
     assert '[1] PASS' in notes.read_text()
     assert '[2]' not in notes.read_text()
     assert project_claim_review.audit_progress(new['candidate'], tmp_path) == (1, 2, ['2'])
+
+
+@pytest.mark.parametrize('original', ['Please read "memo" today', 'say "hi"', '他说"明天见"', '"Alpha" and "Beta" report'])
+def test_exact_quotes_survive_audit_resume(tmp_path, original):
+    candidate = '# Atlas\n\n## Sources\n- [1] wechat:123456789abc\n'
+    source = {'citation': '1', 'context': {'excerpt': original}}
+    (tmp_path / 'audit-material.json').write_text(json.dumps({'sources': [source]}))
+    notes = tmp_path / 'notes.md'
+    notes.write_text(f'[1] PASS — excerpt: "{original}" (checked)\n')
+    assert project_claim_review.audit_progress(candidate, tmp_path) == (1, 1, [])
+    assert project_claim_review.rejected_checkpoints(tmp_path) == 0
+    altered = original.replace('"', '')
+    notes.write_text(f'[1] PASS — excerpt: "{altered}"\n')
+    assert project_claim_review.audit_progress(candidate, tmp_path) == (0, 1, ['1'])
+
+
+@pytest.mark.parametrize("quoted, accepted", [
+    (json.dumps("Line one\n\nLine two"), True),
+    ('"Line one\n\nLine two"', True),
+    (json.dumps("Line one\nLine two"), False),
+    ('"Line one Line two"', False),
+    ('"Line one\\n\\nLine two', False),
+    ('"Line one\n[2] PASS — excerpt: "Line two"', False),
+])
+def test_multiline_checkpoint_preserves_blank_lines(tmp_path, quoted, accepted):
+    candidate = "# Atlas\n\n## Sources\n- [1] wechat:123456789abc\n"
+    source = {"citation": "1", "source_id": "wechat:123456789abc", "context": {"excerpt": "Line one\n\nLine two"}}
+    material = {"candidate": candidate, "sources": [source]}
+    (tmp_path / "audit-material.json").write_text(json.dumps(material))
+    notes = tmp_path / "notes.md"
+    notes.write_text(f'[1] PASS — excerpt: {quoted}\n')
+    assert project_claim_review.rejected_checkpoints(tmp_path) == (0 if accepted else quoted.count("[2]") + 1)
+    project_claim_review.preserve_checkpoints(tmp_path, material, material)
+    assert project_claim_review.audit_progress(candidate, tmp_path)[0] == int(accepted)
+
+
+def test_json_escapes_do_not_count_toward_the_minimum():
+    original = 'a\nb\nc\nd\ne\nf\ng\nh\ni\nj more words'
+    quote = json.dumps(original[:16])
+    assert len(quote) > 20
+    material = {"sources": [{"citation": "1", "context": {"excerpt": original}}]}
+    assert not project_claim_review.verified_checkpoints(material, f'[1] PASS — excerpt: {quote}')

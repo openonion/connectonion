@@ -24,6 +24,7 @@ from . import quota
 from .config import read_config
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 from .investigate import NothingFound, NothingNew, investigate
+from .page_runs import added_counts
 from .service import mail_client, notebook_today, now, run_logs, run_sync, status, subscriptions
 
 # At most this many calls for the first run's portion. It was "everything but
@@ -106,14 +107,16 @@ def _clients(sources: dict) -> dict:
 
 def _reserve(root: Path, phase: str, attempts: int, meter: dict, *, moment=None) -> tuple[dict, Path]:
     from .service import running_marker
+    from .catchup import identity
+    from .runner import worker_effort
     config = read_config(root)
     # The model and the process, so logs --usage can name one (#1974) and a
     # later run can tell this one died.
     record = {'id': 'run_' + uuid.uuid4().hex, 'started_at': (moment or now()).isoformat(),
               'outcome': 'running', 'runner_attempts': attempts, 'usage': None,
-              'sources': [], 'items': 0, 'changed': [], 'phase': phase,
+              'sources': [], 'items': 0, 'changed': [], 'added_lines': {}, 'phase': phase,
               'harness': config['runner'], 'model': config['model'], 'speed': config['speed'],
-              'quota': {'before': meter}, **running_marker()}
+              'effort': worker_effort(config), 'quota': {'before': meter}, **running_marker(), **identity(root)}
     path = state_path(root, f"runs/{record['id']}.json")
     write_json(path, record)
     return record, path
@@ -193,14 +196,13 @@ def run_daily(root: Path, *, days: int = 30, scheduled: bool = False,
         # The owner's languages follow what they wrote lately (languages.py).
         from .languages import refresh
         refresh(root)
+        # The default Bots, once, on the first night a notebook has none (#3707).
+        from .bots import first_pass
+        maintenance["bots"] = first_pass(root)
         from .topic_map import backfill_topics
         maintenance["topics"] = backfill_topics(Notebook(root), lock_held=True)  # a failed weekly proposal must never fail the round
-    # Agenda's week (#2998): the reader shows the calendars as the night last read them, never live.
-    # Outside the writer lock: these are network calls, and the file is the night's alone.
-    from .calendar import save_upcoming
-    from .service import notebook_zone
-    maintenance["calendar"] = save_upcoming(root, now(), notebook_zone(config))
-    _log_calendar_faults(root, maintenance["calendar"])
+    from .schedule import calendar_round
+    maintenance["calendar"] = calendar_round(root)
     _draft_replies(root, config, maintenance)
     if maintenance['outcome'] not in ('completed', 'no_change'):
         _translate_changed(root, config, maintenance, maintenance.get('changed') or [], translate_one, say)
@@ -428,6 +430,8 @@ def _unfinished(root, config, maintenance, remaining, meter, stop, days, *, inve
                 continue
             say(f"Investigating {target}…")
             tried.append(target)
+            book = Notebook(root)
+            before = {target: book.read(target)} if book.exists(target) else {}
             try:
                 result = _investigate_unfinished(root, route, page, clients=clients, sources=sources, days=days,
                                                  calls=calls, config=config, investigate_one=investigate_one,
@@ -458,6 +462,8 @@ def _unfinished(root, config, maintenance, remaining, meter, stop, days, *, inve
                 calls -= required
             _page_done(record, done, usage, say, _accepted_row(target, result), result.get('usage'))
             changed += result.get('changed', [])
+            if target in result.get('changed', []):
+                record['added_lines'].update(added_counts(book, before, [target]))
         accepted = [row['page'] for row in done if row['outcome'] == 'accepted']
         left = len(unfinished_by_recency(root))
         record.update(outcome='completed', usage=usage or None, changed=changed, tried=tried, pages=done,
@@ -642,7 +648,10 @@ def _follow_new(root, config, maintenance, remaining, meter, stop, previous, *, 
         for row in chosen:
             if done and _stopped(root, config):
                 break
-            say(f"Updating {row.get('record') or row.get('path')}…")
+            target = row['record']
+            say(f"Updating {target}…")
+            book = Notebook(root)
+            before = {target: book.read(target)} if book.exists(target) else {}
             try:
                 if row['kind'] == 'person':
                     result = (person_one or _person)(root, row, clients=clients, subscriptions=sources)
@@ -656,6 +665,8 @@ def _follow_new(root, config, maintenance, remaining, meter, stop, previous, *, 
                 _page_done(record, done, usage, say, {**_accepted_row(row['record'], result), 'mode': row['mode']},
                            result.get('usage'), row['kind'])
                 changed += result.get('changed', [])
+                if target in result.get('changed', []):
+                    record['added_lines'].update(added_counts(book, before, [target]))
             except RemError as error:
                 # One refused page does not stop the others; its material stays pending.
                 _page_done(record, done, usage, say, {'page': row['record'], 'mode': row['mode'],
@@ -694,8 +705,9 @@ def _owner_due(root: Path) -> list[dict]:
     status = next((line for line in Notebook(root).read(record).splitlines() if line.startswith("Investigation:")), "")
     read = last_investigated(status)
     today = notebook_today(root)
-    tried = read_json(state_path(root, "owner-refresh.json"), {}).get("date", "")
-    if (read and read >= today) or tried == today.isoformat():
+    from .catchup import key, marker, number
+    tried = read_json(marker(root, "owner-refresh.json"), {}).get("date", "")
+    if (number(root) is None and read and read >= today) or tried == key(root, today):
         return []
     days = min(RETRY_DAYS, (today - read).days + 1) if read else RETRY_DAYS
     return [{'record': record, 'kind': 'owner', 'mode': 'owner', 'days': days,
@@ -705,7 +717,8 @@ def _owner_due(root: Path) -> list[dict]:
 def _owner(root, row, *, clients, subscriptions):
     """`investigate me` over the days since the page was last read. Stamped first,
     so a refused or crashed reading waits until tomorrow, not the next run."""
-    write_json(state_path(root, "owner-refresh.json"), {"date": notebook_today(root).isoformat()})
+    from .catchup import key, marker
+    write_json(marker(root, "owner-refresh.json"), {"date": key(root, notebook_today(root))})
     record = row['record']
     title = next((line[2:].strip() for line in Notebook(root).read(record).splitlines() if line.startswith("# ")),
                  "Account owner")
@@ -751,7 +764,8 @@ def prepare_retry(root, record, entry, config):
     """Refresh retained feedback under the caller's lock before its next model step."""
     from .refusals import forget_refusal
     from .runner import RunFailed
-    material = entry['material']
+    from .chat import retry_material
+    material = retry_material(entry['material'], root=root)
     kind = str(material[0].get('source', '')).split(':', 1)[0]
     from . import feedback
     progress = read_json(state_path(root, 'progress.json'), {})

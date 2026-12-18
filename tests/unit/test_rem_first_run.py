@@ -202,7 +202,7 @@ def test_model_denial_stops_first_run_before_writing_pages(first_run, monkeypatc
     from connectonion.rem.service import run_logs
     assert run_logs(root)[0]["phase"] == "model access"
     assert run_logs(root)[0]["outcome"] == "failed"
-    assert run_logs(root)[0]["speed"] == "fast"
+    assert run_logs(root)[0]["speed"] == "standard"
     assert run_logs(root)[0]["harness"] == "codex"
 
 
@@ -485,7 +485,7 @@ def test_runner_ok_investigates_me_once_with_inits_window(first_run):
     assert all(call["days"] == 5 and call["sent_only"] is True for call in mine)
     assert "me@example.org" in mine[0]["handles"]
     text = Text.from_ansi(result.output).plain
-    assert "codex" in text and "gpt-6.1-sol" in text
+    assert "codex" in text and "gpt-6-luna" in text
     assert "your own" in text and "Ctrl-C" in text
     assert text.rstrip().endswith(f"--root {root} open")
     assert f"--root {root} start" in text
@@ -563,6 +563,22 @@ def test_runner_missing_says_so_once_and_does_not_investigate(first_run, monkeyp
     text = Text.from_ansi(result.output).plain
     assert text.count("Codex is not signed in") == 1
     assert "codex login" in text
+
+
+def test_runner_missing_names_the_configured_runner_and_how_to_switch(first_run, monkeypatch):
+    """#2444: 'Codex is not installed' alone left people unsure what was configured
+    and that `co rem config set runner claude-code` switches away from it."""
+    monkeypatch.setattr("connectonion.rem.runner.ready",
+                        lambda config: ("Codex is not installed", "npm install -g @openai/codex"))
+    root, init, calls = first_run
+    result = init("--json", "--investigate")
+    assert result.exit_code == 0, result.output
+    assert calls == []
+    reason = json.loads(result.stdout)["data"]["investigate_me"]["reason"]
+    assert "Codex is not installed" in reason
+    assert "configured runner: codex" in reason
+    assert "npm install -g @openai/codex" in reason
+    assert f"co rem --root {root} config set runner claude-code" in reason
 
 
 def test_no_investigate_builds_the_map_only(first_run):

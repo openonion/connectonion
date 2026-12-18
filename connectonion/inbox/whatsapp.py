@@ -85,6 +85,9 @@ SEND_TIMEOUT_SECONDS = 30.0
 # sending a message somebody was told had failed — and may have sent again.
 ABANDONED_AFTER_SECONDS = SEND_TIMEOUT_SECONDS + 5.0
 _SEND_POLL = 0.05
+# How long a held lock may go without a recorded pid before the listener
+# holding it counts as one from before pids were recorded (#3732).
+_PID_WAIT_SECONDS = 1.0
 
 
 def _sdk():
@@ -158,6 +161,22 @@ def outdated_message() -> str:
             f"(neonize {installed or 'unknown'}) is too old. Upgrade: {UPGRADE}")
 
 
+def _answer_error(name: str, payload: dict, error: str) -> str:
+    """The listener's error, unless it is the bare key a too-old listener gives.
+
+    A listener from before pictures and files reads every request as text and
+    fails on the missing key before sending anything, so its whole answer is
+    `'text'` (#3001, #3732). The version check before queueing cannot see every
+    such listener (one with no recorded pid, or a second one still draining the
+    same outbox), so the answer itself is read too: a request with no text that
+    comes back as `'text'` was taken by a listener that does not know its kind.
+    """
+    if error == "'text'" and "text" not in payload:
+        return (f"the listener that took this is from before pictures and files and read it as text, "
+                f"so nothing was sent. Next: co {name} listen --restart")
+    return error
+
+
 def _sending_failed(exc: Exception) -> str:
     """Why a send did not go out, in words the person can act on.
 
@@ -170,7 +189,8 @@ def _sending_failed(exc: Exception) -> str:
     detail = str(exc) or type(exc).__name__
     if "device JID" in detail or "not logged in" in detail.lower():
         return ("this device is not linked any more — the phone unlinked it, or the QR was "
-                "never scanned. Next: co whatsapp listen and scan the QR again")
+                "never scanned. Next: co whatsapp listen and scan the QR again, or "
+                "co whatsapp listen --phone <number> for a code to type on the phone")
     return detail
 
 
@@ -371,6 +391,23 @@ def _media_suffix(kind: str, file_name: str, mime: str) -> str:
     return own or mimetypes.guess_extension(mime) or ".bin"
 
 
+# Where a reaction or an edit names the message it changes: not contextInfo,
+# which only replies carry, but the variant's own key (#3226).
+TARGET_FIELDS = {"reaction": "reactionMessage", "edit": "protocolMessage"}
+
+
+def _target_reference(message, kind: str, own_ids) -> Optional[dict]:
+    """The message a reaction or an edit points at, from its own key; None when it names none."""
+    field = TARGET_FIELDS.get(kind)
+    key = getattr(getattr(message, field, None), "key", None) if field else None
+    target = str(getattr(key, "ID", "") or "")
+    if not target:
+        return None
+    sender = str(getattr(key, "participant", "") or "")
+    return {"id": target, "sender": sender, "text": "", "kind": "text",
+            "from_me": bool(getattr(key, "fromMe", False)) or (bool(own_ids) and _user_of(sender) in own_ids)}
+
+
 def _quoted_reference(context, own_ids) -> Optional[dict]:
     """The message a reply is answering, from the contextInfo we already read.
 
@@ -517,7 +554,8 @@ class WhatsApp:
         to `whatsmeow_device` when the phone confirms the link; that row is the
         link."""
         how = ("Next: co whatsapp listen — a QR code appears, scan it from the phone "
-               "under Settings > Linked devices. Use a number dedicated to this, "
+               "under Settings > Linked devices; not at this screen? co whatsapp listen "
+               "--phone <number> prints a code to type on the phone instead. Use a number dedicated to this, "
                "never a personal or an employee's main one.")
         if not self.session_path.exists():
             return [f"No linked WhatsApp session at {self.session_path}. {how}"]
@@ -626,10 +664,12 @@ class WhatsApp:
 
     # ---- inbound -----------------------------------------------------------
 
-    def run(self, inbox: Inbox, *, raw: bool = False) -> None:
+    def run(self, inbox: Inbox, *, raw: bool = False, phone: str = "") -> None:
         """Hold the linked connection and write every message. Blocks.
 
-        Also drains the outbox, because this process owns the only socket."""
+        Also drains the outbox, because this process owns the only socket.
+        With `phone` (digits, country code first), an unlinked device asks for
+        an 8-character pairing code instead of showing a QR (#2161)."""
         _sdk()
         from neonize.client import NewClient
         from neonize.events import (ConnectedEv, ConnectFailureEv, DisconnectedEv,
@@ -654,6 +694,18 @@ class WhatsApp:
             inbox.record_connection("connected", account=self._own_user,
                                     ids=sorted(self._own_ids))
 
+        if phone:
+            asked = threading.Event()
+
+            @client.event.qr
+            def _pair_by_code(_client, _data) -> None:
+                # The first QR means the socket is up and the device is not
+                # linked; a code is asked for once, and later QRs stay unprinted.
+                if not asked.is_set():
+                    asked.set()
+                    threading.Thread(target=self._pairing_code, args=(inbox, stop, phone),
+                                     daemon=True).start()
+
         @client.event(PairStatusEv)
         def _on_paired(_client, event) -> None:
             inbox.log(f"paired {_jid_str(getattr(event, 'ID', None))}")
@@ -671,7 +723,8 @@ class WhatsApp:
                 inbox, stop,
                 f"logged out by the phone (reason {getattr(event, 'Reason', 'unknown')}). "
                 "This device was unlinked under Settings > Linked devices. "
-                "Next: co whatsapp listen — scan the QR again")
+                "Next: co whatsapp listen — scan the QR again, or add --phone <number> "
+                "for a code to type on the phone")
 
         @client.event(StreamReplacedEv)
         def _on_replaced(_client, _event) -> None:
@@ -819,6 +872,26 @@ class WhatsApp:
             return
         inbox.log(f"connect failed: {reason} {getattr(event, 'Message', '')}".strip())
 
+    def _pairing_code(self, inbox: Inbox, stop: threading.Event, phone: str) -> None:
+        """Print the code the phone types in. A QR rotates every ~20 s and has to be
+        seen; this lasts minutes and can be sent as text (#2161).
+
+        Runs on its own thread, outside the SDK callback that started it, so a
+        refusal is caught here and ends the listener with WhatsApp's reason.
+        """
+        try:
+            code = self._client.PairPhone(phone, show_push_notification=True)
+        except Exception as exc:
+            self._fatal(inbox, stop, f"WhatsApp gave no pairing code for {phone}: {exc}. "
+                                     "Check the number has a WhatsApp account, or run "
+                                     "co whatsapp listen without --phone and scan the QR")
+            return
+        inbox.log(f"pairing code issued for {phone}")
+        print(f"Pairing code: {code}\n"
+              f"On the phone with +{phone}: WhatsApp > Settings > Linked devices > Link a device > "
+              f"Link with phone number instead, then type the code. It lasts a few minutes.",
+              file=sys.stderr, flush=True)
+
     def _fatal(self, inbox: Inbox, stop: threading.Event, reason: str) -> None:
         """Record why this listener can never receive again, and wind it down.
 
@@ -880,6 +953,28 @@ class WhatsApp:
             # missing name; it must never cost the message.
             return ""
         return ""
+
+    def caller_identity(self, jid: str) -> str:
+        """`whatsapp:+<phone>` for an authenticated sender, or "" when no phone is known (#3340).
+
+        The sender JID comes from the linked-device session, not the message. A
+        LID shares no digits with the phone the owner listed, so it is resolved
+        through the session's LID map. A LID with no single phone there stays
+        unresolved, and the trust check treats it as a stranger."""
+        user, _, server = str(jid or "").partition("@")
+        user = user.split(":", 1)[0]
+        if server == USER_SERVER and user.isdigit():
+            return f"whatsapp:+{user}"
+        if server == "lid":
+            phones = {other for other in self._aliases(user) if other.isdigit()}
+            if len(phones) == 1:
+                return f"whatsapp:+{phones.pop()}"
+        return ""
+
+    @staticmethod
+    def chat_identity(chat: str) -> str:
+        """`whatsapp:<n>@g.us` for a group chat, "" for a direct one."""
+        return f"whatsapp:{chat}" if str(chat).endswith(f"@{GROUP_SERVER}") else ""
 
     def contact_name(self, jid: str) -> str:
         """The name the owner saved for this id with `contacts add`, or "" (#2964).
@@ -966,7 +1061,7 @@ class WhatsApp:
         # is an edit can go and look at what it replaced.
         if getattr(event, "IsEdit", False):
             kind = "edit"
-        quoted = _quoted_reference(context, self._own_ids)
+        quoted = _quoted_reference(context, self._own_ids) or _target_reference(event.Message, kind, self._own_ids)
         chat = _jid_str(source.Chat)
         sender = _jid_str(source.Sender)
 
@@ -1148,6 +1243,11 @@ class WhatsApp:
         "was this new" answer the queue gave, or a message WhatsApp retried gets
         a second receipt for work nobody is doing twice.
         """
+        if message.quoted and not message.quoted.get("text") and message.kind in TARGET_FIELDS:
+            # A reaction's key names its message, not what it said; the log has that.
+            target = inbox.lookup(message.quoted["id"])
+            if target is not None:
+                message.quoted = {**message.quoted, "text": target.text, "kind": target.kind}
         if not inbox.deliver(message, raw=raw):
             inbox.log(f"duplicate {message.id} dropped")
             return False
@@ -1270,13 +1370,23 @@ class WhatsApp:
 
         inbox = Inbox(self.name)
         pid = inbox.listener_pid()
-        if pid is None or pid < 0:
+        # -1 is a lock that is held with no pid written anywhere. A listener of
+        # this release writes listen.pid the moment it takes the lock, so that
+        # lasts an instant; one that stays is a listener from before listen.pid
+        # and listener.json, which is older than any `since` here. It used to be
+        # waved through, and it answered a picture with only "'text'" (#3732).
+        deadline = time.monotonic() + _PID_WAIT_SECONDS
+        while pid is not None and pid < 0 and time.monotonic() < deadline:
+            time.sleep(_SEND_POLL)
+            pid = inbox.listener_pid()
+        if pid is None:
             return
-        version = inbox.listener_version(pid)
+        version = inbox.listener_version(pid) if pid >= 0 else None
         if version and Version(version) >= Version(since):
             return
         running = f"runs {version}" if version else "started before version tracking"
-        raise RuntimeError(f"the running listener (pid {pid}) {running}, older than {since}, and cannot "
+        which = f"pid {pid}" if pid >= 0 else "pid not recorded"
+        raise RuntimeError(f"the running listener ({which}) {running}, older than {since}, and cannot "
                            f"{what}; nothing was sent. Next: co {self.name} listen --restart")
 
     def render(self, text: str) -> str:
@@ -1366,7 +1476,7 @@ class WhatsApp:
                     "listener rather than opening a second one. Next: co whatsapp listen"
                 )
         if result.get("error"):
-            raise RuntimeError(result["error"])
+            raise RuntimeError(_answer_error(self.name, payload, result["error"]))
         return result
 
     def _drain_outbox(self, inbox: Inbox, stop: threading.Event) -> None:
@@ -1619,11 +1729,16 @@ class WhatsApp:
 
 
 def _iso(timestamp) -> str:
-    """WhatsApp timestamps arrive as protobuf Timestamps or as seconds."""
+    """WhatsApp timestamps arrive as protobuf Timestamps, seconds, or
+    milliseconds: neonize's live MessageInfo.Timestamp is milliseconds. Read
+    as seconds that is the year 57000, which POSIX refuses with ValueError
+    and Windows with OSError 22; on Windows every incoming message was
+    skipped."""
     seconds = getattr(timestamp, "seconds", None)
     if seconds is None:
         seconds = timestamp
     try:
-        return iso_utc(int(seconds))
-    except (TypeError, ValueError):
+        seconds = int(seconds)
+        return iso_utc(seconds // 1000 if seconds > 10**11 else seconds)
+    except (TypeError, ValueError, OSError):
         return iso_utc()

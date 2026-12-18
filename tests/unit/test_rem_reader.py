@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+from datetime import datetime
 from urllib.parse import unquote
 
 import pytest
@@ -12,6 +13,7 @@ import pytest
 from connectonion.rem.config import prepare
 from connectonion.rem.files import Notebook
 from connectonion.rem.reader import TEMPLATE, contact_candidates, open_reader, reader_path, render, write_reader
+from connectonion.rem.reader_template import read_part
 
 HOSTILE = "# Alice\n\nSaid: <script>alert(1)</script> and </script><img src=x onerror=alert(2)>\n"
 
@@ -21,8 +23,11 @@ def _run_reader_js(script):
     if not node:
         pytest.skip("Node is not installed; it runs the reader's JavaScript")
     privacy = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
-                        for name in ["privatePassages", "unlabelled", "hasPrivacy"])
+                        for name in ["privatePassages", "unlabelled", "mendCuts", "hasPrivacy"])
     privacy += "\n" + re.search(r"function privateTopicHidden\(.*?\}", TEMPLATE.read_text(), re.S).group(0)
+    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor"):
+        if "function " + name + "(" not in script:
+            privacy += "\n" + re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
     script = privacy + "\n" + script
     # A snapshot keeps no mark and says why on each close (#2990): snapshotWhy and markThread ask liveHere. A test
     # that does not set the page up as one or the other gets the live reader; snapshots are browser-tested.
@@ -31,7 +36,7 @@ def _run_reader_js(script):
     if "liveHere =" not in script and "function liveHere" not in script:
         script = "function liveHere() { return true; }\n" + script
     # stdin, not -e: Linux caps one argument at 128 KB and the template is larger.
-    script = "const UI = {en: {}}; let uiLanguage = 'en';\n" + re.search(r"function t\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0) + "\n" + re.search(r"function uiLocale\(.*?\}", TEMPLATE.read_text(), re.S).group(0) + "\n" + script
+    script = "const UI = {en: {}}; let uiLanguage = 'en'; let privacyLevel = 'cover';\n" + re.search(r"function t\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0) + "\n" + re.search(r"function uiLocale\(.*?\}", TEMPLATE.read_text(), re.S).group(0) + "\n" + script
     result = subprocess.run([node], input=script, capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
@@ -81,6 +86,7 @@ def test_round_nine_browser_fixture_retains_all_four_context_disclosures(tmp_pat
     result = _run_reader_js(functions + '\nUI.zh = ' + ui + ';\nconst REM = ' + json.dumps(data) + ';\n' + r'''
       const COMMENT = /<!--[\s\S]*?-->/g, UNKNOWN_TEXT = /^Unknown$/;
       const byPath = path => REM.records.find(r => r.path === path);
+      const codedOrgName = () => null, pageName = page => page?.title;  // course/team codes: tested in the browser
       const KNOWN = new Map(), FACTS = new Map(), render = () => {};
       const projectSessions = () => null, fmtDate = value => value;
       const localizedRelation = link => link, relationCard = () => ({tag: 'card'});
@@ -116,7 +122,7 @@ def test_round_nine_browser_fixture_retains_all_four_context_disclosures(tmp_pat
 ])
 def test_numbered_card_source_keeps_its_label_and_popup_text(card):
     page = TEMPLATE.read_text()
-    names = ['sourceList', 'sourceId', 'rawSection', 'listItems', 'openEvidence']
+    names = ['sourceList', 'sourceId', 'rawSection', 'listItems', 'openEvidence', 'isWebSource', 'webSource', 'webLink', 'dismissControl']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
     result = _run_reader_js(functions + 'const card = ' + json.dumps(card) + ';' + r'''
       const COMMENT = /<!--[\s\S]*?-->/g, UNKNOWN_TEXT = /^Unknown$/;
@@ -124,10 +130,11 @@ def test_numbered_card_source_keeps_its_label_and_popup_text(card):
         + '- [3] gmail:followup — 2026-11-02\n\n## Notes\n9. Not a source\n'};
       const sources = sourceList(r), REM = {}, evidenceLayout = () => {}, scrollEvidenceSpan = () => {};
       const evidenceLine = () => ({numbers: [], text: 'elara@example.com [1]'});
-      const supportingSpan = () => null, markedSpan = text => text, chipLabel = () => 'source 1';
+      const supportingSpan = () => null, markedSpan = text => text, chipLabel = () => 'source 1', icon = () => ({});
+      const tidyText = node => node;
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children, focus() {}});
       const panel = {children: [], parentElement: {}, replaceChildren(...nodes) {this.children = nodes;},
-        appendChild(node) {this.children.push(node);}};
+        appendChild(node) {this.children.push(node);}, querySelectorAll() { return []; }};
       const evidencePanel = () => panel, closeEvidence = () => {}, document = {body: {classList: {add() {}}}};
       let evidenceTrigger;
       openEvidence(r, '1', {});
@@ -158,32 +165,22 @@ def test_numbered_card_source_hover_shows_escaped_text_and_keeps_typed_context()
     assert 'original not in this snapshot' in result[2] and ' missing' in result[2]
 
 
-def test_this_week_project_rows_strip_the_now_label():
+def test_weekly_row_uses_the_visible_title_count_and_no_private_excerpt():
     page = TEMPLATE.read_text(encoding="utf-8")
-    parsing = page[page.index("const UNKNOWN_LINE ="):page.index("function mappedContact(")]
-    functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0)
-                          for name in ["splitTrailers", "plainLine", "displayLine", "summaryLine"])
-    week = page[page.index("  const week = weekChanges();"):page.index("  const recent = listedRecords()")] + "  main.appendChild(weekPages);\n"
-    script = "\n".join([
-        parsing, functions,
-        'const youify = text => text;',
-        'const translationPending = () => false; const el = (tag, attrs, children = []) => ({tag, ...attrs, children});',
-        'const shortDate = day => day, moon = () => null, href = r => r.path;',
-        'const singular = () => "project", sectionHead = text => ({text});',
-        'let r; const weekChanges = () => [{r, day: "2026-10-16"}];',
-        'const rows = [], main = {appendChild: node => rows.push(node)};',
-        'const updatedMarker = () => null, firstBuild = () => false, translationNotice = () => null;',
-        'for (const [i, line] of ["Now: waiting on review", "**Now:** waiting on review"].entries()) {',
-        'r = {path: `projects/pilot-${i}.md`, title: "Pilot", category: "projects",',
-        'text: "# Pilot\\n\\n## Insight\\n- " + line};',
-        week, '}', 'console.log(JSON.stringify(rows));',
-    ])
-    rows = _run_reader_js(script)
-    for details in rows:
-        week_list = details["children"][1]
-        summary = next(child["text"] for child in week_list["children"][0]["children"][2]["children"]
-                       if child and child.get("class") == "s")
-        assert summary == "waiting on review"
+    fold = re.search(r"function weeklyPagesFold\(.*?\n\}", page, re.S)[0]
+    result = _run_reader_js(fold + """
+        const r = {path: "knowledge/pilot.md", title: "Private pilot", category: "knowledge"};
+        const weekChanges = () => [{r, day: "2026-12-11", count: 2}];
+        const shortDate = day => day, moon = () => null, href = r => r.path;
+        const known = () => ({status: "Investigated", summary: "Private delivery details"});
+        const pageName = () => "Personal item 1", updatedMarker = () => null;
+        const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
+        console.log(JSON.stringify(weeklyPagesFold()));
+    """)
+    row = result["children"][1]["children"][0]["children"][2]
+    assert row["children"][0]["text"] == "Personal item 1"
+    assert row["children"][-1]["text"] == "2 lines added"
+    assert "Private" not in json.dumps(result)
 
 
 def test_empty_highlight_terms_finish_and_keep_literal_text():
@@ -233,7 +230,7 @@ def test_first_build_keeps_failures_and_written_pages_visible(written):
 def test_fact_list_omits_placeholder_only_fields_and_keeps_mail():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['factList', 'knownValue', 'plainLine'])
+                          for name in ['factList', 'knownValue', 'plainLine', 'pageWords'])
     result = _run_reader_js(functions + r'''
       const FACT_LABELS = {people: ['Phone', 'Role', 'Location']}, COPYABLE = new Set();
       const UNFILLED_LINE = /^Unknown — not verified\.?$/i, youify = text => text;
@@ -241,6 +238,7 @@ def test_fact_list_omits_placeholder_only_fields_and_keeps_mail():
         ['Location', [{value: 'Unknown — not verified.'}]]]);
       const legacyFact = () => [], mappedContact = () => false, softBreaks = node => node;
       const changedValue = node => node, factValue = item => ({text: item.value});
+      const known = () => ({status: 'Investigated'});  // an investigated page: its gaps are 'not found' (#3381)
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children,
         append(...nodes) { this.children.push(...nodes); }});
       const panel = (title, children) => ({title, children});
@@ -257,7 +255,7 @@ def test_fact_list_omits_placeholder_only_fields_and_keeps_mail():
 def test_statement_capitalisation_preserves_code_and_paths():
     page = TEMPLATE.read_text(encoding="utf-8")
     functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0)
-                          for name in ["capFirst", "memoryStatement", "newestStanding", "plainLine", "listItems"])
+                          for name in ["capFirst", "memoryStatement", "newestStanding", "plainLine", "listItems", "pageWords"])
     cases = [
         ("origin/main is ahead", "origin/main is ahead"),
         ("`co rem` runs nightly", "`co rem` runs nightly"),
@@ -280,7 +278,7 @@ def test_statement_capitalisation_preserves_code_and_paths():
     ])
     for (text, expected), (capitalised, lead) in zip(cases, _run_reader_js(script)):
         assert capitalised == expected, text
-        assert lead == expected.replace("`", "").replace("#", ""), text
+        assert lead == expected.replace("`", ""), text
 
 
 def test_snapshot_uses_stated_org_names_without_changing_notebook(tmp_path):
@@ -396,9 +394,61 @@ def test_every_record_on_screen_is_named_by_what_it_is_not_a_generic_heading(tmp
     assert all(n["title"].casefold() not in ("the draft", "") for n in data["graph"]["nodes"] if not n["private"])
 
 
+def _calendar_maths():
+    """The Agenda calendar's layout maths (owner, 2026-11-17): minutes into pixels, lanes for overlaps, all-day bars."""
+    text = TEMPLATE.read_text()
+    many = [re.search(r"function " + name + r"\(.*?\n\}", text, re.S).group(0) for name in ("agDay", "agBlock", "agLanes", "agBars")]
+    return "\n".join(["const AG_HOUR = 44;", re.search(r"function agSpan\(.*", text).group(0), re.search(r"function agMinutes\(.*", text).group(0), *many])
+
+
+def test_a_calendar_block_is_placed_by_its_start_and_sized_by_its_minutes():
+    out = _run_reader_js(_calendar_maths() + """
+      console.log(JSON.stringify([agMinutes("09:30"), agBlock(600, 690, 44), agBlock(510, 525, 44), agBlock(0, 1440, 60)]));""")
+    assert out[0] == 570
+    assert out[1] == {"top": 440, "height": 66}, "10:00 for 90 minutes is ten hour-rows down and one and a half tall"
+    assert out[2] == {"top": 374, "height": 20}, "a quarter of an hour keeps the height of its title"
+    assert out[3] == {"top": 0, "height": 1440}
+
+
+def test_overlapping_calendar_events_share_the_column_and_back_to_back_ones_do_not():
+    segments = [{"id": "renewal", "start": 570, "end": 600}, {"id": "review", "start": 600, "end": 690}, {"id": "supplier", "start": 630, "end": 660},
+                {"id": "third", "start": 640, "end": 700}, {"id": "later", "start": 660, "end": 680}, {"id": "lunch", "start": 750, "end": 810}]
+    out = {seg["id"]: (seg["lane"], seg["lanes"]) for seg in _run_reader_js(_calendar_maths() + "\nconsole.log(JSON.stringify(agLanes(" + json.dumps(segments) + ")));")}
+    assert out["renewal"] == (0, 1) and out["lunch"] == (0, 1), "alone in its time, the whole column"
+    assert out["review"] == (0, 3) and out["supplier"] == (1, 3) and out["third"] == (2, 3)
+    assert out["later"] == (1, 3), "it takes the lane the supplier call left at 11:00"
+
+
+def test_an_all_day_event_is_one_bar_clipped_to_the_row_and_packed_into_the_first_free_line():
+    entries = [{"title": "Offsite", "first": "2026-10-05", "last": "2026-10-07"}, {"title": "Kiln", "first": "2026-10-03", "last": "2026-10-03"},
+               {"title": "Filing", "first": "2026-10-06", "last": "2026-10-06"}, {"title": "Fair", "first": "2026-09-29", "last": "2026-10-02"},
+               {"title": "Elsewhere", "first": "2026-10-20", "last": "2026-10-20"}, {"title": "Voyage", "first": "2026-10-07", "last": "2026-10-12"}]
+    bars = _run_reader_js(_calendar_maths() + "\nconsole.log(JSON.stringify(agBars(" + json.dumps(entries) + ", '2026-10-01', 7).map(bar => [bar.entry.title, bar.from, bar.to, bar.line, bar.before, bar.after])));")
+    assert bars == [["Fair", 0, 1, 0, True, False], ["Kiln", 2, 2, 0, False, False], ["Offsite", 4, 6, 0, False, False],
+                    ["Filing", 5, 5, 1, False, False], ["Voyage", 6, 6, 1, False, True]]
+
+
+def _graph_cut():
+    """graphShort and what it is made of: a width, and lines cut only between words."""
+    text = TEMPLATE.read_text()
+    return "\n".join([re.search(r"function graphWidth\(.*", text).group(0), re.search(r"function graphLines\(.*?\n\}", text, re.S).group(0),
+                      re.search(r"function graphShort\(.*", text).group(0)])
+
+
+def test_a_graph_name_is_cut_only_between_words_and_wraps_onto_the_lines_it_is_given():
+    """#3085: four of five names on the map ended mid-phrase ("Lantern glass sourcin…")."""
+    cases = [["Lantern glass sourcing after the kiln cooperative closed", 24, 1], ["Lantern glass sourcing after the kiln cooperative closed", 28, 2],
+             ["Heat storage for off-grid dairy barns in cold valleys and the hills beyond them", 28, 2], ["Wool grading", 28, 2]]
+    out = _run_reader_js(_graph_cut() + "\nconsole.log(JSON.stringify(" + json.dumps(cases) + ".map(([t, per, max]) => graphLines(t, per, max))));")
+    assert out[0] == {"lines": ["Lantern glass sourcing…"], "text": "Lantern glass sourcing…"}
+    assert out[1] == {"lines": ["Lantern glass sourcing after", "the kiln cooperative closed"], "text": "Lantern glass sourcing after the kiln cooperative closed"}
+    assert out[2]["lines"] == ["Heat storage for off-grid", "dairy barns in cold valleys…"] and out[2]["text"].endswith("cold valleys…")
+    assert out[3] == {"lines": ["Wool grading"], "text": "Wool grading"}
+
+
 def test_graph_labels_cut_chinese_titles_by_width_so_they_stay_inside_the_card():
     """A one-hop label of 18 Chinese characters ran across the neighbouring card."""
-    short = re.search(r"function graphShort\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
+    short = _graph_cut()
     cases = [["Dina Morrow", 18], ["Brightlane annual planning review", 18],
              ["接收港湾租约邮件订单处理项目交接", 18], ["接收港湾租约邮件订单处理项目交接", 10], ["𠀀𠀁𠀂𠀃𠀄𠀅", 8]]
     out = _run_reader_js(short + "\nconsole.log(JSON.stringify(" + json.dumps(cases) + ".map(([t, n]) => graphShort(t, n))));")
@@ -407,7 +457,7 @@ def test_graph_labels_cut_chinese_titles_by_width_so_they_stay_inside_the_card()
 
 def test_one_hop_label_gets_the_room_past_its_offset_and_is_dropped_under_three_letters():
     label = re.search(r"function graphLocalLabel\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
-    short = re.search(r"function graphShort\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
+    short = _graph_cut()
     cases = [["Dina Morrow", 120, 236, True], ["Applied Brightlane Holdings", 61, 236, False],
              ["Applied Brightlane Holdings", 25, 236, False], ["Ian Chan", 230, 236, True]]
     out = _run_reader_js(short + "\n" + label + "\nconsole.log(JSON.stringify(" + json.dumps(cases)
@@ -451,8 +501,11 @@ def test_copy_path_keeps_the_notebook_root(tmp_path, protocol):
     if not node:
         pytest.skip("Node is not installed; it runs the reader's JavaScript")
     privacy = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
-                        for name in ["privatePassages", "unlabelled", "hasPrivacy"])
+                        for name in ["privatePassages", "unlabelled", "mendCuts", "hasPrivacy"])
     privacy += "\n" + re.search(r"function privateTopicHidden\(.*?\}", TEMPLATE.read_text(), re.S).group(0)
+    for name in ("pageCovered", "listRecord", "privateMaskLabel", "privateMaskNo", "threadTagEditor"):
+        if "function " + name + "(" not in script:
+            privacy += "\n" + re.search(r"function " + name + r"\(.*?\n\}", TEMPLATE.read_text(), re.S).group(0)
     script = privacy + "\n" + script
     # A snapshot keeps no mark and says why on each close (#2990): snapshotWhy and markThread ask liveHere. A test
     # that does not set the page up as one or the other gets the live reader; snapshots are browser-tested.
@@ -526,7 +579,7 @@ def test_reader_lists_unreviewed_mail_contacts_without_making_empty_pages(tmp_pa
         "errors": [{"source": "outlook", "stage": "metadata-window", "error": "ReadTimeout"}]})
     rows, coverage = contact_candidates(tmp_path)
     assert rows == [{"name": "Leah Bell", "email": "leah@example.org", "last": "1998-06-01",
-                     "mails": 1, "sent": 1, "received": 0}]
+                     "mails": 1, "sent": 1, "received": 0, "machine": False}]
     assert coverage["incomplete"] and coverage["scope"] == "all available history since 1970"
     assert "private subject" not in render(tmp_path)
     assert Notebook(tmp_path).list("people") == []
@@ -606,7 +659,7 @@ def test_open_reader_launches_the_file_uri_only_when_asked(tmp_path, monkeypatch
 def test_summary_values_hide_only_empty_placeholders():
     page = TEMPLATE.read_text(encoding="utf-8")
     functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0)
-                          for name in ["plainLine", "knownValue"])
+                          for name in ["plainLine", "knownValue", "pageWords"])
     unfilled = next(line for line in page.splitlines() if line.startswith("const UNFILLED_LINE ="))
     cases = [None, "", "  ", "Unknown", "unknown", "Unknown.", "—", "Unknown — not verified.",
              "Unknown — not verified. The latest session confirms a changed owner.", "Avery Lin", 0]
@@ -729,6 +782,7 @@ def test_thread_priority_uses_only_explicit_deadlines_and_blocking_words():
         functions, 'const REM = {as_of: "2026-10-20"}, DAY_MS = 86400000;',
         'const calendarDay = text => text.slice(0, 10);',
         'const el = (tag, attrs) => attrs;',
+        'const upcomingWhen = () => "", momentClass = () => "", momentData = () => ({}), ageNodes = text => [text], qageNode = (late, thread, r) => el(`span`, { class: `qage` + (late ? ` late` : ``), text: late ? t(late === 1 ? `1 day overdue` : `{n} days overdue`, { n: late }) : threadAge(thread, r) });',  # no calendar here: the age alone (#3406 in the browser test)
         'console.log(JSON.stringify(' + json.dumps(cases)
         + '.map(t => ({age: threadAge(t), tag: blockerTag(t)}))));',
     ]))
@@ -782,7 +836,7 @@ def test_dynamic_reader_chrome_translates_without_changing_english():
     page = TEMPLATE.read_text()
     interface = page[page.index('const UI ='):page.index('function setInterfaceLanguage(')]
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['age', 'dueLabel', 'threadDate', 'fmtDate', 'citationDate', 'chipLabel'])
+                          for name in ['age', 'dueLabel', 'threadDate', 'fmtDate', 'citationDate', 'chipLabel', 'isWebSource', 'webSource'])
     result = _run_reader_js('\n'.join([
         '(() => { let uiLanguage = "en";', interface, functions,
         'const REM = {as_of: "2026-10-20"}, calendarDay = day => day;',
@@ -806,7 +860,7 @@ def test_dynamic_reader_chrome_translates_without_changing_english():
 def test_undated_quiet_citation_uses_number_instead_of_source_label(source):
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['citationDate', 'calendarDay', 'fmtDate'])
+                          for name in ['citationDate', 'notebookZone', 'calendarDay', 'fmtDate'])
     result = _run_reader_js('\n'.join([
         functions, 'const REM = {source_context: {}};',
         'const citationSource = () => ' + json.dumps(source) + ', citationId = citationSource;',
@@ -856,7 +910,7 @@ def test_reader_interface_language_default(languages, owner, browser, expected):
 def test_changed_field_matches_raw_facts_before_display_formatting():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['changedValue', 'factText', 'plainLine'])
+                          for name in ['changedValue', 'factText', 'plainLine', 'pageWords'])
     script = '\n'.join([
         '(() => {', functions, 'const youify = value => value;',
         'const r = {path: "people/avery-lin.md"};',
@@ -891,7 +945,7 @@ def test_update_markers_follow_latest_pass_in_the_invented_notebook(tmp_path, mo
     data = snapshot(build(tmp_path / 'rem', datetime(2026, 10, 1, 12, tzinfo=timezone.utc)))
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['lastPass', 'firstBuild', 'runTime', 'sameClaim', 'updatedMarker'])
+                          for name in ['passRuns', 'lastPass', 'firstBuild', 'runTime', 'sameClaim', 'updatedMarker'])
     result = _run_reader_js('\n'.join([
         '(() => { const REM = ' + json.dumps(data) + ';', functions,
         'const HOUR = 3600e3, FAILED = /^(failed|abandoned|error|refused|timeout)/i;',
@@ -934,7 +988,7 @@ def test_audited_chrome_uses_category_nouns_and_keeps_english_labels():
     page = TEMPLATE.read_text()
     interface = page[page.index('const UI ='):page.index('function setInterfaceLanguage(')]
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['categoryCount', 'usageCaption', 'refusalReason', 'sourceLabel', 'threadDate', 'fmtDate', 'calendarDay'])
+                          for name in ['categoryCount', 'usageCaption', 'refusalReason', 'sourceLabel', 'threadDate', 'fmtDate', 'notebookZone', 'calendarDay'])
     result = _run_reader_js('\n'.join([
         '(() => { let uiLanguage = "zh";', interface, functions,
         'const REM = {source_context: {"claude-code:12345678-1234-1234-1234-123456789abc:1": {time: "2026-09-03T12:00:00Z"}}};',
@@ -996,7 +1050,7 @@ def test_activity_translates_known_refusals_before_joining_separate_errors():
 def test_source_labels_only_shorten_opaque_segments(source, dated, expected):
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['sourceLabel', 'threadDate', 'fmtDate', 'calendarDay'])
+                          for name in ['sourceLabel', 'threadDate', 'fmtDate', 'notebookZone', 'calendarDay'])
     context = {source: {'time': '2026-09-03T12:00:00Z'}} if dated else {}
     result = _run_reader_js('\n'.join([
         functions, 'const REM = {source_context: ' + json.dumps(context) + '};',
@@ -1049,7 +1103,7 @@ def test_reader_language_swap_reuses_parsing_and_restores_original():
     swap = re.search(r'function swapLanguage\(.*?\n\}', page, re.S).group(0)
     parsing = page[page.index('const UNKNOWN_LINE ='):page.index('function mappedContact(')]
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['splitTrailers', 'plainLine'])
+                          for name in ['splitTrailers', 'plainLine', 'pageWords'])
     script = parsing + functions + swap + r'''
       const FACTS = new Map(), SESSION_TEXT = new Map(), youify = text => text;
       const r = {path: 'people/avery-lin.md', category: 'people', title: 'Avery Lin',
@@ -1064,11 +1118,34 @@ def test_reader_language_swap_reuses_parsing_and_restores_original():
     assert _run_reader_js(script) == ['An original lead.', '中文摘要.', 'An original lead.', 'An original lead.']
 
 
+def test_skills_table_says_last_used_in_words_keeps_tab_and_view_in_the_address_and_orders_families():
+    """#3094: the Skills table's pure parts. Last used reads in words; the tab and the view are in the address
+    (the default view adds nothing); the largest family is the first tab and Other the last."""
+    page = TEMPLATE.read_text()
+    functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
+                          for name in ['notebookZone', 'calendarDay', 'skillAgo', 'skillsHref', 'skillsState', 'skillFamilyCounts'])
+    result = _run_reader_js(re.search(r'const SKILL_VIEWS = .*', page)[0] + '\n' + functions + r"""
+      const REM = {as_of: '2026-10-01T12:00:00Z'}, location = {hash: ''};
+      const rows = ['Lark', 'Other', 'Other', 'Other', 'Other', 'co', 'co', 'Lark', 'Lark'].map(family => ({family}));
+      const at = hash => { location.hash = hash; return skillsState(rows); };
+      console.log(JSON.stringify({
+        ago: ['2026-10-01', '2026-09-30', '2026-09-26', '2026-09-18', '2026-09-17', '2026-08-03', '2026-08-02', '2026-06-23'].map(skillAgo),
+        hrefs: [{family: '', view: 'most'}, {family: 'Lark', view: 'most'}, {family: '', view: 'recent'}, {family: 'A B', view: 'family'}].map(skillsHref),
+        states: ['#c=skills', '#c=skills&family=Lark&v=recent', '#c=skills&family=Gone&v=nope', '#c=skills&v=family'].map(at),
+        families: skillFamilyCounts(rows)}));
+    """)
+    assert result['ago'] == ['Today', 'Yesterday', '5 days ago', '13 days ago', '2 weeks ago', '8 weeks ago', '2 months ago', '3 months ago']
+    assert result['hrefs'] == ['#c=skills', '#c=skills&family=Lark', '#c=skills&v=recent', '#c=skills&family=A%20B&v=family']
+    assert result['states'] == [{'family': '', 'view': 'most'}, {'family': 'Lark', 'view': 'recent'},
+                                {'family': '', 'view': 'most'}, {'family': '', 'view': 'family'}]  # an unknown tab or view is All, Most used
+    assert result['families'] == [['Lark', 3], ['co', 2], ['Other', 4]]
+
+
 def test_reader_skill_line_is_the_first_plain_clause():
     """Sprint 13: a skill shows one line of what it does, not the description's whole paragraph."""
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['skillClause', 'plainLine'])
+                          for name in ['skillClause', 'plainLine', 'pageWords'])
     result = _run_reader_js(page[page.index('const UNKNOWN_LINE ='):page.index('const UNKNOWN_LINE =') + 400].split('\n')[0] + '\n'
                             + ''.join(page[page.index('const ' + name + ' ='):].split('\n')[0] + '\n'
                                       for name in ['UNFILLED_LINE', 'SKILL_NO_DESCRIPTION', 'SKILL_ABBREVIATION'])
@@ -1125,7 +1202,7 @@ def test_reader_translated_relationship_takes_precedence_over_index_prose():
 def test_reader_waiting_summary_trims_chinese_separators(separator):
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['morningWords', 'withoutDateClutter', 'plainLine', 'capFirst', 'threadWords'])
+                          for name in ['morningWords', 'withoutDateClutter', 'plainLine', 'capFirst', 'threadWords', 'pageWords'])
     result = _run_reader_js(functions + r'''
       const inCategory = () => [], youify = text => text;
       const r = {title: 'Avery Lin'}, separator = ''' + json.dumps(separator) + r''';
@@ -1180,7 +1257,7 @@ def test_reader_merged_threads_exclude_empty_prose_and_the_rows_own_person():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
                           for name in ['threadEntries', 'threadGroups', 'obligationEvidence', 'obligationWords',
-                                       'sameObligation', 'plainLine', 'threadWords', 'rawSection'])
+                                       'sameObligation', 'plainLine', 'threadWords', 'rawSection', 'pageWords'])
     result = _run_reader_js(functions + r'''
       const REM = {owner: 'people/ellis.md'}, COMMENT = /<!--[\s\S]*?-->/g, DAY_MS = 86400000;
       const youify = text => text;
@@ -1212,7 +1289,7 @@ def test_reader_merged_threads_exclude_empty_prose_and_the_rows_own_person():
 def test_reader_insight_labels_tolerate_chinese_punctuation(marker):
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['memoryStatement', 'newestStanding', 'plainLine', 'listItems', 'capFirst'])
+                          for name in ['memoryStatement', 'newestStanding', 'plainLine', 'listItems', 'capFirst', 'pageWords'])
     result = _run_reader_js(functions + r'''
       const REM = {}, youify = text => text;
       const section = (r, name) => name === 'insight' ? {text: '- ' + r.marker + ' 已完成交付 [1].'} : null;
@@ -1275,6 +1352,7 @@ def test_reader_privacy_passages_keep_chinese_tags_with_their_words(punctuation,
 def test_reader_privacy_plain_summaries_preserve_public_words_links_and_inline_code():
     page = TEMPLATE.read_text()
     plain = re.search(r'function plainLine\(.*?\n\}', page, re.S).group(0)
+    plain += '\n' + re.search(r'function pageWords\(.*?\n\}', page, re.S).group(0)
     text = ('公开介绍。秘密文件 `case.txt` 和 [同事](people/secret.name.md)[sensitive] [1]。'
             '秘密日期。 [personal] [13]用户秘密后续联系[personal]。公开结尾。')
     result = _run_reader_js(plain + '\nconst youify = text => text;\nconst text = ' + json.dumps(text) + r''';
@@ -1308,7 +1386,7 @@ def test_reader_privacy_does_not_split_quotes_decimals_or_addresses(secret):
 def test_reader_session_search_removes_labelled_passages_before_indexing_and_truncating():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['ownerAsYou', 'sessionPreview', 'sessionText', 'sessionExcerpt'])
+                          for name in ['ownerAsYou', 'sessionPreview', 'sessionText', 'sessionExcerpt', 'sessionMessages', 'sessionOpen', 'markedText', 'sessionUnquote', 'sessionSection'])
     result = _run_reader_js(functions + r'''
       const SESSION_TEXT = new Map();
       const r = {path: 'sessions/fixture.md', title: 'Public session',
@@ -1331,7 +1409,7 @@ def test_reader_session_search_removes_labelled_passages_before_indexing_and_tru
 def test_reader_inline_privacy_wraps_the_full_passage_after_html_escaping(secret):
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['esc', 'inline'])
+                          for name in ['esc', 'inline', 'pageWords'])
     html = _run_reader_js(functions + r'''
       const youify = text => text, quoteSpans = text => text,
         uncertainCitations = text => text, tetherCitations = text => text;
@@ -1428,7 +1506,7 @@ def test_written_thread_dates_and_evidence_backed_request_groups():
 @pytest.mark.parametrize('blocked', [False, True])
 def test_done_threads_filter_today_and_counts_without_changing_record_threads(blocked):
     page = TEMPLATE.read_text()
-    names = ['doneKey', 'doneStorageKey', 'threadStorageKey', 'isDone', 'citedVersions', 'saveThreadState', 'threadMark', 'markDrafts', 'markThread', 'setDone', 'shortHash', 'readerStorage', 'todayEntries', 'answered', 'waitingOnYou', 'threadCounts']
+    names = ['doneKey', 'doneStorageKey', 'threadStorageKey', 'isDone', 'closedMark', 'putOffOver', 'clockNow', 'citedVersions', 'saveThreadState', 'threadMark', 'markDrafts', 'markThread', 'setDone', 'shortHash', 'readerStorage', 'queueEntries', 'todayEntries', 'answered', 'waitingOnYou', 'threadCounts']
     functions = '\n'.join(re.search(r'(?:async )?function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
     result = _run_reader_js(functions + 'const blocked = ' + json.dumps(blocked) + ';' + r'''
       const REM = {root: '/fixture/notebook', as_of: '2026-10-20T12:00:00Z'}, DAY_MS = 86400000;
@@ -1444,7 +1522,9 @@ def test_done_threads_filter_today_and_counts_without_changing_record_threads(bl
         make('You owe the draft', 'mine', '2026-10-20'), make('They owe a link', 'theirs', '', '2026-10-20'),
         make('Old thread', 'mine', '', '2026-10-19'), make('Future thread', 'mine', '2026-10-23'),
         {...make('Quiet thread', 'theirs', '2026-09-01'), t: {text: 'Quiet thread', dir: 'theirs', due: '2026-09-01', quiet: true}}];
-      const threadEntries = () => entries;
+      const threadEntries = () => entries, agentBusy = () => false;
+      REM.thread_counts = {mine:4, theirs:1, other:0, quiet:1, open:5};
+      entries.forEach(e => e.row = {bucket:e.t.quiet ? 'quiet' : e.t.dir, closed:false});
       REM.today_queue = [0, 1, 2, 4].map(i => ({key: doneKey(entries[i]), section: 'today'}));
       (async () => {
         const before = todayEntries(entries).length;
@@ -1500,7 +1580,7 @@ def test_no_reply_reason_is_visible_in_open_threads_and_the_person_ledger(render
       const REM = {owner: 'people/owner.md'}, DIRECTION_LABEL = {mine: 'Waiting on you'};
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
       const draft = {status: 'no_reply', gist: '需要你到场，已等3天。'}, threadDraft = () => draft;
-      const inline = text => text, threadWords = text => text, withoutDateClutter = text => text, capFirst = text => text, privateFallback = node => node;
+      const inline = text => text, threadWords = text => text, withoutDateClutter = text => text, rowWords = text => ({ lead: text, quote: "" }), capFirst = text => text, privateFallback = node => node;
       const threadActions = () => null, age = () => '', threadAge = () => '', blockerTag = () => null, daysSince = () => 1;
       const r = {path: 'people/fern.md'}, thread = {text: 'You owe Fern a response.', dir: 'mine'};
     ''' + f'console.log(JSON.stringify({renderer}(r, thread, false)));')
@@ -1510,7 +1590,7 @@ def test_no_reply_reason_is_visible_in_open_threads_and_the_person_ledger(render
 def test_thread_actions_show_drafts_and_discarded_state_without_copy_prompt():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['threadActions', 'primaryAction', 'threadUrl', 'mailtoLink', 'draftNowButton', 'threadDraft', 'draftNote', 'replyDraftCard', 'gistTitle', 'textLanguage', 'nativeName'])
+                          for name in ['threadActions', 'primaryAction', 'threadUrl', 'mailtoLink', 'draftNowButton', 'threadDraft', 'draftNote', 'editableMail', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName'])
     result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const kindBadge = () => null, threadKind = () => null;\n" + r'''
       const REM = {live: true, drafts: [{thread: 'mail:gmail:pilot', provider: 'gmail', status: 'prepared',
         to: 'avery@example.com', subject: 'Re: Pilot', body: 'I will review the pilot.'}], status: {worker: {enabled: true}}};
@@ -1534,11 +1614,14 @@ def test_thread_actions_show_drafts_and_discarded_state_without_copy_prompt():
       console.log(JSON.stringify({prepared, actions, fallback, discarded, pending, paused, sent: draftNote(threadDraft(entry))}));
     ''')
     assert result['prepared']['class'] == 'mailcard'
-    actions = result['prepared']['children'][4]['children']  # [head, body, why, choices, actions, status]
-    # Send is the one green; writing full screen, editing in Gmail and Skip wait behind 更多 (D-120).
-    buttons = [actions[-1], *actions[0]['children'][1]['children']]
-    assert [button['text'] for button in buttons if button['tag'] == 'button'] == [
+    # [head, body, why, dock, status, what REM did]; the dock holds [choices, defect, actions] (#3312 B, H).
+    actions = result['prepared']['children'][3]['children'][2]['children']
+    # Send is the one filled button; the labeled Write full screen control stays beside it
+    # (sprint 22: behind 更多 the owner could not find it); editing in Gmail and Skip wait behind ⋯ (D-120).
+    buttons = [actions[-1], actions[2], *actions[3]['children'][1]['children']]
+    assert [button.get('text') or button.get('aria-label') for button in buttons if button['tag'] == 'button'] == [
         'Send', 'Write full screen', 'Edit in Gmail', 'Skip']
+    assert actions[2]['children'][-1]['text'] == 'Write full screen'
     assert result['actions']['children'][0]['href'] == '#r=people/avery.md&h=open-threads'
     assert result['actions']['children'][0]['text'] == 'Open the page'  # no archived thread identity
     assert result['actions']['children'][1]['text'] == 'Mark done'
@@ -1554,9 +1637,9 @@ def test_thread_actions_show_drafts_and_discarded_state_without_copy_prompt():
 def test_person_card_prepared_draft_replaces_primary_action_with_mailcard():
     page = TEMPLATE.read_text()
     functions = re.search(r'const STEPS = .*?;', page).group(0) + '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['personCard', 'snapshotCloseLine', 'cardHead', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep', 'mailboxLink', 'threadUrl',
-                                       'taskResult', 'threadDraft', 'draftNote', 'replyDraftCard', 'gistTitle', 'textLanguage', 'nativeName', 'draftNowButton', 'mailtoLink'])
-    result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const kindBadge = () => null, threadKind = () => ({kind: 'gmail', channel: 'Gmail', thread: 'mail:gmail:pilot', mail: true});\n" + r'''
+                          for name in ['personCard', 'snapshotCloseLine', 'cardHead', 'dismissControl', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep', 'mailboxLink', 'threadUrl',
+                                       'taskResult', 'threadDraft', 'draftNote', 'editableMail', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName', 'draftNowButton', 'mailtoLink'])
+    result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const momentClass = () => '', momentData = () => ({}), ageNodes = text => [text], qageNode = (late, thread, r) => el(`span`, { class: `qage` + (late ? ` late` : ``), text: late ? t(late === 1 ? `1 day overdue` : `{n} days overdue`, { n: late }) : threadAge(thread, r) }); const kindBadge = () => null, threadKind = () => ({kind: 'gmail', channel: 'Gmail', thread: 'mail:gmail:pilot', mail: true});\n" + r'''
       const draft = {id: 'pilot-reply', thread: 'mail:gmail:pilot', provider: 'gmail', status: 'prepared',
         to: 'avery@example.com', from: 'owner@example.com', subject: 'Re: Pilot',
         body: 'I will send the review tomorrow.', gist: '明天发出审阅意见。', why: '先确认收到，再给出明确的回复时间。'};
@@ -1580,9 +1663,13 @@ def test_person_card_prepared_draft_replaces_primary_action_with_mailcard():
     ''')
     card = result['prepared']
     assert card['data-step'] == 'send'
+    # The draft is its own component beside the asks, not a part of one of them (owner, 2026-11-29).
+    panel = card['children'][2]
+    assert 'today-draft' in panel['class'] and panel['aria-label'] == 'Reply draft' and panel['tag'] == 'section'
     mail = card['children'][2]['children'][1]
     assert mail['class'] == 'mailcard'
-    assert [pill['text'] for pill in mail['children'][0]['children'][0]['children']] == ['Mail', 'Lark', 'WhatsApp']
+    # Only channels the person can be reached on (#3302): a draft with no reachable chat offers its own channel alone.
+    assert [pill['text'] for pill in mail['children'][0]['children'][0]['children']] == ['Mail']
     assert mail['children'][0]['children'][1]['children'][0]['text'] == 'To'
     # D-10: the CC row is always there, and says when nobody is copied.
     assert [cell['text'] for cell in mail['children'][0]['children'][2]['children']] == ['CC', 'No one']
@@ -1593,8 +1680,8 @@ def test_person_card_prepared_draft_replaces_primary_action_with_mailcard():
     # Build 3b review: Why this reply sits under the owner's-language reading, beside the letter.
     why = gist['children'][2]
     assert why['class'] == 'mail-why' and '先确认收到，再给出明确的回复时间。' in why['children'] and mail['children'][2] is None
-    assert mail['children'][3] is None  # no question for the owner, so no choice rows above Send
-    assert mail['children'][4]['children'][-1]['text'] == 'Send'
+    assert mail['children'][3]['children'][0] is None  # no question for the owner, so no choice rows above Send
+    assert mail['children'][3]['children'][2]['children'][-1]['text'] == 'Send'
     assert 'mailto:' not in json.dumps(card)
     # Without a draft the primary drafts in place using its archived identity.
     actions = result['withoutDraft']['children'][3]['children'][0]
@@ -1616,9 +1703,9 @@ def test_night_card_counts_people_and_burns_each_face_by_days_overdue_and_transl
     page = TEMPLATE.read_text()
     interface = page[page.index('const UI ='):page.index('function setInterfaceLanguage(')]
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['nightCard', 'countLine', 'answered', 'waitingOnYou', 'faceStrip', 'fusedFace', 'groupLate', 'todayCrumb'])
+                          for name in ['waitingLine', 'countLine', 'answered', 'waitingOnYou', 'faceStrip', 'fusedFace', 'groupLate', 'todayCrumb'])
     result = _run_reader_js('(() => { let uiLanguage = "en";\n' + interface + 'const RING = 314.16;\n' + functions + r'''
-      const REM = {as_of: '2026-10-20'}, calendarDay = day => day, threadWho = r => r.title, threadAge = () => 'new', icon = () => null, nightChart = () => null, nightStall = () => null;
+      const REM = {as_of: '2026-10-20'}, calendarDay = day => day, threadWho = r => r.title, threadAge = () => 'new', icon = () => null, nightChart = () => null, nightWords = () => null, nightStall = () => null, nightTimeline = () => null, nightLine = () => null, coverageLine = () => null;
       let mine = 5;
       const threadCounts = () => ({mine}), staleEntry = () => false, threadDraft = () => null;
       const overdueDays = thread => thread.due && thread.due < REM.as_of ? Math.round((Date.parse(REM.as_of) - Date.parse(thread.due)) / 86400000) : 0;
@@ -1627,26 +1714,29 @@ def test_night_card_counts_people_and_burns_each_face_by_days_overdue_and_transl
       const groups = [{r: {path: 'a', title: 'Ada'}, entries: [{t: {dir: 'mine', since: '2026-10-20'}}, {t: {dir: 'mine', due: '2026-10-18'}}]},
         {r: {path: 'b', title: 'Bea'}, entries: [{t: {dir: 'mine', due: '2026-10-19'}}, {t: {dir: 'mine', due: '2026-10-23'}}]},
         {r: {path: 'c', title: 'Cy'}, entries: [{t: {dir: 'mine', since: '2026-10-20'}}]}];
-      const card = nightCard(groups, 'b');
+      const card = waitingLine(groups, 'b');
       mine = 0;
-      const quiet = nightCard([], null);
+      const quiet = waitingLine([], null);
       mine = 5;
-      const faces = card.children[0].children[0].children[1].children, date = todayCrumb();
+      const faces = card.children[0].children[1].children, date = todayCrumb();
       uiLanguage = 'zh';
-      const zh = nightCard(groups, 'b');
-      console.log(JSON.stringify({count: card.children[0].children[0].children[0].children.map(c => c.text),
+      const zh = waitingLine(groups, 'b');
+      console.log(JSON.stringify({count: card.children[0].children[0].children.map(c => c.text),
         faces: faces.map(f => [f['aria-pressed'], f.children[1].text, f.children[1].class, f.children[0].children[0].html.includes('class="burn"')]),
-        quiet: quiet.children[0].children[0].children[0].children.map(c => c.text), solo: card.children[0].class,
-        zh: zh.children[0].children[0].children[0].children.map(c => c.text), zhLate: zh.children[0].children[0].children[1].children[0].children[1].text,
+        quiet: quiet.children[0].children[0].children.map(c => c.text), solo: card.class,
+        zh: zh.children[0].children[0].children.map(c => c.text), zhLate: zh.children[0].children[1].children[0].children[1].text,
         date, find: t('Find')}));
     })();''')
-    # The number is the badge's (items waiting on you); the people are a subset, said in words (sprint 14 #4).
-    assert result['count'] == ['5', 'things waiting on you', 'Start with these 3 people']
+    # The number is the badge's (items waiting on you, sprint 14 #4); the faces beside it are the people to start
+    # with, and no sentence says so (owner, 2026-11-13, #2994).
+    # Three cards for five items: the title names the set the deck's ‹ 1 / 3 › pages through (#3379).
+    assert result['count'] == ['5', 'things waiting on you', '· start with these 3']
     # Days overdue in red under the face, the ring burnt; a face with nothing overdue says its age and has no burn.
     assert result['faces'] == [['false', '2 d', 'dd late', True], ['true', '1 d', 'dd late', True], ['false', 'new', 'dd', False]]
     assert result['quiet'] == ['0', 'Nobody is waiting on you today.']
-    assert result['solo'] == 'nb solo'  # no logs and no drafts: no chart is drawn, the faces take the card
-    assert result['zh'] == ['5', '件在等你', '先看这 3 个人'] and result['zhLate'] == '2 天'
+    # Since sprint T3 the waiting line is the desk's title (waitingLine), no longer a row of the night card.
+    assert result['solo'] == 'nb solo'
+    assert result['zh'] == ['5', '件在等你', '· 先看这 3 张'] and result['zhLate'] == '2 天'
     assert result['date'] == 'Tue, 20 October'
     assert result['find'] == '查找'
 
@@ -1656,7 +1746,7 @@ def test_seven_distinct_review_threads_keep_overdue_due_soon_and_new_counts():
     page = TEMPLATE.read_text()
     names = ['writtenDatePattern', 'writtenDates', 'threads', 'listItems', 'isCalm',
              'direction', 'owing', 'rawSection', 'threadEntries', 'obligationWords',
-             'obligationEvidence', 'sameObligation', 'threadGroups', 'todayEntries', 'personGroups', 'nightCard', 'countLine', 'answered', 'waitingOnYou', 'faceStrip', 'fusedFace', 'groupLate']
+             'obligationEvidence', 'sameObligation', 'threadGroups', 'queueEntries', 'todayEntries', 'personGroups', 'waitingLine', 'countLine', 'answered', 'waitingOnYou', 'faceStrip', 'fusedFace', 'groupLate']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
     result = _run_reader_js(functions + r'''
       const DAY_MS = 86400000, COMMENT = /<!--[\s\S]*?-->/g;
@@ -1666,7 +1756,7 @@ def test_seven_distinct_review_threads_keep_overdue_due_soon_and_new_counts():
       const byPath = path => REM.records.find(r => r.path === path), listedRecords = () => REM.records;
       const plainLine = text => text, threadWords = text => text, isDone = () => false;
       const threadWho = r => r.title, RING = 314.16, threadCounts = () => ({mine: 7}), threadDraft = () => null, staleEntry = () => false;
-      const icon = () => null, nightChart = () => null, nightStall = () => null, threadAge = () => 'new', overdueDays = () => 0;
+      const icon = () => null, nightChart = () => null, nightWords = () => null, nightStall = () => null, nightTimeline = () => null, nightLine = () => null, coverageLine = () => null, threadAge = () => 'new', overdueDays = () => 0;
       const face = name => ({tag: 'span', text: name, append() {}});
       const el = (tag, attrs, children = []) => ({tag, ...attrs, children: children.filter(Boolean)});
       const pairs = ['budget forecast', 'product outline', 'contract revision', 'receipt bundle', 'design proposal', 'renewal summary'];
@@ -1680,10 +1770,11 @@ def test_seven_distinct_review_threads_keep_overdue_due_soon_and_new_counts():
       const today = todayEntries(entries);
       console.log(JSON.stringify({parsed: threads(REM.records[0]).items.length,
         merged: entries.length, today: today.length,
-        headline: nightCard(personGroups(today), null).children[0].children[0].children[0]}));
+        headline: waitingLine(personGroups(today), null).children[0].children[0]}));
     ''')
     # Seven asks from one person are one card: one person is waiting.
-    assert _words(result.pop('headline')) == '7things waiting on youStart with this 1 person'
+    # One card for seven asks, and the title says so (#3379).
+    assert _words(result.pop('headline')) == '7things waiting on you· start with this one'
     assert result == {'parsed': 7, 'merged': 7, 'today': 7}
 
 
@@ -1692,8 +1783,9 @@ def test_mapped_gaps_keep_count_while_written_pages_name_remaining_sections(lang
     page = TEMPLATE.read_text()
     notice = page[page.index('  if (k.missing.length) {'):page.index('\n  const foot = el("div", { class: "page-foot"')]
     ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
-    result = _run_reader_js('UI.zh = ' + ui + '; uiLanguage = ' + json.dumps(language) + ';\n' + r'''
-      const REM = {status: {worker: {enabled: true}}}, r = {}, deep = {};
+    queued = page[page.index('function queuedLine(r) {'):page.index('\nfunction safeHref(')]
+    result = _run_reader_js('UI.zh = ' + ui + '; uiLanguage = ' + json.dumps(language) + ';\n' + queued + r'''
+      const REM = {status: {worker: {enabled: true}}, night_throughput: 5}, r = {queue_place: 1}, deep = {};
       const el = (tag, attrs, children = []) => ({tag, ...attrs, children}), youify = text => text;
       const rows = [], main = {insertBefore: node => rows.push(node)}, column = {appendChild: node => rows.push(node)};
       const k = {status: 'Mapped', missing: ['Insight', 'Who they are']};
@@ -1708,14 +1800,14 @@ def test_mapped_gaps_keep_count_while_written_pages_name_remaining_sections(lang
         '调查后会写出 2 个章节。' if language == 'zh'
         else '2 sections will be written when it is investigated.')
     assert written['children'][-1]['text'] == (
-        '仍不明确：Insight, Who they are.' if language == 'zh' else 'Still unknown: Insight, Who they are.')
+        '仍不明确：洞察、他们是谁。' if language == 'zh' else 'Still unknown: Insight, Who they are.')
 
 
 def test_today_includes_three_day_boundary_and_preserves_shared_page_context():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['todayEntries', 'threadAge', 'cardHead', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'morningWords', 'withoutDateClutter'])
-    result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const kindBadge = () => null, threadKind = () => null;\n" + r'''
+                          for name in ['queueEntries', 'todayEntries', 'threadAge', 'cardHead', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'morningWords', 'withoutDateClutter'])
+    result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const kindBadge = () => null, threadKind = () => null; const upcomingWhen = () => '', momentClass = () => '', momentData = () => ({}), ageNodes = text => [text], qageNode = (late, thread, r) => el(`span`, { class: `qage` + (late ? ` late` : ``), text: late ? t(late === 1 ? `1 day overdue` : `{n} days overdue`, { n: late }) : threadAge(thread, r) });\n" + r'''
       const threadWho = r => r.title, overdueDays = () => 0;
       const REM = {as_of: '2026-10-30'}, DAY_MS = 86400000, calendarDay = day => day;
       const r = {path: 'people/theo-park.md', title: 'Theo Park'}, also = [{path: 'orgs/northgate-university.md'}];
@@ -1755,7 +1847,7 @@ def test_claim_values_use_only_current_cached_facts_for_chinese_after():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
                           for name in ['parseFacts', 'topLevelParts', 'rawSection', 'factText', 'plainLine',
-                                       'originalMark', 'claimValue', 'overnightChange', 'changeCard'])
+                                       'originalMark', 'claimValue', 'overnightChange', 'changeCard', 'localDates', 'fmtDate', 'pageWords'])
     result = _run_reader_js(functions + r'''
       UI.zh = {Original: '原文', 'No Chinese translation yet; showing original': '尚无中文译文，显示原文', role: '职位'};
       const PARSED_FACTS = new Map(), COMMENT = /<!--[\s\S]*?-->/g, youify = text => text;
@@ -1797,7 +1889,7 @@ def test_claim_values_use_only_current_cached_facts_for_chinese_after():
 def test_unknown_is_localised_only_on_display_paths():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['esc', 'inline', 'plainLine', 'displayLine', 'parseFacts', 'topLevelParts', 'rawSection'])
+                          for name in ['esc', 'inline', 'plainLine', 'displayLine', 'parseFacts', 'topLevelParts', 'rawSection', 'pageWords'])
     result = _run_reader_js(functions + r'''
       UI.zh = {Unknown: '未知'};
       const PARSED_FACTS = new Map(), COMMENT = /<!--[\s\S]*?-->/g;
@@ -1822,7 +1914,7 @@ def test_unknown_is_localised_only_on_display_paths():
 def test_summary_line_strips_only_leading_insight_labels():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['plainLine', 'displayLine', 'summaryLine'])
+                          for name in ['plainLine', 'displayLine', 'summaryLine', 'pageWords'])
     result = _run_reader_js(functions + r'''
       const youify = text => text;
       const labels = ['Now:', '**Now:**', '**Pattern**:', 'At stake:', 'Changed:', '现在：', '规律：', '关键所在：', '变化：'];
@@ -1838,7 +1930,7 @@ def test_dates_inside_a_sentence_use_the_pages_calendar_format():
     """The org lede printed "allocated the teams on 2026-09-23" on a page that says 10月29日 everywhere else."""
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['datesInProse', 'calendarDate', 'calendarDay'])
+                          for name in ['datesInProse', 'calendarDate', 'notebookZone', 'calendarDay'])
     result = _run_reader_js(functions + r'''
       const REM = {as_of: '2026-11-09T10:00:00Z', status: {timezone: 'UTC'}};
       uiLanguage = 'zh';
@@ -1858,9 +1950,9 @@ def test_role_lede_is_the_title_and_parse_facts_splits_like_facts_py():
     from connectonion.rem.facts import values
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['parseFacts', 'topLevelParts', 'roleLede', 'plainLine'])
+                          for name in ['parseFacts', 'topLevelParts', 'roleLede', 'plainLine', 'pageWords'])
     line = 'Events Coordinator (Entrepreneurship; email signature through 2026-10-29); Mentor [3]'
-    result = _run_reader_js(functions + r'''
+    result = _run_reader_js(functions + '\nconst labelWord = value => value;\n' + r'''
       const PARSED_FACTS = new Map(), el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(Boolean)});
       const rawSection = page => page.text, inline = text => text, youify = text => text, roleSummary = () => null;
       const r = {path: 'people/tamsin.md', text: '- Role: ' + LINE + '\n'};
@@ -1877,8 +1969,8 @@ def test_role_lede_keeps_when_a_role_ended_or_started():
     """"Product Owner (until 2025-06); Advisor" read "Product Owner +1": a past role as if current."""
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['topLevelParts', 'roleLede', 'plainLine'])
-    result = _run_reader_js(functions + r'''
+                          for name in ['topLevelParts', 'roleLede', 'plainLine', 'pageWords'])
+    result = _run_reader_js(functions + '\nconst labelWord = value => value;\n' + r'''
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(Boolean)});
       const inline = text => text, youify = text => text, roleSummary = () => null;
       const lede = (value, qualifier) => roleLede([{value, qualifier}, {value: 'Advisor', qualifier: ''}], value, '').children[0].html;
@@ -1887,6 +1979,26 @@ def test_role_lede_keeps_when_a_role_ended_or_started():
     ''')
     assert result == ['Product Owner (until 2025-06)', 'Engineer (since 2024)', 'Founder (former)', 'Mentor (2019–2021)',
                       'Events Coordinator (Entrepreneurship)', 'Lead']
+
+
+def test_role_lede_sends_provenance_in_any_language_to_the_tooltip():
+    """The owner's copy read "Events Coordinator (Entrepreneurship; 截至 2026-10-29 的 email 签名) +1" under the name:
+    a translated note on where the role came from, which the English-only pattern let through (owner, 2026-11-18)."""
+    page = TEMPLATE.read_text()
+    functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
+                          for name in ['topLevelParts', 'roleLede', 'plainLine', 'pageWords'])
+    result = _run_reader_js(functions + '\nconst labelWord = value => value;\n' + r'''
+      const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(Boolean)});
+      const inline = text => text, youify = text => text, roleSummary = () => null;
+      const lede = (value, qualifier) => roleLede([{value, qualifier}], value + ' (' + qualifier + ')', '');
+      const out = [['Events Coordinator', 'Entrepreneurship; 截至 2026-10-29 的 email 签名'], ['Events Coordinator', 'Entrepreneurship; as of 2026-10-29 signature'],
+        ['Lead', 'per email, 2026-09'], ['Tutor', '根据邮件推断'], ['Owner', '见她的 2026-10-29 签名'], ['Coordinator', 'MCIC; 公开名录'],
+        ['Product Owner', 'until 2025-06'], ['Mentor', '2019–2021']].map(([v, q]) => { const n = lede(v, q); return [n.children[0].html, n.title]; });
+      console.log(JSON.stringify(out));
+    ''')
+    assert [html for html, _ in result] == ['Events Coordinator (Entrepreneurship)', 'Events Coordinator (Entrepreneurship)', 'Lead', 'Tutor',
+                                            'Owner', 'Coordinator (MCIC)', 'Product Owner (until 2025-06)', 'Mentor (2019–2021)']
+    assert '截至 2026-10-29 的 email 签名' in result[0][1]  # the note is not lost: it is in the tooltip
 
 
 def test_chinese_interface_never_assumes_a_single_persons_gender():
@@ -1903,8 +2015,8 @@ def test_chinese_interface_never_assumes_a_single_persons_gender():
 def test_role_summary_shows_first_and_count_with_full_title():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['roleSummary', 'topLevelParts', 'plainLine'])
-    result = _run_reader_js(functions + r'''
+                          for name in ['roleSummary', 'topLevelParts', 'plainLine', 'pageWords'])
+    result = _run_reader_js(functions + '\nconst labelWord = value => value;\n' + r'''
       const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
       const youify = text => text, inline = text => text, privateFallback = node => node;
       const roles = 'Head of Partnerships; Pilot lead; Research liaison';
@@ -1924,19 +2036,25 @@ def test_role_summary_shows_first_and_count_with_full_title():
     assert '[sensitive]' in result[2]['children'][0]['html']
 
 
-def test_category_lede_joins_counts_after_translated_punctuation():
-    page = TEMPLATE.read_text()
-    function = re.search(r'function ledeSeparator\(.*?\n\}', page, re.S).group(0)
-    result = _run_reader_js(function + r'''
-      const lines = ['这是谁？上次聊到哪了？', '已完成。', '怎么做！', 'Who is this?', 'Written.', 'Ready!', '人物'];
-      uiLanguage = 'zh'; const zh = lines.map(text => text + ledeSeparator(text) + '已撰写 84 / 84 人');
-      uiLanguage = 'en'; const en = ['Who is this?', 'People'].map(text => text + ledeSeparator(text) + '84 written');
-      console.log(JSON.stringify({zh, en}));
-    ''')
-    assert result['zh'][0] == '这是谁？上次聊到哪了？ 已撰写 84 / 84 人'
-    assert all(' · ' not in line for line in result['zh'][:-1])
-    assert result['zh'][-1] == '人物 · 已撰写 84 / 84 人'
-    assert result['en'] == ['Who is this? 84 written', 'People. 84 written']
+def test_category_heading_names_the_place_without_an_explanatory_lede():
+    category = _reader_function('category')
+    assert 'CATEGORY_ASK' not in category
+    assert 'class: "lede"' not in category
+    assert 'class: "eyebrow"' not in category
+    assert 'label(c)' in category
+
+
+@pytest.mark.parametrize('name, sentence', [
+    ('sessionsView', 'What you worked on with your coding agents'),
+    ('paKey', 'Sorted by health; a sub-project sits under its project'),
+    ('projectBoard', "The board's axis is a question:"),
+    ('skillsView', 'Most used'),
+    ('graphPanelGuide', 'Click a point to see what it connects'),
+    ('topicList', 'Subjects that tie your records together'),
+])
+def test_category_renderers_do_not_emit_explanatory_headings(name, sentence):
+    # Test the rendering expression, not translation dictionaries: these words must not be emitted.
+    assert '"' + sentence not in _reader_function(name)
 
 
 def test_all_builtin_facts_and_sheet_labels_have_chinese_entries():
@@ -1957,8 +2075,8 @@ def test_all_builtin_facts_and_sheet_labels_have_chinese_entries():
 def test_changed_role_keeps_full_list_tooltip_inside_change_tooltip():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['personSub', 'roleSummary', 'roleLede', 'topLevelParts', 'changedValue', 'factText', 'plainLine'])
-    result = _run_reader_js(functions + r"""
+                          for name in ['personSub', 'roleSummary', 'roleLede', 'topLevelParts', 'changedValue', 'factText', 'plainLine', 'pageWords'])
+    result = _run_reader_js(functions + '\nconst englishProse = () => false, originalQuote = node => node, kindWord = value => value, factWords = text => text, labelWord = value => value, sectionWords = text => text, ourRole = role => role;\n' + r"""
       const role = '合作负责人; 试点负责人; 研究联络人', original = 'Head of Partnerships; Pilot lead; Research liaison';
       const r = {path: 'people/mara-ostrowski.md'};
       const facts = () => ({role}), personOrg = () => null, personProject = () => null, knownValue = Boolean;
@@ -1976,15 +2094,19 @@ def test_changed_role_keeps_full_list_tooltip_inside_change_tooltip():
     assert compact_role['title'] == '合作负责人; 试点负责人; 研究联络人'
 
 
+# A Chinese tail is two characters, so none is left alone on a line, and a value about four characters wide goes
+# whole (#3405: the tail used to take only 「队」 of 「团队」).
 @pytest.mark.parametrize('value, tail', [
-    ('Head of the Pilot Programme', 'Programme'), ('试点项目负责人', '人'), ('合作负责人。', '人。'),
+    ('Head of the Pilot Programme', 'Programme'), ('试点项目负责人', '责人'), ('合作负责人。', '责人。'),
+    ('团队', '团队'), ('Swift', 'Swift'),
 ])
 def test_fact_citations_stay_with_the_last_word_or_chinese_character(value, tail):
     page = TEMPLATE.read_text()
-    function = re.search(r'function factValue\(.*?\n\}', page, re.S).group(0)
-    result = _run_reader_js(function + r'''
+    function = re.search(r'function oneDate\(.*?\n\}', page, re.S).group(0) + '\n' + re.search(r'function factValue\(.*?\n\}', page, re.S).group(0)
+    result = _run_reader_js(function + '\nconst englishProse = () => false, originalQuote = node => node, kindWord = value => value, factWords = text => text, labelWord = value => value, sectionWords = text => text, ourRole = role => role;\n' + r'''
       const inline = text => text, softBreaks = node => node;
       const citeChip = n => '<a class="cite">' + n + '</a>';
+      const citeChips = ns => ns.map(n => citeChip(n)).join('');
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children,
         get firstChild() { return this.children[0]; }, get childNodes() { return this.children; },
         appendChild(node) { this.children.push(node); }});
@@ -2026,13 +2148,13 @@ def test_cached_chinese_facts_reach_every_compact_value_path(tmp_path, monkeypat
     mara['index'] = {'role': 'Old role', 'location': 'Old harbour town'}
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in [
-        'parseFacts', 'topLevelParts', 'rawSection', 'facts', 'contactFields', 'company', 'contactStrip', 'personSub', 'roleLede', 'personOrg', 'personProject',
-        'factList', 'roleSummary', 'topLevelParts', 'plainLine', 'threadDate', 'fmtDate', 'calendarDay', 'threadWho', 'threadAge', 'cardHead', 'snapshotWhy', 'translatedRelationBasis',
-        'relationCard', 'localizedRelation', 'resolve', 'originalMark'])
+        'parseFacts', 'topLevelParts', 'rawSection', 'facts', 'contactFields', 'company', 'contactStrip', 'personSub', 'roleLede', 'personOrg', 'orgNamed', 'domainName', 'startsWords', 'personDomain', 'sameCompany', 'personProject',
+        'factList', 'roleSummary', 'topLevelParts', 'plainLine', 'threadDate', 'fmtDate', 'notebookZone', 'calendarDay', 'threadWho', 'threadAge', 'cardHead', 'snapshotWhy', 'translatedRelationBasis',
+        'closeStripped', 'relationCard', 'markedText', 'privacyChip', 'localizedRelation', 'resolve', 'originalMark', 'pageWords'])
     labels = page[page.index('const FACT_LABELS ='):page.index('function legacyFact(')]
     columns = re.search(r'const PEOPLE_COLUMNS = \[.*?\}\];', page, re.S).group(0)
     ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
-    result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const kindBadge = () => null, threadKind = () => null;\n" + labels + columns + '\nUI.zh = ' + ui + r''';
+    result = _run_reader_js(functions + '\nconst englishProse = () => false, originalQuote = node => node, kindWord = value => value, factWords = text => text, labelWord = value => value, sectionWords = text => text, ourRole = role => role;\n' + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const kindBadge = () => null, threadKind = () => null; const upcomingWhen = () => '', momentClass = () => '', momentData = () => ({}), ageNodes = text => [text], qageNode = (late, thread, r) => el(`span`, { class: `qage` + (late ? ` late` : ``), text: late ? t(late === 1 ? `1 day overdue` : `{n} days overdue`, { n: late }) : threadAge(thread, r) });\n" + labels + columns + '\nUI.zh = ' + ui + r''';
       const PARSED_FACTS = new Map(), FACTS = new Map(), COMMENT = /<!--[\s\S]*?-->/g;
       const r = ''' + json.dumps(mara) + r''';
       const REM = {as_of: '2026-10-20'};
@@ -2040,6 +2162,9 @@ def test_cached_chinese_facts_reach_every_compact_value_path(tmp_path, monkeypat
       const listItems = () => [], threads = () => ({items: [], calm: false});
       const youify = text => text, inline = text => text, softBreaks = node => node, privateFallback = node => node;
       const changedValue = node => node, mappedContact = () => false, legacyFact = () => [], knownValue = Boolean;
+      const withoutWechatIds = (r, item) => item, chatActivity = () => null;  // WeChat ids: tested in the browser (#3372)
+      const inCategory = () => [], orgName = page => page.title;
+      const codedOrgName = () => null, pageName = page => page?.title;  // course/team codes: tested in the browser
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children,
         get childNodes() { return this.children; },
         get textContent() { return (this.text || this.html || '') + this.children.map(n => typeof n === 'string' ? n : n?.textContent || '').join(''); },
@@ -2073,13 +2198,15 @@ def test_cached_chinese_facts_reach_every_compact_value_path(tmp_path, monkeypat
 def test_record_header_dates_appear_once_and_strip_dates_are_localized():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in [
-        'recordEyebrow', 'leadRow', 'recordFacts', 'fmtDate', 'calendarDay', 'daysSince', 'age'])
+        'recordEyebrow', 'leadRow', 'projectStateLine', 'recordFacts', 'fmtDate', 'notebookZone', 'calendarDay', 'daysSince', 'age'])
     ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
     result = _run_reader_js(functions + '\nUI.zh = ' + ui + r''';
       const REM = {as_of: '2026-10-20', owner: 'people/avery-lin.md'}, DAY_MS = 86400000;
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children,
         appendChild(node) { this.children.push(node); }, append(...nodes) { this.children.push(...nodes); }});
       const known = () => ({last: '2026-10-17', status: 'Written'}), threads = () => ({items: [], calm: false});
+      const projectState = () => 'active', projectLate = () => null, PD_STATES = [['active', 'Active']], pdT = s => s;
+      const paActivity = () => ({kinds: {}, last: ''});
       const section = () => null, categoryHref = () => '', categoryName = () => '', updatedMarker = () => null;
       const statusPill = () => null, originalMark = () => null, translationMark = () => null, mappedContact = () => false;
       const knownValue = Boolean, changedValue = node => node, inline = text => text, plainLine = text => text;
@@ -2091,7 +2218,7 @@ def test_record_header_dates_appear_once_and_strip_dates_are_localized():
         uiLanguage = language;
         output[language] = ['projects', 'orgs'].map(category => {
           r.category = category;
-          return {eyebrow: recordEyebrow(r, false), lead: leadRow(r), strip: recordFacts(r)};
+          return {eyebrow: recordEyebrow(r, false), lead: category === "projects" ? projectStateLine(r) : leadRow(r), strip: recordFacts(r)};
         });
         r.category = 'people'; output[language].push(recordFacts(r));
       }
@@ -2165,13 +2292,14 @@ def test_project_coverage_limit_has_chinese_copy(days, inputs, expected):
 def test_relation_cards_use_translated_origin_lines_and_mark_original_fallback():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['translatedRelationBasis', 'relationCard', 'localizedRelation', 'resolve', 'originalMark'])
+                          for name in ['translatedRelationBasis', 'closeStripped', 'relationCard', 'markedText', 'privacyChip', 'localizedRelation', 'resolve', 'originalMark', 'pageWords', 'englishProse'])
     ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
-    result = _run_reader_js(functions + '\nUI.zh = ' + ui + r'''; uiLanguage = 'zh';
+    result = _run_reader_js(functions + '\nconst originalQuote = node => node, kindWord = value => value, factWords = text => text, labelWord = value => value, sectionWords = text => text, ourRole = role => role;\n' + '\nUI.zh = ' + ui + r'''; uiLanguage = 'zh';
       const origin = {path: 'orgs/fernhill-labs.md', title: 'Fernhill Labs', category: 'orgs', translations: {zh:
         '# Fernhill Labs\n## People here\n- [Theo Park](../people/theo-park.md) — 代表试点团队确认了计划 [2].\n\n## Sources\n- [2] mail:invented'}};
       const person = {path: 'people/theo-park.md', title: 'Theo Park', category: 'people'};
       const byPath = path => [origin, person].find(r => r.path === path), href = r => r.path;
+      const pageName = page => page.title;  // course/team codes: tested in the browser
       const youify = text => text, singular = () => '', inline = text => text;
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children,
         appendChild(node) { this.children.push(node); }});
@@ -2186,7 +2314,7 @@ def test_relation_cards_use_translated_origin_lines_and_mark_original_fallback()
     ''')
     for direction in ['forward', 'reverse']:
         basis = result[direction]['children'][0]['children'][2]
-        assert basis['text'] == 'Theo Park — 代表试点团队确认了计划 .'
+        assert basis['text'] == 'Theo Park — 代表试点团队确认了计划.'
         assert '[2]' not in basis['text']
         assert result[direction]['children'][0]['children'][3] is None
     assert result['reverse']['children'][1]['children'][0]['children'][0] == '来自 '
@@ -2200,8 +2328,8 @@ def test_chinese_connected_context_collapses_repeated_origin_without_borrowing_c
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
                           for name in ['translatedRelationBasis', 'localizedRelation', 'dedupeRelationSnippets',
-                                       'connectedContext', 'relationCard', 'relationDisclosure', 'resolve', 'plainLine', 'privateTopicHidden'])
-    result = _run_reader_js(functions + r'''
+                                       'connectedContext', 'closeStripped', 'relationCard', 'markedText', 'privacyChip', 'relationDisclosure', 'resolve', 'plainLine', 'privateTopicHidden', 'pageWords'])
+    result = _run_reader_js(functions + '\nconst englishProse = () => false, originalQuote = node => node, kindWord = value => value, factWords = text => text, labelWord = value => value, sectionWords = text => text, ourRole = role => role;\n' + r'''
       UI.zh = {}; uiLanguage = 'zh';
       const origin = {path: 'orgs/fernhill-labs.md', category: 'orgs', title: 'Fernhill Labs',
         translations: {zh: '# Fernhill Labs\n- [Theo Park](../people/theo-park.md) 和 [Mia Chen](../people/mia-chen.md) 共同审阅了试点计划 [2].'}};
@@ -2211,6 +2339,7 @@ def test_chinese_connected_context_collapses_repeated_origin_without_borrowing_c
         basis: 'Theo Park and Mia Chen reviewed the pilot plan.', sources: ['2']}));
       const byPath = path => [origin, theo, mia].find(r => r.path === path);
       const known = r => ({intro: r === mia ? '负责核对试点团队的下一步安排。' : '负责试点。'}), facts = () => ({});
+      const pageName = page => page.title;  // course/team codes: tested in the browser
       const youify = text => text, inline = text => text, singular = () => '', href = r => r.path;
       const originalMark = () => ({text: '原文'});
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children,
@@ -2219,7 +2348,7 @@ def test_chinese_connected_context_collapses_repeated_origin_without_borrowing_c
     ''')
     cards = result['children'][2]['children']
     snippets = [card['children'][0]['children'][2] for card in cards]
-    assert snippets[0]['text'] == 'Theo Park 和 Mia Chen 共同审阅了试点计划 .'
+    assert snippets[0]['text'] == 'Theo Park 和 Mia Chen 共同审阅了试点计划.'
     assert snippets[1] is None
     assert cards[1]['children'][1]['children'][1]['html'] == '[2]'
     assert '负责核对试点团队的下一步安排' not in str(cards)
@@ -2243,7 +2372,7 @@ def test_first_build_uses_fixture_pass_window_and_first_run_copy(tmp_path, monke
     assert len(data['logs']) == 1
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in [
-        'runTime', 'lastPass', 'firstBuild', 'sameClaim', 'scheduleState', 'nightlyUpdatesOff',
+        'runTime', 'passRuns', 'lastPass', 'firstBuild', 'sameClaim', 'scheduleState', 'nightlyUpdatesOff',
         'passSummary', 'morningBrief', 'pagesLine', 'translationNotice'])
     ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
     result = _run_reader_js('const REM = ' + json.dumps(data) + '; UI.zh = ' + ui + ';\n' + functions + r'''
@@ -2268,7 +2397,7 @@ def test_first_build_uses_fixture_pass_window_and_first_run_copy(tmp_path, monke
       const enough = translationNotice();
       REM.logs.push({...REM.logs[0], started_at: '2026-10-01T01:00:00Z'});
       const returning = firstBuild();
-      REM.logs = [];
+      REM.logs = []; REM.night_runs = [];  // a notebook with no runs has neither (#3391)
       console.log(JSON.stringify({first, header, brief, scheduled, zhHeader, notice, enough,
         returning, noPass: firstBuild()}));
     ''')
@@ -2304,7 +2433,7 @@ def test_a_busy_day_does_not_make_an_old_notebook_look_new(tmp_path, monkeypatch
     assert len(data['logs']) <= 21
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['runTime', 'lastPass', 'firstBuild', 'sameClaim'])
+                          for name in ['runTime', 'passRuns', 'lastPass', 'firstBuild', 'sameClaim'])
     result = _run_reader_js('const REM = ' + json.dumps(data) + ';\n' + functions + r'''
       const HOUR = 3600e3, FAILED = /^(failed|abandoned)/, STAMP = /^Investigation:[^\n]*$/m;
       const byPath = path => REM.records.find(r => r.path === path), listedRecords = () => REM.records;
@@ -2330,9 +2459,9 @@ def test_schedule_reader_states_are_short_and_translated():
 def test_owner_thread_surfaces_use_your_page_without_counterpart_metadata():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['threadWho', 'cardHead', 'snapshotWhy', 'threadRow', 'withoutDateClutter'])
+                          for name in ['threadWho', 'cardHead', 'snapshotWhy', 'threadRow', 'withoutDateClutter', 'rowWords'])
     ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
-    result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const kindBadge = () => null, threadKind = () => null;\n" + '\nUI.zh = ' + ui + r''';
+    result = _run_reader_js(functions + "\nconst icon = () => null, groupLate = () => 0, liveHere = () => !!REM.live; const translationPending = () => false; const momentClass = () => '', momentData = () => ({}), ageNodes = text => [text], qageNode = (late, thread, r) => el(`span`, { class: `qage` + (late ? ` late` : ``), text: late ? t(late === 1 ? `1 day overdue` : `{n} days overdue`, { n: late }) : threadAge(thread, r) }); const kindBadge = () => null, threadKind = () => null;\n" + '\nUI.zh = ' + ui + r''';
       const REM = {owner: 'people/theo-park.md', as_of: '2026-10-20'};
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children, classList: {add() {}}});
       const href = r => '#r=' + r.path, morningWords = () => ({words: 'Review the pilot.', context: ''});
@@ -2478,7 +2607,7 @@ def test_settings_say_nightly_updates_are_off_without_a_command():
 
 
 def test_citation_dates_share_the_notebook_local_calendar_and_reader_format():
-    names = ['calendarDay', 'fmtDate', 'fmtTime', 'shortDate', 'citationDate', 'chipLabel', 'messageMeta']
+    names = ['notebookZone', 'calendarDay', 'fmtDate', 'fmtTime', 'shortDate', 'citationDate', 'chipLabel', 'messageMeta', 'isWebSource', 'webSource']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0) for name in names)
     result = _run_reader_js(functions + r'''
       const REM = {status: {timezone: 'Australia/Sydney'}, as_of: '2026-10-28', source_context: {
@@ -2602,13 +2731,14 @@ def test_project_mobile_row_omits_the_redundant_investigated_label():
 
 
 def test_conversation_reopens_at_the_cited_message_instead_of_old_scroll_position():
-    function = re.search(r'function openConversation\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    function = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+                         for name in ('openConversation', 'dismissControl'))
     result = _run_reader_js(function + r'''
       const scrolls = [], cited = {scrollIntoView: options => scrolls.push(options)};
       const dialog = {scrollTop: 999, append() {}, appendChild() {}, addEventListener() {}, showModal() {}, querySelector: () => cited};
       const document = {getElementById: () => dialog};
       const el = (tag, attrs, children) => ({tag, ...attrs, children, focus() {}});
-      const byPath = () => null, sourceSender = () => 'You';
+      const byPath = () => null, sourceSender = () => 'You', pageName = page => page?.title, icon = () => ({});
       const conversationFor = () => ({subject: 'Example', cited_ids: ['example:3'], messages: [{id: 'example:3', sender: 'You', excerpt: 'Cited example.'}]});
       openConversation({}, 'example', {focus() {}});
       console.log(JSON.stringify({scrollTop: dialog.scrollTop, scrolls}));
@@ -2633,7 +2763,7 @@ def test_omitted_status_leaves_no_empty_field_or_header_separator():
 def test_plain_words_date_grammar_uses_notebook_year_and_week_boundary():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['calendarDay', 'fmtDate', 'threadDate', 'shortDate'])
+                          for name in ['notebookZone', 'calendarDay', 'fmtDate', 'threadDate', 'shortDate'])
     result = _run_reader_js(functions + r'''
       const REM = {as_of: '2026-11-07T01:00:00Z', status: {timezone: 'Australia/Sydney'}};
       uiLanguage = 'zh';
@@ -2656,7 +2786,7 @@ def test_plain_words_headlines_remove_dates_status_and_inline_citation_numbers(t
 
 def test_debt_age_ignores_observation_dates_and_uses_latest_request_evidence():
     page = TEMPLATE.read_text()
-    names = ['threads', 'writtenDates', 'writtenDatePattern', 'calendarDay', 'daysSince', 'rawSection', 'listItems', 'isCalm']
+    names = ['threads', 'writtenDates', 'writtenDatePattern', 'notebookZone', 'calendarDay', 'daysSince', 'rawSection', 'listItems', 'isCalm']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
     result = _run_reader_js(functions + r'''
       const REM = {as_of: '2026-11-07', source_context: {
@@ -2687,7 +2817,7 @@ def test_primary_surfaces_have_no_command_copy_controls():
 def test_session_previews_hide_paths_including_paths_with_spaces():
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['ownerAsYou', 'sessionExcerpt', 'sessionText', 'sessionPreview'])
+                          for name in ['ownerAsYou', 'sessionExcerpt', 'sessionText', 'sessionPreview', 'sessionMessages', 'sessionOpen', 'markedText', 'sessionUnquote', 'sessionSection'])
     result = _run_reader_js(functions + r'''
       const SESSION_TEXT = new Map();
       const r = {path: 'sessions/fiction.md', title: 'Plan review', text: '',
@@ -2815,7 +2945,7 @@ def test_person_stats_strip_names_mail_first_contact_reply_time_and_who_wrote_la
     ui = page[page.index('const UI = {'):page.index('function t(')].strip()
     ui = ui.replace('const UI = ', 'Object.assign(UI, ', 1)[:-1] + ');'
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['personStats', 'replyDuration', 'firstName', 'fmtDate', 'calendarDay'])
+                          for name in ['personStats', 'replyDuration', 'firstName', 'fmtDate', 'notebookZone', 'calendarDay'])
     result = _run_reader_js(ui + functions + r"""
       uiLanguage = """ + json.dumps(language) + r""";
       const REM = {as_of: '2026-11-08T12:00:00Z'};
@@ -2906,7 +3036,7 @@ def test_today_keeps_safe_failure_recovery_without_runner_payload():
 
 
 def test_threads_use_current_original_and_preserve_translated_deadline():
-    names = ['threads', 'rawSection', 'listItems', 'isCalm', 'writtenDates', 'writtenDatePattern', 'calendarDay', 'daysSince']
+    names = ['threads', 'rawSection', 'listItems', 'isCalm', 'writtenDates', 'writtenDatePattern', 'notebookZone', 'calendarDay', 'daysSince']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0) for name in names)
     result = _run_reader_js(functions + r'''
       const REM = {as_of: '2026-10-03', source_context: {}}, DAY_MS = 86400000;
@@ -2991,7 +3121,7 @@ def test_undrafted_today_reason_and_action_follow_archived_reply_state(language)
 @pytest.mark.parametrize('live', [False, True])
 def test_reply_card_highlights_slots_and_snapshot_replaces_all_live_controls(live):
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
-                          for name in ['slotWhat', 'slotChoices', 'slotName', 'chooseHint', 'replyDraftCard', 'gistTitle', 'textLanguage', 'nativeName'])
+                          for name in ['slotWhat', 'schedulingQuestion', 'calendarSlotChoices', 'schedulingInputs', 'slotChoices', 'slotName', 'chooseHint', 'editableMail', 'replyDraftCard', 'outlookMark', 'gmailMark', 'draftPanel', 'gmailMark', 'replyChannel', 'remDid', 'directSendItem', 'gistTitle', 'textLanguage', 'nativeName'])
     result = _run_reader_js(functions + 'const REM = {live: ' + json.dumps(live) + r''', drafts: []};
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children, replaceChildren(...nodes) {this.children = nodes;},
         appendChild(node) {this.children.push(node);}});
@@ -3007,6 +3137,8 @@ def test_reply_card_highlights_slots_and_snapshot_replaces_all_live_controls(liv
       visit(card);
       console.log(JSON.stringify({card, chips: nodes.filter(node => (node.class || '').split(' ').includes('owner-slot')),
         buttons: nodes.filter(node => node.tag === 'button').map(node => node.text),
+        labels: nodes.filter(node => node.tag === 'button').map(node => node['aria-label']),
+        actions: nodes.find(node => node.class === 'mail-actions'),
         commands: nodes.filter(node => node.class === 'cmd')}));
     ''')
     assert len(result['chips']) == 2
@@ -3014,31 +3146,50 @@ def test_reply_card_highlights_slots_and_snapshot_replaces_all_live_controls(liv
     assert [chip['aria-label'] for chip in result['chips']] == ['演示意见', '时间']
     assert all(chip['role'] == 'group' and chip['children'][-1]['tag'] == 'input' for chip in result['chips'])
     if live:
-        assert 'Send' in result['buttons'] and 'Write full screen' in result['buttons']
+        # Full screen is an icon beside Send, named by its label (#3312 B).
+        assert 'Send' in result['buttons'] and 'Write full screen' in result['labels']
     else:
         # D-60 (build 3b review): a snapshot shows Send disabled and no command; the page says why once.
-        assert result['buttons'] == ['Send'] and result['card']['children'][-2]['children'][0]['disabled'] == ''
+        assert result['buttons'] == ['Send'] and result['actions']['children'][0]['disabled'] == ''
         assert result['commands'] == []
 
 
 def test_writer_refuses_slots_and_allows_send_after_owner_fills_them():
+    # Full screen shows REM's open question as a chip in the letter, holds Send until it is answered on the right,
+    # then sends the letter with the answer in place and closes after saying so (#3303, #3312 F).
     function = re.search(r'function openWriter\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
-    result = _run_reader_js(function + r'''
-      const nodes = [], sent = [], REM = {};
-      const el = (tag, attrs = {}, children = []) => {const node = {tag, ...attrs, children,
-        addEventListener() {}, showModal() {}, focus() {}, close() {this.closed = true;}}; nodes.push(node); return node;};
-      const mailbox = address => ({address, name: 'Fern'}), document = {body: {appendChild() {}}};
-      openWriter({body: 'Feedback: 【需要你：意见 — date not agreed】', to: 'fern@example.test'}, null, body => sent.push(body));
-      const send = nodes.find(node => node.tag === 'button' && node.text === 'Send');
-      const body = nodes.find(node => node.tag === 'textarea'), dialog = nodes.find(node => node.tag === 'dialog');
-      send.onclick();
-      const blocked = {sent: sent.length, closed: !!dialog.closed, notice: nodes.some(node => node.textContent === 'Fill the marked part first')};
-      body.value = 'The demo is ready.';
-      send.onclick();
-      console.log(JSON.stringify({blocked, sent}));
+    split = re.search(r'const SLOT_SPLIT = .*?;\n', TEMPLATE.read_text()).group(0)
+    what = re.search(r'function slotWhat\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    did = re.search(r'function remDid\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    channel = re.search(r'function replyChannel\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    evidence = re.search(r'function writerMail\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    result = _run_reader_js(split + what + did + channel + evidence + read_part("scripts/dismiss_control.js") + function + r'''
+      const nodes = [], sent = [], REM = {}, innerWidth = 1440;
+      const el = (tag, attrs = {}, children = []) => {const node = {tag, ...attrs, children, get childNodes() { return this.children; },
+        append(child) { this.children.push(child); }, setAttribute(k,v) { this[k] = v; }, removeAttribute(k) { delete this[k]; },
+        addEventListener() {}, showModal() {}, focus() {}, close() {this.closed = true;}, remove() {}};
+        nodes.push(node); return node;};
+      const icon = () => ({}), motionStilled = () => true, setTimeout = f => f();
+      let answer = null;
+      const slotChoices = (part, fills, i, onChange) => { answer = value => { fills[i] = value; onChange(); };
+        return {...el('span', {}, []), getAnswerState: () => [fills[i] || ''], querySelector: () => ({focus() {}})}; };
+      const mailbox = address => ({address, name: 'Fern'});
+      const document = {body: {appendChild() {}}, createTextNode: text => ({nodeType: 3, nodeValue: text})};
+      (async () => {
+        openWriter({body: 'Feedback: 【需要你：意见 — date not agreed】', to: 'fern@example.test'}, null, async body => { sent.push(body); return ''; });
+        const send = nodes.find(node => node.tag === 'button' && node.text === 'Send');
+        const dialog = nodes.find(node => node.tag === 'dialog'), chip = nodes.find(node => node.class === 'slot-chip');
+        await send.onclick();
+        const notice = nodes.find(node => node.class === 'mail-status writer-notice');
+        const blocked = {sent: sent.length, closed: !!dialog.closed, notice: notice.textContent, chip: chip.text};
+        answer('looks good');
+        await send.onclick();
+        console.log(JSON.stringify({blocked, sent, closed: !!dialog.closed, label: send.textContent, chip: chip.textContent}));
+      })();
     ''')
-    assert result['blocked'] == {'sent': 0, 'closed': False, 'notice': True}
-    assert result['sent'] == ['The demo is ready.']
+    assert result['blocked'] == {'sent': 0, 'closed': False, 'notice': "Answer in Reply assistance first: 意见", 'chip': '意见'}
+    assert result['sent'] == ['Feedback: looks good'] and result['chip'] == 'looks good'
+    assert result['closed'] and result['label'] == 'Reply sent'
 
 
 def test_today_reader_preserves_python_ranks_for_similar_requests_in_distinct_mail_threads(tmp_path, monkeypatch):
@@ -3062,7 +3213,7 @@ def test_today_reader_preserves_python_ranks_for_similar_requests_in_distinct_ma
     refresh(tmp_path)
     data = snapshot(tmp_path, local=True)
     names = ['writtenDatePattern', 'writtenDates', 'threads', 'listItems', 'isCalm', 'direction', 'owing',
-             'rawSection', 'threadEntries', 'obligationWords', 'obligationEvidence', 'sameObligation', 'threadGroups', 'todayEntries', 'doneKey', 'shortHash']
+             'rawSection', 'threadEntries', 'obligationWords', 'obligationEvidence', 'sameObligation', 'threadGroups', 'queueEntries', 'todayEntries', 'doneKey', 'shortHash']
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0) for name in names)
     result = _run_reader_js(functions + '\nconst REM = ' + json.dumps(data) + ';\n' + r'''
       const DAY_MS = 86400000, COMMENT = /<!--[\s\S]*?-->/g;
@@ -3088,7 +3239,7 @@ def test_unresolved_mail_alias_opens_recorded_source_instead_of_a_guessed_provid
     assert result['href'] == '#r=fern&h=src-3'
 
 
-APPROVAL_DOM = r'''
+APPROVAL_DOM = read_part('scripts/dismiss_control.js') + r'''
 let todaySent = null;  // the reply Today just sent; approvalUndoBar leaves its undo to Today's row
 class ApprovalNode {
   constructor(tag, attrs = {}, children = []) {
@@ -3114,6 +3265,7 @@ class ApprovalNode {
   querySelector(selector) { return this.querySelectorAll(selector)[0]; }
 }
 const el = (tag, attrs, children) => new ApprovalNode(tag, attrs, children);
+const icon = name => el('span', {'aria-hidden': 'true'});
 const document = {body: el('body'), documentElement: {classList: {contains: () => true}},
   getElementById(id) {return this.body.querySelector('#' + id);}};
 const remCommand = command => 'co rem ' + command, render = () => {}, threadStates = {}, notebookThreads = {};
@@ -3140,7 +3292,7 @@ def approval_functions(*names):
 
 
 def test_approval_sheet_blocks_slots_and_freezes_successful_edits():
-    result = _run_reader_js(APPROVAL_DOM + approval_functions('approvalStatus', 'readyCount', 'openApprovalSheet', 'approvalUndoBar') + r'''
+    result = _run_reader_js(APPROVAL_DOM + approval_functions('approvalStatus', 'readyCount', 'editableMail', 'openApprovalSheet', 'approvalUndoBar') + r'''
 (async () => {
   openApprovalSheet(REM.approval_outcomes);
   const sheet = document.getElementById('approval-sheet'), checks = sheet.querySelectorAll('input');
@@ -3211,7 +3363,7 @@ def test_static_snapshot_never_offers_live_undo():
 
 def test_approval_request_freezes_all_controls_until_response():
     dom = APPROVAL_DOM.replace('const approvalRequest = async payload =>', 'let approvalRequest = async payload =>')
-    result = _run_reader_js(dom + approval_functions('approvalStatus', 'readyCount', 'openApprovalSheet', 'approvalUndoBar') + r'''
+    result = _run_reader_js(dom + approval_functions('approvalStatus', 'readyCount', 'editableMail', 'openApprovalSheet', 'approvalUndoBar') + r'''
 (async () => {
   let settle;
   approvalRequest = payload => new Promise(resolve => {settle = resolve;});
@@ -3219,7 +3371,7 @@ def test_approval_request_freezes_all_controls_until_response():
   const sheet = document.getElementById('approval-sheet');
   const pending = document.getElementById('approval-confirm').onclick();
   const controls = sheet.querySelectorAll('.approval-row').flatMap(row => row.querySelectorAll('input, textarea, button'));
-  const frozen = [...controls, document.getElementById('approval-confirm'), sheet.querySelectorAll('button').find(b => b.textContent === 'Close')].every(n => n.disabled);
+  const frozen = [...controls, document.getElementById('approval-confirm'), sheet.querySelectorAll('button').find(b => b['aria-label'] === 'Close')].every(n => n.disabled);
   settle({results: []}); await pending;
   console.log(JSON.stringify({frozen, restored: !sheet.querySelector('input').disabled}));
 })();
@@ -3319,14 +3471,16 @@ def test_today_card_never_answers_an_existing_thread_with_a_new_mail():
     ''')
     assert result == {'unrecordedSubject': 'live', 'noThread': 'write'}
 
-HAND = ['todayRow', 'obligationKey', 'rowTask', 'keepTask', 'handed', 'hostPost', 'liveHere', 'handOff',
-        'handButtons', 'todayStrip', 'handState', 'followTask', 'seeResult', 'dotted', 'talkMenu', 'snapshotWhy', 'stripDone']
+HAND = ['todayRow', 'obligationKey', 'rowTask', 'keepTask', 'handed', 'hostPost', 'liveHere', 'handOff', 'oneAction',
+        'botName', 'handChoices', 'handButtons', 'handOver', 'handRefusal', 'handFailedNote', 'putOffNote', 'putOffOver', 'clockNow', 'todayStrip', 'moreButton', 'handState', 'taskStep', 'terminalButtons', 'followTask', 'seeResult', 'taskPrimary', 'summaryHere', 'taskStatus', 'taskStatusNode', 'startTaskClock', 'taskElapsed', 'taskFailure', 'confirmHandoff', 'refreshHandoff', 'dotted', 'talkMenu', 'snapshotWhy', 'stripDone']
 
 
 def _hand_js(body):
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in HAND)
-    return _run_reader_js('const AGENT_NAMES = { codex: "Codex", claude: "Claude" }, ACTIVE_TASK = ["queued", "starting", "running"], OPEN_TALKS = new Map();\n'
+    return _run_reader_js('const AGENT_NAMES = { codex: "Codex", claude: "Claude" }, ACTIVE_TASK = ["queued", "starting", "running"], OPEN_TALKS = new Map(), HAND_FAILED = new Map(), PENDING_HANDOFFS = new Map();\n'
+                          # A request that never reached the Host shows the lost-Host bar (#3139); the bar is tested in the browser.
+                          + 'const HOST_LOST_WORDS = "This page lost touch with REM (it was just restarted).", hostLost = () => {}, hostFound = () => {};\n'
                           + functions + r'''
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(Boolean),
         append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; }});
@@ -3351,14 +3505,16 @@ def test_a_handed_row_says_where_the_work_is_with_stop_take_back_and_see_result(
       shown.runLine = line(handOff({key: 'run'}));
       console.log(JSON.stringify(shown));
     ''')
-    assert result['run'] == ['Codex is working', 'REM started this', 'Stop', 'Take back from Codex']
+    assert result['run'] == ['Codex is working · 0:00', 'REM started this', 'Stop', 'Take back from Codex']
+    # The strip's own closes (stripDone, stubbed here) carry Mark done after a run with no reply to draft (#3147).
     assert result['done'] == ['Claude finished', 'See result', 'Take back from Claude']
-    assert result['fail'] == ['Codex stopped before finishing', 'codex CLI not found', 'See result', 'Take back from Codex']
+    assert result['fail'] == ['Codex 这次未能完成，可以重试', 'Retry', 'Take back from Codex']
     assert result['open'] == ['Hand to Codex', 'Hand to Claude']
-    assert result['snapshot'] == ['Codex is working', 'REM started this']
-    # One line, a dot between each action, the conversation behind one quiet menu.
-    assert result['line'] == ['Hand to Codex', '·', 'Hand to Claude', '·', 'menu']
-    assert result['runLine'] == ['Codex is working', '·', 'REM started this', '·', 'Stop', '·', 'Take back from Codex', '·', 'menu']
+    assert result['snapshot'] == ['Codex is working · 0:00', 'REM started this']
+    # One line, a dot between each action. The conversation is in the item's second level (Show more, #3072), which
+    # only a row of the notebook has: these stand-in rows carry no page, so they end at the hand-offs.
+    assert result['line'] == ['Hand to Codex', '·', 'Hand to Claude']
+    assert result['runLine'] == ['Codex is working · 0:00', '·', 'REM started this', '·', 'Stop', '·', 'Take back from Codex']
 
 
 def test_take_back_puts_the_hand_buttons_back_on_the_row_in_place():
@@ -3379,6 +3535,7 @@ def test_a_queued_task_card_says_why_it_waits():
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(Boolean),
         appendChild(child) { this.children.push(child); }, append(...items) { this.children.push(...items); }});
       const location = {protocol: 'http:'}, doneKey = entry => entry.key, copyToClipboard = () => {};
+      const PENDING_HANDOFFS = new Map(), obligationKey = entry => entry.key;
       const task = (wait, reason) => ({id: 'a', result: 'waiting', wait, reason});
       const REM = {live: true, today_queue: [
         {key: 'later', outcome: {kind: 'task', task: task('later', 'Another task is running; this one starts on a later tick tonight.')}},
@@ -3403,11 +3560,12 @@ def test_no_task_card_says_this_version_does_not_run_it():
 def test_the_empty_topic_list_says_rem_files_knowledge_on_its_night_run(language):
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S)[0]
-                          for name in ['topicList', 'graphT'])
+                          for name in ['topicList', 'knowledgeHead', 'graphT'])
     zh = re.search(r'const GRAPH_UI_ZH = \{.*?\n\};', page, re.S)[0]
     ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
     result = _run_reader_js(zh + '\n' + functions + '\nUI.zh = ' + ui + ';\nuiLanguage = ' + json.dumps(language) + ';\n' + r'''
       const el = (tag, attrs, children) => ({tag, ...attrs, children: (children || []).filter(c => c != null)});
+      const label = () => t('Knowledge');
       const topicRecords = () => [], remCommand = args => 'co rem ' + args, copyToClipboard = () => {};
       let view = null;
       const main = {set textContent(_) {}, appendChild: node => { view = node; }};
@@ -3416,32 +3574,14 @@ def test_the_empty_topic_list_says_rem_files_knowledge_on_its_night_run(language
       console.log(JSON.stringify(view));
     ''')
     text = json.dumps(result, ensure_ascii=False)
-    # Owner, 2026-11-09: the category is Knowledge (知识), not a new "Topics" category.
-    assert ('还没有知识条目' if language == 'zh' else 'No knowledge yet') in text
+    # Owner, 2026-11-09: the category is Knowledge (知识), not a new "Tag pages" category.
+    assert result['children'][0]['children'][0]['text'] == ('知识' if language == 'zh' else 'Knowledge')
+    assert ('还没有知识条目' if language == 'zh' else 'No knowledge yet') not in text
     assert ('REM 会在夜里那一轮从已有记录里整理知识。' if language == 'zh' else 'REM files knowledge from your records on its night run.') in text
-    assert '主题' not in text and 'No topics' not in text and 'Topics are' not in text
+    # 标签页 / Tag pages is the knowledge view's own tab now (#3140): no empty-topic lines.
+    assert 'No topics' not in text and 'Topics are' not in text
     # D-60 (#2910): the night run files knowledge (daily.py backfill_topics); no command, no copy button.
     assert 'co rem' not in text and '"code"' not in text and '"复制"' not in text and '"Copy"' not in text
-
-
-def test_project_lede_has_no_empty_most_often_clause_when_no_project_had_sessions():
-    """'0 had sessions this quarter, most often .' is a broken sentence."""
-    page = TEMPLATE.read_text()
-    names = ['projectLede', 'projectActive', 'projectTierCounts']
-    functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
-    result = _run_reader_js(functions + r'''
-      const pdT = (s, v = {}) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]);
-      const pdList = names => names.join(', '), pdIn = () => true, projectTicks = () => [], projectSessionDays = () => [];
-      const projectRank = () => 0, projectTier = () => 'quiet', projectLate = () => null, projectMarks = () => [], projectLateMarks = () => [];
-      const fmtTime = () => '', calendarDay = d => d, pdAt = () => 0, projectDot = () => null, projectStrip = () => null, REM = {as_of: '2026-11-09'};
-      const pdWho = () => '', pdDay = d => d, el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
-      const all = [{title: 'Harbour'}, {title: 'Lantern'}];
-      let out;
-      try { out = projectLede(all, {zoom: 'quarter', today: '2026-11-09'}); } catch (error) { out = String(error); }
-      console.log(JSON.stringify(typeof out === 'string' ? out : JSON.stringify(out)));
-    ''')
-    assert 'most often .' not in result and 'most often ,' not in result
-    assert 'no project had sessions this quarter' in result
 
 
 def _reader_function(name):
@@ -3462,31 +3602,38 @@ def test_the_knowledge_category_is_called_knowledge_not_topics(language, expecte
     assert _run_reader_js(script) == {'rail': expected, 'legend': expected}
 
 
-def test_the_old_graph_address_lands_on_all_records():
+def test_the_graph_and_the_old_all_records_address_land_on_knowledge():
+    # #2996: one Knowledge place holds the graph; #c=all was All records' address and stays a working bookmark.
     result = _run_reader_js(_reader_function('route') + '\n' + _reader_function('railActive') + r'''
       const ACTIVITY = new Set(['notes', 'logs']), location = {hash: '#view=graph&focus=knowledge%2Fheat.md'};
       const graph = railActive();
+      location.hash = '#c=all';
+      const all = railActive();
       location.hash = '#view=activity';
-      console.log(JSON.stringify({graph, activity: railActive()}));
+      console.log(JSON.stringify({graph, all, activity: railActive()}));
     ''')
-    assert result == {'graph': 'all', 'activity': 'activity'}
+    assert result == {'graph': 'knowledge', 'all': 'knowledge', 'activity': 'activity'}
 
 
 # The drawings the owner could not read (#2953): a rounded square, a triangle, three linked dots, two sliders.
 RETIRED_RAIL_DRAWINGS = ['M8.5 4h7A4.5 4.5 0 0 1 20 8.5v7', 'M12 4.5 20.5 19h-17z', 'M8.2 7.2l7.5 0.6', '<circle cx="9" cy="8" r="2.2"/>']
-RAIL_PICTURES = ['sun', 'message-square-reply', 'users', 'building-2', 'folder', 'zap', 'archive', 'ellipsis', 'settings']
+# Three places under the logo (#3669, owner 2026-12-07 and 2026-12-11): the logo is Home, then To-do, Bots, Memory,
+# then Settings. #3152: the calendar is part of Today (Home), so it has no place of its own; Keys moved into Settings.
+RAIL_LINKS = ['#view=open', '#view=bots', '#view=memory']
+RAIL_PICTURES = ['list-todo', 'chat', 'recall', 'settings']
 RAIL = {
-    'en': {'names': ['Today', 'Waiting on you', 'People', 'Organisations', 'Projects', 'Skills', 'All records', 'More', 'Settings'],
-           'words': ['Today', 'Waiting', 'People', 'Orgs', 'Projects', 'Skills', 'All', 'More', 'Settings'],
-           'you': 'You · Ada Example', 'tabs': ['Today', 'Waiting', 'People', 'Search', 'More']},
-    'zh': {'names': ['今天', '等你处理', '人物', '组织', '项目', '技能', '全部记录', '更多', '设置'],
-           'words': ['今天', '等你处理', '人物', '组织', '项目', '技能', '全部记录', '更多', '设置'],
-           'you': '你 · Ada Example', 'tabs': ['今天', '等你', '人物', '搜索', '更多']},
+    'en': {'names': ['To Do', 'Bot', 'Memory', 'Settings'], 'words': ['To Do', 'Bot', 'Memory', 'Settings'],
+           'you': 'You · Ada Example', 'tabs': ['To Do', 'Bot', 'Memory']},
+    'zh': {'names': ['待办', 'Bot', '记忆', '设置'], 'words': ['待办', 'Bot', '记忆', '设置'],
+           'you': '你 · Ada Example', 'tabs': ['待办', 'Bot', '记忆']},
 }
 
 
-def _rail(language):
-    """The rail, its foot and the phone tab bar as the reader's own functions build them, over a stand-in DOM."""
+def _rail(language, room=2000, active='skills', filled=True):
+    """The rail, its foot and the phone tab bar as the reader's own functions build them, over a stand-in DOM.
+
+    The stand-in has no layout, so it measures as the page does: a shown cell is 52 tall with a gap of 4, and
+    `room` is the height the rail has between the mark and its foot."""
     page = TEMPLATE.read_text()
     english = re.search(r'\n  en: (\{.*?\}),', page)[1]
     chinese = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
@@ -3494,32 +3641,41 @@ def _rail(language):
     drawn = page[page.index('const ICONS = {'):page.index('function openSettings() {')]
     return _run_reader_js('\n'.join([
         'Object.assign(UI, {en: ' + english + ', zh: ' + chinese + '}); uiLanguage = ' + json.dumps(language) + ';',
-        labels, re.search(r'function label\(.*', page)[0], re.search(r'function memoryCategories\(.*', page)[0],
+        read_part('scripts/dismiss_control.js'), labels, re.search(r'function label\(.*', page)[0], re.search(r'function memoryCategories\(.*', page)[0],
+        _reader_function("connectionTasks"),
         # renderRail names the header's language button too: the page's own function, not a stand-in.
-        re.search(r'function renderLangToggle\(.*?\n\}', page, re.S)[0], r"""
+        re.search(r'function renderLangToggle\(.*?\n\}', page, re.S)[0],
+        f'const STAND_ROOM = {room}, STAND_ACTIVE = {json.dumps(active)}, STAND_FILLED = {json.dumps(filled)};', r"""
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: (children || []).filter(Boolean)});
       const node = () => ({children: [], replaceChildren(...kids) { this.children = kids.filter(Boolean); },
-        querySelectorAll: () => [], setAttribute() {}, classList: {add() {}}});
-      const nodes = {nav: node(), 'rail-end': node(), tabbar: node(), 'brand-sub': node(), q: node(),
+        querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, removeAttribute() {}, classList: {add() {}}});
+      const shown = n => (n.class || '').split(' ').includes('nav') && (n.hidden === undefined || n.hidden === false);
+      const nodes = {nav: {...node(), parentNode: {clientHeight: STAND_ROOM}, get offsetHeight() { return this.children.filter(shown).length * 56 - 4; }},
+        'rail-end': {...node(), offsetHeight: 0}, tabbar: node(), 'phone-search':node(), 'brand-sub': node(), q: node(),
         'lang-toggle': {...node(), setAttribute(name, value) { this[name] = value; }, getAttribute(name) { return this[name]; }}}, toggle = node();
+      nodes.nav.querySelector = selector => selector === '[aria-current="page"]'
+        ? nodes.nav.children.find(child => child['aria-current'] === 'page') || null : null;
       nodes.tabbar.querySelector = () => toggle;
-      const document = {getElementById: id => nodes[id], body: {classList: {add() {}}}};
-      const ACTIVITY = new Set(['notes', 'logs']), detailReady = true;
-      const REM = {owner: 'people/ada.md', categories: ['people', 'orgs', 'projects', 'skills', 'knowledge', 'notes']};
+      const document = {getElementById: id => nodes[id], querySelector: () => node(), body: {classList: {add() {}}}};
+      const ACTIVITY = new Set(['notes', 'logs']), detailReady = true, matchMedia = () => ({matches: false});
+      const REM = {owner: 'people/ada.md', categories: ['people', 'orgs', 'projects', 'skills', 'agenda', 'knowledge', 'notes',
+        'decisions', 'principles', 'sessions', 'opportunities', 'works']};
       const byPath = () => ({path: 'people/ada.md', title: 'Ada Example'}), href = r => '#r=' + r.path, route = () => ({});
-      const face = name => ({tag: 'span', class: 'face', text: name}), threadCounts = () => ({mine: 2});
-      const inCategory = () => [{}], openSettings = () => {}, renderSettings = () => {};
+      const face = name => ({tag: 'span', class: 'face', text: name}), threadCounts = () => ({mine: 2}), threadEntries = () => [{}];
+      const inCategory = () => STAND_FILLED ? [{}] : [], openSettings = () => {}, renderSettings = () => {};
+      const renderPrivacyControl = () => {}, renderDisplayMenu = () => {};
     """, drawn, r"""
-      renderRail('skills');
+      renderRail(STAND_ACTIVE);
       const child = (entry, cls) => entry.children.find(c => (c.class || '').split(' ').includes(cls));
       const picture = entry => Object.keys(ICONS).find(name => entry.children.some(c => c.html && c.html.includes('>' + ICONS[name] + '<'))) || null;
       const cell = entry => ({name: entry['aria-label'], word: child(entry, 'w')?.text ?? null, wordHidden: child(entry, 'w')?.['aria-hidden'] ?? null,
-        tip: !!child(entry, 'tip'), title: entry.title ?? null, label: child(entry, 'you-name')?.text ?? null, picture: picture(entry), href: entry.href ?? null, active: entry.class.includes('active'),
+        tip: !!child(entry, 'tip'), title: entry.title ?? null, current: entry['aria-current'] ?? null, group: entry.class.includes('group'), label: child(entry, 'you-name')?.text ?? null, picture: picture(entry), href: entry.href ?? null, active: entry.class.includes('active'),
         badge: child(entry, 'n')?.text ?? null});
-      const cells = [...nodes.nav.children, ...nodes['rail-end'].children].filter(n => n.class.split(' ').includes('nav'));
+      const cells = [...nodes.nav.children, ...nodes['rail-end'].children].filter(shown);
       const menu = nodes.nav.children.find(n => n.id === 'rail-more');
-      const tabs = [...nodes.tabbar.children.slice(0, 4), {children: toggle.children}];
+      const tabs = nodes.tabbar.children;
       console.log(JSON.stringify({cells: cells.map(cell), menu: menu.children.map(a => a.href),
+        menuCurrent: menu.children.filter(a => a['aria-current'] === 'page').map(a => a.href),
         tabs: tabs.map(tab => [picture(tab), tab.children.find(c => c.tag === 'span' && c.text && !c.class)?.text]),
         drawings: JSON.stringify([cells, tabs])}));
     """]))
@@ -3543,21 +3699,144 @@ def test_every_rail_entry_is_a_picture_with_its_word_under_it(language):
     assert you['title'] is None  # its name shows beside it on hover and keyboard focus (#2961), not in a title
     assert [cell['picture'] for cell in cells] == RAIL_PICTURES
     assert not [drawing for drawing in RETIRED_RAIL_DRAWINGS if drawing in rail['drawings']]
-    assert [cell['badge'] for cell in cells] == [None, '2'] + [None] * 7
+    assert [cell['badge'] for cell in cells] == ['2', None, None, None]  # what waits on you is counted on To-do
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
-def test_skills_has_its_own_rail_entry_and_is_no_longer_behind_more(language):
+def test_the_rail_shows_every_place_in_the_order_he_uses_them_and_has_no_more(language):
+    """#3669 (owner, 2026-12-07: "我们只需要有三个部分就够了"): Home, Bots and Memory, no More and no hairlines; a
+    page inside Memory (here Skills) lights Memory."""
     rail = _rail(language)
-    links = [cell['href'] for cell in rail['cells'][:7]]
-    assert links == ['#', '#view=open', '#c=people', '#c=orgs', '#c=projects', '#c=skills', '#c=all']
-    assert [cell['active'] for cell in rail['cells'][:7]] == [link == '#c=skills' for link in links]
-    assert rail['menu'] == ['#view=changes', '#c=knowledge']
+    places = rail['cells'][:-2]  # then Settings and you
+    assert [cell['href'] for cell in places] == RAIL_LINKS
+    assert rail['menu'] == []  # nothing folded, so More is not drawn
+    assert [cell['href'] for cell in places if cell['group']] == []
+    # The active place is marked and named.
+    assert [(cell['href'], cell['current']) for cell in places if cell['active'] or cell['current']] == [('#view=memory', 'page')]
+
+
+@pytest.mark.parametrize('room', [56 * 12, 56 * 9, 56 * 2, 40])
+def test_no_place_is_hidden_on_a_desktop_however_low_the_window(room):
+    """#3604 (owner, 2026-12-01): on a computer every category is in the rail; a low window scrolls it. Nothing is
+    folded under More at any height, and More itself is not drawn."""
+    rail = _rail('en', room=room)
+    column = rail['cells'][:-2]
+    assert [cell['href'] for cell in column] == RAIL_LINKS and rail['menu'] == []
+    assert not [cell for cell in column if cell['word'] == 'More']
+    assert [cell['href'] for cell in column if cell['current']] == ['#view=memory']
+
+
+def test_bots_and_memory_always_show_and_home_once_something_waited():
+    """#3707 (owner, 2026-12-10): Bots holds our Bots and is always one of the three places; its empty state says
+    how they come. Memory always shows. Home once anything has waited on you (docs/cli/rem.md)."""
+    empty = [cell['href'] for cell in _rail('en', filled=False)['cells'][:-2]]
+    assert empty == ['#view=open', '#view=bots', '#view=memory']
+
+
+@pytest.mark.parametrize('language', ['en', 'zh'])
+def test_the_calendar_has_no_rail_place_it_is_part_of_today(language):
+    """#3152 (owner, 2026-11-19): the calendar is a component of Today, not its own category; since #3669 Today and
+    Waiting are both Home; since 2026-12-11 Waiting is the To-do place."""
+    rail = _rail(language)
+    hrefs = [cell['href'] for cell in rail['cells']]
+    assert '#c=agenda' not in hrefs and hrefs[:3] == RAIL_LINKS
+    # The phone sheet reuses these cells and displays their full data-name in CSS.
+    assert '.rail[data-open="true"] .nav::after { content: attr(data-name);' in TEMPLATE.read_text()
+
+
+@pytest.mark.parametrize('language', ['en', 'zh'])
+@pytest.mark.parametrize('saved', [False, True])
+def test_empty_agenda_explains_never_read_or_last_read_with_no_events(language, saved):
+    page = TEMPLATE.read_text()
+    translations = re.search(r'const AG_ZH = \{.*?\n\};', page, re.S)[0]
+    data = {'read': [{'name': 'Google Calendar', 'at': '2026-11-15T02:30:00Z'}], 'errors': [], 'events': []} if saved else None
+    result = _run_reader_js(translations + _reader_function('agT') + _reader_function('agendaNote')
+        + '\nuiLanguage = ' + json.dumps(language) + '; const REM = {calendar: ' + json.dumps(data) + '};'
+        + r'''const el = (tag, attrs) => ({tag, ...attrs}), fmtTime = at => at.slice(0, 10);
+        console.log(JSON.stringify(agendaNote()));''')
+    assert result and result['class'] == 'agenda-note'
+    if saved:
+        assert '2026-11-15' in result['text']
+        assert ('没有找到日程' if language == 'zh' else 'no events found') in result['text']
+    else:
+        assert ('还没有读过日历' if language == 'zh' else 'No calendar read yet') in result['text']
+
+
+def test_agenda_counts_the_calendars_it_read_and_left_out_in_a_sentence():
+    """#3087: only the owner's own calendars are read; the page says how many, and how many were left out and why."""
+    page = TEMPLATE.read_text()
+    translations = re.search(r'const AG_ZH = \{.*?\n\};', page, re.S)[0]
+    event = {'id': 'e1'}
+    read = [{'name': 'Google Calendar', 'at': '2026-11-15T02:30:00Z', 'calendars': 2, 'left_out': {'freeBusyReader': 1, 'unticked': 1}},
+            {'name': 'Outlook', 'at': '2026-11-15T02:30:00Z', 'calendars': 0, 'left_out': {'reader': 1}},
+            {'name': 'Saved before #3087', 'at': '2026-11-15T02:30:00Z'}]
+    result = _run_reader_js(translations + _reader_function('agT') + _reader_function('agendaCalendars') + _reader_function('agendaRead')
+        + '\nuiLanguage = "en"; const REM = {calendar: ' + json.dumps({'read': read, 'errors': [], 'events': [event]}) + '};'
+        + r'''const el = (tag, attrs, children = []) => ({tag, ...attrs, text: children.filter(child => typeof child === "string").join("")});
+        const agendaWeather = () => "";  // no forecast saved: the line is the calendars' alone
+        console.log(JSON.stringify(agendaRead()));''')
+    assert result['text'] == ('Google Calendar: 2 own calendars read; 2 left out (1 shared as free/busy, 1 not ticked in Google Calendar). '
+                              'Outlook: 0 own calendars read; 1 left out (1 shared read-only).')
+
+
+def _todo_section(todos, shared=False):
+    return _run_reader_js(_reader_function('todoDue') + _reader_function('todoNotes') + _reader_function('todoRow') + _reader_function('todoSection')
+        + '\nconst REM = ' + json.dumps({'todos': todos, 'as_of': '2026-11-17T09:00:00Z', 'shared': shared}) + ';'
+        + r'''const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
+        const calendarDay = at => at.slice(0, 10), calendarDate = day => day, fmtTime = at => at.slice(0, 10);
+        const words = node => node == null ? [] : typeof node === 'string' ? [node] : [node.text, ...(node.children || []).flatMap(words)].filter(Boolean);
+        const section = todoSection();
+        console.log(JSON.stringify(section && {label: section['aria-label'], words: words(section)}));''')
+
+
+def test_today_lists_to_dos_in_words_overdue_first_apart_from_events():
+    """#3087: each row says it is a to-do, its list, and its due date; an overdue one says so in words."""
+    tasks = [{'id': 'a', 'title': 'Order lantern glass', 'list': 'Workshop', 'due': ''},
+             {'id': 'b', 'title': 'Renew the harbour permit', 'list': 'Tasks', 'due': '2026-11-20'},
+             {'id': 'c', 'title': 'Post the old invoice', 'list': 'Tasks', 'due': '2026-11-12'},
+             {'id': 'd', 'title': 'Call the glazier', 'list': 'Workshop', 'due': '2026-11-17'}]
+    section = _todo_section({'tasks': tasks, 'read_at': '2026-11-17T02:30:00Z', 'google': 'reconnect', 'error': None})
+    assert section['label'] == 'To-dos'
+    assert section['words'] == [
+        'To-dos',
+        'To-do — overdue since 2026-11-12', 'Post the old invoice', 'List: Tasks',
+        'To-do — due today', 'Call the glazier', 'List: Workshop',
+        'To-do — due 2026-11-20', 'Renew the harbour permit', 'List: Tasks',
+        'To-do — no due date', 'Order lantern glass', 'List: Workshop',
+        'Google Tasks are not read: Google must be reconnected with access to tasks.']
+
+
+def test_the_to_do_section_stays_short_and_says_what_it_could_not_read():
+    tasks = [{'id': str(n), 'title': f'Task {n}', 'list': 'Tasks', 'due': f'2026-11-{n + 10}'} for n in range(11)]
+    failed = {'at': '2026-11-17T02:30:00Z', 'reason': 'authorization expired', 'error': ''}
+    words = _todo_section({'tasks': tasks, 'read_at': '2026-11-16T02:30:00Z', 'google': 'not_read', 'error': failed})['words']
+    assert sum(word.startswith('To-do — ') for word in words) == 8 and '3 more to-dos in Microsoft To Do.' in words
+    assert 'Microsoft To Do could not be read on 2026-11-17 (authorization expired). These to-dos are from 2026-11-16.' in words
+    assert 'Google Tasks are not read yet.' in words
+    # Read, and nothing open: said, not left blank. Never read, nothing to say, or a shared page: no section.
+    assert _todo_section({'tasks': [], 'read_at': '2026-11-17T02:30:00Z', 'google': None, 'error': None})['words'] == ['To-dos', 'No open to-dos.']
+    assert _todo_section({'tasks': [], 'read_at': '', 'google': None, 'error': None}) is None
+    assert _todo_section(None) is None and _todo_section({'tasks': tasks, 'read_at': 'x', 'google': None, 'error': None}, shared=True) is None
+
+
+def test_an_empty_to_do_section_says_one_thing_and_never_no_to_dos_over_an_unread_list():
+    """#3085, designer: «No open to-dos» stood over «a task list was not read»: a false empty. The words "No open
+    to-dos" are for every connected list read and none holding one; an unread list is named, with why."""
+    read = {'tasks': [], 'read_at': '2026-11-17T02:30:00Z', 'error': None}
+    assert _todo_section({**read, 'google': 'reconnect'})['words'] == ['To-dos',
+        'Microsoft To Do has no open to-dos. Google Tasks are not read: Google must be reconnected with access to tasks.']
+    assert _todo_section({**read, 'google': 'not_read'})['words'] == ['To-dos', 'Microsoft To Do has no open to-dos. Google Tasks are not read yet.']
+    failed = {'at': '2026-11-17T02:30:00Z', 'reason': 'authorization expired', 'error': ''}
+    assert _todo_section({'tasks': [], 'read_at': '2026-11-16T02:30:00Z', 'google': None, 'error': failed})['words'] == ['To-dos',
+        'Microsoft To Do could not be read on 2026-11-17 (authorization expired). The last read, on 2026-11-16, found none open.']
+    assert _todo_section({'tasks': [], 'read_at': '', 'google': None, 'error': failed})['words'] == ['To-dos',
+        'Microsoft To Do could not be read on 2026-11-17 (authorization expired).']
+    assert _todo_section({**read, 'google': None})['words'] == ['To-dos', 'No open to-dos.']
 
 
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_phone_tab_bar_uses_the_rail_pictures_and_keeps_its_words(language):
-    assert _rail(language)['tabs'] == list(map(list, zip(['sun', 'message-square-reply', 'users', 'search', 'ellipsis'], RAIL[language]['tabs'])))
+    assert _rail(language)['tabs'] == list(map(list, zip(['list-todo', 'chat', 'recall'], RAIL[language]['tabs'])))
 
 
 def test_the_mark_is_the_sleeping_face():
@@ -3578,25 +3857,21 @@ def test_the_reader_has_a_tab_icon_that_fetches_nothing_and_follows_the_system_t
     assert drawing.count('A4.6 4.6 0 0 0') == 2  # the same sleeping face, drawn for 16 px
 
 
-WORKING_STORAGE = "{getItem: key => saved[key] ?? null, setItem: (key, value) => { saved[key] = value; }}"
-BLOCKED_STORAGE = "{getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }}"
 
-
-@pytest.mark.parametrize('storage', [WORKING_STORAGE, BLOCKED_STORAGE], ids=['working', 'blocked'])
-def test_all_records_remembers_graph_or_list_and_survives_blocked_storage(storage):
-    result = _run_reader_js('const saved = {}; const localStorage = ' + storage + "; let allRecordsChoice = '';\n"
-                            + _reader_function('allRecordsMode') + r'''
-      const first = allRecordsMode();
-      const chosen = allRecordsMode('list');
-      const kept = allRecordsMode();
-      allRecordsChoice = '';
-      console.log(JSON.stringify({first, chosen, kept, again: allRecordsMode(), saved}));
+@pytest.mark.parametrize('mode', ['entries', 'graph'])
+def test_knowledge_switch_uses_bookmarkable_paths_without_storage(mode):
+    result = _run_reader_js(_reader_function('knowledgeHead') + r'''
+      const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
+      const label = () => 'Knowledge', graphT = text => text;
+      console.log(JSON.stringify(knowledgeHead(''' + json.dumps(mode) + r''')));
     ''')
-    assert result['first'] == 'graph' and result['chosen'] == 'list' and result['kept'] == 'list'
-    if storage == WORKING_STORAGE:
-        assert result['again'] == 'list' and list(result['saved'].values()) == ['list']
-    else:  # this visit keeps the choice; nothing could be saved
-        assert result['again'] == 'graph' and result['saved'] == {}
+    title, nav = result['children']
+    assert title['text'] == 'Knowledge'
+    # #3085: the graph is first; the entries have an address of their own, since the rail's opens the graph.
+    assert [(link['text'], link['href']) for link in nav['children']] == [
+        ('Knowledge graph', '#view=graph'), ('Tag pages', '#c=knowledge&view=entries')]
+    assert [link['text'] for link in nav['children'] if link.get('aria-current') == 'page'] == [
+        'Tag pages' if mode == 'entries' else 'Knowledge graph']
 
 
 # ---------- opening is instant: the last page from disk, rebuilt behind it (owner, 2026-11-09) ----------
@@ -3613,7 +3888,7 @@ def _cached_reader(tmp_path, monkeypatch):
     return reader
 
 
-class _Clock:
+class _Clock(datetime):
     """The render time the page shows, set by the test."""
     from datetime import datetime as real
     at = None
@@ -3666,6 +3941,7 @@ def test_a_changed_notebook_opens_the_last_page_at_once_and_rebuilds_it_behind(t
     prepare(root)
     Notebook(root).write("people/alice.md", "# Alice Example\n")
     _Clock.at = datetime(2026, 11, 9, 8, 15, tzinfo=timezone.utc)
+    _Clock.seconds = _Clock.at.timestamp()
     first = open(reader.open_snapshot(root, launch=False)["page"], encoding="utf-8").read()
     assert '"as_of": "2026-11-09T08:15:00+00:00"' in first
 
@@ -3680,7 +3956,8 @@ def test_a_changed_notebook_opens_the_last_page_at_once_and_rebuilds_it_behind(t
     assert "being built" in stale["note"]
 
     _Clock.at = datetime(2026, 11, 9, 9, 40, tzinfo=timezone.utc)
-    reader.refresh(root)                                             # what the background process runs
+    _Clock.seconds = _Clock.at.timestamp()
+    reader.refresh(root, ["file"])                                     # explicit snapshot refresh
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: pytest.fail("a rebuild made itself stale"))
     fresh = open(reader.open_snapshot(root, launch=False)["page"], encoding="utf-8").read()
     assert "Bruno Example" in fresh and '"as_of": "2026-11-09T09:40:00+00:00"' in fresh
@@ -3709,7 +3986,7 @@ def test_the_saved_page_is_private_and_a_planted_link_is_refused(tmp_path, monke
 
 
 def test_the_rebuild_behind_an_open_runs_in_a_real_detached_process(tmp_path, monkeypatch):
-    """The mocks above stand in for this: python -m connectonion.rem.reader ROOT full."""
+    """The mocks above stand in for this: python -m connectonion.rem.reader ROOT file."""
     import tempfile
     import time
     from connectonion.rem import reader
@@ -3723,9 +4000,9 @@ def test_the_rebuild_behind_an_open_runs_in_a_real_detached_process(tmp_path, mo
     Notebook(root).write("people/bruno.md", "# Bruno Example\n")
     stale = reader.open_snapshot(root, launch=False)       # rendered just now: the rebuild waits
     assert "Bruno Example" not in open(stale["page"], encoding="utf-8").read()
-    reader.owner_changed(root)                             # unless the owner acted
+    reader.owner_changed(root, builds=("file",))           # explicitly refresh this offline snapshot
     deadline = time.monotonic() + 90
-    while reader.saved(root, "full").get("version") != reader.reader_version(root):
+    while reader.saved(root, "file").get("version") != reader.reader_version(root):
         assert time.monotonic() < deadline, open(reader._cached(root, "build.log")).read()
         time.sleep(0.2)
     assert "Bruno Example" in open(reader.page_path(root, "file.html"), encoding="utf-8").read()
@@ -3748,8 +4025,8 @@ def test_an_owner_action_made_while_a_rebuild_runs_is_rendered_by_that_rebuild(t
             Notebook(root).write("people/bruno.md", "# Bruno Example\n")  # lands mid-build
         return rendered
     monkeypatch.setattr(reader, "_render", build)
-    reader.refresh(root, ["full"])
-    assert passes == ["full"]                                   # a night write: next interval
+    reader.refresh(root, ["file"])
+    assert passes == ["file"]                                   # a night write: next interval
     Notebook(root).write("people/carla.md", "# Carla Example\n")
     passes.clear()
 
@@ -3762,9 +4039,9 @@ def test_an_owner_action_made_while_a_rebuild_runs_is_rendered_by_that_rebuild(t
         return rendered
     monkeypatch.setattr(reader, "_render", owner_build)
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: None)
-    reader.refresh(root, ["full"])
-    assert passes == ["full", "full"]
-    assert reader.saved(root, "full")["version"] == reader.reader_version(root)
+    reader.refresh(root, ["file"])
+    assert passes == ["file", "file"]
+    assert reader.saved(root, "file")["version"] == reader.reader_version(root)
     assert "Dara Example" in open(reader.page_path(root, "file.html"), encoding="utf-8").read()
 
 
@@ -3812,10 +4089,10 @@ def test_a_quiet_notebook_still_rebuilds_past_midnight_and_after_the_interval(tm
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: spawned.append(builds) or True)
     reader.cached_page(root, "file.html")
     assert spawned == []                                          # rendered three minutes ago: wait
-    reader.refresh(root, ["full"])
+    reader.refresh(root, ["file"])
     _Clock.seconds += reader.REBUILD_INTERVAL + 1                 # nothing changed, but it is old
     reader.cached_page(root, "file.html")
-    assert spawned == [["full"]]
+    assert spawned == [["file"]]
 
 
 def test_details_and_page_are_published_together(tmp_path, monkeypatch):
@@ -3839,7 +4116,9 @@ def test_details_and_page_are_published_together(tmp_path, monkeypatch):
     Notebook(root).write("people/fern-holt.md", "# Fern Holt\n")
     _Clock.seconds += 1
     reader.refresh(root)
-    assert reader.saved(root, "live")["version"] == reader.saved(root, "full")["version"] == reader.reader_version(root)
+    assert reader.saved(root, "live")["version"] == reader.reader_version(root)
+    assert reader.saved(root, "full")["version"] == reader.saved(root, "live")["version"]
+    assert reader.page_path(root, "file.html") is None
     assert "Fern Holt" in open(reader.page_path(root, "data.json"), encoding="utf-8").read()
 
 
@@ -3860,14 +4139,14 @@ def test_owner_actions_after_the_last_pass_are_not_dropped_and_a_corrupt_mark_is
         return data
     monkeypatch.setattr(reader, "snapshot", snapshot)
     Notebook(root).write("people/start.md", "# Start\n")
-    reader.refresh(root, ["full"])
+    reader.refresh(root, ["file"])
     assert len(passes) == 5
     assert "Action 4" in open(reader.page_path(root, "file.html"), encoding="utf-8").read()
     passes.clear()
     monkeypatch.setattr(reader, "snapshot", lambda root, **options: passes.append(1) or original(root, **options))
     reader._cached(root, "owner").write_text("not a time")
     Notebook(root).write("people/later.md", "# Later\n")
-    reader.refresh(root, ["full"])                                # no error: the mark reads as now
+    reader.refresh(root, ["file"])                                # no error: the mark reads as now
     assert len(passes) == 1 and float(reader._cached(root, "owner").read_text()) == _Clock.seconds
 
 
@@ -4056,7 +4335,7 @@ def test_an_open_tab_reaches_the_newest_render_through_the_link_it_was_given(tmp
     for n in range(1, 4):                                         # three rebuilds behind it
         Notebook(root).write(f"people/person-{n}.md", f"# Person Number {n}\n")
         _Clock.seconds += 1
-        reader.refresh(root, ["full"])
+        reader.refresh(root, ["file"])
     page = __import__("urllib.parse").parse.unquote(link.removeprefix("file://"))
     assert "Person Number 3" in open(page, encoding="utf-8").read()   # reload: the newest, never a missing file
     assert reader.open_snapshot(root, launch=False)["link"] == link
@@ -4064,9 +4343,7 @@ def test_an_open_tab_reaches_the_newest_render_through_the_link_it_was_given(tmp
 
 
 def test_a_build_rendered_after_its_partner_still_names_the_same_time(tmp_path, monkeypatch):
-    """The live page is built on the first request; its details later, in the
-    background. Rendered apart they named different seconds, and the page's
-    details disagreed with /rem/version. Every saved build is rendered together."""
+    """The live page and JSON share one render time; offline HTML is explicit."""
     import json as _json
     reader = _cached_reader(tmp_path, monkeypatch)
     root = tmp_path / "rem"
@@ -4074,14 +4351,62 @@ def test_a_build_rendered_after_its_partner_still_names_the_same_time(tmp_path, 
     Notebook(root).write("people/alice.md", "# Alice Example\n")
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: True)
     monkeypatch.setattr(reader, "datetime", _Ticking)
-    reader.cached_page(root, "live.html")                         # the first request: the page alone
-    reader.refresh(root)                                          # then its details, behind it
+    reader.cached_page(root, "live.html")                         # fast shell first, lazy JSON behind it
+    reader.refresh(root)                                          # live shell and JSON, no offline HTML
     page, _ = reader.cached_page(root, "live.html")
     details, _ = reader.cached_page(root, "data.json")
-    offline = open(reader.page_path(root, "file.html"), encoding="utf-8").read()
     served = re.search(r'"as_of": "([^"]+)"', page).group(1)
     assert served == reader.latest(root)["as_of"] == _json.loads(details)["as_of"]
-    assert served == re.search(r'"as_of": "([^"]+)"', offline).group(1)
+    assert reader.page_path(root, "file.html") is None
+
+
+@pytest.mark.parametrize("gone", ["before-open", "during-copy", "both-pages"])
+def test_open_recovers_when_the_manifest_names_a_missing_snapshot(tmp_path, monkeypatch, gone):
+    from pathlib import Path
+
+    reader = _cached_reader(tmp_path, monkeypatch)
+    monkeypatch.setenv("CONNECTONION_REM_CACHE", str(tmp_path / "cache"))
+    root = tmp_path / "rem"
+    prepare(root)
+    notebook = Notebook(root)
+    notebook.write("people/alice.md", "# Alice Example\n")
+    first = reader.open_snapshot(root, launch=False)
+    stable = Path(first["page"])
+    generation = reader._cache_dir() / reader._manifest(root)["files"]["file.html"]
+    queued = []
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: queued.extend(builds) or True)
+
+    if gone == "during-copy":
+        os.utime(stable, ns=(0, 0))  # force a copy from the generation
+        read_text = Path.read_text
+
+        def prune_before_read(path, *args, **kwargs):
+            if path == generation:
+                generation.unlink()
+            return read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", prune_before_read)
+    else:
+        generation.unlink()
+        if gone == "both-pages":
+            stable.unlink()
+            notebook.write("people/bruno.md", "# Bruno Example\n")
+
+    opened = reader.open_snapshot(root, launch=False)
+    assert opened["link"] == first["link"]
+    text = stable.read_text(encoding="utf-8")
+    assert "Alice Example" in text
+    if gone == "both-pages":
+        assert "Bruno Example" in text
+        assert queued == []
+    else:
+        assert queued == ["file"]
+        assert "being built" in opened["note"]
+        assert not generation.exists()
+        reader.refresh(root, ["file"])
+        rebuilt = reader._cache_dir() / reader._manifest(root)["files"]["file.html"]
+        assert rebuilt.is_file() and rebuilt != generation
+        assert stable.read_text(encoding="utf-8") == rebuilt.read_text(encoding="utf-8")
 
 
 def test_a_stop_between_the_manifest_and_the_stable_link_is_repaired_on_read(tmp_path, monkeypatch):
@@ -4092,7 +4417,7 @@ def test_a_stop_between_the_manifest_and_the_stable_link_is_repaired_on_read(tmp
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: True)
     monkeypatch.setattr(reader, "datetime", _Ticking)
     reader.cached_page(root, "live.html")
-    reader.refresh(root)
+    reader.refresh(root, ["live", "full", "file"])
     link = reader.page_path(root, "file.html")
     real = reader._replace
 
@@ -4104,7 +4429,7 @@ def test_a_stop_between_the_manifest_and_the_stable_link_is_repaired_on_read(tmp
     Notebook(root).write("people/bruno.md", "# Bruno Example\n")
     _Clock.seconds += 1
     with pytest.raises(OSError):
-        reader.refresh(root)
+        reader.refresh(root, ["live", "full", "file"])
     monkeypatch.setattr(reader, "_replace", real)
     details, _ = reader.cached_page(root, "data.json")
     offline = open(reader.page_path(root, "file.html"), encoding="utf-8").read()
@@ -4113,7 +4438,7 @@ def test_a_stop_between_the_manifest_and_the_stable_link_is_repaired_on_read(tmp
     assert "Bruno Example" in offline
 
 
-class _Ticking:
+class _Ticking(datetime):
     """A wall clock that moves a second each time it is read: a loaded CI runner."""
     from datetime import datetime as real, timezone
     at = real(2026, 11, 9, 8, 0, tzinfo=timezone.utc)
@@ -4175,54 +4500,32 @@ def test_co_rem_open_runs_where_there_is_no_fcntl(tmp_path):
 # rendered the whole notebook again in the foreground. A small notebook took the
 # same road through "the last render took under 2 s".
 
-def _saved_under_an_older_release(tmp_path, monkeypatch, shape):
+def _saved_before_change(tmp_path, monkeypatch):
     reader = _cached_reader(tmp_path, monkeypatch)
     root = tmp_path / "rem"
     prepare(root)
     Notebook(root).write("people/alice.md", "# Alice Example\n")
-    monkeypatch.setattr("connectonion.rem.live_host.version_on_disk", lambda: "1.9.3")
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: True)
-    reader.cached_page(root, "live.html")
-    reader.refresh(root)
-    if shape == "rc64-manifest":   # its _publish wrote the file page beside the set, never into it
-        manifest = json.loads(reader._cached(root, "current.json").read_text())
-        (reader._cache_dir() / manifest["files"].pop("file.html")).unlink()
-        reader._cached(root, "current.json").write_text(json.dumps(manifest))
-    monkeypatch.setattr("connectonion.rem.live_host.version_on_disk", lambda: "1.9.4")   # the upgrade
+    reader.refresh(root, ["live", "full", "file"])
     return reader, root
 
 
-@pytest.mark.parametrize("shape", ["upgrade", "rc64-manifest", "build-running"])
-def test_after_an_upgrade_open_shows_the_saved_page_at_once_while_a_slow_build_runs(tmp_path, monkeypatch, shape):
-    import threading
-    import time
-    from connectonion.rem import files
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, shape)
-    release, original = threading.Event(), reader._render
-    monkeypatch.setattr(reader, "_render", lambda *args: (release.wait(30), original(*args))[1])
-    lock = None
-    if shape == "build-running":   # the rebuild the upgrade started holds the build lock
-        lock = os.open(reader._cached(root, "build.lock"), os.O_CREAT | os.O_RDWR, 0o600)
-        files._try_lock(lock)
-    result = {}
-    opener = threading.Thread(target=lambda: result.update(reader.open_snapshot(root, launch=False)), daemon=True)
-    began = time.monotonic()
-    opener.start()
-    opener.join(2.0)
-    took = time.monotonic() - began
-    release.set()
-    if lock is not None:
-        os.close(lock)
-    opener.join(60)
-    assert took < 2.0, f"co rem open waited {took:.1f} s on a build"
-    page = open(result["page"], encoding="utf-8").read()
-    assert "Alice Example" in page and 'id="rem-updating"' in page
-    assert "being built" in result["note"]
+@pytest.mark.parametrize("name", ["live.html", "file.html", "data.json"])
+def test_upgrade_serves_the_new_release(tmp_path, monkeypatch, name):
+    import connectonion
+    reader, root = _saved_before_change(tmp_path, monkeypatch)
+    monkeypatch.setattr(reader, "_release", lambda: "1.9.9")
+    monkeypatch.setattr(connectonion, "__version__", "1.9.9")
+    page, _ = reader.cached_page(root, name)
+    assert "1.9.9" in page
+    assert reader.saved(root, reader.BUILDS[name])["release"] == "1.9.9"
 
 
 def test_a_stale_page_says_updating_in_the_readers_language_and_a_current_one_does_not(tmp_path, monkeypatch):
-    reader, root = _saved_under_an_older_release(tmp_path, monkeypatch, "upgrade")
-    served, building = reader.cached_page(root, "live.html")      # what GET /rem answers
+    reader, root = _saved_before_change(tmp_path, monkeypatch)
+    Notebook(root).write("people/bruno.md", "# Bruno Example\n")
+    _Clock.seconds += reader.REBUILD_INTERVAL + 1
+    served, building = reader.cached_page(root, "live.html")
     assert building and 'id="rem-updating"' in served
     mark = re.search(r'<script>(\(\(\) => \{[^<]*?rem-updating.*?)</script>', served, re.S).group(1)
     shown = {}
@@ -4236,6 +4539,7 @@ def test_a_stale_page_says_updating_in_the_readers_language_and_a_current_one_do
     reader.refresh(root)                                           # the rebuild lands
     fresh, building = reader.cached_page(root, "live.html")
     assert not building and "rem-updating" not in fresh
+    reader.refresh(root, ["file"])                                # explicitly refresh the offline snapshot
     opened = reader.open_snapshot(root, launch=False)
     assert "rem-updating" not in open(opened["page"], encoding="utf-8").read()
 
@@ -4268,7 +4572,7 @@ def test_no_view_offers_a_command_to_copy():
 @pytest.mark.parametrize('link', ['http://127.0.0.1:8000/rem?token=fictional', ''])
 def test_the_review_snapshot_says_one_sentence_and_links_the_live_reader(link):
     page = TEMPLATE.read_text()
-    functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S)[0] for name in ['reviewPage', 'liveReaderLine'])
+    functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S)[0] for name in ['reviewPage', 'liveReaderLine', 'pageWords'])
     result = _run_reader_js(functions + r'''
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(c => c != null),
         appendChild(child) { this.children.push(child); }});
@@ -4293,7 +4597,8 @@ def test_ask_codex_to_look_requests_a_private_project_investigation_in_place():
     """#2909: the private project's own page is the key; the same /rem/task run as 交给 Codex, followed in place."""
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in INVESTIGATE)
-    result = _run_reader_js('const AGENT_NAMES = { codex: "Codex", claude: "Claude" }, ACTIVE_TASK = ["queued", "starting", "running"], OPEN_TALKS = new Map();\n'
+    result = _run_reader_js('const AGENT_NAMES = { codex: "Codex", claude: "Claude" }, ACTIVE_TASK = ["queued", "starting", "running"], OPEN_TALKS = new Map(), HAND_FAILED = new Map(), PENDING_HANDOFFS = new Map();\n'
+                            + 'const HOST_LOST_WORDS = "This page lost touch with REM (it was just restarted).", hostLost = () => {}, hostFound = () => {};\n'
                             + functions + r'''
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(Boolean),
         append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; }});
@@ -4311,12 +4616,12 @@ def test_ask_codex_to_look_requests_a_private_project_investigation_in_place():
         REM.live = true;
         const reopened = words(investigateRequest({path: 'projects/private-notes-ab12.md', private_project: true,
           task: {id: 'f'.repeat(32), agent: 'codex', result: 'completed'}}));
-        console.log(JSON.stringify({before, after, requests, snapshot, reopened, kept: r.investigation.task.result}));
+        console.log(JSON.stringify({before, after, requests, snapshot, reopened, kept: r.codex_look.task.result}));
       });
     ''')
     assert result['before'] == ['Ask Codex to look', 'Ask Claude to look']
     assert result['requests'] == [{'url': '/rem/task', 'body': {'action': 'run', 'key': 'projects/private-notes-ab12.md', 'agent': 'codex'}}]
-    assert result['after'] == ['Codex is working', 'Stop', 'Take back from Codex'] and result['kept'] == 'starting'
+    assert result['after'] == ['Codex is working · 0:00', 'Stop', 'Take back from Codex'] and result['kept'] == 'starting'
     assert result['reopened'] == ['Codex finished', 'See result', 'Take back from Codex']
     # A snapshot cannot start it: one sentence, never a command.
     assert result['snapshot']['class'] == 'snapshot-line' and 'co rem' not in json.dumps(result['snapshot'])
@@ -4410,6 +4715,8 @@ def _lang_toggle_js(body):
     return _run_reader_js(re.search(r'^let redrawSkipped = .*;$', page, re.M)[0] + '\n' + functions + r'''
       const stored = [], posted = [], order = [], marks = [], restored = [];
       const REM = {live: true, records: [{readLanguage: 'en'}]}, location = {protocol: 'http:', hash: '#today'};
+      // Choosing 中 starts the Chinese pages in the live reader (#3143); the job itself is tested in the browser.
+      const asked = [], translateAllSend = action => asked.push(action), untranslatedPages = () => [];
       globalThis.fetch = (url, options) => { posted.push([url, JSON.parse(options.body)]); };
       const readerStorage = (key, value) => stored.push([key, value]), closeEvidence = () => {};
       const button = {setAttribute(name, value) { this[name] = value; }, getAttribute(name) { return this[name]; }};
@@ -4534,26 +4841,20 @@ def test_the_night_chart_window_never_ends_before_it_starts():
     assert result['phone'] == 30 and result['desk'] == 3
 
 
-def test_an_org_counts_only_what_today_counts_as_waiting_on_you():
-    """Sprint 15: the org page said 16 things while Today's header said less. The org's number is Today's
-    waiting-on-you rule kept to its own rows: done, quiet, stale and answered items have left Today."""
-    functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
-                          for name in ['orgWaiting', 'waitingOnYou'])
-    result = _run_reader_js(functions + r'''
-      const r = {path: 'people/mara-ostrowski.md'}, other = {path: 'people/tomas-reyes.md'};
-      const doneKey = entry => entry.r.path + '\n' + entry.t.text;
-      const make = (text, extra = {}, page = r) => ({r: page, t: {text, dir: 'mine', ...extra}});
-      const entries = [make('addendum'), make('export', {dir: 'theirs'}), make('quiet', {quiet: true}), make('stale'),
-        make('done'), make('held'), make('elsewhere', {}, other), make('merged copy')];
-      entries[7].members = [make('member of org row')];
-      const threadEntries = () => entries, isDone = entry => entry.t.text === 'done', staleEntry = entry => entry.t.text === 'stale';
-      const threadDraft = entry => entry.t.text === 'held' ? {status: 'held'} : null;
-      const answered = entry => ['held', 'sent'].includes(threadDraft(entry)?.status);
-      const row = text => ({row: {key: 'people/mara-ostrowski.md\n' + text}});
-      const owed = ['addendum', 'export', 'quiet', 'stale', 'done', 'held', 'member of org row'].map(row);
-      console.log(JSON.stringify(orgWaiting({owed}).map(entry => entry.t.text)));
+def test_an_org_record_never_counts_today_even_with_mixed_obligations():
+    """#3036 supersedes the quiet Today count: the organisation stays a record."""
+    function = re.search(r'function orgStage\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0)
+    result = _run_reader_js(function + r'''
+      const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
+      const orgOver = () => 'breadcrumb', orgName = () => 'Fernhill', nameLang = () => 'en';
+      const updatedMarker = () => null, orgSub = () => [], translationLine = () => null;
+      const orgOpening = () => 'facts', orgTree = () => 'tree', investigateControl = () => null, recordActs = () => null, pageTagRow = () => null;
+      const orgTodayLink = () => { throw Error('Organisation requested Today counts'); };
+      const owed = ['addendum', 'export', 'quiet', 'stale', 'done', 'held', 'merged copy'];
+      console.log(JSON.stringify(orgStage({r: {}, people: [], owed})));
     ''')
-    assert result == ['addendum', 'merged copy']
+    assert 'tree' in str(result) and 'facts' in str(result)
+    assert 'Today' not in str(result)
 
 
 def test_a_record_page_names_a_pending_translation_in_words_and_otherwise_says_nothing():
@@ -4583,3 +4884,501 @@ def test_a_record_page_names_a_pending_translation_in_words_and_otherwise_says_n
     assert result['off'] is None and result['offLive']['text'] == '中文版还没好，先看原文'
     for key in ('pending', 'nightly'):
         assert result[key]['text'] == '中文版还没好，先看原文' and result[key]['class'] == 'translation-line'
+
+
+def _agenda_items(events, language='en'):
+    """Each event's days as the calendar files them: [{day, card}], the card holding its title, its hours in words and its place."""
+    page = TEMPLATE.read_text()
+    line = lambda name: re.search(r'function ' + name + r'\(.*', page)[0]
+    functions = '\n'.join([_reader_function(name) for name in ['agT', 'agDay', 'agLastDay', 'agEvent', 'agendaEntries', 'agSegments', 'agHours', 'notebookZone', 'calendarDay', 'eventTitle']]
+                          + [line(name) for name in ['agMinutes', 'agToday', 'agTime', 'agClock', 'agOnStrip']])
+    ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
+    return _run_reader_js(re.search(r'const AG_ZH = \{.*?\n\};', page, re.S)[0] + functions + '\nUI.zh = ' + ui
+        + ';\nuiLanguage = ' + json.dumps(language) + ';\nconst REM = {as_of: "2026-11-16T01:06:00+00:00", status: {timezone: "Australia/Sydney"},'
+        + ' today_queue: [], calendar: {events: ' + json.dumps(events) + '}};'
+        + r"""const byPath = () => null, inCategory = () => [], href = r => '#', stripCites = s => s, datesInProse = s => s, AG_SOURCE = {};
+        const rows = [];
+        for (const e of agendaEntries()) for (let day = e.first; day <= e.last; day = agDay(day, 1))
+          rows.push({day, card: JSON.stringify(e.allDay ? [e.title, agT("All day")] : agOnStrip(e) ? [e.title, "strip", e.where]
+            : agSegments([e], day).map(seg => [e.title, agHours(seg), e.where]))});
+        console.log(JSON.stringify(rows));""")
+
+
+@pytest.mark.parametrize('language', ['en', 'zh'])
+def test_agenda_files_a_timed_event_on_every_day_it_covers_and_prints_its_place(language):
+    """A week-long timed event that began before this week was on no day of it; one past midnight was on one day only."""
+    event = lambda start, end, **extra: dict(title='', all_day=False, start=start, end=end, location='', link='') | extra
+    rows = _agenda_items([event('2026-11-15T09:00:00+11:00', '2026-11-18T17:00:00+11:00', title='Harbour sprint'),
+                          event('2026-11-16', '2026-11-17', all_day=True),
+                          event('2026-11-19T22:00:00+11:00', '2026-11-20T01:00:00+11:00', title='Late call', location='Harbour Cafe'),
+                          event('2026-11-20T20:00:00+11:00', '2026-11-21T00:00:00+11:00', title='Ends at midnight'),
+                          event('2026-11-21T08:00:00+11:00', '2026-11-21T08:00:00+11:00', title='Reminder')], language)
+    zh = language == 'zh'
+    days = lambda title: [row['day'] for row in rows if title in row['card']]
+    assert days('Harbour sprint') == ['2026-11-15', '2026-11-16', '2026-11-17', '2026-11-18']
+    # Four days long, it is one bar in the all-day strip on each of them, not a block from midnight.
+    assert all('"strip"' in row['card'] for row in rows if 'Harbour sprint' in row['card'])
+    assert days('无标题' if zh else 'No title') == ['2026-11-16']
+    assert days('Late call') == ['2026-11-19', '2026-11-20'] and days('Harbour Cafe') == ['2026-11-19', '2026-11-20']
+    assert days('Ends at midnight') == ['2026-11-20'] and days('Reminder') == ['2026-11-21']
+
+
+@pytest.mark.parametrize('language', ['en', 'zh'])
+def test_an_untitled_event_says_what_it_is_in_the_calendar(language):
+    """Half the owner's saved events read "No title": free/busy copies of a colleague's calendar and Google's own entries."""
+    zh = language == 'zh'
+    event = lambda start, **extra: dict(title='', all_day=False, start=f'2026-11-16T{start}:00+11:00',
+                                        end=f'2026-11-16T{start}:30+11:00', location='', link='', label='', calendar_name='') | extra
+    events = [event('09', label='Busy', calendar_name='Ines Calder'), event('10', label='Focus time', calendar_name='Avery'),
+              event('11', label='Out of office'), event('12', label='Busy'), event('13', calendar_name='Avery'),
+              event('14', title='Pilot call', label='Focus time')]
+    expected = (['忙碌（Ines Calder）', '专注时间', '不在办公室', '忙碌', '无标题', 'Pilot call'] if zh else
+                ['Busy (Ines Calder)', 'Focus time', 'Out of office', 'Busy', 'No title', 'Pilot call'])
+    cards = [row['card'] for row in _agenda_items(events, language)]
+    assert all(words in card for words, card in zip(expected, cards, strict=True))
+    assert sum(('无标题' if zh else 'No title') in card for card in cards) == 1
+    # Today's calendar (#3152) names an untitled event the same way: it reuses eventTitle through agEvent.
+    page = TEMPLATE.read_text()
+    ui = page[page.index('  zh: {') + len('  zh: '):page.index('\n};\nfunction t(')]
+    shown = _run_reader_js(_reader_function('eventTitle') + '\nUI.zh = ' + ui + ';\nuiLanguage = ' + json.dumps(language)
+        + ';\nconsole.log(JSON.stringify(' + json.dumps(events) + '.map(eventTitle)));')
+    assert shown == expected
+
+
+def test_a_suggested_block_is_drawn_apart_from_real_events():
+    """#3152: the day plan's proposals sit in the timeline as dashed, unfilled 'suggested' blocks beneath real events,
+    with the whole sentence in their title, one click to the card and a × to dismiss (the sentence is never a link)."""
+    page = TEMPLATE.read_text()
+    block = _reader_function('tcalSuggestion')
+    assert 't("Suggested") + " · " + words' in block and 'dealCard(item.record)' in block and 'tcal-drop' in block
+    look = re.search(r'\.cal-ev\.cal-suggest \{([^}]*)\}', page)[1]
+    assert 'dashed' in look and 'background: transparent' in look and 'z-index: 0' in look
+    assert 'yourDay(' not in page and 'day-plan-proposal' not in page  # the old text list is gone
+
+
+def test_the_day_plans_timed_proposals_are_todays_suggested_blocks():
+    """#3152: the day plan is no longer a text list on top of Today; a proposal with a time becomes a dashed
+    'suggested' block in the day's timeline, one without a time or already closed does not, and a dismissed one stays gone."""
+    page = TEMPLATE.read_text()
+    names = ['tcalSuggestions', 'tcalDismissed', 'dayPlanVisible', 'closedMark', 'putOffOver', 'clockNow']
+    functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
+    result = _run_reader_js(functions + r'''
+      let threadStates = {}; const store = {};
+      const localStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }};
+      const calendarDay = value => value.slice(0, 10);
+      const timed = {kind: 'proposal', key: 'a', record: 'people/mara.md', time: '10:00', end_time: '10:30'};
+      const untimed = {kind: 'proposal', key: 'b', record: 'people/mara.md', time: ''};
+      const closed = {kind: 'proposal', key: 'c', record: 'people/theo.md', time: '11:00', end_time: '11:30'};
+      const REM = {as_of: '2026-11-16T09:00:00Z', today_queue: [], day_plan: {days: [{date: '2026-11-16', items: [timed, untimed, closed, {kind: 'event', time: '09:00'}]}]}};
+      threadStates.c = {state: 'done'};
+      const shown = tcalSuggestions('2026-11-16').map(item => item.key);
+      store['co-rem-dismissed-suggestions:2026-11-16'] = JSON.stringify(['a']);
+      console.log(JSON.stringify({shown, dismissed: tcalSuggestions('2026-11-16').map(item => item.key), other: tcalSuggestions('2026-11-17')}));
+    ''')
+    assert result == {'shown': ['a'], 'dismissed': [], 'other': []}
+    overview = page[page.index('function overview()'):page.index('function scheduleFailure()')]
+    assert overview.index('homeMeetings(events, calendar)') < overview.index('class: "home-waiting"')
+    assert 'nightCard(' not in overview and 'todoSection(' not in overview
+    assert 'yourDay()' not in page
+
+
+def test_day_plan_reader_hides_closed_grouped_items_and_restores_undo():
+    page = TEMPLATE.read_text()
+    function = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in ['dayPlanVisible', 'closedMark', 'putOffOver', 'clockNow'])
+    result = _run_reader_js(function + r'''
+      let threadStates = {};
+      const REM = {thread_counts: {mine: 1}, today_queue: [{key: 'one', keys: ['one', 'two'], closed: false, reply: {state: 'queued'}}]};
+      const item = {kind: 'proposal', key: 'one', keys: ['one', 'two']};
+      const before = dayPlanVisible(item);
+      threadStates = {one: {state: 'done'}, two: {state: 'ignored'}};
+      const closed = dayPlanVisible(item);
+      delete threadStates.two;
+      const undo = dayPlanVisible(item);
+      REM.today_queue[0].reply.state = 'replied';
+      const replied = dayPlanVisible(item);
+      REM.today_queue[0].reply = {}; REM.today_queue[0].bucket = 'backlog';
+      const backlog = dayPlanVisible(item); REM.today_queue = [];
+      console.log(JSON.stringify({before, closed, undo, replied, backlog, removed: dayPlanVisible(item), event: dayPlanVisible({kind: 'event'})}));
+    ''')
+    assert result == dict(before=True, closed=False, undo=True, replied=False, backlog=False, removed=False, event=True)
+
+
+def _source_band_js(script):
+    names = ['sourceId', 'sourceKind', 'sessionForSource', 'sourceSummary', 'sortSources', 'sourceChannel', 'sourceLabel', 'isWebSource', 'webSource']
+    functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', TEMPLATE.read_text(), re.S).group(0) for name in names)
+    return _run_reader_js(functions + '\n' + script)
+
+
+def test_source_rows_name_what_each_source_is_never_its_hash():
+    """#3104: a row says the mail's subject and sender, the session's title, the file's name; the id is only a tooltip."""
+    result = _source_band_js(r'''
+      const REM = {source_context: {
+          'outlook:16b1177e05ce': {source: 'outlook', subject: 'Re: term sheet', time: '2026-08-26T03:00:00+00:00', sender: 'ody@example.test'},
+          'gmail:be63d1b297be': {source: 'gmail', subject: 'Company deck', time: '2026-11-02T01:00:00+00:00'}},
+        records: [{category: 'sessions', session_id: '01a1a594-aaaa-bbbb-cccc-dddddddddddd', session_title: 'Fix the reader', session_date: '2026-09-24'}]};
+      const sourceIdentity = context => context.sender ? 'Ody' : '', calendarDay = v => v.slice(0, 10);
+      const rows = [
+        {n: '23', text: 'outlook:16b1177e05ce — 2026-08-26'},
+        {n: '122', text: 'gmail:be63d1b297be:OpenOnion-deck-v2.pptx — 2026-11-02'},
+        {n: '7', text: 'codex:01a1a594-aaaa-bbbb-cccc-dddddddddddd:200924-7da282f4'},
+        {n: '9', text: 'file:/Users/someone/notes/plan.md — 2026-10-01'},
+        {n: '10', text: 'investigation:facts — signature block'},
+        {n: '11', text: 'https://www.example.com/team/'},
+        {n: '1', text: 'Business card handed over at the meetup — 2026-11-01', plain: true},
+        {n: '2', text: 'file:/repo/CLAUDE.md@be1c3af9dab7a917674720f055f828989896d59d — 2026-09-04'},
+        {n: '42', text: '/repo/README.md — observed 2026-09-28; high confidence'}].map(s => sourceSummary({}, s));
+      console.log(JSON.stringify(rows.map(({n, kind, title, who, channel, day}) => [n, kind, title, who, channel, day])));
+    ''')
+    assert result == [
+        ['23', 'mail', 'Re: term sheet', 'Ody', 'Outlook', '2026-08-26'],
+        ['122', 'mail', 'OpenOnion-deck-v2.pptx — Company deck', '', 'Gmail', '2026-11-02'],
+        ['7', 'session', 'Fix the reader', '', 'Codex', '2026-09-24'],
+        ['9', 'file', 'plan.md', '', 'File', '2026-10-01'],
+        ['10', 'other', 'REM investigation — signature block', '', '', ''],
+        ['11', 'other', 'example.com/team', '', 'example.com', ''],  # a link's row names its site (rc35 hunt)
+        ['1', 'other', 'Business card handed over at the meetup', '', '', '2026-11-01'],
+        ['2', 'file', 'CLAUDE.md', '', 'File', '2026-09-04'],
+        ['42', 'file', 'README.md', '', 'File', '2026-09-28']]
+    assert not any(re.search(r'[0-9a-f]{12}', row[2]) for row in result)
+
+
+def test_source_rows_put_the_most_cited_first_then_the_newest():
+    result = _source_band_js(r'''
+      const rows = [{n: '1', day: '2026-01-01'}, {n: '2', day: '2026-03-01'}, {n: '3', day: '2026-02-01'}, {n: '10', day: ''}, {n: '4', day: ''}];
+      console.log(JSON.stringify(sortSources(rows, {'1': 5, '3': 5, '2': 1}).map(row => row.n)));
+    ''')
+    assert result == ['3', '1', '2', '4', '10']
+
+
+def test_each_record_page_carries_its_investigate_button_state(tmp_path):
+    """#3105: the person, organisation and project heads say Investigate, Update, Dig deeper or Up to date."""
+    from connectonion.rem.config import prepare
+    prepare(tmp_path)
+    notebook = Notebook(tmp_path)
+    notebook.write("people/alice.md", "# Alice\n\nInvestigation: mapped 2026-09-01 · not investigated yet\n")
+    notebook.write("people/bob.md", "# Bob\n\n## Who they are\n- Bob builds boats. [1]\n\n## Sources\n- [1] gmail:aaaaaaaaaaaa\n\n"
+                                    "Investigation: mapped 2026-09-01 · investigated 2026-10-01 (gmail)\n")
+    notebook.write("decisions/x.md", "# A decision\n")
+    from connectonion.rem.reader import snapshot
+    records = {r["path"]: r for r in snapshot(tmp_path, local=True)["records"]}
+    assert records["people/alice.md"]["investigation"]["label"] == "investigate"
+    assert records["people/bob.md"]["investigation"] | {"run": None} == {
+        "last": "2026-10-01", "new_mails": 0, "new_sessions": 0, "leads": 0, "label": "current",
+        "cost": {"quick": None, "full": None}, "run": None, "undo": False, "rewrite": None}
+    assert "investigation" not in records["decisions/x.md"]
+
+
+def test_a_failed_rebuild_is_retried_at_once_when_the_install_changes(tmp_path, monkeypatch):
+    """2026-11-19 (#3112): a rebuild ran while `uv tool install` was rewriting the package, failed on a missing
+    reader.html, and its failure mark blocked every retry, so the reader served the old release's page. A new
+    install (release or template) is a new cause: the next request rebuilds without waiting out the backoff."""
+    import subprocess
+    reader = _cached_reader(tmp_path, monkeypatch)
+    root = tmp_path / "rem"
+    prepare(root)
+    reader.open_snapshot(root, launch=False)
+    started = []
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: started.append(a))
+    monkeypatch.setattr(reader, "snapshot", lambda root, **options: (_ for _ in ()).throw(FileNotFoundError("reader.html")))
+    Notebook(root).write("people/bruno.md", "# Bruno Example\n")
+    with pytest.raises(FileNotFoundError):
+        reader.main([str(root), "full"])
+    assert reader._spawn_refresh(root, ["full"]) is False                # same install: backed off
+    monkeypatch.setattr(reader, "_release", lambda: "9.9.9rc1")          # the upgrade finished
+    assert reader._spawn_refresh(root, ["full"]) is True and len(started) == 1
+
+
+def test_a_build_the_upgrade_broke_mid_render_is_not_backed_off(tmp_path, monkeypatch):
+    """2026-11-22 (#3295): rc7 and rc8 showed the old page for 10 and 18 minutes after installing. A build was
+    rendering when `uv tool install --force` removed the package (FileNotFoundError on _version.py); by the time it
+    recorded its failure the new release was fully written, so the failure carried the NEW install's stamp and every
+    retry waited out REBUILD_INTERVAL. A failure only counts against the install the build began with."""
+    import subprocess
+    reader = _cached_reader(tmp_path, monkeypatch)
+    root = tmp_path / "rem"
+    prepare(root)
+    reader.open_snapshot(root, launch=False)
+    started = []
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: started.append(a))
+
+    def upgraded_underneath(root, **options):
+        monkeypatch.setattr(reader, "_release", lambda: "9.9.9rc1")   # uv finished writing the new release meanwhile
+        raise FileNotFoundError("connectonion/_version.py")
+    monkeypatch.setattr(reader, "snapshot", upgraded_underneath)
+    Notebook(root).write("people/bruno.md", "# Bruno Example\n")
+    with pytest.raises(FileNotFoundError):
+        reader.main([str(root), "full"])
+    assert reader.failure(root) is None                                    # not a failure of the new install
+    assert reader._spawn_refresh(root, ["full"]) is True and len(started) == 1   # rebuilt now, not in 10 minutes
+
+
+def test_a_manual_build_says_when_another_build_holds_the_pages(tmp_path, monkeypatch, capsys):
+    """2026-11-19 (#3112): `python -m connectonion.rem.reader ROOT live full` printed nothing and changed nothing
+    while the Host's own build held the lock. It says so, and that the running build saves the pages."""
+    reader = _cached_reader(tmp_path, monkeypatch)
+    root = tmp_path / "rem"
+    prepare(root)
+    reader.open_snapshot(root, launch=False)
+    monkeypatch.setattr(reader, "renew_idle", lambda: None, raising=False)
+    with reader._building(root) as mine:
+        assert mine
+        reader.main([str(root), "live", "full"])
+    assert "Another build is running" in capsys.readouterr().out
+
+
+def test_rem_version_says_whether_a_newer_page_is_being_built(tmp_path, monkeypatch):
+    """Mac review of rc30: the open page kept "正在更新…" on a current render. /rem/version now says building, so the
+    page takes the line down once nothing newer is coming (clearUpdating)."""
+    reader = _cached_reader(tmp_path, monkeypatch)
+    root = tmp_path / "rem"
+    prepare(root)
+    Notebook(root).write("people/alice.md", "# Alice Example\n")
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: True)
+    reader.cached_page(root, "live.html")
+    reader.refresh(root)
+    monkeypatch.setattr(reader, "_rebuild_stale", lambda root, name, version, owner=False: False)
+    assert reader.latest(root)["building"] is False
+    monkeypatch.setattr(reader, "_rebuild_stale", lambda root, name, version, owner=False: True)
+    assert reader.latest(root)["building"] is True
+
+
+def test_two_citations_on_the_same_day_are_one_chip_not_the_date_twice():
+    """A fact cited twice on one day printed "11月8日 11月8日" (rc44 hunt); different days stay two chips."""
+    page = TEMPLATE.read_text()
+    function = re.search(r'function citeChips\(.*?\n\}', page, re.S).group(0)
+    result = _run_reader_js(function + r'''
+      const dates = {'1': 'Nov 8', '2': 'Nov 8', '3': 'Oct 26'};
+      const byPath = path => ({path}), citationDate = (r, n) => dates[n];
+      const citeChip = n => '[' + dates[n] + ']', citeRun = ns => '[' + dates[ns[0]] + ' +' + (ns.length - 1) + ']';
+      console.log(JSON.stringify({same: citeChips(['1', '2'], 'projects/x.md'), other: citeChips(['1', '3'], 'projects/x.md')}));
+    ''')
+    assert result['same'] == '[Nov 8 +1]'
+    assert result['other'] == '[Nov 8][Oct 26]'
+
+
+@pytest.mark.parametrize('level, expect', [('cover', 'A sensitive item (covered)'), ('all', 'The user owes Fernhill the evidence')])
+def test_a_today_line_whose_every_clause_is_labelled_says_so_and_show_all_keeps_every_word(level, expect):
+    """rc44 hunt: at Cover sensitive a fully labelled open line left only "— due 9 Dec." on Today."""
+    page = TEMPLATE.read_text()
+    names = ['morningWords']  # the privacy helpers come with _run_reader_js
+    functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
+    line = ('The user owes Fernhill the evidence, the answers and the calculation — “We will reply.” (2026-11-13) [sensitive] [3]; '
+            '“Records follow.” (2026-11-13) [sensitive] [3] — due 2026-12-09 [sensitive] [4][5].')
+    result = _run_reader_js(functions + r'''
+      privacyLevel = ''' + json.dumps(level) + r''';
+      const threadWords = text => text, withoutDateClutter = text => text, plainLine = text => text, capFirst = text => text;
+      console.log(JSON.stringify(morningWords(''' + json.dumps(line) + r''', {path: 'orgs/fernhill.md'}, {due: '2026-12-09'})));
+    ''')
+    assert expect in result['words']
+    assert '[sensitive]' not in result['words']
+
+
+def test_scheduling_slot_buttons_respect_calendar_evidence_and_remain_editable():
+    page = TEMPLATE.read_text()
+    functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
+                          for name in ['slotWhat', 'schedulingQuestion', 'calendarSlotChoices', 'schedulingInputs', 'slotChoices'])
+    result = _run_reader_js(functions + r"""
+      const saved = '2026-10-02T06:00:00Z', read = [{at: saved, calendars: 1}];
+      let now = Date.parse(saved);
+      Date.now = () => now;
+      const calendar = {saved_at: saved, read, errors: [],
+        window: {start: '2026-10-01T00:00:00+10:00', end: '2026-10-08T09:30:00+11:00', timezone: 'Australia/Sydney'},
+        events: [
+          {all_day: true, start: '2026-10-05', end: '2026-10-06'},
+          {start: '2026-10-01T23:00:00Z', end: '2026-10-02T07:00:00Z'},
+          {start: '2026-10-05T22:15:00Z', end: '2026-10-05T23:00:00Z'}
+        ]};
+      const REM = {calendar};
+      const el = (tag, attrs, children = []) => ({tag, ...attrs, children, value: "", dispatchEvent() {this.oninput()}, appendChild(c) {children.push(c)},
+        querySelectorAll(tag) {return children.filter(c => c.tag === tag)}, setAttribute(k,v) {this[k]=v}, focus() {}});
+      const fills = {}, received = [];
+      const make = what => slotChoices('【需要你：' + what + ' — date not agreed】', fills, 1, () => received.push(fills[1]));
+      const row = make('meeting time'), buttons = row.querySelectorAll('button'), input = row.querySelectorAll('input')[0];
+      buttons[0].onclick();
+      const selected = input.value;
+      input.value = 'after lunch'; input.oninput();
+      const unknown = [null, {}, {...calendar, window: null}, {...calendar, window: {...calendar.window, timezone: 'Bad/Zone'}},
+        {...calendar, errors: [{}]}, {...calendar, read: [{...read[0], capped: 1000}]}, {...calendar, read: []},
+        {...calendar, read: [{...read[0], calendars: 0}]}, {...calendar, events: [{start: 'unknown'}]},
+        {...calendar, events: undefined}].map(c => calendarSlotChoices(c));
+      REM.shared = true;
+      const shared = make('时间').querySelectorAll('button').length;
+      REM.shared = false;
+      const ordinary = ['project feedback', 'product availability', 'meeting time zone'].map(
+        question => make(question).querySelectorAll('button').length);
+      const alternatives = make('邮件附件 / 共享文件夹').querySelectorAll('button').map(b => b.text);
+      now += 86400001; buttons[1].onclick();
+      console.log(JSON.stringify({values: buttons.map(b => b.text), selected, received, unknown, shared, ordinary,
+        alternatives, expired: make('时间').querySelectorAll('button').length, disabled: buttons[1].disabled}));
+    """)
+    assert result['values'] == ['6 October 2026 · 10:00–10:30 (Australia/Sydney)',
+                                '7 October 2026 · 09:00–09:30 (Australia/Sydney)',
+                                '8 October 2026 · 09:00–09:30 (Australia/Sydney)']
+    assert result['selected'] == result['values'][0]
+    assert result['received'] == [result['selected'], 'after lunch']
+    assert all(not choices for choices in result['unknown'])
+    assert result['ordinary'] == [0, 0, 0]
+    assert result['disabled'] and result['expired'] == result['shared'] == 0
+    assert result['alternatives'] == ['邮件附件', '共享文件夹']
+
+
+def test_recommended_bot_button_names_the_colleague_and_posts_its_record():
+    result = _hand_js(r"""
+      const REM = {live:true, today_queue:[{key:"row", keys:["row"], recommended_bot:"bots/correspondence"}],
+        active_bots:[{record:"bots/code",name:"代码高手"},{record:"bots/correspondence",name:"往来管家"}]};
+      const requests = [];
+      globalThis.fetch = async (url, opts) => {requests.push(JSON.parse(opts.body)); return {ok:true,json:async()=>({})};};
+      const nodes = handButtons({key:"row"}, ()=>{}, el("div"), ()=>{}, "task");
+      const button = nodes.find(n => n?.text === "Hand to 往来管家");
+      const menu = nodes.find(n => n?.tag === "details");
+      button.onclick().then(() => console.log(JSON.stringify([button.text, JSON.stringify(menu), requests[0]])));
+    """)
+    assert result[0] == "Hand to 往来管家"
+    assert "代码高手" in result[1] and "Codex" not in result[1]
+    assert result[2] == {"action": "run", "key": "row", "bot": "bots/correspondence"}
+
+
+def test_a_bot_page_is_its_chat_inside_rem_in_snapshots_and_live():
+    """#3726 D8: the Bots beside the conversation, the conversation read from the session, a composer that sends only
+    on the live page; no OO Chat link anywhere."""
+    page = TEMPLATE.read_text()
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ["botTitle", "botSettings", "botHome", "botSearch", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote", "botMemory", "botForget"])
+    result = _run_reader_js(code + r"""
+      const botDrafts = new Map(), botSending = new Map(), REM = {}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
+      const botOrder = () => 0, inCategory = () => [card], botCard = r => ({tag:"li", children:[{tag:"a", class:"bot-row",
+        setAttribute(k, v) { this[k] = v; }, children:[]}], querySelector() { return this.children[0]; }});
+      const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean),
+        replaceChildren(...more) { this.children = more; }});
+      function nodes(n) {return typeof n === "object" ? [n,...n.children.flatMap(nodes)] : [];}
+      let live = false, asked = [];
+      const liveHere = () => live, hostPost = (...args) => { asked.push(args); return new Promise(() => {}); };
+      const page = """ + json.dumps(page) + r""";
+      // botRefresh is async: take it whole, with its own keyword.
+      eval(page.match(/async function botRefresh\([\s\S]*?\n\}/)[0].replace("async function botRefresh", "botRefresh = async function"));
+      var botRefresh;
+      console.log(JSON.stringify([false,true].map(value => {
+        live = value; asked = [];
+        const rendered = nodes(botHome(card));
+        return [rendered.some(n => n.href && String(n.href).includes("chat.openonion.ai")),
+                rendered.find(n => n.tag === "textarea").disabled || false,
+                rendered.find(n => n.tag === "nav")?.class, rendered.find(n => n.class === "bot-row")["aria-current"],
+                asked.map(([path, body]) => [path, body.action, body.bot])];
+      })));
+    """)
+    assert result == [[False, True, "bot-side", "page", []],
+                      [False, False, "bot-side", "page", [["/rem/bots", "session", "bots/code"]]]]
+
+
+def test_bot_routes_open_in_public_from_shell():
+    page = TEMPLATE.read_text()
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ("needsDetails", "publicClosedPlace"))
+    closed_places = re.search(r"const PUBLIC_CLOSED = .*", page)[0]
+    assert _run_reader_js(code + closed_places + """
+      const REM = {}, publicClosing = () => true;
+      privacyLevel = "public";
+      console.log(JSON.stringify([{view:"bots"}, {record:"bots/code.md"}].map(
+        state => [!!needsDetails(state), publicClosedPlace(state)])));
+    """) == [[False, ""], [False, ""]]
+
+
+def test_boot_render_failure_offers_reload_and_logs_stack():
+    page = TEMPLATE.read_text()
+    boot = page.split("redraw: false });")[-1].split("// Offline snapshots")[0]
+    result = _run_reader_js("""
+      const main = {replaceChildren(node){this.node=node}}, document = {getElementById:()=>main};
+      const el = (tag, attrs) => ({tag,...attrs}), reloadOnto = () => {main.reloaded=true};
+      console.error = stack => main.logged=String(stack).includes("boom");
+      function render(){throw Error("boom")}
+      function start(){
+    """ + boot + """
+      } start(); main.node.onclick();
+      console.log(JSON.stringify([main.node.text, main.logged, main.reloaded]));
+    """)
+    assert result == ["This page could not open · Reload", True, True]
+
+
+def test_privacy_control_spells_out_current_level():
+    page = TEMPLATE.read_text()
+    words = page.split("const PRIVACY_WORDS = ")[1].split("let privacyLevel")[0]
+    control = re.search(r"function renderPrivacyControl\(.*?\n\}", page, re.S)[0]
+    assert _run_reader_js("const PRIVACY_WORDS = " + words + control + """
+      const b = {replaceChildren(n){this.text=n.text},setAttribute(){}}, document={getElementById:()=>b};
+      const el=(tag,attrs)=>attrs, privacyScope=()=>privacyLevel;
+      console.log(JSON.stringify(["all","cover","public"].map(level=>{
+        privacyLevel=level;renderPrivacyControl();return b.text;
+      })));
+    """) == ["Show all", "Cover sensitive", "Public only"]
+
+
+def test_metadata_edits_add_no_lines():
+    from connectonion.rem.page_runs import _added
+    assert _added("# Pilot\nTags: kiln\nInvestigation: mapped\n",
+                  "# Pilot [personal]\nTags: kiln, new\nInvestigation: investigated\n") == []
+
+
+def test_week_changes_counts_only_logged_additions_on_visible_pages():
+    script = re.search(r'function weekChanges\(\).*?\n\}', TEMPLATE.read_text(), re.S)[0]
+    values = _run_reader_js(script + """
+      const DAY_MS = 86400000, runTime = r => Date.parse(r.started_at), calendarDay = t => new Date(t).toISOString().slice(0, 10);
+      const r = {path:'knowledge/design.md'}, stamp = {path:'knowledge/tags.md', text:'Investigation: updated 2026-12-12'};
+      const listedRecords = () => [r, stamp], byPath = path => listedRecords().find(r => r.path === path);
+      const byActivity = () => 0, STAMP = /^Investigation:.*$/m;
+      const REM = {as_of:'2026-12-12', logs: [
+        {started_at:'2026-12-12', changed:[stamp.path]},
+        {started_at:'2026-12-11', added_lines:{[r.path]:2,'hidden.md':4}},
+        {started_at:'2026-12-10', added_lines:{[r.path]:1}},
+        {started_at:'2026-12-04', added_lines:{[r.path]:7}}
+      ]};
+      console.log(JSON.stringify(weekChanges()));
+    """)
+    assert values == [{'r': {'path': 'knowledge/design.md'}, 'day': '2026-12-11', 'count': 3}]
+
+
+def test_home_keeps_this_weeks_additions_beyond_latest_twenty_reports(tmp_path):
+    from datetime import timedelta, timezone
+    from connectonion.rem.files import state_path, write_json
+    from connectonion.rem.reader import snapshot
+
+    prepare(tmp_path)
+    path = "knowledge/kiln.md"
+    Notebook(tmp_path).write(path, "# Kiln\n\n## Findings\n- Shared the test results. [1]\n")
+    now = datetime.now(timezone.utc)
+    for hour in range(24):
+        run = {"id": f"run_{hour:032x}", "phase": "tag", "outcome": "completed",
+               "started_at": (now - timedelta(hours=hour + 1)).isoformat(), "changed": [path]}
+        if hour == 22:
+            run.update(phase="investigate", added_lines={path: 1})
+        write_json(state_path(tmp_path, f"runs/{run['id']}.json"), run)
+    for brief in (True, False):
+        data = snapshot(tmp_path, today=brief)
+        [record] = data["week_additions"]
+        assert record["added_lines"] == {path: 1}
+        assert len(data["brief_logs" if brief else "logs"]) == 20
+
+
+def test_on_the_remote_link_a_bot_chat_goes_through_o_chat():
+    """#3726 D8: the remote reader is a sandboxed frame in O Chat with no network. Opening a Bot asks O Chat to follow
+    its session with O Chat's own chat hook, and sending hands the words to O Chat — no Host call from the frame."""
+    page = TEMPLATE.read_text()
+    code = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S)[0]
+                     for name in ["botSettings", "botChat", "botTasks", "botEmpty", "botComposer", "botRemote",
+                                  "botDraw", "botMessage", "botStepsLine", "botMemory", "botForget"])   # botRemote's match runs on through botFollow
+    result = _run_reader_js(code + r"""
+      const botDrafts = new Map(), botSending = new Map(), REM = {page_query: true}, card = {path:"bots/code.md", title:"Rin", text:"Notes", bot:{}};
+      const posted = [], parent = {postMessage: message => posted.push(message)}, window = {addEventListener() {}};
+      const botId = r => r.path.replace(/\.md$/, ""), botAvatar = () => "icon", markdown = s => s, icon = () => "i";
+      const el = (tag, attrs, children=[]) => ({tag,...attrs,children:children.flat(Infinity).filter(Boolean), style: {},
+        append(...more) { this.children.push(...more); }, querySelector() { return null; }, querySelectorAll() { return []; },
+        replaceChildren(...more) { this.children = more; }, set oninput(f) { this._in = f; }, get oninput() { return this._in || (() => {}); }});
+      function nodes(n) {return typeof n === "object" ? [n,...n.children.flatMap(nodes)] : [];}
+      const liveHere = () => false, hostPost = () => { throw Error("the frame has no network"); };
+      const chat = botChat(card, "Rin"), all = nodes(chat);
+      const box = all.find(n => n.tag === "textarea"), send = all.find(n => n.class === "bot-send");
+      box.value = "  明天下午有空吗  ";
+      send.onclick().then(() => console.log(JSON.stringify([box.disabled || false, posted])));
+    """)
+    assert result == [False, [{"type": "oo-rem-bot", "bot": "bots/code"},
+                              {"type": "oo-rem-bot-say", "bot": "bots/code", "text": "明天下午有空吗"}]]

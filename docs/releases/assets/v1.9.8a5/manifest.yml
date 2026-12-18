@@ -1,0 +1,16 @@
+version: v1.9.8a5
+images:
+- file: settings-models-desktop.webp
+  alt: Settings shows Models as its own section after Appearance, with the runner and five levels.
+  caption: Settings shows Models as its own section after Appearance, with the runner and five levels.
+  scenario: Open Settings on a freshly prepared fixture notebook, saved snapshot (read-only).
+  viewport: 1440x1000, light
+  commit: f3e6b8f3b3e62400467d6552fec05c1a48b0e186
+  source_run: Fixture screenshots for https://github.com/openonion/connectonion/pull/3502
+- file: settings-models-phone.webp
+  alt: On a phone the Models section keeps each level's label on one line and its model on the right.
+  caption: On a phone the Models section keeps each level's label on one line and its model on the right.
+  scenario: Open Settings on a freshly prepared fixture notebook, saved snapshot (read-only).
+  viewport: 390x844, light
+  commit: f3e6b8f3b3e62400467d6552fec05c1a48b0e186
+  source_run: Fixture screenshots for https://github.com/openonion/connectonion/pull/3502

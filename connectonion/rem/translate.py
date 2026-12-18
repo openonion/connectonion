@@ -2,9 +2,8 @@
 
 The Markdown page stays the one canonical record. A translation lives at
 `.state/translations/<language>/<record>` and starts with a line naming the
-record and the hash of the prompt version and text it was made from; once either
-changes, the hash no longer matches and the translation is stale, so it is made
-again on the next request instead of being shown.
+record and a hash for each translated section. On a later edit, only sections
+with new prose go back to the translator.
 """
 
 from collections import Counter
@@ -22,6 +21,8 @@ from pathlib import Path
 
 from .config import LANGUAGE
 from .files import Notebook, RemError, atomic_write, state_path, write_json
+from .tags import without_tags
+from .tags import PRIVATE as PRIVACY_TAG
 
 # Glossary and preservation rules apply to new translations. Keep the version:
 # invalidating every cache would leave existing notebooks in English until retranslated.
@@ -29,12 +30,14 @@ PROMPT_VERSION = 2
 HEADER = re.compile(r"<!-- co rem translation of (\S+) sha256:([0-9a-f]{64}) -->\n")
 CITATION = re.compile(r"[\[［](W?\d{1,3})[\]］]")
 # Keep this set in step with reader.html hasPrivacy/privatePassages.
-PRIVACY_TAG = re.compile(r"[\[［](personal|sensitive)[\]］]", re.I)
 # English phrases the reader parses inside prose; translated, a closed thread reads as open.
 MARKERS = ("Unknown", "None as of", "Nothing open as of", "Now:", "Changed:", "At stake:", "Pattern:")
-# The page's last line, which the reader reads for its status. Not prose: it is
-# never sent to the model (Codex translated its label) and is put back as written.
-STAMP = re.compile(r"^Investigation:[^\n]*$", re.M)
+SOURCE_SECTIONS = re.compile(r"^#{2,3} Sources[^\n]*\n([\s\S]*?)(?=^#{1,3} |^Investigation:|\Z)", re.M | re.I)
+# Pages one native translation turn translates (#3099). The rc20 night ran 87 one-page
+# turns: about 20 s, 96K input and 21K fresh tokens a page, 9 of 9 and then 87 of 87
+# accepted first try, while 44.7K of each turn's first request is the harness and its
+# instructions. Eight pages pay that once, and a turn's context stays near 150K.
+BATCH = 8
 
 
 def digest(text: str) -> str:
@@ -51,27 +54,167 @@ def translation_path(root: Path, record: str, language: str) -> Path:
     return state_path(root, f"translations/{checked_language(language)}/{record}")
 
 
-def cached(root: Path, record: str, language: str) -> str | None:
-    """The translation of the page as it is now, or None when missing or stale."""
+# The first section holds the title and lead. A repeated heading is still a separate section.
+SECTION = re.compile(r"(?=^#{2,6} )", re.M)
+METADATA = re.compile(r"^(?:Investigation:|Masked:|- Tags:)")
+
+
+def _sections(text):
+    from .page_review import prose
+    starts = [0, *(match.start() for match in SECTION.finditer(prose(text))), len(text)]
+    return [text[start:end] for start, end in zip(starts, starts[1:]) if start < end]
+
+
+def _section_parts(block):
+    """Prose and the exact metadata lines to insert after translation."""
+    if re.match(r"^#{2,3} (?:Sources\b|Source details\b)", block, re.I):
+        return "", []
+    lines = block.splitlines(keepends=True)
+    prose, metadata = [], []
+    for index, line in enumerate(lines):
+        # A Tags paragraph under a title adds one separating blank line along with its label.
+        tag_gap = line == "\n" and index >= 2 and lines[index - 1].startswith("- Tags:") and lines[index - 2] == "\n"
+        if METADATA.match(line) or tag_gap:
+            metadata.append((index, line))
+        else:
+            prose.append(line)
+    return "".join(prose), metadata
+
+
+def _words(block):
+    return _section_parts(block)[0].rstrip("\n")
+
+
+def _section_hash(words):
+    return digest(re.sub(r"[ \t]+(?=\n|$)", "", PRIVACY_TAG.sub("", words)))
+
+
+def _with_privacy(source, translation):
+    """Apply today's line marks to reusable prose; keep already matching lines verbatim."""
+    originals = source.splitlines()
+    lines = translation.splitlines()
+    for index in range(max(len(originals), len(lines))):
+        marks = PRIVACY_TAG.findall(originals[index]) if index < len(originals) else []
+        old = PRIVACY_TAG.findall(lines[index]) if index < len(lines) else []
+        if marks == old:
+            continue
+        if marks and len(lines) != len(originals):
+            return None
+        bare = PRIVACY_TAG.sub("", lines[index]).rstrip()
+        lines[index] = " ".join([bare, *(m[0] for m in PRIVACY_TAG.finditer(originals[index]))]) if marks else bare
+    return "\n".join(lines)
+
+
+def _render(original, translated):
+    """Use the canonical section order, spacing, source definitions and reader metadata."""
+    out = []
+    for block in _sections(original):
+        raw, metadata = _section_parts(block)
+        words = raw.rstrip("\n")
+        if not words:
+            out.append(block)
+            continue
+        lines = (_with_privacy(words, translated[_section_hash(words)]) + raw[len(words):]).splitlines(keepends=True)
+        for index, line in metadata:
+            lines.insert(index, line)
+        out.append("".join(lines))
+    return "".join(out)
+
+
+def _save(path, record, original, translation):
+    hashes = [_section_hash(words) for block in _sections(original) if (words := _words(block))]
+    payload = "<!-- section hashes: " + " ".join(hashes) + " -->\n" + translation
+    atomic_write(path, f"<!-- co rem translation of {record} sha256:{digest(payload)} -->\n" + payload)
+
+
+def _load_sections(root, record, language, original, *, migrate=False):
+    """Reusable sections and, for a matching legacy page, its original translation."""
+    legacy = None
     path = translation_path(root, record, language)
     if not path.is_file():
-        return None
+        return {}, None
     saved = path.read_text(encoding="utf-8")
-    match = HEADER.match(saved)
+    header = HEADER.match(saved)
+    if not header or header[1] != record:
+        return {}, None
+    translation = saved[header.end():]
+    index = re.match(r"<!-- section hashes: ([a-f0-9 ]*) -->\n", translation)
+    if index:
+        hashes = index[1].split()
+        if header[2] != digest(translation):
+            return {}, None
+        translation = translation[index.end():]
+    else:
+        # A whole-page cache identifies all its sections while the matching source still exists.
+        source = original
+        if header[2] not in (digest(source), digest(without_tags(source))):
+            from .page_versions import previous
+            source = (previous(root, record) or {}).get("text", "")
+            if not source or header[2] not in (digest(source), digest(without_tags(source))):
+                return {}, None
+        if _reader_sources(translation) != _reader_sources(source):
+            return {}, None
+        if source == original:
+            legacy = translation
+        hashes = [_section_hash(words) for block in _sections(source) if (words := _words(block))]
+    parts = [words + "\n" for block in _sections(translation) if (words := _words(block))]
+    if len(hashes) != len(parts):
+        return {}, legacy
+    if migrate and not index:
+        _save(path, record, source, translation)
+    reusable = dict(zip(hashes, parts))
+    result, unusable = {}, set()
+    for block in _sections(original):
+        words = _words(block)
+        key = _section_hash(words)
+        answer = reusable.get(key, reusable.get(digest(words)))
+        if answer is not None:
+            if _with_privacy(words, answer) is None:
+                unusable.add(key)
+            else:
+                result[key] = answer
+    return {k: v for k, v in result.items() if k not in unusable}, legacy
+
+
+def cached(root: Path, record: str, language: str) -> str | None:
+    """Return the translated page with current metadata when every prose section is cached."""
+    if not translation_path(root, record, language).is_file():
+        return None
     original = Notebook(root).read(record)
-    if not match or match.group(1) != record or match.group(2) != digest(original):
+    reusable, legacy = _load_sections(root, record, language, original)
+    if legacy is not None:
+        return legacy
+    if not reusable or any(_section_hash(words) not in reusable for block in _sections(original) if (words := _words(block))):
         return None
-    translation = saved[match.end():]
-    if _reader_sources(translation) != _reader_sources(original):
-        return None
-    return translation
+    return _render(original, reusable)
+
+
+def index_legacy(root: Path, record: str, original: str):
+    """Capture section hashes before the first write to a page with a pre-section cache."""
+    directory = state_path(root, "translations")
+    if not directory.is_dir():
+        return
+    for entry in directory.iterdir():
+        if not LANGUAGE.fullmatch(entry.name):
+            continue
+        path = translation_path(root, record, entry.name)
+        if path.is_file():
+            with path.open(encoding="utf-8") as saved:
+                saved.readline()
+                legacy = not saved.readline().startswith("<!-- section hashes: ")
+            if legacy:
+                _load_sections(root, record, entry.name, original, migrate=True)
+            elif PRIVACY_TAG.search(original):
+                # Reindex a pre-upgrade marked section while its exact source still exists.
+                translation = cached(root, record, entry.name)
+                if translation:
+                    _save(path, record, original, translation)
 
 
 def _reader_sources(text: str) -> str:
     # Match reader.html rawSection, including comments and nonstandard headings.
     text = re.sub(r"<!--[\s\S]*?-->", "", text)
-    match = re.search(r"^## Sources[^\n]*\n([\s\S]*?)(?=^## |^Investigation:|\Z)", text, re.M | re.I)
-    return match.group(1).strip() if match else ""
+    return '\n'.join(match[1].strip() for match in SOURCE_SECTIONS.finditer(text))
 
 
 def cached_languages(root: Path, record: str) -> dict[str, str]:
@@ -87,23 +230,41 @@ def cached_languages(root: Path, record: str) -> dict[str, str]:
     return found
 
 
-def prompt(language: str, quotes=(), terms=(), names=()) -> str:
+# A decision, knowledge entry or principle is titled by what it says, not by a name: its title is prose and is
+# translated (#3142, owner 2026-11-19: «decision 的标题为什么是英文的呢？»). People, organisations and projects
+# are titled by their names, which stay as written.
+STATEMENT_KINDS = ("decisions/", "knowledge/", "principles/")
+
+
+def statement_title(record) -> bool:
+    return str(record or "").startswith(STATEMENT_KINDS)
+
+
+def prompt(language: str, quotes=(), terms=(), names=(), statement=False) -> str:
+    return ("Translate page.md, a Markdown notebook page, into the language tagged "
+            f"`{language}` and write the result to translation.md in this folder. Do not edit "
+            "page.md and do not read anything else. " + _rules(language, quotes, terms, names, statement))
+
+
+def _rules(language: str, quotes=(), terms=(), names=(), statement=False) -> str:
+    """What every translation keeps, for one page (`prompt`) or a batch (`prepare_batch`)."""
     from .runner import language_rules
     # Named one by one: told only the rule, the model still translated “zero-risk things”.
     keep = "".join(f"\n- {quote}" for quote in dict.fromkeys(quotes))
     keep_names = "".join(f"\n- {name}" for name in dict.fromkeys(names))
-    return ("Translate page.md, a Markdown notebook page, into the language tagged "
-            f"`{language}` and write the result to translation.md in this folder. Do not edit "
-            "page.md and do not read anything else. Translate the prose only: add nothing, drop "
+    return ("Translate the prose only: add nothing, drop "
             "nothing, keep every line's Markdown, every link target and every source id like [3] "
             "where it is. Keep every amount, number and currency symbol exactly as written "
             "(`$50,000`, `A$1,200`, `¥300`); never convert or name a currency the original doesn't name. "
             "Keep names of people, organisations, projects, products, repositories and tools exactly as written, "
-            "including lowercase project names. The page's own title and every link text name a thing "
-            "and stay as written. Keep email addresses, URLs, file paths, issue/PR numbers (#2345), "
+            "including lowercase project names. "
+            + ("Every link text names a thing and stays as written; the page's own title is a statement, so translate its title "
+               "(the `# ` line) like the prose. " if statement else
+               "The page's own title and every link text name a thing and stay as written. ")
+            + "Keep email addresses, URLs, file paths, issue/PR numbers (#2345), "
             "version numbers and code spans unchanged; a line that only lists source ids, such as "
             "`Sources: codex:…`, stays exactly as written, label included. "
-            "Keep every privacy label such as [personal] and [sensitive] on the same line, "
+            "Keep every privacy label such as [#personal] and [#sensitive] on the same line, "
             "following the same passage; never add, drop or translate a label. "
             "This page is about the reader's own work. Translate \"the user\", \"the owner\" and \"you\" "
             "referring to the notebook owner as the second person of the target language "
@@ -118,9 +279,9 @@ def prompt(language: str, quotes=(), terms=(), names=()) -> str:
             + " Then reply DONE.")
 
 
-def page_names(text: str) -> list[str]:
-    """The title and link labels are explicit names, including lowercase repositories."""
-    title = re.search(r"^# ([^\n]+)", text, re.M)
+def page_names(text: str, record=None) -> list[str]:
+    """The title and link labels are explicit names, including lowercase repositories; a statement's title is not."""
+    title = None if statement_title(record) else re.search(r"^# ([^\n]+)", text, re.M)
     links = re.findall(r"\[([^\]\n]+)\](?:\([^\n]*?\)|\[[^\]\n]*\])", text)
     return list(dict.fromkeys(([title.group(1)] if title else []) + links))[:40]
 
@@ -149,18 +310,18 @@ def _check_citations(original: str, translation: str) -> None:
                        "exactly as many times as in page.md; nothing was cached. Translate again")
 
 
-def checked(original: str, translation: str) -> str:
-    """Keep headings, sources, privacy labels and reader markers intact."""
+def checked(original: str, translation: str, title_free=False) -> str:
+    """Keep headings, sources, privacy labels and reader markers intact; a statement's title (`title_free`) may change."""
     # A Markdown heading has a space after its hashes; "#1037 was fixed" is prose.
     heading = re.compile(r"#{1,6}\s")
-    headings = [line for line in original.splitlines() if heading.match(line)]
-    translated_headings = [line for line in translation.splitlines() if heading.match(line)]
+    title = re.compile(r"# ") if title_free else None
+    headings = [line for line in original.splitlines() if heading.match(line) and not (title and title.match(line))]
+    translated_headings = [line for line in translation.splitlines() if heading.match(line) and not (title and title.match(line))]
     if translated_headings != headings:
         detail = _count_changes(Counter(headings), Counter(translated_headings)) or "headings are out of order"
         raise RemError(f"The translation changed the page's headings: {detail}; "
                        "keep page.md's headings in their original order; nothing was cached. Translate again")
     _check_citations(original, translation)
-
     def privacy_lines(text):
         return Counter(f"[{tag.lower()}] on line {number}"
                        for number, line in enumerate(text.splitlines(), 1) for tag in PRIVACY_TAG.findall(line))
@@ -189,7 +350,7 @@ def translate(root: Path, record: str, language: str, *, on_run=None) -> str:
     from .config import read_config
     from .runner import ready
     text = Notebook(root).read(record)
-    if (hit := cached(root, record, language)) is not None:
+    if (hit := cached(root, record, language)) is not None and not title_left(record, text, hit, language):
         return hit
     config = read_config(root)
     problem, fix = ready(config)
@@ -216,7 +377,7 @@ def _run_translation(root, record, language, config, text, *, on_run=None):
         on_run(run["id"])
     started = monotonic()
     try:
-        translation = _translate_prose(workspace, prose, task["prompt"], config, run)
+        translation = _translate_prose(workspace, prose, task["prompt"], config, run, title_free=statement_title(record))
         translation = check(task, {"result": translation})
         run["outcome"] = "completed"
         return translation
@@ -229,43 +390,111 @@ def _run_translation(root, record, language, config, text, *, on_run=None):
         shutil.rmtree(workspace)
 
 
+def prepare_batch(root, records, language, *, directory):
+    """One native turn for several pages: each in pages/pN/ with its constraints, each answer
+    in translations/pN.md, each checked and accepted on its own (`check_batch`)."""
+    (directory / "translations").mkdir(parents=True, exist_ok=True)
+    pages = []
+    for number, record in enumerate(records, 1):
+        folder = directory / "pages" / f"p{number}"
+        folder.mkdir(parents=True, exist_ok=True)
+        page = prepare(root, record, language, directory=folder, native=True)
+        pages.append({**page, "id": f"p{number}", "candidate": str(directory / "translations" / f"p{number}.md")})
+    listed = "\n".join(f"- {page['id']}: pages/{page['id']}/page.md -> translations/{page['id']}.md"
+                       + (" (its title is a statement: translate the `# ` line too)" if statement_title(page["record"]) else "")
+                       for page in pages)
+    instruction = (f"Translate {len(pages)} pages into the language tagged `{language}`, each on its own. "
+                   "Each page.md contains only the sections that need translation. For each, read its page.md and the "
+                   "translation-constraints.json beside it (exact quotes, terms and names to preserve), and "
+                   "write its translation to the file named below; do not edit the pages and read nothing "
+                   "else. Each page is checked on its own: one that fails does not hold back the others.\n"
+                   + listed + "\nFor every page: " + _rules(language))
+    return {"root": str(root), "language": language, "directory": str(directory), "pages": pages,
+            "records": list(records), "before": {page["record"]: page["before"][page["record"]] for page in pages},
+            "candidate": pages[0]["candidate"], "prompt": instruction}
+
+
+def check_batch(task, output):
+    """{"translated": records cached, "refused": {record: why}}. Raises only when no page passed."""
+    import json
+    answers = json.loads(output["result"] or "{}")
+    translated, refused = [], {}
+    for page in task["pages"]:
+        if not (answers.get(page["id"]) or "").strip():
+            refused[page["record"]] = f"no translation was written to translations/{page['id']}.md"
+            continue
+        try:
+            check(page, {"result": answers[page["id"]]})
+            translated.append(page["record"])
+        except RemError as error:
+            refused[page["record"]] = str(error)
+    if not translated:
+        ids = {page["record"]: page["id"] for page in task["pages"]}
+        raise RemError("No page of the batch passed: " + "; ".join(f"{ids[record]}: {why}" for record, why in refused.items()))
+    return {"translated": translated, "refused": refused}
+
+
 def prepare(root, record, language, *, directory, text=None, native=False):
     from .languages import owner_languages
     text = Notebook(root).read(record) if text is None else text
-    prose, sources, stamp = _page_parts(text)
+    reusable, _ = _load_sections(root, record, language, text)
+    parts = [words for block in _sections(text) if (words := _words(block))]
+    if parts and title_left(record, parts[0], reusable.get(_section_hash(parts[0]), ""), language):
+        reusable.pop(_section_hash(parts[0]), None)
+    needed = [part for part in parts if _section_hash(part) not in reusable]
+    prose = "\n\n".join(needed) + "\n"
     (directory / "page.md").write_text(prose, encoding="utf-8")
     terms = (owner_languages(root).get("english_terms") or []) if language.split("-")[0] == "zh" else []
-    instruction = prompt(language, quoted_passages(prose), terms, page_names(prose))
+    statement = statement_title(record)
+    instruction = prompt(language, quoted_passages(prose), terms, page_names(prose, record), statement)
     if native:
         from .files import write_json
-        constraints = {"quotes": list(quoted_passages(prose)), "terms": terms, "names": page_names(prose)}
+        constraints = {"quotes": list(quoted_passages(prose)), "terms": terms, "names": page_names(prose, record),
+                       "translate_title": statement}
         write_json(directory / "translation-constraints.json", constraints, readable=True)
-        instruction = prompt(language).replace("and do not read anything else.", "and read only the supplied constraints file as well.") + f"\nRead {directory / 'translation-constraints.json'} for exact quotes, terms and names to preserve."
+        instruction = prompt(language, statement=statement).replace("and do not read anything else.", "and read only the supplied constraints file as well.") + f"\nRead {directory / 'translation-constraints.json'} for exact quotes, terms and names to preserve."
+    if reusable:
+        instruction += '\nThis file contains only changed sections. Translate just those sections, preserving their headings.'
     return {"root": str(root), "record": record, "language": language, "directory": str(directory),
-            "before": {record: text}, "prose": prose, "sources": sources, "stamp": stamp.group(0) if stamp else "",
+            "before": {record: text}, "prose": prose, "reusable": reusable,
             "candidate": str(directory / "translation.md"),
             "prompt": instruction}
 
 
-def check(task, output):
-    original = task["before"][task["record"]]
-    translation = checked(task["prose"], output["result"])
-    translation += ("\n" + task["sources"] if task["sources"] else "")
-    translation += (("" if task["sources"] else "\n") + task["stamp"] + "\n" if task["stamp"] else "")
-    atomic_write(translation_path(Path(task["root"]), task["record"], task["language"]),
-                 f"<!-- co rem translation of {task['record']} sha256:{digest(original)} -->\n" + translation)
+def _finish_legacy_task(task, translation):
+    """A native turn prepared before the upgrade still returns its entire page."""
+    for marker, section in task.get("protected_sections", {}).items():
+        if translation.count(marker) != 1:
+            raise RemError("The translation changed a preserved source section")
+        translation = translation.replace(marker, section)
+    if task["sources"]:
+        translation += "\n" + task["sources"]
+    if task["stamp"]:
+        translation += ("" if task["sources"] else "\n") + task["stamp"] + "\n"
     return translation
 
 
-def _page_parts(text):
-    stamp = STAMP.search(text)
-    body = text[:stamp.start()] if stamp else text
-    sources = re.search(r"^## Sources[ \t]*$", body, re.M)
-    prose, tail = (body[:sources.start()], body[sources.start():]) if sources else (body, "")
-    return prose.rstrip() + "\n", tail, stamp
+def check(task, output):
+    original = task["before"][task["record"]]
+    translation = checked(task["prose"], output["result"], title_free=statement_title(task.get("record")))
+    if "reusable" not in task:
+        translation = _finish_legacy_task(task, translation)
+    else:
+        originals = _sections(task["prose"])
+        answers = _sections(translation)
+        if len(originals) != len(answers):
+            raise RemError("The translation changed the number of sections")
+        sections = dict(task["reusable"])
+        for source, answer in zip(originals, answers):
+            checked(source.rstrip(), answer.rstrip(), title_free=statement_title(task["record"]))
+            sections[_section_hash(source.rstrip("\n"))] = answer.rstrip("\n") + "\n"
+        translation = _render(original, sections)
+    path = translation_path(Path(task["root"]), task["record"], task["language"])
+    _save(path, task["record"], original, translation)
+    return translation
 
 
-def _translate_prose(workspace, prose, task_prompt, config, run):
+def _translate_prose(workspace, prose, task_prompt, config, run, title_free=False):
     from .runner import _add_usage, run_task
     repair = ""
     for attempt in range(2):
@@ -275,7 +504,7 @@ def _translate_prose(workspace, prose, task_prompt, config, run):
         answer = _read_translation(workspace)
         # Only a completed translation's structural errors get one repair turn.
         try:
-            return checked(prose, answer)
+            return checked(prose, answer, title_free)
         except RemError as error:
             if attempt:
                 raise
@@ -329,9 +558,9 @@ def translate_pages(root: Path, language: str, records, say=None, workers=1, *, 
 
 
 def quota_floor(root: Path, config: dict):
-    """The night's own guard for a one-click job: the week's floor kept for the owner's own work."""
+    """The guard for a one-click job: translation stops at the cheap stages' ceiling, past the floor (#3195)."""
     from . import quota
-    return lambda: quota.floor_block(quota.meter(root, config), config["limits"])
+    return lambda: quota.ceiling_block(quota.meter(root, config), config["limits"])
 
 
 # Held while a translate-every-page job runs (the CLI or the Host's), so a second one and the night's
@@ -419,7 +648,8 @@ def in_language(text: str, language: str) -> bool:
 
 def _prose_lines(text, language):
     from .languages import language_of
-    prose, _, _ = _page_parts(re.sub(r"<!--[\s\S]*?-->", "", text))
+    plain = re.sub(r"<!--[\s\S]*?-->", "", text)
+    prose = "\n".join(_words(block) for block in _sections(plain))
     prose = re.sub(r"^```[\s\S]*?^```[ \t]*$", "", prose, flags=re.M)
     base, names = language.split("-")[0].lower(), page_names(prose)
     found, ours, worded = [], 0, []
@@ -441,18 +671,71 @@ def _prose_lines(text, language):
 
 def current(root: Path, record: str, language: str) -> bool:
     """The page reads in `language` now: a current translation, or written in it to begin with."""
-    return cached(root, record, language) is not None or in_language(Notebook(root).read(record), language)
+    original = Notebook(root).read(record)
+    translation = cached(root, record, language)
+    if translation is not None:
+        return not title_left(record, original, translation, language)
+    return in_language(original, language)
+
+
+def title_left(record, original: str, translation: str, language: str) -> bool:
+    """A statement's translation that kept its English `# ` title: it is shown, and waits to be made again.
+
+    #3142 made a decision, knowledge or principle title translatable but kept PROMPT_VERSION (bumping it
+    would show every page in English until retranslated). So the 113 statement translations cached before
+    it stayed current with English titles, and the queue never offered them again (rc34 hunt, #3165:
+    104 of 104 decision translations). Only the title is checked, so nothing else is redone."""
+    if not statement_title(record):
+        return False
+    title = re.search(r"^# ([^\n]+)", original, re.M)
+    theirs = re.search(r"^# ([^\n]+)", translation, re.M)
+    if not title or not theirs or title.group(1).strip() != theirs.group(1).strip():
+        return False
+    from .languages import language_of
+    words = ADDRESS.sub(" ", title.group(1))
+    base = language.split("-")[0].lower()
+    if base == "zh":
+        return not HAN_PAIR.search(words) and bool(re.search(r"[A-Za-z]{2}", words))
+    return language_of(words) not in (None, base)
+
+
+PROSE_CATEGORIES = ("people", "orgs", "projects", "decisions", "principles", "knowledge", "skills")
+
+
+def _has_prose_body(text: str) -> bool:
+    return any(line.strip() and not line.startswith(("# ", "Investigation:")) for line in text.splitlines())
 
 
 def readable(root: Path) -> list[str]:
     """The pages translated at all: not logs (the maps' run records), not the skills catalog's index,
     not pages held for review, services or duplicate installations (census.listed). Sessions, agenda,
-    knowledge and AI-note pages are read, so they are translated (the night always translated notes)."""
+    knowledge and AI-note pages are read, so they are translated (the night always translated notes). A Bot's card
+    is not: it is what the Bot reads, written in the pack's own words (#3707)."""
     from .census import listed, pages
     found = pages(root)
     return [record for record in Notebook(root).list()
-            if record.split("/")[0] != "logs" and record != "skills/catalog/index.md"
+            if record.split("/")[0] not in ("logs", "keys", "bots") and record != "skills/catalog/index.md"
             and (record not in found or listed(found[record]))]
+
+
+def _every_page_records(root: Path) -> list[str]:
+    """Written prose pages counted by the reader's #lang-progress control."""
+    from .census import listed, pages, written
+    found = pages(root)
+    notebook = Notebook(root)
+    records = []
+    for record in readable(root):
+        if "/" not in record:
+            records.append(record)
+            continue
+        cat = record.split("/")[0]
+        if cat not in PROSE_CATEGORIES:
+            continue
+        text = notebook.read(record)
+        is_written = (listed(found[record]) and found[record]["written"]) if record in found else written(text)
+        if is_written and _has_prose_body(text):
+            records.append(record)
+    return records
 
 
 def plan(root: Path, language: str, category: str = "") -> tuple[int, list[str]]:
@@ -466,6 +749,8 @@ def plan(root: Path, language: str, category: str = "") -> tuple[int, list[str]]
 # One translate-every-page job per notebook in this process (the Host the reader talks to).
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
+IDLE_COUNTS: dict[tuple, tuple] = {}
+IDLE_COUNTS_TTL = 10
 
 
 def every_page(root: Path, action: str, language: str = "") -> dict:
@@ -482,6 +767,7 @@ def every_page(root: Path, action: str, language: str = "") -> dict:
             if job["state"] == "running":
                 job["state"] = "stopping"
         if action == "start" and not busy:
+            IDLE_COUNTS.clear()
             job = JOBS[key] = {"state": "starting", "language": _job_language(root, language),
                                "done": None, "total": None, "translated": 0, "failed": 0,
                                "error": None, "stop": threading.Event()}
@@ -494,9 +780,16 @@ def every_page(root: Path, action: str, language: str = "") -> dict:
             if name in ("state", "translated", "failed", "error", "halted")}
     language = job["language"] if job and not language else _job_language(root, language)
     # Counts only: plan's Today-first order reads the whole queue (~5 s on a real notebook).
-    records = readable(root)
-    return {**last, "language": language, "done": sum(current(root, record, language) for record in records),
-            "total": len(records)}
+    state = state_path(root, "translations").parent
+    stamp = (root.stat().st_mtime_ns, state.stat().st_mtime_ns if state.is_dir() else 0)
+    cache_key = (key, language, stamp)
+    cached_counts = IDLE_COUNTS.get(cache_key)
+    if cached_counts is None or monotonic() - cached_counts[0] >= IDLE_COUNTS_TTL:
+        records = _every_page_records(root)
+        cached_counts = (monotonic(), sum(current(root, record, language) for record in records), len(records))
+        IDLE_COUNTS.clear()
+        IDLE_COUNTS[cache_key] = cached_counts
+    return {**last, "language": language, "done": cached_counts[1], "total": cached_counts[2]}
 
 
 def _job_language(root, language):
@@ -525,7 +818,10 @@ def _run_job(root, job):
             return
         claim(root)  # refused, in words, while the CLI is already translating every page
         mine = True
-        total, pending = plan(root, job["language"])
+        pages = _every_page_records(root)
+        allowed = set(pages)
+        pending = [record for record in backlog(root, job["language"], shown=shown_today(root)) if record in allowed]
+        total = len(pages)
         job.update(total=total, done=total - len(pending), state="stopping" if job["stop"].is_set() else "running")
         result = translate_pages(root, job["language"], pending, workers=config["limits"]["workers"],
                                  stop=job["stop"], on_row=counted, floor=quota_floor(root, config))
@@ -540,19 +836,20 @@ def _run_job(root, job):
         # Anything unexpected still reaches the Host's log; the button must not wait on a dead thread.
         if job["state"] not in ("done", "stopped", "failed"):
             job.update(state="failed", error="The translation stopped unexpectedly")
+        IDLE_COUNTS.clear()
         # The reader rebuilds with the new translations and the open page reloads (/rem/version).
         owner_changed(root)
 
 
 def written_pages(root: Path) -> list[str]:
-    """Listed reader pages with prose, including decisions and principles outside the census."""
+    """Listed reader pages with prose, including all three Abstract lifts outside the census."""
     from .census import listed, pages, written
     found = pages(root)
     notebook = Notebook(root)
     return [record for record in notebook.list()
             if (record in found and found[record]["category"] != "sessions"
                 and listed(found[record]) and found[record]["written"])
-            or (record.split("/")[0] in ("decisions", "principles") and written(notebook.read(record)))]
+            or (record.split("/")[0] in ("decisions", "knowledge", "principles") and written(notebook.read(record)))]
 
 
 def _waiting_pages(root):
@@ -604,7 +901,8 @@ def backlog(root, language, *, changed=(), shown=()):
 def attempts_today(root):
     from . import service
     from .config import read_config
-    _, runs = service.runs_today(service.run_logs(root), service.notebook_zone(read_config(root)))
+    from .catchup import limit_runs
+    runs = limit_runs(root, service.run_logs(root), service.notebook_zone(read_config(root)))
     # Summary records describe the same work as their individual translate runs.
     return sum(row.get('runner_attempts', 0) for row in runs
                if row.get('phase') in ('daily-translation', 'translate'))

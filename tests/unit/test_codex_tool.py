@@ -9,7 +9,9 @@ import base64
 import importlib
 import io
 import json
+import os
 import subprocess
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -48,7 +50,7 @@ class FakeServer:
     def start(self):
         self.calls.append("start")
 
-    def close(self):
+    def close(self, force=False):
         self.calls.append("close")
 
     def request(self, method, params, timeout=60):
@@ -1369,6 +1371,31 @@ def test_a_turn_that_runs_out_of_time_says_timeout(tmp_path, monkeypatch):
     assert result["status"] == "timeout" and result["exit_code"] != 0 and "timed out" in result["error"]
 
 
+def test_a_turn_that_runs_out_of_time_is_interrupted_and_its_server_is_gone(tmp_path, monkeypatch):
+    # Real run 2026-11-17: a worker's thread went on editing its task folder for about
+    # 7.5 minutes after the adapter had answered timeout, into the next task's time.
+    deliverable = tmp_path / "out" / "result.md"
+    deliverable.parent.mkdir()
+    record = tmp_path / "requests.jsonl"
+    monkeypatch.setenv("CODEX_CMD", str(FIXTURES / "fake_codex_app_server.py"))
+    monkeypatch.setenv("FAKE_CODEX_RECORD", str(record))
+    monkeypatch.setenv("FAKE_CODEX_SLEEP", "30")
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
+    began = time.monotonic()
+    result = json.loads(codex_module._run_codex(prompt=f"Deliverable: {deliverable}", cwd=str(tmp_path),
+                                                approval="auto", timeout=2))
+    assert result["status"] == "timeout"
+    requests = [json.loads(line) for line in record.read_text().splitlines()]
+    methods = [request["method"] for request in requests]
+    # Interrupted first, while the server can still answer, then archived, then killed.
+    assert methods[-2:] == ["turn/interrupt", "thread/archive"], methods
+    interrupt = requests[-2]["params"]
+    assert interrupt["threadId"] == result["session_id"] and interrupt["turnId"]
+    with pytest.raises(ProcessLookupError):
+        os.kill(int((deliverable.parent / "pid.txt").read_text()), 0)
+    assert time.monotonic() - began < 12
+
+
 def test_refused_approvals_are_counted_not_hidden(monkeypatch):
     # Real run 2026-11-09: the default policy refused the README edit and the
     # envelope still said exit_code 0 with no error.
@@ -1387,3 +1414,37 @@ def test_with_nobody_to_approve_the_default_writes_inside_the_sandbox(tmp_path, 
     assert alone["thread/start"]["sandbox"] == "workspace-write"
     _, watched = _replayed(tmp_path, monkeypatch, agent=_Agent(_IO()))
     assert watched["thread/start"]["approvalPolicy"] == "untrusted"
+
+
+def test_bot_token_provider_reaches_native_thread_config(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    agent = SimpleNamespace(token_provider="studio", current_session={}, io=None)
+    _, requests = _replayed(tmp_path, monkeypatch, agent=agent, model="model-a", approval="auto")
+    assert requests["thread/start"]["config"]["model_provider"] == "studio"
+    assert requests["thread/start"]["model"] == "model-a"
+
+
+@pytest.mark.parametrize("turn_timeout", [False, True])
+def test_rem_archive_timeout_cannot_replace_the_turn(monkeypatch, caplog, turn_timeout):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
+
+    def slow_archive(self, method, params, timeout):
+        assert method == "thread/archive"
+        raise TimeoutError("thread/archive timed out after 10s")
+
+    def slow_turn(*args, **kwargs):
+        raise TimeoutError("turn timed out")
+
+    monkeypatch.setattr(FakeServer, "request", slow_archive)
+    if turn_timeout:
+        monkeypatch.setattr(FakeServer, "run_turn", slow_turn)
+    result = _run(prompt="Review a page")
+    if turn_timeout:
+        assert result["status"] == "timeout"
+        assert "turn timed out" in result["error"]
+    else:
+        assert result["exit_code"] == 0
+        assert result["usage"] == {"input_tokens": 5}
+        assert result["last_message"] == "Hello world"
+    assert "thread/archive timed out" in caplog.text
+    assert FakeServer.last.calls[-1] == "close"

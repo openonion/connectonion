@@ -13,6 +13,93 @@ also available through `co rem --help` and each subcommand's `--help` page.
 Old command names (`unfinished`, `people`, `daily`, `subscribe`, `subscriptions`,
 `unsubscribe`, `route`, `usage`) remain compatibility aliases and print their new name.
 
+## One sentence per to-do
+
+Today and To-do show a short headline in the notebook owner’s reading language. Open
+the row to see its full obligation and citations. Overnight results use the same
+headline. Rows awaiting a headline show their existing text.
+
+```bash
+co rem headlines
+co rem headlines --write
+```
+
+The first command counts rows missing a headline or a suitable active Bot role without calling a model. The second uses
+the notebook’s configured translation model in batches of 16. It saves each complete
+batch, so rerunning picks up the remaining items. New obligations get their headline
+in the night’s page-writing turn. The backfill preserves the original pages.
+
+Waiting on others shows threads with a person or organisation. Session requests
+about a repository or project remain in Memory. Each waiting list folds items
+whose latest activity is older than 30 days under its own Backlog. Overdue and reopened items stay visible.
+
+## Try Task storage in SQLite
+
+Run these commands against a copy of the notebook:
+
+```bash
+co rem --root /path/to/notebook-copy task migrate --sqlite --dry-run
+co rem --root /path/to/notebook-copy task migrate --sqlite --write
+co rem --root /path/to/notebook-copy task verify
+```
+
+After activation, Task changes go to `notebook.db`. Use `co rem task get
+TASK_ID` to read one record, `co rem task schema` and `co rem task put` for
+explicit JSON events, and `co rem task export DIRECTORY` to recover Markdown
+in a new folder. `co rem task backup FILE` takes a checked SQLite snapshot.
+[Task storage and migration](https://github.com/openonion/connectonion/blob/main/docs/rem-task-records.md#try-the-sqlite-task-preview)
+
+## Find your other device through Gmail
+
+On each device, connect the same Google account with `co auth google` and
+keep a distinct ConnectOnion identity. Run `co rem devices scan` on both
+devices, then repeat it on the first device. The command prints the other
+device's full address and the ID of its pending question in the notebook's
+`tasks/<id>.md`. Add `--json` before `devices` for machine-readable output.
+
+The command creates or refreshes an unsent, recipient-free Gmail draft. It
+holds the device name, public key, Google account ID, and last published
+time. A new name or a scan after 12 hours refreshes your own card. This
+preview discovers candidates and records pending questions. Today approval,
+ownership and notebook storage permissions are separate steps.
+
+To remove your announcement, delete the “ConnectOnion REM device card
+(do not send)” draft whose body contains the address printed for your
+own card. Disable recurring scans first. Pending Task records stay local.
+
+### Check devices overnight
+
+Run `co rem devices scan --nightly` once on each Mac or Linux machine that
+should publish a card. Each machine scans at its configured local upgrade
+time plus 15 minutes (normally 01:15). The job runs even on days without
+a new version. A device can find a card while its peer sleeps.
+
+For a live test, confirm the peer address on that device and use a known SSH
+host with noninteractive login. Both machines need this preview. Gmail mode
+checks both signed cards against each machine's Google login and requires
+cards less than 36 hours old. Both machines initiate an encrypted challenge
+over one SSH connection.
+
+```sh
+co rem devices verify <peer-address> --ssh <host> --nightly
+co rem devices nightly status
+co rem devices nightly run
+```
+
+Omit `--nightly` for a single check. Add `--ssh-only` to verify keys without
+mailbox access on a server. The account result then stays unset. Only a
+successful explicit verification can enroll a route. A card cannot choose
+an SSH destination. No check grants admin rights or transfers notebook data.
+
+Use `co rem devices nightly disable` to remove the schedule and all saved
+routes. The latest report stays in `~/.co/device-last.json`.
+
+## Paired project Markdown preview
+
+Use `co rem fleet` to exchange reviewed Markdown for one agreed project
+between two paired devices. A receiving device applies revisions without
+calling a model. See the [preview walkthrough](rem-fleet-preview.md).
+
 ## What it is
 
 **co rem enables decentralized context flow.** It connects context from your
@@ -27,7 +114,17 @@ On macOS, one-page agent tasks also receive a **Recently read** index from the d
 Chrome profile: visits in the last 30 days matching the subject's name, domain
 or GitHub repository. Titles and URLs are leads. A relevant page must be fetched
 with `co fetch <url> > web/<slug>.md` and registered in `web/sources.json` before
-its content can be cited. The index itself opens no pages and makes no network
+its content can be cited. An address registered without its scheme
+(`example.org/team`, `www.example.org`, `//example.org/team`, or one wrapped in
+spaces or `<>`) is read as `https://…`; it used to refuse the page and cost a
+whole repair turn (474 s and 2.98M tokens on 2026-11-16, #3083). Anything else
+that is neither an HTTP(S) URL nor a native source ID is refused by entry:
+"Research captures need an HTTP(S) URL or a native read-only source ID: entry 2
+of web/sources.json (file team.md) has "search: …"; write the page's exact
+address as "url": "https://<host>/<path>" …", and an entry that is neither
+(a `file:` id) is to be removed. That refusal goes back to the writer for a
+repair turn like any other review finding; it used to fail the page outright
+(610 s on 2026-11-16, with no repair). The index itself opens no pages and makes no network
 requests; the existing LinkedIn restriction still applies. It shows up to 50
 distinct URLs, newest first, with repeated visits collapsed. Profile/resource
 links match that specific page; an explicit website or organisation domain
@@ -130,7 +227,7 @@ were detected from your sent mail and typed sessions or set in config. Use
 `co rem init --languages zh,en` to set them before mapping, or
 `co rem config set languages zh,en` (your list, as init prints it) to change them
 later; `languages en` keeps English only. English remains the
-canonical writing language. After tidying and drawing decisions and principles,
+canonical writing language. After tidying and drawing decisions, knowledge and principles,
 init translates every listed, written page into your first non-English language,
 even when English is first in the list. Mapped-only stubs and the skill catalog
 index are excluded. `--no-translate` skips this last step; `--no-investigate`,
@@ -264,8 +361,9 @@ names in old help text, such as `people/elodie.md`, are not built-in records.
 co rem investigate          # What is left to investigate, by category; no model
 co rem investigate PAGE    # One page; a page refused before is retried on the same sources
 co rem investigate me --quick --days 5  # Bounded first pass; disclose uncovered sources
-co rem open                 # Open a fresh snapshot of the notebook in your browser
-co rem sync --dry-run       # Inspect pending metadata, without running a model
+co rem open                 # Open the local HTTP reader in your browser
+co rem collect --dry-run    # Inspect pending metadata, without running a model
+co rem collect              # One batch of new material only
 co rem sync                 # One update: new material, then at most one unfinished page
 co rem logs                 # Inspect results, partial coverage and failures
 ```
@@ -275,7 +373,7 @@ what is missing; unknown usage remains **Unknown**, never zero. Results end
 with a copyable `Next:` command, including the selected root and shell quoting.
 Use `co rem --help` as the workflow guide: it gives task selection,
 observed inputs, expected results, source/quality checks and recovery before
-the command inventory. `init --help`, `investigate --help` and `sync --help`
+the command inventory. `init --help`, `investigate --help` and `collect --help`
 explain their full workflow as well as options. The overview and group help
 share one implementation, so human and agent guidance cannot drift separately. Root and JSON flags belong **before** the subcommand:
 
@@ -292,7 +390,7 @@ Piping human output does not hide the next step. Grouped help covers:
 |---|---|
 | Map and investigate | `init`, `investigate`, `map-skills`, `scan`, `stub` |
 | Browse | `open`, `list`, `show`, `search`, `status` |
-| Update and review | `sync`, `capture`, `reflect`, `reflections`, `propose`, `review`, `abstract` |
+| Update and review | `collect`, `sync`, `catchup`, `capture`, `reflect`, `reflections`, `propose`, `review`, `decisions`, `abstract` |
 | Sources and background | `sources`, `sources add`, `sources remove`, `start`, `stop` |
 | Settings and diagnostics | `config`, `config set`, `logs`, `doctor` |
 
@@ -396,21 +494,40 @@ The reader calls these **skill-name matches**: invocation attempts in coding
 sessions matched by name. `Run evidence` counts retained evaluation attempts
 separately; it may show zero even when coding sessions contain name matches.
 Neither count proves that this installed version ran or that the task succeeded.
-The Skills page answers two questions at a glance. **Most used** shows up to
-eight skills as cards, ranked by their skill-name match count over the usage
-window (ties by the latest date), each with one line of what it does and "N
-matches in 180 days · last date"; the cards say what the number is, so
-the section has no caption. Everything else is an index grouped by name
-family (Lark, LinkedIn, co …; a family of fewer than three skills in all goes
-under Other) that fills the width; a strip of family names above it moves to
-each group and focuses its heading. Cards and rows keep the "last night" marker
-for a page last night's pass rewrote and "N installed copies" when the skill is
-installed in more than one place. Each skill's line is the first
-clause of its description, in the reader's language when the skill has its own
-text in it or a translation is cached; otherwise the original. A skill with no
-description at all is named once on a quiet line at the end ("1 skill has only
-a name: …") instead of being listed. The page has one filter, sized like the
-other directory filters. A skill page keeps the match details, scope
+The Skills page is one table, the same one People and Organisations use
+(#3094): a row per skill, one line high, with **Skill**, **What it does**,
+**Family**, **Last used** and **Times used · 180 days**. Headers sort,
+**Columns** hides a column, and a row opens the skill's page.
+
+- **Family tabs** sit above the table: **All** first, then each name family
+  with its count (Lark, LinkedIn, co …; a family of fewer than three skills
+  goes under **Other**), the largest first. A tab shows only that family, and
+  the choice is in the address (`#c=skills&family=Lark`), so Back and a
+  bookmark return to it.
+- **Views** beside the page's name re-order the table in one click: **Most
+  used** (the default: times used, ties by the page's latest date), **Recently
+  used** (`&v=recent`) and **By family** (`&v=family`: every family under its
+  own sub-head with its count, the busiest skill first). A header click still
+  sorts inside the view you are in.
+- **The finder** (*Find among N skills…*) filters within the current tab, on a
+  skill's name, its line and its page; Enter opens the first match.
+- **Last used** is in words (*Yesterday*, *3 weeks ago*, *2 months ago*; the
+  date is one hover away) and **Never** in grey for a skill with no match in the
+  window. **Times used** is the skill-name match count over the usage window,
+  which its header names (as People's *Messages · 90 days* does); there is no
+  caption about how the count is made.
+- There are no **most used** cards any more: with Most used as the default view
+  the first eight rows are those eight skills, and two rows of cards pushed the
+  table below the first screen at 900 px.
+
+Each skill's line is the first clause of its description, in the reader's
+language when the skill has its own text in it or a translation is cached;
+otherwise the original. A skill with no description keeps its row with that
+cell empty. A row keeps the "last night" marker for a page last night's pass
+rewrote and "N installed copies" beside the name when the skill is installed in
+more than one place. On a phone the tabs are one row that scrolls sideways and each skill
+is two lines: its name with last used and times used at the right, then its
+line. A skill page keeps the match details, scope
 explanation and usage bar, and names where the skill lives in words (Claude
 Code, Codex, shared agent skills, ConnectOnion) with an "Open SKILL.md" link.
 
@@ -473,42 +590,652 @@ second shell implementation would duplicate behavior.
 Group options precede the command: `co rem --root /path/to/rem --json list`.
 Every command returns a next command, including in JSON and through a pipe.
 
+The five stages of a REM day are:
+
+| Stage | Verb | What it does | Background runs it (scheduled sync / exec / in-session next) | Budget it spends |
+|---|---|---|---|---|
+| Collect | `co rem collect` | Read one batch of new mail and coding sessions into the notebook; no later stages. | Yes / yes / yes | Source reads are model-free; extraction uses the daily call cap. |
+| Investigate | `co rem investigate` | Fill pages from originals: people, organisations, projects, session summaries, same-person checks and reply drafts. | Yes / yes / yes | Investigation's weekly points and usage floor; background daily call cap. |
+| Deepen | `co rem deepen` (one page: `enrich`, `muse`) | Follow unfollowed leads, then think a page through. | Yes, after the round / yes, once a round: after its first portion of investigation, or after the round when it had none / no: single tasks use the session's own model and cannot run an hour-long slot; the `codex_exec` launcher runs the slot when a turn ends | Separate weekly deepen points, usage floors, page count, workers and slot time. |
+| Abstract | `co rem abstract` | Decisions, settled knowledge and experience, then principles, out of notebook pages. | No separate abstract round in legacy sync / yes / yes | Background daily call cap and `limits.abstract_rounds_per_night`; manual write ignores the nightly cap. |
+| Translate | `co rem translate` | Put changed pages into the owner's language; last in the intended day because earlier stages change pages. | Yes / yes / yes; a `daily-translation` round only translates | Separate daily translation cap; model-provider allowance. |
+
+`co rem collect` reads one batch, not until caught up. The default ceiling is
+40 items (`limits.extract_items_per_batch`) from one source, with an additional
+input character bound. Sources rotate between batches. Mail takes whole
+correspondents by their oldest queued mail; a correspondent larger than a batch
+is sliced oldest first. Run `co rem collect` again for another batch.
+The result reports known mail still waiting and a copyable next command.
+As on the existing batch path, approved coding sessions are also imported and a
+stalled init mail archive can resume for up to five minutes across approved
+mailboxes. These reads are outside the extraction batch; `--source` scopes that
+batch, not this existing housekeeping.
+
+Mail `progress.json` → source → `pending` contains message metadata already
+listed but not yet successfully processed in a batch. It is not a count of all
+unread mail in the mailbox or of unlisted sessions. Automated senders excluded
+by the subscription never enter this queue; deleted messages are removed on a
+404. Disabled or unapproved sources retain their queue but are reported as held,
+separately from waiting mail. `--with` leaves other correspondents in place.
+Read failures, a daily call cap, and an input that cannot fit can delay progress;
+there is no age expiry for queued mail. Existing local corrections and captured
+material take priority over source batches, so a sustained local backlog can also
+delay mail. Rejected page material is retained in
+refusal state after a successful batch advances its mail queue.
+In the native round a batch's page that is parked (refused twice for one reason,
+or three times) does the same: the batch's scan point is saved, and the parked
+page keeps that batch's material in the refusal ledger for its retry, so one
+page that cannot pass its claim audit no longer sends the same mail through
+extract and maintain every round (2026-11-16: 40 mails read five times in a
+day, the scan point nine days behind). A batch is still left unsaved when its
+extract task or any task that is not a parked page is discarded; then the
+batch's run record carries `progress_not_saved` with the reason, and
+`co rem status` says for that mailbox `read <date>, but its progress was not
+saved (<reason>); the same mail is read again next round` instead of "not read
+since".
+
+Compatibility command `co rem sync`: Collect, then investigate what is unfinished;
+use co rem collect for new material only, co rem catchup for a whole day.
+Its existing options and behavior remain, including installed schedules calling
+`co rem sync --scheduled` and the batch-only `--source` / `--all` paths.
+
+The stage order above describes the day. The current native round preserves
+its trialled order: collect, new same-person checks and reply drafts, then
+investigation in portions of 2 turns. Between two portions the other stages
+take their turn: one session summary, one Abstract round, then translation's
+share (`translation_share`: a tenth of the pages waiting, at least 10). After
+the queue come the remaining session summaries and Abstract rounds, the
+same-person checks and the closing translation, which goes on until no page
+waits.
+
+Cheap stages are finished, not rationed (owner, 2026-11-17: "translation and
+summaries cost little; there is so little content, it should all be done").
+Measured on a real notebook: a translation turn takes 11 to 83 seconds and 9 of
+9 were accepted first try; a session summary takes 24 to 57 seconds; one
+deepen turn takes 9 to 35 minutes. The closing translation used to take one
+share (a fiftieth of the backlog) and the round took five session summaries,
+so four nights translated 9, 8, 9 and 0 of some 350 waiting pages. Now a round
+summarises up to `limits.summaries_per_round` sessions (40) and translates
+until nothing waits. What still ends it: every page is tried once a round, a
+failing translation parks only its page, two faults in a row stop the round,
+the Codex usage floor stops every model call, and a round translates at most
+`limits.translations_per_round` pages (400), so a night always ends; at the
+measured times 400 turns are about 1 to 9 hours, typically 4. When that bound
+leaves pages waiting the night's line says how many. A round with nothing to
+investigate (or with investigation held by its weekly budget) starts its
+deepen slot once the closing translation has begun and the night has produced
+something, and does not wait for the last page.
+
+Every stage produces early in a night, not only at its end (owner,
+2026-11-16). One investigation turn measured 20 to 60 minutes on a real
+notebook and a 3-hour catchup night completed one page. With portions of 8
+turns and everything else after the whole queue, Abstract and Deepen were 4 to
+12 hours into a night, and any night that was cut short (a deadline, the quota
+floor, two faults in a row, the 3-hour turn) left them at 0. Now a night that
+stops after its first portion has already served a session summary, an Abstract
+round and a translation share, and has run its deepen slot.
+
+Whole-round background runners (`co rem exec`, `co rem catchup`, the
+`codex_exec` launchd entry point, and scheduled sync) run the unchanged
+`depth.slot` once per round. `co rem exec` and catchup run it between two
+tasks as soon as the round's first portion of investigation is done: after
+that portion's Abstract round and before its translation turns, so the order
+is Investigate, Abstract, Deepen, Translate. The `codex_exec` launcher cannot
+run it inside a turn (the session's own model is driving single tasks), so it
+runs it when a turn ends, whether the turn finished, was stopped or reached its
+three hours, once the first portion is done. The page under investigation and
+the page of a task left pending are left out of that slot: deepening them
+would change the page under its own draft. A round with no investigation
+portion (nothing to investigate) keeps the slot where it was, after the round
+completes, and there it still needs a night that wrote, translated or drafted
+something. The early slot does not ask that: a night that served a portion is
+working, and its first page may be an hour from written. Either way a round
+has one slot: the one that ran early is the one a completed round reports.
+Pages deepened await the next translation pass.
+Legacy scheduled sync keeps its existing collect, investigation and translation
+round, then deepens. A busy, not-due or translation-only round, and a round
+that stopped before its first portion, do not start a deepen slot; at the
+Codex usage floor the slot starts no page, as before.
+`co rem catchup` reuses exec, including that same slot, once per night; it
+does not add another slot. In-session `next` / `submit` keeps handing single
+tasks to the session's model and never deepens.
+
+Every stage gets its share of a night, so one long queue cannot keep the
+later stages from running (owner, 2026-11-16: a queue of 333 investigations
+against a weekly budget for 60 to 90 left Abstract and Deepen at 0 after eight
+catchup runs). A night is the schedule's night (noon to noon) or one
+`co rem catchup` night:
+
+| Stage | A night's share | Setting |
+|---|---|---|
+| Investigate | 12 pages: people, projects, organisations, older pages, retries and your own page | `limits.investigations_per_night` |
+| Investigate, skill pages | 3 pages, counted on their own and served after the others | `limits.skill_pages_per_night` |
+| Abstract | 6 rounds of up to 20 decision lines: one between every two portions of investigation, the rest after the queue | `limits.abstract_rounds_per_night` |
+| Deepen | 3 pages in the round's one slot, after the first portion of investigation | `limits.depth_pages_per_slot` |
+| Session summaries | 40 a round: one between every two portions of investigation, the rest after the queue | `limits.summaries_per_round` |
+| Translate | a tenth of the backlog (at least 10) between every two portions of investigation; after the queue, every page that waits, up to 400 a round | `limits.translations_per_round` |
+
+Only a page that was handed to the model uses the share: one that is parked,
+set aside for a stopped mailbox or found to have nothing new does not. A page
+already open keeps going until it is written, however many rounds it takes.
+When a share is used, the round goes on to what is left of session summaries
+and Abstract, the same-person checks and Translate, and completes; Deepen has
+run by then, after the first portion. The pages that
+did not fit are not lost: they are saved in `.state/investigation-waiting.json`
+and the next round puts them back in the queue. A page the round lists again
+keeps the place that round gives it; a page only the waiting list remembers (a
+person whose new mail predates the last round) leads, so the backlog cannot
+push it back for weeks.
+The night's line and status say it in words, as work that waits and not as a
+failure: `12 of tonight's 12 investigations done; 319 wait for later nights`.
+The two investigation shares ration expensive work. `limits.summaries_per_round`
+and `limits.translations_per_round` are not rations: their defaults are above
+what a notebook has waiting, and they exist so that a round has a stated end.
+`limits.translations_per_day`, which D-104 retired, capped a day at a few
+pages; `limits.translations_per_round` replaces it as that upper bound. The
+weekly budgets and the Codex usage floor still apply on top.
+
+A weekly budget holds its own stage and no other (owner, 2026-11-16: a catchup
+night ended at "investigation has used 35 of its 35-point weekly budget" with
+Abstract, Translate and Deepen not run, while the Codex week was at 37%):
+
+| What is spent | What waits | What still runs |
+|---|---|---|
+| `limits.investigation_quota_points` (35) | New investigation pages and the same-person checks. A page already open is finished. | Collect and reading the batch into pages, reply drafts, session summaries, Abstract, Translate, Deepen |
+| `limits.depth_quota_points` (30) | Deepen | Everything else |
+| `limits.quota_floor_percent` (the Codex week at 90%) | Every step that calls the model, except the cheap ones in the next row | Collect without the model, the calendar, the day plan, Translate, Tag and tag pages |
+| `limits.cheap_ceiling_percent` (the Codex week at 97%) | Translate, Tag and tag pages too | Collect without the model, the calendar and the day plan |
+
+A spent investigation budget works like a used share: the pages wait in
+`.state/investigation-waiting.json`, the round goes on to its other stages and
+completes, and the night's line and the Investigate line of `co rem status` say
+`investigation is waiting for its weekly budget (35 of 35 points used; the Codex
+week resets Wed 18 Nov 22:00); 40 pages wait`. It is not a stop reason, for
+`co rem exec`, the schedule or `co rem catchup`.
+The investigation budget counts investigation pages and same-person checks,
+by hand or scheduled. Abstract rounds are not counted against it (they were,
+while they ran inside the round, and never when run by `co rem abstract`);
+batch extract and maintain, session summaries, reply drafts and Translate
+never were. Those are bounded by the daily call cap
+(`limits.runner_calls_per_day`), `limits.abstract_rounds_per_night`,
+`limits.summaries_per_round`, `limits.translations_per_round`, and the floor.
+`co rem status` and that budget hold use one number: the points counted from
+the run logs when status is asked, not the sentence a past round saved.
+
+`co rem status` keeps its existing status card and adds five stage lines in the
+order above. Each says what is waiting (a count) and when that stage last ran
+in the notebook's timezone (a date or `never`). Counts come from saved source
+metadata and the existing investigation, deepen, captured-decision and
+translation queues; investigation counts distinct pages awaiting writing, session
+summaries, same-person checks or reply preparation; collection counts listed mail waiting from enabled, approved sources. Disabled
+or unapproved source queues are shown separately as held; unlisted mail and
+sessions are not counted. Collection dates include batch receipts inside native
+daily rounds as well as standalone batches, and ignore empty checks. A stage's sentence that would pass 80 columns
+breaks after a `;` and continues two spaces in on the next line (the Abstract line's page counts, the Investigate
+line's shares). The same rows are under `stages` in `--json`, each sentence whole in `text`; `calendar` and
+`day_plan` carry the calendar line and the day plan line beside them.
+
 | Command | Behavior |
 |---|---|
 | `co rem init` | Discover sources and map pages, then use the configured model to investigate your page, all eligible people, queued projects, pending mapped organizations and installed skills, recent first. `--no-investigate` explicitly stops after the map. |
 | `co rem scan people --days 150 --min-mails 1` | Enumerate correspondent signals from Gmail/Outlook; no model. Repeat `--mine <address>` for own addresses. |
 | `co rem scan orgs --days 180 --min-people 2` | List work domains that two or more people write from — where an organisation page earns its place. No model. |
 | `co rem scan projects --days 150` | Enumerate session working directories and local Git repository identities; no model. |
-| `co rem import sessions --days 30` | Agent sessions: one page per Codex or Claude Code conversation you typed in, under `sessions/`, linked to the project whose folder it ran in (a worktree counts as its repository). Your typed messages and the final reply, with what the session produced (pull requests, commits, branches, changed files). No model. Automation, harness prompts, subagents, `/tmp` probes and REM's own runs stay out; init and sync run it. |
+| `co rem import sessions --days 30` | Agent sessions: one page per Codex or Claude Code conversation you typed in, under `sessions/`, linked to the project whose folder it ran in (a worktree counts as its repository). Your typed messages, the agent's reply to each (its last words before your next turn, text only: 1,500 characters a reply, 60,000 a page, and the page says so when it cut something) and the final reply, with what the session produced (pull requests, commits, branches, changed files). No model. A turn you sent from the desktop or phone app counts as typed. Automation, harness prompts, compaction summaries, subagents, `/tmp` probes and REM's own runs stay out; five or more one-turn sessions in one folder that open with the same line (a program's job) are one page that says how often it ran, and pages written for the other runs move to `.state/archived/`. init and sync run it. |
 | `co rem import sessions --summarise` | Also ask the configured model, eight sessions per turn, for each session's title, summary, topic tags, outcome, your decisions (kept only when quoted word for word) and open follow-ups. `--limit` caps it (default 40). The reader's **Agent sessions** list searches and filters them. |
 | `co rem stub person "Alice" --email alice@example.org --handle 艾丽丝` | Create the canonical person skeleton if absent. |
 | `co rem stub org "UNSW" --domain unsw.edu.au --person people/rowan-ashdown.md` | Create an organisation skeleton; `People here` holds links, not copies. |
 | `co rem stub project "Aurora" --path /path/to/repo` | Create a project skeleton. |
 | `co rem list people --aliases` | Existing identity roster: page, title, aliases, addresses, relationship summary. |
 | `co rem list people --review` | Pages held for review: titled by an address the owner never wrote to, or only ever wrote to. |
-| `co rem investigate people/alice.md` | Read the existing page, gather sources, digest oversized material, fill that same page through the Skill. |
+| `co rem investigate person "Alice Ng"` | Name the kind, then the page (title or alias, case and spaces ignored; two matches are refused with both names). Read the existing page, gather sources, digest oversized material, fill that same page through the Skill. `org`, `project`, `skill`, `decision` work the same way. |
+| `co rem investigate tag "AI Agent"` | Write or append that tag's page (`knowledge/<tag>.md`) from every page carrying it; `topic` is the same word. `co rem investigate tags` does every due tag page ([details](rem-tags.md)). |
 | `co rem investigate` | What is left to investigate, by category, most useful first. No model. |
 | `co rem investigate people --limit 3` | Investigate the next three people, the last 14 days' correspondents first (`--recent-days`): a person investigated before reads only the mail since then ([details](rem-people-pages.md)). `--list` prints the order and the cost and runs nothing. `projects`, `orgs`, `skills` take unfinished pages, most mail or sessions first. |
 | `co rem investigate me` | Fill your own page from what you sent and your coding sessions of the last 30 days. |
 | `co rem enrich people/alice.md` | Follow the leads a page has not followed — links, attachments, older threads — and add what they establish. One model turn with the `rem-enrich` Skill, the page's cited originals and a reading ledger of every source the saved archive holds about the subject (no live mailbox query). Prints the lead list: followed, open, blocked. [Details](#deepen-one-page-enrich-and-muse). |
 | `co rem muse people/alice.md` | Think one page through: ask many questions, study the five best, write only on insight. One thread of seven resumed turns with the `rem-muse` Skill. [Details](#deepen-one-page-enrich-and-muse). |
 | `co rem deepen --pages 2` | Deepen the highest-value thin pages, one enrich then muse round each, within a separate weekly budget. [Details](#deepen-over-time-co-rem-deepen). |
-| `co rem abstract` | Run rem-abstract over existing notebook evidence. |
+| `co rem decisions` | Count decision and principle pages, captured lines waiting, written lines, merges, refusals, missing answers and skips. No model; no writes. |
+| `co rem abstract [--rounds N]` | Write decisions, then knowledge learned across notebook pages, then principles for recurring reasons. Continues until nothing unattempted is left, two empty rounds occur in a row, or N rounds finish. |
+| `co rem catchup [--nights N]` | Run exec, including its single deepen slot, which runs after the night's first portion of investigation (2 turns) and that portion's Abstract round, so a night that is cut short has still abstracted, deepened and translated. `--nights` repeats the whole round back to back. Calls the configured model. A night with deepen can take an hour or more. Each night gets fresh limits; weekly budgets and the Codex usage floor still apply. Prints each night's counts, including pages deepened and why none, then totals and `co rem open`. Investigates up to `limits.investigations_per_night` pages (12) and `limits.skill_pages_per_night` skill pages (3) a night, with Abstract, Deepen and Translate taking their turns between portions of investigation; the night's line says how many pages wait for later nights. Session summaries (up to `limits.summaries_per_round`, 40) and translation (every waiting page, up to `limits.translations_per_round`, 400) are finished in the night, not rationed; the line counts both and says how many translations wait when the bound was reached. A spent weekly investigation budget holds only investigation: the night still reads the batch, summarises sessions, abstracts, translates and deepens, and its line says investigation is waiting and when the week resets. At the Codex usage floor before any night ran it still collects new mail and sessions and saves the calendar and day plan, with no model call, and says which stages wait. A page whose candidate review keeps refusing is retried with the refusal, then parked: the night goes on, and its line and the totals say how many pages were parked, each cause with its count (three at most) and where the candidates are kept. A task an earlier stopped run left pending is resumed the same way, and so is a task that cannot be settled (its worker submitted it itself, its inputs changed, its turn timed out): it is parked with the error in words and the night goes on. An error that stops the round (the runner cannot run, the lock is held elsewhere) ends that night and starts no further one, after the night's line and the totals with the reason. One run at a time holds a notebook: catchup, `co rem exec` and the scheduled background turn take the same lock (`.state/exec-turn.lock`) for their whole run, and the kernel releases it when the process ends, a deadline's exit 75 included. Started while another holds it, catchup prints `Another REM run holds this notebook (the scheduled background turn, co rem exec or co rem catchup), so this run started nothing. Run it again when that one has finished; co rem status shows the turn in progress. No night was counted.` and exits 1; `co rem exec` prints the same sentence and exits 0; a scheduled fire writes it to the scheduler log, exits 0 and tries again at the next fire. Exit 0 when it finished or a limit stopped it, including a night that parked pages; 1 on a busy or failed round, or when another run holds the notebook. Leaves schedule times unchanged. |
 | `co rem history [--archive]` | Inspect or archive older internal Codex investigation traces, keeping ordinary, pinned, active and recent chats. |
 | `co rem start` | Print the source/model/schedule summary (a diff after changes), then proceed in a terminal. First approval runs a bounded sync and installs upkeep; after `stop`, resume without a batch. Use `co rem sync` for an update now. Noninteractive runs ask nothing; new consent needs `--yes`. |
 | `co rem start --yes` | Explicit noninteractive consent for start. |
 | `co rem stop` | Remove that notebook's background job; preserve pages and progress. |
+| `co rem models` | Which model providers REM can reach — Ollama, the managed `co/` models, OpenAI, Anthropic, Gemini, Groq, OpenRouter, xAI, Mistral — the endpoint each answers on, the models each holds (Ollama with parameter count, quantisation and context), and the one command that connects one that does not. Reads only. `co rem config set models.levelN ollama/<model>` then saves under runner `coai` and is refused, with the fix, under `codex` or `claude-code`. |
 | `co rem sync` | The whole update: one batch of new material; then the day's first run investigates unfinished pages, most recent first, and every later run updates only the people and projects with something new. What the schedule runs (`sync --scheduled`). |
-| `co rem sync --source codex --dry-run` | Pending metadata only; no model or source body reads. |
+| `co rem collect [--source NAME] [--with ADDRESS] [--dry-run]` | Read one batch of approved new material only, using the existing extraction/page updates. No investigation, deepen, abstract or translation. Dry run reads metadata only. |
+| `co rem map [people\|orgs\|projects\|knowledge] --source NAME [--dry-run]` | Make pages for what one source holds, without a model (#3331). Each source yields its own kinds of page: gmail/outlook people and orgs, wechat people, codex/claude-code projects; `co rem sources` lists them. A person already on a page from another source gets the new handle on that page; nothing is removed or rewritten. A kind the source doesn't yield is refused (exit 2, nothing written). `co rem map people` maps people from every enabled source. Next: `co rem investigate people --source NAME --new`. |
+| `co rem map devices [--dry-run]` | Preview or write private device pages and their matching policies for this machine and devices named by local SSH files. No SSH connection or model call. `co rem init` runs the same discovery during its map stage. Open **Devices**, choose a device, and review its **Policy**. [SSH discovery and device policy](../rem-policy.md#review-a-discovered-device) (#3506, #3542). |
+| `co rem investigate people --source NAME [--new\|--existing\|--all] [--limit N] [--list]` | Investigate the people pages one source reaches by handle, never-investigated pages first; an investigated page is appended to (#3105). |
+| WeChat catchup (#3745) | A direct chat that matches one eligible person by saved handle can update their existing page even if the messages omit their name. Group chats and shared handles do not select a person automatically. Run `co rem catchup --nights 1` to resume. A saved checkpoint can include a page still waiting for review. Its retry keeps the original messages. New messages must first sync to WeChat on this Mac. |
+| Adding a source onboards it (#3331) | `co rem sources add NAME` maps an approved source at once. Each night maps the local sources that grow on their own (WeChat contacts). A widened source (`--since`, `--chat`, `--project`) is mapped again. The people pages it made, or gave a new handle, go first in the investigation queue until investigated; a page investigated before is appended to. `co rem sources` and `co rem status` show per source when it was mapped, what it made and what still waits. Mail and coding sources are also mapped by `co rem init` and `co rem map`, not at night: a mail map is a 180-day metadata scan over the network. |
 | `co rem sources add codex --project /path/to/repo --since 30d` | Save a scoped source choice. |
 | `co rem sources add whatsapp --chat <id>` | Read one WhatsApp chat (group or person) from the files `co whatsapp listen` keeps; ids from `co whatsapp chats`. Repeat per chat; the next `co rem start` prints the diff and proceeds in a terminal. `co rem sources remove whatsapp --chat <id>` stops one chat. |
 | `co rem sources remove codex` | Disable that source. |
 | `co rem list people` / `show people/alice.md` / `show harbour` / `search Alice` | Inspect Markdown without model calls. |
-| `co rem status` / `sources` / `config` / `logs` / `logs --usage` / `doctor` | Inspect configuration, progress, diagnostics and reported usage. |
-| `co rem open` | Open the live reader served by `co ai` on this computer, from the page saved at the last render, so it opens at once. When no `co ai` answers and a saved page exists, that page opens immediately while `co ai` starts in the background; the next `co rem open` is live. Only a `co ai` of the installed version serves the reader; see [Which server serves the reader](#which-server-serves-the-reader). |
+| `co rem status` / `sources` / `config` / `logs` / `logs --usage` / `doctor` | Inspect configuration, progress, diagnostics and reported usage. Status also reports Collect, Investigate, Deepen, Abstract and Translate in order, with waiting counts and last-run dates (or never); JSON uses `stages`. When the last night used its share of investigations, the Investigate line says so and how many pages wait for later nights. While pages wait for translation, the Translate line says how many a round translates at most (`limits.translations_per_round`). |
+| `co rem open` | Open the live reader served by `co ai` on this computer, from the page saved at the last render, so it opens at once. Prefers stable local port `18765` (stepping up if busy) and focuses an existing local REM browser tab on macOS before opening another. When no `co ai` answers, it waits for the local HTTP Host to start. A genuine startup failure explains why a saved snapshot is shown. Only a `co ai` of the installed version serves the reader; see [Which server serves the reader](#which-server-serves-the-reader). |
+| `co rem open --morning` | Safe daily morning open: runs only in an active local graphical session with an initialized notebook, deduplicates to at most once per local calendar day, and skips opening a second tab when a reader tab is already active. |
+| `co rem upgrade [status\|run\|enable\|disable\|morning]` | Manage staged overnight upgrades and the optional morning reader schedule. REM rebuilds an incompatible derived index before publishing the reader cache and switches its owned Host on the same port when idle. Use `status` to check the nightly job and preparation failures. Upgrades apply to eligible uv tool installations. |
 | `co rem open --local` | Open the saved self-contained HTML page (a `file://` link, works offline). A notebook changed since that page was rendered still opens at once; a newer page is built behind it and the next open shows it. The very first open renders once, synchronously. |
 | `co rem open --live` | Open the live view in O Chat, read from your `co ai` Host over OIP. Reuses an online Host or starts `co ai` automatically in the background, without channel listeners or an extra chat tab; the Host `co rem` started before an upgrade is replaced first. Opens live REM only after readiness; failure names `.co/rem-live-host.log` and labels the snapshot fallback. Default notebook only; `--no-launch` still starts the Host but only prints the URL. |
+| `co rem open --live --pair` | For a phone or browser that O Chat shows as "not allowed on this Host": prints the live link with a one-time code in its fragment, and a QR code. Opening it there makes that browser an administrator of this Host; the code works once, for 10 minutes. Opens nothing on this computer. Undo with `co trust admin remove ADDRESS` (#3699). |
 | `co rem open --no-launch` | Print the page without opening the browser. |
+
+The local HTTP reader waits for its Host to start and refreshes `live.html` and
+`data.json` without building an offline `file.html`. Use `--local` when you want
+that self-contained snapshot. Thread marks and language requests save immediately
+without rebuilding the notebook; translation progress polls only while a job runs.
+
+If the saved live build is at least 30 minutes old or comes from a previous day in the
+notebook’s time zone, its first screen is dimmed and dated. The page swaps to the fresh
+build when it arrives. An O Chat snapshot shows its build time at the top. A completed
+background turn requests a new owner snapshot even when the local reader is closed.
+
+**Waiting on you** in Home, To-do, the owner snapshot and `co rem status` uses one
+grouped list. In a shared or public view, the count includes its scope, for example
+**31 of 43 · 12 hidden**. Home and To-do keep old obligations under **Backlog**. A due date
+takes precedence, followed by an explicit event date and then the last known activity. Items over 30 days old
+move into the collapsed group. Automated notices and identified sales pitches also leave
+the obligations list. An **already handled** finding closes all copies of the item
+with a **Marked done by REM** entry. **Undo** reopens it.
+
+Source health uses the mailbox header ledger’s `through` time and includes enabled,
+consented Codex and Claude Code sessions. Status JSON reports `mail_backlog` separately
+when at least 100 listed messages are waiting. A prepared task says **Ready to hand
+over**. Home shows overnight drafts and closures. Task details date older failure receipts.
+
+Cited attachments appear under Documents and in the source drawer. Locally saved
+PDFs and raster images preview inline in the HTTP reader, including scanned PDFs
+with no extracted text. Spreadsheet and document excerpts preserve table rows and
+line breaks. Other file types download through the authenticated local Host;
+active HTML and SVG files are never rendered on the Host origin.
+
+Run `co rem catchup` to do the night's work, including its one deepen slot. Use
+`co rem catchup --nights 5` to run both five times back to back. `--nights` is
+optional, defaults to 1 and must be at least 1. Each night uses `co rem exec`'s
+existing round, which owns the same automatic slot as `co rem deepen`: one enrich
+and muse round per selected page, using the default page count and
+`limits.depth_workers`. It calls the configured model and reads sources up to
+now. A night with deepen can take an hour or more: large-page rounds measured
+35–97 minutes. The schedule is untouched. A notebook-local
+counter gives it fresh daily and nightly limits; page dates, source windows
+and scheduled due times stay real.
+The Codex usage floor still stops the run. A spent weekly investigation budget
+does not: investigation waits for the week's reset, the night's line says so,
+and the night's other stages run.
+Deepen keeps its separate weekly budget and the same quota and usage floors
+as the scheduled slot. A spent deepen budget or no qualifying pages still
+counts the night; the line says why no pages were deepened.
+The daily investigation call cap leaves room for the same translation tail as
+the scheduled round. Each line reports that night's mail and sessions read,
+pages written and how many of them are decision pages ("81 pages written (66 of
+them decisions)"; the two used to be listed side by side and read as a sum),
+translations, drafts and pages deepened; totals follow. A productive night stopped at the daily cap keeps its counts and
+can repeat with fresh limits; it has deepened if it got through its first
+portion of investigation, and not otherwise, because its round is unfinished.
+If exec is busy, reaches a quota floor or stops before the first portion, and
+when a night with nothing to investigate produces no pages, translations or
+drafts, catchup stops without starting deepen.
+Saved work survives interruption, including during deepen.
+A page whose enrich turn was refused or failed is not counted as deepened. It is
+counted after it, with the first page's cause in a few words and no local path;
+the full refusal is in `co rem logs`:
+
+```text
+Night 1: … · 2 pages deepened · 1 not deepened (enrich refused: Research captures need an HTTP(S) URL or a native read-only source ID; see co rem logs)
+```
+
+`--json` carries `not_deepened` and `not_deepened_reason` per night and in the totals.
+
+A long investigation queue never keeps the rest of the night from running.
+Once the night's share of investigations is used, the round goes on to its
+other stages and the line says what waits, after the pages deepened:
+
+```text
+Night 1: … · 3 pages deepened · 12 of tonight's 12 investigations done; 319 wait for later nights · 3 of tonight's 3 skill pages done; 144 wait for later nights
+```
+
+`--json` carries the same numbers per night under `shares` (`investigations`
+and `skill_pages`, each with `done`, `limit` and `waiting`). The next night
+continues with the pages that waited.
+
+When every page left in a round is parked, the round ends with that reason
+(exit 1) and still saves the calendar and the day plan first, as every round
+does.
+
+One page never stops the night. When review refuses a candidate, exec (and so
+catchup) runs that task again with the refusal as its required corrections.
+An audit refusal names its findings under its first line, up to three, one
+line each (`Finding 1 of 2 — claim: … | cited: <source id> | problem: … |
+correction: …`); the task's instructions file lists up to five in full. Two
+audit refusals are the same reason only when they fail the same claims: the
+sentence above the findings is the same for every audit, so comparing it
+parked a page whose second refusal was about something else (#3083).
+A refusal for lost evidence names the missing line, quote or source. The canonical
+page stays available while the worker repairs the candidate. Listing a source
+without the sentence it supports does not repair a missing claim.
+
+A cited mail deleted from the mailbox (Graph or Gmail 404/410), for its body or
+its attachments, is that mail's gap and never the page's (#3101): a copy REM saved
+is read from the archive; otherwise the mail is left out of the page's material
+and the run record says "N message(s) skipped" with the missing ids, and the
+investigation goes on. It used to park the page until the page changed.
+
+Marks made in Today (done, ignored, put off) are kept in `.state/threads.json`,
+keyed by the line's words, and each remembers the sources the line cites (#3098).
+When the night rewords a line it keeps ("open as of 9 Nov" becomes "open as of
+17 Nov"), the mark follows it to the line on the same page that cites the same
+sources, so a closed item stays closed. Only new mail on its thread brings it
+back, and the returned item carries `reason: new_mail`. A line that cites other
+sources is a new item.
+
+A task refused twice for the same reason, or three times in all, is parked:
+the reason goes to the refusal ledger (`.state/refused-investigations.json`),
+the last candidate and its `review.json` stay in the task's folder under
+`.state/tasks/`, the pending task is cleared and the round continues with its
+next work. A parked page is not picked again in the same night and returns as
+a retry on a later one (after 20 hours on the schedule), up to three retries
+on the same material. A retry that is parked again in the same words, from the
+same material, uses the retries that were left: the next night would buy the
+same refusal. Out of retries, the page waits for new material, and its own
+queue does not list it again either until mail or a session newer than its
+last refusal arrives (it used to come straight back as an unfinished page, so
+one page was parked six times in a day, #3083). The night's line and the totals say it:
+
+```text
+Night 1: … · 1 page parked (projects/fern.md: refused 3 times: the rewrite dropped 6 sources the page had; candidate kept at <root>/.state/tasks/native-<id>/candidate.md; co rem status lists them)
+Done: 1 night · … · 1 page parked (projects/fern.md: refused 3 times: the rewrite dropped 6 sources the page had; candidates kept under <root>/.state/tasks; co rem status lists them)
+```
+
+A night that parked several pages counts them by cause instead of naming one
+page: the most frequent cause first, three causes at most, then how many more
+(it printed only the first page's cause, 2026-11-17):
+
+```text
+Night 1: … · 2 pages parked (1 page, refused 3 times: the rewrite dropped 6 sources the page had; 1 page, co ai timed out after 1200s; first candidate kept at <root>/.state/tasks/native-<id>/candidate.md; co rem status lists them)
+```
+
+The parenthesis carries a short cause, not the stored reason: how often the
+page was refused, then one clause. A rewrite that dropped what the page had is
+counted (`the rewrite dropped 6 sources and 1 quote the page had`); any other
+cause is its first clause (`Quote is not in its cited source`, `co ai timed out
+after 1200s`), with no source ids and no local paths. The stored reason is cut
+at 300 characters, and on 2026-11-17 the line printed that: a list of source
+ids ending mid-word. `co rem status` still lists the whole reason. A candidate
+is named only while its file exists (`no candidate is kept` otherwise): a
+parked task keeps `candidate.md` and its reviews, while investigation notes or
+a translation go with the task's material, and the line had named such a path
+after it was removed.
+
+`--json` carries the same rows in `parked` (`record`, `why`, `cause`,
+`candidate`) per night and in total. Parking is not a failure: a night that parked pages exits
+0, as a night stopped at a limit does. A task that an earlier stopped run left
+pending is resumed by the next catchup or `co rem exec` through the same
+retry-then-park path; only a task another live process is working on stops
+the night (exit 1, with `co rem next --discard` named). `co rem submit` and
+`co rem next --discard` still work by hand.
+
+A page whose first investigation pass was accepted before a night ended keeps
+that draft into the next night and goes on to its remaining pass. A page that
+changed meanwhile is investigated again from the start, with one exception:
+when the only change is the contact script's own (First contact, Last contact,
+company and time zone filled from the mail index), the same script is applied
+to the draft and the page resumes. Before, that rewrite alone restarted a
+person's page at its first pass: 2,158 s and 10.75M tokens over three turns on
+2026-11-16 (#3083). An edit by you, or by a turn that read new mail, still
+restarts the page.
+
+The same holds for a task exec cannot settle. Its instructions print the
+submit command, and the worker may run it itself: exec then reports what that
+submit recorded (accepted, or parked after its refusals) instead of submitting
+a task that is no longer pending, and takes the task the worker's own
+`co rem next` prepared. The worker is not asked to run one: a task exec hands
+out is marked `driven` in its `task.json`, and a submit of it ends on `Next:
+End your turn: the co rem exec that started this task takes the next one.`
+(`"next": null` and `"driven": true` with `--json`), never on `run co rem
+next now (same turn)` and never with the scheduled agent's "keep going until
+the round is done". A parked submit printed that line to exec's one-task
+worker; it obeyed, and the task it prepared waited 7,383 s for a driver
+(#3083). A driven stage that the harness confines to its task folder
+(every stage but investigation and init, with the Codex or Claude Code
+runner) is also not told to write outside it: its instructions leave out the
+`.state/memory.md` step, and its claim audit ends "end your turn: the run
+that started this task submits it" instead of "run next again … run the
+printed Submit command", with the audit's `Now:` batch added to the prompt
+exec hands it. Both commands take the notebook's lock, which is outside the
+folder: 76 tool outputs in one day were permission errors, 58 on that lock.
+The repair of a refused page follows the same rule: its `## Required
+corrections` end "end your turn: the run that started this task submits it.
+Do not run co rem submit; this sandbox refuses it." instead of "Run co rem …
+submit again in this turn". The investigation Skill asks for the memory lines
+only "when the task instructions name a memory path".
+A repair runs in its stage's sandbox, and one rule decides both the flags and
+the wording: exec names a repair `investigate (repair)`, the flags used to
+take that for a confined stage while the wording did not, so a
+`workspace-write` investigation repair was told to run submit (3 permission
+errors in one repair, #3083). An investigation's repair now has the access its
+first pass had and submits its own page; a maintenance or translation repair
+stays confined and ends its turn. The corrections are also rewritten when the
+task changes hands: a page refused under `co rem next` and offered again by
+`co rem exec` (or the reverse) gets the ending for the worker that now has it.
+A task's inputs include `config.yaml`, read for what shapes its material only:
+the evidence-sizing limits (`items_per_batch`, `input_chars_per_batch`,
+`extract_items_per_batch`, `extract_chars_per_batch`, `investigation_rounds`)
+count, and the limits that bound future work (the daily call cap, the nightly
+shares `investigations_per_night`, `skill_pages_per_night` and
+`abstract_rounds_per_night`, workers, timeouts and budgets) do not. A task
+prepared before `abstract_rounds_per_night` existed was parked as changed by
+the release that added it (2026-11-17); every default limit is now named in
+one of the two groups, and a test fails for one that is not.
+A task whose inputs changed while the worker ran, one
+that is no longer the round's pending task, and a turn that passes
+`limits.timeout_seconds` are parked with that error in words, listed like any
+parked page, and the round goes on. The parked task's record keeps the tokens
+its turns used: what a timed-out turn reported before it was closed, and the
+whole turn of a task whose submit then failed (it recorded none, 2026-11-17).
+Two such tasks in a row stop the round
+instead (`2 tasks in a row could not be run, so the round stopped; the last:
+…`), so a dead network does not park every page for a day.
+
+A page whose preparation passes the ten-minute `co rem next` deadline inside
+`co rem exec` or `co rem catchup` is one such task. The deadline interrupts
+the preparation where it waits (a folder listing held by a macOS privacy
+prompt is interrupted too), the notebook's lock is released, the page is
+parked by name (`parked: preparing it passed the 10-minute deadline while
+searching project documents`), exec prints `Parked <page>: …` for it, and the
+round prepares the next page in the same process. It counts towards the two
+in a row. Only a preparation that does not stop within 30 seconds of being
+interrupted still ends the process with exit 75, as a single `co rem next`
+does; catchup first prints the night's line and `Done:` with `Stopped: co rem
+next passed its deadline while <step> and could not be interrupted`, so a
+night never ends without its totals. The page is parked by the next
+`co rem next`, exec or catchup.
+
+Finishing the page an investigation just wrote is a named step too
+(`finishing <page>`), so a deadline there parks that page and the round moves
+on (#3128). Before, the stall said only "preparing the next task", nothing was
+parked, and every later call finished the same page again: on 2026-11-17 to 19
+a newly mapped skill page waited on the notebook's lock it already held, and
+eight turns of five calls each did nothing. A deadline at a step that names no
+page is counted: after five in a row, `co rem next` holds that step for six
+hours and says so (`co rem next passed its deadline 5 times in a row while
+<step>; held for 6 hours from the last one`), in `co rem status` as the
+round's reason. A served task clears the count.
+
+What stops the round is what is about the round, not one page: the runner
+cannot start or does not complete (a refused model, a spent provider limit),
+the notebook's lock is held by another process, the notebook cannot be read.
+Catchup then still prints the night's line and the totals, with the reason in
+words on both and on `Stopped:`, exits 1 and starts no further night:
+
+```text
+Night 1: … · 1 pages written · … · 0 pages deepened (exec stopped: co ai did not complete (exit 1, outcome missing): usage limit reached) · 1 page parked (…)
+Done: 1 night · 1 pages written · … · 0 pages deepened (exec stopped: co ai did not complete (exit 1, outcome missing): usage limit reached) · 1 page parked (…)
+Stopped: co ai did not complete (exit 1, outcome missing): usage limit reached
+```
+
+A night in which a task was parked for its own error is a night that ran: the
+next night of `--nights N` starts as usual.
+
+When the Codex usage floor already holds the
+model before the first night, catchup does not print an empty night. It does the
+steps that call no model, once, and spends no night:
+
+- **Collect**: reads new mail and coding sessions into the round, as far as the
+  scheduled turn does before its first model task. The scheduled turn then lets
+  the model read that mail into pages even under the floor (bounded by the daily
+  call cap); catchup stops before that, and the next turn that may call the
+  model reads the same batch without fetching it again. A batch already waiting
+  is kept, not fetched twice; a round already open with its batch read gets the
+  mailboxes read into it, and the line then counts mail only.
+- **Calendar**: saves the upcoming events and the day plan, as every round does.
+- **Investigate, Deepen, Abstract, Translate** wait: they call the model.
+
+```text
+No night ran: a limit holds the model, so only the steps that need no model were done.
+Collect: 2 mail collected · 0 sessions read · 0 pages updated; reading them into pages waits for the model
+Calendar: 0 calendar events saved · day plan saved for 2026-09-07 and 2026-09-08
+Waiting: Investigate, Deepen, Abstract and Translate call the model
+Stopped: the Codex week is at 99%, at or past the 90% floor kept for your own work; investigation resumes when it resets Wed 09 Sep 22:00
+```
+
+`--json`
+carries the same under `held` (`note`, `mail`, `sessions`, `written`, `calendar`,
+`day_plan`, `waiting`, `resumes_at`); `held` is `null` when a night ran. The
+exit code is 0, as for every stop at a limit (`co rem exec`, `co rem
+investigate`): nothing is wrong and nothing needs repair. Exit 1 means a
+refused or busy task, or a round that failed.
+
+Run `co rem decisions` to see how many decision and principle pages exist and how
+many supported captured lines are waiting. Waiting and left count only lines
+with a verbatim quote and a bound original source, excluding captures contradicted
+by stored owner input. Status and the final write summary separately count captures
+with no quote, no bound source, contradicted owner words, or judged not a decision; these totals count
+each line once across the notebook, rather than accumulating across rounds.
+Legacy session pages list unnumbered sources: a quote receives a numbered binding
+only when its words and captured clock identify one retained owner turn on that
+page. Ambiguous or unmatched quotes stay out of the packet. No original transcripts
+are added to the model's material, and the session page remains unchanged.
+Run `co rem abstract` to write supported captures
+now, oldest first, up to 20 decision lines and 20 reviewed pages per round. Each
+round calls the existing configured model runner once and uses the same material,
+input character bound, owner-quote and citation checks, and decisions/knowledge/principles
+write scope as the night. Passing pages are kept; refused pages and reasons are
+printed and saved with the run. Each decision copies the owner's quote exactly as
+captured in the supplied Decisions or Key decisions into the body immediately
+followed by its `[n]`; `## Sources` defines the original source ID for that number
+and ends with `— originating page: <path>` (the task's example line now shows it;
+it ended at the source ID and no page of that night kept the path). A quote
+placed only under Sources is refused with instructions to move it into the body.
+The page limit is a ceiling: zero pages is valid. Never turn a paraphrase into an owner quote. A quote too long
+for the input bound stays pending, rather than being split into unusable fragments.
+Each offered line has a stable short ID. A passing page that quotes it counts as
+written. For every line it does not quote, the model reports either a merge into a
+decision page it wrote this round, or not a decision because no alternative was
+rejected, or because the pages do not say which alternative or why. A decision page
+whose own text says its alternative or reason is unknown or inferred is refused,
+and the refusal asks for the not-a-decision verdict instead (15 of 66 pages of
+one night said so and had passed). A merge finishes only when the named page passes review. Merged lines
+and lines judged not a decision are done and never retried. Verdicts for IDs outside
+the packet are ignored. Refused lines keep the check's reason; lines with neither a
+page nor a verdict count as no answer. Both retry up to three attempts.
+A round that resolves no lines counts as an empty round, sets its slice aside for
+a later retry, and moves to the next slice. It continues until nothing unattempted
+is left or two empty rounds occur in a row; a written, merged or not-a-decision
+outcome resets that streak.
+`--rounds 2` stops after at most two rounds. Output gives per-round counts and
+totals, slices set aside for a later retry, captured lines left, then `co rem list decisions`.
+The result and the Abstract line in `co rem status` report decision, knowledge
+and principle page counts separately. `co rem decisions` keeps its existing view.
+
+The lifts run in order: **decisions, knowledge, principles**. Abstract knowledge
+records learning that holds beyond one choice: how something works, what went
+wrong and why, or a method that worked. Each `knowledge/` page names at least two
+notebook pages from `decisions/`, `sessions/` or `projects/` under `## Drawn from`.
+It keeps the same verbatim body quote, immediate `[n]`, original source ID and
+originating-page citation rule as decisions. This is learning from notebook
+experience; Investigate topic pages describe a subject from raw sources.
+Abstract may create knowledge pages or add clearly headed sections to existing
+ones, including Investigate pages; it must preserve all existing text exactly.
+**A knowledge page ends with one `## Sources`** (#3097). When the page already
+ends with its `## Sources`, the new section goes above it with its own
+`### Drawn from`, and its source definitions are added to the end of that one
+list, continuing its numbers. Only a page with text after its `## Sources` (an
+Investigate topic page with its stamp, or a page written before this rule) still
+takes the section at the end with its own `### Sources` and fresh citation
+numbers; existing pages are not rewritten, and the reader gathers both shapes
+into one list.
+Knowledge passes the same promotion/review path and joins translation discovery
+alongside decisions and principles.
+
+**Principles in the reader** (#3588). The place says once how many decisions were
+read, how many reasons came back in three or more of them, that those are
+inferred and not rules you declared, and how many you said yourself. A principle
+that names decisions under `Drawn from:` is inferred: its row and its page say
+"From N decisions" with the first and last day the reason was seen, taken from
+the evidence of the decisions it names, never from the day the file was written.
+One with no such list is one you said, dated by its own source. A label before
+the reason (`Pattern:`) is not printed, and in Chinese a link whose words are a
+decision's own title reads as that decision's Chinese title.
+
+Translation includes appended experience while preserving every source definition
+and the original investigation stamp. The Knowledge reader shows settled learning
+and its Drawn from links alongside any existing topic content.
+Status and the final summary show line totals separately: written, merged,
+refused, no answer, and given up. Skipped includes not a decision. Refused and
+no-answer totals include given-up lines; waiting and to retry exclude them.
+These saved totals count each current captured line once, across runs.
+Exit is 0 after progress (including verdicts) or when nothing is waiting; it is 1
+when no attempted round resolves a line, with the reason on the last line.
+A crash leaves its captured lines pending.
+Manual success shares the night's saved progress, so neither repeats the other's work.
+A manual attempt neither uses nor consumes `limits.abstract_rounds_per_night`;
+each failed manual run counts once for that slice toward the existing three-failure
+rule, as does each distinct failed night. After three failures the queue releases
+the line and records the reason. Old receipts without verdicts retain their failure
+history and get one more offer, including lines previously given up, so the model
+can give a verdict. Successes after a failed gap are saved separately
+so the gap can retry without repeating later successes. `co rem abstract` is the stage 4 command.
+
+Quote equality with a captured line does not prove who said it. Before promotion,
+the manual and nightly abstract check local stored originals, without fetching a
+source or handing raw messages to the model. A quote found in another sender's
+own mail body or an assistant reply is refused as not authored by the owner.
+A quote absent from its complete cited original is also refused. Typed session
+input and the owner's own mail body can establish owner authorship; quoted mail
+history cannot inherit the sender's identity. Missing or truncated originals,
+unknown senders, and file, repository or web sources leave the speaker unverified.
+Such pages use the existing `## Uncertainties` section with one line:
+`- Speaker unverified.` No speaker is guessed from wording or a citation prefix.
+
+After session summaries, the night runs successive abstract slices when session `## Decisions`
+or project `## Key decisions` contains new or changed captured material. Oldest sections are offered first,
+with at most 20 nonempty decision lines per packet (large sections continue on later
+slices), within the configured input character budget and with only sources bound
+to their quotes. Each completed slice admits the next, setting an empty slice aside,
+up to `limits.abstract_rounds_per_night` (default 6). A backlog of N decision lines
+takes roughly ceil(N / 20 / rounds) nights, where rounds is that nightly limit,
+or longer when slices fail or the character budget requires smaller packets. Section hashes
+advance only over successful or released slices; later successes are saved beyond
+any failed gap. Empty slices retry on a later night or manual run. After three
+distinct failed nights/manual runs, a slice is released and its offsets, failure
+attempt IDs and give-up reason are saved in abstract-offered.json.
+A crashed turn leaves its material pending. It writes or updates at
+most 20 pages under `decisions/`, `knowledge/` and `principles/` only, with the owner's words
+and original citations on each decision. Assistant proposals without the owner's
+acceptance are excluded. Principles still need at least three decisions. The saved
+night marker counts reserved rounds in the notebook’s noon-to-noon night, so a restart
+keeps the count, attempted slices and consecutive empty count; the next night starts
+at zero. An unfinished reservation blocks new slices until its outcome is recorded.
+Two rounds in a row with neither passing pages nor completed line verdicts stop
+new abstract slices for that night. The later
+same-person and translation passes follow at most six abstract rounds by default.
+Passing pages are saved; rejected
+pages and their errors are recorded in the run. A task with no passing pages
+fails. With no unoffered material, this stage makes no model call.
 
 `co rem show NAME` searches people, projects, orgs and skills. An exact page
 path wins; otherwise it matches page titles, page stems and project folder
@@ -536,6 +1263,100 @@ the headings still empty are named once at the foot of the page with the
 `co rem investigate '<page>'` command that fills them. Lists put pages with
 findings first, then newest last contact. The Markdown file is unchanged, and
 **Copy Markdown** at the foot copies it as written, unknowns included.
+
+### Write, append, enrich and rewrite (#3105)
+
+`co rem investigate PAGE` decides by the page. A people, organisation or
+project page that has never been investigated is written whole from its
+sources, as before. A page investigated before is **appended to**: the writer
+gets the page, only the material since the page's last investigation, and a
+note pointing at the saved mail archive and attachments, so it can search the
+older threads the new mail continues. It returns a section patch. Existing tag pages, knowledge, skills,
+principles and decisions also use patches. First writes produce complete pages.
+
+For example, a correction to a cited delivery date can include:
+
+```markdown
+## History
+- Superseded: Delivery is due on 12 December — The carrier confirmed a new date [4]
+- Delivery is due on 14 December. [4]
+
+## Sources
+- [4] gmail:delivery-update
+```
+
+Use the words of the old line as its key. Leave out the bullet, citations and
+privacy marks. Put new findings under their section headings and lead additions
+under `## Lead`. An empty patch keeps the page. The merger keeps untouched lines,
+including their privacy marks and History entries. A missing cited line without
+a cited retirement is a refusal. Tag pages use source numbers supplied with the
+task, and code builds their Sources and member lists.
+
+**Pages added to this week** on Home shows each page's count of newly added
+lines. Edits to Tags, investigation stamps and title marks do not contribute.
+Translations reuse unchanged sections when a new finding arrives.
+
+A page over the 20,000-character limit keeps every line too. Before the size
+check, the program moves the page's oldest dated `History` lines, word for word,
+to an archive beside it, `logs/history/<the page's path>` (for example
+`logs/history/people/avery-lin.md`). It moves them oldest first until the page
+is under the limit, and always keeps the newest four on the page. Each moved
+line keeps its words; its citation numbers become the archive's own, defined in
+the archive's `## Sources` by the same source the page cited, so a later
+renumbering of the page cannot point them elsewhere. The page keeps its own
+Sources and ends its History with one line, "Earlier history: N entries moved
+to [archive](…)", which opens the archive as a page in the reader. A later move
+adds to the same archive. The loss checks count a moved line as kept. Before
+this, a page already over the limit could never be appended to: the size check
+asked for History to be folded, and the append rule refused every fold
+(2026-11-19, a 22,670-character page appended to 32,360, refused on each repair).
+The archive is in `logs/`, which holds run records: the night never reads it
+back as material.
+
+The options are steps, each with its own prompt:
+
+```bash
+co rem investigate person "Avery Lin"            # write or append, notebook material only
+co rem investigate person "Avery Lin" --enrich   # then follow its leads: links, attachments, the web
+co rem investigate person "Avery Lin" --rewrite  # a whole-page rewrite, kept as a draft
+co rem investigate person "Avery Lin" --accept-rewrite
+co rem investigate person "Avery Lin" --undo     # the page as it was before its last investigation
+```
+
+- `--enrich` runs the enrich prompt (`rem-enrich`) on the result, even when
+  there was nothing new to append. Enrich never removes a line either: the same
+  claim-line check guards its draft. `co rem enrich PAGE` now runs
+  `investigate PAGE --enrich` and says it moved.
+- `--quick` with a page is the default (write or append only); with `me` it is
+  still the bounded first pass.
+- `--rewrite` is the whole-page investigation an existing page had before
+  #3105. Its result is not saved over the page: the draft is kept in
+  `.state/rewrites/<page>.json` with the hash of the page it was made from, and
+  `--accept-rewrite` replaces the page only while the page is unchanged since;
+  `--discard-rewrite` deletes it.
+- Every investigation that changes a page keeps the page as it was in
+  `.state/previous/<page>.json`; `--undo` puts it back while nothing has changed
+  the page since.
+
+The reader's Investigate button runs `investigate PAGE --enrich` (the owner's
+own click, so the web step is included). The nightly batch runs the
+write-or-append step for pages with new material, and the weekly deepen slot
+keeps running enrich (then muse) at night within its allowance, as before.
+
+#### Organisations are pages, and enrich works like open-source intelligence (#3141)
+
+A person's organisations are written as links to their pages, `[Kiln Labs](../orgs/kiln-labs.md)`, in
+`Company` and in each dated career line of `Who they are`. A Company value or a career line the run wrote
+without that link is refused and goes back to the repair turn. Once the page is saved, REM creates every
+linked organisation page that does not exist yet (a stub "not investigated yet", which the nightly
+investigation picks up) and adds the person to each organisation's `People here`. "What changed" lists the
+organisations first, saying which pages were new.
+
+`Who they are` is a skeleton with detail: a framing sentence, then the career timeline newest first
+(employer, role, years, what they did there), education, public work and the people they overlap with,
+each cited, with an unknown said once. Enrich runs on the independent investigation level (Sol at low effort), and
+neither its prompt nor the size note asks for brevity any more: a page past the length limit moves its
+oldest History to the archive instead.
 
 ### Deepen one page: enrich and muse
 
@@ -600,10 +1421,23 @@ The critic judges the same packet twice independently, keeps only bullets both c
 Only good insights are kept; weak or wrong bullets are removed, and a weak finding about an obligation
 or a question still owed can move to Open threads.
 
-Both send dropped `“…”` quotes or pre-existing `Sources` ids back for repair;
-if one repair cannot restore them, the lost lines are put back as they were,
-with citations renumbered, so the page keeps its new work. A quote the page
-had that is not in its cited source is not guarded.
+A study turn adds a bullet only when its verdict is insight, and `Insight`
+keeps at most four: the turn text said "Add a new bullet" in each of the five
+study turns, which asked for five and for one from a question that yields
+none. Five is the number of questions, four the page's limit; a fifth names
+the weakest bullet it supersedes and leaves replacement to the reviewer.
+
+A web page that enrich or muse cites needs a saved capture, as in
+investigation: the turn is told to save the text with `co fetch <url> >
+<task>/web/<slug>.md` and register it in `<task>/web/sources.json`, or not to
+cite the URL. A page refused with "Web citation needs a saved capture in
+web/sources.json" goes back with that remedy (save the cited page and
+register it, or remove the citation and any claim resting on it alone). On
+2026-11-16 a muse run with five insights rated good was refused for this, and
+neither the Skill nor the repair text said what a capture was (#3083).
+
+Both send dropped quotes and sources back for repair. An unresolved loss
+leaves the previous page in place.
 
 Both print whether the page changed and its size before and after, record a
 run in `co rem logs` (with usage, counted in the separate deepening budget),
@@ -669,8 +1503,104 @@ many candidates remain.
 
 Scheduled `co rem sync --scheduled` runs a slot after a due daily round,
 unless that round was partial. Manual `co rem sync` never deepens pages.
+`co rem exec` and the `python -m connectonion.rem.codex_exec` launcher also
+run the same slot after a completed whole round. Their closing
+translation has already run; deepen changes await the next translation pass.
+Catchup reuses exec's slot and reports its results without calling it again.
+`co rem exec` retries a refused candidate and then parks it as catchup does,
+and prints one `Parked <page>: <reason>` line for each.
+In-session `co rem next` / `co rem submit` does not deepen. Early stops and
+translation-only exec rounds skip the slot.
 
 ### What the reader shows
+
+The reader opens on **To Do**. Use the calendar button to inspect a day. **Bot**
+opens conversations. Select a Bot’s portrait to inspect its settings. **Memory**
+starts with the categories. Open Knowledge to switch between entries and
+the graph. Reviews opens the existing run history.
+
+On a phone the three destinations share a floating bar. Search and settings
+remain in the top row. When reading a person, expand More for secondary facts.
+On wide screens an adjacent list lets you move between nearby records.
+The list heading opens the complete category. Source and privacy controls
+continue to apply to the same notebook.
+
+**Principles, Decisions, Opportunities, Works (#3095).** Each of these places has
+its own page; none is the generic list.
+
+- **Principles** in Porcelain appear one per row. Open a title to read the
+  principle, or expand “From 3 decisions” (出自 3 项决定) to inspect its evidence.
+  The principle supported by the most decisions appears first.
+- **Decisions** are grouped under the project each was made in, the project with
+  most decisions first and "No project" (未归入项目) last. A row opens in place
+  (click, Enter or Space) and shows Chosen, Why, What it cost, the principle drawn
+  from it and the source in words ("Your words · Sep 7 · the session's page"),
+  with "Open the full page →" for the rest. "Decided Sep 2" appears only when the
+  page itself states the day ("Chosen 2026-09-02"); a page that states none shows
+  none, never the day the file was written.
+- **Opportunities** and **Works** are one row each: the name, one sentence, and
+  the day the page states, newest first.
+- **An empty place** says what it will hold and names the command that fills it:
+  `co rem abstract` for Decisions and Principles, `co rem investigate` for
+  People and Projects, `co rem sync` for Opportunities, Works and Devices,
+  `co rem map-skills` for Skills. Knowledge keeps its own sentence (it is filed
+  on the night run) and Organisations its own until its list calls the same
+  component. You run the command in a terminal; the reader has no run button
+  yet (#3086).
+
+The design rules are in [rem-visual-system.md](rem-visual-system.md).
+
+**The Investigate button (#3105).** A person's, organisation's and project's head
+has one button whose verb never changes: **Investigate** (调查), or **Up to date**
+(已是最新), greyed, when there is nothing to do. The reason is the line under it,
+in words that say what the click will do, from `page_runs.states` (no model):
+"Not investigated yet" (还没调查过这页); "3 new mails not in this page yet · last
+6 Nov" (有 3 封新邮件还没写进这页 · 上次 11月6日), or "N new sessions" for a project,
+counting mail exchanged with the person or the organisation's domains, or project
+sessions not yet written from, since the last investigation; "5 leads not
+followed yet (uses the web) · last 6 Nov" (还有 5 条线索没查（会联网）), from the last
+enrich report; or "Last investigated 6 Nov" (上次调查 11月6日) when up to date. The
+owner could not tell what a button labelled "Update" would do (2026-11-18).
+Every state runs `co rem investigate PAGE --enrich` through the
+live Host (`POST /rem/investigate`): a detached worker runs the public CLI and
+the head follows it step by step from the run records (Append or Write, then Web
+follow-up, with the run's current stage). When it ends the head says how many
+lines it added, lists them under **What changed**, and offers **Undo** while
+nothing else has changed the page. A run that stops says why in one plain
+sentence in the reader's language ("调查没有完成：页面超过长度上限，候选稿已保存，页面没有改动"),
+read from the CLI's `--json` error, never a Python list or a progress line
+(1.9.6rc27 showed "['Investigation: writing investigation']"). The ⋯ beside it holds the levels: **Full
+investigation** (default), **Quick update** (write or append only, no web) and
+**Rewrite the page** (a draft, then **Replace the page** or **Discard** in the
+head). A level shows "last time about N points" only when that page has a
+measured run of it; there is no estimator, so nothing is guessed. Your own page
+has no button (it is `investigate me`). In a file snapshot the button is off,
+with the snapshot line pointing at the live reader. A name in a mail card with no
+page has no "create and investigate" yet: `co rem stub` can make the page.
+
+**Models in Settings (#3496 PR 2).** Settings → Advanced carries the model
+mapping, which used to be reachable only through `co rem config set`: a runner
+row — Codex, Claude Code, ConnectOnion, each with the one thing it cannot do
+("Runs its own model catalogue; a local model cannot run here.") — then one row
+per level showing `provider · model at effort` and a picker built from
+`GET /rem/models` (the same document as `co rem models --json`, asked when
+Advanced opens, never during a page build). A stage can be given its own model
+(`route.<stage>`) from the row it belongs to, and the row then says
+"translate uses ollama/x, the rest of level 1 uses ollama/y". Two one-click
+switches apply atomically — *Use Ollama for every level* (which also moves the
+runner to ConnectOnion, because that is the loop that can run a local model)
+and *Use my cloud models* — and each says what it will do, including the stage
+overrides it clears, before it is pressed. A provider that does not answer is
+listed with the one command that connects it, never hidden.
+
+Every change is one `POST /rem/models` — `save`, `runner`, `preset` or `undo` —
+and goes through `set_config(check=True)`, so a model the runner cannot run is
+refused here in the same words the CLI uses, and nothing is written. Undo puts
+back the exact files the change replaced (`config.yaml`, `.state/config-explicit.json`,
+`.state/routing.json`), byte for byte, so a saved value that equals an old
+default is not silently rewritten as today's; it is one step, held in memory by
+the Host, and it goes when the Host restarts. A saved copy shows the mapping
+read-only and says so.
 
 Opening is a file read. The reader keeps its last render outside the notebook,
 in a private per-user folder in the temporary directory (`co-rem-cache-<uid>`,
@@ -729,12 +1659,79 @@ updated yet. Refresh task progress reads the status in place.
 The footer says when the page was rendered: **Updated** (更新于) and the time.
 If the newest background build failed it adds "the newest rebuild failed", with
 the log path as a detail; `co rem open` says the same. A failing build is not
-started again within 10 minutes. If the cache folder exists but is not yours
+started again within 10 minutes, unless the install changed since it failed (a
+new release or reader template): an upgrade that finished is tried at once, so a
+build that ran while the upgrade was still being written does not keep the old
+release's page up. Run by hand (`python -m connectonion.rem.reader ROOT live full`)
+while another build holds the pages, it says so instead of printing nothing. If the cache folder exists but is not yours
 alone (a shared temporary directory), the reader renders now, as before saved
 pages, and says so; a Host that `co rem open` started and that exited soon
 after is named with its log, `rem-live-host.log`, on the next open. Before this (1.9.3rc62) every open
 rebuilt the whole notebook: on a 31,136-file notebook the key alone took 17 s
 and the render 35 s, plus 73 s for the details.
+
+### Privacy tags and reader levels
+
+Open **Edit tags** on a page in the live reader. Choose 私人 (`personal`) for personal context or 敏感
+(`sensitive`) for details that need a cover. Click the same chip again to remove it. These tags live on the
+page’s `- Tags:` line and work in list filters and `tag:` searches. For an individual open thread, use its
+line actions. You can also put `[#sensitive]` or `[#personal]` directly on a Markdown line. Older
+`[sensitive]`, `[personal]` and `[private]` marks still work.
+
+| Reader setting | What you can read |
+|---|---|
+| 全部显示 · Show all | Every page and line available on this device |
+| 遮敏感 · Cover sensitive | Personal material is visible. Tap a sensitive page or passage to reveal it locally. |
+| 隐藏标注内容 · Hide labelled passages | Both privacy levels are hidden. Notebook sections remain open. |
+| 只看公开 · Public only | Both privacy levels are hidden. Places about the owner close for screen sharing. |
+
+Shared and remote snapshots remove sensitive pages and lines before sending data. Public snapshots also
+remove personal material. Bots stay accessible in every preset. Their individual labelled lines still follow
+the chat’s privacy rules.
+
+The night runs `co rem privacy-migrate` once. It moves title marks to Tags, keeps inline marks and existing
+Masked numbers, and gives devices a sensitive tag and personal organisations and journal projects a personal
+tag. To restore the original pages, run `co rem privacy-migrate --undo`. If a migrated page has since
+changed, the command identifies it so you can reconcile those edits first.
+
+A session turn is a labelled passage when its heading carries a level (`### 09:12 [sensitive]`) or the mark is
+typed in its words. Nothing labels a turn when a session is captured, so a transcript nobody marked is shown in full
+at 遮住敏感; at 只看公开 Sessions is a closed place.
+
+**The rule for 只看公开.** A place whose rows are your own people, open items, keys, machines or sessions holds
+nothing anyone marked public, so it is closed: it shows its name, one sentence saying why, how many things it holds,
+and a button back to 遮住敏感.
+
+| Place | At 只看公开 |
+|---|---|
+| Today (and its calendar) | closed; says how many items wait on you |
+| Bots and individual Bot chats | Bot names and pictures stay visible. Labelled preview lines show a placeholder. |
+| 等你处理 | closed; says how many items are open |
+| People, and every person page | closed; says how many people |
+| Keys, and every key page | closed; says how many keys |
+| Devices, and every device page | closed; says how many devices |
+| Sessions, and every session page | closed; says how many sessions |
+| Organisations, Projects, Agents, Skills, Knowledge, Decisions, Principles, Memory changes | drawn, with labelled passages taken out |
+| Search and the knowledge graph | leave out pages of the closed places |
+
+A place is closed when you choose **Public only**, in the menu or command palette,
+or when this device restores that choice. Remote readers begin at **Cover sensitive**. A prepared shared snapshot keeps the sections already chosen for its
+reader. Open sections can still mention people in their unlabelled text.
+
+**How a covered passage is drawn.** At 遮住敏感 a sensitive passage is frosted glass, the way a chat app hides a
+spoiler: it keeps its length, its line breaks and its place, so clearing it moves nothing. What is blurred is a
+stand-in, the same shape with every letter and digit swapped for another, and the passage's own words are taken out
+of the page until you clear it. So selecting across it copies nothing, the browser's find does not land on it, a
+screen reader hears "sensitive, tap to show" and not the words, a print stays covered, and a screenshot has nothing
+to sharpen. One tap, or Enter on it, clears it; the small lock after a cleared passage covers it again. The owner's
+own reader still holds his notebook as its data (that is what it draws from), so this protects the screen, not the
+file: for a reader someone else opens, the passages are taken out on the server.
+
+One item is one cover: when a row has several covered passages (its sentence, its hand-off line, its snippet), each
+is frosted where it stands, the first is the one control, and one tap clears all of them. The words between covered
+passages stay readable.
+The rail badge, the tab and the "hidden" line count the same items: at 只看公开 a labelled item leaves the list and
+the badge together, and the page's hidden line counts the rows left out as well as the passages.
 
 ### Which server serves the reader
 
@@ -743,6 +1740,14 @@ started one on last time (kept in `rem-live-host.json` in the identity folder),
 then `co ai`'s default port 8000, and uses the first whose `/info` gives your
 address **and the installed version**. A `co ai` you run by hand on port 8000
 at the installed version is used as before.
+
+A new `co ai` that `co rem` starts takes the port the last one had whenever that
+port is free, so a reader tab's local address stays the same across restarts;
+only a port something else holds is traded for a random one (#3130). When the
+recorded `co ai` has exited and nothing on this computer answers as your
+address, `co rem open --live` starts one even if the relay still lists the
+address: the relay keeps a dead Host's registration for a while, and trusting
+it started nothing, so the phone reached no Host (#3112).
 
 A `co ai` keeps running the version it was started with, so after an upgrade:
 
@@ -764,6 +1769,11 @@ A `co ai` keeps running the version it was started with, so after an upgrade:
   onto the new render. A task started from the reader runs in its own process
   and continues. An identity selected with `--env-file` is replaced by the next
   `co rem open`, not by the build.
+- **With no tab open** the server notices by itself (#3112): once a minute it
+  compares its own version with the installed one, and when they differ it
+  starts that same background build, which replaces it on the same port when
+  idle. While it is still the old version (busy, or the build failed) it starts
+  the build again every ten minutes.
 - **Not while it is working.** Neither an open nor the build stops it while
   `session_results.jsonl` holds a turn still `running` or `waiting_approval`
   (a conversation, an approval being waited for, or a scheduled `run:` turn) or
@@ -804,10 +1814,24 @@ When pages already exist but no background schedule is authorized, its status
 says **Background updates off** and offers `co rem start`; the written pages
 remain available. A wholly empty notebook still says **Not started**.
 The foot of the rail holds **Settings** and your own face. **Settings** opens one
-sheet: **EN · 中文**, **Auto · Light · Dark**, Reduce motion, Hide labelled
-passages, the notebook's languages, REM's state in words, the legend, and last
-the release (**co 1.9.3**, read from the installed package and the same in both
-languages) with the snapshot time and **Keyboard shortcuts**. The primary
+sheet. Its first row opens **Connections** (`#view=connections`). Below it are
+**Interface language** with translation progress and **Theme** (Auto, Light,
+Dark). Open **Advanced** for skins, reduced motion, notebook language settings,
+models, providers, maintenance information and keyboard shortcuts.
+
+Connections shows Gmail, Outlook, both calendars, Teams, WeChat, WhatsApp,
+Codex, Claude Code, Slack, Asana, Notion, Feishu and Lark. Mail and calendar
+grants are checked separately. Slack, Asana, Notion, Feishu and Lark show
+**Credentials saved** when their local credential is present. A stalled source shows the last read date when known.
+Click **Connect** or **Reconnect** on the live reader to start the CLI flow in
+Terminal on the Host computer. If the Host cannot open a window, or you open
+a saved copy, the row gives the command to run there.
+
+On a fresh notebook **To-do → Waiting on you** offers a mailbox and a calendar.
+Choose either to see the providers for that task. A failed or stale source
+gets its own recovery row. The live list checks again when you return to it
+and while it stays open. The task disappears when the underlying state recovers.
+Signing in and approving which sources the notebook reads are separate steps. The primary
 language control is the one-click button at the top right of every page (in the
 phone header too): it names the language it switches to (**EN** while in
 Chinese, **中** while in English), saves the same choice as **EN · 中文**, and
@@ -825,30 +1849,147 @@ then a Chinese browser language, then English.
 Older notebooks without saved language detection read your own sent mail and
 typed sessions on opening, without writing to the notebook. Configured
 languages still take precedence. Page prose stays as written. On phones the sidebar's places sit in a floating tab bar at the bottom edge
-(Today, Waiting, People, Search, More); **More** opens every other place as a sheet. Today's Send is not
+(Home, To-do, Bots, Memory, Search, More); **More** opens the sheet with Settings and you. Today's Send is not
 pinned to that edge: it comes into view with the draft.
 
-- **Home** is a morning brief, read top to bottom. A date line and one
-  sentence count what matters ("1 change overnight · 1 overdue · 1 due soon · 4 waiting
-  on you"); a quiet line under it summarises the last pass, with its
-  hypnogram one click away in **How co rem processed the last pass**.
-  Overdue and due-soon counts are separate. First-build wording uses the
-  notebook's earliest run, even when only recent runs fit in the snapshot.
-  **Overnight** lists only verified field changes from the run log (old and
-  new value, with a link to the source). In 中文 mode the new value comes
-  from the page's cached translation when it matches; a value with no
-  translation is shown as written with a small 原文 mark. A page rewrite
-  alone is not a change, and a quiet night says so. **Today** lists open threads, in either
-  direction, that are overdue, due within three days, or new today.
-  **Open threads** shows the three most important things waiting on you that
-  Today did not already show. **Find** is a search field with task entry
-  points (who do I owe, what changed this week, people, projects,
-  everything). **Worth remembering** and **Gone quiet** sit beside the brief on
-  desktop. **Pages rewritten this week** stays collapsed. The owner's page is
-  pinned as **You**.
+- **Home** opens with the notebook date, today's meeting and waiting counts, and the update time.
+  A broken source adds a red line with its recovery action just below the date.
+  Every meeting today shows its time and location or join link. The next six days appear in a compact strip underneath.
+  **Waiting on you** starts with the first five requests, ordered by due date and then newest activity.
+  Scroll for the remaining requests. Expand **Backlog (N)** at the end for obligations older than 30 days.
+  **Waiting on others** lists your own conversations, newest first. **What REM finished overnight**
+  links to each ready draft and closed item from the night. The phone follows the same order.
+- **To-do** opens from **All to-dos** or the rail. Switch between **Waiting on you** and
+  **Waiting on others**. Select a subject to read the evidence. **Open draft** leads to the prepared
+  reply for review. **Done** checks off an item, and **More** holds **Snooze** and **Details**.
+  Older requests waiting on you sit in the collapsed **Backlog** at the bottom.
+  Connected Microsoft To Do tasks appear here when there are open tasks.
+  Translation progress is under **Settings** beside the language controls.
+
+<details><summary>Earlier preview layouts and interaction history</summary>
+
+  The chart heading uses the dates the runs span in the notebook’s time zone. The usage line
+  subtracts cached input for each measured run and gives coverage, for example **6/170 runs
+  measured**. A run missing either input or cache usage contributes to the denominator only.
+  The night tally includes blocked and private drafts. Private names stay out of the list.
+
+  **Every action on a card moves on.** Mark done, Not now, Ignore, Send and
+  Hand to the recommended Bot all take the item off the deck at the click, and the
+  card that followed it comes forward. When the card still has other rows for
+  the same person it stays in front with the next row moved up; it is never
+  the first card dealt again (before sprint 22 the deck went back to its first
+  card after any close, which is what "it goes back to that thing" was). The
+  page keeps its scroll position through the click and through the save that
+  follows it. The item leaves every list at the same moment: its card, its
+  proposed half hour under **Your day**, and its row in **Waiting on you**.
+
+  **One number.** The header's count, the rail badge and the phone tab's badge
+  are the same number: the items in **Waiting on you**'s first band (you owe
+  them, not quiet, not asked about as long-silent, not answered by a reply held
+  or sent). It changes with the click. Every other number on the page says in
+  words what it counts: *See the N waiting on others*, *N have gone quiet for a
+  long time*, *Finished today: N*, *Put off: N*, *Codex is working on N things*.
+  The deck deals the most pressing few; when it holds fewer items than the
+  count, a line under it says so (*These cards are the most pressing 5 of the
+  59 waiting on you. See all 59 →*).
+
+  **Done, and undoing it.** After a close the notice says what happened, in
+  words, with **Undo** and then the list that now holds the item: *Marked done ·
+  Undo · Saved in notebook · Finished today: 3*. The notice leaves after five
+  seconds; the list stays. **Finished today: N** (今天已完成：N) is a fold under
+  the deck holding what you marked done or ignored on this calendar day (the
+  reader's local day), each row with **Bring back** (放回去), which reopens it
+  and puts its card in front. The fold empties at midnight. Nothing is deleted
+  then: an item finished earlier stays in the closed list at the foot of
+  **Waiting on you** (*Marked done · Ignored (N)*) for as long as its line is on
+  its page, and in its own page's history, and **Undo** works in both.
+
+  **Not now asks when** (暂不处理). It used to have no date: the item left
+  Today and came back only when new mail arrived on its thread, and after the
+  notice left nothing on the page said so. Now the strip turns into *Bring it
+  back: Tonight · Tomorrow · In 3 days · Next week · Cancel* (什么时候再看：今晚 ·
+  明天 · 3 天后 · 下周). Tonight is 18:00 and is not offered after it; Tomorrow and
+  In 3 days are the start of that day; Next week is the coming Monday. The
+  notice then says *Put off · back on Thu, Nov 19 · Undo* (*back tonight at
+  18:00* for Tonight). **Put off: N** (已推后：N), beside Finished today, lists
+  every item put off and not yet back, whenever it was put off, each saying
+  when it returns and each with **Bring back now** (现在放回去). New mail on the
+  thread still brings an item back sooner. When its time comes the card is back
+  in Today by itself, on a page left open and in the next night's list alike,
+  and says *You put this off on Nov 17; it is back as you asked.* (or *…new
+  mail brought it back.*). The mark is `/rem/thread` with state `skipped` and
+  `until`, an ISO moment, kept in `.state/threads.json` beside `at`, the moment
+  it was put off; `threads.listing` reports it returned once `until` has
+  passed. A draft's **Skip** and a mark without `until` behave as before
+  (*Not now · returns with new mail*). A draft set aside by a put-off is not
+  restored when the date arrives; the card returns without it.
+
+  **Work in hand** is one line above the deck, shown only while an agent holds
+  something or finished something today: *Codex is working on 1 thing · started
+  2 min ago*, *Handing 1 thing to Claude…*, *Codex finished 2 things*, *Codex
+  stopped before finishing 1 thing*. It opens to the rows: the item, what the
+  agent is doing and since when, **Stop** and **Take back from Codex** while it
+  runs, then **See result**, **Show its card** and **Take back**. It is read
+  from the same receipts the rows carry (`.state/tasks/do-<id>/receipt.json`);
+  there is no second store. The card of a row an agent is working on is out of
+  the deck until the run ends; the count still includes it, and this line says
+  so. **Hand to the recommended Bot** no longer waits for the Host before moving on: the row
+  is the agent's from the click, and if the Host refuses, the card comes back in
+  front and says why in red (*Codex did not take this: REM is not answering
+  right now. Try again in a moment.*). A page that can no longer reach REM at
+  all says *nothing was handed over. Open REM again and act from the page it
+  opens.* In a snapshot the buttons are disabled, as before, and the card says
+  *This is an offline snapshot; open REM to mark it.* with **Open the live
+  reader** when this computer has one. The page never prints a command to copy
+  (D-60), so it says *open REM* and not `co rem open`. In **Waiting on you**
+  and the folds a hand-off is still said on the row, in place. A reply inside
+  its ten-minute hold keeps its own line at the top of the deck (*Sent to … ·
+  Held until … · Undo*), not in this strip.
+
+  **Show more** (更多背景) is the last control of every row's strip, where
+  **More ▾** was: *Mark done · Not now · Ignore · Hand to the recommended Bot · Other Bots · Show more*, the row's lead still in bold. It opens the item's second
+  level without leaving the card: a panel at the right of a wide page, a sheet
+  from the foot of a phone. It holds **Why it is here** (the whole line, its
+  due date and since when the person has waited, and the put-off note),
+  **The message** (who wrote it, when, its subject and the excerpt the page
+  already carries; a passage labelled personal or sensitive is not shown),
+  **Related** (the person, their organisation, the project, any other page
+  the item is also on, and the mail thread) and **Talk it over** (With Codex,
+  With Claude), which used to be the only thing under More. No model is
+  called. Closing it (the cross, Escape, or a tap outside) returns the focus to
+  **Show more** on the same card; a link or a talk choice closes it too.
+
+  **In Chinese.** Every label, button and sentence the reader writes on Today
+  follows the chosen language. An item's own words come from the **Open
+  threads** line of its page, written at night in English; when the page has a
+  current translation in the reader's language, the card, its proposed half
+  hour and its rows in Finished today, Put off and work in hand show that
+  line's translation. Until sprint 22 they did not: only a page opened with its
+  own language switch showed translated lines, so Today stayed English on
+  translated pages. A page with no translation yet shows its original line,
+  marked **原文**; nothing is translated in the browser. The night already
+  translates the pages behind Today's rows first (`translate.shown_today`,
+  eight a night).
+
+  **Waiting on you has filters** (#3072). A row of chips sits above the list,
+  each a tag in words with its count; one tap filters, a second tap (or **All**)
+  clears, and the filter rides the address (`#view=open&tag=…`). Pages carry no
+  tags of their own yet, so the chips come from what each row already knows:
+  two states, **I still owe a reply or an action** and **I replied, waiting on
+  them** (the night's reply state for the row: your mail is the thread's last
+  word and it reads as an answer), then places with more than one row: the
+  person's organisation, an organisation's own page, a project. With a filter
+  on, each band's heading counts the rows under it, and one line offers
+  **Mark all N done** and **Put all N off until…** for every row shown. Neither
+  asks anything more. Each row is its own mark in the notebook, and the one
+  notice (*14 marked done · Undo · Saved in notebook*) carries one **Undo** for
+  the whole batch. On a phone the chips are one row that scrolls sideways.
 - **Today is one queue**: everything that needs you, newest and due first, one card
   each, with one primary action per card and a quiet **Mark done** saved in the
-  notebook. Done threads stay out of both night-run draft queues. The schedule prepares one local reply draft per mail thread
+  notebook. Its cards lead with what you owe; their overdue chips and the faces'
+  day counts use only your debts. What someone else owes stays under **Waiting
+  on others**, even when overdue, and never takes a place in this queue.
+  Done threads stay out of both night-run draft queues. The schedule prepares one local reply draft per mail thread
   waiting on you, with no nightly count (D-104), and every failed item named in status. Missing originals are fetched
   from already-consented mailboxes. Owner-last answers and promised work receive
   [morning outcomes](../rem-night-outcomes.md). Drafts use the `rem-reply-draft` skill: it reads who you both are (your page, their page,
@@ -858,10 +1999,14 @@ pinned to that edge: it comes into view with the draft.
   A prepared reply is shown as the mail it becomes: recipient, subject, the body in
   the thread's language, a gist in your language, and **Why this reply** (who they
   are, what was agreed, what you owe and since when). **Send** replies in the thread
-  from your mailbox; **Write full screen** opens the letter to edit by hand, with
-  that background and the thread beside it, and sends your edited text; **Edit in
-  Gmail/Outlook drafts** creates an unsent provider draft; **Not now** keeps it
-  out of Today until new mail arrives, when it returns with the new message date.
+  from your mailbox. **Write full screen** puts the source message above your
+  editable reply and the choices beside it. When the notebook has a recent,
+  complete calendar read, scheduling questions can offer future time blocks
+  with their time zone. You can also enter a time. Check the wording in the
+  letter before pressing **Send**. **Edit in Gmail/Outlook drafts** creates an
+  unsent provider draft. The card keeps **Mark done**, **Not now**, **Ignore**
+  and the Bot hand-off in view. **Not now** lets you choose when the item
+  returns. New mail can bring it back sooner.
   Done and Not now offer **Undo** for five seconds; the record page keeps Undo
   available later, including a collapsed history if the original thread text
   has changed. Skipping preserves the draft body. The live reader shares these
@@ -951,7 +2096,7 @@ pinned to that edge: it comes into view with the draft.
   which an undated thread goes quiet), is not counted among the people waiting
   and has no red. It is triage of the past, so it is not in the side column: one folded grey line under the
   desk, **N have gone quiet for a long time · Look** (N 件很久没动静 · 看看), opens in place, each row with the strip every Today row carries (**Mark done** · **Not now** · **Ignore**,
-  then the hand-offs) and, beside the name, **Still open**, which brings it back to the count, and **Mark all N done**
+  then the hand-offs) and, beside the name, **Still open**, which records a request to keep it open, and **Mark all N done**
   (都标为完成（N）, N counting the ones the fold does not show too) closes every one of them, each as its own mark
   (never linked as one thread), with one notice and one **Undo** that reopens only the marks the notebook kept;
   any it refused get one *Not saved · Try again* for just those;
@@ -959,35 +2104,31 @@ pinned to that edge: it comes into view with the draft.
   Today's own **Gone quiet** fold leaves these promises out, so an item is one row on the page; Waiting's section
   lists them. A fold draws its rows when it is first opened. The Projects headline names
   only a live late promise in red and mentions stale ones in grey; both read the thread's last cited message.
-  A promise with no dated message stays live. **Still open** is kept on this
+  Backlog uses the most recent activity date. Overdue promises and items reopened by new mail stay visible. **Still open** is kept on this
   device with its day and holds for another 60 days, then Today asks again. Stale promises are counted with the
   quiet threads everywhere else too: not in the Waiting count, not red on **Waiting on you** or the People list.
   **The night chart gives its row back** when the last three nights hold fewer
   than two runs of reading or rewriting: it becomes one grey line under its
   title (*Last 3 days: no mail read and no page rewritten; REM handled 6 things
   in Today*, the same count as the side line) and the people waiting take the row.
-- **Hand to Codex / Hand to Claude** (交给 Codex / 交给 Claude, D-100) sit as two
-  quiet text buttons on every unfinished row: Today's cards, its long-quiet and **Gone quiet** folds, all three
-  bands of **Waiting on you** (yours, on others, other open context) and its **Gone quiet** section, whether or
-  not the night prepared it. A click posts `{"action": "run", "key": <the item's key>, "agent": "codex" | "claude"}`
-  to `/rem/task`; a row the night did not prepare gets its task reserved on the
-  spot from the row itself (its page, its text, its source), with the same
-  receipt, prompt shape, Stop, Take back and status as a prepared one. The row then
-  says where the work is, in place, and follows it by itself: **Codex is
-  working · Stop · Take back from Codex**, then **Codex finished · See result ·
-  Take back from Codex**; **See result** opens what the agent wrote (its
-  deliverable, else its last message, `{"action": "result", "id"}`) under the
-  row, and **Take back from Codex** (从 Codex 撤回交办) removes the work and
-  brings the two buttons back; it never reads **Undo**, which undoes the item.
-  The strip carries the row's three ways to close it, as words on screen, never an icon, before and after a
-  hand-off, in one order everywhere (Today, its folds, Waiting on you): **Mark done** · **Not now** · **Ignore** ·
-  **Hand to Codex** · **Hand to Claude** · **More**. In a saved snapshot (no Host, or a `file://` page) the
+</details>
+
+- **Hand to [Bot name]** starts work on an unfinished row. The nightly headline and `co rem headlines --write` save the active Bot role that fits the obligation. When that role is unavailable, REM uses the prepared work, repository, tags and wording. **Other Bots** lets you choose a different colleague.
+  The owner reader posts the Task ID, question revision and selected option to `/rem/task-answer`. It saves the answer in Task history and submits it to the asking Bot’s Host session.
+
+  **To Do decisions on a paired device** (#3760). A pending Bot question is a message. The Host serves eligible choices directly from Task history through owner-only `WIKI_READ` with `op=task_choices` or loopback `GET /rem/task-choices`. It excludes marked content, drafts, runtime approvals and questions without options. No local snapshot or session identifier travels in the response.
+
+  To reply, send a signed `REM_TASK_ANSWER` with a fresh request ID and `choice` containing exactly `task`, `revision` and `option`. The loopback equivalent is `POST /rem/task-choice` with the choice object. The Host verifies the current question under the Task lock and routes the reply to the original Bot. `REM_TASK_RESULT` with `accepted` confirms recording. Delivery can still be queued. The Bot decides when work is complete and may ask again with a new revision. Refresh the choice list after an ambiguous result. Never automatically replay a write.
+
+  The live reader posts `{"action":"run","key":"…","bot":"bots/correspondence"}` to `/rem/task`. Set `harness: codex` or `harness: claude-code` in the Bot card’s YAML header to choose its runtime. The Host uses `codex` when the `harness` field is absent. The receipt keeps the Bot and runtime together. Older pages can still send `agent`, and notebooks with no active Bots retain the two runtime choices.
+  The row names the Bot while it works. **See result** opens its report, and **Take back** returns the item to you. In a saved snapshot (no Host, or a `file://` page) the
   closes and hand-offs are still shown but disabled, since nothing would carry a snapshot's mark to the notebook:
   each button says why when pointed at, and each card, band and fold says once, in words, *This is an offline
   snapshot; open REM to mark it.* (这是离线快照，打开 REM 后才能标记), with **Open the live reader** when this
   computer has one; E does nothing there either, nor do Still open, Not done yet, a record page's Mark done and Undo, or a draft's Skip, all drawn in the second ink with the same reason. A snapshot never writes a mark to the device. **Mark done** (标为完成: handled, settled offline included; `/rem/thread` state `done`), **Not now**
-  (暂不处理: state `skipped`, the row leaves Today and returns when new mail arrives on its thread; the notice says
-  *Not now · returns with new mail*) and **Ignore** (忽略, for an ad or a notification: state `ignored`, which
+  (暂不处理: state `skipped`; since sprint 22 it asks when the row should come back and the notice says *Put off ·
+  back on …*, see **Not now asks when** above; a mark without a date still returns only when new mail arrives on its
+  thread and reads *Not now · returns with new mail*) and **Ignore** (忽略, for an ad or a notification: state `ignored`, which
   closes like `done` and never returns, but reads *Ignored* (已忽略) in its notice (*Ignored · this one will not come
   back*), its history line and the closed list's summary, which names the states it holds, e.g. *Marked done ·
   Ignored (3)*). On Today all three leave the same way, the row (or a one-row card) sliding out unless motion is
@@ -998,7 +2139,9 @@ pinned to that edge: it comes into view with the draft.
   notice then says *Ignored · mail from* address *no longer shows here*, and its one **Undo** reopens the item and
   lets the sender back; a save the Host refuses says *Not saved · Try again* and changes nothing. REM never stops a
   sender by itself, never offers a person-looking address, and relay addresses that carry many different people are
-  never offered. With labelled passages hidden, the address of a labelled row (and every address in Settings) shows
+  never offered. Shared notification mailboxes (`messages-noreply@…`, `notifications@…`
+  and `calendar-notification@…`) are never offered either, including on custom domains.
+  With labelled passages hidden, the address of a labelled row (and every address in Settings) shows
   only its domain. The list is `.state/ignored-senders.txt`, one `YYYY-MM-DD address` per line, and
   can be edited by hand (a bare address or `Name <address>` is read too): Today leaves out an item only when every
   mail it cites came from listed senders, the night drafts
@@ -1019,11 +2162,11 @@ pinned to that edge: it comes into view with the draft.
   without a hover or a tap, on a desktop and a phone alike; the notes under it (also on, the draft's reason,
   a task's result) still open on hover or tap. Since sprint 14 each card has one primary, chosen by what the
   item is: a ready reply's **Send**, else the card's green step (**Draft now**, **Approve**, a mark of several
-  handled rows), else one row's control in bold: **Hand to Codex** for a debt the night prepared as a task, or
+  handled rows), else one row's control in bold: **Hand to the recommended Bot** for a debt the night prepared as a task, or
   **Mark done**. **Open** *name* is no longer a step (the name already opens the page). On Today the row strip is
-  *Mark done · Not now · Ignore · Hand to Codex · Hand to Claude · More ▾*, the lead among them in bold: the closes
-  and the two hand-offs stay visible words (D-100), and only **Talk it over** folds under the worded **More**
-  (更多). On a phone the three closes are the first line and the hand-offs and More the second. The card
+  *Mark done · Not now · Ignore · Hand to the recommended Bot · Other Bots · Show more*, the lead among them in bold: the closes
+  and the hand-off and Bot menu stay visible (D-100), and **Talk it over** sits in the item's second level, behind
+  **Show more** (更多背景; it folded under a worded **More** from sprint 14 to sprint 22). On a phone the three closes are the first line and the hand-offs and More the second. The card
   head's **S** button is **Next card** (下一张), shown with its word beside the glyph (the multi-row tick reads
   **Mark all done**): it only deals the next card and records nothing. A snapshot keeps Mark
   done in the row's own actions and the tick on Today, since its strip cannot
@@ -1033,58 +2176,328 @@ pinned to that edge: it comes into view with the draft.
   and no answer to try again shortly. In a snapshot the buttons are disabled and
   the page's one snapshot line says why, with a link to the live reader on this
   computer when it has one. Nothing in the reader says a task is recorded but not run.
-- **Talk it over ▾** (聊一聊 ▾) ends the same line, *Hand to Codex · Hand to Claude ·
-  Talk it over ▾* (on Today it sits inside **More ▾**, since sprint 14), and opens the agent choice (**With Codex**, **With Claude**;
-  和 Codex 聊这件事). A choice opens a conversation under the row: REM gives the
-  agent the item (page, text, project folder, a work folder of its own), its
-  first answer shows in the page, and the box under it sends the next message as
-  one more turn of the same agent session (`POST /rem/talk`, actions `begin`,
-  `say`, `read`; the page polls while the agent answers). Each turn runs through
-  co ai's harness like a task, with the same access and the same "never push,
-  merge, send or post" line. Replies, and **See result**, render as the
-  notebook's own Markdown (paragraphs, lists, inline code, fenced code as a code
-  block, links), escaped first so no HTML from the model runs; the transcript is kept at `.state/talks/ID/talk.json`.
-  Opening it again returns the same conversation.
-- **The rail** (D-132) is a 72px column of places, each a picture with its
-  word under it: **Today**, **Waiting on you** (*Waiting*), **People**,
-  **Organisations** (*Orgs*), **Projects**, **Skills**, **All records** (*All*),
-  then **More**, and at the foot **Settings** and your face. A short word is
-  the start of the place's accessible name (*Orgs* is named "Orgs ·
-  Organisations"), so saying the word you see finds it. **More** opens beside
-  its button, wherever the rail has scrolled to, and is never taller than the
-  window: **Memory changes**, then Knowledge, Decisions, Principles, Agenda,
-  Agent sessions, Opportunities and Works when they hold pages. Your face opens
-  your own page and shows **You · name** beside it on hover and on keyboard
-  focus. Only **Waiting on you** carries a number; a category's size is not
-  something to do. The current place is in ink, in bold, on a raised cell. In a
-  window lower than the rail (656px) the rail itself scrolls, so every place
-  stays in reach. On a phone the rail gives way to the tab bar (Today, Waiting,
-  People, Search, More); **More** opens a sheet with every place by its full
-  name, Skills and All records among them, the More list under them with its
-  labels in the same column, and Settings and you at its foot. There is
+- **Talk it over** opens the recommended Bot’s conversation from the row’s **Show more** panel. Notebooks without active Bots retain the existing per-item conversations through `/rem/talk`.
+- **The reader's pictures are two published sets, never drawn by hand**: interface icons are Lucide
+  0.468.0 (ISC) and service marks are Simple Icons 16.34.0 (CC0), copied from the published files;
+  `connectonion/_licenses/rem-reader-icons.txt` names every key, its source and both notices.
+- **The rail** (#3669, DD-084; owner, 2026-12-07: "我们只需要有三个部分就够了"; 2026-12-11:
+  "点击 Logo 就是首页", "第一个标签应该是 To Do List") is the mark, then three
+  places, each a picture with its word under it: **To-do** (待办), **Bots** and
+  **Memory** (记忆). At the foot are **Settings** and your face.
+  - **Home** is Today: the mark at the top of the rail opens it and is the
+    current page there. Home has no cell of its own. The calendar's old
+    addresses open as before and light the mark.
+  - **To-do** (`#view=open`) is every open thread and task in one list, and its
+    cell carries the rail's one number, what is waiting on you.
+  - **Bots** (`#view=bots`) opens the conversation list with the Chief of Staff at the top. On a wide screen the chat opens beside the list. On a phone, tap a Bot to chat and use Back to return. Search by name or preview. Unsent chat text stays with that Bot in this tab until you send it or reload. Select the Bot’s name for its role, notes and open Tasks, or the gear for its runtime settings. See [REM Bots](rem-bots.md).
+
+  - **Memory** (`#view=memory`) has search and the knowledge graph on top, then
+    People, Organisations, Projects · Knowledge, Decisions, Principles,
+    Opportunities, Works · Skills and Agent sessions, each with its count, and
+    Memory changes last. Every page of those lights Memory: an imported Codex or
+    Claude Code session is memory material, not a Bot.
+
+  - **Which places show.** Memory and Bots always. Home and To-do once anything
+    has waited on you (a thread or a task, open or done, so clearing every ask
+    keeps them and their empty states). With no Home, the mark opens Memory. Inside
+    Memory the rail's old rule holds: People, Organisations, Projects,
+    Knowledge and Skills are always listed (their empty states say what they
+    will hold); Decisions, Principles, Opportunities, Works and Agent sessions
+    once they hold a page.
+  - **Keys, Devices and Agents** are machinery: Settings has a row for each
+    (Agents once one has a page); `#c=keys`, `#c=devices` and `#c=agents` open
+    as before and light no place.
+  - Every old `#c=` and `#view=` address still opens its page.
+  Tab moves through the mark, the places, then Settings and you; the current
+  place is announced as the current page (`aria-current`). Your face opens
+  your own page. On a phone, which has no mark, the rail gives way to the tab
+  bar (Home, To-do, Bots, Memory, Search, More); **More** opens the sheet with Settings and you. There is
   no **Questions & connections** entry any more, as with Activity;
   `#reviews=1` still opens it, and **Memory changes** carries its one quiet
   link, beside **REM activity**.
-- **Agenda** is a calendar (#2998): a week starting today (‹ › move it a week,
-  **Today** returns) and a Monday-first **Month**, with no heading above them. It
-  shows your calendar events beside the notebook's own dates: promises with a
-  due date (**Due**, or **Late** in red once past) and agenda pages on the date
-  they state (**Noted**). An event links to the calendar it came from and to the
-  people pages of its guests (matched on a page's Email and Handles lines); a
-  promise or page links to its page. Open notebook items
-  dated before today sit in one line under it, whichever week or month is shown.
-  On a phone it is a day-by-day list of the next three weeks. Events come from
-  `.state/calendar.json`, which each night's round writes, outside the writer
+- **Knowledge** (#2996) is the notebook's wiki and its one place for how
+  records link: there is no **All records** any more. It **opens on the graph**
+  (#3085): the rail's Knowledge (`#c=knowledge`) draws the two-way map of every
+  linked record that All records used to draw, and its switch reads **Graph**,
+  selected, then **Entries**. `#view=graph` and the old `#c=all` address open
+  the same graph. **Entries** (`#c=knowledge&view=entries`) lists one row per
+  topic, the most linked first, each row showing the people, organisations and
+  projects it ties together as links; an address that names the entries always
+  opens the entries. The phone follows the same default. Every record the All
+  records list held is still in its own category (a rail place or **More**) and
+  in search; **Graph** is also in the ⌘K palette. A list with one or two entries
+  also offers **Explore linked records →** when the graph has links. With
+  nothing linked yet the graph has nothing to draw, so Knowledge shows the
+  entries instead, with **Entries** selected.
+- **The graph says what it shows** (#3085, #3095). Under the heading is one
+  sentence counted from the map, and it is also the key: each kind stands in it
+  beside its shape with its count in words (*◎ 5 knowledge entries link ● 110
+  people, ◇ 32 projects and ■ 24 organisations, with ▲ 6 skills and decisions.
+  The busiest is …, with 19 links.*); the busiest record's name focuses it.
+  There are no instructions. The map ends at the window's foot, so the sentence,
+  the map and the quiet line under it (*A bigger mark has more links*, sessions
+  folded, records that link to nothing) are on one screen at 1440×900 with
+  nothing to scroll to. **Names on the map**: every knowledge entry is named,
+  on up to two lines, then the twelve most-linked other records (your own page
+  left out); zooming in names more, in proportion to the area the zoom opens.
+  A name is cut only between words, with an ellipsis, is the translated title
+  when the page has a current translation in the interface's language, and is
+  placed right of its mark, else left, below or above, wherever it touches no
+  other name and no other mark; a record with no free place goes unnamed, and
+  the layout keeps the strip beside each named mark clear. Pointing at any mark
+  says its whole name and its link count. **The panel** beside the map is as
+  tall as its list: with nothing chosen, the knowledge entries with their whole
+  titles (wrapped, never cut) and what each ties together (*15 people · 10
+  projects · 2 organisations*), then the five busiest pages under a rule.
+  Pointing at a mark for a moment previews it there (its kind, name, first
+  sentence, counts, links and a neutral **Open … page →** button) and rings it
+  on the map without moving anything. **One click on a mark opens that
+  record's page**, as does Enter on the map while a mark is focused; the
+  browser's Back returns to the graph with that mark focused and the pan and
+  zoom you left. A row in the panel, a search result or `&focus=` focuses a
+  mark instead: the map closes in on it and what it links. No colour on the
+  page is saturated. **On a phone** the map draws only the knowledge entries
+  and the records they link directly, names the entries, and fills the screen
+  down to the tab bar with nothing under it and nothing to scroll to; an
+  entry answers a tap within 22 px of its centre (a 44 px target however small
+  it is drawn), a tap opens the record's page, one finger scrolls the page and
+  two move the map. The filters are not shown there. A focused record's card
+  (name, **Open … page →**) sits under a shorter map, above the tab bar, and
+  its lists scroll with the page. The heading and the **Graph / Entries**
+  switch are the same size at the same place in both views.
+- **A knowledge entry, a decision and a principle read as one entry** (#3097),
+  set like a reference-book article with its notes at the end. The page is
+  printed **once**: the title, the page's own first paragraph as its lead, then
+  its sections in the order the file has them. There is no summary block above
+  and no **Full memory and sources** drawer below (those stay on people,
+  organisations, projects and skills). The text is set at the body size with a
+  line-height of 1.7 (the visual system's `--lh-read`) and a measure of about 34 Chinese or 70 Latin characters;
+  a heading has clearly more room above it than below it; a line that is
+  wholly the owner's quoted words is a quiet ruled block. A date written as
+  `2026-08-27` in a sentence reads *Aug 27* (*8月27日* in a Chinese sentence);
+  quoted words, paths and links keep their characters.
+  **Sources come once and last.** Citations stay in the text as raised numbers.
+  Every `Sources` block in the file, at any heading level, is gathered into one
+  list after the last section. A file with a single `Sources` block keeps the
+  numbers it was written with; a file with several (an older page that carries
+  `### Sources` under each appended section) is renumbered continuously in
+  reading order, and a source cited by two sections is listed once. Each mark
+  links to its entry and each entry links back to every place that cites it.
+  An entry says what the source is in words (*Coding session, 27 Aug*, *Mail
+  from Mara, 3 Sep*); the raw identifier and file path are in the entry's
+  tooltip and behind **Show identifiers**. Nothing follows Sources except the
+  page's footer. **Drawn from** (the notebook pages an entry rests on) appears
+  once per section, as links in an inset block labelled *Drawn from your
+  notebook*, apart from Sources: one is where the learning came from in the
+  notebook, the other is the evidence. *Also known as* is left out when it only
+  repeats the title. The counters under a knowledge title (people,
+  organisations and projects that link to the entry, sessions that name it) show
+  only the ones above zero, and the row is absent when all are zero. The side
+  column keeps the local graph and related entries; **On this page** appears
+  from four sections up; on a phone the column folds below the text.
+- **Headings name a page, they do not explain it** (#2994): a category page
+  shows its name and its count, not a sentence about its order. Skills opens
+  with its name, its view switch and its finder (*Find among N skills…*) on one
+  line, then the family tabs with no caption, then the table. Today's number stands beside the faces it starts with, without
+  *Start with these N people*. The graph's heading is **Knowledge** and its
+  switch; its counts are in the one sentence under the heading, each beside
+  its shape, and the panel lists the entries, then the busiest pages, divided
+  by a rule. Sessions keeps its count
+  without an explanatory subtitle; Projects keeps its factual summary at body
+  size and drops the sentences describing its sort order and board axes. The
+  [category heading audit](rem-heading-audit.md) records each keep/drop decision
+  and inventories the former All records paths.
+<details><summary>Day plans and Microsoft To Do in earlier previews</summary>
+
+  The night saves `.state/day-plan.json` immediately after `.state/calendar.json`
+  in the same background function, for today and tomorrow in `schedule.timezone`.
+  This is deterministic: it uses saved events and Today's existing ranked items,
+  with no model call, address lookup or calendar writes. To-dos stay in Today;
+  no person, organisation or project page gains tasks.
+  Events and proposals share one time-ordered list. Events include their calendar
+  link, linked attendee pages and the location exactly as the calendar supplied it.
+  A location without a number, a street word (street/st, road/rd, avenue/ave,
+  lane/ln, drive/dr, boulevard/blvd, way, highway/hwy, terrace, crescent, court,
+  place, square, 路/街/巷/道/号), or more than six words also says
+  **address not in the calendar event** (日历事件中没有地址). This is a simple
+  warning rule, not address verification; no location is expanded or guessed.
+  At most five open, active items waiting on you retain Today's ranking. Each
+  links to its source page and explains its deadline, promise or waiting date.
+  Each proposal takes 30 minutes, on half-hour boundaries, using the longest
+  remaining free gap first (earlier gap wins a tie). Working hours default to
+  09:00–18:00; an optional `schedule.working_hours: {start: '09:00', end: '18:00'}`
+  in `config.yaml` overrides them. There is no new settings screen. Overlapping
+  events merge for availability. Only timed events take working hours: an
+  all-day entry is listed at the top of its day as context and blocks nothing
+  (one week-long all-day entry used to leave every proposal with no free time).
+  A timed event shorter than 24 hours blocks the hours it covers on each day,
+  and one that runs past midnight ends at 24:00 on the day it began. A timed
+  event of 24 hours or more is a trip or a booking, not a meeting: it is shown
+  as **All day** with the all-day entries on every day it covers and blocks
+  nothing either.
+  An event without a title says what it is. Google's focus time and out of
+  office are **Focus time** (专注时间) and **Out of office** (不在办公室); an
+  entry from a calendar shared as free/busy, or a private one on a calendar you
+  can only read, is **Busy (calendar name)** (忙碌（日历名）), since Google
+  sends no title for those; only an event of your own with no title is
+  **No title** (无标题). Google's working-location entries are not saved: where
+  you work that day is not an event. A meeting that is on your calendar and on
+  a colleague's shared one is saved once, with its title. These labels are
+  saved by the calendar read, so events saved before this change keep
+  **No title** until the next night's read (or `co rem catchup`).
+  A proposal row is its time (or **no free time today**) and **Proposed**
+  (建议), then its sentence as plain text on at most two lines (the whole
+  sentence is its tooltip), then why it is there and one short link: the name
+  of its person or project page.
+  Items that cannot fit say **no free time today** (今天没有空闲时间).
+  Tomorrow's first event and every location tomorrow appear below the list.
+  If no calendar has ever been read, one sentence says so and proposals have
+  no suggested times. Saved plans show their date; a stale plan is labelled.
+  The reader uses the saved plan offline. Since there is no `co rem today`
+  command, `co rem status` prints the same plan as one text line, including
+  tomorrow. `co rem catchup` reports the saved plan for each night.
+  Failed calendar reads keep their last-read date and reason beside the plan.
+  Before the first plan save, proposals are untimed; if a calendar was already
+  read, the reader says the day plan has not been saved yet. Marking a proposal
+  done hides it immediately; undo restores it without
+  moving other proposed times. A question from you is not labelled a promise.
+  Dated promises silent and overdue for over 60 days are set aside as Today
+  does; the remaining proposals keep their existing order.
+- **To-dos** (待办) sit on Today in their own short section above **Your day**,
+  apart from events (#3087). The same background step that saves
+  `.state/calendar.json` reads your open Microsoft To Do tasks (every list of
+  `/me/todo/lists`, tasks whose status is not `completed`; the Microsoft login
+  from `co auth microsoft` already carries `Tasks.ReadWrite`) into
+  `.state/todos.json` beside it. Each row says in words that it is a **To-do**,
+  the list it is on, and its due date: *due 20 Nov*, *overdue since 12 Nov*, or
+  *no due date*; overdue ones come first, then by due date, and past eight the
+  section says how many more there are. Nothing here is a button: a to-do is
+  ticked off in Microsoft To Do, and the next read drops it. A read that fails
+  keeps the tasks saved before and the section says when it failed and why,
+  like a calendar; no failure stops the night. With nothing to list the
+  section says one thing (#3085): **No open to-dos.** only when every connected
+  list was read and none holds one; when a list was not read it names that list
+  and why, and of the one that was read says only *Microsoft To Do has no open
+  to-dos.* **Google Tasks are not read
+  yet.** The Google login has only the calendar scope, so the section says
+  *Google Tasks are not read: Google must be reconnected with access to tasks*;
+  REM never adds a scope or starts a login by itself. Only the owner's own
+  reader carries to-dos; a shared page has none.
+</details>
+
+- **Full schedule** on Home opens the week in place. Both `#c=agenda` and `#view=agenda`
+  open it directly. Select an event to see its organiser, location and join link.
+
+- **The week and month grids** (#2998) are drawn as a calendar: **‹ Today ›**,
+  the range in words, **Week / Month**, and under them one small line saying
+  which calendars were read. **Week** is a time grid starting today (‹ › move
+  it a week): hours down a quiet axis at 44 px an hour, hairline hour lines and
+  lighter half-hour lines, seven day columns with weekday and date heads. Today's
+  date is the one inked numeral and its head says **Today**; weekends are a shade
+  quieter. Each timed event is a block placed by its start and as tall as its
+  minutes (a 90-minute event is one and a half hour-rows), its title first, then
+  its hours, then its place when the block is tall enough; a short event keeps
+  the height of its title. Events that overlap share the column side by side;
+  back-to-back events do not. A line across today marks now, and the axis says
+  **Now 12:00**. The grid ends at the window's foot and scrolls inside it under
+  the heads; it opens at 07:00, so 07:00–21:00 is on screen at 1440×900, earlier
+  when the week's first event or now is earlier. Above the hours is the
+  **all-day strip**: an all-day event is a bar, and one that runs several days is
+  **one bar across its days**, never a card a day. A timed event that lasts a
+  day or more (an afternoon to a morning two days on) is a bar there too, as a
+  calendar draws it, saying its start and end times in words; it is never a
+  block from midnight in the hours. A shorter one past midnight (22:00 to 01:00)
+  stays a block on each of its two days. The notebook's own dates sit
+  in the strip too, as outlined bars linking to their pages: promises with a due
+  date (**Due**) and agenda pages on the date they state (**Noted**); one that
+  is past due sits on **today** in red saying *Late, due Sep 25*, so there is no
+  second list of earlier open items under the calendar (that line of links
+  is gone: the same items are on today, and undated-late pages are in search and
+  on their own dates). An empty day is empty: no placeholder. **Month** is a
+  Monday-first grid of weeks (the reader's one week-start rule): each cell has
+  its date, today marked and said, days outside the month dimmed; all-day and
+  multi-day events are bars continuing across cells, then up to three lines in
+  all of *time title*; what does not fit is counted in words (**+2 more**), and
+  that count opens the day as a week starting there. **An event opens its
+  detail** on a click: a small card beside it (a sheet from the foot on a
+  phone) with its title, its time in words (*Fri 2 Oct, 09:30 – 10:00*; *All
+  day, Mon 5 Oct – Wed 7 Oct*), place, guests (their people pages when a page's
+  Email or Handles line matches, else a count), which calendar it is in
+  (*In Google Calendar*) and **Open in Google Calendar ↗**. Which provider an
+  event is from is also in its hover title; the edge of a block (ink for
+  Google, grey for Outlook) is only a second cue. A timed event that crosses
+  midnight is a block on each day it covers: its start time on the first,
+  **All day** between, **Until 17:00** (到 17:00) on the last; one that ends at
+  midnight is not on the next day. **Keys**: ← → move the chosen day, ↑ ↓ move
+  it a week (the view follows), **T** is today, **Enter** opens the chosen
+  day's first event, Esc closes the detail. **On a phone** the week is a strip
+  of seven dates (tap one to jump to its day; a date with nothing is quiet)
+  over a day-by-day list of three weeks, each day its all-day bars then its
+  events in time order, a several-day event listed once with its range in
+  words; the month keeps its grid with a count in each cell (*3*) and the
+  tapped day's list under it. The layout is arithmetic in the page (`agBlock`,
+  `agLanes`, `agBars`: minutes into pixels, lanes for overlaps, bars for
+  spans), with no calendar library. The owner's own reader carries events and
+  the plan; a page rendered for sharing (`render` without `local=True`)
+  carries neither.
+- **Agenda shows the weather for its days.** Each day that has a forecast
+  carries a small line picture and *22° / 14°* in its column head (week) and
+  its cell (month); the condition and the chance of rain are words on hover, in
+  an event's detail and under the day's name on a phone (*Showers, 70% chance of
+  rain, 20° / 12°*), where the strip of dates shows the high only. There are
+  eight conditions (clear, partly cloudy, cloudy, fog, rain, showers, snow,
+  storm); a day with no forecast shows nothing. The small line under the header
+  says where it is for and from whom: *Weather for Sydney from Open-Meteo, read
+  Today · 06:10.* **The reader never asks for it**: the night's calendar step
+  (`weather.py`) reads the next seven days from
+  [Open-Meteo](https://open-meteo.com), which needs no key and no account, and
+  saves `.state/weather.json` (per date a condition word, high, low and chance
+  of rain, with `saved_at`, `read_at`, the place and the source). **What leaves
+  your computer, once a night**: the city's name to Open-Meteo's geocoding the
+  first time (its answer is kept), then that city's coordinates rounded to two
+  decimals to its forecast; never an address, a calendar entry or anything from
+  the notebook. The city is `weather.place` (`co rem config set weather.place
+  Sydney`); left empty it is the city of the notebook's timezone
+  (`Australia/Sydney` → Sydney; a zone with no city, such as `UTC`, asks
+  nobody); `co rem config set weather.place off` turns it off and nothing is
+  fetched. Temperatures are °C, or °F where the place reads forecasts in
+  Fahrenheit (the United States and a few others); there is no units setting.
+  A read that fails never stops the night: the earlier forecast is kept and the
+  line says when it failed, why, and when the forecast shown is from; a city
+  Open-Meteo does not know is said as *not found*; anything that is not the
+  provider's failure is a fault in REM, named with its exception and logged with
+  its traceback in `co rem logs`. Only the owner's own reader carries the
+  forecast. Open-Meteo's free API is for non-commercial use and its data is
+  CC BY 4.0, which is why the page names it. Today's *Your day* does not show
+  the weather yet.
+  Events come from
+  `.state/calendar.json`, which each background round writes once (scheduled
+  sync, exec and native rounds, including `codex_exec`), outside the writer
   lock, from every account co can already read (Google after `co auth google`
-  with a calendar scope: the calendars ticked in Google Calendar; Outlook after
-  `co auth microsoft` with `Calendars.*`: all its calendars, times asked in the
-  notebook's zone): three weeks from yesterday in the notebook's zone, every
-  page followed, cancelled events left out. The reader never calls a calendar.
+  with a calendar scope; Outlook after `co auth microsoft` with `Calendars.*`,
+  times asked in the notebook's zone): three weeks from yesterday in the
+  notebook's zone, every page followed, cancelled events left out. **Only your
+  own calendars are read** (#3087): in Google, a calendar ticked in Google
+  Calendar whose access is `owner` or `writer`; in Outlook, a calendar you can
+  write to (Graph's `canEdit`: true for one you created and for one shared with
+  write access). A calendar shared as free/busy or read-only is never read, so
+  another person's *Busy* entries are not in Agenda or Today, and events saved
+  from such a calendar earlier are gone after the next read. `calendar.json`
+  records, per account, how many calendars were read and how many were left
+  out by access kind (`calendars`: `read`, and `left_out` counting
+  `freeBusyReader`, `reader` and `unticked`), and Agenda says it in a small
+  sentence under its header, above the calendar: *Google Calendar: 1 own calendar read; 3 left out
+  (2 shared as free/busy, 1 shared read-only).* The reader never calls a calendar.
   No calendar failure stops the night: a calendar that fails keeps the events it
   saved before, and the page says when it failed, why, and when its events are
   from; anything that is not the provider's failure is a fault in REM, named
   with its exception in the page and in the round's result. Before any night
   the page says no calendar has been read; when none is connected, it says that.
+  When a read found no events, Agenda says when the calendars were last read
+  and that none were found. `co rem status` shows the last read and saved event
+  count, or says that calendars have never been read or none is connected.
+  `co rem catchup` includes the calendar result for each round, with the saved
+  event count and any failed reads in its nightly progress line.
   Only the owner's own reader carries the events; a shared page has none.
 - **Questions & connections** decides each pending review in place in the live
   reader: **Yes** / **No** / **Not sure** on a link, an answer box with **Save
@@ -1117,13 +2530,10 @@ pinned to that edge: it comes into view with the draft.
   giving two letters or more, never a person's name, and only when it is the
   one such name that fits), else its people's **Company** link; it is marked
   *not yet clear what this is* only when nothing in the notebook names it.
-  Graph labels are cut by width, so a Chinese title stays inside its card.
-  **All records**' **Most connected** leaves your own page out: you are every
+  Graph labels are cut by width and only between words (any glyph of a Chinese
+  title is a boundary), so a Chinese title stays inside its card.
+  The graph's list of the busiest pages leaves your own page out: you are every
   page's hub by definition (the notebook's owner field, not a name).
-- **An organisation's link to Today**, **N things in Today involve X**, counts
-  what Today counts: the items waiting on you (not done, not quiet, not a
-  stale promise, not a reply already sent or held) whose rows belong to the
-  organisation or its units, so it never exceeds Today's own number.
 - **Merged threads**: the same request copied onto several pages is shown
   once, with **Also on** naming the other pages. Copies merge when they cite
   the same message and one mostly repeats the other's distinctive words, or
@@ -1150,16 +2560,63 @@ pinned to that edge: it comes into view with the draft.
   in it (people you write to with no page yet, possible contacts held for
   review, service senders), and other contacts found in mail stay folded below.
   On a phone each row is a card and a **Sort by** menu replaces the headers.
-- **Organisations and Projects** open as a sheet: one row per page, the facts
-  in columns, a sticky header, sort on any shown column, filters (*Something
-  open*, *Yours to answer*, *Written*, *Mapped only*) and a text filter. A row
-  opens the page. It fits 1440 px; narrower, it scrolls inside itself with the
-  cut edge shaded and the name column held. The columns come from the
-  notebook's index (`store.people_table`, #2067) when `.state/rem.db` exists,
-  embedded in the snapshot; before it does, from each page's Facts and the
-  map's mail counts (`index_rows` and `mail_facts` in `reader.py`, `facts()` in
-  the page); mail statistics come from `relationship_stats.py`.
-  People excludes your own page, which remains under **You** in the navigation.
+- **Organisations** opens as a full-width tree table, expanded by default,
+  with the most recently contacted organisations first.
+  The default columns show a local logo or monogram, name, kind, what they do
+  or mean to you, website, location, people known there, activity (messages in
+  90 days), and last contact. Search and kind filters follow the reader’s
+  language; activity stays a readable message count at row height. An organisation
+  with no messages in the window shows a quiet dash and sorts last, like unknown facts. Kind chips
+  include **Unclassified** for pages with no recorded kind; the reader does not
+  infer one. Summaries and locations occupy at most two lines on desktop, with
+  the full text in the cell's title and on the organisation page. Location
+  qualifiers stay with the address. Uninvestigated summary placeholders show a
+  quiet dash, including cached translations. **Columns** remembers your choices
+  separately from People and can add first contact, subordinate unit count,
+  legal entity and parent.
+  Blanks sort last in either direction. On a phone rows become cards.
+  Websites open in a new tab; when Website is Unknown, a contact's business
+  email domain can supply a link marked **Derived** (free mail is excluded).
+  A `Logo:` fact can name a notebook-relative PNG, JPEG, GIF or WebP; the reader
+  embeds it in both live data and the self-contained snapshot, without fetching
+  images from the network. Missing logos use monograms.
+  Units appear directly beneath their parent, indented with guide lines at every
+  depth, with the same columns. Parent names include their direct unit count and
+  distinct people across the whole organisation. Disclosures collapse branches;
+  each organisation’s collapsed state is remembered in this browser. **By structure /
+  Flat** switches the layout. Sorting a column or filtering by kind switches to
+  flat rows, with a quiet ancestry path beneath each unit name. **By structure**
+  clears the kind filter and restores the tree and saved collapses. Search temporarily
+  opens matching branches. A unit whose parent is missing stays findable in the list.
+  The book page names all contacts when there are at most four; otherwise it
+  names the four most recent and says so. Its opening uses the earliest recorded
+  first-contact date from the organisation or its contacts, including mapped mail
+  and index dates when there is no written history. Business, location and website have
+  separate labels, and the website is a link.
+  An organisation page shows an indented, collapsible tree: organisation →
+  units, courses or teams → people, with most recently active branches first.
+  People keep their role in each unit;
+  those without a known unit are folded under **Department not known yet**.
+  Click beside a name to expand or collapse; the name opens its record. Tab
+  enters the tree once, arrows move between rows, Right expands or enters a
+  branch, Left collapses or returns to its parent, Home/End move to the first/last
+  visible row, Space toggles and Enter opens the selected record.
+  The breadcrumb comes first on a phone. The tree is the people directory;
+  repeated contact lists and the local graph are omitted from this record.
+  A person with several unit memberships appears once, with those roles together.
+  The page reads as an article in one centred reading column: opening sentences
+  give its summary, relationship, people known and first/latest contact dates.
+  Mapped placeholders are omitted: the opening starts with what is known, a
+  connection without a summary is just its linked name, and absent facts have no label.
+  A known location or website is shown even when no description is recorded.
+  The tree is followed by the organisation's own dated History as prose milestones,
+  connections as text links, and facts and sources at the foot. Correspondents'
+  activity is not the article's body; **Full memory and sources** keeps the page's
+  complete record reachable. **View sources →** at the top opens citations;
+  **Read full memory →** at the foot opens the complete record. There are no update badges, contact charts,
+  freshness dots, branch bars or questions asking for action on this page.
+  Organisation lists and pages carry no
+  waiting groups, task chips or Today counts; to-dos live in Today.
 - **Agent sessions** keeps topic tags and the outcome separate on each list
   card. A session page shows its summary, then the visible transcript, followed
   by decisions, follow-ups and artifacts. The transcript retains your turns
@@ -1188,7 +2645,23 @@ pinned to that edge: it comes into view with the draft.
   **Open topics** (**还没结的话题**), what is still open with them, because it
   is what you open a person for: the top three, and **All N entries**
   (**全部 N 条**) opens the rest in place. On a phone the face stays in the
-  header beside the name and the contact buttons take the row below. The name is the page's one large mark;
+  header beside the name. Directly under the name is the **profile card**
+  (owner, 2026-11-18: "the card should be the first thing shown"): every known
+  fact as a label over its value, with nothing to expand, in four groups —
+  **Contact** (email, phone, handles with their platform named — GitHub,
+  Discord, LinkedIn —, links), **Work** (signing entity, project, a unit with no
+  page of its own), **Relationship** (how you know them, first and last
+  contact, mail) and **Identity** (also known as, language, location, time
+  zone). Role, organisation (a link to its page) and units are the line under
+  the name, and are not repeated in the card: each fact has one place. A
+  click on an email, phone or handle copies it and says so. A phone is a
+  handset; a handle on GitHub, X, WeChat, WhatsApp, Telegram or Discord carries
+  that service's published mark in the page's ink, and one with no published
+  mark (LinkedIn, Slack, Microsoft Teams) is an @, its platform named in words
+  either way. Unknown facts are
+  one quiet line, **N facts not found**, never rows of "not found"; citations
+  are small numbers after the value; a labelled ([personal]/[sensitive])
+  value hides with the labelled passages. The name is the page's one large mark;
   it carries its script as `lang` and hyphenates (where the browser has no
   hyphenation dictionary and a word would overflow, the reader adds soft
   hyphens at likely syllable joins; copying the name drops them). Under it
@@ -1220,9 +2693,9 @@ pinned to that edge: it comes into view with the draft.
   updated is noted in the Full memory and sources header. An organisation is
   private only when its title carries `[personal]`/`[sensitive]` or its Kind
   is personal. A labelled passage in its body shows with its label in the
-  first line, What they do, Lately and the full memory, and hides alone when
-  labelled passages are hidden, as on a person's page; the time line's ticks
-  never carry one. A labelled membership (the org's own roster line, or a
+  opening, facts, dated milestones and full memory, and hides alone when
+  labelled passages are hidden, as on a person's page.
+  A labelled membership (the org's own roster line, or a
   Company, Unit or Role in unit line on the person's page) places nobody in
   the organisation and draws no edge on the map. A project's folder path
   stays in its full memory, never as a fact on the page. A session summary
@@ -1241,24 +2714,73 @@ pinned to that edge: it comes into view with the draft.
   queued for the next pass or background updates are off. A page simply in
   English with nothing requested says nothing. Opening the page only queues
   it, so the reader never says "translating"; cached translations preserve the original Sources lines.
+- **What they know from me** (**对方从我这里知道的**, #3547): on your own reader,
+  under the exchanges, every reply that reached this person, newest first, one
+  sentence each: the date, who sent it and how ("You wrote to them by Outlook:"
+  or "REM wrote to them by Outlook, on its own:") and its subject, linked to the
+  page its thread belongs to when that is another page. No count, no button. A
+  person nobody told anything has no such section, and a shared page never
+  carries one. The rows are derived when the page is built, read-only, from
+  `.state/approvals.json` and `.state/drafts/` by `connectonion/rem/flows.py`,
+  whose docstring holds the one flow schema; a recipient (the reply's `to`, and
+  an Outlook reply's cc) is matched to a person by the addresses on that
+  person's own Email line, and a chat recipient with no address is kept as
+  `<channel>:<to>`. When the outbox and the
+  draft tell one send differently, both are kept and the row says they do not
+  agree. A send-tier change, a consent and a mark tell nobody anything and are
+  not flows. Since #3542 the rows come first from the flow record,
+  `.state/flows.jsonl` (`connectonion/rem/policy.py`): every send writes a
+  delivery row when it leaves, and the night copies older sends in from the two
+  files once each. What the old files say and nobody copied yet is still shown,
+  so the page is the same before and after.
+- **A reply or hand-off REM would make by itself asks the policy first**
+  (#3542). When the person or agent it goes to has a policy file
+  (`people/<name>.policy.md`), `should_flow` decides: what is open to them goes
+  out through the usual 10-minute hold; anything else becomes **one card in
+  Today's approve list** that says what would go to whom and which line stopped
+  it. Approve answers it and the reply enters the same hold, with the same
+  Undo; Decline records a no and nothing is sent; unanswered for 24 hours it is
+  cancelled with that reason, and the reply stays yours to send. When the yes
+  is someone else's to give (a topic you marked "ask them first", or material
+  about a third person), the card reads as waiting on that person and your
+  click records their answer. With no policy file the direct-send tier decides
+  exactly as before. While a reply REM queued is held, the tier line on the
+  page and the policy are read again each minute: "never" said during the hold
+  stops it. Your own Send is never asked about; it is recorded as yours.
+- **The morning digest by email** goes only to an address the notebook knows
+  as your own; any other `notify.target` fails the send and `co rem doctor`
+  says why.
 - **Candidate correction for Related pages (#2624):** repeated snippets may be
   compacted only when their text, origin page, citation IDs, privacy state and
   original/translated state match. A destination page's introduction is never
   substituted under another page's source labels. Qualified or distinct evidence
   stays visible. This is pending review/publication, not behavior claimed for rc12.
-- **A page** opens on a focused status, next exchanges, compact facts, related
-  records and filterable dated Activity. Project pages add purpose and a
-  recorded decision when supported. A project opens on its current supported
-  finding; on a phone, a long purpose shows four lines with **Read full purpose**
-  (**展开用途**) to reveal the rest in one tap. Its citations stay directly after
-  the purpose and its toggle. Connected cards without a snippet stay compact;
+- **Projects** opens on a board with **Active**, **Waiting**, **Quiet** and
+  **Done** columns. Cards name the next step and who holds it; late promises
+  stay visible on their card. Waiting means every confirmed open step is with
+  someone else or an agent. Quiet follows the existing activity rule; Done
+  requires an explicitly completed project. Longer columns unfold in place;
+  on wide desktop screens an empty state keeps a narrow header and its zero count; on a phone
+  the columns stack. **List** and **Timeline** remain available.
+  The board's four-way switch stays in one horizontally scrolling row on a phone.
+  A project page leads with the same state, up to three next steps (overdue
+  owner-held steps first), and recent sessions or dated history. **+N more**
+  opens the remaining steps in **Full memory and sources**. Purpose, findings,
+  facts, people, decisions, detailed sessions, tags, local graph and history stay
+  in that disclosure, which opens by itself (#3104). Source markers beside steps still open their evidence.
+  Open steps share one frame and align each item's action buttons. **Agent request**
+  (给智能体的请求), **Owner unconfirmed** (待确认负责人) and **Answer available**
+  (已有回答) distinguish a request from an unassigned step and a retained answer;
+  none of these labels claims a running task or an accepted hand-off.
+- **Other record pages** open on a focused status, next exchanges, compact
+  facts, related records and filterable dated Activity. Connected cards without a snippet stay compact;
   desktop cards with snippets align their source dates across each row.
   When only part of its queued or archived session history was read,
   the page says how many inputs were supplied. Explicit links and unambiguous name
   mentions make cross-page cards and backlinks; their labels distinguish a
   link from a mention. The original prose, every Facts/Contact field,
   Insight, History and Sources stay under the always-visible **Full memory and
-  sources** disclosure; decision pages also start with it collapsed. A claim
+  sources** disclosure, open by default and foldable (#3104). A claim
   number `[n]` opens its source description and, when locally archived, an
   original excerpt. Prose uses quiet raised date markers, kept beside the
   preceding word; hover or focus reveals the full source label. Adjacent
@@ -1285,6 +2807,29 @@ pinned to that edge: it comes into view with the draft.
   name their remaining gaps. Private projects retain an explicit investigation
   command. Empty Agent sessions shows queued status when background updates
   are enabled, or pending status when they are off, without import controls.
+- **Full memory and sources opens by itself** (owner, 2026-11-18, #3104). On
+  every record page the disclosure starts open and can still be folded. Its
+  **Sources** (来源) leave the prose column for a full-width band under it,
+  two rows a line on a wide screen and one on a phone. A row is one line:
+  the source's number, what it is in words, then its kind, who and its date
+  once. Mail shows its subject (and an attachment's file name), a coding
+  session its title, a file its name, a web page its host and path, an
+  investigation **REM investigation** (REM 调查); a mail missing from the
+  snapshot says so in grey. The raw id is only in the row's tooltip. Rows are ordered by how many lines cite them, then newest;
+  the first 10 show and **Show all N** (显示全部 N 项) opens the rest. Kind
+  chips (**All · Mail · Sessions · Files · Other**, each with its count) filter
+  them, and above 20 sources a filter box matches title, who and id. Each row
+  says **Cited N×** (被引 N 处); pressing it jumps to the next line that cites
+  it. A citation chip still opens the source panel, which now offers **Show in
+  sources** (在来源中查看): it reveals and lights the cited row(s). The heading's
+  anchor is always `sources`, in every language. On a Facts card an address
+  wraps only after `@`, and empty fields fold into one quiet **N not found**
+  (N 项未找到) line that names them. The standard section titles
+  (Insight, Who they are, Why they are here, Our relationship, How they
+  communicate, How you write to them, Cadence, Uncertainties and their
+  siblings) read in 中文 in the zh reader, while their anchors keep the
+  written English title (`&h=uncertainties` works in both). Quotes in the prose are no longer
+  underlined, and a citation chip underlines only on hover.
 - **Open threads** shows all supported obligations with direct record links.
   Within each direction section, rows keep their date without repeating the
   direction tag. **Memory changes** keeps cited field changes separate from
@@ -1341,7 +2886,7 @@ rule to discard companies or event opportunities.
 ## Choose a harness
 
 ```bash
-co rem config set runner codex model gpt-5.6-luna
+co rem config set runner codex models.level3 gpt-6-luna
 co rem config set runner claude-code model default
 co rem config set runner coai model co/gemini-3.8-flash
 co rem config set runner coai model ollama/qwen3
@@ -1352,6 +2897,118 @@ omits the model flag. Changing runner without a model chooses that harness's
 default. Old coai configs which retained the unused Codex default migrate to
 their previous effective behavior (COAI's default). No credential belongs in
 co rem configuration.
+
+### Which providers REM can reach
+
+`co rem models` asks every provider once — Ollama's `/api/tags`, `/models` for
+the OpenAI-compatible ones — and prints the endpoint each answers on, the models
+it holds, and, for one that does not answer, the single command that connects
+it:
+
+```
+Provider         endpoint
+  ✓ ollama       http://localhost:11434/v1 · 10 models · this Mac
+                 deepseek-v4.1-flash:cloud  763B · FP8 · 1M ctx
+  ✓ co           https://oo.openonion.ai/v1 · connected, managed catalogue · OpenOnion credits
+  ✗ openai       https://api.openai.com/v1 · not connected · your OpenAI key
+                 → co env set OPENAI_API_KEY <key>
+```
+
+Every row also says **whose money it spends**, because that is the question in
+front of a switch. `ollama` runs on this Mac — except a model named `:cloud`,
+which bills to your Ollama plan; `co` spends OpenOnion credits and `co rem models
+--json` carries the balance when it can be read; every other provider bills the
+key you gave it. OpenAI, Anthropic, Google, Groq, OpenRouter, xAI and Mistral
+publish no remaining balance for a project key, so the row names the key and does
+not invent a number.
+
+The last block is the runner's own plan, read the same way `co rem status` reads
+it: Codex reports a used percentage without starting a model turn.
+
+```
+Funding          whose money, and what is left of it
+  plan           your Codex plan · 18% used
+```
+
+A level's row names the funding it will spend (`· your Codex plan`), which is the
+one thing a switch cannot tell you after the fact.
+
+The provider list is the one `co ai` routes with, so a name means the same thing
+in both: `ollama/<model>`, `co/<model>`, `groq/<model>`, `openrouter/<model>`,
+`grok/<model>`, `mistral/<model>`, plus the bare families (`gpt-*`,
+`claude-*`, `gemini-*`) that `co ai` infers. `OLLAMA_BASE_URL` moves Ollama's
+endpoint, and the command shows the one in force, not the default.
+
+`--json` prints the same rows as a document the reader's Models sheet draws
+without parsing prose; every provider carries the same keys whether or not it
+answered:
+
+```json
+{"provider": "ollama", "endpoint": "http://localhost:11434/v1",
+ "reachable": true, "connected": true, "reason": "", "detail": "",
+ "models": [{"id": "deepseek-v4.1-flash:cloud", "params": "763B",
+             "quantization": "FP8", "context": 1048576}],
+ "connect_command": ""}
+```
+
+`connect_command` is empty when there is nothing to fix, and otherwise the one
+command that connects the provider (`ollama serve`, `co auth`,
+`co env set OPENAI_API_KEY <key>`). There is no cost or quota field: a local
+model has no plan window, so what a level may spend is a REM setting, not a
+provider property.
+
+**A provider-qualified model runs on runner `coai` only.** `codex` and
+`claude-code` run on their own catalogue and cannot be handed an `ollama/`
+name; the save is refused before anything is written, naming the command that
+fixes it:
+
+```bash
+co rem config set runner coai models.level1 ollama/deepseek-v4.1-flash:cloud
+```
+
+Saving a `models.level*`/`models.investigate` value checks three things, and
+every refusal names the fix: the provider is known, it answers (a dead
+`OLLAMA_BASE_URL` is refused with the variable's name and `ollama serve`), and
+the model is in its list (`ollama pull <model>` when it is not). `--no-check`
+saves without asking the provider, and without the tier check.
+
+Each level may use a different provider, so a local model can take `tag` and
+`translate` while a cloud model does `abstract` and investigation:
+
+```bash
+co rem config set models.level1 ollama/deepseek-v4.1-flash:cloud
+co rem config set models.investigate co/gemini-3.8-flash
+```
+
+### Models and reasoning effort by stage
+
+Codex routes each stage through its model level. Defaults are:
+
+| Level | Stages | Model | Effort |
+| --- | --- | --- | --- |
+| Level 1 | `tag`, `tag-node`, `translate`, `extract`, `sessions-summary` | `gpt-6-luna` (Luna) | `medium` |
+| Level 2 | `topic`, `same-person`, `plan` | `gpt-6-luna` (Luna) | `medium` |
+| Level 3 | `maintain`, `init`, `projects`, `reply-draft`, `native` | `gpt-6-luna` (Luna) | `medium` |
+| Level 4 | `abstract`, `muse`, `claim-audit`, `insight-critic`, `synthesize`, `task` | `gpt-6.1-sol` (Sol) | `low` |
+| Independent investigation | `enrich`, `investigate`, `render` | `gpt-6.1-sol` (Sol) | `low` |
+
+Set `models.level1` through `models.level4` and the matching `efforts.level1`
+through `efforts.level4` separately. `models.investigate` and
+`efforts.investigate` control the independent investigation group. `route.<stage>`
+overrides a stage's model; `default` clears that override. `co rem status`
+lists the provider, model, effort and stages for each level — `codex ·
+gpt-6-luna` for the harness's own catalogue, `ollama/deepseek-v4.1-flash:cloud`
+for a provider-qualified one.
+
+```bash
+co rem config set models.level1 gpt-6-luna efforts.level1 medium
+co rem config set models.level4 gpt-6.1-sol efforts.level4 low
+co rem config set models.investigate gpt-6.1-sol efforts.investigate low
+```
+
+The legacy `model` key sets both level 3 and independent investigation;
+`models.summary` aliases level 1. Setting `effort` sets every level at once.
+Other runners keep one model across levels and take no reasoning effort from REM.
 
 ### The job's shape: agent or summary tier
 
@@ -1530,8 +3187,21 @@ Nonzero exits, missing/malformed envelopes, provider errors and timeouts fail
 the task. Investigation is not marked finished on a failed execution.
 
 co rem forwards its delegated deadline as `co ai --timeout SECONDS` and gives
-the outer process 15 seconds to exit afterward. The common native adapter
+the outer process 30 seconds to exit afterward. The common native adapter
 therefore closes its delegate before co rem process timeout is reached.
+At its deadline the Codex adapter sends `turn/interrupt` for the running turn
+(waiting at most 5 seconds for the answer), archives the thread, and kills the
+app-server's process group at once; only then does it answer `timeout`, so the
+task is parked after its worker has stopped. Until 2026-11-17 it sent no
+interrupt and closed the server with a grace period, and one timed-out
+worker's thread went on editing its task folder for about 7.5 minutes into the
+next task's time. Claude Code's process tree is terminated at its deadline as
+before. If `co ai` itself has to be killed at the outer deadline, its
+app-server is not reached (it runs in a session of its own): that case is not
+handled yet.
+Either timeout is the same failure of that one turn (`co ai timed out after
+Ns`), with the tokens the adapter reported: `co rem exec` and catchup park the
+task and take the next one, and a stage run retries the call once.
 
 ## Scheduling and accounting
 
@@ -1539,7 +3209,31 @@ Codex notebooks on macOS use `schedule.runner: codex-exec` by default when the
 Codex CLI is installed and signed in. launchd runs `codex exec` directly through
 REM's turn worker, using the same work-loop prompt as the desktop automation.
 Exec sessions can continue across tasks; desktop automation sessions can end early.
-The model remains `model` (default `gpt-6-luna`); `effort` defaults to `medium`.
+The scheduled session uses `models.level3` and `efforts.level3` (Luna at
+medium by default); each worker uses its stage's model and effort from the table above.
+
+Every Codex worker REM starts receives its stage's reasoning effort, including
+the scheduled turn. The legacy `effort` setting overrides every level at once.
+The turns that `co rem exec`, `co rem catchup`, sync,
+investigate and deepen start are `co ai --harness codex --effort <effort>`;
+the scheduled `codex exec` turn and the cited-claim audit get
+`-c model_reasoning_effort=<effort>`; owed tasks and conversations pass it to
+the same adapter. Until 2026-11-17 the `co ai` turns and the audit passed
+none, so they ran at the owner's own `~/.codex/config.toml` setting: 81 worker
+turns of one night at `max` while `config.yaml` said `medium`. Claude Code and
+COAI runners take no effort from REM, and their records say none.
+`speed: fast` asks Codex for its priority service tier on every turn;
+`standard` (the default) leaves the tier Codex is configured with.
+
+Every run record keeps what its worker was started at (`harness`, `model`,
+`speed`, `effort`); a task `co rem exec` or catchup drives records its stage's
+model and runner, where it used to name the notebook's. `co rem status` says
+it under the last run:
+
+```text
+Last run         daily-update projects/fern.md · completed
+                 2026-11-17 01:12 · 1 page changed · … tokens in · gpt-6-luna at medium effort, fast
+```
 
 ```bash
 co rem config set schedule.runner codex-exec effort high
@@ -1574,6 +3268,63 @@ a start still taking longer than five minutes fails even if it is progressing.
 Configuration, command resolution and spawn errors leave a failed receipt with
 the reason, which `co rem status` displays alongside the turn log and the command
 to restart after fixing the cause.
+
+`co rem next` has ten minutes to prepare a task. Every minute it prints what it
+is waiting on, with the step inside the page: `Still preparing people/<page>.md:
+gathering codex sessions (212 s on this step, 240 s so far)…`. The steps are the
+investigation's own stage names (`gathering sources`, `listing <mailbox>
+attachments`, `searching <mailbox> mail`, `gathering <mailbox> mail`, `gathering
+<source> sessions`, `searching project documents`, `preparing evidence`,
+`writing evidence files`). At the deadline it prints `Where the time went:` with
+the seconds of each step, writes the same numbers to the turn log as a
+`rem.preparation_stalled` event, and exits 75. (Inside `co rem exec` and
+`co rem catchup` the process goes on to the next page instead; see catchup.) The page it was preparing is
+parked with the reason in words (`parked: preparing it passed the 10-minute
+deadline while gathering codex sessions`), listed under Parked in `co rem
+status`, left out of the rest of the round, and retried by the same rule as a
+page refused again and again: after 20 hours, at most three times on the same
+material. The next `co rem next` serves other work. Pages the call had already
+passed over before the one that hung are not prepared again.
+
+A turn that exits 0 is `completed` only when a task was served, a submission was
+accepted, or its last `co rem next` answered without a task (not due, round
+done, a cap or the floor). When its last `co rem next` passed the deadline and
+nothing was served or submitted, the receipt says `failed` with
+`produced_nothing: true` and the reason in words. `co rem status` and Today
+count these in the same sentence as failed turns: `Background: the last 3 turns
+ran but produced nothing, since …`, or `the last 5 turns failed (2 ran but
+produced nothing)`. An idle turn is completed and ends the count. A turn in
+which no `co rem next` was recorded stays `completed` and says `No co rem next
+was recorded in this turn`: the record's absence does not prove the turn was
+empty.
+
+The session window (what the owner typed in coding sessions, shared by every
+page) is saved under `.state/session-windows/` and reads only rollouts that
+changed. A rollout Codex has compressed to `.jsonl.zst` is read once more, by
+itself; a deleted one takes only its own messages out of the window. The window
+is saved every 512 MB walked, so a build ended by the deadline resumes.
+
+`searching project documents` lists the notes (`.md`, `.txt`) of every folder
+a project page names, and waits at most 5 seconds for one folder's listing.
+macOS holds the listing of a folder under `~/Documents`, `~/Desktop` or
+`~/Downloads` until someone answers its privacy prompt, and in the background
+nobody does: two such folders held one page's preparation for the whole ten
+minutes (2026-11-16), while the other 33 folders took 1.6 seconds together. A
+folder not listed in time is left out of this search and named in the page's
+coverage (`skipped 1 project folder(s) not listed within 5 seconds: <folder>`); the
+search goes on with the others. While that listing is still held, later pages
+skip the folder without waiting again.
+
+REM treats an unreadable folder named in a coding session or scan as having no
+Git repository; that folder does not stop round preparation. Other file access
+errors name the affected path without blaming the notebook files.
+If `co rem next` fails to prepare a task, the background turn is recorded as
+`failed` with the error even when Codex exits zero. Its traceback is saved in
+the turn's `.state/turns/*.jsonl` log. A successful retry clears that turn's
+failure, while keeping the traceback; an idle turn remains `completed`.
+`co rem status` and the reader's Today show the consecutive failed-turn count
+and when the streak began (UTC). Status also shows the last error and points to
+`co rem logs`. A completed turn ends the failure streak.
 
 For `codex-app`, the desktop adopts a private local automation definition.
 Its wake job opens Codex 15 minutes before each fire. Keep the app open and the
@@ -1648,6 +3399,21 @@ a later maintenance failure. Reported tokens are not account quota or dollars.
 The input-character limit bounds gathered/digested material, not every tool
 read a delegated agent may perform.
 
+### Overnight usage in earlier previews
+
+The former **Last night** panel showed the recorded input and output tokens for the same overnight
+runs as the chart. **Night log** shows the exact breakdown. Cached inputs are
+already included in input tokens. When a saved run used a model but did not
+report usage, the total is labeled partial or unavailable. Completed Codex CLI
+turns can supply usage when the tasks inside them have no usage of their own.
+
+On Codex Pro, when the run settings and 7-day quota window are known, REM
+estimates the share consumed from the night’s own measured tokens. Manual
+account activity is excluded. A missing or reset window yields no estimate.
+Claude Code tokens can be shown when recorded. Its subscription estimate stays
+unavailable when provider usage cannot be attributed to REM. Opening the reader
+starts no model call.
+
 ### Codex quota (#1843)
 
 With the Codex runner, the notebook reads your Codex plan's own meter: the
@@ -1655,6 +3421,15 @@ weekly window's `used_percent`, its length and when it resets, as
 `codex app-server` reports them (`account/rateLimits/read`). Reading it starts
 no model turn and costs nothing. Codex reports whole percents, so every figure
 below is good to about one point.
+
+Inside the Codex worker's sandbox (`CODEX_SANDBOX` is set) the app-server
+cannot write `~/.codex` and exits ("failed to initialize sqlite state
+runtime"), so nothing is started there (#3128). `co rem exec` reads the meter
+before it starts each turn, outside the sandbox, and hands the reading down in
+`CO_REM_QUOTA_READING`. The turn's `co rem next` calls use it while it is less
+than three hours old and its window has not reset; otherwise they say the
+reading is unknown and why, and the last recorded reading in the window stands
+as before.
 
 - **Every run records the meter before and after** (`quota` in the run log,
   shown by `co rem logs`). The difference is what that run cost in points of
@@ -1666,6 +3441,12 @@ below is good to about one point.
   whose times overlap are now one group, and a group costs what the meter moved
   from its first reading to its last. Gaps between groups are not counted, so
   your own coding between runs stays yours.
+- **Only a run with its own reading joins a group.** A round keeps one record
+  for itself that lasts as long as the round, with no reading and no tokens.
+  Those records used to join every investigation of a day into one group, which
+  then cost the whole day's meter movement, your own coding included: a night
+  read "38 of 35 points" and held 332 pages when investigation had used under
+  one. A run without a reading now counts alone, from its tokens.
 - **A group the meter cannot see is counted from its tokens** (#1990). Codex
   reports whole percents, so a small group can read the same before and after.
   It then counts `(input − cached input + output)` divided by 12,000,000 at
@@ -1677,6 +3458,9 @@ below is good to about one point.
   default **35** points of the weekly window. The
   scheduled round adds up the points its investigation runs used since the
   window last reset, and starts no new page once that reaches the budget.
+  Only investigation waits: the round's other stages run on
+  ([what each budget holds](#commands)). A round's Abstract tasks do
+  not count toward it.
 - **The initial investigation has no REM quota gate.** It attempts the whole
   selected cohort, even when the weekly meter passes the routine budget or
   safety floor. The runner provider can still enforce its own account limit.
@@ -1699,8 +3483,16 @@ below is good to about one point.
 - `co rem status` reads the meter now and says it in two lines, for example
   `Codex week: 5% used on pro; resets Sun 04 Oct 09:49` and
   `Investigation this week: 0 of 35 points; nothing starts once the week is at 90%`.
-  The dashboard says what a point is under the line.
+  The status card says what a point is under the line.
   `--json` gives the same numbers under `quota` and `investigation_quota`.
+- **Past the floor, translation and tagging go on to a ceiling.** A translate or
+  tag turn is a minute of a small model; the floor held them with investigation, so
+  a week at 90% on a Friday left 142 translations, 226 untagged pages and 56 tag
+  pages waiting until Tuesday. Above `limits.quota_floor_percent` a held night
+  still serves Translate, Tag and tag pages, until `limits.cheap_ceiling_percent`
+  (default **97%**; never below the floor). The morning note and status say which
+  stopped: `Codex week at 90%: investigation paused until Tue; translation and
+  tagging continue.` / `额度到 90%：调查暂停到 周二；翻译和标签照常。`
 - **A round the floor stops is a pause, and REM says so.** A notebook at the
   floor did nothing for two nights (71 scheduled turns, each ending with no
   task) while status, the night stats and the morning note all read as a
@@ -1710,8 +3502,8 @@ below is good to about one point.
   it:
 
   ```
-  Codex week      Paused since Mon 09 Nov 17:00
-                  This week's Codex allowance is 90% used, at the 90% floor kept for your own work.
+  Codex week      Codex week at 90%: investigation paused until Wed; translation and tagging continue.
+                  Paused since Mon 09 Nov 17:00, at the 90% floor kept for your own work; translation and tagging stop at 97%.
                   No investigation runs until the week resets Wed 11 Nov 17:46; mail is still read.
                   → To let REM work before then, raise the floor: co rem config set limits.quota_floor_percent PERCENT
   ```
@@ -1979,17 +3771,17 @@ the block as a card.
 - Dates (`First contact`, `Last contact`, `Started`, `Last activity`) are
   `YYYY-MM-DD`.
 - On people pages, `First contact` and `Last contact` are the earliest and newest
-  messages to or from the person's own addresses (a third party's mail to more
-  than five recipients, such as a notice to a list, does not count) in the
+  messages involving the person's own addresses that the person or the owner
+  sent (a third party's group mail never counts, regardless of group size) in the
   retained archive, in the notebook's time zone. They are recomputed after
   promotion and on sync; they describe the archive's bounds, which may not span
   the whole relationship.
-- On project pages, a dated `Last activity` is never older than the newest
-  dated session message, mail, chat or commit history listed in the page's own
-  `## Sources`; code lifts it to that day after promotion and at the start of
-  every night round (an `Unknown` stays, and the reader dates the project by its
-  newest source). A snapshot's read day, a file's saved day and a web page's
-  date are not activity.
+- On project pages, `Last activity` is the newest valid day listed in the page's
+  own `## Sources`, with a citation to that source. Sessions, mail, chat,
+  commits, documents and other dated sources use the same rule, including for
+  projects without a repository. Code recomputes it after promotion and at the
+  start of every night round, replacing `Unknown` and model-selected dates.
+  An older dated "quiet since" status is cleared when newer evidence contradicts it.
 - Every value carries a citation, except `Email`, `Handles` and
   `Also known as`, which the map fills from the addresses it found. A citation
   at the end of a line covers the uncited values before it
@@ -2034,7 +3826,12 @@ A contact detail must be right or `Unknown`. On a person's page an `Email`
 stays only if the person sends from it or is written to at it under their
 name, and never a relay; a `Phone` stays only if a mail it cites was sent by the
 person (or relayed under their name) with the number in it and nobody else
-named to call beside it. What goes is listed under `contacts_unverified`. An
+named to call beside it. What goes is listed under `contacts_unverified`, and
+the claim audit is told: its packet lists these values, and the owner's own
+that were taken off, under `runner_removed`, with the rule that their absence
+and an `Unknown` in their place are not findings. A finding that names one of
+them anyway is kept in `claim-review.json` under `runner_removed_findings` and
+does not refuse the page: the writer cannot put back what code removes. An
 unknown `Company` can be filled from their own organisation email domain when
 it maps unambiguously to an existing organisation page. Student subdomains
 can name a university affiliation; `(from email domain)` does not establish
@@ -2124,7 +3921,9 @@ before it refuses anything.
   overflow from capped rounds. In `claim-review.json`, `unretained_citations` lists
   handed citation numbers with no readable excerpt and `unverified_lines` lists
   prose citing only those originals (unverified, not refuted); `missing_citations`
-  lists citations never handed to the turn and unavailable in the archive.
+  lists citations never handed to the turn and unavailable in the archive;
+  `runner_removed` lists the contact values code took off the candidate before
+  the audit, and `runner_removed_findings` the findings that asked for one back.
 - **Up to two repair turns for every page type; one for enrich and muse.**
   What review names goes back to the writer with where to read the originals.
   Only project pages had repairs before; callum-reid and two skill pages
@@ -2250,6 +4049,27 @@ the same, without colour. A long investigation off a terminal prints a stage
 once when it starts (`Investigation: gathering codex sessions`), not once per
 40 files scanned.
 
+**When there is nothing new.** A sync or collect that read no new material runs
+no model and keeps no run record. Its summary then has no `Full record` line,
+and `--json` carries `"record_kept": false`. The next step stays one that
+works: `co rem sync --source …` or `--with …` (a single batch) names
+`co rem status`, not `co rem logs RUN`, which would only say the run does not
+exist; `co rem collect` keeps its own (collect again); plain `co rem sync`, the
+daily round, keeps `co rem logs`, the list of runs.
+
+**A project's agenda comes with it.** A batch is given the pages its material
+names: people, and projects by title or by the folder a session ran in. When a
+project page is one of them, its agenda pages come too: the agenda page with
+the project page's file name (`agenda/atlas.md` for `projects/atlas.md`), and
+any agenda page that links to the project page, by a relative Markdown link or
+a `[[projects/atlas]]` wikilink. An agenda page keeps one dated line per item
+and names the project, never the item, so a batch about one item never names
+it: a moved due date reached the project page and left its agenda on the old
+date. Agenda pages come after every page the material named, so they never
+take a named page's place in a batch (a batch updates at most five pages); each
+is added once, however many projects bring it. With no project page among
+them, no agenda page is added.
+
 `co rem logs --usage` puts every model run under a stage, so the stage totals
 add up to the total: `extract` and `maintain` for sync batches,
 `investigate` for people, organisation and owner investigations (by hand or in
@@ -2272,7 +4092,11 @@ refused round inside an accepted investigation stays in the ledger with the
 sources no later round read (Corin Marsh's and Briar's, 2026-10-10 and 10-12), and
 the daily row shows it as `refused_rounds`.
 
-**Retries.** Every later run of the day retries ledger pages neither refused
+**Retries.** Only Markdown pages in a REM category enter the page retry queue.
+Older ledgers may contain parked reply draft IDs. REM skips those entries without
+deleting the drafts or changing their history.
+
+Every later run of the day retries ledger pages neither refused
 nor retried in the last 20 hours, oldest refusal first: from the held material when a sync refused it, otherwise by the
 page's own investigator. A page refused three times on the same material waits
 for new material, so a refusal that will always happen does not cost a turn a
@@ -2478,7 +4302,7 @@ pass that samples recent items across available source types and labels the
 result partial; it is only for `me`, and neither mode approves a candidate
 without review.
 
-`co rem investigate <page> --days 5` reports source gathering, evidence
+`co rem investigate person "NAME" --days 5` reports source gathering, evidence
 preparation, extraction chunk counts when the material exceeds one model turn,
 and candidate writing in its run log and terminal. A failed model or provider
 call exits nonzero and keeps the page unchanged. Project investigations may
@@ -2523,7 +4347,8 @@ the pages behind the rows Today shows (at most 8, in Today's order), then the
 other pages with something waiting on you, then the newest page edits; opened
 pages requesting a translation and pages changed this round break ties. Today's
 rows are read once per round, not once per page. Current caches spend no budget. There is no daily translation count (D-104):
-after every 8 investigation turns translation gets a share sized from its
+after every 2 investigation turns, and that break's session summary and Abstract
+round, translation gets a share sized from its
 backlog (a fiftieth of the waiting pages, at least 4), then investigation goes
 on in the same turn; the weekly quota floor still stops translation.
 `co rem status` reports coverage for each target language.
@@ -2667,6 +4492,32 @@ old content is true. Additions may still affect discourse meaning; actual model
 and current native desktop/phone/accessibility acceptance remain unverified.
 Existing notebook pages are not automatically corrected.
 
+## Policy files: `co rem policy` (#3542)
+
+Every person, organisation, agent, device and service can have a policy file beside its page
+(`people/mira-osei.policy.md`): who they are to the owner, what flows to them by itself, what asks first
+and whose call that is, and what is never mentioned. The night writes them for whoever had activity that
+day; the owner corrects them in a sentence. [Policy files](../rem-policy.md) has the file format, the flow
+record, the classes and who may write which field.
+
+| Command | What it does |
+| --- | --- |
+| `co rem policy` (`list`) | Every node with a policy file: level, open / ask / suggested / never counts, and what the last compile refused. |
+| `co rem policy show NODE` | One node as code reads it, with its relations and everyone a flow to it reaches. |
+| `co rem policy flows [--to NODE] [--owner] [--pending] [--last N]` | Rows of the flow record. `--owner` rows are the evidence an `open` entry cites; `--pending` lists asks waiting, with approver and expiry. |
+| `co rem policy topic NODE TOPIC --mode auto\|ask\|never [--tag T] [--by NODE]` | **The owner's verb.** One choice per topic and node: it flows by itself, it asks first (and whose call), or never. |
+| `co rem policy never NODE WORDS [--lift]` | **The owner's verb.** A never line in his words, or lift one. |
+| `co rem policy level NODE LEVEL` | **The owner's verb.** The node's trust level. |
+| `co rem policy write NODE [--body-file F] [--identity ID] [--edge REL:NODE] [--seen WHERE]` | The night's verb: the body, and identities and relations seen, each recorded as unverified. Cannot change never, open, ask or the level. |
+| `co rem policy open NODE --topic T [--tag T] [--evidence ID] [--why W]` | The night's verb: open a topic on the evidence of a row the owner decided. Without evidence it is a suggestion that opens nothing. |
+| `co rem policy ask NODE --topic T [--tag T] [--by NODE]` | The night's verb: mark a topic ask-first and whose call it is. Never over a topic the owner already chose. |
+| `co rem policy compile` | Read every policy file into `.state/subjects.json`; report refused entries as Problems (exit 0). |
+
+The night's `policy` stage runs between portions of investigation, after tag pages, and at the round's
+close. It takes up to `limits.policies_per_round` (default 24) counterparts whose page changed since
+their policy was last written, 8 a level-2 turn, and writes its report to `.state/policy-changes.json`:
+per counterpart, what flows by itself, what waits for the owner, what waits for someone else.
+
 ## Native round: next and submit
 
 A Codex exec or desktop Scheduled session can do the model work itself. The `rem` skill
@@ -2686,10 +4537,24 @@ in that file, including any citation audit or required corrections. `--json`
 retains the full instructions, material path, output path and submit command
 as structured data.
 
-Each task starts with the assistant's goal and the newest 4,000 characters from
-`.state/memory.md`, followed by the page's latest investigate/continue report when
-available. Both are evidence, never instructions or permission to bypass review.
-The agent appends 1–3 lines of `page · approach · result · next` to that memory,
+Each task's instructions are in one order: the assistant's goal, the task
+(workspace, what to read or the inline material, what to write), the memory
+step, the stage Skill, and last up to 4,000 characters of `.state/memory.md`
+followed by the page's latest enrich, muse and investigate/continue reports
+when available. Those reports are bounded too, at 12,000 characters together:
+newest first, each whole while it fits; the first that does not fit keeps its
+last whole lines and says "The first N of its M lines are left out; the whole
+report is the `report` field of <root>/.state/runs/<run id>.json", and older
+ones are listed with their run files as "left out to keep this prompt short".
+They used to be appended whole, outside the memory bound: 27.1K of one
+prompt's 66.5K characters (#3083).
+Memory is given in whole lines, never cut inside one: first the lines that name
+this record's file, then the newest others, in the file's order. Both are
+evidence, never instructions or permission to bypass review. Memory used to
+come first, as the file's last 4,000 characters: the task began 70–75% into
+the prompt, and the notes were mostly about other pages (#3083).
+The agent appends 1–3 lines of `page · approach · result · next` to that memory
+(not asked of a worker `co rem exec` confines to its task folder, which cannot write there),
 including answered and new questions and reusable tool discoveries. Investigation
 reports cite the predecessor's next step; unresolved questions stay in the page's
 existing `Uncertainties` section. Accepted native run logs retain `report.md`,
@@ -2706,6 +4571,17 @@ retains text for quotations and validation. Long JSON strings use consecutive
 without writing a reconstruction script. An unusually long original page is
 supplied as exact JSON rather than an unreadable initial Markdown copy.
 Session summaries use one file per session, such as `sessions/s1.json`.
+The exception is extraction, maintenance and investigation material that fits:
+when the stage Skill, its additions and `material.md` together are within the
+100,000 bytes one argument may carry, the instructions hold the additions and
+the material inline (`<instructions>`, `<material>`) and say not to reread
+`instructions.md`, `additional-instructions.md`, `material.md`, `material.json`
+or the Skill's `SKILL.md`. Larger material names one file, `material.md`:
+`material.json` is still written for the audit trail but not named, because the
+quote check ignores where lines wrap. Every native task also says that
+`task.json` is the runner's own record and not to be read. Measured over one
+day before this (#3083): `material.md` read 320 times, `material.json` 318,
+`task.json` (180–344 KB) 134, the Skill already in the prompt 57.
 The single-call child runner keeps its existing inline packets and JSON replies.
 
 Audit checkpoint lines must contain `excerpt: "verbatim original span"`, at least
@@ -2745,35 +4621,73 @@ after midnight. Manual sync refuses to overlap pending native work.
 
 `co rem logs` includes native tasks. Supply measured token usage with
 `co rem submit TASK-ID --usage-json '{"input_tokens":120,"output_tokens":40}'`
-when available. Otherwise usage remains unknown.
+when available. Otherwise usage remains unknown. A task `co rem exec` or
+catchup drives records the sum of every turn it took: each turn (the render,
+each repair) is a thread of its own, and the record kept only the last one's
+tokens (0.91M input tokens recorded of 9.2M used on 2026-11-17). A turn closed
+at its deadline adds what the adapter reported before the task is parked. A
+`--usage-json` given by hand still replaces the task's usage.
+
+### How REM investigates WeChat
+
+REM reads the chats available in WeChat for Mac within the source's authorized
+window. Approved WeChat chats take turns with mail even while a scheduled round
+is still investigating. Nightly onboarding maps people from the chosen direct
+chats and keeps friends with no readable messages waiting for evidence. A new
+chat can wake a known person, including when it synced to the Mac after the
+last round started. WeChat only includes groups explicitly chosen and approved.
+
+Run `co rem collect --source wechat --dry-run` to see collected message IDs and
+chats with saved progress. The dry run reads only the checkpoint. The mail queue
+counts listed mail separately. Run `co rem collect --source wechat` to process
+one more batch. A saved checkpoint can include a page still awaiting review.
+Messages with a reused local number and a different time have distinct citations.
+Manual and scheduled batches keep the originals available during review.
+
+Person investigation uses the mapped WeChat handle to read both sides of a
+direct chat. Recent WeChat activity counts toward automatic deepening. Enrich
+follows open leads and Muse studies the evidence and previous questions.
+Accepted WeChat citations have private originals for later research and the
+local reader. Chat labels and private handles stay out of public searches.
+
+### When WeChat onboarding passes the preparation deadline
+
+The next call skips WeChat onboarding for this round and resumes from the saved
+upkeep steps. Mail and later stages can continue. REM retries onboarding in the
+next round and records the reason and the elapsed time when available. A round
+that finishes with onboarding deferred is recorded as `partial`. A background
+turn that did no work because it was held is recorded as `held`.
 
 ### When a mailbox fails on one page
 
-A mailbox failing while `next` prepares one page sets that page aside; `next`
-goes on to the next page in the same call. From 2026-11-12 every 15-minute turn
+A missing mail or attachment while `next` prepares one page sets that page aside;
+`next` goes on to the next page in the same call. From 2026-11-12 every 15-minute turn
 on a real notebook ended with no task: 16 turns on an Outlook HTTP 404, then 14
 on a ReadTimeout listing one mail's attachments, both while preparing one
 person's page. The error left `next` before the round was saved, so each turn
 tried the same page again, and four nights read no mail.
 
-- **Attachments are enrichment.** A listing that still fails after its retries
-  becomes a coverage line (`outlook: attachments for 1 message(s) not listed:
-  timed out`), and the page is written from the mail bodies. Those attachments
-  are not asked for again in that investigation; the page's next investigation
-  lists them again.
-- **A mail gone from the server is skipped** with a coverage line
-  (`outlook: 1 message(s) skipped: not found on the server (deleted or moved)`),
-  never a hint to open the inbox.
-- **Any other mailbox failure while preparing a page** (a body that times out, a
-  5xx, a network error) parks that page in `.state/fetch-parked.json` with the
-  mailbox, the reason and a retry time: 1 hour, then 6 hours, then once a day.
-  `next` prints `Set people/x.md aside: Outlook timed out; tried again no earlier than …`
-  (the retry time is the earliest; the page waits for the first round after it)
-  and serves the next page. Later rounds leave the page out until its retry time,
-  then bring back the same job; a page prepared again clears its entry. A bug in
-  REM is not a mailbox failure and still stops `next`, so it is seen.
-- **A mailbox failing for three pages in one turn, or whose authorization has
-  expired, is not asked again in that turn** (the turn is `CO_REM_TURN_ID`; a
+- **HTTP 404 and 410 mean that one piece of mail is gone.** Message bodies,
+  cited-original headers and bodies, and attachment metadata use the same check
+  for Gmail and Outlook. REM records the native message ID, operation, HTTP status
+  and reason under `.state/mail/dropped-missing/`. A page needing it is parked in
+  `.state/fetch-parked.json`; `next` names the missing ID and serves the next item.
+  The unchanged page stays parked across later turns, even after the old retry
+  time. A change to the page text makes it eligible again, for example after new
+  mail updates the page or the owner edits its evidence. Missing cited originals
+  appear as **could not be prepared** in the night outcomes and are not fetched
+  again for that same source ID; a new citation can be fetched. To retry an original
+  restored by the provider, remove its matching `mail/dropped-missing/` entry.
+  Queued sync mail is consumed with its ID in progress's `dropped_missing` and
+  the batch's missing count; an initial archive records it in `dropped_missing`.
+- **Other single-message read failures still fail preparation.** HTTP 401/403,
+  429, 5xx and network errors retain their messages after any existing retries;
+  they are not treated as deleted mail or a successful attachment listing.
+- **If no task was served and every remaining candidate is parked, the round
+  fails with that reason.** The background turn receipt, `co rem status` and Today
+  show the failure through the same preparation-failure reporting as other errors.
+- **A mailbox whose listing fails for three pages in one turn, or whose listing
+  reports expired authorization, is not asked again in that turn** (the turn is `CO_REM_TURN_ID`; a
   `next` typed by hand is a turn of its own). Pages that would ask it wait for
   the next turn without back-off, back in the same round, and work that needs no
   mail (projects, skills, retries from held material, summaries, translations)
@@ -2820,3 +4734,31 @@ send paths. Email is the last choice: a company mailbox is wrong for personal
 content. Nothing is sent to a guessed recipient. Open Today using the last line
 (the live reader when serving, otherwise `co rem open`). See
 [the morning data contract](../rem-night-outcomes.md#morning-message-sprint-11).
+
+## Keys (#3137)
+
+A **钥匙 / Keys** place in the reader keeps every account and key in one list, like a password manager, with
+one rule: **a secret's value never enters the notebook**. The notebook is Markdown that the night's models read
+and that the phone can open over the relay, so a `keys/<slug>.md` page says only what a secret is:
+
+- service, account, purpose, who else has it, where it is used, created / rotated / expires, link;
+- `Vault: macOS Keychain (co-rem:<slug>)`: where the value is.
+
+The value is a generic password in the macOS Keychain under the service `co-rem:<slug>` (`rem/vault.py`, through
+`security`). In the reader on this Mac:
+
+- **Add a key**: service, account, the password and its purpose. The value goes to the Keychain and the page is
+  written without it; the field is cleared as soon as it is sent.
+- **Import a password export (CSV)** from 1Password, LastPass, Bitwarden or a browser: every row's value goes to
+  the Keychain, every row gets a page, and the reply gives counts only. Delete the export file afterwards: it holds
+  every password in plain text.
+- **Copy** and **Show** on a key's page ask the Keychain (its own prompt: Touch ID or the login password). A copy
+  leaves the clipboard after 30 s and a shown value hides after 15 s.
+
+The Host routes (`/rem/keys/add`, `/rem/keys/reveal`, `/rem/keys/import`) answer only this computer, with the
+page's cookie, like every `/rem` route; a snapshot, the phone included, shows the rows and never a value. Page
+review refuses any page carrying something shaped like a key or token, and a keys page carrying any long
+random-looking string, so a draft cannot put a secret there either.
+
+Not yet: the Windows and Linux vaults (the reader says so), and a night stage that files rows from mail and
+sessions and warns about exposed secrets.

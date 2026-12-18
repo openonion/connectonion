@@ -8,6 +8,7 @@ so the two cannot drift.
 """
 
 import importlib
+import json
 import re
 
 import pytest
@@ -34,4 +35,17 @@ def test_the_help_matches_what_the_provider_can_do(group, verb):
     module, cls, _ = PROVIDERS[group]
     can = callable(getattr(getattr(importlib.import_module(module), cls), VERB_METHOD[verb], None))
     line = help_line(group, verb)
+    if group == "discord":
+        # Discord routes these verbs to the bot REST commands. Adding them to
+        # the inbox provider would also let a personal listener auto-react.
+        assert not can
+        assert "bot" in line and "--yes" in line
+        method, args = {"edit": ("PATCH", ["hello"]), "delete": ("DELETE", []),
+                        "react": ("PUT", ["👍"])}[verb]
+        result = CliRunner().invoke(cli_main.app, [group, verb, "345", *args, "--channel", "234", "--json"])
+        assert result.exit_code == 0, result.output
+        preview = json.loads(result.stdout)
+        assert preview["preview"] and preview["method"] == method
+        assert preview["path"].startswith("/channels/234/messages/345")
+        can = True
     assert ("Not implemented" in line) is (not can), line

@@ -11,10 +11,11 @@ from test_rem_reader import _run_reader_js
 def search_result(query, selected="", *, hidden=True, unique=False, no_details=False,
                   first_title='Aster Vale', second_title='Aster Vale', second_alias='', extra_titles=()):
     page = TEMPLATE.read_text()
-    names = ["search", "listedRecords", "identityChoices", "identityDetails", "nameMatches", "recordedNames"]
+    names = ["search", "listControl", "searchSnippet", "localDates", "listedRecords", "identityChoices", "identityDetails", "nameMatches", "recordedNames", "tagNorm", "tagResolve", "tagged"]
     functions = "\n".join(match.group(0) for name in names
                           if (match := re.search(r"function " + name + r"\(.*?\n\}", page, re.S)))
     script = r'''
+      let restoringList;
       const rows = [], ACTIVITY = new Set(['logs', 'sessions']);
       const document = {getElementById: () => ({appendChild: x => rows.push(x)}),
         documentElement: {classList: {contains: () => HIDDEN}}};
@@ -30,10 +31,10 @@ def search_result(query, selected="", *, hidden=True, unique=False, no_details=F
       REM.records.push(...EXTRA_TITLES.map((title, i) => ({path:'people/extra-' + i + '.md', title, category:'people', text:''})));
       if (UNIQUE) REM.records.splice(1, 1);
       if (NO_DETAILS) REM.records.forEach(r => {r.text = "";});
-      const el = (tag, attrs={}, children=[]) => ({tag, ...attrs, children,
+      const el = (tag, attrs={}, children=[]) => ({tag, dataset: {}, ...attrs, children,
         appendChild(x) {this.children.push(x);}});
       const href = r => '#r=' + encodeURIComponent(r.path), label = c => c;
-      const recordFocus = r => ({querySelector: () => ({relatedFor: r.path})});
+      const connectedContext = r => ({relatedFor: r.path});
       const emptyState = text => ({text}), skillReport = () => false;
       const splitTrailers = text => ({body:text}), COMMENT = /<!--.*?-->/g;
       const FACT_LABELS = {people:1}, bestMatch = r => ({bestFor:r.path});
@@ -134,7 +135,7 @@ def test_unique_whole_alias_keeps_best_match():
 def test_identity_details_use_original_visible_facts_without_poisoning_translation_cache():
     page = TEMPLATE.read_text()
     functions = "\n".join(re.search(r"function " + name + r"\(.*?\n\}", page, re.S).group(0)
-                          for name in ["identityDetails", "parseFacts", "topLevelParts", "rawSection", "plainLine", "plainValue", "knownValue"])
+                          for name in ["identityDetails", "parseFacts", "topLevelParts", "rawSection", "plainLine", "plainValue", "knownValue", "pageWords"])
     result = _run_reader_js(functions + r'''
       const PARSED_FACTS = new Map(), COMMENT = /<!--[\s\S]*?-->/g, UNFILLED_LINE = /^not investigated$/;
       const youify = s => s;
@@ -185,7 +186,7 @@ def morning_result(tmp_path, people, prefix):
     rows = queue(tmp_path, records=records, as_of=date(2026, 11, 8))
     page = TEMPLATE.read_text()
     functions = '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0)
-                          for name in ['morningEntries', 'todayEntries'])
+                          for name in ['morningEntries', 'queueEntries', 'todayEntries'])
     return _run_reader_js(functions + 'const REM = ' + json.dumps({'today_queue': rows}) + ';'
         + 'const records = ' + json.dumps(records) + ';' + r"""
       const doneKey = entry => entry.r.path + '\n' + entry.t.text, isDone = () => false;

@@ -24,7 +24,7 @@ import json
 import re
 from pathlib import Path
 
-from .chat import CHAT_KINDS
+from .chat import CHAT_KINDS, citable_chat_item
 from .files import RemError, read_json, safe_path, state_path, write_json
 
 INDEX = "index.md"
@@ -95,6 +95,7 @@ def _split(group: str, entries: list[dict]):
 
 def write_evidence(directory: Path, items: list[dict]) -> dict:
     """Write every item, oldest first within each file; return the index path and every citable id."""
+    items = [citable_chat_item(item) for item in items]
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     originals = directory / "originals.json"
     write_json(originals, items)
@@ -138,13 +139,15 @@ def research_items(directory: Path) -> list[dict]:
     if not isinstance(rows, list):
         raise RemError("web/sources.json must be a list of url/source, file and date entries")
     items = {}
-    for row in rows:
+    for number, row in enumerate(rows, 1):
         if not isinstance(row, dict) or any(not isinstance(row.get(k), str) for k in ("file", "date")):
             raise RemError("Each research capture needs file and date strings")
-        source = row.get("url") or row.get("source")
-        if not isinstance(source, str):
+        written = row.get("url") or row.get("source")
+        if not isinstance(written, str):
             raise RemError("Research captures need URL or native source IDs")
-        _research_source(source)
+        source = _with_scheme(written)
+        _research_source(source, f"entry {number} of web/sources.json (file {row['file']}) has "
+                                 + json.dumps(written, ensure_ascii=False))
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["date"]):
             raise RemError("Research capture date must be YYYY-MM-DD")
         date.fromisoformat(row["date"])
@@ -155,8 +158,17 @@ def research_items(directory: Path) -> list[dict]:
         if body not in item["texts"]:
             item["texts"].append(body)
         item["timestamp"] = max(item["timestamp"], row["date"])
+        if isinstance(row.get("title"), str) and row["title"].strip():
+            item["title"] = row["title"].strip()
     return [{"role": "research", "source": source, "text": "\n\n".join(item["texts"]),
-             "timestamp": item["timestamp"]} for source, item in items.items()]
+             "timestamp": item["timestamp"], **({"title": item["title"]} if "title" in item else {})}
+            for source, item in items.items()]
+
+
+def _web_title(text: str) -> str:
+    """`co fetch` opens with `URL:` and `Title:` lines; a hand-saved page with its first heading."""
+    match = re.search(r"^Title:[ \t]*(\S.*)$", text[:2000], re.M) or re.search(r"^#[ \t]+(\S.*)$", text, re.M)
+    return match[1].strip()[:200] if match else ""
 
 
 def _capture_text(web: Path, name: str) -> str:
@@ -168,7 +180,25 @@ def _capture_text(web: Path, name: str) -> str:
                        "(co fetch <url> > web/<slug>.md), not a screenshot, image or PDF") from error
 
 
-def _research_source(source: str) -> None:
+# A host with a dot in it, then a path or query. `team.md` alone is also the name of a
+# capture file and `Atlas` a search term, so a bare word or bare host is left to the refusal.
+SCHEMELESS = re.compile(r"(?:www\.(?:[\w-]+\.)+[A-Za-z]{2,}(?::\d+)?(?:[/?#]\S*)?"
+                        r"|(?:[\w-]+\.)+[A-Za-z]{2,}(?::\d+)?[/?]\S*)")
+
+
+def _with_scheme(written: str) -> str:
+    """An address written without `https://` has one reading, so it is read, not refused.
+
+    2026-11-16 (#3083): "Research captures need an HTTP(S) URL" sent a page back for a
+    whole repair turn, 474 s and 2.98M tokens. Only what cannot be anything else is
+    changed: surrounding space and `<>`, a leading `//`, and a host followed by a path."""
+    source = written.strip().removeprefix("<").removesuffix(">").strip()
+    if source.startswith("//"):
+        return "https:" + source
+    return "https://" + source if SCHEMELESS.fullmatch(source) else source
+
+
+def _research_source(source: str, entry: str) -> None:
     from urllib.parse import urlsplit
 
     url = urlsplit(source)
@@ -177,7 +207,13 @@ def _research_source(source: str) -> None:
     native = re.fullmatch(r"(?:gmail|outlook|lark|github|codex|claude-code):\S+", source)
     attachment = re.fullmatch(r"(?:gmail|outlook):[0-9a-f]{12}:[^/\\\r\n]+", source)
     if not native and not attachment and (url.scheme not in ("http", "https") or not url.hostname):
-        raise RemError("Research captures need an HTTP(S) URL or a native read-only source ID")
+        # Which entry and what to write: the bare sentence left the repair to guess both.
+        raise RemError(
+            f"Research captures need an HTTP(S) URL or a native read-only source ID: {entry}; "
+            'write the page\'s exact address as "url": "https://<host>/<path>" (for a search result, '
+            'the search URL), or a CLI read as "source": "gmail:<mail id>" (also outlook:, lark:, '
+            "github:, codex: and claude-code: IDs), and cite the same text under Sources; an entry "
+            "that is neither (a local file, a `file:` id) is not a capture: remove it")
 
 
 def retain_research(root: Path, text: str, items: list[dict]) -> None:
@@ -199,6 +235,10 @@ def research_contexts(root: Path, records: list[dict], *, private: bool = False)
 
     if not state_path(root, "research").is_dir():
         return {}
+    from . import store
+
+    sources = _source_ids(records)
+    cached = store.research_for_sources(root, sources, private=private) if store.cache_fresh(root, "research") else None
     dates = {}
     for record in records:
         tail = record.get("text", "").partition("\n## Sources\n")[2]
@@ -207,18 +247,33 @@ def research_contexts(root: Path, records: list[dict], *, private: bool = False)
             if date := re.search(r"\b\d{4}-\d{2}-\d{2}\b", suffix):
                 dates.setdefault(match[2], set()).add(date[0])
     contexts = {}
-    for source in _source_ids(records):
-        identity = hashlib.sha256(source.encode()).hexdigest()
-        captures = [read_json(path, {}) for path in sorted(state_path(root, f"research/{identity}").glob("*.json"))]
+    for source in sources:
+        if cached is not None:
+            captures = cached.get(source, [])
+        else:
+            identity = hashlib.sha256(source.encode()).hexdigest()
+            captures = [read_json(path, {}) for path in sorted(state_path(root, f"research/{identity}").glob("*.json"))]
         captures = [item for item in captures if item.get("source") == source
-                    and (not dates.get(source) or item.get("timestamp") in dates[source])
                     and (private or not PRIVATE.search(item.get("text", "")))]
+        dated = [item for item in captures if any(str(item.get("timestamp", "")).startswith(d)
+                                                for d in dates.get(source, ()))]
+        captures = dated or captures
         if captures:
             contexts[source] = {"excerpt": "\n\n".join(dict.fromkeys(item["text"] for item in captures)),
                                 "truncated": False}
+            if source.startswith(("http://", "https://")):
+                # rc35 hunt: a web card opened with its header only; it now says which page and when REM read it.
+                title = next((item["title"] for item in captures if item.get("title")), "") or _web_title(contexts[source]["excerpt"])
+                contexts[source].update(source="web", url=source, title=title,
+                                        captured_at=max(item.get("timestamp", "") for item in captures))
             attachment = re.fullmatch(r"(?:gmail|outlook):[0-9a-f]{12}:([^/\\\r\n]+)", source)
             if attachment:
+                from .attachments import attachment_context
                 contexts[source].update(source="attachment", filename=attachment[1], subject=attachment[1])
+                local = attachment_context(root, source)
+                if local:
+                    contexts[source].update({key: value for key, value in local.items()
+                                             if key not in ("excerpt", "truncated")})
     return contexts
 
 

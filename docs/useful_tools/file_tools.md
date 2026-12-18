@@ -87,6 +87,14 @@ Read file with line numbers. Automatically tracks MD5 snapshot.
 
 **Returns:** File contents with line numbers (format: `42→code`)
 
+**Encoding:** the file's byte-order mark decides the codec — UTF-8, UTF-16 LE/BE,
+or UTF-32 LE/BE (checked longest-first, since UTF-32 LE's mark starts with UTF-16
+LE's). Files without a mark are read as UTF-8, exactly as before, and bytes that
+are not valid in the chosen codec become `U+FFFD`. So a file saved with a UTF-8
+mark no longer shows an invisible `\ufeff` on line 1, and a UTF-16 export is
+text instead of NUL-separated mojibake. Encodings that declare nothing (GBK,
+Latin-1) are still not guessed.
+
 ### `edit(file_path, old_string, new_string, replace_all=False)`
 Replace string in file. Validates read-before-edit and detects stale reads.
 
@@ -94,6 +102,18 @@ Replace string in file. Validates read-before-edit and detects stale reads.
 1. File must be read first (snapshot exists)
 2. File must not have changed since read (MD5 check)
 3. `old_string` must be unique (or use `replace_all=True`)
+
+**Line endings:** the file's own endings are preserved — editing one line of a
+CRLF file does not rewrite the other lines, on any platform.
+
+- `old_string` is matched verbatim first, so a file with mixed endings can be
+  edited on either its CRLF or its LF sections. If the verbatim string is not
+  there, it is re-expressed in the file's dominant ending (`\r\n` only when
+  CRLF lines outnumber LF-only ones) and matched again.
+- A multi-line `new_string` adopts the endings of the span it replaces; for a
+  single-line match it follows the file's dominant ending.
+- The file must be UTF-8; anything else is reported as a `ToolFailure` and left
+  untouched.
 
 ### `multi_edit(file_path, edits)`
 Apply multiple edits atomically. All succeed or none applied.

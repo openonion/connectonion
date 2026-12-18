@@ -14,14 +14,14 @@ from pathlib import Path
 
 from .files import ALIAS_LABELS, split_handles, state_path
 from .source import SESSION_SOURCE_PATTERN
-from .store_messages import archived_message
+from .store_messages import archived_message, has_message_index
+from .tags import PRIVATE, privacy_level, page_privacy
 
 REFERENCE = re.compile(r"\[([^\]]+)\]\(([^)]+\.md)\)")
 CITATION = re.compile(r"\[(W?\d{1,3})\]")
 SOURCE = re.compile(r"^[ \t]*[-*][ \t]*\[(W?\d{1,3})\][ \t]+([a-z][\w-]*:[^\n]+?)(?=[ \t]+[—–][ \t]+|[ \t]*$)", re.I | re.M)
 ARCHIVED = re.compile(r"^## Sources\b", re.I | re.M)
-PRIVATE = re.compile(r"[\[［](?:sensitive|personal)[\]］]", re.I)
-WIKILINK = re.compile(r"\[\[((?:orgs|people|projects)/[^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]")
+WIKILINK = re.compile(r"\[\[((?:orgs|people|devices|projects)/[^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]")
 
 
 def notebook_links(origin: str, text: str) -> list[str]:
@@ -71,17 +71,77 @@ def _org_roster(org: dict) -> set[str]:
     return set(notebook_links(org['path'], '\n'.join(lines)))
 
 
+def _parent_chain(org: dict, orgs: dict) -> set[str]:
+    """The org and its cited Parent chain: a course's roster may place a person whose Company is its university."""
+    chain, path = set(), org['path']
+    while path in orgs and path not in chain:
+        chain.add(path)
+        parents = [link for value in orgs[path]['facts'].get('Parent', []) if value['citations']
+                   for link in notebook_links(path, value['value']) if link.startswith('orgs/')]
+        path = parents[0] if len(parents) == 1 else ''
+    return chain
+
+
+# Public mail hosts say nothing about where someone works.
+FREE_MAIL = frozenset({"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
+                       "icloud.com", "me.com", "mac.com", "yahoo.com", "qq.com", "163.com", "126.com",
+                       "foxmail.com", "proton.me", "protonmail.com", "aol.com"})
+
+
+def _mail_domains(row: dict) -> set[str]:
+    """Work domains from the page's own Email fact, never from addresses quoted in its body."""
+    values = ' '.join(fact['value'] for fact in row.get('facts', {}).get('Email', []))
+    return {domain.lower() for domain in re.findall(r'@([A-Za-z0-9.-]+\.[A-Za-z]{2,})', values)} - FREE_MAIL
+
+
+def _fold(text: str) -> str:
+    return re.sub(r'[\W_]+', '', text).casefold()
+
+
+def _owner_orgs(owner_row: dict, orgs: dict) -> set[str]:
+    """The owner's own organisations. On real notebooks the owner page's Company is usually plain text
+    ("Quillmoor Labs (co-founder)"), not a link, and no org says Kind: own_company (#3397 reopened), so an
+    org whose title appears in that text counts as well as a linked one."""
+    found = set(owner_row.get('organisations', [])) | {path for path, org in orgs.items() if org.get('kind') == 'own_company'}
+    company = ' '.join(fact['value'] for fact in owner_row.get('facts', {}).get('Company', [])
+                       if not PRIVATE.search(fact['value']))
+    plain = _fold(company)
+    return found | {path for path, org in orgs.items() if len(_fold(org['title'])) >= 3 and _fold(org['title']) in plain}
+
+
 def organisation_members(records: list[dict], owner: str) -> None:
-    """Only listed people and explicit affiliations populate the org roster."""
+    """Only listed people and explicit affiliations populate the org roster.
+
+    A roster is the org page's claim (someone on its threads). A person whose OWN page names a
+    different company is not drawn into this org by it (#3397: the owner's co-founder sat inside a
+    client's tree because she was on the thread). The owner's own people named there are the org's
+    `your_side`: the contacts on the owner's side of the relationship.
+
+    A person whose page names no company but whose own Email is at the owner's work domain is the
+    owner's teammate: real teammates' pages rarely carry a Company line (#3397 reopened).
+    """
     people = [row for row in records if row['category'] == 'people' and row['path'] != owner
               and not (row.get('service') or row.get('needs_review'))]
-    for org in records:
-        if org['category'] != 'orgs':
-            continue
-        roster = _org_roster(org)
+    orgs = {row['path']: row for row in records if row['category'] == 'orgs'}
+    owner_row = next((row for row in records if row['path'] == owner), {})
+    owner_orgs = _owner_orgs(owner_row, orgs) if owner_row else set()
+    owner_domains = _mail_domains(owner_row) if owner_row else set()
+    for person in people:
+        if owner_orgs and owner_domains and not person['organisations'] and _mail_domains(person) & owner_domains:
+            person['organisations'] = sorted(owner_orgs)
+    own = {person['path']: set(person['organisations']) for person in people}
+    for org in orgs.values():
+        roster, chain = _org_roster(org), _parent_chain(org, orgs)
+        org['your_side'] = []
         for person in people:
-            if person['path'] in roster and org['path'] not in person['organisations']:
+            if person['path'] not in roster or org['path'] in person['organisations']:
+                continue
+            elsewhere = own[person['path']] and not own[person['path']] & chain
+            if elsewhere and own[person['path']] & owner_orgs and not chain & owner_orgs:
+                org['your_side'].append(person['path'])
+            elif not elsewhere:
                 person['organisations'].append(org['path'])
+    for org in orgs.values():
         linked = [row for row in records if org['path'] in row.get('organisations', [])
                   and not (row.get('service') or row.get('needs_review')) and row['path'] != owner]
         for category in ('people', 'projects'):
@@ -149,9 +209,16 @@ def _clip(text: str, limit: int = 220) -> str:
 
 def _relation(origin: str, target: str, line: str, kind: str) -> dict:
     basis = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", line)
-    basis = _clip(CITATION.sub("", basis).lstrip("- ").strip())
-    return {"path": target, "kind": kind, "basis": basis,
-            "private": bool(PRIVATE.search(line)), "sources": list(dict.fromkeys(CITATION.findall(line)))[:4], "via": origin}
+    # The citation goes with the space before it: "at Fernhill [1]." reads "at Fernhill.", never "at Fernhill ." (rc36).
+    basis = _clip(re.sub(r"[ \t]*" + CITATION.pattern, "", basis).lstrip("- ").strip())
+    return {"path": target, "kind": kind, "basis": basis, "private": bool(PRIVATE.search(line)), "level": _level(line),
+            "sources": list(dict.fromkeys(CITATION.findall(line)))[:4], "via": origin}
+
+
+def _level(text: str) -> str:
+    """The strongest privacy mark on a line: the reader curtains a relation reason by it (#3425). The basis can be
+    clipped before its mark, so the level is read from the whole line, not from what the card shows."""
+    return privacy_level(text)
 
 
 def _forward_relations(origin: str, text: str, paths: dict, names: list[tuple[re.Pattern[str], str, str]]) -> dict:
@@ -225,11 +292,13 @@ def relationships(records: list[dict]) -> dict[str, list[dict]]:
     # Keep their explicit links, but avoid scanning every name in every stub.
     forward = {path: _forward_relations(path, row["text"], paths, unique if row.get("written", True) else [])
                for path, row in paths.items()}
-    private_topics = {path for path, row in paths.items() if row['category'] == 'knowledge'
-                      and PRIVATE.search(row['text'].split('\n', 1)[0])}
+    page_levels = {path: page_privacy(path, row["text"]) for path, row in paths.items()}
     for origin, rows in forward.items():
         for target, relation in rows.items():
-            relation['private'] |= origin in private_topics or target in private_topics
+            levels = page_levels[origin] | page_levels[target]
+            if levels:
+                relation["private"] = True
+                relation["level"] = "sensitive" if "sensitive" in levels or relation["level"] == "sensitive" else "personal"
     found = {path: dict(rows) for path, rows in forward.items()}
     # Finish every page's own links before adding incoming navigation. Otherwise
     # a reverse hint can replace a later page's explicit link and its provenance.
@@ -242,7 +311,7 @@ def relationships(records: list[dict]) -> dict[str, list[dict]]:
             for path, rows in found.items()}
 
 
-TOPIC_LINKED = ('people/', 'orgs/', 'projects/', 'decisions/', 'principles/', 'agenda/')
+TOPIC_LINKED = ('people/', 'orgs/', 'devices/', 'projects/', 'decisions/', 'principles/', 'agenda/')
 
 
 def topic_mentions(row: dict, paths: set[str], owner: str) -> list[dict]:
@@ -269,7 +338,8 @@ def _around(text: str, aliases: list[str], limit: int = 220) -> str:
     return '…' + _clip(text[start:], limit - 1)
 
 
-def graph_snapshot(records: list[dict], links: dict | None = None, topics: dict | None = None) -> dict:
+def graph_snapshot(records: list[dict], links: dict | None = None, topics: dict | None = None,
+                   vocabulary: dict | None = None) -> dict:
     """Explicit undirected links only; sessions fold into their linked project.
 
     `topics` maps a topic page to the records whose cited sentences name it
@@ -314,7 +384,27 @@ def graph_snapshot(records: list[dict], links: dict | None = None, topics: dict 
                       'degree': degree[path], 'has_owed': has_owed, 'private': private})
     isolated = Counter(n['kind'] for n in nodes if not n['degree'])
     return {'nodes': nodes, 'edges': list(edges.values()), 'folded_sessions': len(folded),
-            'unconnected': {'count': sum(isolated.values()), 'by_kind': dict(isolated)}}
+            'unconnected': {'count': sum(isolated.values()), 'by_kind': dict(isolated)},
+            'tags': tag_layer(nodes, paths, vocabulary or {})}
+
+
+def tag_layer(nodes: list[dict], paths: dict, vocabulary: dict) -> dict:
+    """The knowledge graph has one kind of point, the page (#3140): a tag adds an edge from each page carrying
+    it to the page the tag links to (a person, organisation, project or tag page), never a point of its own.
+
+    Only drawn pages: a folded session or a private record adds no edge, and a tag whose page is not drawn
+    adds none."""
+    from .tags import page_tags
+    drawn = {node['id'] for node in nodes}
+    edges = {}
+    for node in nodes:
+        if node['private']:
+            continue
+        for slug in page_tags(paths[node['id']]['text']):
+            target = vocabulary.get(slug, {}).get('page', '')
+            if target in drawn and target != node['id']:
+                edges.setdefault(tuple(sorted((node['id'], target))), {'source': node['id'], 'target': target, 'kind': 'tagged', 'tag': slug})
+    return {'nodes': [], 'edges': list(edges.values())}
 
 
 def _source_ids(records: list[dict]) -> set[str]:
@@ -326,12 +416,50 @@ def _source_ids(records: list[dict]) -> set[str]:
 
 
 def _budget_order(records: list[dict], ids: set[str]) -> list[str]:
-    """What a reader clicks first: a claim's numbered sources, mail among them, then the
-    typed lines a session page lists. Sorted by id, 8,000 session lines spent the budget
-    before the first gmail: or outlook: citation."""
+    """Resolve structured documents before bulk mail and session excerpts spend the budget."""
     numbered = {source for row in records for _, source in SOURCE.findall(row["text"])}
-    return sorted(ids, key=lambda source: (source not in numbered,
-                                           source.split(":", 1)[0] not in ("gmail", "outlook"), source))
+    return sorted(ids, key=lambda source: (
+        not (re.fullmatch(r"(gmail|outlook):[0-9a-f]{12}:.+", source)
+             or source.startswith(("project-source:", "https://", "http://", "github:", "file:"))),
+        source not in numbered, source.split(":", 1)[0] not in ("gmail", "outlook"), source))
+
+
+def local_file_context(root: Path, source: str, private: bool) -> dict | None:
+    """Owner-only text citations inside the notebook, excluding private credential stores."""
+    if not private or not source.startswith("file:"):
+        return None
+    relative = Path(source[5:])
+    if relative.is_absolute() or not relative.parts or any(
+            part.startswith(".") or re.search(r"(?:env|keys?|secrets?|credentials?)", part, re.I)
+            for part in relative.parts):
+        return None
+    path = root / relative
+    if (path.suffix.lower() not in (".txt", ".md", ".markdown") or not path.is_file()
+            or any((root / parent).is_symlink() for parent in (relative, *relative.parents))
+            or not path.resolve().is_relative_to(root.resolve())):
+        return None
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        text = stream.read(32_769)
+    return {"source": "file", "filename": path.name, "excerpt": text[:32_768], "truncated": len(text) > 32_768}
+
+
+# A short citation (gmail:<12 hex>) names a message by its id's digest. Each lookup used to fetch every message
+# of the provider and hash every id again, 534k sha256 calls for one Today queue on the owner's notebook (#3106).
+# One digest index for the connection in use answers them all; connections here are short-lived and read-only,
+# and a connection takes no weak reference, so the index is kept for the latest one only (held, so its id is not reused).
+_DIGESTS: list = [None, {}]
+
+
+def _digest_index(db, provider: str) -> dict[str, list]:
+    if _DIGESTS[0] is not db:
+        _DIGESTS[:] = [db, {}]
+    per_db = _DIGESTS[1]
+    if provider not in per_db:
+        index: dict[str, list] = {}
+        for row in db.execute("select * from messages where source = ?", (provider,)):
+            index.setdefault(hashlib.sha256(row["id"].removeprefix(provider + ":").encode()).hexdigest()[:12], []).append(row)
+        per_db[provider] = index
+    return per_db[provider]
 
 
 def _cited_row(db, source: str):
@@ -342,10 +470,10 @@ def _cited_row(db, source: str):
     if not match:
         return None
     provider, digest = match.groups()
-    rows = db.execute("select * from messages where source = ? and (body_path like ? or body_path like ? or body_path is null)",
-                      (provider, f"mail/messages/{provider}/{digest}%.json",
-                       f"mail/observed/{provider}/{digest}%.json")).fetchall()
-    rows = [row for row in rows if hashlib.sha256(row['id'].removeprefix(provider + ':').encode()).hexdigest().startswith(digest)]
+    # Its archived body, when it has one, is named by the same digest.
+    homes = (f"mail/messages/{provider}/{digest}", f"mail/observed/{provider}/{digest}")
+    rows = [row for row in _digest_index(db, provider).get(digest, [])
+            if row["body_path"] is None or (row["body_path"].startswith(homes) and row["body_path"].endswith(".json"))]
     if len(rows) == 1:
         return rows[0]
     return None
@@ -371,8 +499,9 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
     file = state_path(root, "rem.db")
     if not ids or file.is_symlink():
         return {}
+    mail_limit = 4_096 if budget >= 500_000 else 32_768
     output: dict[str, dict] = {}
-    db = sqlite3.connect(file.as_uri() + "?mode=ro", uri=True) if file.is_file() else None
+    db = sqlite3.connect(file.absolute().as_uri() + "?mode=ro", uri=True) if has_message_index(file) else None
     if db is not None:
         db.row_factory = sqlite3.Row
     try:
@@ -382,13 +511,15 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
             row = _cited_row(db, source) if db is not None else None
             if row is None:
                 from .attachments import attachment_context
+                from .chat import wechat_context
                 from .investigate import github_context
                 from .project_material import retained_session_context
                 from .project_pages import repository_context
                 from .skill_runs import instruction_context, skill_record_context
-                context = (instruction_context(root, source) or skill_record_context(root, source)
+                context = (local_file_context(root, source, private) or instruction_context(root, source) or skill_record_context(root, source)
                            or repository_context(root, source, private) or retained_session_context(root, source, private)
-                           or github_context(root, source) or attachment_context(root, source) or research.get(source))
+                           or github_context(root, source) or attachment_context(root, source)
+                           or wechat_context(root, source, private) or research.get(source))
                 if context:
                     output[source] = {**context, 'excerpt': context['excerpt'][:budget],
                                       'truncated': context['truncated'] or len(context['excerpt']) > budget}
@@ -397,12 +528,21 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
             message = dict(row)
             saved = archived_message(root, message) or {}
             raw = saved.get("text" if message.get("body_line") else "body")
+            mail = message.get("source") in ("gmail", "outlook") and not message.get("body_line")
+            if not isinstance(raw, str) and mail and private:
+                # Indexed, never archived (rc34 hunt: 214 of a real notebook's person and org citations). The owner's
+                # own reader still says who wrote, when and about what, rather than "REM did not keep a copy".
+                output[source] = {"excerpt": "", "truncated": False, "body_empty": True, "header_only": True,
+                                  "time": message.get("time") or "", "sender": message.get("sender") or "",
+                                  "thread": message.get("thread") or "", "source": message.get("source") or "",
+                                  "subject": message.get("subject") or "", "input_scope": "",
+                                  "participants": {"from": message.get("sender") or "", "to": [], "cc": []}}
+                continue
             if not isinstance(raw, str) or (PRIVATE.search(raw) and not private):
                 continue
-            mail = message.get("source") in ("gmail", "outlook") and not message.get("body_line")
             if mail and "--- Email Body ---" in raw:
                 raw = raw.partition("--- Email Body ---")[2]
-            excerpt = raw.strip()[: min(16_384 if mail else 2_048, budget)]
+            excerpt = raw.strip()[: min(mail_limit if mail else 2_048, budget)]
             if not excerpt and not mail:
                 continue
             output[source] = {"excerpt": excerpt, "truncated": len(raw.strip()) > len(excerpt),
@@ -442,7 +582,7 @@ def _conversation_message(root: Path, row, budget: int, private: bool) -> dict |
 
 
 def cited_conversations(root: Path, contexts: dict[str, dict], *, max_threads: int = 40,
-                        budget: int = 300_000, private: bool = False) -> dict[str, dict]:
+                        budget: int = 300_000, private: bool = False, excluded=()) -> dict[str, dict]:
     """Two archived neighbours on each side of each verified citation.
 
     Windows stay keyed by citation: pages citing different parts of the same
@@ -450,16 +590,17 @@ def cited_conversations(root: Path, contexts: dict[str, dict], *, max_threads: i
     owner-only boundary as cited_context.
     """
     file = state_path(root, "rem.db")
-    if not contexts or not file.is_file() or file.is_symlink():
+    if not contexts or not has_message_index(file):
         return {}
     db = sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
     output: dict[str, dict] = {}
     try:
+        hidden_threads = {row["thread"] for source in excluded if (row := _cited_row(db, source)) is not None}
         threads = {}
         for source, context in contexts.items():
             row = _cited_row(db, source)
-            if row is not None and row["thread"] and row["thread"] == context.get("thread"):
+            if row is not None and row["thread"] and row["thread"] not in hidden_threads and row["thread"] == context.get("thread"):
                 threads.setdefault(row["thread"], []).append((source, row))
         ranked = sorted(threads, key=lambda thread: max(row["time"] or "" for _, row in threads[thread]), reverse=True)
         for thread in ranked[:max_threads]:
@@ -503,7 +644,7 @@ def later_in_threads(root: Path, sources, *, per_thread: int = 4, chars: int = 1
     Labelled ([personal]/[sensitive]) mail is left out; secret shapes are removed.
     """
     from contextlib import closing
-    from .files import SECRET_SHAPES
+    from .files import KEY_SHAPES
     file = state_path(root, "rem.db")
     if not file.is_file() or file.is_symlink():
         return []
@@ -523,7 +664,7 @@ def later_in_threads(root: Path, sources, *, per_thread: int = 4, chars: int = 1
         raw = saved.get("body")
         if not isinstance(raw, str) or PRIVATE.search(raw):
             continue
-        text = SECRET_SHAPES.sub("[secret-shaped text removed by co rem]",
+        text = KEY_SHAPES.sub("[secret-shaped text removed by co rem]",
                                  raw.partition("--- Email Body ---")[2] or raw).strip()[:min(chars, budget)]
         if not text:
             continue
@@ -537,12 +678,24 @@ def later_in_threads(root: Path, sources, *, per_thread: int = 4, chars: int = 1
     return found
 
 
-def reply_drafts(root: Path, *, local=False, records=None) -> list[dict]:
+def reply_drafts(root: Path, *, local=False, records=None, omitted=()) -> list[dict]:
     """Reply bodies and mailboxes belong only in the owner's local reader."""
     if not local:
         return []
     from .drafts import listing
-    return listing(root, include_pending=True, **({'records': records} if records is not None else {}))
+    from .drafts import slot_specs, mail_revision
+    from .writer_mail import attach_writer_mail
+    drafts = listing(root, include_pending=True, **({'records': records} if records is not None else {}))
+    attach_writer_mail(root, drafts, records, omitted)
+    for draft in drafts:
+        if draft.get("body") and draft.get("channel", "mail") == "mail":
+            draft["revision"] = mail_revision(draft)
+        # What kind of answer each owner slot wants (#3301): the reader draws a yes/no as buttons and a time as
+        # openings from the calendar it already holds, instead of guessing from the slot's words.
+        specs = slot_specs(draft.get('body') or '', draft.get('needs_owner'))
+        if specs:
+            draft['slots'] = specs
+    return drafts
 
 
 def session_detail(text: str, *, private: bool = False) -> dict:
@@ -556,13 +709,24 @@ def session_detail(text: str, *, private: bool = False) -> dict:
     kind = next((key for key, name in AGENTS.items() if name == facts.get("Agent")), "")
     sources = re.findall(rf"^- ({SESSION_SOURCE_PATTERN})$", _section(text, "Sources"), re.M)
     turns = []
+    # The agent's reply to each turn (#3604), by the turn's number: "### Turn 3 · 14:05".
+    said = re.split(r"^### Turn (\d+)(?: · ([^\n]*))?\n", _section(text, "Replies"), flags=re.M)
+    replies = {int(number): (stamp or "", re.sub(r"^> ?", "", body, flags=re.M).strip())
+               for number, stamp, body in zip(said[1::3], said[2::3], said[3::3])}
     parts = re.split(r"^### ([^\n]+)\n", _section(text, "What you typed"), flags=re.M)
     for index, (stamp, body) in enumerate(zip(parts[1::2], parts[2::2])):
         raw = re.sub(r"^> ?", "", body, flags=re.M).strip()
-        if not raw or (PRIVATE.search(raw) and not private):
-            continue
-        turns.append({"id": f"session-message-{index + 1}", "role": "user", "time": stamp,
-                      "text": raw, "source": sources[index] if index < len(sources) else ""})
+        # A turn's heading ("### 09:12 [sensitive]") labels the whole turn; it reached a shared reader before.
+        level = _level(stamp)
+        labelled = bool(PRIVATE.search(raw) or level)
+        if raw and (private or not labelled):
+            turns.append({"id": f"session-message-{index + 1}", "role": "user", "time": PRIVATE.sub("", stamp).strip(),
+                          "level": level, "text": raw, "source": sources[index] if index < len(sources) else ""})
+        when, answer = replies.get(index + 1, ("", ""))
+        # A reply says back what it was asked: it takes its turn's level, and leaves a shared reader with it.
+        if answer and (private or not (labelled or PRIVATE.search(answer))):
+            turns.append({"id": f"session-reply-{index + 1}", "role": "assistant", "time": when.strip(), "text": answer,
+                          "level": level or privacy_level(raw)})
     reply = re.sub(r"^> ?", "", _section(text, "Final reply"), flags=re.M).strip()
     if reply and (private or not PRIVATE.search(reply)):
         turns.append({"id": "session-final", "role": "assistant", "time": facts.get("Ended", ""), "text": reply})
@@ -578,3 +742,34 @@ def _session_commands(text: str, private: bool) -> list[dict]:
     return [{"text": command, "private": bool(PRIVATE.search(command_line))}
                 for command in re.findall(r"`([^`]+)`", command_line.partition("; notable: ")[2])
                 if private or not PRIVATE.search(command_line)]
+
+
+def organisation_logo(root: Path, record: dict) -> str:
+    """Embed a bounded local raster; external paths and symlink escapes stay blank."""
+    import base64
+    from .facts import _lines, values
+    if record['category'] != 'orgs':
+        return ''
+    logos = values(_lines(record['text']).get('Logo', ''))
+    if not logos or PRIVATE.search(logos[0]['value']):
+        return ''
+    raw = logos[0]['value']
+    link = re.fullmatch(r'!?\[[^\]]*\]\(([^)]+)\)', raw)
+    path = Path(link[1] if link else raw)
+    if path.is_absolute() or '..' in path.parts:
+        return ''
+    target = (root / path).resolve()
+    if not target.is_relative_to(root.resolve()):
+        return ''
+    # A missing enrichment image is an expected state, including during an atomic update.
+    try:
+        if not target.is_file() or target.stat().st_size > 2_000_000:
+            return ''
+        data = target.read_bytes()
+    except OSError:
+        return ''
+    mime = ('image/png' if data.startswith(b'\x89PNG\r\n\x1a\n') else
+            'image/jpeg' if data.startswith(b'\xff\xd8\xff') else
+            'image/gif' if data.startswith((b'GIF87a', b'GIF89a')) else
+            'image/webp' if data[:4] == b'RIFF' and data[8:12] == b'WEBP' else '')
+    return f'data:{mime};base64,{base64.b64encode(data).decode()}' if mime else ''

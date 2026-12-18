@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .files import MAP_DAYS, Notebook, archive_path, atomic_write, maintenance_lock, read_json, state_path
-from .scan import (scan_people, scan_projects, canonical_origin, main_checkout, not_a_project,
+from .scan import (scan_people, scan_projects, canonical_origin, is_repository, main_checkout, not_a_project,
                    institutional_name, AUTOMATED_HINT, SHORT_SESSION, ONE_OFF_TASK)
 from .skill_map import map_skills
 from .org_map import _domain, map_orgs, organisation
@@ -118,6 +118,16 @@ AGENT_ADDRESS = re.compile(r'^0x[0-9a-f]{6,}@', re.I)
 # Two, since a page is made from two sends (`worth_a_page`, #2057): a nameless
 # address written to twice and never answering is held, not queued.
 WRITE_ONLY_MIN = 2
+
+
+def _chat_people_rows(subscriptions: dict) -> list[dict]:
+    """People the map should also create from the enabled chat sources (WeChat today), in mail-row shape."""
+    from .chat import wechat_people
+    rows = []
+    for sub in (subscriptions or {}).values():
+        if sub.get("kind") == "wechat" and sub.get("enabled") and sub.get("consented"):
+            rows += wechat_people(chats=sub.get("chats"), since=sub.get("since", ""))
+    return rows
 
 
 def _write_only(row: dict) -> bool:
@@ -294,6 +304,15 @@ def service_page(title: str, emails: list[str], row: dict | None, automated: set
     return _service([{'address': address, 'name': title, 'sent': 0, 'received': 1} for address in addresses])
 
 
+def _wechat_name_collisions(rows: list[dict]) -> set[str]:
+    handles = {}
+    for row in rows:
+        if row.get("source_kind", row.get("kind")) == "wechat" and row.get("name"):
+            name = " ".join(row["name"].split()).casefold()
+            handles.setdefault(name, set()).add(row["address"].casefold())
+    return {name for name, addresses in handles.items() if len(addresses) > 1}
+
+
 def _people_groups(rows: list[dict]) -> list[list[dict]]:
     """Rows that are one person: the same full display name (two words or more).
 
@@ -305,9 +324,12 @@ def _people_groups(rows: list[dict]) -> list[list[dict]]:
     another man's mobile (contacts audit P2, E2). It stays a group of its own.
     """
     groups = {}
+    ambiguous = _wechat_name_collisions(rows)
     for row in rows:
         name = ' '.join(str(row.get('name') or '').split()).casefold()
         named = len(name.split()) >= 2 and '@' not in name and not RELAY.search(row['address'])
+        if row.get("source_kind", row.get("kind")) == "wechat" and name in ambiguous:
+            named = False
         key = name if named else row['address'].casefold()
         groups.setdefault(key, []).append(row)
     return sorted(groups.values(), key=lambda g: (-sum(r.get('mails', 0) for r in g), g[0]['address']))
@@ -640,7 +662,7 @@ def _repository_folder(path: str) -> str:
     """
     folder = Path(path)
     return main_checkout(path) or next(
-        (str(parent) for parent in (folder, *folder.parents) if (parent / '.git').exists()), '')
+        (str(parent) for parent in (folder, *folder.parents) if is_repository(parent)), '')
 
 
 def _same_named_project(name: str, repository: bool, other: str, other_repository: bool) -> bool:
@@ -918,7 +940,7 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     report['tidied'] = tidy(root, lock_held=True)
     # The owner's page from an earlier init, so a page made from --name alone
     # is the one a mailbox connected later fills, not a second owner.
-    earlier = json.loads(state.read_text()).get('owner') if state.is_file() else None
+    earlier = json.loads(state.read_text(encoding="utf-8")).get('owner') if state.is_file() else None
     # An address confirmed once (--mine, or folded into the owner's page by
     # tidy) stays the owner's: without this the next map, run without --mine,
     # made it a correspondent page again (#2008).
@@ -937,6 +959,8 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
                                   **({'progress': progress} if progress else {}))
     if progress:
         progress("mapped installed skills", len(report['skills']['created']) + len(report['skills']['preserved']))
+    from .devices import map_devices
+    report['devices'] = map_devices(notebook)
     if inventory:
         for skill in report['skills']['skills']:
             inventory.skill(skill)
@@ -949,6 +973,9 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     else:
         people, own = _mail_rows(clients, days, mine, report['coverage'], report['errors'], progress,
                                  own_names=sent_names, all_history=all_history)
+    # Chat sources seed people too: a WeChat contact who never emailed still becomes a person, and one who
+    # also emails merges by name (#3279). Only when the owner turned the source on; the id is the handle.
+    people += _chat_people_rows(subscriptions)
     roster = notebook.people()
     if own:
         aliases = sorted({address.casefold() for address in own})

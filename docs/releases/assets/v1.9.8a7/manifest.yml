@@ -1,0 +1,9 @@
+version: v1.9.8a7
+images:
+  - file: task-sqlite-preview.webp
+    alt: The CLI previews two Task records, imports them, and replays four changes.
+    caption: Dry-run, migration, and replay verification on a fictional notebook.
+    scenario: Migrate two fixture Tasks to SQLite and verify their journal in the terminal.
+    viewport: CLI, Menlo 21 px
+    commit: 644af42dfe97fc4d6e82e53ebefc561cc52eca42
+    source_run: Local CLI capture with fictional Task data for issue 3662.

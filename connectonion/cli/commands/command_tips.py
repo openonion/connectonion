@@ -8,6 +8,7 @@ the source for tip strings and checks each named command against the register.
 
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Sequence
 
@@ -120,6 +121,8 @@ NEXT = {
     "co browser": HANDLER,            # rotating tip on stderr; `import` names its own go_to check; exits by raise
     "co claude run": 'Continue this Claude session:  co claude run "<next task>" --session <session-id>',
     "co call": HANDLER,               # prints the remote's own output; exits by raise
+    "co send": "On the receiving machine:  co receive",
+    "co receive": "Another agent sends here with:  co send <this agent's address> <file>",
     "co commands": HANDLER,
     "co audit": HANDLER,              # names --review, or the rerun after a fix           # ends with the --help pointer itself
     "co copy": HANDLER,               # "co copy --list" after a copy; --list ends with usage
@@ -184,6 +187,7 @@ NEXT = {
     "co whatsapp send": "co whatsapp receive --timeout 0",
     "co whatsapp reply": "co whatsapp receive --timeout 0",
     "co whatsapp done": "co whatsapp receive --timeout 0",
+    "co wechat *": HANDLER,            # doctor/key/chats/decrypt/export each print their own next step
     "co whatsapp edit": "co whatsapp log",
     "co whatsapp delete": "co whatsapp log",
     "co whatsapp react": "co whatsapp log",
@@ -199,19 +203,31 @@ NEXT = {
     "co whatsapp chats": HANDLER,
     "co whatsapp log": "co whatsapp ls",
     "co whatsapp consume": "co whatsapp ls",
+    "co discord backfill": HANDLER,
+    "co discord inbox": HANDLER,
+    "co discord search": HANDLER,
+    "co discord read": HANDLER,
+    "co discord setup": HANDLER,
+    "co discord bot": HANDLER,
+    "co discord server *": HANDLER,
+    "co discord role *": HANDLER,
+    "co discord member *": HANDLER,
+    "co discord channel *": HANDLER,
+    "co discord invite *": HANDLER,
     "co discord listen": "co discord receive --timeout 0",
     "co discord receive": "co discord reply <message-id>",
     "co discord send": "co discord receive --timeout 0",
     "co discord reply": "co discord receive --timeout 0",
     "co discord done": "co discord receive --timeout 0",
-    "co discord edit": "co discord log",
-    "co discord delete": "co discord log",
-    "co discord react": "co discord log",
+    "co discord edit": HANDLER,
+    "co discord delete": HANDLER,
+    "co discord react": HANDLER,
     "co discord check": HANDLER,  # every branch of _report_connection names its own
     "co discord ls": "co discord receive --timeout 0",
     "co discord chats": HANDLER,
     "co discord log": "co discord ls",
     "co discord consume": "co discord ls",
+    "co discord link": HANDLER,  # names listen, or listen --restart when one runs
     "co slack listen": "co slack receive --timeout 0",
     "co slack receive": "co slack reply <message-id>",
     "co slack send": "co slack receive --timeout 0",
@@ -240,6 +256,10 @@ NEXT = {
     "co email forward": "See the forwarded message:  co email sent",
     "co email tier": "See owned addresses:  co email addresses",
     "co email status": "Inspect sent mail:  co email sent",
+    "co email attachments": "Download a file:  co email download <email-id> <attachment-id> --to ./attachments",
+    "co email download": "Read the source message:  co email read <email-id>",
+    "co email attachment-text": "Inspect source files:  co email attachments <email-id>",
+    "co email raw": "Inspect attached files:  co email attachments <email-id>",
     "co email send": HANDLER,
     "co email inbox": HANDLER,
     "co email read": 'Reply from this address:  co email send <sender> "<subject>" "<body>"',
@@ -277,10 +297,25 @@ NEXT = {
     "co schedule run": "co schedule list",
     "co schedule pause": HANDLER,  # names the resume for this entry
     "co schedule resume": "co schedule list",
+    "co obsidian vaults": HANDLER,
+    "co obsidian ls": HANDLER,
+    "co obsidian read": HANDLER,
+    "co obsidian search": HANDLER,
+    "co obsidian changes": HANDLER,
+    "co obsidian show": HANDLER,
+    "co obsidian create": HANDLER,
+    "co obsidian append": HANDLER,
     "co onenote ls": HANDLER,        # each handler names the next onenote command (#1887)
     "co onenote pages": HANDLER,
     "co onenote read": HANDLER,
     "co onenote create": HANDLER,
+    "co teams check": HANDLER,       # each handler names the next teams command (#1907)
+    "co teams chats": HANDLER,
+    "co teams ls": HANDLER,
+    "co teams read": HANDLER,
+    "co teams send": HANDLER,
+    "co teams teams": HANDLER,
+    "co teams channels": HANDLER,
     "co outlook calendar *": HANDLER,
     "co gcalendar *": HANDLER,
     "co gdrive *": HANDLER,
@@ -301,6 +336,15 @@ NEXT = {
     "co linear create": HANDLER,
     "co linear update": HANDLER,
     "co linear comment": HANDLER,
+    "co asana check": HANDLER,
+    "co asana projects": HANDLER,     # names the first row, or what to widen when nothing is listed
+    "co asana tasks": HANDLER,
+    "co asana task": HANDLER,         # the task's stories
+    "co asana stories": HANDLER,
+    "co asana changes": HANDLER,      # the first changed task, or where to look when none changed
+    "co asana show": HANDLER,         # the task's stories
+    "co asana update": HANDLER,       # preview → the same change with --yes; done → co asana task
+    "co asana comment": HANDLER,
     # Every co rem command already ends by naming one next command, chosen from what
     # it found: `list` points at the first page, `search` at the first hit, a failed
     # `show` back at the category. A static line here would contradict that.
@@ -333,7 +377,7 @@ NEXT = {
     "co skills copy": "What is installed now:  co skills list",
     "co skills manifest": "Preview what would be published:  co announce --dry-run",
     "co skills list": "Link them into Claude Code and Codex:  co skills link",
-    "co skills link": "What is linked now:  co skills list",
+    "co skills link": "Check each source:  co skills discover --no-save",
     "co skills index": HANDLER,   # Next: co doctor, or co skills index after --remove
     "co sms pair": "Read what the phone uploads:  co sms inbox",
     "co sms inbox": "See paired phones:  co sms devices",
@@ -374,6 +418,20 @@ NEXT = {
     "co canny status": HANDLER,
     "co canny comment": HANDLER,
     "co canny changelog create": HANDLER,
+    # co notion: each handler names its next command from what Notion returned
+    # (the first row's id, the --cursor command for the next page).
+    "co notion check": HANDLER,
+    "co notion pages": HANDLER,
+    "co notion search": HANDLER,
+    "co notion page": HANDLER,
+    "co notion db": HANDLER,
+    "co notion columns": HANDLER,
+    # co granola: each handler names its next command from the inspected folder or note.
+    "co granola check": HANDLER,
+    "co granola folders": HANDLER,
+    "co granola notes": HANDLER,
+    "co granola changes": HANDLER,
+    "co granola show": HANDLER,
     "co youtube *": HANDLER,
     "co tiktok *": HANDLER,
 }
@@ -403,6 +461,17 @@ def tips_enabled() -> bool:
     return os.environ.get("CO_TIPS", "").strip().lower() not in ("0", "off", "false", "no")
 
 
+def success_tips_enabled() -> bool:
+    """Whether a tip after a command that worked may go to stderr.
+
+    Windows PowerShell 5.1 turns every captured stderr line into a red
+    NativeCommandError, so there a success tip reads as a failure (#3113).
+    On Windows it reaches only a terminal; a failure's own Next line is not a
+    success tip and still goes to stderr beside the error.
+    """
+    return tips_enabled() and (sys.platform != "win32" or sys.stderr.isatty())
+
+
 _SUPPRESSED = False
 
 
@@ -425,7 +494,7 @@ def print_next_step(path: str) -> None:
     know. A path missing from the table also prints nothing, and the test
     in tests/unit/test_every_command_has_a_next_step.py fails on it.
     """
-    if not tips_enabled():
+    if not success_tips_enabled():
         return
     try:
         tip = next_step_for(path)

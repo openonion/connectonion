@@ -1,7 +1,7 @@
 """Scheduled REM does reversible work before asking the owner to act."""
 import json
 import sqlite3
-from datetime import timedelta
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -496,14 +496,22 @@ def test_rem_redraft_rewrites_for_a_chat_channel_and_send_goes_through_that_tool
         (workspace / 'candidate.json').write_text(json.dumps({'body': '看过了，周二前给你反馈。', 'gist': '简短确认', 'why': '她是试点负责人', 'sources': ['gmail:one']}))
         return {'outcome': 'natural'}
     monkeypatch.setattr(runner, 'run_task', fake_turn)
+    # Lark is offered only where the person is on it (#3302): with no Lark chat on her page the rewrite is refused,
+    # and once her page cites a Lark chat it goes ahead.
+    with pytest.raises(Exception, match='cannot be reached on Lark'):
+        drafts.redraft(notebook, row['id'], 'lark')
+    from connectonion.rem.files import Notebook
+    book = Notebook(notebook)
+    book.write('people/fern.md', book.read('people/fern.md').replace('## Sources\n', '## Sources\n- [2] lark:oc_pilot:1\n'))
     saved = drafts.redraft(notebook, row['id'], 'lark')
+    assert saved['writer_mail']['original']['excerpt'] == 'Please review the pilot.'
     assert saved['channel'] == 'lark' and saved['body'] == '看过了，周二前给你反馈。' and saved['status'] == 'prepared'
     with pytest.raises(Exception, match='Unknown channel'):
         drafts.redraft(notebook, row['id'], 'pigeon')
 
     commands = []
 
-    def fake_run(command, capture_output, text):
+    def fake_run(command, capture_output, text, **kwargs):
         commands.append(command)
         payload = {'items': [{'name': 'Mia', 'open_id': 'ou_mia'}]} if command[1] == 'contact' else {'message_id': 'om_1'}
         return type('Done', (), {'returncode': 0, 'stdout': json.dumps(payload), 'stderr': ''})()
@@ -527,6 +535,8 @@ def test_rem_prepare_now_drafts_one_waiting_thread_on_the_owners_click(notebook,
         return {'outcome': 'natural'}
     monkeypatch.setattr(runner, 'run_task', fake_turn)
     saved = drafts.prepare_now(notebook, row['provider'], row['thread'])
+    assert saved['writer_mail']['original']['level'] == 'personal'
+    assert 'writer_mail' not in read_json(drafts.path(notebook, row['id']), {})
     assert saved['status'] == 'prepared' and saved['body'] == 'Hi Mia, Tuesday works.' and saved['id'] == row['id']
     assert drafts.queue(notebook) == []
     with pytest.raises(Exception, match='cannot be drafted yet'):
@@ -1007,11 +1017,16 @@ def test_night_fetch_failure_or_denied_consent_is_named_on_card(notebook, monkey
     factory = Mock(return_value=client)
     monkeypatch.setattr(service, 'mail_client', factory)
     fake_night_writer(monkeypatch)
+    if permission == 'allowed':
+        with pytest.raises(TimeoutError, match='private provider URL'):
+            daily._draft_replies(notebook, read_config(notebook), {})
+        assert factory.call_count == 1
+        return
     daily._draft_replies(notebook, read_config(notebook), {})
     data = snapshot(notebook, local=True, today=True)
     outcome = data['night_outcomes'][0]
     assert outcome['kind'] == 'could_not_prepare'
-    assert ('TimeoutError' if permission == 'allowed' else 'consent') in outcome['reason']
+    assert 'consent' in outcome['reason']
     assert 'private provider URL' not in outcome['reason']
     assert data['today_queue'][0]['outcome'] == outcome
     assert factory.call_count == int(permission == 'allowed')
@@ -1034,7 +1049,10 @@ def test_night_owner_verdict_task_prompt_and_private_snapshot(notebook, monkeypa
     assert len(tasks) == 2
     assert all(row['task']['status'] == 'ready' and row['text'] in row['task']['prompt'] for row in tasks)
     assert any("I'll review the pilot and send feedback tomorrow." in row['task']['prompt'] for row in tasks)
-    assert not threads.listing(notebook), 'completion still needs the morning confirmation'
+    assert threads.listing(notebook)[handled['key']]['device'] == 'REM'
+    assert next(row for row in data['today_queue'] if row['key'] == handled['key'])['closed']
+    threads.set_state(notebook, handled['key'], 'open')
+    assert not threads.listing(notebook).get(handled['key'])
     shared = snapshot(notebook, local=False)
     assert shared['night_outcomes'] == []
     assert all('outcome' not in row for row in shared['today_queue'])
@@ -1437,3 +1455,209 @@ def test_a_send_now_reply_goes_out_through_the_ten_minute_hold_as_rems_decision(
         assert result['release_at'] == item['release_at']
     else:
         assert result is None and queue == {}
+
+
+# #3121: who a reply goes to decides how it is sent. A partner's prepared reply goes out without a click,
+# through the same hold and Undo; never in the small hours; never with a private fact; the owner's choice wins.
+def _local(root, hour):
+    """The service clock at HOUR:00 in the notebook's own zone, tomorrow."""
+    from connectonion.rem.config import read_config
+    zone = service.notebook_zone(read_config(root))
+    day = (service.now().astimezone(zone) + timedelta(days=1)).date()
+    return datetime.combine(day, time(hour), zone).astimezone(timezone.utc)
+
+
+@pytest.mark.parametrize('hour, sends_at', [(3, 7), (6, 7), (9, None), (23, None)])
+def test_a_partners_reply_never_goes_out_in_the_small_hours(notebook, monkeypatch, hour, sends_at):
+    from connectonion.rem import approvals, drafts
+    from connectonion.rem.config import read_config
+    moment = _local(notebook, hour)
+    monkeypatch.setattr(service, 'now', lambda: moment)
+    mail_thread(notebook)
+    row = drafts.queue(notebook)[0]
+    drafts.promote(notebook, {**row, 'body': 'Tuesday works.', 'sources': ['gmail:one'], 'send': 'now'})
+    monkeypatch.setattr(drafts, 'mail_client', lambda kind: Mock())
+    result = approvals.send_direct(notebook, row['id'])
+    zone = service.notebook_zone(read_config(notebook))
+    release = datetime.fromisoformat(result['release_at'])
+    if sends_at is None:
+        assert release == moment + timedelta(minutes=10)
+    else:
+        assert release.astimezone(zone).time() == time(sends_at) and release >= moment + timedelta(minutes=10)
+
+
+def test_a_partners_reply_is_sent_after_the_hold_and_undo_stops_it(notebook, monkeypatch):
+    from connectonion.rem import approvals, drafts
+    moment = _local(notebook, 10)
+    monkeypatch.setattr(service, 'now', lambda: moment)
+    mail_thread(notebook)
+    row = drafts.queue(notebook)[0]
+    drafts.promote(notebook, {**row, 'body': 'Tuesday works.', 'sources': ['gmail:one'], 'send': 'now'})
+    client = Mock()  # the recorder: nothing real is ever sent
+    client.reply.return_value = 'sent'
+    monkeypatch.setattr(drafts, 'mail_client', lambda kind: client)
+    held = approvals.send_direct(notebook, row['id'])['results'][0]
+    assert held['status'] == 'held' and held['by'] == 'rem'
+    assert approvals.undo(notebook, [held['id']])['results'][0]['status'] == 'cancelled'
+    assert approvals.release(notebook, at=moment + timedelta(minutes=11)) == []
+    client.reply.assert_not_called()  # Undo within the hold stopped it
+    assert approvals.send_direct(notebook, row['id']) is not None  # prepared again; a later night may send it
+    assert approvals.release(notebook, at=moment + timedelta(minutes=11))[0]['status'] == 'sent'
+    client.reply.assert_called_once()
+
+
+def test_a_reply_carrying_a_private_fact_is_held_whoever_it_goes_to(notebook, monkeypatch):
+    from connectonion.rem import approvals, drafts
+    mail_thread(notebook)
+    row = drafts.queue(notebook)[0]
+    drafts.promote(notebook, {**row, 'body': 'Tuesday works.', 'sources': ['gmail:one'], 'send': 'now', 'private': True})
+    monkeypatch.setattr(drafts, 'mail_client', lambda kind: Mock())
+    assert approvals.send_direct(notebook, row['id']) is None
+    assert read_json(state_path(notebook, 'approvals.json'), {}) == {}
+
+
+def test_writer_mail_from_today_archive_and_shared_boundary(notebook, monkeypatch):
+    import hashlib
+    from connectonion.rem import drafts, reader
+    from connectonion.rem.mail_archive import retain_message
+    from connectonion.rem.store import refresh
+    mail_thread(notebook)
+    retain_message(notebook, 'gmail', {'id': 'two', 'subject': 'Follow-up', 'thread': 'pilot',
+                   'date': '2026-11-07T02:00:00Z', 'from': 'fern@example.test', 'to': ['owner@example.test']},
+                   '--- Email Body ---\nExact inbound. ' + 'z' * 17000, fetched_at='2026-11-07T03:00:00Z')
+    book = Notebook(notebook)
+    for number in range(8):
+        retain_message(notebook, 'outlook', {'id': f'sample{number}', 'subject': 'Earlier',
+                       'date': f'2026-11-05T0{number}:00:00Z', 'from': 'owner@example.test',
+                       'to': ['fern@example.test' if number != 7 else 'else@example.test'],
+                       'cc': ['fern@example.test'], 'thread': 'earlier'},
+                       f'Example {number}. ' + 'x' * 1500 + (' [personal]' if number == 6 else ''),
+                       fetched_at='2026-11-06T00:00:00Z')
+    # Sample 4 has public and private references, including a shortened id on
+    # a page Today omits. Sample 5 has no evidence of its privacy at all.
+    numbers = [0, 1, 2, 3, 4, 6, 7]
+    book.write('people/examples.md', '# Earlier letters\n\n' + '\n'.join(f'Letter [{n+1}]' for n in numbers)
+               + '\n\n## Sources\n' + '\n'.join(f'- [{n+1}] outlook:sample{n}' for n in numbers))
+    short = hashlib.sha256(b'sample4').hexdigest()[:12]
+    book.write('notes/marked.md', f'# Private note\n\nLabelled [1] [sensitive]\n\n## Sources\n- [1] outlook:{short}')
+    refresh(notebook)
+    row = drafts.queue(notebook)[0]
+    candidate = {k: v for k, v in row.items() if k not in ('material', 'obligations')}
+    drafts.promote(notebook, {**candidate, 'body': 'Ready.', 'sources': ['gmail:one']})
+    monkeypatch.chdir(notebook.parent)
+    relative = Path(notebook.name)
+    for today in (True, False):
+        view = reader.snapshot(relative, local=True, today=today)
+        draft = view['drafts'][0]
+        assert draft['version'] == 'gmail:two'
+        assert 'gmail:two' not in view['source_context']
+        original = draft['writer_mail']['original']
+        assert original['time'] == row['time'] and original['excerpt'].startswith('Exact inbound.')
+        assert len(original['excerpt']) == 16384 and original['truncated']
+        assert original['level'] == 'sensitive'
+        examples = draft['writer_mail']['examples']
+        assert [e['excerpt'][:10] for e in examples] == [f'Example {n}.' for n in (3, 2, 1)]
+        assert all(e['truncated'] and len(e['excerpt']) == 1200 and e['level'] == 'personal' for e in examples)
+        shared = reader.snapshot(relative, today=today)
+        assert shared['drafts'] == []
+        assert '"writer_mail":' not in json.dumps(shared)
+        assert original['excerpt'] not in reader._script_json(shared)
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_writer_without_mail_index_renders_relative_notebook(notebook, monkeypatch, legacy):
+    from connectonion.rem import reader
+    book = Notebook(notebook)
+    book.write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern a call. [1]\n\n## Sources\n- [1] gmail:old')
+    write_json(state_path(notebook, 'map.json'), {'owner': {'addresses': ['owner@example.test']}})
+    if legacy:
+        with sqlite3.connect(state_path(notebook, 'rem.db')) as db:
+            db.execute('create table old_metadata (value text)')
+    monkeypatch.chdir(notebook.parent)
+    for today in (True, False):
+        view = reader.snapshot(Path(notebook.name), local=True, today=today)
+        assert not view['drafts']
+
+
+def test_existing_handled_verdict_closes_at_migration_and_undo_survives_next_turn(notebook, monkeypatch):
+    from connectonion.rem import threads, night, today
+    from connectonion.rem.reader import snapshot
+    from connectonion.rem.store import refresh
+    night_item(notebook, 0, owner=True, body='I have sent the pilot review.')
+    refresh(notebook)
+    row = today.queue(notebook)[0]
+    outcome = night._local_outcome(notebook, row)
+    write_json(state_path(notebook, 'night.json'), {'date': service.notebook_today(notebook).isoformat(),
+               'items': {row['key']: {'revision': night._revision(row), 'outcome': outcome}}})
+    assert not threads.listing(notebook)
+    night.migrate_legacy_marks(notebook)
+    data = snapshot(notebook, local=True, today=True)
+    assert data['threads'][row['key']]['device'] == 'REM'
+    assert data['thread_counts']['mine'] == 0 and data['today_queue'][0]['closed']
+    threads.set_state(notebook, row['key'], 'open')
+    night.prepare(notebook, read_config(notebook), stop='test')
+    assert not today.queue(notebook)[0]['closed']
+
+
+def test_night_tally_keeps_a_draft_after_its_row_leaves_the_queue(notebook):
+    from connectonion.rem.reader import snapshot
+    write_json(state_path(notebook, 'night.json'), {'date': service.notebook_today(notebook).isoformat(),
+               'items': {'old': {'revision': 'old', 'outcome': {'key': 'old', 'kind': 'prepared'}}}})
+    data = snapshot(notebook, local=True, today=True)
+    assert data['night_counts']['prepared'] == 1
+    assert data['night_outcomes'] == []
+
+
+def test_legacy_verdict_only_closes_during_migration(notebook):
+    from connectonion.rem import night, today, threads
+    page = 'people/mara.md'
+    Notebook(notebook).write(page, '# Mara\n\n## Open threads\n- You owe Mara tea.\n')
+    row, = today.queue(notebook)
+    write_json(state_path(notebook, 'night.json'), {'items': {'broken': {}, row['key']: {
+        'outcome': {'kind': 'already_handled'}, 'revision': night._revision(row)}}})
+    assert not threads.listing(notebook)
+    night.migrate_legacy_marks(notebook)
+    assert threads.listing(notebook)[row['key']]['state'] == 'done'
+    threads.set_state(notebook, row['key'], 'open')
+    night.migrate_legacy_marks(notebook)
+    assert not threads.listing(notebook)
+
+
+def test_incomplete_verdict_can_be_counted_and_replaced(notebook):
+    from connectonion.rem import night
+    write_json(state_path(notebook, 'night.json'), {'items': {'broken': {}}})
+    assert night.tally(notebook, []) == {}
+    night._close_handled(notebook, {})
+
+
+@pytest.mark.parametrize("outcome", ["sent", "error"])
+def test_outlook_waits_for_sent_copy_before_completing_task(notebook, monkeypatch, outcome):
+    from connectonion.provider_credentials import ProviderCredentialError
+    from connectonion.rem import approvals, drafts, task_records, task_questions
+    from connectonion.useful_tools.outlook import Outlook
+
+    mail_thread(notebook, "outlook")
+    draft = drafts.queue(notebook)[0]
+    drafts.promote(notebook, {**draft, "body": "Friday works.", "sources": ["outlook:one"]})
+    task = task_records.create(notebook, "Reply to Fern")["id"]
+    task_records.ask(notebook, task, "bots/correspondence", "Send?", from_="bot-correspondence", draft_id=draft["id"])
+    client = object.__new__(Outlook)
+    client._require_scope = Mock()
+    stamp = service.now() + timedelta(minutes=11)
+    sent = {"id": "stable", "isDraft": False, "sentDateTime": stamp.isoformat()}
+    missing = ProviderCredentialError("provider_unavailable", "pending", "", status=404)
+    client._request = Mock(side_effect=[
+        {"id": "stable"}, {}, {}, missing, {"id": "stable", "isDraft": True},
+        sent if outcome == "sent" else ValueError("Mailbox unavailable")])
+    monkeypatch.setattr(drafts, "mail_client", lambda kind: client)
+    key = approvals.outcomes(notebook)[0]["id"]
+    assert approvals.approve(notebook, [key])["results"][0]["status"] == "held"
+    assert client._request.call_args_list[0].kwargs["headers"]["Prefer"] == 'IdType="ImmutableId"'
+    for minute in (0, 1):
+        assert approvals.release(notebook, at=stamp + timedelta(minutes=minute))[0]["status"] == "confirming"
+        assert task_questions.pending(notebook)
+        assert approvals.pending(notebook)[0]["status"] == "confirming"
+    assert approvals.release(notebook, at=stamp + timedelta(minutes=2))[0]["status"] == outcome
+    assert approvals.release(notebook, at=stamp + timedelta(minutes=3)) == []
+    assert task_records.read(notebook, task)["status"] == ("done" if outcome == "sent" else "open")
+    assert sum(call.args[1].endswith("/send") for call in client._request.call_args_list) == 1

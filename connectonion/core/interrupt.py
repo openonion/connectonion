@@ -82,6 +82,12 @@ class InterruptibleIO:
         """Let cooperative blocking tools stop their own external work."""
         return self._cancelled.is_set()
 
+    def pop_runtime_inputs(self) -> list:
+        """The owner's mid-turn messages, for a tool that steers a live native turn (a Bot's Codex, #3726).
+        A transport without runtime input, or a cancelled view, has none."""
+        pop = getattr(self.__io, "pop_runtime_inputs", None)
+        return [] if self._cancelled.is_set() or pop is None else pop()
+
     def is_provider_cancelled(self, invocation_id: str) -> bool:
         """Consume a scoped provider stop without revoking the enclosing turn."""
         if self._cancelled.is_set() or not isinstance(invocation_id, str) or not invocation_id:

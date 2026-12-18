@@ -74,19 +74,21 @@ def _activity(root: Path) -> dict:
     return read_json(state_path(root, "people/activity.json"), {})
 
 
-def last_activity(root: Path, record: str, *, state: dict | None = None, activity: dict | None = None) -> str:
-    """The newest mail with this person the notebook knows of: the map's, or a later listing's."""
+def last_activity(root: Path, record: str, *, state: dict | None = None, activity: dict | None = None,
+                  chat_at: str = "") -> str:
+    """The newest mapped or newly listed correspondence with this person."""
     state = _map(root) if state is None else state
     activity = _activity(root) if activity is None else activity
-    from .merge import aliases, resolve
-    records = {record, *(old for old in aliases(root) if resolve(root, old) == record)}
+    from .merge import records_for
+    records = records_for(root, record)
     values = [row.get("last") for row in state.get("people", []) if row.get("record") in records]
-    values += [activity.get(key) for key in records]
+    values += [chat_at, *(activity.get(key) for key in records)]
     stamps = [stamp for value in values if (stamp := _stamp(value))]
     return max(stamps).isoformat() if stamps else ""
 
 
-def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = None, since: str = "") -> list[dict]:
+def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = None, since: str = "",
+          collected_wechat: dict[str, str] | None = None) -> list[dict]:
     """People to investigate: the last `recent_days` first, then older, newest first in each.
 
     `mode` is "update" when mail arrived after the page was last investigated
@@ -95,11 +97,12 @@ def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = 
     is after it: what the daily round's later runs follow.
     """
     from .queue import excluded_people, last_investigated, order
-    from .service import notebook_zone
+    from .service import notebook_zone, now as current_time
     zone = notebook_zone(read_config(root))
-    now = now or datetime.now(timezone.utc)
+    now = now or current_time()
     today = now.astimezone(zone).date()
-    cutoff = (now - timedelta(days=recent_days)).isoformat()
+    recent_cutoff = now - timedelta(days=recent_days)
+    cutoff = recent_cutoff.isoformat()
     state, activity = _map(root), _activity(root)
     done = read_json(state_path(root, "people/investigated.json"), {})
     excluded = excluded_people(state)
@@ -108,11 +111,21 @@ def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = 
     mapped = {resolve(root, row.get("record") or ""): row for row in state.get("people", [])}
     excluded = {resolve(root, record) for record in excluded if record}
     notebook = Notebook(root)
+    from .onboard import activity as chat_activity, idle
+    # An address-book friend with nothing to read yet stays 待了解 and costs no investigation (#3347).
+    resting = set(idle(root))
+    chats = chat_activity(root)
+    collected_wechat = collected_wechat or {}
     rows = []
     for record in notebook.list("people"):
         if record in excluded or record.endswith("/index.md"):
             continue
-        last = last_activity(root, record, state=state, activity=activity)
+        chat = chats.get(record, {})
+        chat_last = max(chat.get("last", ""), collected_wechat.get(record, ""))
+        row = mapped.get(record, {})
+        last = last_activity(root, record, state=state, activity=activity, chat_at=chat_last)
+        if record in resting and not (last or row.get("mails")):
+            continue
         status = next((line for line in notebook.read(record).splitlines() if line.startswith("Investigation:")), "")
         investigated = last_investigated(status)
         # The exact time this code last investigated the page, when it did: the
@@ -131,12 +144,40 @@ def queue(root: Path, *, recent_days: int = RECENT_DAYS, now: datetime | None = 
             continue
         if since and not last > since:
             continue
-        row = mapped.get(record, {})
+        chat_at = _stamp(chat_last)
         rows.append({"record": record, "mode": mode, "days": window, "last_activity": last,
-                     "recent": last >= cutoff, "mails": row.get("mails") or 0,
-                     "sent": row.get("sent") or 0, "received": row.get("received") or 0,
+                     "recent": last >= cutoff, "mails": (row.get("mails") or 0) + chat.get("total", 0),
+                     "sent": (row.get("sent") or 0) + chat.get("sent", int(chat.get("mine") is True)),
+                     "received": (row.get("received") or 0) + chat.get("received", 0),
+                     **({"wechat_update": True} if chat_at and at and chat_at > at else {}),
+                     **({"wechat_first_at": chat_at.isoformat()}
+                        if chat_at and chat_at >= recent_cutoff and not at else {}),
                      "last_investigated": investigated.isoformat() if investigated else None})
-    return sorted(rows, key=lambda r: rank(r, now))
+    _onboarded_first(root, rows, done, excluded | resting, notebook)
+    # Onboarded first, and among them chats, then friends the owner named, then the rest (#3347).
+    return sorted(rows, key=lambda r: (not r.get("onboarded"), r.get("onboard_rank", 0), rank(r, now)))
+
+
+def _onboarded_first(root, rows, done, excluded, notebook):
+    """Pages a newly added source just made or reached go first, in full, until investigated after that (#3331).
+
+    A page new from a chat has no mail activity and would sit at the end; a page that only gained a handle has
+    nothing "new" by mail and would never be queued. Full reads the new source's whole window; a page
+    investigated before is still appended to, never rewritten (#3105).
+    """
+    from .onboard import ASKED
+    queued = {row["record"]: row for row in rows}
+    for record, asked in read_json(state_path(root, ASKED), {}).items():
+        stamped = _stamp(done.get(record))
+        if record in excluded or not notebook.exists(record) or (stamped and stamped > _stamp(asked.get("at"))):
+            continue
+        row = queued.get(record)
+        if row is None:
+            row = {"record": record, "last_activity": "", "recent": True, "mails": 0, "sent": 0, "received": 0,
+                   "last_investigated": None}
+            rows.append(row)
+        row.update(mode="full", days=FIRST_WINDOW_DAYS, onboarded=asked.get("source", ""),
+                   onboard_rank=asked.get("rank", 0))
 
 
 def estimate(rows: list[dict]) -> dict:
@@ -330,7 +371,10 @@ def correspondents_since(root: Path, clients: dict, *, since: datetime, now: dat
         folder.chmod(0o700)
         cursor = read_json(folder / "refresh.json", {})
         seen = cursor.setdefault("seen", {})
-        listings, fresh = {}, {}
+        listings, found = {}, set()
+        # One mailbox at a time, each saved before the next is listed (#3524): the listing used to save
+        # every mailbox's cursor only at the end, so a round start the deadline interrupted listed the
+        # same, ever longer, window again; from 11-24 to 11-29 no round could start and nothing was read.
         for kind, client in clients.items():
             start = timestamp(cursor[kind]) - OVERLAP if cursor.get(kind) else since
             rows = _list_all(client, start, now) if start < now else []
@@ -338,16 +382,14 @@ def correspondents_since(root: Path, clients: dict, *, since: datetime, now: dat
             # Init already counted mail before its start; subsequent checks retain
             # ids in the overlap so an unanswered sender reaches three exactly once.
             baseline = _stamp(state.get("started")) if not cursor.get(kind) else None
-            fresh[kind] = [row for row in rows if row["id"] not in seen.get(kind, [])
-                           and (baseline is None or timestamp(row["date"]) >= baseline)]
+            fresh = [row for row in rows if row["id"] not in seen.get(kind, [])
+                     and (baseline is None or timestamp(row["date"]) >= baseline)]
             seen[kind] = [row["id"] for row in rows if timestamp(row["date"]) >= now - OVERLAP]
             cursor[kind] = now.isoformat()
-        if listings:
-            _new_pages(root, state, fresh, own)
-        by_address = {address.casefold(): resolve(root, row["record"]) for row in state.get("people", [])
-                      for address in row.get("addresses", []) if row.get("record") and address.casefold() not in own}
-        activity, found = _activity(root), set()
-        for rows in listings.values():
+            _new_pages(root, state, {kind: fresh}, own)
+            by_address = {address.casefold(): resolve(root, row["record"]) for row in state.get("people", [])
+                          for address in row.get("addresses", []) if row.get("record") and address.casefold() not in own}
+            activity = _activity(root)
             for row in rows:
                 when = _stamp(row.get("date"))
                 involved = {_address(row.get("from", ""))} | set(_addresses(row.get("to"))) | set(_addresses(row.get("cc")))
@@ -357,8 +399,8 @@ def correspondents_since(root: Path, clients: dict, *, since: datetime, now: dat
                         found.add(record)
                         old = _stamp(activity.get(record))
                         activity[record] = max(when, old).isoformat() if old else when.isoformat()
-        write_json(folder / "activity.json", activity)
-        write_json(folder / "refresh.json", cursor)
+            write_json(folder / "activity.json", activity)
+            write_json(folder / "refresh.json", cursor)
     return {"records": sorted(found), "listed": {kind: len(rows) for kind, rows in listings.items()}}
 
 

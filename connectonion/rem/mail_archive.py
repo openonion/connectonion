@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .files import WRITE_WAIT_SECONDS, RemError, atomic_write, is_address, maintenance_lock, read_json, state_path, write_json
-from .mail import _address, _addresses, on_domains, org_mail, org_member, notice_addresses, participants, RELATED_ORG_SCOPE
+from .mail import MissingMail, _address, _addresses, on_domains, org_mail, org_member, notice_addresses, participants, RELATED_ORG_SCOPE
 
 
 def _key(value: str) -> str:
@@ -66,6 +66,60 @@ def retain_message(root: Path, provider: str, row: dict, body: str, *, fetched_a
     return saved
 
 
+# The header ledger (#3693; owner, 2026-12-09: «直接搜原始的不就行了»). The collect lists every mail of each window
+# to queue bodies; the ledger keeps those headers, a month per file, and headers.json the one window they cover
+# without a hole. Inside it an investigation matches people against these rows and reads only the matched mails by
+# id, instead of listing the mailbox again. Headers only: a body is still read when it is needed.
+HEADER_KEYS = ("id", "date", "from", "to", "cc", "subject", "reply_to")
+
+
+def _ledger_month(root: Path, provider: str, month: str) -> Path:
+    return state_path(root, f"mail/headers/{provider}/{month}.jsonl")
+
+
+def record_headers(root: Path, provider: str, rows: list[dict], start: datetime, end: datetime) -> None:
+    """Keep the listed `rows` of [start, end) and extend the covered window; a scan after a hole restarts it."""
+    by_month = {}
+    for row in rows:
+        kept = {key: row.get(key) or ([] if key in ("to", "cc") else "") for key in HEADER_KEYS}
+        kept.update(source=provider, thread=row.get("thread_id") or row.get("thread") or "")
+        by_month.setdefault(str(row["date"])[:7], []).append(kept)
+    for folder in ("mail", "mail/headers", f"mail/headers/{provider}"):
+        state_path(root, folder).mkdir(parents=True, exist_ok=True, mode=0o700)
+    for month, fresh in by_month.items():
+        path = _ledger_month(root, provider, month)
+        known = {row["id"]: row for row in _read_ledger(path)}
+        known.update({row["id"]: row for row in fresh})
+        _jsonl(path, sorted(known.values(), key=lambda row: (str(row["date"]), row["id"])))
+    windows = read_json(state_path(root, "mail/headers.json"), {})
+    window = windows.get(provider)
+    joined = window and datetime.fromisoformat(window["from"]) <= start <= datetime.fromisoformat(window["through"])
+    begin = datetime.fromisoformat(window["from"]) if joined else start
+    through = max(end, datetime.fromisoformat(window["through"])) if joined else end
+    write_json(state_path(root, "mail/headers.json"),
+               {**windows, provider: {"from": begin.isoformat(), "through": through.isoformat()}})
+
+
+def _read_ledger(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()] \
+        if path.is_file() else []
+
+
+def header_window(root: Path, provider: str) -> tuple[datetime, datetime] | None:
+    """The window the ledger covers for `provider` without a hole; None before its first collect."""
+    window = read_json(state_path(root, "mail/headers.json"), {}).get(provider)
+    return (datetime.fromisoformat(window["from"]), datetime.fromisoformat(window["through"])) if window else None
+
+
+def header_rows(root: Path, provider: str, start: datetime, end: datetime) -> list[dict]:
+    """The ledger's headers dated in [start, end), oldest first."""
+    folder = state_path(root, f"mail/headers/{provider}")
+    months = sorted(path for path in folder.glob("*.jsonl") if start.strftime("%Y-%m") <= path.stem <= end.strftime("%Y-%m")) \
+        if folder.is_dir() else []
+    return [row for path in months for row in _read_ledger(path)
+            if start <= datetime.fromisoformat(str(row["date"]).replace("Z", "+00:00")) < end]
+
+
 def person_index_path(root: Path, record: str) -> Path:
     return state_path(root, f"mail/people/{_key(record)}.jsonl")
 
@@ -101,7 +155,7 @@ def _person_indexes(root: Path, report: dict, messages: list[dict]) -> int:
         for record, roles in found.items():
             indexes[record].append({"provider": row["source"], "id": row["id"],
                                     "date": row.get("date", ""), "roles": sorted(roles),
-                                    "message": str(message_path(root, row["source"], row["id"]).relative_to(root))})
+                                    "message": message_path(root, row["source"], row["id"]).relative_to(root).as_posix()})
     for record, rows in indexes.items():
         _jsonl(person_index_path(root, record), sorted(rows, key=lambda item: (item["date"], item["id"])))
     return len(indexes)
@@ -134,7 +188,8 @@ def _archive_message(root: Path, row: dict, clients: dict) -> str:
     client = clients.get(provider)
     if client is None:
         raise RemError("Mail provider unavailable during body archive")
-    body = client.get_email_body(message_id)
+    from .mail import read_mail
+    body = read_mail(client.get_email_body, message_id, provider=provider, root=root)
     if not isinstance(body, str):
         raise RemError("Mail provider returned no text body")
     snapshot = {"provider": provider, "id": message_id, "date": row.get("date", ""),
@@ -187,6 +242,7 @@ def archive_init(root: Path, report: dict, clients: dict, progress=None, *, seco
     result = {"phase": "running", "started": started, "range_start": start.isoformat(),
               "range_end": end.isoformat(), "target": len(messages), "saved": 0,
               "reused": 0, "failed": missing_ids,
+              "dropped_missing": [],
               "failed_keys": [{"key": "missing-id", "error": "MissingId"}] if missing_ids else [],
               "people_indexes": 0,
               "project_indexes": 0, "providers": sorted(clients),
@@ -208,9 +264,11 @@ def archive_init(root: Path, report: dict, clients: dict, progress=None, *, seco
             try:
                 saved = futures[index - 1].result() if futures else _archive_message(root, row, clients)
                 result[saved] += 1
+            except MissingMail as error:
+                result['dropped_missing'].append({'provider': provider, 'id': message_id, 'reason': str(error)})
             except Exception as error:  # A single unavailable message must not discard the map.
                 result["failed"] += 1
-                result["failed_keys"].append({"key": key, "error": type(error).__name__})
+                result["failed_keys"].append({"key": key, "id": message_id, "error": type(error).__name__, 'reason': str(error)})
             if progress and (index == 1 or index % 25 == 0 or index == len(messages)):
                 progress(f"saving mail bodies ({result['saved']} saved, {result['reused']} reused, "
                          f"{result['failed']} failed)", f"{index}/{len(messages)}")
@@ -219,7 +277,8 @@ def archive_init(root: Path, report: dict, clients: dict, progress=None, *, seco
             if index % 25 == 0:
                 result["updated"] = now().isoformat()
                 write_json(state, result)
-    result["people_indexes"] = _person_indexes(root, report, messages)
+    gone = {(row['provider'], row['id']) for row in result['dropped_missing']}
+    result["people_indexes"] = _person_indexes(root, report, [row for row in messages if (row['source'], row['id']) not in gone])
     result["project_indexes"] = _project_indexes(root, report, sessions)
     mail_scan_errors = [error for error in report.get("errors", [])
                         if error.get("source") in ("gmail", "outlook")]
@@ -284,7 +343,7 @@ def mail_metadata(root: Path) -> list[dict]:
     # the parse it saved. read_json still refuses a linked file when it is parsed.
     paths = sorted(state_path(root, "mail/observed-metadata").glob("*/*.json"))
     for folder in {path.parent for path in paths}:
-        state_path(root, str(folder.relative_to(root / ".state")))   # refuses a linked provider folder
+        state_path(root, folder.relative_to(root / ".state").as_posix())   # refuses a linked provider folder
     observed = []
     for path in paths:
         stat = path.lstat()
@@ -328,7 +387,7 @@ def _saved_ref(root: Path, row: dict, *, addresses: set | None = None) -> dict |
         raise RemError("Retained mail identity does not match its metadata")
     if addresses is not None and not addresses.intersection(participants(saved)):
         return None
-    return {"provider": provider, "id": native, "message": str(path.relative_to(root))}
+    return {"provider": provider, "id": native, "message": path.relative_to(root).as_posix()}
 
 
 def _thread_context(root: Path, refs: list[dict], rows: list[dict]) -> list[dict]:

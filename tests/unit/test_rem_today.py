@@ -153,6 +153,38 @@ def reader_functions(*names):
     return '\n'.join(re.search(r'function ' + name + r'\(.*?\n\}', page, re.S).group(0) for name in names)
 
 
+@pytest.mark.parametrize('timing', ['due 2026-11-01', 'since 2026-11-08'])
+def test_counterparty_debt_never_takes_an_owner_today_slot(tmp_path, timing):
+    prepare(tmp_path)
+    book = Notebook(tmp_path)
+    book.write('people/tariq.md', '# Tariq Bell\n\n## Open threads\n'
+               f'- The user asked Tariq to arrange a call; {timing}.\n'
+               '- Tariq asked the user to review the proposal.\n')
+    rows = today.queue(tmp_path, as_of=date(2026, 11, 8))
+    assert rows[0]['dir'] == 'mine'
+    assert rows[0]['section'] == 'morning'
+    theirs = next(row for row in rows if row['dir'] == 'theirs')
+    assert theirs['section'] == ''
+    assert theirs['rank'] > rows[0]['rank']
+
+
+def test_waiting_cards_and_overdue_counts_ignore_counterparty_rows_in_old_snapshots():
+    result = _run_reader_js(reader_functions('todayGroups', 'homeEntries', 'personGroups', 'queueEntries', 'todayEntries', 'groupLate') + r'''
+      const mine = {r: {path: 'people/tariq.md'}, t: {key: 'mine', dir: 'mine', due: 2}};
+      const theirs = {r: mine.r, t: {key: 'theirs', dir: 'theirs', due: 15}};
+      const onlyTheirs = {r: {path: 'people/fern.md'}, t: {key: 'fern', dir: 'theirs', due: 20}};
+      const entries = [theirs, onlyTheirs, mine], REM = {owner: '', today_queue: entries.map(entry =>
+        ({key: entry.t.key, section: 'today'}))};
+      const doneKey = entry => entry.t.key, waitingOnYou = entry => entry.t.dir === 'mine';
+      const isDone = () => false, answered = () => false, staleEntry = () => false;
+      const overdueDays = thread => thread.due, morningEntries = entries => todayEntries(entries, 'morning');
+      const groups = todayGroups(entries);
+      console.log(JSON.stringify({cards: groups.map(group => group.r.path),
+        lead: groups[0].entries[0].t.key, late: groupLate({entries})}));
+    ''')
+    assert result == {'cards': ['people/tariq.md'], 'lead': 'mine', 'late': 2}
+
+
 @pytest.mark.parametrize('language', ['en', 'zh'])
 @pytest.mark.parametrize('status', [None, 'pending'])
 def test_replied_card_offers_completion_first_and_localized_explanation(language, status):
@@ -190,7 +222,7 @@ STRIP_ROWS = {
     'plain': (None, None, None, [['Open the Outlook thread', 'btn-quiet']]),
     'replied': ('replied', None, None, [['Open the Outlook thread', 'btn-quiet']]),
     'replied_and_prepared': ('replied', 'prepared', None, [['Open the Outlook thread', 'btn-quiet']]),
-    'returned': ('task', None, '2026-11-07', [['Open the Outlook thread', 'btn-quiet'], ['New mail · 2026-11-07', 'done-tag']]),
+    'returned': ('task', None, '2026-11-07', [['Open the Outlook thread', 'btn-quiet'], ['New mail · 2026-11-07', 'done-tag reader-status']]),
 }
 
 
@@ -211,7 +243,9 @@ def test_a_row_that_carries_the_strip_has_no_mark_done_of_its_own(row):
       const shown = strip => threadActions(entry, false, strip).children.filter(Boolean).map(node => [node.text, node.class]);
       console.log(JSON.stringify({strip: shown(true), row: shown(false)}));
     ''')
-    assert result['strip'] == expected
+    for (text, classes), (expected_text, required_classes) in zip(result['strip'], expected, strict=True):
+        assert text == expected_text
+        assert set(required_classes.split()) <= set(classes.split())
     assert not any(text == 'Mark done' for text, _ in result['strip'])
     assert any(text == 'Mark done' for text, _ in result['row'])
 
@@ -227,11 +261,13 @@ def test_the_strips_mark_done_is_the_rows_own_done_and_takes_the_pages_way_of_cl
     result = _run_reader_js(_live_here(TEMPLATE.read_text()) + reader_functions('snapshotWhy', 'stripDone') + r'''
       const REM = {live: true}, location = {protocol: 'http:'}, calls = [];
       const el = (tag, attrs={}, children=[]) => ({tag, ...attrs, children});
-      const setDone = (entry, done, state) => calls.push(['setDone', entry.t.text, done, state]);
+      const setDone = (entry, done, state, entries, extra, until) => calls.push(['setDone', entry.t.text, done, state, ...(until ? [until] : [])]);
       const todayRow = () => null;  // no cited mail sender, so Ignore offers nothing more
+      // Not now asks when (#3072): the chooser hands back the moment he picked, here always the same one.
+      const laterChooser = (line, choose) => choose('2026-11-20T00:00:00.000Z')('click'), press = {currentTarget: {closest: () => 'line'}};
       const entry = {r: {path: 'people/mara.md'}, t: {text: 'You owe Mara a pilot review.'}};
-      const own = stripDone(entry), slide = stripDone(entry, (event, state) => calls.push(['close', event, state]));
-      own[0].onclick(); own[2].onclick(); slide.forEach(button => button.onclick('click'));
+      const own = stripDone(entry), slide = stripDone(entry, (event, state, extra, until) => calls.push(['close', event, state, ...(until ? [until] : [])]));
+      own[0].onclick(); own[1].onclick(press); own[2].onclick(); slide[0].onclick('click'); slide[1].onclick(press); slide[2].onclick('click');
       const shown = {own: own.map(node => [node.tag, node.class, node.text]), calls,
         ask: stripDone({...entry, ask: true}).length,
         bare: stripDone({key: 'open'}).length};
@@ -244,21 +280,22 @@ def test_the_strips_mark_done_is_the_rows_own_done_and_takes_the_pages_way_of_cl
                              ['button', 'btn-quiet strip-ignore', 'Ignore']]
     # All three closes take the page's way out (Today slides the row), and Ignore is its own state.
     assert result['calls'] == [['setDone', 'You owe Mara a pilot review.', True, 'done'],
+                               ['setDone', 'You owe Mara a pilot review.', True, 'skipped', '2026-11-20T00:00:00.000Z'],
                                ['setDone', 'You owe Mara a pilot review.', True, 'ignored'],
-                               ['close', 'click', 'done'], ['close', 'click', 'skipped'], ['close', 'click', 'ignored']]
+                               ['close', 'click', 'done'], ['close', 'click', 'skipped', '2026-11-20T00:00:00.000Z'], ['close', 'click', 'ignored']]
     assert {key: result[key] for key in ('ask', 'bare')} == {'ask': 0, 'bare': 0}
     reason = 'This is an offline snapshot; open REM to mark it.'
     assert result['file'] == result['snapshot'] == [[word, 'disabled', reason, 'why-close'] for word in ('Mark done', 'Not now', 'Ignore')]
 
 
-TODAY_CARD = ['personCard', 'snapshotCloseLine', 'cardHead', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep']
+TODAY_CARD = ['personCard', 'snapshotCloseLine', 'cardHead', 'dismissControl', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep']
 
 
 def _today_card_js(body):
     """A Today card built by the reader's own functions, hand-off strip included; only the data and the DOM are stubs."""
     page = TEMPLATE.read_text()
     steps_order = re.search(r'const STEPS = .*?;', page).group(0)
-    return _run_reader_js(steps_order + '\nconst AGENT_NAMES = { codex: "Codex", claude: "Claude" }, ACTIVE_TASK = ["queued", "starting", "running"], OPEN_TALKS = new Map();\n'
+    return _run_reader_js(steps_order + '\nconst AGENT_NAMES = { codex: "Codex", claude: "Claude" }, ACTIVE_TASK = ["queued", "starting", "running"], OPEN_TALKS = new Map(), HAND_FAILED = new Map(), PENDING_HANDOFFS = new Map();\n'
                           + reader_functions(*TODAY_CARD, *[name for name in HAND if name != 'snapshotWhy']) + r'''
       const REM = {live: true, owner: 'people/avery.md', as_of: '2026-11-08', today_queue: []}, location = {protocol: 'http:'};
       const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children: children.filter(Boolean),
@@ -268,7 +305,7 @@ def _today_card_js(body):
       const queuedReply = () => null, threadKind = () => null, threadContact = () => null, looksDone = entry => !!entry.handled;
       const morningWords = entry => ({words: 'Feedback', context: ''}), contactFields = () => [], company = () => '';
       const threadWho = r => r.title, href = () => '#fern', blockerTag = () => null, overdueDays = () => 0, kindBadge = () => null;
-      const alsoOn = () => null, firstName = r => r.title, threadAge = () => '5 days', setDone = () => {};
+      const alsoOn = () => null, firstName = r => r.title, threadAge = () => '5 days', setDone = () => {}, momentClass = () => '', momentData = () => ({});
       const closed = [], closeEntries = (node, entries) => closed.push([node, entries.map(entry => entry.key)]);
       const r = {path: 'people/fern.md', title: 'Fern'};
       const row = (key, handled = false) => ({key, handled, r, t: {dir: 'mine', text: 'You owe Fern ' + key + '.'}});
@@ -359,18 +396,18 @@ def test_a_snapshot_today_row_closes_with_the_strips_words_like_the_live_one():
     assert result['closed'] == [['.qcard', ['feedback']]]
 
 
-@pytest.mark.parametrize('provider,label', [('outlook', 'Outlook reply'), ('gmail', 'Gmail reply'), ('lark', 'Lark'), ('session', 'session'), ('', 'Task')])
+@pytest.mark.parametrize('provider,label', [('outlook', 'Outlook reply'), ('gmail', 'Gmail reply'), ('whatsapp', 'WhatsApp reply'), ('lark', 'Lark reply'), ('codex', 'Session'), ('session', 'session'), ('', 'Task')])
 @pytest.mark.parametrize('prepared', [False, True])
 def test_task_state_never_overrides_channel_or_draft_badge(provider, label, prepared):
     if prepared and not provider:
         provider, label = 'gmail', 'Gmail reply'
-    result = _run_reader_js(reader_functions('threadKind', 'kindBadge') + r'''
+    result = _run_reader_js(reader_functions('threadKind', 'kindBadge', 'outlookMark', 'gmailMark', 'whatsappMark', 'larkMark', 'codexMark') + r'''
       const provider = PROVIDER, prepared = PREPARED;
       const entry = {r:{path:'people/fern.md', title:'Fern', category:'people'}, t:{text:provider ? 'You owe Fern feedback [1].' : 'You owe Fern feedback.'}};
       const draft = prepared ? {status:'prepared', provider, thread:'meeting'} : null;
       const REM = {owner:'people/avery.md', source_context:{}, today_queue:[{key:'fern', reply:{state:'task', provider, thread:provider ? 'mail:' + provider + ':meeting' : ''}}]};
       const doneKey = () => 'fern', citationId = () => provider + ':one';
-      const sourceChannel = kind => ({gmail:'Gmail', outlook:'Outlook', lark:'Lark', session:'session'}[kind] || kind);
+      const sourceChannel = kind => ({gmail:'Gmail', outlook:'Outlook', whatsapp:'WhatsApp', lark:'Lark', codex:'Session', session:'session'}[kind] || kind);
       const threadDraft = () => draft, morningWords = () => ({words:'Feedback', context:''}), contactFields = () => [];
       const company = () => '', calendarDay = day => day, threadWho = r => r.title;
       const href = () => '#fern', blockerTag = () => null, alsoOn = () => null, isDone = () => false;
@@ -378,14 +415,18 @@ def test_task_state_never_overrides_channel_or_draft_badge(provider, label, prep
       const el = (tag, attrs={}, children=[]) => ({tag, ...attrs, children});
       console.log(JSON.stringify(kindBadge(entry)));
     '''.replace('PROVIDER', json.dumps(provider)).replace('PREPARED', json.dumps(prepared)))
-    assert result['text'] == label
+    # Every source that has a mark wears it (owner, 2026-11-29: 是什么显示什么); a source without one keeps its word.
+    if provider in ('outlook', 'gmail', 'whatsapp', 'lark', 'codex'):
+        assert result['role'] == 'img' and result['aria-label'] == label
+    else:
+        assert result['text'] == label
 
 
 @pytest.mark.parametrize('state', ['replied', 'task'])
 @pytest.mark.parametrize('status', ['prepared', 'no_reply'])
 def test_ready_draft_on_any_cited_thread_beats_owner_last(state, status):
     steps_order = re.search(r'const STEPS = .*?;', TEMPLATE.read_text()).group(0)
-    functions = steps_order + reader_functions('personCard', 'snapshotCloseLine', 'cardHead', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep',
+    functions = steps_order + reader_functions('personCard', 'snapshotCloseLine', 'cardHead', 'dismissControl', 'qageNode', 'ageNodes', 'cardItem', 'wordsLine', 'rowMark', 'snapshotWhy', 'ownerLine', 'cardDraft', 'draftPanel', 'stepAction', 'notDoneAction', 'cardStep', 'groupStep',
                                                'threadDraft', 'draftNote', 'mailboxLink', 'threadUrl')
     result = _run_reader_js(functions + 'const state = ' + json.dumps(state) + ', status = ' + json.dumps(status) + ';\n' + r'''
       const entry = {r:{path:'people/fern.md', title:'Fern'}, t:{text:'You owe Fern feedback. [1] [2]'}};
@@ -401,7 +442,7 @@ def test_ready_draft_on_any_cited_thread_beats_owner_last(state, status):
       const morningWords = () => ({words:'Feedback', context:''}), contactFields = () => [], company = () => '';
       const calendarDay = day => day, threadWho = r => r.title, href = () => '#fern', blockerTag = () => null, overdueDays = () => 0;
       const kindBadge = () => null, alsoOn = () => null, isDone = () => false, setDone = () => {}, fmtDate = day => day;
-      const firstName = r => r.title, threadAge = () => '5 days', taskResult = () => null, CHECK_ICON = '';
+      const firstName = r => r.title, threadAge = () => '5 days', taskResult = () => null, CHECK_ICON = '', momentClass = () => '', momentData = () => ({});
       const handedLine = () => null, rowTask = () => null, handOff = () => null;
       const replyDraftCard = draft => ({sendable:true, body:draft.body});
       const el = (tag, attrs={}, children=[]) => ({tag, ...attrs, children});
@@ -508,13 +549,114 @@ def test_today_card_speaks_chinese_where_rem_already_wrote_it():
 
 
 def test_the_owners_unnamed_rows_never_take_one_of_todays_five_places():
-    """Build 3b re-review: an owner row that names nobody is dropped before the five places are counted."""
-    result = _run_reader_js(reader_functions('personGroups', 'answered', 'waitingOnYou', 'todayGroups') + r'''
-      const REM = {owner: 'people/owner.md'};
+    """Build 3b re-review: an owner row that names nobody is dropped from Today.
+
+    The five-place cap moved out of grouping on 2026-11-29 (the list shows four rows and the rest go in
+    its last row), so grouping now keeps every named person; what this test still holds is that the
+    owner's own row never becomes a Today group.
+    """
+    result = _run_reader_js(reader_functions('personGroups', 'answered', 'waitingOnYou', 'todayGroups', 'homeEntries') + r'''
+      const REM = {owner: 'people/owner.md'}, todayRow = () => ({bucket:'mine'}), agentBusy = () => false;
       const row = (path, n) => ({r: {path, title: path}, t: {text: 'ask ' + n}});
       const ranked = [row('people/owner.md', 0), ...[1, 2, 3, 4, 5, 6].map(n => row('people/p' + n + '.md', n))];
       const todayEntries = () => ranked, morningEntries = () => [], threadDraft = () => null, ownerCounterpart = () => null, staleEntry = () => false;
       const doneKey = entry => entry.r.path + '\n' + entry.t.text;
       console.log(JSON.stringify(todayGroups(ranked).map(group => group.r.path)));
     ''')
-    assert result == ['people/p1.md', 'people/p2.md', 'people/p3.md', 'people/p4.md', 'people/p5.md']
+    assert result == ['people/p1.md', 'people/p2.md', 'people/p3.md', 'people/p4.md', 'people/p5.md', 'people/p6.md']
+    assert 'people/owner.md' not in result
+
+
+def test_the_queue_is_built_once_per_notebook_change(tmp_path, monkeypatch):
+    """#3106: approving and opening a talk each rebuilt Today's queue from every page. The Host now keeps the
+    queue for the notebook as it stands: a second click is free, and any write to the notebook builds it again."""
+    from connectonion.rem import today
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import Notebook
+    root = tmp_path / "rem"
+    prepare(root)
+    book = Notebook(root)
+    book.stub_project("projects/pilot.md", "Pilot", [])
+    book.write("projects/pilot.md", book.read("projects/pilot.md").replace("## Open threads\n", "## Open threads\n- You owe Mara a pilot review.\n"))
+    built = []
+    real = today._entries
+    monkeypatch.setattr(today, "_entries", lambda *a, **k: built.append(1) or real(*a, **k))
+    first = today.queue(root)
+    second = today.queue(root)
+    assert len(built) == 1 and first == second
+    second[0]["text"] = "changed by a caller"
+    assert today.queue(root)[0]["text"] != "changed by a caller"  # callers get their own copy
+    book.write("projects/pilot.md", book.read("projects/pilot.md").replace("pilot review", "pilot review and invoice"))
+    assert "invoice" in today.queue(root)[0]["text"] and len(built) == 2
+
+
+def test_home_scrolls_from_first_five_through_all_open_work():
+    script = reader_functions('overview', 'homeMeetings', 'inBacklog', 'waitingEntries', 'orderWaiting', 'waitingOrder', 'newestWaiting', 'waitingBacklog', 'hiddenWaiting', 'waitingCount', 'homeNightResults', 'weeklyPagesFold') + r"""
+      const REM = {as_of: '2026-12-11T08:02Z'}, weekChanges = () => [];
+      const entries = Array.from({length: 8}, (_, i) => ({id: i, row:{bucket:'mine'}, t: {dir: 'mine', due: '', since: String(i)}}));
+      entries.push({id: 99, row: {bucket: 'backlog'}, t: {dir: 'mine', due: '01', since: '22'}});
+      entries.push(...['theirs','third','theirs'].map((bucket,i) => ({id: 10+i,row:{bucket},t:{dir:bucket,since:String(i)}})));
+      entries.push({id: 98, row: {bucket:'backlog'}, t:{dir:'theirs'}});
+      entries[0].t.due = '12';
+      const events = Array.from({length: 5}, (_, i) => ({kind: 'event', start: '2026-12-11T0' + i + ':00Z'}));
+      const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
+      const preparedReply = () => null, waitingVisible = () => true, whyNotes = () => [], sentNote = () => null, connectionTasks = () => [], connectionTaskRow = row => row, waitingRow = entry => entry.id;
+      const threadEntries = () => entries, threadCounts = () => ({mine: 8}), waitingOnYou = e => e.row.bucket === 'mine';
+      const doneKey = e => e.id, openSessionDone = new Set(), isDone = () => false, staleEntry = () => false;
+      const daysSince = Number, todayCrumb = () => 'Friday';
+      const agListen = () => {}, agToday = () => '2026-12-11', calendarDay = agToday;
+      const agTime = iso => iso, fmtTime = agTime, agendaEntries = () => events, agOnDay = (rows,day) => day === agToday() ? rows : [];
+      const agT = t, agDate = v => v, agDay = (day,i) => 'other' + i;
+      const nextRow = e => e.start, todayCal = {expanded: false};
+      let view;
+      const document = {querySelector: () => null, getElementById: () => ({replaceChildren: node => { view = node; }})};
+      overview();
+      const section = name => view.children.find(node => node?.class === name);
+      console.log(JSON.stringify({rows: section('home-waiting').children[1].children,
+        fold: section('home-waiting').children.at(-1), others: section('home-others').children[1].children,
+        olderReplies: section('home-others').children.at(-1), meetings: section('home-meetings').children[1].children, week: section('home-meetings').children[2].children.length, sections: view.children.filter(n => n?.tag === 'section').map(n => n.class)}));
+    """
+    result = _run_reader_js(script)
+    assert result['rows'][:5] == [0, 7, 6, 5, 4]
+    assert result['rows'][5:] == [3, 2, 1]
+    fold = result['fold']
+    assert fold['tag'] == 'details' and 'open' not in fold
+    assert fold['children'][1]['children'] == [99]
+    assert result['others'] == [12, 10]
+    assert result['olderReplies']['tag'] == 'details' and 'open' not in result['olderReplies']
+    assert result['olderReplies']['children'][1]['children'] == [98]
+    assert result['week'] == 6
+    assert len(result['meetings']) == 5
+    assert result['sections'] == ['home-meetings', 'home-waiting', 'home-others', 'home-results']
+
+
+@pytest.mark.parametrize('status,body,ready', [
+    ('prepared', 'A draft', True), ('prepared', '', False), ('sent', 'Sent', False), ('no_reply', '', False),
+])
+def test_open_draft_requires_a_prepared_reply(status, body, ready):
+    draft = json.dumps(dict(status=status, body=body))
+    script = reader_functions('preparedReply') + f"const threadDraft = () => ({draft}); console.log(JSON.stringify(!!preparedReply({{}})))"
+    assert _run_reader_js(script) is ready
+
+
+def test_home_night_results_link_current_drafts_and_closed_items_only():
+    script = reader_functions('homeNightResults', 'waitingTitle') + r"""
+      const REM = {as_of:'2026-12-12T18:00Z'}, agToday = () => '2026-12-12', agDay = () => '2026-12-11';
+      const calendarDay = at => at.slice(0,10), localHour = at => +at.slice(11,13);
+      const el = (tag,attrs,children=[]) => ({tag,...attrs,children});
+      const isDone = e => e.done, preparedReply = e => e.ready, openItemId = e => e.id;
+      const openDisplayTitle = e => ({title: e.id}), openHref = params => '#item=' + params.item;
+      const waitingSubject = (entry,title,href) => ({title,href});
+      const item = (id,kind,time,done=false,ready=false) =>
+        ({id,done,ready,row:{outcome:{kind,prepared_at:time}}});
+      const result = homeNightResults([
+        item('draft','prepared','2026-12-11T23:00Z',false,true),
+        item('closed','already_handled','2026-12-12T02:00Z',true),
+        item('old','prepared','2026-12-10T23:00Z',false,true),
+        item('reopened','already_handled','2026-12-12T05:00Z'),
+        item('sent','prepared','2026-12-12T01:00Z'),
+        item('daytime','prepared','2026-12-12T14:00Z',false,true),
+        item('failed','could_not_prepare','2026-12-12T03:00Z')]);
+      console.log(JSON.stringify(result.children[1].children.map(row => row.children.at(-1).href)));
+    """
+    assert _run_reader_js(script) == ['#item=draft', '#item=closed']

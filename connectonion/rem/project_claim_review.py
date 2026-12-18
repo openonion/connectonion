@@ -48,8 +48,10 @@ def retain_cited_originals(notebook, candidate: str, items: list[dict]) -> None:
     retain_cited_github(notebook.root, originals, cited)
 
 
-def packet(notebook, candidate: str, record: str | None = None, items=()) -> tuple[dict, list[str]]:
-    """Give the reviewer the same original excerpts the reader can open, and the turn's own material."""
+def packet(notebook, candidate: str, record: str | None = None, items=(), removed=()) -> tuple[dict, list[str]]:
+    """Give the reviewer the same original excerpts the reader can open, and the turn's own material.
+
+    `removed`: the contact values promotion took off the candidate (see `runner_removed`)."""
     from .project_material import stored
 
     folders = {row["source"]: row["cwd"] for row in stored(notebook.root, record)} if record else {}
@@ -58,6 +60,13 @@ def packet(notebook, candidate: str, record: str | None = None, items=()) -> tup
     # A mail the turn was handed but the archive does not hold is still an original.
     contexts = {item["source"]: {"excerpt": item["text"], "truncated": False} for item in originals
                 if item.get("source") and isinstance(item.get("text"), str) and item["text"].strip()}
+    # Newly gathered chats have no retained context yet. The reviewer needs
+    # the sender and time to distinguish a request from the owner's reply.
+    from .chat import WECHAT_CITATION
+    for item in originals:
+        key = item.get("source")
+        if key in contexts and WECHAT_CITATION.fullmatch(key):
+            contexts[key].update(sender=item.get("speaker", ""), time=item.get("timestamp", ""))
     contexts.update({source: context for source, context in cited_context(notebook.root, [{"text": candidate}]).items()
                      if context.get("excerpt", "").strip()})
     sources, missing, unretained, unavailable = [], [], [], []
@@ -83,11 +92,44 @@ def packet(notebook, candidate: str, record: str | None = None, items=()) -> tup
     computed = [{key: row.get(key) for key in ("field", "value", "source")}
                 for item in items if item.get("role") == "facts" for row in item.get("facts") or []
                 if row.get("field") in ("First contact", "Last contact")]
+    # A page investigated before gathers recent mail only, so its facts item has no First
+    # contact (investigate.py leaves it out). The audit then refused the page's computed
+    # one as "cannot be assessed" (#3083, rc20 night, two parks): give it the whole archive's.
+    if record:
+        from .people_basics import contact_facts
+        given = {row["field"] for row in computed}
+        page = notebook.read(record) if notebook.path(record).is_file() else candidate
+        computed += [row for row in contact_facts(notebook, record, page) if row["field"] not in given]
     unverified = [line for line in prose(candidate).partition("\n## Sources\n")[0].splitlines()
                   if (numbers := set(CITATION.findall(line))) and numbers <= set(unretained)]
     return {"candidate": candidate, "sources": sources, "later_messages": later, "runner_facts": computed,
             "unretained_citations": unretained, "unverified_lines": unverified,
+            "runner_removed": sorted({_claim_text(value) for value in removed} - {""}),
             "unavailable_originals": unavailable}, missing
+
+
+# 2026-11-16 (#3083): promotion took an unverified phone off a candidate, the auditor
+# read the mail it came from and failed the page for saying Phone: Unknown. Nothing in
+# the packet said code had removed it, the worker could not put it back, and one page
+# was parked six times in a day (32% of the day's worker time, no page saved).
+REMOVED = (
+    "runner_removed lists contact values code took off this page before you saw it, because no "
+    "original shows them to be this person's own. Their absence, and a contact field that says "
+    "Unknown in their place, is not a finding; never ask for one of them to be restored. ")
+
+
+def _asks_for_removed(finding: dict, removed: list[str]) -> bool:
+    """The finding names a value code removed: it can only ask for that value back.
+
+    The instruction asks the auditor not to; this is what holds when it does anyway.
+    A phone is compared by its digits, as the auditor writes it without the spaces."""
+    said = " ".join(str(finding.get(key, "")) for key in ("claim", "issue", "evidence", "required_correction"))
+    digits = re.sub(r"\D", "", said)
+    for value in removed:
+        number = re.sub(r"\D", "", value)
+        if value.casefold() in said.casefold() or ("@" not in value and len(number) >= 6 and number in digits):
+            return True
+    return False
 
 
 # Who said and who owes: the errors a person page made on a real first run
@@ -124,6 +166,16 @@ PROJECTS = (
     "A Pattern or Changed bullet is supported when each cited message shows its part. A request no later "
     "supplied input answers is an open thread; its past date alone does not close it. ")
 BOUND = 250_000
+# How an audit turn ends. The worker that runs `co rem next` and `co rem submit` itself
+# paces its own batches. One that `co rem exec` drives is confined to the task folder:
+# both commands take the notebook's lock, outside it, and 58 of a day's 76 permission
+# errors were that lock (#3083). Exec prints the batch into its prompt and submits.
+SELF_PACED = ("After the printed batch, run next again. When every citation is checked, write audit-output.json "
+              "from the notes, keeping every finding, and run the printed Submit command. ")
+DRIVEN = ("After the printed batch, go on to the next unchecked citations in Sources order; nothing prints them "
+          "for you. When every citation is checked, write audit-output.json from the notes, keeping every "
+          "finding, and end your turn: the run that started this task submits it. "
+          "Do not run co rem next or co rem submit; this sandbox refuses both. ")
 
 
 def fit(material: dict, bound: int) -> dict:
@@ -281,17 +333,17 @@ def _carried_claim(claim: str, contexts: list[tuple], before: list[tuple]) -> bo
 
 
 def review(notebook, candidate: str, config: dict, workspace: Path, run,
-           *, record: str | None = None, items=(), carried: str = "") -> tuple[dict, dict]:
+           *, record: str | None = None, items=(), carried: str = "", removed=()) -> tuple[dict, dict]:
     """One read-only model turn; unreadable originals are not refutations."""
-    task = prepare(notebook, candidate, record=record, items=items, carried=carried)
+    task = prepare(notebook, candidate, record=record, items=items, carried=carried, removed=removed)
     if "report" in task:
         return task["report"], {}
     return check(task, run(workspace, task["prompt"], config, "claim-audit"))
 
 
-def prepare(notebook, candidate, *, record=None, items=(), carried="", native=False, directory=None):
+def prepare(notebook, candidate, *, record=None, items=(), carried="", native=False, directory=None, removed=()):
     audited = _changed_candidate(candidate, carried) if native and carried else candidate
-    material, missing = packet(notebook, audited, record, items)
+    material, missing = packet(notebook, audited, record, items, removed)
     unretained = {key: material[key] for key in ("unretained_citations", "unverified_lines")
                   if material["unretained_citations"]}
     # One citation without a readable original (a carried page, a URL) left
@@ -325,7 +377,7 @@ def prepare(notebook, candidate, *, record=None, items=(), carried="", native=Fa
         "mention; the mapped folder and domain do not prove project ownership. "
         "Do not infer a project purpose, location, architecture, command, URL, recipient or permission from "
         "nearby but different work. A source elsewhere in the packet does not fix a wrong adjacent citation. "
-        "An ABN, ACN or company number belongs only on the organisation page of the legal entity "
+        "An ABN, ACN or company number belongs only on the organisation page of the registered company "
         "the cited original names. Distinguish invoice issuer from buyer and payment recipient; "
         "the owner's own company identifiers must be removed from every other page. "
         "The Paths section preserves runner-mapped path and session metadata; structural validation checks it, "
@@ -335,7 +387,8 @@ def prepare(notebook, candidate, *, record=None, items=(), carried="", native=Fa
         "the conclusion need not appear literally in a source. Judge the reasoning, not keyword overlap. "
         "An unlabelled speculation still fails. Keep quotes exact. "
         "Fail if any material claim is unsupported, even if other claims are sound; name the exact correction. "
-        + (PEOPLE if kind in ("people", "orgs") else PROJECTS if kind == "projects" else "") +
+        + (PEOPLE if kind in ("people", "orgs") else PROJECTS if kind == "projects" else "")
+        + (REMOVED if material["runner_removed"] else "") +
         ("Write the final decision as JSON" if native else "Return only JSON") +
         " with verdict PASS, FAIL or INSUFFICIENT and findings containing claim (the failing "
         "sentence copied exactly from the candidate, without its citation markers), issue, evidence and "
@@ -354,7 +407,8 @@ def prepare(notebook, candidate, *, record=None, items=(), carried="", native=Fa
                   for row in material["sources"]]
         views += [{"role": "later-message", **row} for row in material["later_messages"]]
         views += [{"role": key, "text": material[key]} for key in
-                  ("runner_facts", "unretained_citations", "unverified_lines", "unavailable_originals")]
+                  ("runner_facts", "unretained_citations", "unverified_lines", "runner_removed",
+                   "unavailable_originals")]
         (directory / "audit-material.md").write_text(readable_material(views), encoding="utf-8")
         prompt = (
             "Check the citations printed after Now: one by one, in Sources order. "
@@ -364,10 +418,10 @@ def prepare(notebook, candidate, *, record=None, items=(), carried="", native=Fa
             'excerpt: "at least 20 verbatim characters from this citation’s original". '
             "Include W in the id when present. The excerpt must be one exact span from context.excerpt in "
             "audit-material.json; for an original shorter than 20 characters, quote the entire original. "
+            'For line breaks, use a JSON string with \\n for each newline, including blank lines. '
             "Lines without a matching excerpt do not count. For FAIL, keep the exact claim, issue, evidence and required_correction. "
             "Do not mark a citation checked until all its claims and relevant source sections are checked. "
-            "After the printed batch, run next again. When every citation is checked, write audit-output.json "
-            "from the notes, keeping every finding, and run the printed Submit command. "
+            + SELF_PACED +
             f"Read the remaining sections of the audit packet at {directory / 'audit-material.md'} in pieces. "
             "Never cat the whole packet: output can truncate before later originals. "
             "The candidate's Sources list maps [N] to the source id. "
@@ -385,20 +439,49 @@ def prepare(notebook, candidate, *, record=None, items=(), carried="", native=Fa
 
 
 CHECKPOINT = re.compile(r'^\[(W?\d+)\] (?:PASS|FAIL|INSUFFICIENT)\b.*$', re.M)
-EXCERPT = re.compile(r'excerpt: "([^"\n]+)"')
+
+
+def _excerpt_end(line, original, first_line):
+    """An inner double quote can be part of the exact span, even in a short message."""
+    minimum = min(20, len(original))
+    for marker in re.finditer('excerpt: "', line[:first_line]):
+        start = marker.end()
+        # The notes are one verdict per line. Count characters only after
+        # decoding the JSON string, then compare the exact original span.
+        if "\\" in line[start:]:
+            try:
+                quote, stop = json.JSONDecoder().raw_decode(line, start - 1)
+            except json.JSONDecodeError:
+                quote = ""
+            if len(quote) >= minimum and quote in original:
+                return stop
+        end = line.find('"', start + minimum)
+        while end != -1 and end - start <= len(original):
+            if line[start:end] in original:
+                return end + 1
+            end = line.find('"', end + 1)
+    return None
+
+
+def _checkpoints(material, text):
+    """A saved literal quote may span lines, but never cross into the next verdict."""
+    originals = {str(row["citation"]): row["context"]["excerpt"] for row in material.get("sources", [])}
+    matches = list(CHECKPOINT.finditer(text))
+    for index, match in enumerate(matches):
+        citation, line = match[1], match[0]
+        original = originals.get(citation, "")
+        end = match.end()
+        if "\n" in original:
+            stop = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+            end = min(stop, end + len(original) + 1)
+        note = text[match.start():end]
+        quote_end = _excerpt_end(note, original, len(line)) if original else None
+        yield citation, note[:max(len(line), quote_end)] if quote_end else None
 
 
 def verified_checkpoints(material, text):
     """A verdict counts only with a verbatim span from its cited original."""
-    originals = {str(row['citation']): row['context']['excerpt'] for row in material.get('sources', [])}
-    verified = {}
-    for match in CHECKPOINT.finditer(text):
-        citation, line = match[1], match[0]
-        original = originals.get(citation, '')
-        excerpts = EXCERPT.findall(line)
-        if original and any(len(span) >= min(20, len(original)) and span in original for span in excerpts):
-            verified[citation] = line
-    return verified
+    return {citation: line for citation, line in _checkpoints(material, text) if line}
 
 
 def audit_progress(candidate, directory):
@@ -420,7 +503,7 @@ def rejected_checkpoints(directory):
     notes = directory / 'notes.md'
     text = notes.read_text(encoding='utf-8') if notes.is_file() else ''
     material = read_json(directory / 'audit-material.json', {})
-    return sum(not verified_checkpoints(material, match[0]) for match in CHECKPOINT.finditer(text))
+    return sum(line is None for _, line in _checkpoints(material, text))
 
 
 def _citation_claims(candidate, citation):
@@ -462,13 +545,16 @@ def check(task, result):
     else:
         report["verdict"] = verdict
         # The audit must not buy repairs or erase Rowan Ashdown's map address (2026-10-16 trial).
-        findings, carried_findings, unavailable_findings = [], [], []
+        findings, carried_findings, unavailable_findings, removed_findings = [], [], [], []
         contexts = _claim_contexts(candidate)
         before = _preserved_contexts(contexts, _claim_contexts(carried))
         unavailable = {row['source_id'] for row in material.get('unavailable_originals', [])}
         for finding in report["findings"]:
             claim = finding.get("claim", "")
             if uncited_field(claim):
+                continue
+            if _asks_for_removed(finding, material.get("runner_removed", [])):
+                removed_findings.append(finding)
                 continue
             if _unavailable_claim(claim, contexts, unavailable, partial=verdict == "insufficient"):
                 unavailable_findings.append(finding)
@@ -480,6 +566,7 @@ def check(task, result):
         report["findings"] = findings
         report["carried_findings"] = carried_findings
         report["unavailable_findings"] = unavailable_findings
+        report["runner_removed_findings"] = removed_findings
         if findings:
             report["verdict"] = "fail"
         elif carried_findings:
@@ -513,3 +600,32 @@ def _unavailable_claim(claim, contexts, unavailable, *, partial=False):
             if not adjacent or not adjacent & unavailable or (not partial and not adjacent <= unavailable):
                 return False
     return found
+
+
+def cited_beside(material: dict, claim: str) -> list[str]:
+    """The source ids cited on the audited line that holds this claim.
+
+    Ids, not numbers: promotion renumbers, so `[3]` in the audit need not be the
+    writer's `[3]`, and the id is what the writer searches the material for."""
+    ids = {str(row["citation"]): row["source_id"] for row in
+           [*material.get("sources", []), *material.get("unavailable_originals", [])]}
+    wanted = _claim_text(claim)
+    for line in prose(material.get("candidate", "")).partition("\n## Sources\n")[0].splitlines():
+        if wanted and wanted in _claim_text(line):
+            return [ids.get(number, f"[{number}]") for number in dict.fromkeys(CITATION.findall(line))]
+    return []
+
+
+def findings_in_words(directory: Path, *, limit: int = 3, width: int = 160) -> list[str]:
+    """One line a finding: the claim, what it cites, what is wrong, what to do.
+
+    2026-11-16 (#3083): every audit refusal read "Cited-claim audit did not pass; see
+    claim-review.json". The writer was sent to a file for what one line can say, and
+    the park rule compared that sentence, so two different findings were one reason."""
+    findings = read_json(directory / "claim-review.json", {}).get("findings") or []
+    material = read_json(directory / "audit-material.json", {})
+    cut = lambda finding, key: " ".join(str(finding.get(key) or "").split())[:width]  # noqa: E731
+    return [f"Finding {index} of {len(findings)} — claim: {cut(finding, 'claim')}"
+            f" | cited: {', '.join(cited_beside(material, finding.get('claim', ''))) or 'not located'}"
+            f" | problem: {cut(finding, 'issue')} | correction: {cut(finding, 'required_correction')}"
+            for index, finding in enumerate(findings[:limit], 1)]

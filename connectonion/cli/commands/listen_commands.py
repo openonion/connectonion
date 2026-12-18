@@ -176,8 +176,8 @@ def _listener_died(inbox: Inbox, code, when: str = "at once") -> None:
     """
     errors.print(f"the listener exited {when}:", style="red")
     # The reason is the child's last few lines; an agent that reads
-    # stderr should not have to go and open the log to learn "pip
-    # install lark-oapi".
+    # stderr should not have to go and open the log to learn which
+    # command restores a missing SDK.
     for line in inbox.why_listener_stopped():
         # Unwrapped: a pip command split across two lines cannot be copied.
         errors.print(f"  {line}", style="red", soft_wrap=True, highlight=False)
@@ -263,13 +263,58 @@ def version_line(name: str, inbox: Inbox, pid, *, installed: Optional[str]) -> s
     return ""
 
 
+def _lock_holder_pid(inbox: Inbox) -> Optional[int]:
+    """The pid a listener wrote inside listen.lock, from before listen.pid (#3702).
+
+    Those releases wrote the bare pid into the lock file, so it is the only
+    place naming the process that actually holds the lock. Windows keeps the
+    locked byte unreadable to every other process, so this answers on posix.
+    """
+    try:
+        return int(inbox.lock.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _stop_listener(name: str, inbox: Inbox, pid: int) -> Optional[int]:
+    """SIGTERM the listener `pid`; return the pid that was signalled, or None.
+
+    listen.pid can name a listener that is already gone: one started by an
+    older co holds the lock without recording its pid there. Those releases
+    wrote it inside listen.lock, so look for the real holder instead of
+    crashing with its traceback and leaving the old listener running.
+    """
+    import signal
+    try:
+        os.kill(pid, signal.SIGTERM)
+        return pid
+    except ProcessLookupError:
+        holder = _lock_holder_pid(inbox)
+        if not holder or holder <= 0:
+            errors.print(f"listen.pid names pid {pid}, which is gone, and {inbox.lock.name} names "
+                         f"no pid this co can read. Find the listener with `lsof {inbox.lock}` and "
+                         f"stop it, then run `co {name} listen`.", style="red")
+            return None
+        inbox.log(f"listen.pid named {pid}, which is gone; stopping {holder} from listen.lock")
+        try:
+            os.kill(holder, signal.SIGTERM)
+        except ProcessLookupError:
+            errors.print(f"pid {holder} in {inbox.lock.name} is gone too, yet the lock is held. "
+                         f"Find the listener with `lsof {inbox.lock}` and stop it, then run "
+                         f"`co {name} listen`.", style="red")
+            return None
+        return holder
+
+
 def _restart_listener(name: str, inbox: Inbox) -> None:
     """`listen --restart`: stop the running listener, start one in the background."""
-    import signal
     pid = inbox.listener_pid()
     if pid and pid > 0:
+        stopped = _stop_listener(name, inbox, pid)
+        if stopped is None:
+            sys.exit(1)
+        pid = stopped
         inbox.log(f"stopped by listen --restart (pid {pid})")
-        os.kill(pid, signal.SIGTERM)
         for _ in range(100):  # up to 10s for it to let go of the lock
             if inbox.listener_pid() is None:
                 break
@@ -288,7 +333,7 @@ def _restart_listener(name: str, inbox: Inbox) -> None:
     print_tip(f"Next: co {name} check")
 
 
-def handle_listen(name: str, raw: bool = False, restart: bool = False) -> None:
+def handle_listen(name: str, raw: bool = False, restart: bool = False, phone: str = "") -> None:
     """Hold the connection and write every message to the inbox."""
     p = _configured(name)
     inbox = Inbox(name)
@@ -326,7 +371,8 @@ def handle_listen(name: str, raw: bool = False, restart: bool = False) -> None:
                 inbox.log(f"returned {released} stale message(s) to new/")
 
     threading.Thread(target=sweep, daemon=True).start()
-    errors.print(f"listening · {inbox.root}", style="dim")
+    acting = getattr(p, "acting_as", None)
+    errors.print(f"listening · {inbox.root}" + (f" · as {acting()}" if acting else ""), style="dim")
 
     def terminated(signum, frame):
         # SIGTERM used to end the process with no line at all: the log showed
@@ -338,7 +384,7 @@ def handle_listen(name: str, raw: bool = False, restart: bool = False) -> None:
     main = threading.current_thread() is threading.main_thread()
     previous = signal.signal(signal.SIGTERM, terminated) if main else None
     try:
-        p.run(inbox, raw=raw)
+        p.run(inbox, raw=raw, **({"phone": phone} if phone else {}))
     except KeyboardInterrupt:
         inbox.log("stopped by Ctrl-C")
     except ListenerStopped as exc:
@@ -732,6 +778,10 @@ def handle_check(name: str) -> None:
     listener = f"listener pid {pid}" if pid else "no listener running (receive starts one)"
     console.print(f"{style.ok('✓')} {escape(name)} configured · {escape(listener)} · "
                   f"{style.count(len(inbox.unread()))} unread · {style.path(inbox.root)}")
+    acting = getattr(p, "acting_as", None)
+    if acting:
+        # Which account a send goes out as: the bot, or the owner's own.
+        console.print(f"  acting as {escape(acting())}")
     stale = version_line(name, inbox, pid, installed=installed_version()) if pid else ""
     if stale:
         errors.print(stale, style="yellow")
@@ -788,9 +838,21 @@ def _saved_names(name: str):
 
 
 def _named(record: dict, saved) -> dict:
-    """The record with the owner's saved name for its sender, when there is one."""
+    """The record with the owner's saved name for its sender, and what it replies to.
+
+    A message received before #3226 was stored without `reply_to`; the log adds
+    it from `quoted` so an old reply reads like a new one.
+    """
+    from ...inbox.store import reply_line
     chosen = saved(record.get("sender", ""))
-    return {**record, "sender_name": chosen} if chosen else record
+    line = "" if "reply_to" in record else reply_line(record.get("quoted"), record.get("kind") or "text")
+    if not (chosen or line):
+        return record
+    named = {**record, **({"sender_name": chosen} if chosen else {})}
+    if line:
+        named = {key: value for pair in named.items() for key, value in
+                 ([pair, ("reply_to", line)] if pair[0] == "text" else [pair])}
+    return named
 
 
 def handle_ls(name: str) -> None:
@@ -851,7 +913,8 @@ def handle_chats(name: str) -> None:
         # Plain print, not Rich: Rich expands \t into spaces, and `cut -f1` has
         # to give the chat id — the one thing every other verb needs and nothing
         # else prints. The same reason `ls` writes its rows this way.
-        print(f"{row['chat']}\t{'group' if row['group'] else 'direct'}\t"
+        kind = row.get("chat_type") or ("group" if row["group"] else "direct")
+        print(f"{row['chat']}\t{kind}\t"
               f"{row['messages']}\t{row['mentioned']}\t{row['last_at']}\t{who}\t{text}")
     print_tip(f"Next: co {name} log --chat <id>")
 
@@ -901,6 +964,33 @@ def _named_line(line: str, saved) -> str:
                                                    separators=(",", ":")) + "\n"
 
 
+def _caller_gate(p, name: str):
+    """Who each sender is under this project's host.yaml trust, or None when nothing decides (#3340).
+
+    A provider with channel identities (WhatsApp) is checked against the same
+    lists and policy as a web caller of `co host`. Without a .co/host.yaml there
+    is no policy, every sender reaches the command as before, and consume says so.
+    """
+    if not hasattr(p, "caller_identity"):
+        return None
+    from ...network.trust.channel import admits, channel_level, host_policy
+    from ...project import project_co_dir
+    co_dir = project_co_dir()
+    if not (co_dir / "host.yaml").is_file():
+        errors.print(f"no .co/host.yaml here: every {name} sender reaches the command, unchecked. "
+                     f"Next: co init ./ to give it a trust policy", style="yellow", soft_wrap=True)
+        return None
+    policy = host_policy(co_dir)
+    errors.print(f"trust from {co_dir / 'host.yaml'}: senders it does not admit are not answered. "
+                 f"Admit one: co trust add {name}:+<phone>", style="dim", soft_wrap=True)
+
+    def judge(message):
+        identity = p.caller_identity(message.sender)
+        level = channel_level(identity, p.chat_identity(message.chat), co_dir)
+        return identity, level, admits(level, policy)
+    return judge
+
+
 def handle_consume(name: str, command: List[str], once: bool = False, workers: int = 1,
                    context: int = 0) -> None:
     """For each message: run COMMAND with the message on stdin, send its
@@ -915,6 +1005,7 @@ def handle_consume(name: str, command: List[str], once: bool = False, workers: i
         sys.exit(2)
     _listener_or_exit(inbox)
     consumer = f"consume:{os.path.basename(command[0])}"
+    gate = _caller_gate(p, name)
 
     def failed(message, why: str) -> None:
         # On stderr as well as in the log, while the loop carries on: the
@@ -927,14 +1018,27 @@ def handle_consume(name: str, command: List[str], once: bool = False, workers: i
         raise RuntimeError(why)
 
     def answer(message) -> None:
+        caller = {}
+        if gate:
+            identity, level, allowed = gate(message)
+            if not allowed:
+                inbox.log(f"consume: {message.id} from {identity or message.sender} is {level} "
+                          f"under host.yaml trust; not answered")
+                return
+            caller = {"CO_CALLER_ADDRESS": identity, "CO_CALLER_TRUST": level}
+        # Only this check says who the caller is: a CO_CALLER_TRUST=admin left in
+        # consume's own environment must not reach a handler for a stranger.
+        inherited = {key: value for key, value in os.environ.items() if not key.startswith("CO_CALLER_")}
         env = dict(
-            os.environ,
+            inherited,
             CO_PROVIDER=name,
             CO_CHAT=message.chat,
             CO_THREAD=message.thread or "",
             CO_SENDER=message.sender,
             CO_MSG_ID=message.id,
             CO_CHAT_DIR=str(inbox.root / "chats" / message.chat),
+            PYTHONIOENCODING="utf-8",
+            **caller,
         )
         os.makedirs(env["CO_CHAT_DIR"], exist_ok=True)
         # Before the command, not before the send. Here the command *is* the
@@ -944,7 +1048,10 @@ def handle_consume(name: str, command: List[str], once: bool = False, workers: i
         # lands, which is the same as not marking at all.
         _mark_answering(p, inbox, message)
         run = subprocess.run(command, input=_with_context(inbox, message, context) + "\n",
-                             capture_output=True, text=True, env=env)
+                             capture_output=True, text=True, env=env,
+                             # UTF-8 both ways, not the locale: on Windows that is
+                             # cp1252, and Chinese replies arrived as "â€¢".
+                             encoding="utf-8", errors="replace")
         # Returning finishes the message; raising leaves it in cur/ for the
         # sweep to offer again in an hour. So a command that failed, or a
         # reply the platform refused, raises: completing it here turned every

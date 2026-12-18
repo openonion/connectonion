@@ -73,7 +73,7 @@ NOT_PAINT = {'content', 'font-family', 'font', 'animation', 'animation-name', 't
 LAYOUT_VALUE = re.compile(r'-?[\d.]*(?:px|%|em|rem|vw|vh|ch)?')
 # Custom properties the reader may set outside the sheet: layout measures and per-element stagger counts
 # (--d, multiplied by --t-stagger), never a colour, size, weight, radius, shadow or duration.
-LAYOUT_VARS = {'--cols', '--name', '--note', '--d', '--depth', '--from', '--sheet-top',
+LAYOUT_VARS = {'--cols', '--name', '--cell', '--cgap', '--row', '--i', '--d', '--depth', '--from', '--sheet-top',
                '--evidence-top-height', '--evidence-find-height'}
 LAYOUT = '|'.join(re.escape(v) for v in sorted(LAYOUT_VARS))
 DESIGN_CAMEL = r'fontSize|fontWeight|font|borderRadius|boxShadow|textShadow|fontVariationSettings|filter'
@@ -130,8 +130,9 @@ def _blocks(sheet):
     sheet = _strip_css_comments(sheet)
     out = {}
     for media, selector, body in re.findall(r'(@media[^{]*\{\s*)?([^{}@]+?)\s*\{([^{}]*)\}', sheet):
-        out[(media.strip().rstrip('{').strip(), selector.strip())] = dict(
-            (k, v.strip()) for k, v in re.findall(r'(--[\w-]+)\s*:\s*([^;]+)', body))
+        declarations = {k: v.strip() for k, v in re.findall(r'(--[\w-]+)\s*:\s*([^;]+)', body)}
+        for member in selector.split(','):
+            out[(media.strip().rstrip('{').strip(), member.strip())] = declarations
     return out
 
 
@@ -206,10 +207,9 @@ def _violations(html=None):
     for js in scripts:
         found += _script_findings(js)
     found += _markup_findings(markup)
-    # A size the JS interpolates is still a size. The one allowed is the org chart's SVG labels,
-    # which are in user units and derived from --s-meta (orgLabelPlan); any other is a new size.
+    # The tree uses the shared CSS sizes; no chart-label interpolation remains.
     interpolated = [name for js in scripts for name in re.findall(r'font-size:\s*\$\{(\w+)\}', js)]
-    if interpolated != ['fs'] or not any('fs = v.phone ? meta * 21 / 12 : meta' in js for js in scripts):
+    if interpolated:
         found.append(f'js: interpolated font-size {interpolated}')
     return found
 
@@ -374,13 +374,16 @@ def test_the_reader_paints_only_from_the_token_sheet():
     assert not found, f'{len(found)} literals outside the Fuse sheet:\n' + '\n'.join(found[:80])
 
 
-def test_the_sheet_has_five_sizes_two_weights_and_three_elevations():
-    """N3 (D-123): 44 / 24 / 15 / 13 / 11, regular and semibold, e1 resting, e2 the one focus card, e3 menus and sheets."""
+def test_the_sheet_has_seven_sizes_two_weights_and_three_elevations():
+    """N3 (D-123) with the written scale of #3096: 44 / 24 / 20 / 17 / 15 / 13 / 11, regular and semibold,
+    e1 resting, e2 the one focus card, e3 menus and sheets."""
     blocks = _blocks(_parts()[0])
-    light = blocks.get(('', ':root'), {})
+    light = blocks[('', ':root')]
+    assert blocks[('', '.settings-skin-swatch')] == light
     sizes = {n: light[n] for n in light if n.startswith('--s-')}
-    assert sizes == {'--s-display': '44px', '--s-head': '24px', '--s-body': '15px', '--s-ui': '13px', '--s-meta': '11px'}
-    assert {n: light[n] for n in light if n.startswith('--w-')} == {'--w-regular': '400', '--w-bold': '600'}
+    assert sizes == {'--s-display': '44px', '--s-head': '24px', '--s-title': '20px', '--s-lead': '18px',
+                     '--s-body': '16px', '--s-ui': '13px', '--s-meta': '11px'}
+    assert {n: light[n] for n in light if n.startswith('--w-')} == {'--w-regular': '400', '--w-bold': '600', '--w-display': '800'}
     assert {'--e1', '--e2', '--e3'} <= set(light) and not any('shadow' in n for n in light)
     assert {'--r-card', '--r-inner', '--r-pill', '--radius'} <= set(light)
     for name in ('--paper', '--raised', '--ink', '--grey', '--rule', '--well', '--green', '--on-green', '--red', '--pencil'):
@@ -393,6 +396,8 @@ def test_dark_is_the_same_names_under_the_existing_theme_selectors():
     light = blocks[('', ':root')]
     auto = blocks[('@media (prefers-color-scheme: dark)', ':root:not([data-theme="light"])')]
     forced = blocks[('', ':root[data-theme="dark"]')]
+    assert blocks[('@media (prefers-color-scheme: dark)', '.settings-skin-swatch:not([data-theme="light"])')] == auto
+    assert blocks[('', '.settings-skin-swatch[data-theme="dark"]')] == forced
     assert auto == forced, 'the two dark selectors must agree'
     assert auto and set(auto) <= set(light), set(auto) - set(light)
     motion = blocks[('@media (prefers-reduced-motion: reduce)', ':root')]

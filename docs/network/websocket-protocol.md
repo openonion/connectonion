@@ -74,9 +74,12 @@ change the core OIP 0.1 lifecycle unless both peers negotiate the extension.
 The Host re-reads the requester's trust lists before dispatching each frame on
 an authenticated connection, including INPUT and approval responses. A block
 or a downgrade from admin, whitelist, or contact ends the connection's logical
-session and interrupts every running turn owned by that requester. Revocation
-waits for the requester's next frame; until it arrives, a running turn can
-continue. Interruption is cooperative and cannot undo completed external effects.
+session and interrupts every running turn owned by that requester. Independently
+of any frame, the Host re-checks trust before every tool or model step of a
+requester's turn and stops it at the first step after revocation, so a
+disconnected requester's turn stops too; a step already running finishes unless
+the requester is still connected. Interruption is cooperative and cannot undo
+completed external effects.
 The reply is:
 
 ```json
@@ -327,7 +330,7 @@ Client                                    Server
 Three things follow from this shape, and each one is a mistake a client can make:
 
 **The answer arrives before the first message.** A client that opens the socket on a
-landing page — to receive `DASHBOARD_SNAPSHOT`, say — already has the gate's answer in hand
+landing page — to receive `CONTROL_CENTER_SNAPSHOT`, say — already has the gate's answer in hand
 before the reader types anything. There is no need to send a message and watch it be
 refused, and no need to guess from `/info`: that endpoint is anonymous and tells an admin
 exactly what it tells a stranger, so a client that gates on it puts a code prompt in front
@@ -348,7 +351,7 @@ A real capture of a first-time visitor on a gated agent, all on one socket:
 
 ```
 ONBOARD_REQUIRED → ONBOARD_SUCCESS → CONNECTED → AGENT_PROFILE
-→ DASHBOARD_SNAPSHOT → (INPUT) → … → OUTPUT → SESSION_STATUS
+→ CONTROL_CENTER_SNAPSHOT → (INPUT) → … → OUTPUT → SESSION_STATUS
 ```
 
 See [../features/trust.md](../features/trust.md) for configuring `onboard` in `trust.md`.
@@ -410,7 +413,7 @@ Sync frame is still independently signed using the v2 command envelope.
 A client that needs only the Recent Chat index may include
 `payload.session_sync_only: 1` with that extension request and omit `session_id`
 and `session`. Host answers CONNECTED with `status: "index"` and creates no
-registry entry, mode record, dashboard subscription, or blank conversation.
+registry entry, mode record, Control Center subscription, or blank conversation.
 Only signed Session Sync frames are valid on that capability socket.
 When the public relay adds a top-level socket routing `session_id`, Host ignores
 that transport-owned value only on this relay index connection; a direct client
@@ -441,6 +444,17 @@ written down. The shipped policy declares `invite_code: [$CO_INVITE_CODE]` and
 `payment: $CO_PAYMENT`; with neither set, nothing resolves and there is no
 onboarding to offer, so a stranger gets `ERROR` from the policy rather than an
 `ONBOARD_REQUIRED` leading nowhere.
+
+That `ERROR` names who was refused, and the Host's log has the same line (#3699):
+`{"type": "ERROR", "message": "forbidden: Denied by fast rules", "code": "not_allowed",
+"identity": "0x…"}`. A client shows the address so the owner can allow it.
+
+**The co rem pairing door.** While the Host's owner holds a code from
+`co rem open --live --pair` (one use, ten minutes), a refused caller is answered
+`ONBOARD_REQUIRED` with `"pair"` among its `methods`. The caller sends the code as
+`invite_code` in its signed `ONBOARD_SUBMIT`; a match makes that address an
+administrator (`ONBOARD_SUCCESS`, `level: "admin"`) and spends the code. With no code
+outstanding the door is not offered.
 
 **A signature is single-use.** Replaying a captured CONNECT is refused with
 `ERROR unauthorized: this CONNECT was already used`. A v2 client also signs every
@@ -978,29 +992,31 @@ puts it in the public directory, and it is built separately by
 `/info`, different code path, different size limits, enforced by the relay rather than
 by the agent. If an agent starts cleanly but reads as offline, that is the surface to
 look at: the relay rejects the whole ANNOUNCE when the profile fails validation, and
-`host()` prints the reason as `Relay error: <reason>` and keeps heartbeating. The
+`host()` exits with the reason: `The relay rejected this agent's announce: <reason>`. The
 contract is documented in `oo-api/docs/relay-announce-profile.md`.
 
-#### DASHBOARD_SNAPSHOT
+#### CONTROL_CENTER_SNAPSHOT
 
-The agent's Control Center HTML (customized through the compatible
-`dashboard.html` filename) for the client to render beside chat. Sent right after
+The agent's Control Center HTML (`.co/control_center.html`, or the bundled starter)
+for the client to render beside chat. Sent right after
 `CONNECTED` so the Control Center paints before any input, and again after
-`OUTPUT` when the run changed the file. Agents without a `dashboard.html` never send
-it, and the frame is skipped when the file hasn't changed since this connection last
+`OUTPUT` when the run changed the file. The frame is skipped when the file hasn't changed since this connection last
 saw it.
 
 ```json
 {
-  "type": "DASHBOARD_SNAPSHOT",
+  "type": "CONTROL_CENTER_SNAPSHOT",
   "html": "<!DOCTYPE html>…",
   "session_id": "550e8400-..."
 }
 ```
 
 The HTML is agent-authored and untrusted: clients render it in a sandboxed iframe with
-scripting and network access blocked. Files over 2MB are not sent. See
-[dashboard.md](dashboard.md).
+scripting and network access blocked. Files over 128 MiB are replaced by an
+explanatory page. See [control-center-page.md](control-center-page.md).
+
+Until the next preview after 1.9.7rc15, each snapshot is followed by an identical
+frame typed `DASHBOARD_SNAPSHOT`, the pre-rename name, for older clients.
 
 #### WIKI_READ / WIKI_RESULT
 
@@ -1009,7 +1025,7 @@ signed OIP session used by Chat. The Host renders the existing read-only HTML
 template from its configured co rem root and returns it to that request only. A
 non-owner receives an error without notebook content. `co ai` configures the
 default `~/.co/rem` root; other Hosts have no co rem unless configured with
-`rem_root`. The HTML is capped at 16 MiB. This frame is never an Agent profile
+`rem_root`. The HTML is capped at 64 MiB (16 MiB until #3699 refused a real 17 MiB notebook). This frame is never an Agent profile
 or public static artifact.
 
 ```json
