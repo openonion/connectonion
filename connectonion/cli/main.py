@@ -3213,6 +3213,56 @@ def gdrive_rm(
     handle_gdrive_rm(file_id, listing=listing)
 
 
+_SHEET_ID = "1Bx9Kq3VbT7mR2pL8wN4cY6hJ0dF5sGaEz"  # the shape Sheets gives spreadsheet IDs
+gsheet_app = _typer_app(
+    help="Read and write Google Sheets row by row, keyed by the header row. Uses the co gdrive sign-in.",
+    epilog=f"Example:  co gsheet read {_SHEET_ID} --tab Videos  |  co gsheet update {_SHEET_ID} --row 7 --set status=published")
+app.add_typer(gsheet_app, name="gsheet")
+
+
+@gsheet_app.command("list", epilog="Example:  co gsheet list -n 20")
+def gsheet_list(last: int = typer.Option(50, "--last", "-n", help="How many Sheets to show")):
+    """List Sheets you can open: name, modified time and id. Read-only."""
+    from .commands.gsheet_commands import handle_gsheet_list
+    handle_gsheet_list(last=last)
+
+
+@gsheet_app.command("read", epilog=f"Example:  co gsheet read {_SHEET_ID} --tab Videos  |  "
+                                   f"co gsheet read \"Video tracker\" --where status=filming")
+def gsheet_read(
+    sheet: str = typer.Argument(..., help="Sheet URL, id or exact title"),
+    tab: Optional[str] = typer.Option(None, "--tab", help="Tab name; the first tab if left out"),
+    cells: Optional[str] = typer.Option(None, "--range", help="A1 range, such as A1:F50, read as plain rows"),
+    where: Optional[List[str]] = typer.Option(None, "--where", metavar="COLUMN=VALUE", help="Only rows where a column equals a value; repeatable"),
+):
+    """Print rows as JSON lines keyed by the header row, each with its _row number. Read-only."""
+    from .commands.gsheet_commands import handle_gsheet_read
+    handle_gsheet_read(sheet, tab=tab, cells=cells, where=where)
+
+
+@gsheet_app.command("append", epilog=f"Example:  co gsheet append {_SHEET_ID} --tab Videos --row '{{\"topic\":\"Launch\",\"status\":\"to film\"}}'")
+def gsheet_append(
+    sheet: str = typer.Argument(..., help="Sheet URL, id or exact title"),
+    row: str = typer.Option(..., "--row", help="JSON object keyed by column names; an unknown column is refused"),
+    tab: Optional[str] = typer.Option(None, "--tab", help="Tab name; the first tab if left out"),
+):
+    """Add one row after the data. Writes to the Sheet at once."""
+    from .commands.gsheet_commands import handle_gsheet_append
+    handle_gsheet_append(sheet, row, tab=tab)
+
+
+@gsheet_app.command("update", epilog=f"Example:  co gsheet update {_SHEET_ID} --tab Videos --row 7 --set status=published --set views_7d=1200")
+def gsheet_update(
+    sheet: str = typer.Argument(..., help="Sheet URL, id or exact title"),
+    row_number: int = typer.Option(..., "--row", help="Row number, as _row in co gsheet read"),
+    sets: List[str] = typer.Option(..., "--set", metavar="COLUMN=VALUE", help="A cell to change; repeatable"),
+    tab: Optional[str] = typer.Option(None, "--tab", help="Tab name; the first tab if left out"),
+):
+    """Change the named cells of one row; the rest of the row stays. Writes to the Sheet at once."""
+    from .commands.gsheet_commands import handle_gsheet_update
+    handle_gsheet_update(sheet, row_number, sets, tab=tab)
+
+
 _YOUTUBE_LOGIN = "Run co auth google once first; YouTube uses the same Google login as co gmail."
 _YOUTUBE_PREVIEW = ("Without --confirm you only get a preview, which prints the exact command "
                     "to run with its --confirm code. " + _YOUTUBE_LOGIN)
