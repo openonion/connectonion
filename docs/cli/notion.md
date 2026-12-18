@@ -81,11 +81,6 @@ API version, set `NOTION_VERSION` the same way.
 | `co notion page ROW\|LINK [--max-blocks N] [--depth N] [--md]` | properties, nested content, files, coverage; `--md` as a Markdown document | Read-only |
 | `co notion db ROW\|LINK [--where …] [--sort …] [--cursor C] [--source S]` | rows with every property, numbered, filtered and sorted | Read-only |
 | `co notion columns ROW\|LINK [--source S]` | column names, ids, types and options | Read-only |
-| `co notion pages [--type page\|database] [--cursor C]` | everything this key can read, newest edit first, paged | Read-only |
-| `co notion search "<words>" [--type page\|database] [--cursor C]` | titles this key can read that contain the words, newest first, paged | Read-only |
-| `co notion page LINK [--max-blocks N] [--depth N]` | properties, nested content, files, coverage | Read-only |
-| `co notion db LINK [--where …] [--sort …] [--cursor C] [--source S]` | rows with every property, filtered and sorted | Read-only |
-| `co notion columns LINK [--source S]` | column names, ids, types and options | Read-only |
 | `co notion changes --since TIME [--json]` | pages edited since a time, oldest edit first | Read-only |
 | `co notion show LINK [--json]` | one page as it is now, in the shape REM reads | Read-only |
 
@@ -206,8 +201,9 @@ co notion show <id> --json                           # {"id", "title", "text", "
 
 `changes` lists the pages this key can read edited since a time (a time with
 its zone, not later than now), oldest first; database rows are pages, so an
-edited row is listed. Notion keeps edit times to the minute, so the minute
-`--since` falls in is included and a page can appear in two consecutive
+edited row is listed. Notion keeps edit times to the minute, and its search
+can list an edit a few minutes late, so the minute `--since` falls in and the
+ten minutes before it are read again. A page can appear in two consecutive
 lists: keep one per id and time. Pass `until` as the next `--since` and
 nothing in between is missed. Past 5,000 pages it lists nothing and says
 `incomplete`: use a later `--since`.

@@ -2,14 +2,10 @@
 Purpose: `co notion` — list, search and read Notion pages and databases (read-only)
 LLM-Note:
   Dependencies: imports from [typer, cli/style.py, cli/typer_groups.py, command_tips.py, notion_api.py] | imported by [cli/main.py] | tested by [tests/unit/test_notion_commands.py]
-  Data flow: argv → typer leaf → notion_api reads → numbered rows (or --json) → one Next line | pages, search and db save the shown ids as one short-lived listing; page, db and columns take a row number from the last list (or --listing), a link or an id
-  State/Effects: reads only; nothing in Notion changes | writes the shown rows' ids (no titles or content) under ~/.co/notion-listings for 15 minutes; --json saves none
+  Data flow: argv → typer leaf → notion_api reads → numbered rows (or --json) → one Next line | pages, search and db save the shown ids as one short-lived listing; page, db and columns take a row number from the last list (or --listing), a link or an id | changes and show --json are what REM reads (#3249, DD-081): pages edited since a time, and one page as it is now
+  State/Effects: reads only; nothing in Notion changes | writes the shown rows' ids (no titles or content) under ~/.co/notion-listings for 15 minutes; --json saves none; changes and show save nothing
   Integration: notion_app is added to the root app in main.py; each "co notion <verb>" is HANDLER in command_tips.NEXT because every handler names its own next command | databases are read through their data source (Notion 2025-09-03) | row numbers use gmail_listings, the same store the Asana and OneNote commands use
   Errors: NotionError → `✗ <cause>` and `Next: <command>` on stderr, exit 1; a wrong argument or a stale row number → exit 2 naming the command to run
-  Data flow: argv → typer leaf → notion_api reads → print rows (or --json) → one Next line | changes and show --json are what REM reads (#3249): pages edited since a time, and one page as it is now
-  State/Effects: reads only; nothing in Notion or on disk changes
-  Integration: notion_app is added to the root app in main.py; each "co notion <verb>" is HANDLER in command_tips.NEXT because every handler names its own next command | databases are read through their data source (Notion 2025-09-03)
-  Errors: NotionError → `✗ <cause>` and `Next: <command>` on stderr, exit 1; a wrong argument → exit 2 naming the help page
 """
 
 import hashlib
@@ -18,8 +14,7 @@ import os
 import re
 import shlex
 import tempfile
-from datetime import datetime
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 from typing import List, Optional
@@ -616,6 +611,10 @@ def columns(target: str = typer.Argument(..., help=DB_HELP),
 # the shape co asana gives. REM keeps nothing: a citation notion:<id> opens live through show.
 
 CHANGES_PAGE_LIMIT = 50          # requests of 100: past 5,000 pages edited since a time, say so instead
+# Notion's search can list an edit some minutes after it was made. A page edited just before the last
+# read, and indexed after it, would be older than the next --since and never listed. So every read
+# also looks this far back; a reader already keeps one item per id and time.
+SEARCH_LAG = timedelta(minutes=10)
 CHANGES_JSON_HELP = 'Print {"since", "until", "items": [{"id", "time", "title", "parent", "link"}]}'
 SHOW_JSON_HELP = ('Print {"id", "title", "text", "author", "author_id", "time", "created", "link", '
                   '"properties", "parent", "in_trash", "complete"}')
@@ -647,14 +646,15 @@ def _edited(obj: dict) -> datetime | None:
 
 
 def _changed_pages(since: datetime) -> list[dict]:
-    """Pages this key can read edited at or after `since`'s minute, newest first, every page of the search.
+    """Pages this key can read edited at or after `since`'s minute less SEARCH_LAG, newest first.
 
     Notion keeps last_edited_time to the minute, so a page edited at 10:05:30
-    reads 10:05:00: the minute `since` falls in is included, and a reader keeps
-    one item per id and time. The search is newest first, so it stops at the
-    first older page. Past CHANGES_PAGE_LIMIT requests it stops and says so.
+    reads 10:05:00: the minute `since` falls in is included. Notion's search can
+    also list an edit late, so the SEARCH_LAG before it is read again. A reader
+    keeps one item per id and time. The search is newest first, so it stops at
+    the first older page. Past CHANGES_PAGE_LIMIT requests it stops and says so.
     """
-    floor = since.replace(second=0, microsecond=0)
+    floor = since.replace(second=0, microsecond=0) - SEARCH_LAG
     found, cursor = [], ""
     for _ in range(CHANGES_PAGE_LIMIT):
         batch, cursor = api.search("", "page", 100, cursor)
@@ -679,14 +679,15 @@ def _change_item(obj: dict) -> dict:
 @notion_app.command("changes", epilog="Example:  co notion changes --since 2026-11-01T00:00Z  |  "
                                       "co notion changes --since 2026-11-01T00:00Z --json")
 @_reported
-def changes(since: str = typer.Option(..., "--since", help="Only pages edited after this time, with its zone "
+def changes(since: str = typer.Option(..., "--since", help="Pages edited since this time, with its zone "
                                                            "(2026-11-01T09:00+11:00)"),
             as_json: bool = typer.Option(False, "--json", help=CHANGES_JSON_HELP)):
     """List the pages this key can read that were edited since a time, oldest edit first. Read-only.
 
     Database rows are pages, so an edited row is listed. Notion keeps edit
-    times to the minute: the minute --since falls in is included, so a page
-    can appear in two consecutive lists; keep one per id and time. "until"
+    times to the minute and its search can list an edit late, so the minute
+    --since falls in and the ten minutes before it are read again: a page can
+    appear in two consecutive lists; keep one per id and time. "until"
     in --json is when reading began: pass it as the next --since and nothing
     in between is missed. Pages in the trash and pages this key cannot read
     are not listed. REM reads this list; it changes nothing in Notion.
@@ -700,7 +701,7 @@ def changes(since: str = typer.Option(..., "--since", help="Only pages edited af
         return _tip(f"co notion show {items[0]['id']} --json" if items else "co notion check", True)
     out = style.console()
     out.print(f"{style.count(len(items))} {'page' if len(items) == 1 else 'pages'} edited since "
-              f"{escape(start.isoformat())}")
+              f"{escape(start.isoformat())} (and the {int(SEARCH_LAG.total_seconds() // 60)} minutes before it)")
     for item in items:
         out.print(f"  {style.muted((item['time'] or '-')[:16].replace('T', ' '))}  {style.muted(item['id'])}  "
                   f"{escape(api.one_line(item['title']))}")
