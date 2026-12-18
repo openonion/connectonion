@@ -66,7 +66,8 @@ class FakeManager:
 class FakePaidRun:
     def __init__(self):
         self.page = FakePage()
-        self.closable = FakeContext(self.page)
+        self.page.context = FakeContext(self.page)
+        self.closable = self.page.context
         self.session = SimpleNamespace(
             session_id="paid-session",
             paid_until=1234,
@@ -95,8 +96,11 @@ def onion_resolution():
     )
 
 
-def test_real_launch_seam_uses_supervised_paid_handle(monkeypatch):
+@pytest.mark.parametrize("attached", [False, True])
+def test_real_launch_seam_uses_supervised_paid_handle(monkeypatch, attached):
     paid = FakePaidRun()
+    if attached:
+        paid.closable = SimpleNamespace(close=paid.page.context.close)
     playwright = FakePlaywright()
     calls = []
     monkeypatch.setattr(async_mod, "ASYNC_BROWSER_AVAILABLE", True)
@@ -110,10 +114,12 @@ def test_real_launch_seam_uses_supervised_paid_handle(monkeypatch):
     browser = mod.BrowserAutomation(engine_resolver=lambda mode: onion_resolution())
 
     message = browser.open_browser()
+    assert browser.page is paid.page
+    assert browser.browser is paid.page.context
     status = browser.engine_status()
     closed = browser.close()
 
-    assert "Onion Browser opened" in message
+    assert ("Attached to the existing WTF Browser" if attached else "Onion Browser opened") in message
     assert len(calls) == 1
     assert calls[0][1] is playwright
     assert calls[0][2].startswith("connectonion-start:")
@@ -123,7 +129,7 @@ def test_real_launch_seam_uses_supervised_paid_handle(monkeypatch):
     assert status["paid_session_id"] == "paid-session"
     assert paid.close_calls == 1
     assert playwright.stopped == 1
-    assert closed == "Browser closed"
+    assert closed == ("Detached from WTF Browser. The app is still open." if attached else "Browser closed")
 
 
 def test_the_paid_engine_keeps_its_profile_inside_co_browser_profile_dir(monkeypatch, tmp_path):

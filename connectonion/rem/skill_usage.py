@@ -22,6 +22,7 @@ times are kept there, never message text.
 
 from __future__ import annotations
 
+import io
 import json
 import re
 from itertools import chain
@@ -30,11 +31,12 @@ from pathlib import Path
 
 from .files import RemError, read_json, state_path, write_json
 from .skill_runs import eval_events
-from .source import KINDS, source_files
+from .source import KINDS, open_session, progress_name, read_session, rem_task, source_files
 
 CACHE = "skill-usage.json"
 # 3: Recount messages whose optional Codex id was omitted; older caches missed them.
-VERSION = 4
+# 5: Recount without exec prompts; their tool loads remain evidence.
+VERSION = 5
 EVER = datetime(1970, 1, 1, tzinfo=timezone.utc)
 COMMAND = re.compile(r"<command-name>/([^<\s]+)</command-name>")
 MENTION = re.compile(r"(?<![\w$])\$([A-Za-z][\w.:-]*)")
@@ -43,8 +45,12 @@ LABELS = {"claude-code": "Claude Code", "codex": "Codex", "co-ai": "co ai"}
 
 
 def _claude_events(path: Path) -> list[list]:
+    return _claude_events_data(read_session(path))
+
+
+def _claude_events_data(data: bytes) -> list[list]:
     events, seen = [], set()
-    with path.open("rb") as handle:
+    with io.BytesIO(data) as handle:
         for line in handle:
             if b'"Skill"' not in line and b"<command-name>" not in line:
                 continue
@@ -72,8 +78,12 @@ def _claude_events(path: Path) -> list[list]:
 
 
 def _codex_events(path: Path) -> list[list]:
+    return _codex_events_data(read_session(path))
+
+
+def _codex_events_data(data: bytes) -> list[list]:
     events, seen, turn, cwd = [], set(), 0, ""
-    with path.open("rb") as handle:
+    with io.BytesIO(data) as handle:
         first = handle.readline(1_000_000)
         try:
             meta = KINDS["codex"]["meta"](json.loads(first))
@@ -121,7 +131,7 @@ READERS = {"claude-code": _claude_events, "codex": _codex_events, "co-ai": eval_
 
 
 def usage(subscriptions: dict, names, *, root: Path | None = None, days: int = 180,
-          now: datetime | None = None, evals: Path | None = None) -> dict:
+          now: datetime | None = None, evals: Path | None = None, sessions=None) -> dict:
     """Invocations of each name in `names` over the last `days` days of sessions.
 
     Returns {"counts": {name: {"count", "last", "by_tool": {tool: n}}}, "files",
@@ -130,7 +140,7 @@ def usage(subscriptions: dict, names, *, root: Path | None = None, days: int = 1
     `evals` is co ai's summary folder (`~/.co/evals`): its `/name` runs are
     the ones a skill page lists under Usage history, read by skill_runs.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or (sessions.now if sessions is not None else datetime.now(timezone.utc))
     since = now - timedelta(days=days)
     cache_path = state_path(root, CACHE) if root else None
     cache = read_json(cache_path, {}) if cache_path else {}
@@ -138,14 +148,14 @@ def usage(subscriptions: dict, names, *, root: Path | None = None, days: int = 1
     wanted = {name.casefold(): name for name in names}
     counts = {name: {"count": 0, "last": "", "by_tool": {}} for name in names}
     fresh, read, sources = {}, 0, []
-    for kind, paths in _sources(subscriptions, evals):
+    for kind, paths in _sources(subscriptions, evals, sessions):
         sources.append(LABELS[kind])
         for path in paths:
-            stat = path.stat()
+            stat = sessions.stats[str(path)] if sessions is not None and kind in SESSIONS else path.stat()
             if datetime.fromtimestamp(stat.st_mtime, timezone.utc) < since:
                 continue
             key, stamp = str(path), [stat.st_size, stat.st_mtime_ns]
-            entry = files.get(key)
+            entry = sessions.skills[key] if sessions is not None and kind in SESSIONS else files.get(key)
             if not entry or entry.get("stamp") != stamp:
                 entry = {"stamp": stamp, "events": READERS[kind](path)}
             fresh[key] = entry
@@ -154,7 +164,7 @@ def usage(subscriptions: dict, names, *, root: Path | None = None, days: int = 1
                 skill = wanted.get(invoked.casefold()) or wanted.get(invoked.rsplit(":", 1)[-1].casefold())
                 if not skill or (when and when[:19] < since.isoformat()[:19]):
                     continue
-                if cwd and ("/.state/tasks/" in cwd + "/" or (root and _inside(cwd, root))):
+                if cwd and (rem_task(cwd) or (root and _inside(cwd, root))):
                     continue  # co rem's own task folders
                 row = counts[skill]
                 row["count"] += 1
@@ -165,12 +175,12 @@ def usage(subscriptions: dict, names, *, root: Path | None = None, days: int = 1
     return {"counts": counts, "files": read, "days": days, "sources": sources}
 
 
-def _sources(subscriptions: dict, evals: Path | None):
+def _sources(subscriptions: dict, evals: Path | None, sessions=None):
     """(kind, files) per enabled session source, then co ai's summaries."""
-    for sub in subscriptions.values():
+    for name, sub in subscriptions.items():
         kind = sub.get("kind")
         if kind in READERS and sub.get("enabled") is not False and Path(sub.get("root") or "").is_dir():
-            yield kind, source_files(sub)
+            yield kind, sessions.files[name] if sessions is not None and kind in SESSIONS else source_files(sub)
     if evals and evals.is_dir():
         yield "co-ai", sorted(evals.glob("*.yaml"))
 
@@ -186,7 +196,9 @@ def usage_line(row: dict | None, report: dict | None) -> str:
     """The first line of a skill page's Usage history."""
     if not report or not report.get("sources"):
         return "- Invocations not counted: no Claude Code or Codex session source is enabled (co rem sources)."
-    window = f"in the last {report['days']} days ({report['files']} session files: {', '.join(report['sources'])})"
+    # No session-file count: it grows every night, and the nightly recount (#2950)
+    # would rewrite, and so retranslate, every skill page whose calls did not change.
+    window = f"in the last {report['days']} days ({', '.join(report['sources'])})"
     if not row or not row["count"]:
         return f"- No invocation found in your coding sessions {window}."
     tools = ", ".join(f"{LABELS[tool]} {n}" for tool, n in sorted(row["by_tool"].items()))
@@ -207,7 +219,7 @@ def session_samples(root: Path, name: str, limit: int = 3) -> dict:
                 continue
             if when and when[:19] < since:
                 continue
-            if cwd and ("/.state/tasks/" in cwd + "/" or _inside(cwd, root)):
+            if cwd and (rem_task(cwd) or _inside(cwd, root)):
                 continue
             matches.append((when, file, kind, cwd))
     selected = sorted(set(matches), reverse=True)[:limit]
@@ -218,7 +230,7 @@ def session_samples(root: Path, name: str, limit: int = 3) -> dict:
         if not text:
             missing.append({"file": file, "timestamp": when})
             continue
-        items.append({"source": f"skill-session:{kind}:{path.stem}:{when}", "timestamp": when,
+        items.append({"source": f"skill-session:{kind}:{Path(progress_name(path.name)).stem}:{when}", "timestamp": when,
                       "project": cwd, "reference": path.as_uri(), "text": text})
     return {"items": items, "matched_invocations": len(set(matches)), "sample_limit": limit,
             "missing": missing, "cache_available": cached.get("version") == VERSION}
@@ -226,9 +238,9 @@ def session_samples(root: Path, name: str, limit: int = 3) -> dict:
 
 def _invocation_turn(path: Path, kind: str, when: str) -> str:
     """Raw request, invocation, tool results and replies until the next typed request."""
-    from .files import SECRET_SHAPES
+    from .files import KEY_SHAPES
     selected, request, active = [], None, False
-    with path.open() as handle:
+    with io.TextIOWrapper(open_session(path), encoding="utf-8") as handle:
         first = json.loads(handle.readline())
         meta = KINDS[kind]["meta"](first)
         for row in chain([first], (json.loads(line) for line in handle)):
@@ -265,7 +277,7 @@ def _invocation_turn(path: Path, kind: str, when: str) -> str:
                 break
             if active and kind == 'claude-code' and payload.get('stop_reason') == 'end_turn':
                 break
-    return SECRET_SHAPES.sub("[REDACTED]", "\n".join(json.dumps(row, ensure_ascii=False) for row in selected))
+    return KEY_SHAPES.sub("[REDACTED]", "\n".join(json.dumps(row, ensure_ascii=False) for row in selected))
 
 
 def _text_skill_content(content: list) -> list:

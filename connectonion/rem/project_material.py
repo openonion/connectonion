@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import collections
 import hashlib
+import io
 import json
 import os
 import re
@@ -29,11 +30,11 @@ from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .files import (WRITE_WAIT_SECONDS, SECRET_SHAPES, Notebook, RemError, atomic_write, maintenance_lock, read_json, state_path,
+from .files import (WRITE_WAIT_SECONDS, KEY_SHAPES, Notebook, RemError, atomic_write, maintenance_lock, read_json, state_path,
                     write_json)
 from .investigate import project_paths
-from .scan import project_exclusion
-from .source import KINDS, SKIPPED, UNFAMILIAR, timestamp
+from .scan import is_repository, nameable, project_exclusion
+from .source import KINDS, SKIPPED, UNFAMILIAR, parse_session_source, read_session, session_paths, session_source, timestamp
 
 # The widest window a coding source may read (service.MAX_LOOKBACK_DAYS).
 LOOKBACK_DAYS = 180
@@ -44,7 +45,10 @@ CONTAINER = "multi-repository workspace container"
 # A path a tool call names: absolute (or ~/), or the target of `cd`, `git -C`, `workdir`.
 _STOP = r"\s'\"`;|&<>(){}\[\],:\\"
 ABSOLUTE = re.compile(rf"(?<![\w.~/-])(~?/[^{_STOP}]+)")
-MOVED = re.compile(rf"(?:\bcd|\bgit\s+-C|\bworkdir\\?[\"']?\s*[:=])\s*\\?[\"']?([^{_STOP}]+)")
+# `cd` and `git -C` are words of their own with a space after them: with neither
+# asked for, the "cd" inside a base64url token (`…-cdAb3…`) named the rest of the
+# token as a folder (2026-11-16).
+MOVED = re.compile(rf"(?:(?<![\w-])cd\s+|(?<![\w-])git\s+-C\s+|\bworkdir\\?[\"']?\s*[:=]\s*)\\?[\"']?([^{_STOP}]+)")
 # Claude Code tool inputs that name a path. Never `content`/`new_string`: the
 # text an edit writes is not a place the session worked.
 CLAUDE_PATH_KEYS = ("file_path", "path", "notebook_path", "command", "cwd", "workdir")
@@ -71,7 +75,7 @@ def _private_dir(path: Path) -> Path:
 
 
 def session_messages(subscriptions: dict, *, since: datetime, rem_root: Path | None = None,
-                     folders: dict | None = None) -> tuple[list[dict], dict]:
+                     folders: dict | None = None, sessions=None) -> tuple[list[dict], dict]:
     """Every message the user typed after `since`, with the folder it was typed in.
 
     A message typed in a workspace container carries the project folder its
@@ -90,24 +94,36 @@ def session_messages(subscriptions: dict, *, since: datetime, rem_root: Path | N
         if not root.is_dir() or root.is_symlink():
             continue
         parse, read_meta = KINDS[kind]["message"], KINDS[kind]["meta"]
-        for path in sorted(root.rglob(KINDS[kind]["glob"])):
-            if path.is_symlink() or datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) < since:
+        paths = sessions.files[name] if sessions is not None else session_paths(root, kind)
+        for path in paths:
+            stat = sessions.stats[str(path)] if sessions is not None else path.stat()
+            if path.is_symlink() or datetime.fromtimestamp(stat.st_mtime, timezone.utc) < since:
                 continue  # messages are appended with their own time: an older file holds none newer
             counts["files"] += 1
-            messages += _file_messages(path, kind, parse, read_meta, since, rem_root, counts, owner)
+            if sessions is None:
+                messages += _file_messages(path, kind, parse, read_meta, since, rem_root, counts, owner)
+            else:
+                material = _material_window(sessions.filing[str(path)], since)
+                messages += _material_messages(material, rem_root, counts, owner)
     return sorted(messages, key=lambda m: (m["timestamp"], m["source"])), counts
 
 
 def _file_messages(path, kind, parse, read_meta, since, rem_root, counts, owner) -> list[dict]:
-    found, turns, held = [], [], []
-    with path.open("rb") as source:
+    material = _file_material(read_session(path), path, kind, parse, read_meta, since)
+    return _material_messages(material, rem_root, counts, owner)
+
+
+def _file_material(data: bytes, path, kind, parse, read_meta, since) -> dict:
+    messages, turns, skipped = [], [], []
+    counts = {"harness": 0, "unfamiliar": 0}
+    with io.BytesIO(data) as source:
         first = source.readline(1_000_000)
         try:
             meta = read_meta(json.loads(first))
         except (ValueError, UnicodeError, AttributeError, RemError):
-            return []
-        if meta.get("skip"):
-            return []  # the notebook's own model runs
+            return {"messages": [], "turns": [], "calls": [], "counts": counts, "skipped": []}
+        if meta.get("skip") or meta.get("subagent"):
+            return {"messages": [], "turns": [], "calls": [], "counts": counts, "skipped": []}
         offset = len(first)
         for line in source:
             at, offset = offset, offset + len(line)
@@ -119,36 +135,57 @@ def _file_messages(path, kind, parse, read_meta, since, rem_root, counts, owner)
             except (ValueError, UnicodeError, AttributeError, TypeError, RemError):
                 continue
             if item is SKIPPED or item is UNFAMILIAR:
-                counts["unfamiliar" if item is UNFAMILIAR else "harness"] += 1
+                key = "unfamiliar" if item is UNFAMILIAR else "harness"
+                counts[key] += 1
+                skipped.append((timestamp(row.get("timestamp") or meta.get("timestamp")), key))
                 continue
             if not item or item.get("role") != "user":
                 continue
-            turns.append(at)  # every typed message opens a turn, wherever it was typed
-            cwd = item.get("cwd") or meta.get("cwd") or ""
-            why = "no folder recorded" if not cwd else project_exclusion(Path(cwd))
-            if not why and rem_root and Path(cwd).resolve().is_relative_to(rem_root.resolve()):
-                why = "the notebook itself"
+            turns.append(at)
             session = item.get("session") or meta.get("id") or path.stem
-            message = {"source": f"{kind}:{session}:{at}", "tool": kind,
-                       # One spelling, so times from both tools compare as text.
-                       "timestamp": timestamp(item["timestamp"]).isoformat(),
-                       "cwd": cwd, "text": SECRET_SHAPES.sub(REDACTED, item["text"]),
-                       **({"input_scope": item["input_scope"]} if item.get("input_scope") else {})}
-            if why == CONTAINER:
-                held.append((at, message))
-            elif why:
-                counts["excluded"][why] = counts["excluded"].get(why, 0) + 1
-            else:
-                found.append(message)
-    return found + _attributed(path, kind, held, turns, owner, counts)
+            messages.append((at, {"source": session_source(kind, session, at, item["text"]), "tool": kind,
+                "timestamp": timestamp(item["timestamp"]).isoformat(),
+                "cwd": item.get("cwd") or meta.get("cwd") or "",
+                "text": KEY_SHAPES.sub(REDACTED, item["text"]),
+                **({"input_scope": item["input_scope"]} if item.get("input_scope") else {})}))
+    # Attribution used a second disk read: 256 s for filing alone (2026-10-21).
+    # Keep raw paths until map has created the project pages that own them.
+    return {"messages": messages, "turns": turns, "counts": counts, "skipped": skipped,
+            "calls": _raw_evidence(data, kind, "") if messages else []}
 
 
-def _attributed(path, kind, held, turns, owner, counts) -> list[dict]:
+def _material_window(material, since):
+    messages = [(at, message) for at, message in material["messages"] if timestamp(message["timestamp"]) >= since]
+    counts = {"harness": 0, "unfamiliar": 0}
+    for when, key in material["skipped"]:
+        counts[key] += when >= since
+    return {**material, "messages": messages, "turns": [at for at, _ in messages], "counts": counts}
+
+
+def _material_messages(material, rem_root, counts, owner) -> list[dict]:
+    found, held = [], []
+    for key, value in material["counts"].items():
+        counts[key] += value
+    for at, message in material["messages"]:
+        cwd = message["cwd"]
+        why = "no folder recorded" if not cwd else project_exclusion(Path(cwd))
+        if not why and rem_root and Path(cwd).resolve().is_relative_to(rem_root.resolve()):
+            why = "the notebook itself"
+        if why == CONTAINER or (why == "temporary execution directory" and owner.worktree(cwd)):
+            held.append((at, message))
+        elif why:
+            counts["excluded"][why] = counts["excluded"].get(why, 0) + 1
+        else:
+            found.append(message)
+    return found + _attributed(material["calls"], held, material["turns"], owner, counts)
+
+
+def _attributed(calls, held, turns, owner, counts) -> list[dict]:
     """Messages typed in a workspace, each moved to the project folder its session worked in."""
     if not held:
         return []
     container = held[0][1]["cwd"]
-    chosen = _choose(_evidence(path, kind, container, owner), turns)
+    chosen = _choose(_owned_evidence(calls, container, owner), turns)
     found = []
     for at, message in held:
         folder = chosen(at)
@@ -178,14 +215,24 @@ def _choose(calls: list[tuple[int, set, bool]], turns: list[int]):
 
 
 def _evidence(path: Path, kind: str, container: str, owner) -> list[tuple[int, set, bool]]:
-    """Every tool call and change of folder in one session file: (offset, project folders, opens next turn).
+    return _owned_evidence(_raw_evidence(read_session(path), kind, container), container, owner)
 
-    Only the calls, never their output: a path named in output is not a place
-    the session worked. One call counts once per folder, however often it names it.
-    """
+
+def _owned_evidence(calls, container, owner) -> list[tuple[int, set, bool]]:
+    found = []
+    for at, paths, relative, ahead in calls:
+        paths = paths | {os.path.normpath(os.path.join(container, path)) for path in relative}
+        folders = {owner(path, container) for path in paths} - {None}
+        if folders:
+            found.append((at, folders, ahead))
+    return found
+
+
+def _raw_evidence(data: bytes, kind: str, container: str) -> list[tuple]:
+    """Tool-named paths with byte offsets and turn-context direction, before ownership."""
     calls, here = [], container
     markers = CALL_MARKERS[kind]
-    with path.open("rb") as source:
+    with io.BytesIO(data) as source:
         offset = 0
         for line in source:
             at, offset = offset, offset + len(line)
@@ -199,9 +246,12 @@ def _evidence(path: Path, kind: str, container: str, owner) -> list[tuple[int, s
             if not named:
                 continue
             texts, here, ahead = named
-            folders = {owner(p, container) for text in texts for p in _paths(text, here)} - {None}
-            if folders:
-                calls.append((at, folders, ahead))
+            paths = {p for text in texts for p in _paths(text, here)}
+            relative = {p for p in paths if not here and not os.path.isabs(p)}
+            if kind == "claude-code" and not here:
+                relative.add("")  # Its missing cwd is the held message's container, resolved later.
+            if paths or relative:
+                calls.append((at, paths - relative, relative, ahead))
     return calls
 
 
@@ -233,25 +283,78 @@ def _paths(text: str, here: str) -> set[str]:
     """Absolute paths named in a call, and `cd` / `git -C` / `workdir` targets resolved against `here`."""
     named = {m.group(1) for m in ABSOLUTE.finditer(text)}
     named |= {os.path.join(here, os.path.expanduser(m.group(1))) for m in MOVED.finditer(text)}
-    return {os.path.normpath(os.path.expanduser(p)) for p in named if len(p) < 4096}
+    return {os.path.normpath(os.path.expanduser(p)) for p in named if len(p) < 4096 and nameable(p)}
 
 
 class _Owners:
-    """A path's deepest project folder inside a workspace: a page's folder, or one with its own `.git`."""
+    """A path's project folder, following worktrees home or to a page named by their work."""
 
     def __init__(self, folders: dict, rem_root: Path | None):
-        self.folders, self.cache = folders, {}
+        self.folders, self.cache, self.worktrees, self.markers = folders, {}, {}, {}
         self.rem = str(rem_root.resolve()) if rem_root else ""
 
     def __call__(self, path: str, container: str) -> str | None:
+        worktree = self.worktree(path)
+        if worktree:
+            return worktree
         if not path.startswith(container.rstrip("/") + "/"):
             return None  # the workspace itself, or outside it: no evidence
         if path not in self.cache:
-            if path in self.folders or os.path.exists(os.path.join(path, ".git")):
+            if path in self.folders or is_repository(path):
                 self.cache[path] = path if self._usable(path) else None
             else:
                 self.cache[path] = self(os.path.dirname(path), container)
         return self.cache[path]
+
+    def worktree(self, path: str) -> str | None:
+        if path not in self.worktrees:
+            self.worktrees[path] = self._worktree(Path(path))
+        return self.worktrees[path]
+
+    def _worktree(self, path: Path) -> str | None:
+        for folder in (path, *path.parents):
+            git = folder / ".git"
+            if self._marker(folder) == "file":
+                match = re.fullmatch(r"gitdir:\s*(.+?)\s*", git.read_text(errors="replace"))
+                gitdir = Path(os.path.normpath(folder / match[1])) if match else git
+                if gitdir.parent.name != "worktrees" or gitdir.parent.parent.name != ".git":
+                    return None
+                repo = gitdir.parent.parent.parent
+                head = gitdir / "HEAD"
+                ref = head.read_text(errors="replace").strip() if head.is_file() else ""
+                branch = ref.removeprefix("ref: refs/heads/") if ref.startswith("ref: refs/heads/") else ""
+                named = self._named_owner([folder.name, branch], repo.name)
+                return named or (str(repo) if repo.is_dir() and self._usable(str(repo))
+                                 and (str(repo) in self.folders or is_repository(repo)) else None)
+            if self._marker(folder) == "dir":
+                return None
+        temporary = re.match(r"^/(?:private/)?(?:tmp/|var/folders/)(.*)", str(path))
+        if temporary and not path.exists():
+            # 2026-10-20: pruned worktrees leave their task name in recorded paths.
+            return self._named_owner(Path(temporary[1]).parts)
+        return None
+
+    def _marker(self, folder: Path) -> str:
+        """Whether a folder holds a .git file, a .git folder, or neither; asked once per folder.
+
+        Every path a session named walked its parents with two stats each: 450 s of a
+        20-minute fresh-map extract on 37,742 paths that share a few hundred folders (2026-10-20).
+        """
+        if folder not in self.markers:
+            git = folder / ".git"
+            self.markers[folder] = ("file" if git.is_file() else "dir") if is_repository(folder) else ""
+        return self.markers[folder]
+
+    def _named_owner(self, names, repo_name="") -> str | None:
+        for folder in sorted(self.folders):
+            name = Path(folder).name
+            if len(name) < 4 or name.casefold() == repo_name.casefold():
+                continue
+            token = rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])"
+            if any(re.search(token, value, re.IGNORECASE) for value in names):
+                if Path(folder).is_dir() and self._usable(folder):
+                    return folder
+        return None
 
     def _usable(self, folder: str) -> bool:
         inside_rem = self.rem and (folder == self.rem or folder.startswith(self.rem + "/"))
@@ -297,36 +400,44 @@ def stored(root: Path, record: str) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def retain_cited_sessions(root: Path, items: list[dict], cited: set[str]) -> None:
+def retain_cited_sessions(root: Path, items: list[dict], cited: set[str], *, replace: bool = False) -> None:
     """Keep only cited inputs from an explicit investigation's live session scan."""
     for item in items:
         source, body = item.get("source"), item.get("text")
         if (source not in cited or item.get("role") != "user"
                 or not isinstance(source, str)
-                or not re.fullmatch(r"(?:codex|claude-code):[^\s:]+:\d+", source)
+                or not parse_session_source(source)
                 or not isinstance(body, str)):
             continue
-        text = SECRET_SHAPES.sub(REDACTED, body)
+        text = KEY_SHAPES.sub(REDACTED, body)
         path = state_path(root, "session-sources/" + hashlib.sha256(source.encode()).hexdigest() + ".json")
         previous = read_json(path, {})
-        if previous and (previous.get("source") != source or previous.get("text") != text):
+        if previous and not replace and (previous.get("source") != source or previous.get("text") != text):
             raise RemError("Retained session citation has conflicting content")
-        if not previous:
+        if not previous or replace:
             write_json(path, {"source": source, "text": text, "timestamp": item.get("timestamp") or "",
                               "input_scope": item.get("input_scope") or ""})
 
 
-def retained_session_context(root: Path, source: str) -> dict | None:
-    """A cited original unavailable in the mapped archive, from the accepted run."""
-    from .reader_model import PRIVATE
-    if not re.fullmatch(r"(?:codex|claude-code):[^\s:]+:\d+", source):
+def retained_session(root: Path, source: str) -> dict | None:
+    """The full, retained owner input for a citation; never an assistant reply."""
+    if not parse_session_source(source):
         return None
     path = state_path(root, "session-sources/" + hashlib.sha256(source.encode()).hexdigest() + ".json")
     saved = read_json(path, {})
     body = saved.get("text")
-    if (saved.get("source") != source or not isinstance(body, str)
-            or SECRET_SHAPES.search(body) or PRIVATE.search(body)):
+    if saved.get("source") != source or not isinstance(body, str) or KEY_SHAPES.search(body):
         return None
+    return saved
+
+
+def retained_session_context(root: Path, source: str, private: bool = False) -> dict | None:
+    """A cited original unavailable in the mapped archive, from the accepted run."""
+    from .reader_model import PRIVATE
+    saved = retained_session(root, source)
+    if saved is None or (PRIVATE.search(saved["text"]) and not private):
+        return None
+    body = saved["text"]
     excerpt = body.strip()[:4_096]
     return {"excerpt": excerpt, "truncated": len(body.strip()) > len(excerpt),
             "time": saved.get("timestamp") or "", "sender": "", "thread": "",
@@ -351,7 +462,7 @@ def _keep_newest(messages: list[dict], cap: int) -> tuple[list[dict], int]:
 
 def extract(root: Path, subscriptions: dict, *, since: datetime | None = None, full: bool = False,
             days: int = LOOKBACK_DAYS, now: datetime | None = None, recent_days: int = RECENT_DAYS,
-            lock_held: bool = False, create_pages: bool = True) -> dict:
+            lock_held: bool = False, create_pages: bool = True, sessions=None) -> dict:
     """Refresh every project page's material; return counts, never message text.
 
     With no `since`, the first extraction reads `days` back and every later one
@@ -360,10 +471,12 @@ def extract(root: Path, subscriptions: dict, *, since: datetime | None = None, f
     A folder with messages and no page gets the map's page if its newest message
     is within `recent_days`; older ones stay listed as `unmapped`. Init passes
     `create_pages=False` after showing its map so unmatched folders remain
-    candidates instead of silently changing the project count. `lock_held`
+    candidates instead of silently changing the project count. The map itself
+    extracts the full window with page creation first: the owner's client repo
+    was missing because its sessions began in a workspace container. `lock_held`
     says the caller already holds the maintenance lock the new pages need.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or (sessions.now if sessions is not None else datetime.now(timezone.utc))
     notebook = Notebook(root)
     base = _private_dir(state_path(root, "projects"))
     index = read_json(base / "index.json", {})
@@ -371,10 +484,10 @@ def extract(root: Path, subscriptions: dict, *, since: datetime | None = None, f
         previous = index.get("extracted_at")
         since = (timestamp(previous) - OVERLAP) if previous and not full else now - timedelta(days=days)
     folders = page_folders(notebook)
-    messages, counts = session_messages(subscriptions, since=since, rem_root=root, folders=folders)
-    created = (_new_pages(root, _unmapped(messages, folders), now - timedelta(days=recent_days), lock_held)
-               if create_pages else [])
-    if created:
+    messages, counts = session_messages(subscriptions, since=since, rem_root=root, folders=folders, sessions=sessions)
+    filed_rows, created = (_new_pages(root, _unmapped(messages, folders), now - timedelta(days=recent_days), lock_held)
+                           if create_pages else ([], []))
+    if create_pages:
         folders = page_folders(notebook)
     by_page = {}
     for message in messages:
@@ -393,7 +506,9 @@ def extract(root: Path, subscriptions: dict, *, since: datetime | None = None, f
         from .store import refresh_safely
         indexed = refresh_safely(root)
     return {"since": since.isoformat(), "files_read": counts["files"], "messages": len(messages),
-            "pages": pages, "created": created, "workspace": workspace, "unmapped": index["unmapped"],
+            "pages": pages, "created": created, "filed_rows": filed_rows,
+            "conflicts": sorted({source for page in pages for source in page["conflicts"]}),
+            "workspace": workspace, "unmapped": index["unmapped"],
             "excluded": counts["excluded"], "harness_blocks_skipped": counts["harness"],
             "unfamiliar_skipped": counts["unfamiliar"], "store": indexed}
 
@@ -414,16 +529,18 @@ def _unmapped(messages: list[dict], folders: dict) -> list[dict]:
             for row in sorted(rows.values(), key=lambda r: r["last"], reverse=True)]
 
 
-def _new_pages(root: Path, unmapped: list[dict], cutoff: datetime, lock_held: bool) -> list[str]:
-    """The map's page for each folder active since `cutoff` that has none; returns the records made.
+def _new_pages(root: Path, unmapped: list[dict], cutoff: datetime, lock_held: bool) -> tuple[list[dict], list[str]]:
+    """File folders active since `cutoff`; return their rows and the records newly made.
 
     Made by the map's own code (`map.project_groups`, `map.file_project`), so a
     page is the stub, the record name and the worktree-joins-its-repository
-    grouping `co rem init` would have given it.
+    grouping `co rem init` would have given it. Return the counts and paths too:
+    the map needs to list pages found only through attributed workspace messages
+    before it archives pages it thinks are no longer used.
     """
     recent = [row for row in unmapped if timestamp(row["last"]) >= cutoff]
     if not recent:
-        return []
+        return [], []
     from .map import file_project, project_groups
     from .scan import _repo_identity
     rows = []
@@ -432,22 +549,37 @@ def _new_pages(root: Path, unmapped: list[dict], cutoff: datetime, lock_held: bo
         rows.append({"path": row["path"], "sessions": row["sessions"], "turns": row["messages"],
                      "first": row["first"][:10],
                      "last": row["last"][:10], "repo": repo.get("toplevel", ""), "origin": repo.get("origin", "")})
-    created = []
+    filed, created = [], []
     with nullcontext() if lock_held else maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         notebook = Notebook(root)
         for identity, group in project_groups(rows).items():
             record, made = file_project(notebook, identity, group, refresh=False)
+            filed.append({**group, "record": record})
             if made:
                 created.append(record)
-    return created
+    return filed, created
 
 
 def _merge(root: Path, record: str, new: list[dict], *, full: bool, now: datetime) -> dict:
     folder = _private_dir(_folder(root, record))
     state = page_state(root, record)
     old = [] if full else stored(root, record)
-    seen = {m["source"] for m in old}
-    added = [m for m in new if m["source"] not in seen]
+    seen = {m["source"]: m["text"] for m in old}
+    added, conflicts = [], set()
+    for message in new:
+        source, text = message["source"], message["text"]
+        if source in seen:
+            if seen[source] != text:
+                conflicts.add(source)
+            continue
+        parsed = parse_session_source(source)
+        if parsed and parsed[0] == "codex":
+            kind, session, offset = parsed
+            legacy = f"{kind}:{session}:{offset}"
+            if source != legacy and seen.get(legacy) == text:
+                continue
+        seen[source] = text
+        added.append(message)
     merged = sorted(old + added, key=lambda m: (m["timestamp"], m["source"]))
     merged, dropped = _keep_newest(merged, MAX_STORED_CHARS)
     if added or full or not (folder / "messages.md").is_file():
@@ -463,7 +595,7 @@ def _merge(root: Path, record: str, new: list[dict], *, full: bool, now: datetim
         "extracted_at": now.isoformat()})
     state.setdefault("written_through", "")
     write_json(folder / "state.json", state)
-    return {"record": record, "added": len(added), "messages": len(merged),
+    return {"record": record, "added": len(added), "messages": len(merged), "conflicts": sorted(conflicts),
             "last_activity": state["last_activity"], "written_through": state["written_through"]}
 
 

@@ -123,7 +123,9 @@ class MicrosoftCalendar:
         token = self._get_access_token()
         headers = {
             "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
+            # As Outlook: co rem asks for times in the owner's zone (Prefer: outlook.timezone).
+            **kwargs.pop("headers", {}),
         }
 
         url = f"{self.GRAPH_API_URL}{endpoint}"
@@ -329,6 +331,7 @@ class MicrosoftCalendar:
             f"Event: {subject}",
             f"Start: {self._format_datetime(start)}",
             f"End: {self._format_datetime(end)}",
+            f"Description: {body}",
             f"Location: {location}",
             f"Meeting: {meeting_url}",
         ]

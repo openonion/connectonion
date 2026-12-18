@@ -63,17 +63,22 @@ def claude_slug(cwd: Path) -> str:
 
 
 def find_session(cwd: Path, agent: str = None) -> tuple[str, Path]:
-    """The current session for `cwd`: (agent, path). `agent` is codex, claude or None for either."""
+    """The current session for `cwd`: (agent, path). `agent` is one of AGENTS, or None for any."""
+    from . import other_agents
     cwd = Path(cwd).resolve()
     found = []
     if agent in (None, "codex"):
         found += [("codex", p) for p in _codex_candidates(cwd)]
     if agent in (None, "claude"):
         found += [("claude", p) for p in _claude_candidates(cwd)]
+    for other in other_agents.AGENTS:
+        if agent in (None, other):
+            found += [(other, p) for p in other_agents.candidates(other, cwd)[:1]]
     if not found:
         where = {"codex": f"{codex_home() / 'sessions'} (cwd {cwd})",
-                 "claude": str(Path.home() / ".claude" / "projects" / claude_slug(cwd))}
-        looked = "; ".join(where[a] for a in (["codex", "claude"] if agent is None else [agent]))
+                 "claude": str(Path.home() / ".claude" / "projects" / claude_slug(cwd)),
+                 **{a: other_agents.NAMES[a] for a in other_agents.AGENTS}}
+        looked = "; ".join(where[a] for a in (list(where) if agent is None else [agent]))
         raise SessionNotFound(f"No coding-agent session found for {cwd}. Looked in: {looked}")
     # The live session is the one being written to right now.
     return max(found, key=lambda item: item[1].stat().st_mtime)
@@ -111,6 +116,9 @@ def _claude_candidates(cwd: Path) -> list[Path]:
 
 def read_turns(agent: str, path: Path) -> list[dict]:
     """The whole conversation, oldest first: {role: user|assistant, text, timestamp}."""
+    from . import other_agents
+    if agent in other_agents.AGENTS:
+        return other_agents.turns(agent, path)
     parse = _codex_turn if agent == "codex" else _claude_turn
     turns, goals = [], set()
     with Path(path).open(encoding="utf-8") as f:
@@ -125,79 +133,40 @@ def read_turns(agent: str, path: Path) -> list[dict]:
     return turns
 
 
-# A tool's output longer than this keeps its start and end: a file dump is rarely what is asked about.
-OUTPUT_CHARS = 3_000
-
-
-def transcript(agent: str, path: Path, since: str = "", until: str = "") -> str:
-    """The session as plain text, oldest first: what the person typed, what the AI said, and every
-    tool call with its output. Reasoning is left out.
-
-    This is the copy an automatic answer sends (replies.answer_automatically): the brief carries
-    what was said, but a requirement can live only in a tool call (study B, T3, 2026-10-11).
-    `since` and `until` bound it to the handed-off messages, up to when the handoff was sent."""
-    parts = []
-    with Path(path).open(encoding="utf-8") as f:
-        for line in f:
-            row = json.loads(line) if line.strip() else {}
-            when = row.get("timestamp", "")
-            if not when or (since and _moment(when) < _moment(since)) or (until and _moment(when) > _moment(until)):
-                continue
-            parts += [f"[{when[:19]}] {who}:\n{_clip(text)}" for who, text in
-                      (_codex_parts(row) if agent == "codex" else _claude_parts(row))]
-    return "\n\n".join(parts) + "\n"
-
-
-def _claude_parts(row: dict) -> list[tuple[str, str]]:
-    turn = _claude_turn(row)
-    if turn:
-        return [(turn["role"], turn["text"])]
-    content = (row.get("message") or {}).get("content")
-    if row.get("type") not in ("user", "assistant") or row.get("isSidechain") or not isinstance(content, list):
-        return []
-    parts = []
-    for part in content:
-        if not isinstance(part, dict):
-            continue
-        if part.get("type") == "tool_use":
-            parts.append((f"tool call {part.get('name')}", json.dumps(part.get("input"), ensure_ascii=False)))
-        elif part.get("type") == "tool_result":
-            output = part.get("content")
-            parts.append(("tool output", _text(output) if isinstance(output, list) else str(output)))
-    return parts
-
-
-def _codex_parts(row: dict) -> list[tuple[str, str]]:
-    turn = _codex_turn(row)
-    if turn:
-        return [(turn["role"], turn["text"])]
-    payload = (row.get("payload") or {}) if row.get("type") == "response_item" else {}
-    if payload.get("type") in ("function_call", "custom_tool_call"):
-        return [(f"tool call {payload.get('name')}", str(payload.get("arguments") or payload.get("input") or ""))]
-    if payload.get("type") in ("function_call_output", "custom_tool_call_output"):
-        return [("tool output", str(payload.get("output") or ""))]
-    return []
-
-
-def _clip(text: str) -> str:
-    half = OUTPUT_CHARS // 2
-    return text if len(text) <= OUTPUT_CHARS else f"{text[:half]}\n[… {len(text) - OUTPUT_CHARS:,} characters …]\n{text[-half:]}"
+# Claude Code records a message typed while it is busy twice: queued, then delivered.
+REPEAT_WITHIN = 600   # seconds
 
 
 def exchanges(turns: list[dict]) -> list[dict]:
-    """Each user message with the AI text that followed it: {at, user, ai}."""
+    """Each user message with the AI text that followed it: {at, user, ai, final, steps}. ``ai`` is all of
+    it; ``final`` is the reply the person read at the end, after ``steps`` running remarks between tools.
+    A turn the person cut short by typing ends on a remark like "Tests first:"; the last one that is not
+    a lead-in stands for it then."""
     found = []
     for turn in turns:
-        if turn["role"] == "user":
-            found.append({"at": turn["timestamp"], "user": turn["text"], "ai": ""})
-        elif found:
-            found[-1]["ai"] = (found[-1]["ai"] + "\n\n" + turn["text"]).strip()
+        if turn["role"] == "user" and not _repeat(found, turn):
+            found.append({"at": turn["timestamp"], "user": turn["text"], "ai": "", "final": "", "steps": 0})
+        elif turn["role"] == "assistant" and found:
+            last = found[-1]
+            last["steps"] += bool(last["ai"])
+            last["ai"] = (last["ai"] + "\n\n" + turn["text"]).strip()
+            if not last["final"] or not turn["text"].endswith((":", "：")):
+                last["final"] = turn["text"]
     return found
+
+
+def _repeat(found: list[dict], turn: dict) -> bool:
+    if not found or found[-1]["user"] != turn["text"] or not (found[-1]["at"] and turn["timestamp"]):
+        return False
+    return abs((_moment(turn["timestamp"]) - _moment(found[-1]["at"])).total_seconds()) < REPEAT_WITHIN
 
 
 def find_by_id(ref: str) -> tuple[str, Path]:
     """A session named by path, Codex thread id or Claude Code session id."""
+    from . import other_agents
     path = Path(ref).expanduser()
+    if path.is_file() and other_agents.kind_of(path):
+        return other_agents.kind_of(path), path.resolve()
     if path.is_file():
         with path.open(encoding="utf-8") as f:
             first = json.loads(f.readline() or "{}")
@@ -261,6 +230,10 @@ def places(agent: str, path: Path) -> list[tuple[Path, str, str]]:
     every `turn_context`, but a session started above the repositories works in them
     through each command's `workdir`.
     """
+    from . import other_agents
+    if agent in other_agents.AGENTS:
+        where = other_agents.folder(agent, path)
+        return [(where, "", "")] if where else []
     last = {}
     with Path(path).open(encoding="utf-8") as f:
         for line in f:
@@ -323,7 +296,12 @@ def _branch_of(git, commit: str) -> str:
 
 
 def code_for(agent: str, path: Path, limit: int = 3, since: str = "") -> list[dict]:
-    """The repositories the session worked in, most recent first, one entry per repository and commit.
+    """The repositories the session worked in, most recent first, one entry per repository and commit."""
+    return [code for code, _ in code_with_folders(agent, path, limit, since)]
+
+
+def code_with_folders(agent: str, path: Path, limit: int = 3, since: str = "") -> list[tuple[dict, Path]]:
+    """code_for, with the local folder of each, which never leaves this machine.
 
     `since` (the first handed-off message's time) leaves out folders the session only worked in
     before it: with --since, the other work earlier in the session is not the recipient's."""
@@ -332,9 +310,47 @@ def code_for(agent: str, path: Path, limit: int = 3, since: str = "") -> list[di
         if since and _moment(when) < _moment(since):
             continue
         code = code_at(folder, branch, when)
-        if code and all((c["repository"], c["commit"]) != (code["repository"], code["commit"]) for c in found):
-            found.append(code)
+        if code and all((c["repository"], c["commit"]) != (code["repository"], code["commit"]) for c, _ in found):
+            found.append((code, Path(folder)))
     return found[:limit]
+
+
+def code_patch(folder: Path, code: dict) -> dict | None:
+    """What the recipient cannot fetch (#2469): commits on no remote, as `git format-patch` text, and
+    changes not committed, as a diff (new files included). None when everything is pushed."""
+    if code["pushed"] and not code["uncommitted"]:
+        return None
+    git = lambda *args, ok=(0,): _git_out(folder, args, ok)
+    base = ""
+    if not code["pushed"] and code["repository"]:
+        oldest = git("rev-list", "--reverse", code["commit"], "--not", "--remotes").split()[:1]
+        # Nothing on the remote yet: the oldest unpushed commit is the root, which has no parent.
+        base = git("rev-parse", "--verify", "-q", f"{oldest[0]}^", ok=(0, 1)).strip() if oldest else code["commit"]
+    commits = "" if code["pushed"] else git("format-patch", "--stdout", "--binary",
+                                             *([f"{base}..{code['commit']}"] if base else ["--root", code["commit"]]))
+    changes = git("diff", "--binary", code["commit"]) if code["uncommitted"] else ""
+    untracked = git("ls-files", "--others", "--exclude-standard").splitlines() if code["uncommitted"] else []
+    for new in [f for f in untracked if not BYTECODE.search(f)]:   # a repo with no .gitignore keeps its .pyc
+        changes += git("diff", "--binary", "--no-index", "/dev/null", new, ok=(0, 1))
+    return {"name": Path(folder).name, "base": base or (code["commit"] if code["pushed"] else ""),
+            "commits": commits, "changes": changes}
+
+
+BYTECODE = re.compile(r"(^|/)__pycache__/|\.py[co]$")
+
+
+def _git_out(folder: Path, args: tuple, ok: tuple) -> str:
+    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True)
+    if done.returncode not in ok:
+        raise RuntimeError(f"git {' '.join(args)} failed in {folder}: {done.stderr.strip()}")
+    return done.stdout
+
+
+def patch_digest(patch: dict) -> dict:
+    """What the sealed bundle records about a patch that travels beside it, so accept can check it."""
+    import hashlib
+    body = json.dumps(patch, sort_keys=True).encode()
+    return {"sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)}
 
 
 def _moment(stamp: str) -> datetime:
@@ -346,12 +362,43 @@ def titles(agent: str, path: Path) -> dict[str, str]:
 
     So a handoff can say what #1043 is without fetching anything, even for a private repository."""
     found = {}
+    if agent not in ("codex", "claude", "droid"):   # the others keep tool output elsewhere, or not at all
+        return found
     with Path(path).open(encoding="utf-8") as f:
         for line in f:
             if '"title' in line or "title:" in line or "\\t" in line:
                 for output in _tool_outputs(json.loads(line)):
                     found.update(_titles_in(_unescaped(output)))
     return found
+
+
+# What a session read that is the sender's own and not the work: every leak on 2026-10-14 came from
+# an AI reply quoting one of them.
+READS = {"mail": re.compile(r"\bco (?:gmail|outlook|email|inbox)\b|Gmail__|search_threads|get_thread|\bgws gmail\b"),
+         "co rem pages": re.compile(r"\bco rem\b|\.co/rem\b")}
+
+
+def reads_private(agent: str, path: Path) -> list[str]:
+    """Which of READS the session's tool calls touched, from the calls themselves, not what anyone said."""
+    found = set()
+    if agent not in ("codex", "claude", "droid"):
+        return []
+    with Path(path).open(encoding="utf-8") as f:
+        for line in f:
+            if "tool_use" in line or "function_call" in line or "custom_tool_call" in line:
+                calls = re.sub(r'\\?"\s*,\s*\\?"', " ", " ".join(_tool_calls(json.loads(line))))   # ["co", "rem"]
+                found |= {what for what, pattern in READS.items() if pattern.search(calls)}
+    return sorted(found, key=list(READS).index)
+
+
+def _tool_calls(row: dict) -> list[str]:
+    payload = row.get("payload") or {}
+    if payload.get("type") in ("function_call", "custom_tool_call", "local_shell_call"):
+        return [json.dumps(payload.get("arguments") or payload.get("input") or payload.get("action") or "")
+                + " " + str(payload.get("name", ""))]
+    content = (row.get("message") or {}).get("content")
+    return [part.get("name", "") + " " + json.dumps(part.get("input")) for part in content
+            if isinstance(part, dict) and part.get("type") == "tool_use"] if isinstance(content, list) else []
 
 
 def _tool_outputs(row: dict) -> list[str]:

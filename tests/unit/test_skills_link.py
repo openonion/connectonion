@@ -5,12 +5,12 @@ Tests cover:
 - idempotence (re-running reports "already linked", does not duplicate)
 - a directory the user owns is never silently destroyed
 - --force replaces it
-- a symlink to another live install is kept (unless --force)
-- a dangling symlink is repointed so upgrades do not leave broken skills
+- a stale symlink pointing elsewhere is repointed
 - the packaged skills all carry the frontmatter the tools read
 """
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -46,6 +46,15 @@ class TestBundledSkills:
             assert fm.get("name"), f"{name}: missing frontmatter name"
             assert fm.get("description"), f"{name}: missing frontmatter description"
 
+    def test_every_bundled_skill_is_readable_as_yaml(self):
+        import yaml
+
+        for name in bundled_names():
+            text = (BUNDLED_SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
+            metadata = yaml.safe_load(text.split("---", 2)[1])
+            assert metadata["name"] == name
+            assert isinstance(metadata["description"], str) and metadata["description"]
+
     def test_frontmatter_name_matches_directory(self):
         for name in bundled_names():
             fm = parse_frontmatter((BUNDLED_SKILLS / name / "SKILL.md").read_text(encoding="utf-8"))
@@ -56,6 +65,26 @@ class TestBundledSkills:
 
 
 class TestSkillsLink:
+
+    def test_link_missing_never_replaces_a_user_directory(self, targets, tmp_path, monkeypatch, capsys):
+        bundled = tmp_path / "bundled"
+        source = bundled / "silver-fox"
+        source.mkdir(parents=True)
+        (source / "SKILL.md").write_text("Bundled instructions", encoding="utf-8")
+        monkeypatch.setattr(skills_commands, "BUNDLED_SKILLS", bundled)
+        mine = targets[0] / "silver-fox"
+        mine.mkdir(parents=True)
+        (mine / "SKILL.md").write_text("My own instructions", encoding="utf-8")
+        inode = mine.stat().st_ino
+
+        assert skills_commands.link_missing() == ["silver-fox"]
+
+        assert mine.is_dir() and not mine.is_symlink()
+        assert mine.stat().st_ino == inode
+        assert (mine / "SKILL.md").read_text(encoding="utf-8") == "My own instructions"
+        assert (targets[1] / "silver-fox" / "SKILL.md").read_text(encoding="utf-8") == "Bundled instructions"
+        assert skills_commands.link_missing() == []
+        assert capsys.readouterr().out == ""
 
     def test_links_every_skill_into_every_target(self, targets):
         handle_skills_link()
@@ -106,50 +135,55 @@ class TestSkillsLink:
         assert (mine / "SKILL.md").read_text() != "my own version"
 
     @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
-    def test_keeps_a_symlink_to_another_live_install(self, targets, tmp_path, capsys):
-        """co init from a throwaway venv must not steal links from a live install (#2390)."""
-        other_install = tmp_path / "other-venv" / "site-packages" / "connectonion" / "useful_skills" / "co-browser"
-        other_install.mkdir(parents=True)
-        (other_install / "SKILL.md").write_text("other install")
-        link = targets[0] / "co-browser"
-        link.parent.mkdir(parents=True)
-        link.symlink_to(other_install, target_is_directory=True)
-
-        handle_skills_link()
-
-        assert link.resolve() == other_install.resolve()
-        assert (link / "SKILL.md").read_text() == "other install"
-        assert "other install kept" in capsys.readouterr().out
-
     @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
-    def test_force_repoints_a_live_other_install(self, targets, tmp_path):
-        other_install = tmp_path / "other-venv" / "co-browser"
-        other_install.mkdir(parents=True)
-        (other_install / "SKILL.md").write_text("other install")
+    def test_the_next_command_repairs_a_link_left_by_a_deleted_venv(self, targets, tmp_path, monkeypatch, capsys):
+        """co init from a throwaway venv took the links; deleting the venv must not leave them broken (#2390)."""
+        bundled = tmp_path / "bundled"
+        source = bundled / "silver-fox"
+        source.mkdir(parents=True)
+        (source / "SKILL.md").write_text("Bundled instructions", encoding="utf-8")
+        monkeypatch.setattr(skills_commands, "BUNDLED_SKILLS", bundled)
+        venv_copy = tmp_path / "throwaway-venv/site-packages/connectonion/useful_skills/silver-fox"
+        venv_copy.mkdir(parents=True)
+        (venv_copy / "SKILL.md").write_text("venv instructions", encoding="utf-8")
+        link = targets[0] / "silver-fox"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(venv_copy, target_is_directory=True)
+        shutil.rmtree(tmp_path / "throwaway-venv")
+
+        assert skills_commands.link_missing() == ["silver-fox", "silver-fox"]
+
+        assert (link / "SKILL.md").read_text(encoding="utf-8") == "Bundled instructions"
+        assert capsys.readouterr().out == ""
+
+    def test_repairs_a_dangling_symlink_from_a_removed_install(self, targets, tmp_path):
+        """An upgrade that moves the package must not leave a dangling link."""
+        stale_source = tmp_path / "old-install" / "co-browser"
+        stale_source.mkdir(parents=True)
+        (stale_source / "SKILL.md").write_text("stale")
         link = targets[0] / "co-browser"
         link.parent.mkdir(parents=True)
-        link.symlink_to(other_install, target_is_directory=True)
-
-        handle_skills_link(force=True)
-
-        assert link.resolve() == (BUNDLED_SKILLS / "co-browser").resolve()
-
-    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
-    def test_repoints_a_dangling_symlink(self, targets, tmp_path):
-        """An upgrade that removed the old package must not leave a dangling link."""
-        gone = tmp_path / "deleted-install" / "co-browser"
-        gone.mkdir(parents=True)
-        (gone / "SKILL.md").write_text("gone")
-        link = targets[0] / "co-browser"
-        link.parent.mkdir(parents=True)
-        link.symlink_to(gone, target_is_directory=True)
-        # Remove the old install after the link exists — the common upgrade case.
-        import shutil
-        shutil.rmtree(gone.parent)
+        link.symlink_to(stale_source, target_is_directory=True)
+        (stale_source / "SKILL.md").unlink()
+        stale_source.rmdir()
 
         handle_skills_link()
 
         assert link.resolve() == (BUNDLED_SKILLS / "co-browser").resolve()
+
+    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    def test_refreshes_a_bundled_link_even_when_the_old_install_still_exists(self, targets, tmp_path):
+        previous = tmp_path / "old-install/site-packages/connectonion/useful_skills/co-browser"
+        previous.mkdir(parents=True)
+        (previous / "SKILL.md").write_text("old bundled instructions")
+        link = targets[0] / "co-browser"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(previous, target_is_directory=True)
+
+        handle_skills_link()
+
+        assert link.resolve() == (BUNDLED_SKILLS / "co-browser").resolve()
+        assert (previous / "SKILL.md").read_text() == "old bundled instructions"
 
     def test_reports_both_targets(self, targets, capsys):
         handle_skills_link()
@@ -194,3 +228,59 @@ def test_a_tool_that_is_not_installed_is_never_created(capsys):
     assert (claude / "skills" / "co-browser" / "SKILL.md").exists()
     assert not (Path.home() / ".codex").exists()
     assert "no .codex, skipped" in capsys.readouterr().out
+
+
+def test_discord_skill_ships_links_and_is_discoverable(targets):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+    import json
+
+    runner = CliRunner()
+    assert "co-discord" in bundled_names()
+    for _ in range(2):
+        result = runner.invoke(app, ["skills", "link", "--only", "co-discord"])
+        assert result.exit_code == 0, result.output
+        assert "--force" not in result.stdout
+    for root in targets:
+        assert [p.name for p in root.iterdir()] == ["co-discord"]
+        skill = (root / "co-discord" / "SKILL.md").read_text()
+        assert "Discord" in parse_frontmatter(skill)["description"]
+        assert "co discord inbox --dm" in skill
+        assert "co discord receive" in skill
+    found = runner.invoke(app, ["skills", "discover", "--no-save", "--json"])
+    assert {s["source"] for s in json.loads(found.stdout)["skills"] if s["name"] == "co-discord"} == {"codex", "claude"}
+
+
+def test_unknown_skill_selection_writes_nothing(targets):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+
+    result = CliRunner().invoke(app, ["skills", "link", "--only", "../bad"])
+    assert result.exit_code == 2
+    assert all(not p.exists() for p in targets)
+
+
+def test_copy_discord_uses_same_skill_as_link(tmp_path, monkeypatch):
+    from connectonion.cli.commands.copy_commands import handle_copy
+
+    monkeypatch.chdir(tmp_path)
+    handle_copy(["co-discord"])
+    source = BUNDLED_SKILLS / "co-discord" / "SKILL.md"
+    assert (tmp_path / ".co/skills/co-discord/SKILL.md").read_bytes() == source.read_bytes()
+
+
+def test_list_does_not_call_permission_warnings_broken_links(monkeypatch, capsys):
+    from importlib import import_module
+
+    skills = import_module("connectonion.useful_plugins.skills")
+
+    monkeypatch.setattr(skills, "_discover_all_skills", lambda: [])
+    monkeypatch.setattr(skills, "find_skill_problems", lambda: [
+        ("claude-user", "demo", "Claude Code allowed-tools permissions are not auto-approved by ConnectOnion"),
+        ("user", "missing", "broken symlink"),
+    ])
+    skills_commands.handle_skills_list()
+    output = capsys.readouterr().out
+    assert "2 skill warnings" in output
+    assert "2 broken link" not in output
+    assert "allowed-tools" in output and "broken symlink" in output

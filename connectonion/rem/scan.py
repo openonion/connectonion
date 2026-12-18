@@ -7,8 +7,10 @@ correspondent is a person, a company's notices, or an event mailer is a
 judgement the Skill makes; this only hands it the signals.
 """
 
+import threading
 import collections
 import html
+import io
 import json
 import os
 import re
@@ -18,13 +20,13 @@ from pathlib import Path
 
 from .files import RemError
 from .mail import _address, _addresses, _list_all, correspondent
-from .source import KINDS, source_files
+from .source import KINDS, open_session, source_files
 
 # Rings a bell on its own; the Skill still decides. Matched anywhere before the
 # @, because "no-reply.products@" slipped past a pattern anchored to the @.
 AUTOMATED_HINT = re.compile(r"no-?reply|noreply|notification|newsletter|mailer|calendar|invitation|"
-                            r"digest|alerts?|updates?|marketing|express@|automated|changelog|announce|"
-                            r"news@|billing|receipts?@|invoice@|bounce|support@|team@|hello@|info@|"
+                            r"digest|alerts?|marketing|express@|automated|changelog|announce|"
+                            r"news@|billing|receipts?@|invoice@|bounce|"
                             # Account and notice desks the 1.9.0a5 notebook still kept as people (#2008):
                             # donotreply@dunsnumberlookup.dnb.com, notify@x.com, unsub+…@reply.github.com.
                             r"do-?not-?reply|notify@|^unsub\+|"
@@ -83,7 +85,7 @@ def _raw_display_name(row: dict, address: str) -> str:
 
     For mail the user sent, the correspondent is a recipient, so reading the
     From header returns the user's own display name; a real census filed
-    Ody, Dora and the user's private Gmail all under "openonion ai".
+    Corin, Briar and the user's private Gmail all under "openonion ai".
     """
     # The providers split the sender into a bare `from` and a `from_name`; for
     # mail the correspondent sent, the name is there and nowhere else.
@@ -91,7 +93,7 @@ def _raw_display_name(row: dict, address: str) -> str:
         name = str(row["from_name"]).strip(' "')
         return "" if "@" in name else name
     # Each recipient is parsed on its own: stripping every <...> out of
-    # '"Ody Zhou" <o@g>, "Dora" <d@g>' once named both of them 'Ody Zhou", "Dora'.
+    # '"Corin Marsh" <o@g>, "Briar" <d@g>' once named both of them 'Corin Marsh", "Briar'.
     headers = [str(h) for h in [row.get("from", "")] + list(row.get("to") or []) + list(row.get("cc") or [])]
     for name, found in getaddresses(headers):
         if found.lower() == address and name.strip() and "@" not in name:
@@ -102,7 +104,7 @@ def _raw_display_name(row: dict, address: str) -> str:
 # The owner's greeting is where the name of someone they only ever wrote to
 # lives. On the owner's map 190 of 195 nameless people were recipients whose To
 # line the owner typed as a bare address, and nearly every one of those mails
-# opened "Hi Larry," or "Larry 你好，" or "子明，".
+# opened "Hi Fenwick," or "Fenwick 你好，" or "子亚，".
 _GREETING = re.compile(
     r"^\s*(?:(?:hi|hello|hey|dear|morning|g'day)\s+([A-Za-z][A-Za-z'-]{1,20}(?:\s[A-Z][A-Za-z'-]{1,20})?)\s*[,，!！]"
     r"|([A-Za-z][A-Za-z'-]{1,20}|[\u4e00-\u9fff]{2,3})\s*(?:你好|您好)?\s*[,，])", re.IGNORECASE)
@@ -113,7 +115,7 @@ _NOT_A_NAME = {"everyone", "all", "team", "there", "guys", "folks", "both", "aga
 def _greeting_name(row: dict, address: str, mine: set) -> str:
     """The name the owner greeted the one person a mail went to, or ''.
 
-    Only the owner's own mail to a single recipient: "Hi Larry," to three
+    Only the owner's own mail to a single recipient: "Hi Fenwick," to three
     people names one of them, and nobody can say which.
     """
     if _address(str(row.get("from", ""))) not in mine:
@@ -162,7 +164,7 @@ def _count_owner_names(row: dict, own: bool, mine: set, names: dict) -> None:
     for name, address in getaddresses(headers):
         name = name.strip(' "')
         local = address.lower().split("@")[0]
-        # "xietianle <xietianle@...>" is the address again, not a name.
+        # "ellis <ellis@...>" is the address again, not a name.
         if (address.lower() in mine and name and "@" not in name and not _HEADER_WORD.match(name)
                 and name.casefold().replace(" ", "").replace(".", "") != local.replace(".", "")):
             names["addressed"][name] += 1
@@ -176,8 +178,8 @@ def scan_people(clients: dict, days: int, own_addresses: set, progress=None,
     `own_names`, {"addressed": Counter, "sent": Counter}, is given what the
     owner is called (#2008): the display name others put on the owner's address
     in the To and Cc of mail they sent, and the From name of mail the owner
-    sent. A real account's configured name was "Aaron x", and Outlook stamps
-    it on every sent mail; correspondents wrote "Aaron Xie".
+    sent. For example, a mailbox's configured name is "Ellis y", and Outlook stamps
+    it on every sent mail; correspondents wrote "Ellis Yew".
     """
     mine = {a.lower() for a in own_addresses}
     if not own_addresses_complete:
@@ -299,6 +301,30 @@ def canonical_origin(origin: str) -> str:
     return origin
 
 
+# The longest name one folder or file can have, in bytes, on APFS, HFS+, ext4 and NTFS.
+NAME_MAX = 255
+
+
+def nameable(path: str) -> bool:
+    """Could this text be a path on disk? Asked where a path is read out of a session's text.
+
+    2026-11-16: a Codex tool call carried a base64url token; the `cd` pattern matched
+    two letters inside it and the 554 characters after them became a folder under the
+    session's workspace. Asking whether that folder held `.git` raised `[Errno 63] File
+    name too long`, and catchup ended inside its first minute with nothing read. Text
+    that no filesystem can hold as a name is not a path, so nothing asks the disk about it.
+    """
+    return "\0" not in path and all(len(part.encode("utf-8", "surrogatepass")) <= NAME_MAX for part in path.split("/"))
+
+
+def is_repository(folder: str | Path) -> bool:
+    """An unreadable session or scan folder is not a repository (#3066)."""
+    try:
+        return (Path(folder) / ".git").exists()
+    except PermissionError:
+        return False
+
+
 def project_exclusion(path: Path) -> str:
     """Ignore execution sandboxes, not legitimate projects sharing a display name."""
     normalized = str(path.resolve())
@@ -309,12 +335,12 @@ def project_exclusion(path: Path) -> str:
         return "test fixture notebook"
     # A workspace says so in its agent instructions; Claude Code reads CLAUDE.md,
     # Codex AGENTS.md, and the owner's ~/projects had both.
-    if path.is_dir() and not (path / ".git").exists() and any(
+    if path.is_dir() and not is_repository(path) and any(
             (path / marker).is_file() for marker in ("AGENTS.md", "CLAUDE.md")):
         repositories = 0
         try:
             for child in path.iterdir():
-                if child.is_dir() and (child / ".git").exists():
+                if child.is_dir() and is_repository(child):
                     repositories += 1
                     if repositories >= 2:
                         return "multi-repository workspace container"
@@ -330,6 +356,32 @@ def project_exclusion(path: Path) -> str:
 CLAUDE_WORKTREE = re.compile(r"^(/.+?)/\.claude/worktrees/[^/]+(/.*)?$")
 
 
+READ_WAIT_SECONDS = 2
+
+
+def _read_promptly(file: Path) -> str:
+    """A small file's text, or "" when the system does not hand it over in time.
+
+    macOS answers the first read under ~/Documents, ~/Desktop or ~/Downloads with a privacy
+    prompt and holds the read until someone answers it. In the background nobody does: one
+    worktree's 74-byte `.git` file under Documents held the owner's round for 44 s a time and
+    the round never started inside its ten minutes. Waiting is not worth more than knowing
+    whether a folder is a worktree, so the read is left behind and the folder is not one.
+    """
+    found: list[str] = []
+
+    def read() -> None:
+        try:
+            found.append(file.read_text(errors="replace"))
+        except OSError:  # refused or gone: the same answer as not in time
+            return
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(READ_WAIT_SECONDS)
+    return found[0] if found else ""
+
+
 def main_checkout(path: str) -> str:
     """The repository checkout a worktree belongs to, or "" for anything else.
 
@@ -340,8 +392,9 @@ def main_checkout(path: str) -> str:
     removed still says so in its path.
     """
     git = Path(path) / ".git"
-    if git.is_file():
-        home = re.fullmatch(r"gitdir:\s*(.+?)/\.git/worktrees/[^/]+/?\s*", git.read_text(errors="replace"))
+    repository = is_repository(path)
+    if repository and git.is_file():
+        home = re.fullmatch(r"gitdir:\s*(.+?)/\.git/worktrees/[^/]+/?\s*", _read_promptly(git))
         if home:
             return os.path.normpath(os.path.join(path, home[1]))
     layout = CLAUDE_WORKTREE.match(path)
@@ -351,7 +404,7 @@ def main_checkout(path: str) -> str:
     # longer says where home is, so the folder beside it whose name starts its
     # own is home (#1974). With none, it is not guessed.
     folder = WORKTREE_FOLDER.match(path)
-    if folder and not git.exists():
+    if folder and not repository:
         home = _beside(folder[1], folder[2])
         return home + (folder[3] or "") if home else ""
     return ""
@@ -364,11 +417,11 @@ def _beside(parent: str, name: str) -> str:
     """The repository a `.worktree(s)/<name>` folder was made from: the folder
     holding `.worktrees/` when it is a repository, else the repository next to
     `.worktree/` whose name starts `<name>` (the longest such name)."""
-    if (Path(parent) / ".git").exists():
+    if is_repository(parent):
         return parent
     try:
         names = [child.name for child in Path(parent).iterdir()
-                 if not child.name.startswith(".") and (child / ".git").exists()]
+                 if not child.name.startswith(".") and is_repository(child)]
     except OSError:
         return ""
     fits = [repo for repo in names if name == repo or re.match(re.escape(repo) + r"[-_.]", name)]
@@ -418,7 +471,7 @@ def not_a_project(row: dict) -> str:
     path = Path(row["path"])
     if home_or_above(path):
         return "home directory"
-    if row.get("repo") or main_checkout(row["path"]) or (path / ".git").exists():
+    if row.get("repo") or main_checkout(row["path"]) or is_repository(path):
         return ""
     if DATED_SCRATCH.search(path.as_posix()):
         return ONE_OFF_TASK if scratch_without_manifest(path) else ""
@@ -439,56 +492,90 @@ def session_turns(path: Path, kind: str, limit: int = SHORT_SESSION_TURNS + 1) -
     """How many turns the user started in one session file, counted up to `limit`.
 
     Claude Code: messages the user typed (the same reading `sync` does). Codex:
-    `turn_context` records, one per turn -- a desktop Codex message carries
-    metadata the typed-message reader does not take as typed.
+    `turn_context` records, one per turn, except in program-written sessions.
     """
-    from .source import KINDS
-    since = datetime(1970, 1, 1, tzinfo=timezone.utc)
-    turns = 0
     try:
-        with path.open("rb") as handle:
-            for line in handle:
-                if kind == "codex":
-                    turns += b'"turn_context"' in line[:200]
-                elif b'"user"' in line:
-                    try:
-                        item = KINDS[kind]["message"](json.loads(line), since)
-                    except (ValueError, UnicodeError, RemError, AttributeError, TypeError):
-                        continue
-                    turns += isinstance(item, dict)
-                if turns >= limit:
-                    break
+        with open_session(path) as handle:
+            return _session_turns(handle, kind, limit)
     except OSError:
         return limit
+
+
+def _session_turns(handle, kind: str, limit: int) -> int:
+    since = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    turns = 0
+    if kind == "codex":
+        meta = KINDS[kind]["meta"](json.loads(handle.readline(1_000_000)))
+        if meta.get("skip") or meta.get("subagent"):
+            return 0
+    for line in handle:
+        if kind == "codex":
+            turns += b'"turn_context"' in line[:200]
+        elif b'"user"' in line:
+            try:
+                item = KINDS[kind]["message"](json.loads(line), since)
+            except (ValueError, UnicodeError, RemError, AttributeError, TypeError):
+                continue
+            turns += isinstance(item, dict)
+        if turns >= limit:
+            break
     return turns
 
 
+def _project_meta(handle, kind: str) -> dict:
+    try:
+        meta, remaining = {}, 1_000_000
+        # Claude Code can put mode/queue records before the first cwd.
+        for _ in range(256 if kind == "claude-code" else 1):
+            line = handle.readline(remaining)
+            if not line:
+                break
+            remaining -= len(line)
+            first = json.loads(line)
+            meta = KINDS[kind]["meta"](first) if isinstance(first, dict) else {}
+            if kind != "claude-code" or meta.get("cwd") or not remaining:
+                break
+        return meta
+    except (ValueError, UnicodeError, RemError):
+        return {}
+
+
+def project_session_data(data: bytes, kind: str) -> tuple[dict, int]:
+    with io.BytesIO(data) as handle:
+        meta = _project_meta(handle, kind)
+        handle.seek(0)
+        turns = _session_turns(handle, kind, SHORT_SESSION_TURNS + 1) if meta else 0
+    return meta, turns
+
+
 def scan_projects(subscriptions: dict, days: int, rem_root: Path | None = None,
-                  on_session=None, progress=None) -> list[dict]:
+                  on_session=None, progress=None, sessions=None) -> list[dict]:
     """Every `cwd` a coding session ran in, with how often and how recently.
 
     `progress(message, "i/N")` every 25 session files, so init can draw a bar.
     """
-    since = datetime.now(timezone.utc) - timedelta(days=days)
+    now = sessions.now if sessions is not None else datetime.now(timezone.utc)
+    since = now - timedelta(days=days)
     projects = collections.defaultdict(lambda: {"sessions": 0, "first": "", "last": "", "tools": set(),
                                                 "files": []})
     for name, sub in subscriptions.items():
         kind = sub.get("kind")
-        if sub.get("enabled") is False or kind not in KINDS or not Path(sub.get("root", "")).is_dir():
+        if (sub.get("enabled") is False or not sub.get("consented")
+                or kind not in KINDS or not Path(sub.get("root", "")).is_dir()):
             continue
-        files = source_files(sub)
+        files = sessions.files[name] if sessions is not None else source_files(sub)
         for number, path in enumerate(files, 1):
             if progress and (number == 1 or number % 25 == 0 or number == len(files)):
                 progress(f"scanning local projects ({name} sessions)", f"{number}/{len(files)}")
-            stamp = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+            stat = sessions.stats[str(path)] if sessions is not None else path.stat()
+            stamp = datetime.fromtimestamp(stat.st_mtime, timezone.utc)
             if stamp < since:
                 continue
-            try:
-                with path.open("rb") as handle:
-                    first = json.loads(handle.readline(1_000_000))
-                meta = KINDS[kind]["meta"](first) if isinstance(first, dict) else {}
-            except (ValueError, UnicodeError, RemError):
-                continue
+            if sessions is None:
+                with open_session(path) as handle:
+                    meta = _project_meta(handle, kind)
+            else:
+                meta = sessions.projects[str(path)][0]
             cwd = (meta or {}).get("cwd") or ""
             if sub.get("project") and cwd != sub["project"]:
                 continue
@@ -510,8 +597,10 @@ def scan_projects(subscriptions: dict, days: int, rem_root: Path | None = None,
         repo = _repo_identity(Path(cwd))
         # Only a lone session outside a repository can be a one-off chat, so only
         # its file is read past the first line.
-        turns = session_turns(e["files"][0][1], e["files"][0][0]) \
-            if e["sessions"] == 1 and not repo.get("toplevel") else None
+        turns = None
+        if e["sessions"] == 1 and not repo.get("toplevel"):
+            kind, path = e["files"][0]
+            turns = sessions.projects[str(path)][1] if sessions is not None else session_turns(path, kind)
         out.append({"path": cwd, "name": Path(cwd).name or cwd, "sessions": e["sessions"], "turns": turns,
                     "first": e["first"], "last": e["last"], "tools": sorted(e["tools"]),
                     # A worktree is not a second project. 33 paths on one machine
@@ -528,13 +617,13 @@ def _repo_identity(path: Path) -> dict:
         return {}
     try:
         top = subprocess.run(["git", "-C", str(path), "rev-parse", "--show-toplevel"],
-                             capture_output=True, text=True, timeout=5)
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
         if top.returncode:
             return {}
         origin = subprocess.run(["git", "-C", str(path), "remote", "get-url", "origin"],
-                                capture_output=True, text=True, timeout=5)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
         common = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-common-dir"],
-                                capture_output=True, text=True, timeout=5)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5)
         # A linked worktree's common dir is the main checkout's .git; that is the project.
         toplevel = top.stdout.strip()
         if common.returncode == 0 and common.stdout.strip() not in (".git", f"{toplevel}/.git"):

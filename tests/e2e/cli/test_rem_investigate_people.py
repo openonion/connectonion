@@ -82,7 +82,8 @@ def test_the_overview_and_the_people_list_are_one_queue(root):
     assert overview.exit_code == listing.exit_code == 0, overview.output + listing.output
     people = json.loads(overview.stdout)["data"]["people"]
     order = json.loads(listing.stdout)["data"]["order"]
-    assert people["unfinished"] == len(order)
+    # Every queued page is either not written yet or written and due a refresh (UI audit #3).
+    assert people["mapped"] - people["written"] + people["to_refresh"] == len(order)
     assert people["next"] == [row["record"] for row in order][:3]
 
 
@@ -95,7 +96,7 @@ def test_the_owner_s_page_comes_first_until_it_is_investigated(root):
     assert "init --mine me.personal@example.net,me.backup@example.com" in result.output
     assert "co wiki" not in result.output
     listing = invoke(root, "investigate", "people", "--list")
-    assert listing.output.index("investigate me") < listing.output.index("people/new.md")
+    assert listing.output.index("Your own page (people/me.md) has not been written.") < listing.output.index("people/new.md")
 
 
 def test_an_investigated_owner_page_does_not_hold_the_next_line(root):

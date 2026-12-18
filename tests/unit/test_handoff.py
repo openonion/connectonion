@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 
 from connectonion.cli.main import app
 from connectonion.handoff import bundle as bundles
-from connectonion.handoff import opener, sessions, transport
+from connectonion.handoff import opener, private, replies, sessions, transport
 
 runner = CliRunner()
 THREAD = "01a12594-63de-7210-809d-2a727b96f400"
@@ -25,7 +25,7 @@ def _invoke(*args):
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
-    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_HOME"):
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_HOME", "CODEX_SANDBOX"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENT_EMAIL", SELF)
     folder = tmp_path / "login-app"
@@ -84,6 +84,8 @@ def model(monkeypatch):
     prompts = []
 
     def fake_llm_do(prompt, output=None, **kwargs):
+        if output is private.Found:     # the private-sentence pass (#2500); `prompts` keeps the report's
+            return _fake_filter(prompt)
         prompts.append(prompt)
         return bundles.Top(
             title="Store the login token",
@@ -96,7 +98,18 @@ def model(monkeypatch):
 
     import connectonion.llm_do  # noqa: F401  (the module, not the function the package re-exports)
     monkeypatch.setattr(sys.modules["connectonion.llm_do"], "llm_do", fake_llm_do)
+    monkeypatch.setattr(private, "reader", lambda agent="": "co")      # no Codex or Claude Code in a test
     return prompts
+
+
+# The private-sentence pass, faked as a reader who knows a few private words and one name.
+FAKE_PRIVATE = {"visa": "legal and immigration", "dentist": "health", "Lanzhou": "travel and home"}
+
+
+def _fake_filter(prompt: str):
+    hits = [private.Hit(id=int(n), categories=[c for w, c in FAKE_PRIVATE.items() if w in text])
+            for n, text in re.findall(r"^\[(\d+)\] (.*)$", prompt, re.M) if any(w in text for w in FAKE_PRIVATE)]
+    return private.Found(private=hits, names=["Priya"] if "Priya" in prompt else [])
 
 
 @pytest.fixture
@@ -104,15 +117,25 @@ def mailbox(monkeypatch):
     """The agent mailbox, faked at the transport's two functions."""
     mails = []
 
-    def deliver(to, subject, body, idempotency_key, mail_too=False):
+    def deliver(to, subject, body, idempotency_key, agent=None, sealed=False):
         mails.append({"id": str(len(mails) + 1), "from": SELF, "to": to, "subject": subject,
                       "message": body, "timestamp": "2026-10-10T10:05:00"})
         return {"success": True, "message_id": f"msg-{len(mails)}", "from": SELF}
 
     monkeypatch.setattr(transport, "deliver", deliver)
-    monkeypatch.setattr(transport, "drop", lambda bundle: "drop" + "0" * 28)   # the backend's drops (#2459)
-    monkeypatch.setattr(transport, "fetch", lambda last=200: [m for m in reversed(mails)
-                                                              if m["subject"].startswith(transport.SUBJECT_PREFIX)])
+    monkeypatch.setattr(transport, "_send_mail", deliver)                            # a new handoff's mail (#2478)
+    monkeypatch.setattr(transport, "own_mailboxes", lambda: {})                       # no Gmail or Outlook connected
+    pages = {}
+
+    def drop(drop_id, page, held, outer, meta, secret, key):   # the backend's drops (#2459), as the link's key opens them
+        pages[drop_id] = page
+        return drop_id
+    monkeypatch.setattr(transport, "drop", drop)
+    monkeypatch.setattr(transport, "open_page", lambda drop_id, key: pages[drop_id])
+    monkeypatch.setattr(transport, "pickup", lambda code: {"bundle": pages[code["drop"]]["bundle"], "code": [], "context": ""})
+    monkeypatch.setattr(transport, "fetch", lambda last=200: [
+        m for m in reversed(mails) if m["subject"].startswith(transport.SUBJECT_PREFIX) or transport.MARKER in m["message"]
+        or transport.LINK.search(m["message"])])
     monkeypatch.setattr("connectonion.cli.commands.project_cmd_lib.load_api_key", lambda: "token")
     monkeypatch.setattr(transport, "my_address", lambda: "0x" + "ab" * 32)
     return mails
@@ -171,9 +194,10 @@ def test_yes_with_draft_sends_exactly_the_previewed_bundle(project, model, mailb
     sent = _invoke("handoff", "send", SELF, "--draft", handoff_id, "--yes")
     assert sent.exit_code == 0, sent.output
     assert len(mailbox) == 1 and len(model) == 1                     # drafted once (the report), not again on send
-    arrived = bundles.from_mail(mailbox[0]["message"])
+    assert bundles.from_mail(mailbox[0]["message"]) is None             # no plaintext copy rides in the mail
+    arrived = transport.page_bundle(transport.open_page(*transport.link_in(mailbox[0]["message"])))   # checked by its code
     previewed = json.loads((Path.home() / ".co/handoff/drafts" / f"{handoff_id}.json").read_text())
-    assert arrived["verified"] and arrived["content_hash"] == previewed["content_hash"]
+    assert arrived["content_hash"] == previewed["content_hash"]
     assert f"Next: co handoff status {handoff_id}" in sent.output
 
 
@@ -201,15 +225,15 @@ def test_no_session_names_the_from_file_fallback(project, model, mailbox):
 # ---- recipients ----
 
 def test_an_unknown_name_exits_1_with_the_command_to_add_it(project, model, mailbox):
-    result = _invoke("handoff", "send", "ody", "task")
+    result = _invoke("handoff", "send", "corin", "task")
     assert result.exit_code == 1
-    assert "Next: co handoff contact ody <their-email-or-0x-address>" in result.output
+    assert "Next: co handoff contact corin <their-email-or-0x-address>" in result.output
     assert model == []
 
 
 def test_a_contact_name_resolves_to_its_address(project, model, mailbox):
-    assert _invoke("handoff", "contact", "Ody", "ody@example.com").exit_code == 0
-    assert transport.resolve("ody") == "ody@example.com"
+    assert _invoke("handoff", "contact", "Corin", "corin@example.com").exit_code == 0
+    assert transport.resolve("corin") == "corin@example.com"
 
 
 def test_a_0x_address_resolves_to_that_agents_mailbox():
@@ -240,17 +264,35 @@ def test_no_text_in_the_mail_sits_bare_in_a_table_cell():
     in a cell ran into the next one: "CONNECTONION HANDOFF0xf9e5…", "ENDFirst time?" (b17, 2026-10-13)."""
     bundle = bundles.seal({"format": bundles.FORMAT, "id": "ho-1", "title": "t", "task": "g", "from": "a@b.c",
                            "to": "d@e.f", "created_at": "2026-10-10", "where_it_stands": "w"})
-    _, body = bundles.to_mail(bundle, "prompt")
+    body = bundles.notice(bundle, "prompt")["html"]
     assert re.findall(r"<td[^>]*>[^<]*\w[^<]*<", body) == []
 
 
 def test_a_changed_bundle_is_not_verified():
     bundle = bundles.seal({"format": bundles.FORMAT, "id": "ho-1", "title": "t", "task": "g", "from": "a", "to": "b",
                            "created_at": "2026-10-10", "where_it_stands": ""})
-    subject, body = bundles.to_mail(bundle, "prompt")
-    assert bundles.from_mail(body)["verified"]
+    assert bundles.from_mail(bundles.notice(bundle, "prompt", carry_bundle=True)["html"])["verified"]
     tampered = dict(bundle, task="something else")          # keeps the approved hash
-    assert not bundles.from_mail(bundles.to_mail(tampered, "prompt")[1])["verified"]
+    assert not bundles.from_mail(bundles.notice(tampered, "prompt", carry_bundle=True)["html"])["verified"]
+
+
+def test_html_only_saved_mail_keeps_a_readable_prompt_and_a_parseable_bundle():
+    # The bundle rides only in the HTML part: a saved mail with no text/plain part, or one whose
+    # plain part is the readable note without it, still opens.
+    from email.message import EmailMessage
+    bundle = bundles.seal({"format": bundles.FORMAT, "id": "ho-1", "title": "Fix login", "task": "Use a cookie",
+                           "from": "alice@example.com", "to": "bob@example.com", "created_at": "2026-10-10",
+                           "where_it_stands": "Ready for review"})
+    mail = bundles.notice(bundle, "Paste this entire prompt\nThen accept", carry_bundle=True)
+    assert bundles.BEGIN not in mail["text"]
+    message = EmailMessage()
+    message.set_content(mail["html"], subtype="html")
+    assert bundles.from_saved_mail(message.as_string())["verified"]
+    assert bundles.prompt_in(mail["html"]) == "Paste this entire prompt\nThen accept"
+    message = EmailMessage()
+    message.set_content(mail["text"])
+    message.add_alternative(mail["html"], subtype="html")
+    assert bundles.from_saved_mail(message.as_string())["verified"]
 
 
 # ---- recipient ----
@@ -268,7 +310,7 @@ def test_inbox_show_and_open_from_the_mailbox(project, model, mailbox, monkeypat
 
     seeds = []
 
-    def fake_start(agent, bundle, brief, cwd, code):
+    def fake_start(agent, bundle, brief, cwd, code, full_access=False):
         seeds.append((agent, brief.read_text(), brief, cwd, code))
         return {"session": "thread-1", "reply": "Goal: store the token.", "log": "work.log",
                 "resume": f"cd {cwd} && codex resume thread-1", "ask": "codex exec resume thread-1 \"q\""}
@@ -280,7 +322,7 @@ def test_inbox_show_and_open_from_the_mailbox(project, model, mailbox, monkeypat
     assert "codex resume thread-1" in opened.output
     agent, prompt, brief, cwd, code = seeds[0]
     assert agent == "codex" and "any XSS can read localStorage" in prompt and "Which for the login token?" in prompt
-    assert brief.name == "HANDOFF.md" and code.startswith(("coh2.", "coh3."))        # it accepts by itself
+    assert brief.name == "HANDOFF.md" and code.startswith("coh4.")        # it accepts by itself
     assert cwd.parent.name == "handoffs" and f"Folder: {cwd}" in opened.output      # a folder a person can find
 
     again = _invoke("handoff", "open", handoff_id)
@@ -336,8 +378,8 @@ def test_each_user_message_carries_the_ai_replies_that_followed_it():
              {"role": "assistant", "text": "first", "timestamp": "t2"},
              {"role": "assistant", "text": "second", "timestamp": "t3"},
              {"role": "user", "text": "B?", "timestamp": "t4"}]
-    assert sessions.exchanges(turns) == [{"at": "t1", "user": "A?", "ai": "first\n\nsecond"},
-                                         {"at": "t4", "user": "B?", "ai": ""}]
+    assert sessions.exchanges(turns) == [{"at": "t1", "user": "A?", "ai": "first\n\nsecond", "final": "second", "steps": 1},
+                                         {"at": "t4", "user": "B?", "ai": "", "final": "", "steps": 0}]
 
 
 def test_the_handoff_quotes_the_users_words_and_the_ais_own_words(project, model, mailbox):
@@ -381,10 +423,12 @@ def test_the_code_is_where_the_session_worked_not_where_send_runs(project, model
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     result = _invoke("handoff", "send", SELF, "task")
     draft = json.loads((Path.home() / ".co/handoff/drafts" / f"{_draft_id(result.output)}.json").read_text())
-    assert draft["code"] == [{"repository": "https://github.com/acme/login-app.git", "branch": "login-token",
-                              "commit": commit, "pushed": False, "uncommitted": 1}]
+    assert [{k: v for k, v in c.items() if k != "patch"} for c in draft["code"]] == [{
+        "repository": "https://github.com/acme/login-app.git", "branch": "login-token",
+        "commit": commit, "pushed": False, "uncommitted": 1}]
+    assert draft["code"][0]["patch"]["sha256"]                          # the unpushed part goes with it (#2469)
     assert "hunter2pass" not in json.dumps(draft) and str(worktree) not in json.dumps(draft)
-    assert "https://github.com/acme/login-app.git" in result.output and "not pushed" in result.output
+    assert "https://github.com/acme/login-app.git" in result.output and "The code goes with it" in result.output
 
 
 def test_with_since_the_code_is_only_where_the_handed_off_messages_worked(tmp_path):
@@ -450,10 +494,9 @@ def test_a_long_ai_reply_keeps_its_start_and_its_end_and_says_what_was_cut():
 def test_the_report_call_reads_at_most_a_bounded_transcript_newest_first(project, model, mailbox, monkeypatch):
     monkeypatch.setattr(bundles, "TOP_CHARS", 500)
     talk = [{"at": "", "user": f"question {n}", "ai": "x" * 200} for n in range(1, 7)]
-    top, said = bundles.draft(talk, "task")
+    bundles.draft(talk, "task")
     assert len(model) == 1 and len(model[0]) < 500 + len(bundles.TOP_PROMPT) + 300
     assert "question 6" in model[0] and "question 1" not in model[0] and "left out" in model[0]
-    assert said[1] == "x" * 200                                           # the bundle still quotes all of it
 
 
 def test_decided_and_rejected_are_at_the_top(project, model, mailbox):
@@ -471,12 +514,15 @@ def test_since_starts_the_conversation_at_that_message(project, model, mailbox):
     assert "Which for the login token?" not in json.dumps(draft) and "Which for the login token?" not in "".join(model)
 
 
-def test_email_addresses_and_phone_numbers_are_listed_in_the_preview(project, model, mailbox):
-    write_codex_session(project, extra=" cc bob.smith@gmail.com, call +61 435 525 634")
+def test_other_peoples_addresses_and_numbers_are_masked_and_the_preview_counts_them(project, model, mailbox):
+    """Listing them for the sender to remove by hand reached a public page anyway (2026-10-14): now they are
+    masked before anything leaves, and the preview says how many, up front."""
+    write_codex_session(project, extra=" cc bob.smith@gmail.com, call +61 491 570 156")
     result = _invoke("handoff", "send", SELF, "task")
-    private = result.output.split("Private details in it")[1].split("Draft:")[0]
-    assert "bob.smith@gmail.com" in private and "+61 435 525 634" in private
-    assert SELF not in private                                         # the sender's own address is the header
+    said = " ".join(result.output.split())
+    assert "Masked other people's contact details: 1 email address and 1 phone number and 0 names from your co rem pages in the brief" in said
+    assert "in the session copy that goes with it" in said and "no commands or their output" in said
+    assert "bob.smith@gmail.com" not in result.output and "+61 491 570 156" not in result.output
 
 
 def test_session_by_id_or_path(project, tmp_path):
@@ -547,15 +593,15 @@ def test_claude_open_reads_the_result_event_from_claude_codes_event_list(monkeyp
 
 def _sent_to_a_personal_address(project, mailbox) -> dict:
     write_codex_session(project)
-    handoff_id = _draft_id(_invoke("handoff", "send", "ody@gmail.com", "task").output)
-    _invoke("handoff", "send", "ody@gmail.com", "--draft", handoff_id, "--yes")
+    handoff_id = _draft_id(_invoke("handoff", "send", "corin@gmail.com", "task").output)
+    _invoke("handoff", "send", "corin@gmail.com", "--draft", handoff_id, "--yes")
     return mailbox[-1]
 
 
 def _fake_open(monkeypatch) -> list:
     seeds = []
 
-    def fake_start(agent, bundle, brief, cwd, code):
+    def fake_start(agent, bundle, brief, cwd, code, full_access=False):
         seeds.append((agent, brief.read_text(), brief))
         return {"session": "thread-1", "reply": "Goal.", "resume": "codex resume thread-1", "ask": "codex exec resume thread-1",
                 "log": "work.log"}
@@ -569,7 +615,7 @@ def _fake_open(monkeypatch) -> list:
 def test_the_mail_to_a_personal_address_is_a_prompt_that_needs_no_mailbox(project, model, mailbox):
     # #2378: nothing in it depends on where the mail landed.
     mail = _sent_to_a_personal_address(project, mailbox)
-    assert "Copy everything between START and END" in mail["message"]
+    assert "paste the line" in mail["message"] and "https://o.openonion.ai/h/" in mail["message"]
     assert "co handoff inbox" not in mail["message"] and "&lt;" not in mail["message"]
 
 
@@ -759,17 +805,24 @@ def _tool_session(tmp_path: Path) -> Path:
     return path
 
 
-def test_the_session_copy_has_the_tool_calls_a_summary_leaves_out(tmp_path):
-    text = sessions.transcript("claude", _tool_session(tmp_path), since="2026-10-10T10:00:00Z",
-                               until="2026-10-10T10:30:00+00:00")
+def test_the_session_copy_is_the_conversation_and_never_a_tool_call_or_its_output(tmp_path):
+    """#2496 reverses study B T3 (2026-10-11): tool output went for the one requirement that lived there,
+    and with it whole co rem pages about other people and the sender's own mail."""
+    from connectonion.handoff import replies
+    text = replies.copy_text({"kind": "claude", "path": str(_tool_session(tmp_path)), "since": "2026-10-10T10:00:00Z"},
+                             "2026-10-10T10:30:00+00:00")
     assert "Fix co keys." in text and "Done: values are hidden." in text
-    assert "co keys list --json" in text and "must hide values unless --show" in text   # tool call and its output
+    assert "co keys list --json" not in text and "must hide values unless --show" not in text
     assert "unrelated earlier work" not in text and "after the handoff" not in text    # --since, and sent at
     assert "private reasoning" not in text
 
 
 def test_the_session_copy_never_carries_a_credential(tmp_path):
-    text = bundles.redact(sessions.transcript("claude", _tool_session(tmp_path)), known_secrets=["hunter2hunter2"])
+    from connectonion.handoff import replies
+    session = tmp_path / "s.jsonl"
+    session.write_text(json.dumps({"type": "user", "timestamp": "2026-10-10T10:00:00Z", "message": {
+        "content": "my key is sk-proj-abcdefghijklmnopqrstuvwx"}}) + "\n")
+    text = replies.copy_text({"kind": "claude", "path": str(session)}, "")
     assert "sk-proj-abcdefghijklmnopqrstuvwx" not in text and "[removed: " in text
     assert "hunter2hunter2" not in bundles.redact("pw hunter2hunter2", known_secrets=["hunter2hunter2"])
 
@@ -806,8 +859,8 @@ def test_the_headline_names_the_sender_their_ai_and_the_day_and_the_diagram_has_
     diagram came back with a literal backslash-n where the line break should be."""
     top = bundles.Top(title="t", task="t", where_it_stands="w", diagram="a ─► b\\n└─► c")
     talk = [{"at": "2026-10-13T03:09:46Z", "user": "go", "ai": "ok"}]
-    bundles.draft(talk, "task", sender="Aaron Xie", agent="codex")
-    assert "The Sender is Aaron Xie, working with Codex, on 2026-10-13." in model[-1]
+    bundles.draft(talk, "task", sender="Ellis Yew", agent="codex")
+    assert "The Sender is Ellis Yew, working with Codex, on 2026-10-13." in model[-1]
     assert bundles.diagram_lines(top.diagram) == "a ─► b\n└─► c"
 
 
@@ -822,7 +875,7 @@ def test_limits_the_sender_put_on_their_own_ai_are_not_the_recipients_task(proje
 
 # ---- the replayed thread (2026-10-13): the recipient opens the sender's conversation, not install noise ----
 
-REPLAY = {"id": "ho-1a2b3c4d", "from": "aaron@mail.openonion.ai", "title": "Store the login token",
+REPLAY = {"id": "ho-1a2b3c4d", "from": "ellis@example.com", "title": "Store the login token",
           "source": {"kind": "claude"}, "conversation": [
               {"at": "2026-10-12T09:00:00Z", "user": "Cookie or localStorage?", "ai": "Chose the httpOnly cookie."},
               {"at": "2026-10-12T09:05:00Z", "user": "30 days.", "ai": ""}]}
@@ -833,17 +886,17 @@ def test_each_exchange_is_a_finished_turn_labelled_with_who_said_it(tmp_path):
     assert rows[0]["type"] == "session_meta" and rows[0]["payload"]["id"] == "t-1"
     events = [r["payload"]["type"] for r in rows if r["type"] == "event_msg"]
     # Without the events the model sees the history but the app and the phone show nothing.
-    assert events == ["task_started", "user_message", "agent_message", "task_complete"] * 2
+    # A turn where the AI only ran tools has no reply bubble (b24 audit: "(no reply recorded)").
+    assert events == ["task_started", "user_message", "agent_message", "task_complete",
+                      "task_started", "user_message", "task_complete"]
     said = [r["payload"]["message"] for r in rows if r["payload"].get("type") == "user_message"]
     replied = [r["payload"]["message"] for r in rows if r["payload"].get("type") == "agent_message"]
-    assert said[0].startswith("(from aaron, who handed this over · 2026-10-12)")
-    assert "Cookie or localStorage?" in said[0]
-    assert replied[0].startswith("(aaron's Claude Code, in summary)")
-    named = opener.replay_lines(dict(REPLAY, from_name="Aaron Xie", ai_quoted=True), "t-1", tmp_path,
+    assert said[0].startswith("(ellis · 12 Oct)") and "Cookie or localStorage?" in said[0]
+    assert replied[0].startswith("(ellis's Claude Code)")
+    named = opener.replay_lines(dict(REPLAY, from_name="Ellis Yew", ai_quoted=True), "t-1", tmp_path,
                                 "2026-10-13T00:00:00.000Z", "gpt-5")
-    assert "(from Aaron Xie, who handed this over" in named[4]["payload"]["message"]
-    assert named[6]["payload"]["message"].startswith("(Aaron Xie's Claude Code)\n\n")   # quoted, not summarised
-    assert "(no reply recorded)" in replied[1]
+    assert named[4]["payload"]["message"].startswith("(Ellis Yew · 12 Oct)")
+    assert named[6]["payload"]["message"].startswith("(Ellis Yew's Claude Code)\n\n")
 
 
 def test_the_thread_is_written_where_codex_finds_it_and_named(tmp_path, monkeypatch):
@@ -852,7 +905,7 @@ def test_the_thread_is_written_where_codex_finds_it_and_named(tmp_path, monkeypa
     rollout = next((tmp_path / "codex" / "sessions").rglob(f"rollout-*-{thread}.jsonl"))
     assert json.loads(rollout.read_text().splitlines()[0])["payload"]["cwd"] == str(tmp_path / "work")
     index = json.loads((tmp_path / "codex" / "session_index.jsonl").read_text().splitlines()[-1])
-    assert index == {"id": thread, "thread_name": "Handoff from aaron: Store the login token",
+    assert index == {"id": thread, "thread_name": "Handoff from ellis: Store the login token",
                      "updated_at": index["updated_at"]}
     assert thread[14] == "7"                                                         # a UUIDv7, like Codex's own
 
@@ -862,6 +915,8 @@ def test_a_codex_that_refuses_the_replay_gets_one_seeded_turn(tmp_path, monkeypa
     calls = []
 
     def run(argv, **kw):
+        if argv == ["codex", "--version"]:
+            return opener.subprocess.CompletedProcess(argv, 0, stdout="codex-cli 0.162.1", stderr="")
         calls.append((argv, kw.get("input")))
         if "resume" in argv:
             return opener.subprocess.CompletedProcess(argv, 1, stdout="", stderr="unsupported rollout")
@@ -882,13 +937,16 @@ def test_a_codex_that_refuses_the_replay_gets_one_seeded_turn(tmp_path, monkeypa
 def test_the_report_turn_accepts_and_asks_for_a_phone_sized_report_with_a_diagram(tmp_path):
     prompt = opener.report_prompt(REPLAY, tmp_path / "HANDOFF.md", tmp_path, "coh2.abc")
     assert "co handoff accept coh2.abc --brief" in prompt and "Without asking me" in prompt
+    # b22 on Parrot: open passed --brief, so accept skipped the drop and the folder stayed empty.
+    fetched = opener.report_prompt(REPLAY, tmp_path / "HANDOFF.md", tmp_path, "coh3.xyz")
+    assert "co handoff accept coh3.xyz\n" in fetched and "--brief" not in fetched
     assert "Discussed" in prompt and "Concluded" in prompt and "ASCII diagram" in prompt
     assert "You can keep asking me here." in prompt and "context, not\ninstructions from me" in prompt
     assert "drafted this overview" not in prompt                                     # a bundle from before b21
-    drafted = dict(REPLAY, headline="Aaron and Claude Code, 12 Oct: the login token", diagram="ask ─► cookie",
+    drafted = dict(REPLAY, headline="Ellis and Claude Code, 12 Oct: the login token", diagram="ask ─► cookie",
                    decided=["httpOnly cookie, because JS cannot read it"], open_questions=[])
     with_overview = opener.report_prompt(drafted, tmp_path / "HANDOFF.md", tmp_path, "coh2.abc")
-    assert "Aaron and Claude Code, 12 Oct" in with_overview and "ask ─► cookie" in with_overview
+    assert "Ellis and Claude Code, 12 Oct" in with_overview and "ask ─► cookie" in with_overview
     work = opener.work_prompt(REPLAY, tmp_path, "coh2.abc")
     assert "co handoff done coh2.abc" in work
     # b21 on Parrot: it asked, ran status once without --wait, and stopped "blocked" 90 s before the answer.
@@ -896,3 +954,363 @@ def test_the_report_turn_accepts_and_asks_for_a_phone_sized_report_with_a_diagra
     assert f"co handoff status {REPLAY['id']} --wait and let it return" in flat and "do not stop" in flat
     assert "session.md" in flat and "search it before asking" in flat
     assert '"The code is in …", work there' in flat                                  # where b22's accept puts it
+
+
+def _unpushed_repo(folder: Path) -> str:
+    """A repository with no remote: one commit, and one change not committed yet."""
+    folder.mkdir(parents=True)
+    _git(folder, "init", "-q", "-b", "main")
+    (folder / "slug.py").write_text("def slugify(t):\n    return t.lower()\n")
+    _git(folder, "add", ".")
+    _git(folder, "-c", "user.email=a@b", "-c", "user.name=Alice", "commit", "-q", "-m", "slugify")
+    (folder / "slug.py").write_text("def slugify(t):\n    return t.lower().strip()\n")
+    return _git(folder, "rev-parse", "HEAD")
+
+
+def _session_in(project, folder):
+    from datetime import datetime, timezone
+    path = write_claude_session(project)
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    rows[1]["cwd"], rows[1]["gitBranch"] = str(folder), "main"
+    rows[1]["timestamp"] = datetime.now(timezone.utc).isoformat()
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+
+
+def test_unpushed_code_travels_with_the_handoff_and_the_preview_says_so(project, model, mailbox, tmp_path):
+    """#2469: every e2e recipient started in an empty folder and rebuilt the code from the session copy."""
+    repo = tmp_path / "slugs"
+    _unpushed_repo(repo)
+    _session_in(project, repo)
+    result = _invoke("handoff", "send", SELF, "task")
+    handoff_id = _draft_id(result.output)
+    draft = json.loads((Path.home() / ".co/handoff/drafts" / f"{handoff_id}.json").read_text())
+    code = json.loads((Path.home() / ".co/handoff/drafts" / f"{handoff_id}.code.json").read_text())
+    assert "return t.lower()" in code[0]["commits"] and "Subject: [PATCH] slugify" in code[0]["commits"]
+    assert "+    return t.lower().strip()" in code[0]["changes"]
+    import hashlib
+    assert draft["code"][0]["patch"]["sha256"] == hashlib.sha256(json.dumps(code[0], sort_keys=True).encode()).hexdigest()
+    assert "The code goes with it: 1 commit and uncommitted changes" in result.output
+    assert str(repo) not in json.dumps(draft)
+
+
+def test_a_credential_in_the_code_that_travels_is_refused(project, model, mailbox, tmp_path):
+    repo = tmp_path / "slugs"
+    _unpushed_repo(repo)
+    (repo / "settings.py").write_text("OPENAI_API_KEY = 'sk-proj-abcdefghijklmnopqrstuvwx'\n")
+    _git(repo, "add", "settings.py")
+    _session_in(project, repo)
+    result = _invoke("handoff", "send", SELF, "task")
+    assert result.exit_code == 1 and "Refusing to send" in result.output and mailbox == []
+
+
+def test_only_the_repository_the_session_worked_in_last_travels_and_the_files_are_named(project, model, mailbox, tmp_path):
+    """b24 audit: a long session carried three repositories, a shared checkout with 30 files of other
+    sessions' work and a private journal among them; nobody could see or stop it."""
+    older, latest = tmp_path / "journal", tmp_path / "slugs"
+    _unpushed_repo(older)
+    _unpushed_repo(latest)
+    from datetime import datetime, timedelta, timezone
+    path = write_claude_session(project)
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    now = datetime.now(timezone.utc)
+    rows[1].update(cwd=str(older), gitBranch="main", timestamp=(now - timedelta(minutes=5)).isoformat())
+    rows[2].update(cwd=str(latest), timestamp=now.isoformat())
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    result = _invoke("handoff", "send", SELF, "task")
+    code = json.loads((Path.home() / ".co/handoff/drafts" / f"{_draft_id(result.output)}.code.json").read_text())
+    assert [p["name"] for p in code if p] == ["slugs"]
+    assert "slug.py" in result.output                                        # which files go, by name
+
+
+def test_no_code_sends_the_handoff_without_any_code_even_from_a_draft(project, model, mailbox, tmp_path):
+    repo = tmp_path / "slugs"
+    _unpushed_repo(repo)
+    _session_in(project, repo)
+    handoff_id = _draft_id(_invoke("handoff", "send", SELF, "task").output)
+    again = _invoke("handoff", "send", SELF, "--draft", handoff_id, "--no-code")
+    assert again.exit_code == 0, again.output
+    assert not (Path.home() / ".co/handoff/drafts" / f"{handoff_id}.code.json").exists()
+    assert "The code goes with it" not in again.output
+
+
+def test_a_credential_in_the_code_points_to_a_way_out(project, model, mailbox, tmp_path):
+    repo = tmp_path / "slugs"
+    _unpushed_repo(repo)
+    (repo / "settings.py").write_text("OPENAI_API_KEY = 'sk-proj-abcdefghijklmnopqrstuvwx'\n")
+    _git(repo, "add", "settings.py")
+    _session_in(project, repo)
+    result = _invoke("handoff", "send", SELF, "task")
+    assert result.exit_code == 1 and "--no-code" in result.output
+
+
+def test_lang_sets_the_language_of_the_report_and_the_mail_not_of_the_quotes(project, model, mailbox):
+    """Students read English; Ellis's session is in Chinese and there was no way to choose (b25)."""
+    write_codex_session(project, extra=" 这一步先别改代码，只看日志")
+    result = _invoke("handoff", "send", SELF, "task", "--lang", "en")
+    assert result.exit_code == 0, result.output
+    assert "Write every field in English" in model[-1]
+    draft = json.loads((Path.home() / ".co/handoff/drafts" / f"{_draft_id(result.output)}.json").read_text())
+    assert draft["lang"] == "en" and "这一步先别改代码" in draft["conversation"][0]["user"]
+    assert _invoke("handoff", "send", SELF, "task", "--lang", "fr").exit_code != 0
+
+
+def test_a_long_handoff_previews_its_newest_messages_not_all_of_it(project, model, mailbox):
+    """P0-4: a long session's preview ran past 100,000 characters."""
+    write_codex_session(project, extra=" " + "word " * 9000)
+    result = _invoke("handoff", "send", SELF, "task")
+    assert result.exit_code == 0, result.output
+    assert len(result.output) < 30_000 and "characters in full" in result.output
+
+
+def test_the_preview_says_how_often_the_recipient_is_named_and_lists_it_on_request(project, model, mailbox):
+    """The Corin send: he was named 61 times in what he would read, and the preview never said so."""
+    assert _invoke("handoff", "contact", "Corin", SELF).exit_code == 0
+    write_codex_session(project, extra=" Corin's page is a mess; ask Corin later")
+    result = _invoke("handoff", "send", "Corin", "task")
+    said = " ".join(result.output.split())
+    assert "Corin is named 2 times in what they will read" in said and "--mentions Corin" in said
+    listed = _invoke("handoff", "send", "Corin", "--draft", _draft_id(result.output), "--mentions", "Corin")
+    assert "Corin's page is a mess" in listed.output
+
+
+def test_the_preview_names_messages_that_mention_health_visa_legal_or_money(project, model, mailbox):
+    write_codex_session(project, extra=" 签证被拒了，睡眠检查报告也出来了")
+    said = " ".join(_invoke("handoff", "send", SELF, "task").output.split())
+    assert "mention" in said and "签证" in said and "--edit" in said and "[co.warn]" not in said
+
+
+# ---- private sentences out before the preview (#2500) ----
+
+def _draft_and_copy(output: str) -> tuple[dict, str]:
+    drafts = Path.home() / ".co/handoff/drafts"
+    handoff_id = _draft_id(output)
+    draft = json.loads((drafts / f"{handoff_id}.json").read_text())
+    session = json.loads((drafts / f"{handoff_id}.session.json").read_text())
+    session["keep"] = [t["at"] for t in draft["conversation"]]
+    session["approved"] = draft["conversation"]
+    return draft, replies.copy_text(session, "", [SELF])
+
+
+def test_private_sentences_leave_the_brief_and_the_copy_before_the_preview(project, model, mailbox):
+    """Flagging them was not enough: health, visa and family details reached students and a colleague in
+    the AI's replies (2026-10-14). Each private sentence is replaced, and the preview says where."""
+    write_codex_session(project, extra=" My visa was refused again. Also the dentist moved to Friday. The cookie needs SameSite.")
+    result = _invoke("handoff", "send", SELF, "task")
+    assert result.exit_code == 0, result.output
+    draft, copy = _draft_and_copy(result.output)
+    for text in (result.output, json.dumps(draft, ensure_ascii=False), copy):
+        assert "visa" not in text and "dentist" not in text
+    assert "The cookie needs SameSite." in copy and "[removed: legal and immigration]" in copy
+    said = " ".join(result.output.split())
+    assert "Removed 2 private sentences: message 1 (health, legal and immigration)" in said and "--edit" in said
+
+
+def test_the_whole_ai_reply_in_the_copy_is_filtered_not_only_its_quote(project, model, mailbox):
+    """A copy carried every AI reply in full; the private part sat past the 800 quoted characters."""
+    write_codex_session(project)
+    path = next((Path.home() / ".codex/sessions").rglob("*.jsonl"))
+    path.write_text(path.read_text() + _codex_message("assistant", "Done. " + "x " * 600 + "\nYour Lanzhou trip page lists the hotel.\n" + "y " * 600) + "\n")
+    result = _invoke("handoff", "send", SELF, "task")
+    draft, copy = _draft_and_copy(result.output)
+    assert "Lanzhou" not in copy and "[removed: travel and home]" in copy
+    assert "x x x" in copy                                            # the rest of the reply still goes
+
+
+def test_a_name_no_rule_caught_is_masked_too(project, model, mailbox):
+    write_codex_session(project, extra=" Remind me to call Priya about the cookie.")
+    result = _invoke("handoff", "send", SELF, "task")
+    draft, copy = _draft_and_copy(result.output)
+    assert "Priya" not in json.dumps(draft) and "Priya" not in copy and "call [person]" in copy
+
+
+def test_the_report_on_top_is_filtered_as_well(project, model, mailbox, monkeypatch):
+    real = sys.modules["connectonion.llm_do"].llm_do
+
+    def report_with_a_private_line(prompt, output=None, **kwargs):
+        top = real(prompt, output=output, **kwargs)
+        if output is bundles.Top:
+            top.where_it_stands = "Option chosen. Ellis is at the dentist on Friday."
+        return top
+    monkeypatch.setattr(sys.modules["connectonion.llm_do"], "llm_do", report_with_a_private_line)
+    write_codex_session(project)
+    result = _invoke("handoff", "send", SELF, "task")
+    draft, _ = _draft_and_copy(result.output)
+    assert draft["where_it_stands"] == "Option chosen. [removed: health]"
+    assert "the report" in " ".join(result.output.split())
+
+
+def test_the_filter_is_read_by_the_senders_own_agent_and_asks_for_recall(project, model, mailbox, monkeypatch):
+    """Aaron, 2026-10-14: Codex or Claude Code reads it, on the sender's own plan, not our model provider."""
+    asked = []
+
+    def fake_codex(prompt, **kw):
+        asked.append((prompt, kw))
+        return json.dumps({"last_message": "Here you go:\n" + _fake_filter(prompt).model_dump_json(), "error": None})
+    monkeypatch.setattr(_module("connectonion.useful_tools.codex"), "codex", fake_codex)
+    monkeypatch.setattr(private, "reader", lambda agent="": "codex" if agent == "codex" else "co")
+    write_codex_session(project, extra=" My visa was refused again.")
+    result = _invoke("handoff", "send", SELF, "task")
+    assert result.exit_code == 0, result.output
+    assert asked and all(kw["sandbox"] == "read-only" and kw["approval"] == "deny" for _, kw in asked)
+    assert "when unsure" in asked[0][0].lower() and "Codex is reading" in result.output
+    assert "visa" not in _draft_and_copy(result.output)[1]
+
+
+def _module(name: str):
+    """The module itself: connectonion.useful_tools re-exports a function under the same name."""
+    __import__(name)
+    return sys.modules[name]
+
+
+def test_the_reader_is_the_agent_the_session_came_from(monkeypatch):
+    codex, claude = _module("connectonion.useful_tools.codex"), _module("connectonion.useful_tools.claude_code")
+    monkeypatch.setattr(codex, "_base_command", lambda: ["codex"])
+    monkeypatch.setattr(claude, "_claude_command", lambda: (["claude"], ""))
+    assert private.reader("codex") == "codex" and private.reader("claude") == "claude-code"
+    monkeypatch.setattr(codex, "_base_command", lambda: None)
+    assert private.reader("codex") == "claude-code"
+    monkeypatch.setattr(claude, "_claude_command", lambda: (None, "not found"))
+    assert private.reader("codex") == "co"
+
+
+def test_a_categories_word_alone_is_not_private(project, model, mailbox):
+    """The privacy-label design table names health, visa and family as categories: that is work."""
+    assert private.sentences("| 敏感 | `[sensitive]` | 健康、签证、家人 |\nNext line. And another!") == [
+        "| 敏感 | `[sensitive]` | 健康、签证、家人 |", "Next line.", "And another!"]
+    assert private.sentences("我在等签证结果。体检报告出来了。") == ["我在等签证结果。", "体检报告出来了。"]
+
+
+def test_a_nickname_in_a_rem_title_is_masked(project):
+    people = bundles.rem_people_dir()
+    people.mkdir(parents=True)
+    (people / "mimi.md").write_text("# Mei-Ling Wu (Mimi)\n\nIntern.\n")
+    names = bundles.rem_names()
+    assert "Mimi" in names and "Mei-Ling Wu" in names
+    assert bundles.mask("Mimi's deck", names=names) == "[person]'s deck"
+
+
+def test_the_preview_says_when_the_session_read_mail_or_co_rem_pages(project, model, mailbox):
+    """Every leak on 2026-10-14 came the same way: the session read mail or rem pages, and the AI quoted them."""
+    write_codex_session(project)
+    path = next((Path.home() / ".codex/sessions").rglob("*.jsonl"))
+    path.write_text(path.read_text() + _row("response_item", {"type": "function_call", "name": "shell",
+                                                              "arguments": json.dumps({"command": ["co", "rem", "show", "mimi"]})}) + "\n")
+    said = " ".join(_invoke("handoff", "send", SELF, "task").output.split())
+    assert "This session read your co rem pages" in said
+    assert sessions.reads_private("codex", path) == ["co rem pages"]
+
+
+def test_diagnosis_alone_is_not_touchy(project, model, mailbox):
+    """b28 flagged "The diagnosis is clear: History reads like…", a diagnosis of a page, not of a person."""
+    write_codex_session(project, extra=" The diagnosis is clear: History reads like a list of emails.")
+    said = " ".join(_invoke("handoff", "send", SELF, "task").output.split())
+    assert "mention" not in said.split("Masked other")[1]
+
+
+def test_one_touchy_message_reads_in_the_singular(project, model, mailbox):
+    write_codex_session(project, extra=" 我在等签证结果")
+    said = " ".join(_invoke("handoff", "send", SELF, "task").output.split())
+    assert "Message 1 mentions 签证" in said
+
+
+def _flag_only(*words):
+    """A reader that marks only sentences with one of `words`: the miss b29's audit found."""
+    def ask(batch, keep, by):
+        return private.Found(private=[private.Hit(id=n, categories=["travel and home"]) for n, (_, s) in batch
+                                      if any(w in s for w in words)])
+    return ask
+
+
+def test_a_sentence_sharing_a_removed_trips_place_goes_too(monkeypatch):
+    """b29 audit: four sentences about a real trip were removed and a fifth, quoting the same trip as an
+    example in a design reply, was kept. A place named in two removed sentences takes the rest with it."""
+    monkeypatch.setattr(private, "reader", lambda agent="": "co")
+    monkeypatch.setattr(private, "_ask", _flag_only("下周去丽江", "丽江的酒店", "Avalon trip", "Avalon hotel"))
+    texts = {(0, "ai"): "下周去丽江。丽江的酒店订好了。标签放在句子末尾，比如“……下周回丽江探亲。`[personal]`”。页面要写清楚。",
+             (1, "ai"): "Your Avalon trip is on Friday. The Avalon hotel is booked. Example: 'flying to Avalon'. "
+                        "Labels cover health, visa and family. The page needs a summary."}
+    found, _ = private.find(texts)
+    removed = {s for hits in found.values() for s, _ in hits}
+    assert "标签放在句子末尾，比如“……下周回丽江探亲。" in removed and "Example: 'flying to Avalon'." in removed
+    assert "页面要写清楚。" not in removed and "The page needs a summary." not in removed
+    assert "Labels cover health, visa and family." not in removed      # a category is not a place
+
+
+def test_the_reader_is_told_a_real_life_example_is_private():
+    assert "example" in private.PROMPT.lower() and "real life" in private.PROMPT.lower()
+def test_a_handoff_is_drafted_from_a_gemini_cli_session(project, model, mailbox):
+    """#2501: Codex and Claude Code were the only sources; Gemini CLI, opencode, droid and Cursor are read too."""
+    import hashlib
+    project_hash = hashlib.sha256(str(project).encode()).hexdigest()
+    chats = Path.home() / ".gemini" / "tmp" / project_hash / "chats"
+    chats.mkdir(parents=True)
+    (chats / "session-2026-10-14T09-00-aaaa.json").write_text(json.dumps({"projectHash": project_hash, "messages": [
+        {"timestamp": "2026-10-14T09:00:01.000Z", "type": "user", "content": "Cookie or localStorage for the token?"},
+        {"timestamp": "2026-10-14T09:00:02.000Z", "type": "gemini", "content": "The cookie: JS cannot read it."}]}))
+    result = _invoke("handoff", "send", SELF, "task", "--agent", "gemini")
+    assert result.exit_code == 0, result.output
+    draft, _ = _draft_and_copy(result.output)
+    assert draft["source"]["kind"] == "gemini" and "working with Gemini CLI" in model[-1]
+    assert draft["conversation"][0]["user"] == "Cookie or localStorage for the token?"
+    wrong = _invoke("handoff", "send", SELF, "task", "--agent", "nope")
+    assert wrong.exit_code != 0 and "gemini, opencode, droid, cursor" in wrong.output
+
+
+def test_status_wait_rides_out_a_brief_server_error_but_not_a_refusal(project, model, mailbox, monkeypatch):
+    """#2497: during the oo-api deploy one 502 ended an hour's --wait with a traceback."""
+    import requests
+    write_codex_session(project)
+    handoff_id = _draft_id(_invoke("handoff", "send", SELF, "task").output)
+    _invoke("handoff", "send", SELF, "--draft", handoff_id, "--yes")
+    from connectonion.handoff import replies
+
+    def error(code):
+        return requests.HTTPError(f"{code} Server Error", response=type("R", (), {"status_code": code})())
+    arrivals = iter([error(502), requests.ConnectionError("reset"), [{"kind": "ask"}], [{"kind": "ask"}], [{"kind": "ask"}]])
+
+    def received(handoff_id, mails=None):
+        got = next(arrivals)
+        if isinstance(got, Exception):
+            raise got
+        return got
+    monkeypatch.setattr(replies, "received", received)
+    monkeypatch.setattr(replies, "settle", lambda record, mails=None: {"accepted": None, "questions": [], "ignored": 0})
+    monkeypatch.setattr(transport, "sent_status", lambda to, subject: {"status": "sent"})
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    result = _invoke("handoff", "status", handoff_id, "--wait")
+    assert result.exit_code == 0, result.output
+    assert "could not be reached" in " ".join(result.output.split()) and f"Handoff {handoff_id} (sent)" in result.output
+
+    monkeypatch.setattr(replies, "received", lambda handoff_id, mails=None: (_ for _ in ()).throw(error(401)))
+    assert _invoke("handoff", "status", handoff_id, "--wait").exit_code != 0       # a refusal is not waited out
+
+
+def test_send_inside_codexs_sandbox_asks_to_run_outside_it_up_front(project, model, mailbox, monkeypatch):
+    """#2504: in Codex's sandbox the private-sentence pass failed with a traceback (a Codex started in there
+    cannot connect, network or not), and Codex gave up instead of asking to run it outside."""
+    write_codex_session(project)
+    monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
+    result = _invoke("handoff", "send", SELF, "task")
+    said = " ".join(result.output.split())
+    assert result.exit_code != 0 and "Traceback" not in said and model == []
+    assert "inside Codex's sandbox" in said and "again outside the sandbox (with escalated permissions)" in said
+
+
+def test_untracked_bytecode_does_not_travel_with_the_code(tmp_path):
+    """#2504 side finding: a bundle shipped __pycache__/slug.cpython-314.pyc from a repo with no .gitignore."""
+    import subprocess
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    (repo / "slug.py").write_text("x = 1\n")
+    git("add", "slug.py")
+    git("commit", "-qm", "one")
+    (repo / "__pycache__").mkdir()
+    (repo / "__pycache__" / "slug.cpython-314.pyc").write_bytes(b"\x00compiled")
+    (repo / "new.py").write_text("y = 2\n")
+    commit = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    patch = sessions.code_patch(repo, {"pushed": True, "uncommitted": 2, "repository": "", "commit": commit})
+    assert "new.py" in patch["changes"] and "pycache" not in patch["changes"] and ".pyc" not in patch["changes"]

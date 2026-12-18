@@ -26,8 +26,8 @@ co outlook read 3 --listing <listing-id> --mark-read
 co outlook send alice@example.com "Hello" "Thanks for the meeting today!"
 
 # Save and find contacts
-co outlook contact add "Zhou Yifei" zhou@example.com
-co outlook contact search yifei
+co outlook contact add "Nadia Marsh" marsh@example.com
+co outlook contact search nadia
 
 # Your calendar
 co outlook calendar today
@@ -75,14 +75,14 @@ Contacts start deliberately small: a display name and one email address.
 
 ```bash
 # Create
-co outlook contact add "Zhou Yifei" zhou@example.com
+co outlook contact add "Nadia Marsh" marsh@example.com
 
 # List (25 by default)
 co outlook contact list
 co outlook contact list -n 50
 
 # Find by a case-insensitive name or email substring
-co outlook contact search yifei
+co outlook contact search nadia
 co outlook contact search gmail.com -n 10
 ```
 
@@ -242,6 +242,25 @@ are most likely to want to take back (#1314):
 Next: co outlook scheduled
 ```
 
+**Save as a draft** — `--draft` puts the message in your Outlook Drafts instead
+of sending it, for you to finish and send yourself. It takes `--cc`, `--bcc` and
+`--attach`, needs the same `Mail.ReadWrite` scope, and prints a link that opens
+the draft. `reply --draft` keeps the reply in its thread with To and Cc filled
+in. A draft is never sent, so `--draft` with `--at` is refused (#2729):
+
+```bash
+co outlook send bob@example.com "Intro" "Draft for me to edit" --draft
+co outlook reply 3 "Draft reply" --listing <listing-id> --draft
+co outlook drafts          # unsent drafts, newest first, numbered, with links; scheduled sends are left out
+co outlook send-draft 1               # send draft 1 as it now reads in Outlook
+co outlook send-draft 1 --at +2h      # or schedule it: it moves to co outlook scheduled
+co outlook delete-draft 2             # delete draft 2
+```
+
+`send-draft` and `delete-draft` take numbers only from the last `co outlook
+drafts` listing, and read the message first: anything that is not a draft (a
+received or sent email) is refused rather than sent or deleted.
+
 **Long bodies** — pass `-` as the message to read the body from stdin:
 
 ```bash
@@ -279,7 +298,7 @@ numbered for cancel, with recipient, subject, and local send time:
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┓
 ┃ To                          ┃ Subject                ┃ Sends at     ┃
 ┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━┩
-│ tamara.berryman@unsw.edu.au │ RE: Access to the MCIC │ Jul 07 08:00 │
+│ greta.holloway@unsw.edu.au │ RE: Access to the MCIC │ Jul 07 08:00 │
 └─────────────────────────────┴────────────────────────┴──────────────┘
 ```
 
@@ -348,9 +367,9 @@ Or call it directly:
 ```python
 outlook = Outlook()
 outlook.list_inbox(last=10, unread=True)
-outlook.add_contact("Zhou Yifei", "zhou@example.com")
+outlook.add_contact("Nadia Marsh", "marsh@example.com")
 outlook.list_contacts(max_results=25)
-outlook.search_contacts("yifei")
+outlook.search_contacts("nadia")
 outlook.send(
     "alice@example.com", "Report", "See attached.",
     attachments=["report.pdf"],

@@ -151,6 +151,29 @@ Maintenance does not write the status line (`restore_runner_fields` keeps the
 runner's); a maintained page's `not investigated yet` is accurate about the
 investigation pass and is left as it is.
 
+## 11. Mail the collect listed is searched locally (#3693)
+
+The daily round lists every mail of each mailbox window to queue bodies. It
+now keeps those headers: id, thread, from, to, cc, subject and date. They are
+stored a month per file in `.state/mail/headers/<provider>/<YYYY-MM>.jsonl`,
+and `.state/mail/headers.json` records the window they cover without a hole.
+A scan that starts after a hole restarts the window.
+
+An investigation matches people against the ledger inside that window, then
+reads only the matched mails, by id:
+
+- an address matches a participant;
+- an organisation keeps every row, and `org_mail` decides as before;
+- a page with a WeChat id matches its names against senders and recipients,
+  as a whole word, never against a word in a subject;
+- any other name uses the usual header match.
+
+The provider is asked only outside the window: normally the hours since the
+last collect, and before the ledger began. The coverage line says
+`matched N of M listed headers locally`. On a copy of the real notebook, with
+30 days of headers (404 mails), an address page took 3.2 s and asked the
+server once, for the remainder. A WeChat page took 0.9 s and asked nothing.
+
 ## Private copies
 
 A task folder under `.state/tasks/` holds a copy of the owner's mail while a
@@ -182,3 +205,18 @@ directory.
   writes it again.
 - The launchd label was already `ai.openonion.co-rem.<hash>` since #1932, and a
   `co-wiki` job is replaced on the first `co rem` command; nothing to change.
+
+## Resuming an audit with quoted messages
+
+A citation note can include double quotes inside the exact excerpt. For example,
+a message that reads `Please read "memo" today` can be checked with this line
+in the task's `notes.md` file.
+
+```text
+[1] PASS — excerpt: "Please read "memo" today"
+```
+
+REM checks the quoted text against the cited original. Use at least 20 consecutive
+characters, or the whole message when it is shorter. After a repair, `co rem next`
+shows any citations still missing from the audit. Keep the existing notes and
+use the printed submit command to resume.

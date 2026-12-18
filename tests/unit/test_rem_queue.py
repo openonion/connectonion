@@ -10,24 +10,24 @@ from connectonion.rem.queue import last_investigated, order
 def test_most_mail_first_and_never_the_owner_or_what_may_be_the_owner(tmp_path):
     prepare(tmp_path)
     notebook = Notebook(tmp_path)
-    for record, name in (("people/me.md", "Me"), ("people/ody.md", "Ody"), ("people/dora.md", "Dora"),
+    for record, name in (("people/me.md", "Me"), ("people/corin.md", "Corin"), ("people/briar.md", "Briar"),
                          ("people/second-gmail.md", "second"), ("people/noreply.md", "noreply"),
-                         ("people/tamara.md", "Tamara")):
+                         ("people/greta.md", "Greta")):
         notebook.stub_person(record, name, [])
-    tamara = notebook.read("people/tamara.md").replace(
+    greta = notebook.read("people/greta.md").replace(
         "Investigation: mapped", "Investigation: investigated 2026-09-22 (outlook) · mapped").replace(
         "- (none yet)", "- [1] outlook:0123456789ab")
-    notebook.write("people/tamara.md", tamara)
+    notebook.write("people/greta.md", greta)
     write_json(state_path(tmp_path, "map.json"), {
         "owner": {"record": "people/me.md"},
         "possible_own_addresses": [{"record": "people/second-gmail.md"}],
-        "people": [{"record": "people/ody.md", "mails": 185, "classification": "unassessed"},
-                   {"record": "people/dora.md", "mails": 40, "classification": "unassessed"},
-                   {"record": "people/tamara.md", "mails": 90, "classification": "unassessed"},
+        "people": [{"record": "people/corin.md", "mails": 185, "classification": "unassessed"},
+                   {"record": "people/briar.md", "mails": 40, "classification": "unassessed"},
+                   {"record": "people/greta.md", "mails": 90, "classification": "unassessed"},
                    {"record": "people/second-gmail.md", "mails": 106, "classification": "unassessed"},
                    {"record": "people/noreply.md", "mails": 300, "classification": "automated candidate"}]})
     rows = order(tmp_path, "people", today=date(2026, 9, 24))
-    assert [row["path"] for row in rows] == ["people/ody.md", "people/dora.md", "people/tamara.md"]
+    assert [row["path"] for row in rows] == ["people/corin.md", "people/briar.md", "people/greta.md"]
     assert rows[-1]["recent"] and rows[-1]["last_investigated"] == "2026-09-22"   # this week's page waits
 
 
@@ -70,13 +70,44 @@ def test_an_org_of_unsubscribe_addresses_is_not_queued_and_an_org_counts_only_re
     unsubs = [f"people/unsub-{n}.md" for n in range(6)]
     for record in unsubs:
         notebook.stub_person(record, "unsub", [])
-    notebook.stub_person("people/jeff.md", "Jeff Vo", [])
+    notebook.stub_person("people/glen.md", "Glen Ross", [])
     write_json(state_path(tmp_path, "map.json"), {
         "people": [{"record": r, "address": f"unsub+{n}@reply.github.com", "mails": 1, "sent": 1,
                     "classification": "unassessed"} for n, r in enumerate(unsubs)]
-                  + [{"record": "people/jeff.md", "address": "jeffvo@google.com", "mails": 2, "sent": 1,
+                  + [{"record": "people/glen.md", "address": "glenross@google.com", "mails": 2, "sent": 1,
                       "classification": "unassessed"}],
         "orgs": [{"record": "orgs/github.md", "domain": "github.com", "people": unsubs},
-                 {"record": "orgs/google.md", "domain": "google.com", "people": ["people/jeff.md"]}]})
+                 {"record": "orgs/google.md", "domain": "google.com", "people": ["people/glen.md"]}]})
     rows = order(tmp_path, "orgs", today=date(2026, 10, 1))
     assert [(row["path"], row["weight"]) for row in rows] == [("orgs/google.md", 1)]
+
+
+def test_the_owners_company_is_queued_even_when_its_contacts_are_excluded(tmp_path):
+    prepare(tmp_path)
+    notebook = Notebook(tmp_path)
+    notebook.write("people/avery.md", "# Avery Lin\n\n- Company: Mara Labs\n")
+    for domain in ("maralabs.example", "example.edu.au"):
+        notebook.stub_org(f"orgs/{domain}.md", domain, [domain], [])
+    write_json(state_path(tmp_path, "map.json"), {
+        "owner": {"record": "people/avery.md", "addresses": ["avery@maralabs.example"]},
+        "people": [{"record": "people/notices.md", "classification": "automated candidate"}],
+        "orgs": [{"record": "orgs/maralabs.example.md", "people": ["people/notices.md"]}],
+    })
+    assert {row["path"] for row in order(tmp_path, "orgs")} == {
+        "orgs/example.edu.au.md", "orgs/maralabs.example.md"}
+
+
+def test_queue_refresh_dates_use_the_notebook_day(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from connectonion.rem import service
+    from connectonion.rem.config import set_config
+
+    prepare(tmp_path)
+    set_config(tmp_path, ["schedule.timezone", "Pacific/Kiritimati"])
+    monkeypatch.setattr(service, "now", lambda: datetime(2026, 11, 5, 12, tzinfo=timezone.utc))
+    book = Notebook(tmp_path)
+    book.stub_person("people/robin.md", "Robin Hale")
+    book.write("people/robin.md", book.read("people/robin.md").replace(
+        "not investigated yet", "investigated 2026-10-30").replace("- (none yet)", "- [1] gmail:abc"))
+    [row] = order(tmp_path, "people")
+    assert row["recent"] is False  # Seven local dates since the last pass.

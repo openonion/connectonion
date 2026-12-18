@@ -151,6 +151,27 @@ _OAUTH_STATUS_TEXT = {
 }
 
 
+def _asana_token_state() -> str:
+    """Where ASANA_ACCESS_TOKEN would be read from, as one of a few literals; never its value.
+
+    Looked up in `co asana`'s order (process, the selected env file, then the
+    encrypted store) from names alone: nothing is decrypted and Asana is not
+    asked, so "present" means saved, not accepted; `co asana check` asks.
+    """
+    from ...environment import global_config_dir
+    from ...secret_store import stored_names
+    from .status_commands import _credential_sources
+    for source, values in _credential_sources(supported_names={"ASANA_ACCESS_TOKEN"}):
+        if values.get("ASANA_ACCESS_TOKEN"):
+            return f"present ({source}; co asana check verifies it)"
+    try:
+        stored = "asana_access_token" in stored_names(global_config_dir())
+    except OSError:
+        return "unknown (the encrypted store cannot be listed)"
+    return ("present (encrypted; co asana check verifies it)" if stored
+            else "missing (co auth asana connects it)")
+
+
 def handle_auth_status():
     """Report sign-in state without signing in, minting a key, or calling the network.
 
@@ -189,6 +210,7 @@ def handle_auth_status():
         chat_apps = {**values, **chat_apps}
     for name, label in (("FEISHU_APP_ID", "Feishu app"), ("LARK_APP_ID", "Lark app")):
         print(f"{label}: {'configured' if chat_apps.get(name) else 'missing'}")
+    print(f"Asana token: {_asana_token_state()}")
     if not (identity and has_token):
         print("Not signed in to OpenOnion.")
         print_tip("Next: co auth login")
@@ -326,6 +348,14 @@ _MICROSOFT_FULL = "mail, calendar, contacts, OneNote, OneDrive, SharePoint, Team
 _MICROSOFT_CORE = "mail, calendar, contacts and the people you work with"
 
 
+def _print_admin_link() -> None:
+    """The one link an organisation's admin opens once to approve every scope above
+    for everyone (oo-api#310); after it, no user is asked for consent again."""
+    console.print("   If your organisation needs an administrator to approve OpenOnion, send them this"
+                  " link once; then run co auth microsoft again:", style="dim", markup=False)
+    console.print(f"   {backend_url()}/api/v1/oauth/microsoft/admin-consent", markup=False, soft_wrap=True)
+
+
 def _interactive() -> bool:
     import sys
     return sys.stdin.isatty() and sys.stdout.isatty()
@@ -350,12 +380,13 @@ def handle_microsoft_auth(core: bool = False):
         except _Refused as refused:
             if profile == "core":
                 console.print(f"\n❌ Microsoft authorization was cancelled ({refused}).", style="red")
+                _print_admin_link()
                 raise typer.Exit(1)
             # Microsoft's consent is all or nothing, and some organisations block
             # this much; the core set is what worked before 1.8.9 (#1887).
             console.print(f"\n❌ Microsoft did not grant {_MICROSOFT_FULL} ({refused}).", style="red")
-            console.print("   Cancelled, or your organisation blocks apps from asking for this much;"
-                          " at a university, IT may need to approve OpenOnion once.", style="dim")
+            console.print("   Cancelled, or your organisation blocks apps from asking for this much.", style="dim")
+            _print_admin_link()
             if _interactive() and typer.confirm(f"Sign in with {_MICROSOFT_CORE} only?", default=True):
                 profile = "core"
                 continue
@@ -422,7 +453,8 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
         webbrowser.open(auth_url)
 
         console.print("⏳ Waiting for authorization...", style="yellow")
-        console.print("   (Complete the authorization in your browser)\n", style="dim")
+        console.print("   (Complete the authorization in your browser)", style="dim")
+        _print_admin_link()
 
         deadline = monotonic() + 300
         while not callback_result and monotonic() < deadline:
@@ -432,6 +464,7 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
             raise _Refused(callback_result.get("reason") or callback_result["error"])
         if "ciphertext" not in callback_result:
             console.print("\n❌ Authorization timed out", style="red")
+            _print_admin_link()
             console.print("Please try again with: [bold]co auth microsoft[/bold]\n")
             raise typer.Exit(1)
         try:

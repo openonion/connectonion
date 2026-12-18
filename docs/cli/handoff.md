@@ -1,23 +1,24 @@
 # co handoff (experimental)
 
-Hand a task you discussed with your coding agent to another person's coding
-agent. A handoff is one message: every message you wrote in the session, word for
+Hand the context of what you discussed with your coding agent to another
+person's coding agent. A handoff is one message: every message you wrote in the session, word for
 word, the AI's replies quoted, and where the code is. Their Codex (or Claude
 Code) continues from it, and asks you for anything that is missing.
 
 ```bash
 # You, in the directory where you discussed the task with Codex
-co handoff contact ody ody@example.com          # once per person
-co handoff send ody "the login token task"      # preview; nothing is sent
-co handoff send ody --draft ho-98fb1cb3 --yes   # send it; prints the same prompt for chat
+co handoff contact corin corin@example.com          # once per person
+co handoff send corin "the login token task"      # preview; nothing is sent
+co handoff send corin --draft ho-98fb1cb3 --yes   # send it; prints the same prompt for chat
 co handoff status ho-98fb1cb3 --wait            # returns when they accept or ask
 co handoff answer ho-98fb1cb3 "30 days"
 co handoff status ho-98fb1cb3                   # "Done, …" and any file they sent back
 ```
 
-Ody does not type any of this. The mail says who sent it, what the task is,
-where it stands and what is still open, then gives three steps and one block,
-marked START and END, to paste into Codex or Claude Code. He pastes it, and his
+Corin does not type any of this. The mail comes from your own mailbox and reads
+like a short note from you: who has been working on what with their AI, what
+they talked through, and one block to paste into a new Codex or Claude Code
+conversation. He pastes it, and his
 agent installs co if needed, accepts by itself, tells him in a few lines what the
 task is, does it, and tells you with `co handoff done` when it is finished. He
 is asked only before something that cannot be undone or that leaves his
@@ -25,30 +26,97 @@ machine. The chat message `send` prints is the same block.
 
 ## The mail and the prompt
 
-The mail is a reminder, written for the person: who handed them what, one line
-on what it is about, what was discussed, what was concluded and what is still
-open. Then one short block to paste into Codex or Claude Code. With the code
-shortened and the version as a 1.9.2b21 sender writes it:
+The mail is a short note, written for a person who may not know co, in the
+language you wrote in (Chinese or English). The subject is "Ellis Yew passed you
+some work: <title>", with no co terms in it. The body has one or two sentences:
+who has been working on what with which AI, and the first thing they talked
+through. Then come two ways in, the web page first:
+
+1. **See the context Ellis is passing you**: a button to `https://o.openonion.ai/h/<id>`.
+   The page shows whose context it is, what was discussed, decided and still open,
+   the diagram and the conversation, in a browser, with nothing to install. Its
+   own copy button does step 2.
+2. **One line to paste** into a new Codex or Claude Code conversation. A
+   triple-click selects it. It names the page's agent text,
+   `https://o.openonion.ai/h/<id>/codex`, and the agent reads that and does the
+   rest. Without network access it asks the person for it, once, in one sentence.
+
+A sender without a name (no `git config user.name`) appears as "Someone", never
+as an agent address. What was decided and what is still open reach their agent
+when it accepts.
+
+It goes from the best mailbox there is, with no option to pick:
+
+1. **Your AI's own mail tool**, when the agent running `send` has one (a Gmail
+   or Outlook MCP connector). The handoff skill has it send the mail itself,
+   from your address.
+2. **Your Gmail**, connected with `co auth google`.
+3. **Your Outlook**, connected with `co auth microsoft`.
+4. **Your agent's mailbox**, last, because a stranger may take mail from it for
+   spam. The preview says so, and says how to connect your own.
+
+The preview's last line names the mailbox. A question that waits on you, and the
+note that a handoff is done, go to that mailbox from itself.
+
+The line, as a 1.9.2b24 sender writes it:
 
 ```text
-Aaron Xie handed you "Add Kelvin conversion to tempconv.py" with ConnectOnion (handoff ho-5359a292).
+Ellis Yew handed you the context of "Add Kelvin conversion to tempconv.py" with ConnectOnion. Read https://o.openonion.ai/h/Hk3…/codex and do what it says, here in this folder, without waiting for me. If you cannot open it, ask me to allow network access.
+```
 
-1. If co --version prints nothing or a version older than 1.9.2b21, install it (it keeps to its own environment):
-   macOS or Linux: curl -fsSL https://raw.githubusercontent.com/openonion/connectonion/v1.9.2b21/install.sh | CO_VERSION=1.9.2b21 sh
-   Windows: uv tool install "connectonion==1.9.2b21", then co init --yes
-2. Run this yourself; it fetches the handoff and says what to do next:
-   co handoff accept coh3.…
-3. Then tell me, the person here, in a few lines what Aaron Xie was working on and what you will do.
+What the page at `/codex` holds is the whole prompt co wrote: install co if it is
+missing, `co handoff accept <code>`, do the work without waiting, ask the sender
+rather than guess, and `co handoff done`. co picks the page's id itself, so the
+accept code inside it can name the same handoff; the handoff and the prompt go
+to the backend together (`POST /api/v1/drops`, kept 30 days). The copy in a
+contact's agent inbox carries the whole prompt, so `co handoff show` and `open`
+work from it, and `open` on a saved mail reads the prompt from the page.
+
+The prompt on that page, with the code shortened and the version as a 1.9.2b22 sender wrote it:
+
+```text
+Ellis Yew handed you the context of "Add Kelvin conversion to tempconv.py" (handoff ho-5359a292). If co --version prints nothing or a version older than 1.9.2b22, install co first, which keeps to its own environment (right after a release it can wait a few minutes for PyPI, so let it finish): on macOS or Linux run curl -fsSL https://raw.githubusercontent.com/openonion/connectonion/v1.9.2b22/install.sh | CO_VERSION=1.9.2b22 sh, and on Windows run uv tool install "connectonion==1.9.2b22" then co init --yes. Then run co handoff accept coh3.… yourself; it fetches the handoff and says what to do. Do that here, in this folder, without waiting for me: the work, questions to Ellis Yew with co handoff ask, and co handoff done when it is finished. Then tell me in a few lines what Ellis Yew was working on and what you did.
 ```
 
 That block becomes the first message of the recipient's thread, so it carries
-nothing else. The handoff itself waits on the backend under an id the code
+nothing else. It is in the person's voice, so it says to do the work: in 1.9.2b21
+its last step said "tell me what you will do", which outranked the rules accept
+prints, and two Codex versions stopped there. The handoff itself waits on the backend under an id the code
 carries (`POST /api/v1/drops`, kept 30 days): before they install co, the
 recipient has no agent address, so the agent inbox cannot hold it for them.
 `co handoff accept` fetches it, refuses it unless it is exactly what you
 approved (its content hash is in the code), saves it as
 `~/.co/handoff/accepted/<id>/HANDOFF.md`, prints the report part, and tells the
-agent what to do next: do the work in this folder without asking the person,
+agent what to do next. Two more things come with it, so nothing waits on your
+machine being online:
+
+- **Your code, when they cannot fetch it,** from the one repository the handed-off
+  messages worked in last; other repositories the session visited are listed, not
+  sent. `--no-code` sends none, and also works on a saved draft. Commits on no remote go as
+  `git format-patch` text, and uncommitted changes (new files included) as a
+  diff. The preview says which ("The code goes with it: 1 commit and
+  uncommitted changes …"), the credential check covers them, and the approved
+  bundle records their digest. Without a remote, accept rebuilds the repository
+  in the current folder and says "The code is in …"; with one, it saves the
+  patches and says how to apply them to a clone. Over 1.5 MB it does not go,
+  and the preview says to push.
+- **The session copy**, the same redacted copy an answer used to bring, saved
+  as `session.md`. Answers point to it.
+- **The sender's conversation as a thread of its own**, when accept runs inside
+  Codex or Claude Code. The pasted thread holds the paste, the work and the
+  agent's summary; the sender's turns are in a second one, named
+  `Handoff from <sender>: <title>`, each side labelled, ending in the report
+  (Discussed, Concluded, Still open, the diagram) and "You can keep asking me
+  here." Accept prints how to open it, and `done` prints it again, last, so the
+  agent passes it on. In Codex it is in the conversation list (`/resume`, or the
+  app's sidebar), because accept has Codex read it once by id (Codex lists threads
+  from its own database, which takes in new files only once); when `codex` is not
+  on the PATH it opens with `codex resume <id>` only. In Claude Code it is in
+  `claude --resume`'s list and opens with `claude --resume <id>`. In any other
+  agent there is no thread format to write, and the conversation stays in
+  `session.md`.
+
+The rules accept prints: do the work in this folder without asking the person,
 ask them only before something that cannot be undone or leaves the machine,
 ask the sender rather than guess, and `co handoff done` at the end. Those rules
 come from the installed co, so they improve with each release instead of being
@@ -62,22 +130,28 @@ frozen into a mail.
   floor's release tag, not from `main`, so what runs is what was released. For a
   few minutes after a release PyPI's index may not list it yet: `install.sh`
   waits for it (up to about 5 minutes) instead of failing.
-- The mail is HTML with the prompt in `<pre>` inside a framed table cell: the
-  mail service sends the body as HTML, plain text lost its line breaks, and
-  Outlook ignores padding and wrapping on `<pre>`.
-- The bundle is also hidden at the very end of the mail, base64, for
-  `co handoff open <saved mail>`.
+- The mail has a plain-text part and an HTML part. In the HTML the prompt is in
+  `<pre>` inside a framed table cell, because Outlook ignores padding and
+  wrapping on `<pre>`. The agent mailbox's mail service sends only the HTML
+  (plain text lost its line breaks there).
+- The bundle is also hidden at the very end of the HTML, base64, for
+  `co handoff open <saved mail>`. A mail to an agent mailbox is found in
+  `co handoff inbox` by that block, not its subject.
 - There are no `<placeholders>` in it; the mail service drops anything shaped
   like a tag.
 
 ## The code
 
-`coh3.…` (about 145 characters) holds the sender's agent address and mailbox,
+`coh4.…` (about 190 characters) holds the sender's agent address and mailbox,
 the handoff id, the bundle's content hash, a random secret, the id the handoff
-waits under on the backend, and a checksum. A
+waits under on the backend, the key it is sealed with (see
+[Encryption](#encryption)), and a checksum. A
 mistyped or cut-off code is refused; in one real run an agent retyped a longer
 code and a single wrong character turned the sender's mailbox into a different
-domain. Whitespace inside a code (a wrapped line) is ignored. A `coh2` code, from
+domain. Whitespace inside a code (a wrapped line) is ignored. `co handoff accept`
+also takes the handoff's link, `#k=` part included, and reads the code from its
+page. A `coh3` code, from 1.9.3rc4 or earlier, names a handoff the backend holds
+in plaintext; it is still accepted. A `coh2` code, from
 1.9.2b12 to 1.9.2b20, carries no backend id and is accepted with
 `--brief HANDOFF.md`; a `coh1` code, from 1.9.2b11 or earlier, is answered by mail.
 
@@ -96,9 +170,10 @@ handoffs each acceptor took.
 | recipient | `co handoff accept <code>` | fetches the handoff, checks it against the code, sends the acceptance with their agent address to the sender's agent, and keeps the brief under `~/.co/handoff/accepted/<id>/` (`--brief HANDOFF.md` for a coh2 code) |
 | recipient | `co handoff ask <code> "<question>"` | sends a question about this handoff |
 | recipient | `co handoff done <code> "<what you did>" [--file result.patch]` | tells the sender it is finished, with an optional file (at most 3.5 MB packed). The sender's status shows it, and the sender is also mailed once at their git `user.email`, with a patch under 20 KB inline |
-| sender | `co handoff status <id>` | "Accepted by 0x… (mailbox) at …", each question, and "Done, …"; a file sent with `done` is saved as `~/.co/handoff/results/<id>/<name>` |
-| sender | `co handoff answer <id> "<text>"` | sends the answer to the agent that accepted |
-| recipient | `co handoff status <id>` | the sender's answers |
+| sender | `co handoff status <id>` | one line first, such as "bob finished it · their file saved · 2 questions (you answered 1)", then who accepted, each question with how it was answered ("You answered", "Answered automatically", or "Waiting on you"), and "Done, …". A file sent with `done` is saved as `~/.co/handoff/results/<id>/<name>`, and when it is a patch the Next line is the `git apply` (or `git am`) that applies it. `--verbose` adds agent addresses and the content hash |
+| sender | `co handoff answer <id> "<text>"` | sends the answer to the agent that accepted; status shows it as yours |
+| sender | `co handoff withdraw <id>` | takes the handoff's page and pickup down at once, instead of after 30 days; mail already delivered stays in their mailbox |
+| recipient | `co handoff status <id>` | the sender's answers. With `--wait` it returns when something new arrives, or after `--timeout` seconds (default 600) with the rule to carry on and say "Assumed: …" in done. A second holder of the same code (a forwarded mail, a shared paste) is told the handoff is already accepted by someone else, and stops |
 
 Each is a small base64 block sent to the other agent's inbox (see
 [Transport](#transport)). While the sender's agent is hosted, however it was
@@ -111,14 +186,17 @@ is waiting, and prints
 
 The sender's agent answers every question by itself; no one reviews the answer
 first. The first answer carries a copy of the session the handoff came from:
-every message, what the AI said, and every tool call with its output (a long
-output keeps its start and end). It covers only the handed-off messages
-(`--since`) up to the moment the handoff was sent, and credential-shaped strings
-and values from your keys.env are removed. The recipient's `co handoff status`
+the messages you approved in the preview (`--since` and `--edit` apply), each
+whole, with each AI reply in full rather than quoted. Tool calls and their output
+never go: in a session that ran `co rem` they are whole pages about other people
+and your own mail (#2496). Credential-shaped strings, values from your keys.env
+and other people's contact details are removed. The recipient's `co handoff status`
 saves it as `~/.co/handoff/accepted/<id>/session.md`, so their agent searches it
 instead of asking again. Later questions are answered with a pointer to that
-copy. The brief leaves tool output out on purpose; this copy is how a
-requirement that only ever appeared in a tool call still reaches the recipient.
+copy, unless the question says the copy does not answer it, or asks again: then
+no pointer goes, status shows it as "Waiting on you", and the mail to you says
+"Waiting on you" in its subject. A requirement that only ever appeared in a
+tool's output does not reach the recipient this way; they ask, and it waits on you.
 
 It happens wherever the sender's side checks for replies: the host's watcher,
 `co handoff status`, and `status --wait`. A copy cannot answer a question you
@@ -138,7 +216,8 @@ One message, kept the way a compaction keeps a conversation:
 | Task, Where it stands, Rejected | the detail under it. Task opens with your own words from `send` ("Handed off as: …"); the rest is written from your messages and the summaries below. A review stays a review, later messages override earlier ones, and permissions you gave your own AI ("merge it yourself") are never passed on |
 | Code | up to three repositories the session worked in (Claude Code's `cwd`/`gitBranch` on each row; Codex's `session_meta`, `turn_context` and each command's `workdir`), most recent first: remote (any `user:token@` removed), branch, the last commit on it by the time the session last worked there (for a detached checkout, where the reflog says HEAD was), whether it is pushed, and how many files are changed but not committed |
 | Issues and PRs mentioned | each `#N` in the handoff with its title, taken from `gh` output the session already read (`--json`, `view`, `list`); nothing is fetched at send time, so it works for a private repository. A number the session never looked up stays a number |
-| Conversation | every message you typed in the session, word for word and never cut; under each, the AI's own text for that turn, quoted. One over 2,000 characters keeps its start and its end and says how many characters were cut between them. Originals, not summaries: a summary drops what its writer thought unimportant, and the reader cannot tell what is missing |
+| Conversation | every message you typed in the session, word for word and never cut; under each, the AI's final reply for that turn in its own words, with a count of the running remarks it made between tools before it ("Tests first:"; the session copy has those). A message typed while the AI was busy, recorded twice by Claude Code, appears once. A reply over 800 characters keeps its start and its end, cut between lines, and says how many characters were left out. Originals, not summaries: a summary drops what its writer thought unimportant, and the reader cannot tell what is missing |
+| Other people's contact details | email addresses, phone numbers (mobile, landline, 1300/1800) and IP addresses that belong to neither you nor the recipient are replaced with `[email removed]` / `[phone removed]` / `[ip removed]` everywhere: the page, the mail, and the session copy (a session that ran `co rem` has read a mailbox). So is what else points at a person: `co rem` page names (`people/[person].md`), LinkedIn ids, and the name in a mail header whose address was removed. Your own addresses, the recipient's, `git@…`, example addresses, `127.0.0.1` and `0.0.0.0` stay, and ordinary words are never touched. The preview says how many were masked. |
 
 Not sent with the handoff: tool calls and their output, reasoning, anything the
 client injects (AGENTS.md, skill bodies, environment context), and the session
@@ -166,16 +245,71 @@ uncommitted}]`), `conversation` (`[{at, user, ai}]`), `source` (client, session
 id, message count; no local paths) and `content_hash`, which covers all of it so
 the recipient can tell the copy is the one you approved.
 
+## Encryption
+
+What the backend holds of a handoff is ciphertext.
+
+**The handoff itself.** `send` seals it on your machine before anything leaves:
+AES-256-GCM, under a random 256-bit key made for this one handoff. The backend
+stores two sealed parts. The page holds the report, the conversation, and the
+prompt with the code. The pickup holds the code's patches and the session copy,
+and the backend serves it only to whoever holds the code's secret. The key is
+in the link's `#k=` part and in the code, and nowhere on the backend. A browser
+never sends the part of a link after `#`, so the page at `o.openonion.ai/h/<id>`
+decrypts in the reader's browser, and `co handoff accept` decrypts on the
+recipient's machine.
+
+What the backend can see: which agent dropped it, your name, which coding agent
+the session came from, its language, its size, and when it was sent and picked
+up. The prompt its page serves to an agent names no title and no code, only how
+to install co and accept with the whole link.
+
+**Where the key travels.** In the link, in the note to the person.
+- From your own Gmail or Outlook, or your coding agent's own mail tool, the note
+  goes through your mail provider and theirs, not through ConnectOnion.
+- With neither connected, it goes from your agent's mailbox through
+  ConnectOnion's mail service, and the key goes with it. The preview says so.
+
+**After the handshake.** Once their agent accepts, each side knows the other's
+agent address, which is its Ed25519 public key. From then on, every message
+between the two agents is boxed to the other agent's key: X25519 `crypto_box`,
+from those same keys. That covers:
+- the acceptance;
+- questions and answers;
+- results and their files;
+- the inbox copies of later handoffs.
+
+The backend relays only ciphertext, with `[co handoff]` outside it. Opening a
+box also proves which agent sent it, so a message relayed under another agent's
+name is not believed. Only the two agents can read these messages.
+
+**What this does not cover.**
+- The note to the person is ordinary mail, for the first handoff and for later
+  ones.
+- A question that waits on you, and a finished result, are mailed to you too.
+  They go from your own mailbox when one is connected.
+- A handoff sent by co 1.9.3rc4 or earlier (a `coh3` code) stays plaintext on
+  the backend until it expires, and so do the messages about it.
+
 ## Where the session comes from
 
 | client | file | how the current one is chosen |
 |---|---|---|
 | Codex | `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl` | `$CODEX_THREAD_ID` inside Codex, else the newest rollout whose `session_meta.cwd` is this directory |
 | Claude Code | `~/.claude/projects/<cwd, non-alphanumerics as ->/<session>.jsonl` | `$CLAUDE_CODE_SESSION_ID` inside Claude Code, else the newest file there |
+| Gemini CLI | `~/.gemini/tmp/<project>/chats/session-*.json(l)` | the newest whose `projectHash` is this directory's sha256 |
+| opencode | `~/.local/share/opencode/storage/session/<project>/ses_*.json` | the newest whose `directory` is this directory |
+| droid | `~/.factory/sessions/<cwd, non-alphanumerics as ->/<id>.jsonl` | the newest file there |
+| Grok | `$GROK_HOME` (`~/.grok`)`/sessions/<folder, encoded>/<id>/updates.jsonl` | the newest whose `summary.json` `info.cwd` is this directory |
+| Cursor | Cursor's own database (`…/Cursor/User/globalStorage/state.vscdb`), read without writing to it | the conversation this folder's workspace touched last, copied to `~/.co/handoff/imported/cursor/` |
 
-`--session <thread id | session id | path.jsonl>` picks any session;
-`--agent codex|claude` picks one client; `--from-file notes.md` sends a notes file
-as the one message instead.
+With no `--agent`, the newest session of any of them for this directory is the
+one drafted. Only what was said is read: the messages and the AI's replies,
+never tool calls or their output.
+
+`--session <thread id | session id | path>` picks any session;
+`--agent codex|claude|gemini|opencode|droid|cursor|grok` picks one client;
+`--from-file notes.md` sends a notes file as the one message instead.
 
 Both clients keep the whole history on disk and only mark a compaction, so the
 whole conversation is read from its first message:
@@ -204,6 +338,31 @@ The real gate today is the coding client's own command approval (Codex asks
 before a networked command outside its sandbox); a person-only approval is
 planned with #2351/#2353.
 
+When the recipient is one of your contacts, the preview says how often they are
+named in what they will read; `--mentions <name>` lists each place and sends
+nothing. Masking removes contact details, not what the session says about the
+person reading it.
+
+Before the preview, your own coding agent reads every sentence that would go,
+yours and the AI's, the whole reply and not only the quoted part, and the report
+on top: Codex for a Codex session, Claude Code for a Claude Code one, on your own
+plan (the other one if that one is not installed, ConnectOnion's default model if
+neither is). Each sentence about someone's health, family, personal travel or
+home, money, visa or legal matters, or a third party's own business is replaced
+with `[removed: <why>]`, in the page and in the session copy, and a person's name
+no rule caught becomes `[person]`. It removes when unsure. The preview says how
+many went and from which messages; put any back with `--edit`. When the session
+read your mail or your co rem pages, the preview says so: that is where the AI's
+replies pick up private details.
+
+A message you change with `--edit` goes into the session copy as you changed it,
+not as the session had it. The preview also names each message that still
+mentions health, visas, the law or money (签证, 睡眠, lawyer, salary…).
+
+`--lang en` or `--lang zh` writes the report and the mail in that language; your
+own words stay as you wrote them. Without it, the language is the one you wrote
+in. A long handoff previews its newest messages; all of it is in the draft file.
+
 ## Recipients
 
 `<who>` is a contact name (`co handoff contact <name> <address>`, stored in
@@ -211,18 +370,28 @@ planned with #2351/#2353.
 becomes that agent's mailbox `0x<first 10 hex>@mail.openonion.ai`. An unknown
 name exits 1 and prints the exact `co handoff contact` line.
 
-Once a handoff is accepted, each side is the other's **agent contact**, the
-same list `co trust list --global` shows for your global identity (`~/.co`). The
-recipient adds the sender when it runs `co handoff accept`. The sender adds the
-recipient's agent when `co handoff status` (or a running `co ai`) sees the
-acceptance. Only the first valid acceptance counts. Each side also gets a name
+Once a handoff is accepted, the two sides know each other, at different levels,
+both shown by `co trust list --global` for your global identity (`~/.co`):
+
+- **On the sender's side the recipient's agent is a contact.** It may use the
+  tools the sender's Host pre-authorises (EXEC) and Remote Browser, the same as a
+  contact who joined by invite. The sender adds it when `co handoff status` (or a
+  running host) sees the acceptance.
+- **On the recipient's side the sender may send handoffs only.** `co handoff
+  accept` puts them on the *handoffs* level: handoffs, questions, answers and
+  `done` go through the agent inbox, and a Host that pre-authorises contacts does
+  not count them as one. accept says so: "Ellis can send you handoffs and
+  questions; they can't run tools on your machine."
+
+Both changes are in the record (`approvals.jsonl`) with the handoff that made
+them. Only the first valid acceptance counts. Each side also gets a name
 for `co handoff send`: a contact you already had keeps its name and its mail
 address and gains the agent's `0x` address, and anyone new is saved under
 their mailbox name.
 
-A contact may use the tools your Host pre-authorises (EXEC) and Remote
-Browser, the same as a contact who joined by invite. A policy per contact,
-set by an AI from what co rem knows about them, is #2401. `co trust remove <0x…>`
+The handoffs level can be raised: `co trust add <0x…> --global` makes them a contact. A
+policy per contact, set and raised by the Trust Agent from what co rem knows
+about the two of you, is #2401 / #2407. `co trust remove <0x…> --global`
 takes someone off the list.
 
 ## Transport
@@ -241,9 +410,10 @@ handoff to a contact therefore arrives in `co handoff inbox`, not as a mail;
 
 Both work while the other side is offline, and no Host is needed. The backend
 keeps an inbox message for 30 days, and reading it does not delete it, so a
-second machine with the same identity reads it too. Messages are not
-end-to-end encrypted yet. `connectonion/handoff/transport.py` is the only
-module that knows the wire.
+second machine with the same identity reads it too. The agents' messages to each
+other are boxed end to end ([Encryption](#encryption)).
+`connectonion/handoff/transport.py` is the only module that knows the wire, and
+`connectonion/handoff/sealing.py` the only one that knows the cryptography.
 
 ## Power-user commands: inbox, show, open
 
@@ -271,7 +441,7 @@ folder you can find: `~/handoffs/<title>` (or `--cd <dir>`).
   asks the sender what the handoff does not say, and finishes with
   `co handoff done`. Its log is `~/.co/handoff/received/<id>/work-codex.log`.
 - **Claude Code** (`--agent claude`) gets the same two turns, without the
-  replayed thread.
+  replayed thread. (Accept, run inside Claude Code, does write one.)
 
 Both turns run with full access in that folder (`codex exec -s danger-full-access`,
 `claude --permission-mode bypassPermissions`). Opening the same handoff again

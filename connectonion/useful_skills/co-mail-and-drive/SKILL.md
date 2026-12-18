@@ -45,7 +45,7 @@ co gmail search "from:alice@example.com is:unread"   # -n to widen
 co gmail sent -n 20
 ```
 
-`co outlook` takes the same shape, and adds `download`, `scheduled`, `cancel`, `contact`:
+`co outlook` takes the same shape, and adds `download`, `drafts`, `send-draft`, `delete-draft`, `scheduled`, `cancel`, `contact`:
 
 ```bash
 co outlook                   # bare command = inbox
@@ -142,12 +142,16 @@ when output is piped; it is part of the CLI contract.
 ```bash
 co gmail send bob@example.com "Subject" "Body text"
 co gmail reply 18f2c9d0a1b2c3d4 "Sounds good, see you then."
+co gmail reply 18f2c9d0a1b2c3d4 "Signed copy attached." --cc sam@example.com --attach signed.pdf
+co gmail reply 18f2c9d0a1b2c3d4 "Draft for review" --draft   # unsent, in the thread
 co gmail send bob@example.com "Report" - < body.md      # '-' body reads stdin
 co gmail send bob@example.com "Invoice" "Attached." --cc a@x.com --attach invoice.pdf
 ```
 
-`--cc`, `--bcc` and `--attach/-a` (repeatable) work on **both** `co gmail send` and
-`co outlook send`. Attachments are checked before the send: a missing file or a set
+`--cc`, `--bcc` and `--attach/-a` (repeatable) work on `co gmail send`, `co gmail reply`
+and `co outlook send`. `co gmail reply --all` keeps everyone on the original, and
+`--draft` saves the reply unsent in its thread for `draft review` / `send`. Gmail has
+no `--at`: the draft is the hold. Attachments are checked before the send: a missing file or a set
 over the size limit (Gmail 25MB, Outlook 3MB) exits `1` without sending.
 
 `co outlook reply` takes `--cc` / `--bcc` too, and the reply stays in its thread —
@@ -174,6 +178,23 @@ co outlook reply 3 "On it" --listing <listing-id> --at +30m
 co outlook scheduled          # what is queued, numbered
 co outlook cancel 1           # pull one back before it goes
 ```
+
+When the user wants to finish an email themselves ("draft it, I'll send it"),
+save it to their Outlook Drafts instead of sending. `--draft` takes the same
+`--cc`, `--bcc` and `--attach`; a reply draft stays in its thread. It prints a
+link that opens the draft in Outlook. Nothing is sent, and `--draft` with `--at`
+is refused:
+
+```bash
+co outlook send bob@example.com "Intro" "Body for them to edit" --draft
+co outlook reply 3 "Draft reply" --listing <listing-id> --draft
+co outlook drafts             # unsent drafts, newest first, numbered, each with its link
+co outlook send-draft 1                # send it as it now reads in Outlook
+co outlook send-draft 1 --at +2h       # or schedule it; then it shows in co outlook scheduled
+co outlook delete-draft 2              # refuses anything that is not a draft
+```
+
+Send a draft only after the user has said to; they usually edit it first.
 
 Outlook can also save an email's attachments: `co outlook download 3 --listing <listing-id> --to ~/Downloads`.
 
@@ -232,7 +253,7 @@ for a yes. Sending is not undoable — scheduling is, until it goes out.
 ```bash
 co outlook contact add "Full Name" name@example.com
 co outlook contact list -n 50
-co outlook contact search yifei
+co outlook contact search nadia
 ```
 
 ## Outlook calendar
@@ -270,6 +291,11 @@ co gdrive get 3 --listing <listing-id> --to ~/Downloads   # download row 3
 co gdrive put report.pdf --name "Q3 report.pdf"
 co gdrive rm 3 --listing <listing-id>                     # move to trash (recoverable)
 ```
+
+A large file (a video) streams into `NAME.part` with a progress line on
+stderr every 5 seconds (bytes, rate, time left). If it is interrupted, or exits
+1 saying it is stuck, run the same `co gdrive get` again: it resumes from the
+`.part`. A completed download is size- and md5-checked before it gets its name.
 
 ## The two gotchas that make you report something false
 
@@ -309,7 +335,7 @@ co email inbox -n 20 -u
 co email inbox -n 1000 --offset 1000  # the next page of older mail
 co email read 41               # the id in the # column, not the row position
 co email send bob@example.com "Subject" "Body"
-co email send bob@example.com "Subject" "Body" --from aaron@openonion.ai
+co email send bob@example.com "Subject" "Body" --from ellis.work@example.org
 co email addresses             # every address this account owns; default marked
 co email sent -n 20 --to bob@example.com
 co email sent read 12
@@ -340,7 +366,7 @@ guarded failure: the server answers 403, nothing is sent, and the message ends w
 `See your addresses: co email addresses`. An account with no owned addresses gets an
 empty listing (exit `0`) and the pointer `co email name <name>` to claim one.
 
-Account admin: `co email name aaron` checks a custom address (`--buy` claims it,
+Account admin: `co email name ellis` checks a custom address (`--buy` claims it,
 from credits) and `co email upgrade plus|pro` raises the quota.
 
 ## Exit codes and what to do about them

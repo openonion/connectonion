@@ -9,8 +9,10 @@ from typing import Any
 
 from ....core.mode import (
     AUTO,
+    ASK_FIRST_DESCRIPTION,
     FULL_ACCESS,
     READ_ONLY,
+    MODE_NAMES,
     full_access_turns_left,
     mode_id,
     mode_of,
@@ -38,6 +40,9 @@ SERVER_OWNED_SESSION_KEYS = (
     "permissions",
     "approval",
     "requester",
+    "owner",
+    "_host_auto_notice_sent",
+    "bot_card_rev",
 )
 
 
@@ -81,16 +86,14 @@ class HostPermissionPolicy:
     def state(self, session: dict, *, is_admin: bool) -> dict[str, Any]:
         normalized = self.normalized(session, is_admin=is_admin)
         available = self.available_mode_ids(is_admin=is_admin)
-        names = {
-            READ_ONLY: "Read only",
-            AUTO: "Auto",
-            FULL_ACCESS: "Full access",
-        }
         return {
             "currentModeId": normalized["mode"],
             "turnsLeft": normalized.get("turns_left"),
             "availableModes": [
-                {"id": current, "name": names[current]} for current in available
+                {
+                    "id": current, "name": MODE_NAMES[current],
+                    **({"description": ASK_FIRST_DESCRIPTION} if current == READ_ONLY else {}),
+                } for current in available
             ],
         }
 
@@ -287,16 +290,22 @@ def claim_host_prompt(
     policy: HostPermissionPolicy | None,
     is_admin: bool,
     force_read_only: bool = False,
+    owner: str | None = None,
 ) -> tuple[Session, bool]:
-    """Atomically claim an idle session and return its prepared prompt state."""
+    """Atomically claim an idle session and return its prepared prompt state.
+
+    `owner` is for the Host's own callers, never a client: a chat channel
+    claims as the chat and a schedule as the schedule, so the session is owned
+    by something other than the one requester of this turn (#3562).
+    """
 
     server_newer = False
 
     def claim(current: Session | None) -> Session:
         nonlocal server_newer
-        owner = session_owner(current)
-        address = requester.get("address") if requester else None
-        if owner and owner != address:
+        held_by = session_owner(current)
+        address = owner or (requester.get("address") if requester else None)
+        if held_by and held_by != address:
             raise _not_found()
         if current is not None and current.status in SessionStorage.UNFINISHED:
             raise _busy()
@@ -319,6 +328,8 @@ def claim_host_prompt(
             session["requester"] = copy.deepcopy(requester)
         else:
             session.pop("requester", None)
+        if owner is not None:
+            session["owner"] = owner
         if policy is not None:
             session = policy.normalized(session, is_admin=is_admin)
         if force_read_only:
@@ -339,7 +350,7 @@ def claim_host_prompt(
             prompt=prompt,
             session=session,
             created=(current.created if current and current.created else now),
-            expires=now + result_ttl,
+            expires=None if metadata.get("bot") else now + result_ttl,
             metadata=metadata,
         )
 

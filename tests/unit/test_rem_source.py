@@ -10,15 +10,15 @@ from connectonion.rem.files import RemError
 from connectonion.rem.source import collect, pending_metadata
 
 
-def rollout(path, messages, *, project="/work/demo", originator="codex_cli_rs", session=""):
+def rollout(path, messages, *, project="/work/demo", originator="codex_cli_rs", session="",
+            timestamp="2026-09-07T05:00:00Z"):
     # The session id defaults to the file's own name: an item is identified by
-    # kind:session:offset, so two fixtures sharing an id look like one session
-    # written twice and the second is deduplicated away.
+    # kind:session:offset-hash; copied messages at the same offset deduplicate.
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = [{"type": "session_meta", "payload": {
         "id": session or path.stem, "cwd": project, "originator": originator}}]
     for role, text in messages:
-        rows.append({"timestamp": "2026-09-07T05:00:00Z", "type": "response_item",
+        rows.append({"timestamp": timestamp, "type": "response_item",
                      "payload": {"type": "message", "role": role,
                                  "content": [{"type": "input_text", "text": text}]}})
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
@@ -53,22 +53,22 @@ def test_legacy_and_current_codex_sessions_are_read_with_honest_date_scope(tmp_p
     legacy = tmp_path / "rollout-legacy.jsonl"
     rows = [{"id": "older", "timestamp": "2025-11-04T15:24:50Z", "instructions": instructions},
             {"type": "message", "id": "u1", "role": "user",
-             "content": [{"type": "input_text", "text": "Ask Vern about the placement"}]},
+             "content": [{"type": "input_text", "text": "Ask Rowan about the placement"}]},
             {"type": "message", "id": "a1", "role": "assistant",
              "content": [{"type": "output_text", "text": "Claimed execution"}]},
             {"type": "message", "id": "u2", "role": "user",
              "content": [{"type": "input_text", "text": "<environment_context>Injected context"}]},
             {"type": "function_call_output", "call_id": "tool", "output": "Unverified output"}]
     legacy.write_text("".join(json.dumps(row) + "\n" for row in rows))
-    rollout(tmp_path / "rollout-current.jsonl", [("user", "Vern needs the revised scope")])
+    rollout(tmp_path / "rollout-current.jsonl", [("user", "Rowan needs the revised scope")])
     batch = collect(subscription(tmp_path, since="2025-01-01T00:00:00Z"), {}, 20, 10000)
-    assert {item["text"] for item in batch.items} == {"Ask Vern about the placement", "Vern needs the revised scope"}
+    assert {item["text"] for item in batch.items} == {"Ask Rowan about the placement", "Rowan needs the revised scope"}
     old = next(item for item in batch.items if item["source"].startswith("codex:older:"))
     assert old["timestamp"] == "2025-11-04T15:24:50Z"
     assert "individual message time was not recorded" in old["timestamp_scope"]
     assert not collect(subscription(tmp_path, since="2025-01-01T00:00:00Z"), batch.progress, 20, 10000).items
     recent = collect(subscription(tmp_path), {}, 20, 10000)
-    assert [item["text"] for item in recent.items] == ["Vern needs the revised scope"]
+    assert [item["text"] for item in recent.items] == ["Rowan needs the revised scope"]
 
 
 def test_only_authorized_project_and_user_assistant_text(tmp_path):
@@ -454,3 +454,124 @@ def test_rems_own_claude_code_task_sessions_are_not_the_users_material(tmp_path)
                              ("user", "Alice prefers email.", {})])
     sub = {**subscription(tmp_path), "kind": "claude-code"}
     assert [i["text"] for i in collect(sub, {}, 10, 10000).items] == ["Alice prefers email."]
+
+
+def test_a_prompt_a_scheduler_sent_is_not_the_users_request(tmp_path):
+    """A launchd job's `claude -p` prompt became the user's request on
+    projects/layeredvisions (2026-10-14). The user types into `entrypoint: cli`."""
+    file = tmp_path / "-Users-me-LayeredVisions" / "abc.jsonl"
+    claude_transcript(file, [
+        ("user", "The user explicitly authorized a campaign of weekly LinkedIn articles. Schedule exactly one.",
+         {"entrypoint": "sdk-cli", "promptSource": "sdk"}),
+        ("user", "Schedule the ASML piece for January.", {"entrypoint": "cli", "promptSource": "typed"}),
+    ])
+    batch = collect({**subscription(tmp_path), "kind": "claude-code"}, {}, 10, 100000)
+    assert [i["text"] for i in batch.items] == ["Schedule the ASML piece for January."]
+    assert batch.skipped == 1 and batch.unrecognised == 0
+
+
+WINDOWS_TASKS = [
+    r"C:\Users\demo\.co\rem\.state\tasks\model-access",
+    r"C:\Users\demo\.co\rem\.state\tasks",
+    r"C:/Users/demo/.co/rem/.state\tasks/investigate-one",
+    r"C:\Users\demo\.co\rem\.STATE\TASKS\repair",
+    r"\\server\notebooks\rem\.state\tasks\repair",
+]
+
+
+@pytest.mark.parametrize("cwd", WINDOWS_TASKS)
+def test_windows_internal_codex_tasks_do_not_become_memory(tmp_path, cwd):
+    rollout(tmp_path / "rollout-internal.jsonl", [("user", "Reply READY only")],
+            originator="connectonion", project=cwd)
+    rollout(tmp_path / "rollout-user.jsonl", [("user", "Ship the login fix")],
+            originator="connectonion", project=r"C:\work\demo")
+    assert [item["text"] for item in collect(subscription(tmp_path), {}, 20, 10000).items] == ["Ship the login fix"]
+
+
+@pytest.mark.parametrize("cwd", WINDOWS_TASKS)
+def test_windows_internal_claude_rows_do_not_become_memory(tmp_path, cwd):
+    claude_transcript(tmp_path / "project" / "session.jsonl", [
+        ("user", "Repair this candidate page", {"cwd": cwd}),
+        ("user", "Keep the user request", {"cwd": r"C:\work\demo"}),
+    ])
+    batch = collect({**subscription(tmp_path), "kind": "claude-code"}, {}, 20, 10000)
+    assert [item["text"] for item in batch.items] == ["Keep the user request"]
+
+
+@pytest.mark.parametrize("cwd", [r"C:\work\.state\taskshop", r"C:\work\tasks", "/work/.STATE/TASKS"])
+def test_similar_user_directories_are_not_rem_tasks(cwd):
+    from connectonion.rem.source import rem_task
+    assert not rem_task(cwd)
+
+
+def test_a_skipped_session_is_recorded_and_never_reopened(tmp_path, monkeypatch):
+    """2026-10-20: 11,473 of REM's own Codex turns were reopened on every scan."""
+    from connectonion.rem import source
+    rem_turn = tmp_path / "2026/09/07/rollout-rem.jsonl"
+    rollout(rem_turn, [("user", "a REM turn")], project="/work/.state/tasks/investigate-x")
+    rollout(tmp_path / "2026/09/07/rollout-mine.jsonl", [("user", "Use SQL")])
+    first = collect(subscription(tmp_path), {}, 20, 10000)
+    assert [i["text"] for i in first.items] == ["Use SQL"]
+    assert first.progress["2026/09/07/rollout-rem.jsonl"]["skipped"] is True
+    opened = []
+    real = source._read_rollout
+    monkeypatch.setattr(source, "_read_rollout", lambda path, *a: opened.append(path.name) or real(path, *a))
+    rollout(rem_turn, [("user", "a REM turn"), ("user", "still REM")], project="/work/.state/tasks/investigate-x")
+    again = collect(subscription(tmp_path), first.progress, 20, 10000)
+    assert opened == [] and not again.items
+    assert again.progress == first.progress   # a growing REM turn is not new progress
+
+
+def test_source_files_still_refuses_hidden_and_linked_rollouts(tmp_path):
+    from connectonion.rem.source import source_files
+    rollout(tmp_path / "2026/09/07/rollout-a.jsonl", [("user", "x")])
+    assert [p.name for p in source_files(subscription(tmp_path))] == ["rollout-a.jsonl"]
+    (tmp_path / "2026/09/07/rollout-link.jsonl").symlink_to(tmp_path / "2026/09/07/rollout-a.jsonl")
+    with pytest.raises(RemError, match="Symlinks"):
+        source_files(subscription(tmp_path))
+    (tmp_path / "2026/09/07/rollout-link.jsonl").unlink()
+    rollout(tmp_path / ".hidden/rollout-b.jsonl", [("user", "x")])
+    with pytest.raises(RemError, match="Hidden"):
+        source_files(subscription(tmp_path))
+
+
+@pytest.mark.parametrize('vanish_at', ['stat', 'open'])
+def test_rem_vanished_rollout_is_skipped_without_losing_other_sessions(tmp_path, monkeypatch, vanish_at):
+    missing = tmp_path / 'rollout-a.jsonl'
+    rollout(missing, [('user', 'ephemeral')])
+    rollout(tmp_path / 'rollout-b.jsonl', [('user', 'safe later session')])
+    original = getattr(Path, vanish_at)
+
+    def vanish(path, *args, **kwargs):
+        if path == missing:
+            path.unlink(missing_ok=True)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, vanish_at, vanish)
+    batch = collect(subscription(tmp_path), {}, 20, 10000)
+    assert [item['text'] for item in batch.items] == ['safe later session']
+    assert batch.missing_files == ['rollout-a.jsonl']
+    assert 'rollout-a.jsonl' not in batch.progress
+
+
+def test_rem_about_scoped_checkpoint_uses_open_file_if_rollout_vanishes(tmp_path, monkeypatch):
+    import hashlib
+    from contextlib import contextmanager
+    from connectonion.rem import source
+
+    path = tmp_path / 'rollout-a.jsonl'
+    rollout(path, [('user', 'Atlas first'), ('user', 'Atlas second')])
+    raw = path.read_bytes()
+    read = source._read_rollout
+
+    @contextmanager
+    def unlink_after_open(file, *args):
+        with read(file, *args) as opened:
+            file.unlink()
+            yield opened
+
+    monkeypatch.setattr(source, '_read_rollout', unlink_after_open)
+    batch = collect(subscription(tmp_path, about='Atlas'), {}, 1, 10000)
+    assert [item['text'] for item in batch.items] == ['Atlas first']
+    checkpoint = batch.progress[path.name]
+    assert checkpoint['digest'] == hashlib.sha256(raw[:checkpoint['offset']]).hexdigest()

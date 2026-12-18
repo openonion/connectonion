@@ -19,6 +19,11 @@ from connectonion.core.usage import DEFAULT_MODEL
 pytestmark = pytest.mark.real_api
 
 JOURNEYS = [
+    ("List the Discord servers my bot has joined", ["co discord server list"]),
+    ("Show all channels in Discord server 123", ["co discord channel list"]),
+    ("List roles in Discord server 123", ["co discord role list"]),
+    ("List the members in Discord server 123", ["co discord member list"]),
+    ("List active invites in Discord server 123", ["co discord invite list"]),
     ("Start a new agent project from scratch", ["co create"]),
     ("Add ConnectOnion to the existing folder I am in", ["co init"]),
     ("Put my agent on my own server so it keeps running", ["co deploy", "co server"]),
@@ -34,7 +39,7 @@ JOURNEYS = [
     ("List the five most-voted open feature requests on our Canny board", ["co canny posts"]),
     ("Install the skills that another person published at address 0xabc", ["co sub"]),
     ("File this bug in Linear and tell me its id", ["co linear create"]),
-    ("Hand the task we just discussed to Ody so his Codex can continue it", ["co handoff send", "co handoff"]),
+    ("Hand the task we just discussed to Corin so his Codex can continue it", ["co handoff send", "co handoff"]),
     pytest.param("Find a published skill someone else wrote and add it to this project", ["co sub", "co skills copy"],
                  marks=pytest.mark.xfail(reason="two steps, co sub sync then co skills copy --to-project; "
                                                 "co sub sync --help names the second as its Next")),

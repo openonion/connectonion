@@ -1,6 +1,7 @@
 """Map observed mail domains into unverified organization candidates; no model."""
 
 import re
+from urllib.parse import urlsplit
 
 from .scan import personal_mailbox
 
@@ -31,13 +32,65 @@ def organisation(domain: str) -> str:
     return '.'.join(labels[-keep:])
 
 
-def map_orgs(notebook, people: list[dict], started: str, days: int, record_for) -> tuple[list[dict], list[str]]:
+LEGAL_SUFFIX = re.compile(r'\b(?:pty|ltd|limited|inc|llc|corp|co|gmbh)\b\.?', re.I)
+
+
+# Code, package and hosting platforms: a project's Website on one of these is
+# where the project lives, not a company the owner owns (#2615 review).
+PLATFORMS = frozenset({'github.com', 'github.io', 'gitlab.com', 'bitbucket.org', 'vercel.app', 'netlify.app',
+                       'pages.dev', 'herokuapp.com', 'pypi.org', 'npmjs.com', 'huggingface.co', 'readthedocs.io',
+                       'gitbook.io', 'notion.site', 'substack.com', 'medium.com', 'apple.com', 'google.com'})
+
+
+def _names(lines: list[str]) -> set:
+    names = set()
+    for line in lines:
+        line = re.sub(r'\[(\d+)\]', '', re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', line))
+        names |= {re.sub(r'[^a-z0-9]', '', LEGAL_SUFFIX.sub('', part).casefold()) for part in re.split(r'[;,/]', line)}
+    return names - {'', 'unknown'}
+
+
+def _website_hosts(page: str) -> set:
+    hosts = set()
+    for website in re.findall(r'^- Website: (.+)$', page, re.M):
+        website = re.sub(r'\[([^\]]+)\]\(([^)]*)\)', r'\2', website).strip(' `').split()[0]
+        host = urlsplit(website if '://' in website else '//' + website).hostname
+        if host:
+            hosts.add(organisation(host.rstrip('.')))
+    return hosts
+
+
+def own_company(domain: str, owner_page: str, project_pages: list[str], owner_addresses=()) -> bool:
+    """The owner's company: named on the owner's page, or an owned project's that the owner writes from.
+
+    A sending address alone is not ownership (a university, an employer), and a
+    project's Organisation or Website alone is not either: a client project names
+    its client, and a project's Website may be github.com or vercel.app (#2615).
+    """
+    org = organisation(domain.casefold().rstrip('.'))
+    # University and mailbox addresses cannot establish company ownership, even in a mistaken page field.
+    if personal_mailbox(org) or {'edu', 'ac'}.intersection(org.split('.')) or org in PLATFORMS:
+        return False
+    label = org.split('.')[0]
+    if label in _names(re.findall(r'^- (?:Company|Signing entity): (.+)$', owner_page, re.M)):
+        return True
+    sends = org in {organisation(d) for d in map(_domain, owner_addresses) if d}
+    if not sends:
+        return False
+    return any(label in _names(re.findall(r'^- Organisation: (.+)$', page, re.M)) or org in _website_hosts(page)
+               for page in project_pages)
+
+
+def map_orgs(notebook, people: list[dict], started: str, days: int, record_for,
+             owner: dict | None = None) -> tuple[list[dict], list[str]]:
     """One candidate per organisation someone with a page writes from; no model.
 
     A company's sending and login subdomains are the company (#1844): on the
     owner's map accounts.google.com and ad.unsw.edu.au were organisations of
     their own. A domain only notice senders use gets no page -- 35 of 272 real
-    organisations were login and mailer domains that nobody wrote from.
+    organisations were login and mailer domains that nobody wrote from. Nor
+    does one whose every correspondent is automated or one-way: lu.ma got a
+    page from sign-in codes and registrations alone (2026-10-20).
     """
     existing = {}
     for record in notebook.list('orgs'):
@@ -48,17 +101,26 @@ def map_orgs(notebook, people: list[dict], started: str, days: int, record_for) 
     for person in people:
         domain = _domain(str(person.get('address', '')))
         if domain:
-            group = groups.setdefault(organisation(domain), {'domains': set(), 'contacts': set()})
+            group = groups.setdefault(organisation(domain), {'domains': set(), 'contacts': set(), 'talks': False})
             group['domains'].add(domain)
             if person.get('record'):   # a notice sender has no page to link to
                 group['contacts'].add(person['record'])
-    groups = {key: group for key, group in groups.items() if group['contacts']}
+                group['talks'] |= not (person.get('automated_hint') or person.get('one_way'))
+    owner_page = notebook.read(owner['record']) if owner and notebook.path(owner['record']).is_file() else ''
+    project_pages = [notebook.read(p) for p in notebook.list('projects')]
+    for domain in map(_domain, (owner or {}).get('addresses', [])):
+        if domain:
+            group = groups.setdefault(organisation(domain), {'domains': set(), 'contacts': set(), 'talks': False})
+            group['domains'].add(domain)
+    groups = {key: group for key, group in groups.items()
+              if own_company(key, owner_page, project_pages, (owner or {}).get('addresses', [])) or (group['contacts'] and group['talks'])}
     rows, created = [], []
     for domain, group in sorted(groups.items()):
         contacts, domains = group['contacts'], sorted(group['domains'] | {domain})
         record = next((existing[d] for d in [domain, *domains] if d in existing), None) \
             or record_for('orgs', domain, domain)
         rows.append({'domain': domain, 'record': record, 'people': sorted(contacts), 'domains': domains,
+                     **({'own': True} if own_company(domain, owner_page, project_pages, (owner or {}).get('addresses', [])) else {}),
                      'classification': 'domain candidate; organization identity unverified'})
         if not notebook.stub_org(record, domain, domains, sorted(contacts)):
             continue

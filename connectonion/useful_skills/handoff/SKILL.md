@@ -46,6 +46,12 @@ From the directory of this session:
 co handoff send <who> "<what to hand off, in the user's words>"
 ```
 
+Every `co handoff` command needs network: the draft is written by a model, your
+own coding agent reads it for private sentences, and sending, status and
+`--wait` talk to the server. In Codex, run every `co handoff` command outside
+the sandbox (escalated) from the first try: a Codex started inside the sandbox
+cannot connect even with network on, and `send` stops there and says so.
+
 It reads this whole session, across compactions (Codex: `$CODEX_THREAD_ID`;
 Claude Code: `$CLAUDE_CODE_SESSION_ID`; otherwise the newest session whose working
 directory is here), quotes your replies (a long one cut in the middle), writes the report on top with the model, and prints the message as it will go:
@@ -79,7 +85,9 @@ Your own replies, tool output and the session file stay on this machine.
 
 - The session also covered other work: `--since <N>` starts at message `[N]` of
   the preview.
-- Another session: `--session <thread id, session id or .jsonl path>`.
+- Another session: `--session <thread id, session id or session file path>`.
+- Another agent: `--agent gemini|opencode|droid|cursor|grok` (Codex and Claude Code too);
+  without it, the newest session of any of them for this folder is drafted.
 - No session (a plain terminal): write notes to a file, `--from-file notes.md`.
 - Push the branch first if the recipient needs the code: the preview says
   "not pushed yet" otherwise.
@@ -117,20 +125,32 @@ their approval.** If either of you edits it, show it again. No answer means not
 sent. A grant for "this person" does not cover a different recipient or a
 broader brief; a draft is bound to the recipient it was prepared for.
 
-## 5a. Send by email
+## 5a. Send by email, from the user's own mailbox
 
-```bash
-co handoff send <who> --draft <id> --yes
-```
+Send from a mailbox the recipient will recognise. Mail from an agent's
+mailbox looks unfamiliar and often lands in spam. In order of preference:
 
-This sends exactly the previewed draft (same content hash) from your agent's
-address. The mail tells the person what was discussed, concluded and still
-open, then gives one short block to paste into Codex or Claude Code: install co
-if missing, and `co handoff accept <code>`. The handoff itself waits on the
-backend under an id in the code; `accept` fetches it, checks it against what you
-approved, and tells their agent what to do next. `send` prints the same block,
-so the user can also pass it on by chat. The recipient never needs an id, an
-inbox or a saved file.
+1. **You have a mail tool** (a Gmail or Outlook MCP connector, e.g. `send_message`):
+   ```bash
+   co handoff send <who> --draft <id> --yes --via mcp
+   ```
+   co mails nothing. It prints the recipient, the subject, and the paths of an
+   HTML and a plain-text body. Send that mail with your tool from the user's own
+   address, using the HTML file as the HTML body and the text file as the plain
+   one. Then tell the user it went.
+2. **No mail tool:** `co handoff send <who> --draft <id> --yes`. co sends from
+   the user's Gmail or Outlook when one is connected with `co auth google` or
+   `co auth microsoft`. Otherwise it sends from the agent's mailbox, and the
+   preview says so. Suggest connecting their own mailbox first.
+
+The mail is a short note in the language the user wrote in. It says who has been
+working on what with their AI, and what they talked through. Then comes one
+block to paste into a new Codex or Claude Code conversation: install co if
+missing, and `co handoff accept <code>`. The handoff itself waits on the backend
+under an id in the code. `accept` fetches it, with the code and the session,
+checks it against what you approved, and tells their agent what to do next.
+`send` prints the same block, so the user can also pass it on by chat. The
+recipient never needs an id, an inbox or a saved file.
 
 The `coh3.…` code in it is handoff-scoped: it lets one agent accept this one
 handoff and ask about it. It is not an invite and grants nothing on your agent.
@@ -144,14 +164,24 @@ address:
 2. after the user confirms it is that person, run `co trust add <0xaddress>`.
 
 Tell the user it went, and run `co handoff status <id> --wait` in the background:
-it returns when their agent accepts, asks or finishes. `co handoff status <id>` shows "Accepted by …" once their
-agent accepts, their questions, and "Done, …" with any file they sent back
-(saved under `~/.co/handoff/results/<id>/`); a hosted agent (`co host`, `co ai`, a
+it returns when their agent accepts, asks or finishes. `co handoff status <id>` starts with one line on where it stands
+("bob finished it · their file saved · 2 questions (you answered 1)"), then their
+questions and "Done, …" with any file they sent back (saved under
+`~/.co/handoff/results/<id>/`; for a patch the Next line is the `git apply` to run); a hosted agent (`co host`, `co ai`, a
 deploy) also prints them while it runs. Each question is answered automatically
 with a copy of the session (credentials removed), and mailed once to the user's
 `git config user.email`, because a copy cannot answer a question they left open.
-When a question is one only the user can decide, tell them and send their answer
-with `co handoff answer <id> "<their answer>"`.
+When a question is one only the user can decide (status says "Waiting on you"), tell
+them and send their answer with `co handoff answer <id> "<their answer>"`.
+Other people's email addresses, phone numbers and IPs are masked before anything
+leaves; the preview says how many. Private sentences (health, family, personal
+travel, money, visas, a third party's own business) are replaced with
+`[removed: <why>]` by the user's own Codex or Claude Code before the preview, which
+lists where; show the user that line, and `--edit` if they want one back. If a page shows what it should not, take it down
+at once: `co handoff withdraw <id>`. For a recipient who reads another language,
+`--lang en|zh` sets the report's and the mail's language. When the preview says
+the recipient is named N times, show the user `--mentions <name>` before asking
+whether to send.
 The mail service's own record of the send is in `co email sent`. A recipient
 without an agent replies by plain email; answer them with `co email send` only
 after the user approves the text.
@@ -200,6 +230,9 @@ prompt into this session is their decision to take it on; nothing else counts.
    `co handoff done <code> "<what you did, and the branch or PR>"`, adding
    `--file result.patch` when the result is a patch or a file. Not `co email`:
    only `done` reaches the sender's `co handoff status`.
+5. **Tell your person what you did, and end with the line `done` printed**:
+   inside Codex or Claude Code, accept also made the sender's conversation a
+   thread of its own, and that line says how to open it.
 
 A later handoff from someone who is already a contact also comes as a mail with
 the same block, and sits in `co handoff inbox`.

@@ -35,14 +35,16 @@ def check() -> list[str]:
         told = replies.answered_keys({"answered": seen["questions"]}, state["questions"])   # 1.9.2b13 kept a count
         who = state["accepted"]
         if who and not seen["accepted"]:
-            name = replies.remember_peer(who["address"], who["mailbox"], record["id"], record["to"], record.get("inbox", False))
-            news.append(f"[handoff] {record['id']} accepted by {who['address']} ({who['mailbox']}), saved as contact {name}")
+            name = replies.remember_peer(who["address"], who["mailbox"], record["id"], record["to"], record.get("inbox", False),
+                                         sealed=bool(record.get("key")))
+            news.append(f"[handoff] {record['id']} accepted by {who['address']} ({who['mailbox']}), saved as {name}; they can send you handoff messages, not use your agent")
         news += [f"[handoff] {record['id']} question: {q['text']}  (co handoff answer {record['id']} \"...\")"
                  for q in state["questions"] if replies.question_key(q) not in told]
         news += [f"[handoff] {record['id']} done: {d['text']}  (co handoff status {record['id']})"
                  for d in state["done"] if d["at"] not in seen["done"]]
         replies.tell_owner_of_done(record, state)
         news += replies.answer_automatically(record, state)
+        replies.tell_taken(record, state)
         record["seen"] = {"accepted": bool(who), "questions": [replies.question_key(q) for q in state["questions"]],
                           "done": [d["at"] for d in state["done"]]}
         path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

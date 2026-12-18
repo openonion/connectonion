@@ -1,0 +1,296 @@
+"""Opt-in Task storage in the authoritative notebook database (#3662)."""
+
+from contextlib import closing, contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from yaml import YAMLError
+
+from . import task_records
+from .files import RemError, maintenance_lock
+
+NAME = "notebook.db"
+APPLICATION_ID = int.from_bytes(b"core", "big")
+VERSION = 1
+SCHEMA = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE tasks (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('open', 'done', 'ignored')),
+    projection TEXT NOT NULL CHECK(json_valid(projection))
+);
+CREATE TABLE task_events (
+    id TEXT PRIMARY KEY, task TEXT NOT NULL REFERENCES tasks(id),
+    at TEXT NOT NULL, who TEXT NOT NULL, verb TEXT NOT NULL, line TEXT NOT NULL
+);
+CREATE INDEX task_events_by_task ON task_events(task);
+CREATE TABLE task_contexts (
+    task TEXT NOT NULL REFERENCES tasks(id), name TEXT NOT NULL,
+    position INTEGER NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)),
+    PRIMARY KEY (task, name)
+);
+CREATE TABLE changes (
+    seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+    origin TEXT NOT NULL, task TEXT NOT NULL REFERENCES tasks(id),
+    kind TEXT NOT NULL CHECK(kind IN ('task-event', 'task-context')),
+    payload TEXT NOT NULL CHECK(json_valid(payload))
+);
+"""
+
+
+def path(root: Path) -> Path:
+    return Path(root) / NAME
+
+
+def active(root: Path) -> bool:
+    file = path(root)
+    return file.exists() or file.is_symlink()
+
+
+def _json(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+@contextmanager
+def _open(file: Path, mode: str = "ro"):
+    if file.is_symlink() or not file.is_file():
+        raise RemError(f"Expected a regular {NAME}. Run `co rem task migrate --sqlite` to check the notebook.")
+    try:
+        db = sqlite3.connect(f"{file.resolve().as_uri()}?mode={mode}", uri=True, timeout=10)
+        with closing(db), db:
+            db.execute("PRAGMA foreign_keys=ON")
+            if (db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID
+                    or db.execute("PRAGMA user_version").fetchone()[0] != VERSION):
+                raise RemError(f"{NAME} has an unsupported schema. Keep the database and check the installed version.")
+            yield db
+    except sqlite3.DatabaseError as error:
+        raise RemError(f"{NAME} could not safely complete the operation ({type(error).__name__}).") from None
+
+
+def _initialize(db, origin):
+    db.execute("PRAGMA foreign_keys=ON")
+    db.executescript(f"PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={VERSION};" + SCHEMA)
+    db.execute("INSERT INTO meta VALUES ('origin', ?)", (origin,))
+
+
+def _origin(db):
+    return db.execute("SELECT value FROM meta WHERE key='origin'").fetchone()[0]
+
+
+def _history(db, task_id):
+    lines = db.execute("SELECT line FROM task_events WHERE task=?", (task_id,))
+    return sorted((task_records._parse_line(line) for line, in lines), key=task_records._order)
+
+
+def _projection(task_id, history):
+    state = task_records._summary(history)
+    if state["asking"] is not None:
+        state["asking"]["id"] = f"{task_id}#{state['asking']['q']}"
+    return state
+
+
+def _task(db, task_id, projection):
+    blocks = db.execute("SELECT data FROM task_contexts WHERE task=? ORDER BY position", (task_id,))
+    return {"id": task_id, **json.loads(projection), "context": [json.loads(data) for data, in blocks],
+            "history": _history(db, task_id)}
+
+
+def find(root: Path, task_id: str) -> dict | None:
+    with _open(path(root)) as db:
+        db.execute("BEGIN")
+        row = db.execute("SELECT projection FROM tasks WHERE id=?", (task_id,)).fetchone()
+        return _task(db, task_id, row[0]) if row else None
+
+
+def read(root: Path, task_id: str) -> dict:
+    task = find(root, task_id)
+    if task is None:
+        raise RemError(f"No task {task_id}")
+    return task
+
+
+def _listing(db):
+    rows = db.execute("SELECT id, projection FROM tasks ORDER BY id").fetchall()
+    return [_task(db, task_id, projection) for task_id, projection in rows]
+
+
+def listing(root: Path) -> list[dict]:
+    with _open(path(root)) as db:
+        db.execute("BEGIN")
+        return _listing(db)
+
+
+def _ensure_task(db, task_id):
+    db.execute("INSERT INTO tasks VALUES (?, '', 'open', '{}') ON CONFLICT(id) DO NOTHING", (task_id,))
+
+
+def _record_change(db, origin, task_id, kind, payload):
+    encoded = _json(payload)
+    key = hashlib.sha256(_json([task_id, kind, payload]).encode("utf-8")).hexdigest()
+    change = db.execute("INSERT INTO changes(id, origin, task, kind, payload) VALUES (?, ?, ?, ?, ?)"
+                        " ON CONFLICT(id) DO NOTHING", (key, origin, task_id, kind, encoded))
+    if not change.rowcount:
+        return
+    if kind == "task-event":
+        event = task_records._parse_line(payload)
+        db.execute("INSERT INTO task_events VALUES (?, ?, ?, ?, ?, ?)",
+                   (key, task_id, event["at"], event["who"], event["verb"], event["text"]))
+    else:
+        db.execute("INSERT INTO task_contexts VALUES (?, ?, ?, ?)",
+                   (task_id, payload["name"], change.lastrowid, encoded))
+
+
+def _refresh(db, task_id):
+    history = _history(db, task_id)
+    if not history or history[0]["verb"] != "create":
+        raise RemError(f"Task {task_id} needs a create event before further history.")
+    state = _projection(task_id, history)
+    db.execute("UPDATE tasks SET title=?, status=?, projection=? WHERE id=?",
+               (state["title"], state["status"], _json(state), task_id))
+
+
+def _save(db, origin, task):
+    task_id = task["id"]
+    _ensure_task(db, task_id)
+    for block in task["context"]:
+        _record_change(db, origin, task_id, "task-context", block)
+    for event in task["history"]:
+        _record_change(db, origin, task_id, "task-event", event["text"])
+    _refresh(db, task_id)
+
+
+def save_many(root: Path, tasks) -> None:
+    with _open(path(root), "rw") as db:
+        db.execute("BEGIN IMMEDIATE")
+        origin = _origin(db)
+        for task in tasks:
+            _save(db, origin, task)
+
+
+def _file_tasks(root):
+    directory = Path(root) / "tasks"
+    if directory.is_symlink():
+        raise RemError("The tasks folder must be inside the notebook before it can be migrated.")
+    for record in sorted(directory.glob("t-*.md")):
+        if record.is_symlink():
+            raise RemError(f"Task {record.name} is a symlink. Copy it into the notebook before migrating.")
+        task_records._path(root, record.stem)
+        try:
+            task = task_records.parse(record.read_text(encoding="utf-8"))
+            if task["id"] != record.stem:
+                raise RemError("the task id does not match its filename")
+            if not task["history"] or task["history"][0]["verb"] != "create":
+                raise RemError("the task needs a create event before further history")
+            if len({event["text"] for event in task["history"]}) != len(task["history"]):
+                raise RemError("the task repeats a history event")
+            if len({block["name"] for block in task["context"]}) != len(task["context"]):
+                raise RemError("the task repeats a context name")
+        except (RemError, ValueError, TypeError, AttributeError, YAMLError) as error:
+            raise RemError(f"Check {record.name} before copying it to {NAME}: {error}") from None
+        yield task
+
+
+def _import(root):
+    with TemporaryDirectory(prefix=".task-import-", dir=root) as folder:
+        staged = Path(folder) / NAME
+        staged.touch(mode=0o600)
+        try:
+            with closing(sqlite3.connect(staged)) as db, db:
+                # This origin belongs to the local notebook preview. Replication will bind origins to devices.
+                origin = f"notebook:{uuid4().hex}"
+                _initialize(db, origin)
+                for task in _file_tasks(root):
+                    _save(db, origin, task)
+                count = db.execute("SELECT count(*) FROM tasks").fetchone()[0]
+        except sqlite3.DatabaseError as error:
+            raise RemError(f"Task migration could not prepare {NAME} ({type(error).__name__}).") from None
+        os.link(staged, path(root))
+    return count
+
+
+def _migration_report(root):
+    if active(root):
+        with _open(path(root)) as db:
+            db.execute("SELECT 1 FROM tasks LIMIT 1")
+        return {"active": True, "imported": 0, "would_import": 0}
+    return {"active": False, "imported": 0, "would_import": sum(1 for _ in _file_tasks(root))}
+
+
+def migrate(root: Path, *, write=False) -> dict:
+    root = Path(root)
+    if not write:
+        return _migration_report(root)
+    with maintenance_lock(root):
+        if active(root):
+            return _migration_report(root)
+        return {"active": True, "imported": _import(root), "would_import": 0}
+
+
+def _check(db):
+    if db.execute("PRAGMA quick_check").fetchone() != ("ok",) or db.execute("PRAGMA foreign_key_check").fetchone():
+        raise RemError(f"{NAME} failed its integrity check. Keep it and use a checked backup.")
+
+
+def verify(root: Path) -> dict:
+    with _open(path(root)) as db, closing(sqlite3.connect(":memory:")) as replay:
+        db.execute("BEGIN")
+        _check(db)
+        _initialize(replay, _origin(db))
+        changes = db.execute("SELECT origin, task, kind, payload FROM changes ORDER BY seq").fetchall()
+        for origin, task_id, kind, payload in changes:
+            _ensure_task(replay, task_id)
+            _record_change(replay, origin, task_id, kind, json.loads(payload))
+        for task_id, in replay.execute("SELECT id FROM tasks"):
+            _refresh(replay, task_id)
+        for table in ("tasks", "task_events", "task_contexts", "changes"):
+            statement = f"SELECT * FROM {table} ORDER BY 1, 2"
+            if db.execute(statement).fetchall() != replay.execute(statement).fetchall():
+                raise RemError(f"{NAME} Task data and its changes do not agree. Keep the database for review.")
+        return {"tasks": db.execute("SELECT count(*) FROM tasks").fetchone()[0], "changes": len(changes)}
+
+
+def _new_path(destination: Path) -> Path:
+    destination = destination.expanduser().absolute()
+    if destination.exists() or destination.is_symlink():
+        raise RemError("The destination already exists. Choose a new path.")
+    if not destination.parent.is_dir():
+        raise RemError("The destination's parent folder needs to exist.")
+    return destination
+
+
+def export(root: Path, destination: Path) -> dict:
+    destination = _new_path(destination)
+    records = listing(root)
+    with TemporaryDirectory(prefix=".task-export-", dir=destination.parent) as folder:
+        output = Path(folder) / "export"
+        task_dir = output / "tasks"
+        task_dir.mkdir(parents=True, mode=0o700)
+        for task in records:
+            file = task_records._path(output, task["id"])
+            file.touch(mode=0o600)
+            with file.open("w", encoding="utf-8", newline="\n") as stream:
+                stream.write(task_records.render(task["id"], task["history"], task["context"]))
+        destination.mkdir(mode=0o700)
+        try:
+            task_dir.rename(destination / "tasks")
+        except OSError:
+            destination.rmdir()
+            raise
+    return {"tasks": len(records), "directory": str(destination)}
+
+
+def backup(root: Path, destination: Path) -> dict:
+    destination = _new_path(destination)
+    with TemporaryDirectory(prefix=".task-backup-", dir=destination.parent) as folder:
+        staged = Path(folder) / NAME
+        staged.touch(mode=0o600)
+        with _open(path(root)) as db, closing(sqlite3.connect(staged)) as copy:
+            db.backup(copy)
+            _check(copy)
+        os.link(staged, destination)
+    return {"backup": str(destination)}

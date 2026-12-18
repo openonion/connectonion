@@ -1427,6 +1427,13 @@ MODEL_REGISTRY = {
     "claude-3-7-sonnet-20250219": "anthropic",
 
     # Google Gemini models
+    # Gemini 4, each verified answering on a real key with tool calls,
+    # structured output and reasoning_effort (Argon 2026-10-15, Carbon and
+    # Hydrogen 2026-11-13). All cost more than 3.8 Flash, so DEFAULT_MODEL
+    # stays there.
+    "gemini-4-carbon": "google",
+    "gemini-4-argon": "google",
+    "gemini-4-hydrogen": "google",
     "gemini-3.8-flash": "google",
     "gemini-3.7-flash": "google",
     "gemini-3.6-flash": "google",
