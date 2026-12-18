@@ -220,6 +220,16 @@ _KEYCHAIN = ("Chrome's cookie store — on macOS it waits on a Keychain prompt "
              "until someone answers it (look behind other windows)")
 _TYPING = ("text being typed key by key; part of it is already in the field, "
            "so clear the field before retrying")
+# A timed-out command whose browser then fails the liveness round trip too is
+# not a slow page: on macOS that is a Keychain dialog nobody has answered, and
+# "Next: retry" sent unattended callers into retries that could not succeed (#1749).
+_UNANSWERED_ON_MAC = (
+    "The browser is not answering at all. On macOS that is almost always a "
+    "Keychain approval dialog (\"... Safe Storage\") waiting on this Mac's screen, "
+    "and retrying cannot succeed until someone answers it.\n"
+    "Next: approve the Keychain dialog on the Mac's screen (look behind other "
+    "windows), then run the command again; or start over: co browser close"
+)
 _WAITS_ON = {"cookies": _KEYCHAIN, "save_state": _KEYCHAIN, "go_to": "the page to load",
              "keyboard_type": _TYPING, "type_text_by_selector": _TYPING}
 
@@ -766,6 +776,13 @@ class BrowserDaemon:
                 "Retry the command with WTF Browser visible and check for a connection approval prompt."
             )
         what = _WAITS_ON.get(verb, "the browser, which did not answer")
+        note = await self._unanswered_note()
+        if note is not None:
+            return 1, (
+                f"{verb or 'the command'} did not finish within {deadline:g}s — it was "
+                f"waiting on {what}.\n"
+                f"It was cancelled; tab '{label}' is free again.\n{note}"
+            )
         return 1, (
             f"{verb or 'the command'} did not finish within {deadline:g}s — it was "
             f"waiting on {what}.\n"
@@ -1019,6 +1036,10 @@ class BrowserDaemon:
             key = getattr(self.browser, "_bound_session_key", lambda: None)()
             friendly = _driver_error_text(verb, exc, None if key is None else key)
             if friendly is not None:
+                if type(exc).__name__ == "TimeoutError":
+                    note = await self._unanswered_note()
+                    if note is not None:
+                        friendly = friendly.split("\nNext:", 1)[0] + "\n" + note
                 return False, friendly
             # On wrong arguments, show the expected signature so an agent can self-correct.
             hint = f"\nusage: {verb}{signature_str(method)}" if isinstance(exc, TypeError) else ""
@@ -1084,6 +1105,14 @@ class BrowserDaemon:
             return bool(await asyncio.wait_for(asyncio.shield(task), LIVENESS_TIMEOUT))
         except asyncio.TimeoutError:
             return None
+
+    async def _unanswered_note(self) -> str | None:
+        """On macOS, what to say when a browser that is open fails the liveness round trip."""
+        if platform.system() != "Darwin" or getattr(self.browser, "browser", None) is None:
+            return None
+        if await self._probe_alive() is not None:
+            return None
+        return _UNANSWERED_ON_MAC
 
     async def _browser_is_alive(self) -> bool:
         """Liveness where a caller needs a yes or no: no answer counts as alive."""
