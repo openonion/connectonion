@@ -553,3 +553,14 @@ def test_a_refused_query_says_why_instead_of_an_unexpected_status(body, expected
     message = str(caught.value)
     assert expected in message and "may not exist" in message
     assert "unexpected HTTP" not in message
+
+
+def test_a_project_key_with_an_underscore_is_a_jira_key():
+    """Jira allows A-Z, digits and _ after the first letter (MY_PROJ-1). An issue there must not fail
+    the whole default changes read as "outside the selected scope"."""
+    row = {"key": "MY_PROJ-1", "fields": {"summary": "s", "updated": "2026-11-02T10:00:00.000+0000"}}
+    get, calls = _mock_get({"/rest/api/3/search/jql": (200, {"issues": [row]})})
+    with patch("httpx.get", side_effect=get):
+        assert [r["key"] for r in Jira().changed_issues(None, "2026-11-01T00:00:00+00:00")] == ["MY_PROJ-1"]
+        assert Jira().show_issue("MY_PROJ-1")["key"] == "MY_PROJ-1"
+    assert "key IN (MY_PROJ-1)" in calls[-1]["params"]["jql"]

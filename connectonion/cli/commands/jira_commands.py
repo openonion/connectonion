@@ -107,12 +107,12 @@ def _check_arguments(*, since, project, issues, issue) -> None:
     """Every argument check happens here, before credentials load or the network is touched."""
     from datetime import datetime, timezone
     import re
-    if project is not None and not re.fullmatch(r"[A-Z][A-Z0-9]*", project):
+    if project is not None and not re.fullmatch(r"[A-Z][A-Z0-9_]*", project):
         raise _UsageError("--project takes a Jira project key such as ALPHA (co jira projects lists them).")
     if issues and project is None:
         raise _UsageError("--issues narrows a project: add --project with the issues' project key.")
     for key in ([issue] if issue is not None else issues or []):
-        if not re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", key) or (project and not key.startswith(project + "-")):
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*-\d+", key) or (project and not key.startswith(project + "-")):
             raise _UsageError(f"{key} is not an issue key in {project}." if project
                               else f"{key} is not an issue key; use one such as ALPHA-1.")
     if since is not None:

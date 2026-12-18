@@ -24,7 +24,7 @@ class JiraAuthError(ValueError):
 class JiraPermissionError(ValueError):
     """Jira returned HTTP 403 — permission denied for the requested resource."""
 
-_KEY_PATTERN = re.compile(r'^[A-Z][A-Z0-9]*-\d+$')
+_KEY_PATTERN = re.compile(r'^[A-Z][A-Z0-9_]*-\d+$')
 
 _MAX_PAGES = 50
 
@@ -263,7 +263,7 @@ class Jira:
             if not _KEY_PATTERN.match(key):
                 raise ValueError(
                     f"Invalid Jira issue key {key!r}. "
-                    "Keys must match [A-Z][A-Z0-9]*-<digits> (e.g. ALPHA-1). "
+                    "Keys must match [A-Z][A-Z0-9_]*-<digits> (e.g. ALPHA-1). "
                     "No spaces, quotes, or JQL metacharacters are allowed."
                 )
             if not key.startswith(project_key + "-"):
@@ -360,10 +360,10 @@ class Jira:
             raise ValueError("project_key must be a non-empty string.")
         if project_key is None and issue_keys is not None:
             raise ValueError("issue_keys narrows a project; pass project_key with it.")
-        if project_key is not None and not re.match(r'^[A-Z][A-Z0-9]*$', project_key):
+        if project_key is not None and not re.match(r'^[A-Z][A-Z0-9_]*$', project_key):
             raise ValueError(
                 f"Invalid project key {project_key!r}. "
-                "Project keys must match [A-Z][A-Z0-9]* (e.g. ALPHA). "
+                "Project keys must match [A-Z][A-Z0-9_]* (e.g. ALPHA). "
                 "No spaces, digits at start, or JQL metacharacters are allowed."
             )
 
@@ -389,7 +389,7 @@ class Jira:
                 if not _KEY_PATTERN.match(key):
                     raise ValueError(
                         f"Invalid Jira issue key {key!r}. "
-                        "Keys must match [A-Z][A-Z0-9]*-<digits> (e.g. ALPHA-1). "
+                        "Keys must match [A-Z][A-Z0-9_]*-<digits> (e.g. ALPHA-1). "
                         "No spaces, quotes, or JQL metacharacters are allowed."
                     )
                 if not key.startswith(project_key + "-"):
