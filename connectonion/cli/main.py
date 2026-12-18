@@ -3098,13 +3098,18 @@ def gdrive_callback(ctx: typer.Context):
         handle_gdrive_list()
 
 
-@gdrive_app.command("list", epilog="Example:  co gdrive list -n 50")
+@gdrive_app.command("list", epilog="Example:  co gdrive list -n 50  |  co gdrive list --all --type video --mine --json")
 def gdrive_list(
     last: int = typer.Option(20, "--last", "-n", help="How many files to show"),
+    every: bool = typer.Option(False, "--all", help="Every matching file, paging to the end; ignores --last"),
+    kind: Optional[str] = typer.Option(None, "--type", help="video, image, audio, pdf, folder, doc, sheet, slides, or a MIME type"),
+    folder: Optional[str] = typer.Option(None, "--in", metavar="FOLDER_ID", help="Only files directly in this folder"),
+    mine: bool = typer.Option(False, "--mine", help="Only files this account owns; a shared copy can vanish, so it is not a backup"),
+    as_json: bool = typer.Option(False, "--json", help="One JSON object per file, with md5, sha256 and owned_by_me"),
 ):
     """List recently modified files, numbered for get/rm. Read-only."""
     from .commands.gdrive_commands import handle_gdrive_list
-    handle_gdrive_list(last=last)
+    handle_gdrive_list(last=last, every=every, kind=kind, folder=folder, mine=mine, as_json=as_json)
 
 
 @gdrive_app.command("search", epilog="Example:  co gdrive search \"Q3 report\" -n 10")
@@ -3150,6 +3155,42 @@ def gdrive_get(
     """
     from .commands.gdrive_commands import handle_gdrive_get
     handle_gdrive_get(file_id, dest=dest, listing=listing, quiet=quiet)
+
+
+@gdrive_app.command("share", epilog=f"Example:  co gdrive share {_DRIVE_ID} intern@example.com --role writer  |  "
+                                    f"co gdrive share {_DRIVE_ID} intern@example.com --no-notify")
+def gdrive_share(
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
+    file_id: str = typer.Argument(..., help="Full Drive ID of a file or folder, or row with --listing"),
+    email: str = typer.Argument(..., help="The person's Google account address"),
+    role: str = typer.Option("reader", "--role", help="reader, commenter or writer"),
+    no_notify: bool = typer.Option(False, "--no-notify", help="Grant access without Drive's sharing email"),
+):
+    """Give one person access to a file or folder. Shares it at once, and Drive emails them unless --no-notify."""
+    from .commands.gdrive_commands import handle_gdrive_share
+    handle_gdrive_share(file_id, email, role=role, notify=not no_notify, listing=listing)
+
+
+@gdrive_app.command("access", epilog=f"Example:  co gdrive access {_DRIVE_ID}  |  co gdrive access 2 --listing <listing-id> --json")
+def gdrive_access(
+    listing: Optional[str] = typer.Option(None, "--listing", help="Listing ID printed by co gdrive list or search; needed with a row number"),
+    file_id: str = typer.Argument(..., help="Full Drive ID of a file or folder, or row with --listing"),
+    as_json: bool = typer.Option(False, "--json", help="One JSON object per person"),
+):
+    """Show who can open a file or folder, and with which role. Read-only."""
+    from .commands.gdrive_commands import handle_gdrive_access
+    handle_gdrive_access(file_id, listing=listing, as_json=as_json)
+
+
+@gdrive_app.command("verify", epilog="Example:  co gdrive verify ~/video-work/*.mp4  |  co gdrive verify clip.mp4 --in <folder-id> --json")
+def gdrive_verify(
+    paths: List[str] = typer.Argument(..., help="Local files to check"),
+    folder: Optional[str] = typer.Option(None, "--in", metavar="FOLDER_ID", help="Only look in this Drive folder"),
+    as_json: bool = typer.Option(False, "--json", help="One JSON object per file"),
+):
+    """Check whether each local file has a byte-identical copy on Drive that you own. Read-only; exits 1 unless every file is on_drive."""
+    from .commands.gdrive_commands import handle_gdrive_verify
+    handle_gdrive_verify(paths, folder=folder, as_json=as_json)
 
 
 @gdrive_app.command("put", epilog="Example:  co gdrive put report.pdf --name \"Q3 report.pdf\"")
