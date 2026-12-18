@@ -282,7 +282,11 @@ def worker_effort(config: dict) -> str:
 
     2026-11-17: nothing was passed, so a Codex worker ran at the owner's own
     ~/.codex/config.toml setting: 81 turns of one night at max while config.yaml
-    said medium. Claude Code and co's own loop have no such setting to pass."""
+    said medium. agy takes --effort too, from low up, so minimal is its low.
+    Claude Code and co's own loop have no such setting to pass."""
+    if config["runner"] == "antigravity":
+        from ..useful_tools.antigravity import effort_for
+        return effort_for(config["effort"])
     return config["effort"] if config["runner"] == "codex" else ""
 
 
@@ -301,6 +305,8 @@ def harness_flags(config: dict, stage: str) -> list[str]:
     elif harness in ("claude-code", "antigravity"):
         # co ai turns these into agy's auto and accept-edits (harness.ANTIGRAVITY_MODES).
         flags += ["--permission-mode", "bypassPermissions" if investigating else "acceptEdits"]
+        if harness == "antigravity":
+            flags += ["--effort", worker_effort(config)]
     if config["model"] != "default":
         flags += ["--model", config["model"]]
     if harness != "ours":

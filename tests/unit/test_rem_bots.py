@@ -173,6 +173,13 @@ def test_handoff_roles_and_runtime_follow_active_bots(root):
     assert bots.runtime(root, "bots/code") == "claude"
     edit(root, "code", runtime={"harness": "codex", "provider": "", "model": ""})
     assert bots.runtime(root, "bots/code") == "codex"
+    bots.configure(root, "bots/code", "antigravity", "", "")
+    assert bots.runtime(root, "bots/code") == "antigravity"
+    with pytest.raises(RemError, match="Google account"):
+        bots.configure(root, "bots/code", "antigravity", "bedrock", "")
+    script = (bots.PACKS.parent / "reader_ui/scripts/rail_and_settings.js").read_text()
+    assert 'value: "antigravity"' in script
+    edit(root, "code", runtime={"harness": "codex", "provider": "", "model": ""})
     edit(root, "code", status="paused")
     assert bots.recommend({"repo": "fern"}, bots.active(root)) == "bots/context-manager"
     with pytest.raises(RemError, match="active Bot"):

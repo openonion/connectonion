@@ -409,6 +409,17 @@ ends it too. `agy models` lists the model names;
 `--resume <session_id>` continues the same conversation. Set `$AGY_CMD` to use
 another `agy` binary.
 
+`--effort low|medium|high|xhigh|max` is agy's own `--effort` for this turn;
+which levels a model takes is the model's (most take low to high). Without it
+agy uses the effort saved in its settings.
+
+Each step shows while agy works. In the Work Room, and in a REM task handed to
+Antigravity, every tool step agy takes (a command, a file change, a search)
+appears as it starts and as it ends, as for Codex and Claude Code. agy reports
+them in its `--output-format stream-json`, which ConnectOnion reads line by line
+whenever someone is watching; the answer is the stream's closing `result`
+line, the same object a plain `--output-format json` turn prints.
+
 Antigravity is also a token provider, as Claude Code is: `model: antigravity`
 in a Host's `host.yaml` answers every message through agy
 ([Host configuration](../network/host-config.md#model)), and

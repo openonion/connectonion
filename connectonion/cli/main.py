@@ -1031,7 +1031,8 @@ def ai(
     ),
     effort: Optional[str] = typer.Option(
         None, "--effort", metavar="minimal|low|medium|high|xhigh|max",
-        help="Codex only: the reasoning effort of this run. Without it Codex uses your own configured effort.",
+        help=("Codex or Antigravity: the reasoning effort of this run. Codex takes minimal to max, "
+              "Antigravity low to max (which ones depends on the model). Without it each uses its own default."),
     ),
 ):
     """Start AI coding agent or run one-shot prompt. Runs an agent whose tools can edit files and run commands here, with approval."""

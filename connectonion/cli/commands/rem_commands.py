@@ -2838,7 +2838,7 @@ def make_rem_app(factory):
 
     @task_app.command("run", cls=V("co rem task run"))
     def task_run(ctx: typer.Context, task_id: str = typer.Argument(...),
-                 agent: Optional[str] = typer.Option(None, "--agent", help="codex or claude; default: the receipt's")):
+                 agent: Optional[str] = typer.Option(None, "--agent", help="codex, claude or antigravity; default: the receipt's")):
         from ...rem.tasks import start
         _handle(ctx, lambda root: (start(root, task_id, agent), ["task", "status", task_id]), ["task", "status"])
 

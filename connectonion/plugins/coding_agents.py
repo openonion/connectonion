@@ -27,6 +27,7 @@ from ..core.provider_events import (
     provider_status_summary,
     provider_task_title,
     provider_terminal_summary,
+    remember_provider_activity,
     take_provider_activity_history,
 )
 from ..core.provider_permissions import (
@@ -423,6 +424,7 @@ class AntigravityPlugin(_CodingAgentPlugin):
             lambda: json.dumps(_antigravity_envelope(_run_antigravity(
                 prompt=prompt, cwd=str(working_directory), model=model, timeout=timeout,
                 session_id=session_id, mode=mode, cancelled=stop,
+                on_activity=_work_room_steps(agent, "antigravity"),
             ))),
             permission_mode=effective_mode,
             automatic=mode == "auto",
@@ -450,6 +452,26 @@ def _stop_check(agent, provider: str):
         return bool(invocation_id and callable(targeted) and targeted(invocation_id))
 
     return stopped
+
+
+def _work_room_steps(agent, provider: str):
+    """Each step of a delegate's run into this invocation's Work Room, as Claude Code's stream does.
+
+    None when there is no Work Room to show it in (no io, or no tool call to group under).
+    """
+    parent_id = _parent_tool_call_id(agent)
+    if not parent_id or getattr(agent, "io", None) is None:
+        return None
+    invocation_id = f"{provider}:{parent_id}"
+    sequences: dict[str, int] = {}
+
+    def forward(activity: dict) -> None:
+        fields = {key: value for key, value in activity.items() if key != "type"}
+        fields["sequence"] = sequences.setdefault(fields["activityId"], len(sequences) + 1)
+        remember_provider_activity(agent, invocation_id, fields)
+        _emit(agent, "provider_activity", **fields, invocationId=invocation_id, parentToolCallId=parent_id)
+
+    return forward
 
 
 def _parent_tool_call_id(agent) -> str | None:

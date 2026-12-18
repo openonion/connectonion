@@ -149,7 +149,7 @@ def check_device(device):
 
 def configure(root, bot, harness, provider, model, device=""):
     check_device(device)
-    if harness not in ("codex", "claude-code") or not all(isinstance(v, str) for v in (model, provider)):
+    if harness not in ("codex", "claude-code", "antigravity") or not all(isinstance(v, str) for v in (model, provider)):
         raise RemError("Choose a runtime, provider and model.")
     if harness == "codex" and provider not in ("", "openai", "ollama", "lmstudio"):
         config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
@@ -157,6 +157,8 @@ def configure(root, bot, harness, provider, model, device=""):
             raise RemError("Unknown Codex provider.")
     if harness == "claude-code" and provider not in ("", "anthropic", "bedrock", "vertex", "foundry"):
         raise RemError("Unknown Claude Code provider.")
+    if harness == "antigravity" and provider not in ("", "google"):
+        raise RemError("Antigravity signs in with your Google account; leave Provider empty.")
     slug_ = str(bot).removeprefix("bots/")
     if read_bot(root, slug_) is None:
         raise RemError("Unknown Bot.")

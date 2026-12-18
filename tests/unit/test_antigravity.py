@@ -1,6 +1,7 @@
 """Antigravity (agy) as Claude Code is: a delegated harness, a Host model and a REM runner."""
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -9,20 +10,38 @@ import connectonion.useful_tools.antigravity as agy
 from connectonion.cli.co_ai import harness as harness_mod
 
 
+class _Stream:
+    """One pipe of the fake agy: its lines, then (if hanging) nothing until the process is killed."""
+
+    def __init__(self, text, process):
+        self.lines, self.process = text.splitlines(keepends=True), process
+
+    def __iter__(self):
+        yield from self.lines
+        if self.process.hang:
+            self.process.gone.wait(10)
+
+
 class _Process:
     """A stand-in agy process: answers, or never finishes until killed."""
     pid = 0
 
     def __init__(self, stdout="", stderr="", returncode=0, hang=False):
         self.out, self.err, self.returncode, self.hang, self.killed = stdout, stderr, returncode, hang, False
+        self.gone = threading.Event()
+        self.stdout, self.stderr = _Stream(stdout, self), _Stream(stderr, self)
 
     def communicate(self, timeout=None):
         if self.hang and not self.killed:
             raise agy.subprocess.TimeoutExpired("agy", timeout)
         return self.out, self.err
 
+    def wait(self, timeout=None):
+        return self.returncode
+
     def kill(self):
         self.killed = True
+        self.gone.set()
 
 
 def _popen(monkeypatch, process, seen=None):
@@ -80,8 +99,9 @@ def test_a_claude_only_permission_mode_is_refused_for_antigravity():
 def test_the_plugin_runs_read_only_turns_in_plan_mode(monkeypatch, tmp_path):
     from connectonion.plugins import AntigravityPlugin, PermissionMode
     seen = {}
-    _popen(monkeypatch, _Process(stdout=json.dumps({"conversation_id": "c", "status": "SUCCESS",
-                                                    "response": "ok"})), seen)
+    _popen(monkeypatch, _Process(stdout=_lines({"event": "init", "conversation_id": "c", "init": {}},
+                                               {"event": "result", "result": {"status": "SUCCESS", "response": "ok"}})),
+           seen)
     from types import SimpleNamespace
     from unittest.mock import MagicMock
     agent = SimpleNamespace(io=SimpleNamespace(log=MagicMock()), current_session={"_active_tool_call_id": "call-1"})
@@ -105,7 +125,7 @@ def test_host_model_antigravity_is_a_native_host(tmp_path):
 def test_rem_runner_antigravity_runs_through_co_ai_like_claude_code(monkeypatch):
     from connectonion.rem import config as rem_config, funding, models, runner, service
     assert "antigravity" in rem_config.RUNNERS and "antigravity" in models.RUNNER_ORDER
-    config = {"runner": "antigravity", "model": "default", "limits": {"timeout_seconds": 600}}
+    config = {"runner": "antigravity", "model": "default", "effort": "medium", "limits": {"timeout_seconds": 600}}
     flags = runner.harness_flags(config, "init")
     assert flags[:4] == ["--harness", "antigravity", "--permission-mode", "bypassPermissions"]
     assert "--model" not in flags
@@ -161,3 +181,128 @@ def test_a_failed_status_with_no_error_text_names_the_status(monkeypatch):
     answer = harness_mod.run("antigravity", "hi", "", cwd=".")
     assert answer["outcome"] == "error"
     assert answer["error"] == "antigravity ended with ERROR"
+
+
+def _lines(*events):
+    return "".join(json.dumps(event) + "\n" for event in events)
+
+
+def _tool_step(index, state, name="run_command", **info):
+    return {"event": "step_update", "step_update": {
+        "conversation_id": "c1", "step_index": index, "state": state, "step_type": "tool", "tool_name": name,
+        "tool_info": {"name": name, "parameters": {"command": "pytest -q"}, **info}}}
+
+
+STREAM = _lines(
+    {"event": "init", "conversation_id": "c1", "init": {"cwd": ".", "tools": [], "permission_mode": "auto"}},
+    {"event": "step_update", "step_update": {"conversation_id": "c1", "step_index": 0, "state": "DONE",
+                                             "step_type": "agent_response", "text_delta": "Running tests"}},
+    _tool_step(1, "ACTIVE"),
+    _tool_step(1, "DONE", output="3 passed"),
+    _tool_step(2, "ACTIVE", name="write_to_file"),
+    _tool_step(2, "DONE", name="write_to_file", error="permission denied"),
+    {"event": "result", "result": {"status": "SUCCESS", "response": "Tests pass.", "num_turns": 2,
+                                   "usage": {"input_tokens": 10, "output_tokens": 4}}})
+
+
+def test_effort_reaches_agy_and_a_codex_only_level_is_refused(monkeypatch):
+    seen = {}
+    _popen(monkeypatch, _Process(stdout=json.dumps({"status": "SUCCESS", "response": "ok"})), seen)
+    harness_mod.run("antigravity", "do it", "", effort="high")
+    assert seen["cmd"][seen["cmd"].index("--effort") + 1] == "high"
+    assert harness_mod.validate_effort("antigravity", "max") is None
+    assert "low, medium, high, xhigh or max" in harness_mod.validate_effort("antigravity", "minimal")
+    assert "codex or antigravity" in harness_mod.validate_effort("claude-code", "high")
+    refused = json.loads(agy._run_antigravity("hi", ".", effort="minimal"))
+    assert refused["status"] == "ERROR" and "effort" in refused["error"]
+
+
+def test_without_effort_agy_keeps_the_models_own(monkeypatch):
+    seen = {}
+    _popen(monkeypatch, _Process(stdout=json.dumps({"status": "SUCCESS", "response": "ok"})), seen)
+    harness_mod.run("antigravity", "do it", "")
+    assert "--effort" not in seen["cmd"] and seen["cmd"][seen["cmd"].index("--output-format") + 1] == "json"
+
+
+def test_each_tool_step_is_seen_while_agy_runs_and_the_result_line_is_the_answer(monkeypatch):
+    seen, steps = {}, []
+    _popen(monkeypatch, _Process(stdout=STREAM), seen)
+    answer = harness_mod.run("antigravity", "run the tests", "", on_activity=steps.append)
+    assert seen["cmd"][seen["cmd"].index("--output-format") + 1] == "stream-json"
+    assert [(s["activityId"], s["kind"], s["status"]) for s in steps] == [
+        ("agy:c1:1", "command", "running"), ("agy:c1:1", "command", "completed"),
+        ("agy:c1:2", "file_change", "running"), ("agy:c1:2", "file_change", "failed")]
+    # The OIP step names the phase, never the command line itself.
+    assert all("pytest" not in s["title"] + s["summary"] for s in steps)
+    assert answer["result"] == "Tests pass." and answer["outcome"] == "natural"
+    assert answer["session_id"] == "c1" and answer["usage"]["input_tokens"] == 10
+
+
+def test_a_stream_with_no_result_line_is_an_error_with_what_agy_said(monkeypatch):
+    _popen(monkeypatch, _Process(stdout=_lines(_tool_step(1, "ACTIVE")), stderr="quota exceeded\n"))
+    answer = json.loads(agy._run_antigravity("hi", ".", on_activity=lambda step: None))
+    assert answer["status"] == "ERROR" and "quota exceeded" in answer["error"]
+
+
+def test_stop_ends_a_streaming_turn_too(monkeypatch):
+    process = _Process(stdout=_lines(_tool_step(1, "ACTIVE")), hang=True)
+    _popen(monkeypatch, process)
+    steps = []
+    answer = json.loads(agy._run_antigravity("hi", ".", cancelled=lambda: bool(steps), on_activity=steps.append))
+    assert process.killed and answer["status"] == "CANCELED" and steps[0]["status"] == "running"
+
+
+def test_the_work_room_shows_agys_steps_live(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from connectonion.plugins import AntigravityPlugin
+    _popen(monkeypatch, _Process(stdout=STREAM))
+    agent = SimpleNamespace(io=SimpleNamespace(log=MagicMock()), current_session={"_active_tool_call_id": "call-1"})
+    answer = json.loads(str(AntigravityPlugin(workspace=tmp_path).antigravity("go", cwd=str(tmp_path), agent=agent)))
+    assert answer["status"] == "completed"
+    live = [call.kwargs for call in agent.io.log.call_args_list if call.args[0] == "provider_activity"]
+    assert [(e["activityId"], e["sequence"], e["status"]) for e in live] == [
+        ("agy:c1:1", 1, "running"), ("agy:c1:1", 1, "completed"), ("agy:c1:2", 2, "running"), ("agy:c1:2", 2, "failed")]
+    assert {e["invocationId"] for e in live} == {"antigravity:call-1"}
+
+
+def test_rem_starts_agy_at_the_notebooks_effort():
+    from connectonion.rem import runner
+    config = {"runner": "antigravity", "model": "default", "effort": "high", "speed": "standard",
+              "limits": {"timeout_seconds": 600}}
+    flags = runner.harness_flags(config, "maintain")
+    assert flags[flags.index("--effort") + 1] == "high"
+    assert runner.worker_effort({**config, "effort": "minimal"}) == "low"
+
+
+def test_a_task_can_be_handed_to_antigravity_and_its_steps_are_written(monkeypatch, tmp_path):
+    from connectonion.rem import tasks
+    seen = {}
+
+    def run(harness, prompt, model, **kwargs):
+        seen.update(harness=harness, model=model, **kwargs)
+        kwargs["on_activity"]({"kind": "command", "status": "running", "title": "Run a command", "summary": "x"})
+        return {"result": "done", "outcome": "natural", "error": None, "session_id": "c9"}
+    monkeypatch.setattr(harness_mod, "run", run)
+    assert tasks._agent("antigravity") == "antigravity"
+    folder = tmp_path / "task"
+    (folder / "tmp").mkdir(parents=True)
+    receipt = {"agent": "antigravity", "cwd": str(tmp_path), "log": str(folder / "log.jsonl"),
+               "last_message": str(folder / "last.md"), "outcome": "Fix it", "id": "t1"}
+    monkeypatch.setattr(tasks, "_prompt", lambda receipt: "Fix it")
+    config = {"runner": "antigravity", "model": "gemini-4-hydrogen-high", "effort": "minimal"}
+    assert tasks._delegate(receipt, folder, config, 60) == 0
+    assert (seen["harness"], seen["model"], seen["effort"]) == ("antigravity", "gemini-4-hydrogen-high", "low")
+    assert json.loads((folder / "events.jsonl").read_text())["title"] == "Run a command"
+    assert receipt["session_id"] == "c9" and tasks.RESUME["antigravity"] == ("agy", "--conversation")
+
+
+def test_ctrl_c_ends_a_streaming_agy_too(monkeypatch):
+    process = _Process(stdout=_lines(_tool_step(1, "ACTIVE")), hang=True)
+    _popen(monkeypatch, process)
+
+    def interrupt(step):
+        raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        agy._run_antigravity("hi", ".", timeout=60, on_activity=interrupt)
+    assert process.killed

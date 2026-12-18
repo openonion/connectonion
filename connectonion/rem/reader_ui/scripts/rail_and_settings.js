@@ -248,7 +248,8 @@ function botTime(at) {
 }
 function botSettings(r) {
   const harness = el("select", {disabled: !liveHere()}, [
-    el("option", {value: "codex", text: "Codex"}), el("option", {value: "claude-code", text: "Claude Code"})]);
+    el("option", {value: "codex", text: "Codex"}), el("option", {value: "claude-code", text: "Claude Code"}),
+    el("option", {value: "antigravity", text: "Antigravity"})]);
   harness.value = r.bot.harness === "claude" ? "claude-code" : r.bot.harness || "codex";
   const local = REM.bot_device || "";
   const device = el("select", {disabled: !liveHere()}, [

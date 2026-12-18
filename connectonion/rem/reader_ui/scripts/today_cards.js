@@ -286,7 +286,7 @@ function sentNote() {
 }
 // 交给 Codex / 交给 Claude (D-100) on every unfinished row: REM starts the work now, with that agent
 // and full access. The row then says where the work is, in place: working (Stop, Take back), then See result.
-const AGENT_NAMES = { codex: "Codex", claude: "Claude" }, ACTIVE_TASK = ["queued", "starting", "running"];
+const AGENT_NAMES = { codex: "Codex", claude: "Claude", antigravity: "Antigravity" }, ACTIVE_TASK = ["queued", "starting", "running"];
 // An open conversation outlives a redraw: the same panel, its turns and its typed words, goes back in place.
 const OPEN_TALKS = new Map();
 function todayRow(entry) {

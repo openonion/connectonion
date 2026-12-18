@@ -8,7 +8,7 @@ notebook at `bots/<slug>.md` (#3636). The card has a YAML header that code reads
 role: correspondence
 pack: 1
 status: active          # active | paused | retired
-harness: codex          # codex | claude-code
+harness: codex          # codex | claude-code | antigravity
 icon: mail
 skills: [rem-reply-draft, rem-correspondent]
 automations:
@@ -56,7 +56,9 @@ Open **Bots** to see the Chief of Staff and each specialist. Search filters Bot 
 
 On desktop, the list and chat sit side by side. On mobile, tap a Bot to enter its conversation. Select its name for notes and open Tasks, or the gear to change the runtime, provider or model. The next turn reads the saved card.
 
-For Codex, enter a provider name from the Host’s Codex configuration. For Claude Code, use `anthropic`, `bedrock`, `vertex` or `foundry`. An empty provider or model uses the runtime’s default. Credentials stay with the Host.
+For Codex, enter a provider name from the Host’s Codex configuration. For Claude Code, use `anthropic`, `bedrock`, `vertex` or `foundry`. Antigravity signs in with one Google account (`agy login`), so leave its provider empty; its model is a name from `agy models`. An empty provider or model uses the runtime’s default. Credentials stay with the Host.
+
+A task handed to an Antigravity Bot runs as `co ai --harness antigravity` does, with REM's effort for the stage, and its steps show live on the task like Codex's and Claude Code's. **Continue in terminal** opens `agy --conversation <id>`.
 
 The live reader opens each Bot’s conversation inside REM. Unsent text stays in memory for each Bot when you switch conversations. Reloading closes these drafts. The Host stores sent messages and traces in its normal session storage.
 
