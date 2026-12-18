@@ -24,7 +24,7 @@ class JiraAuthError(ValueError):
 class JiraPermissionError(ValueError):
     """Jira returned HTTP 403 — permission denied for the requested resource."""
 
-_KEY_PATTERN = re.compile(r'^[A-Z][A-Z0-9]*-\d+$')
+_KEY_PATTERN = re.compile(r'^[A-Z][A-Z0-9_]*-\d+$')
 
 _MAX_PAGES = 50
 
@@ -52,6 +52,22 @@ def _jql_date(value: datetime.date) -> str:
             return str(millis)
         return f'"{value:%Y-%m-%d %H:%M}"'
     return f'"{value.isoformat()}"'
+
+
+def _reason(response) -> str:
+    """Jira's own errorMessages for a refused request, one line and bounded; a fallback when it gives none."""
+    try:
+        data = response.json()
+    except Exception:
+        data = None
+    found = []
+    if isinstance(data, dict):
+        found = [m for m in data.get("errorMessages") or [] if isinstance(m, str)]
+        errors = data.get("errors")
+        if isinstance(errors, dict):
+            found += [m for m in errors.values() if isinstance(m, str)]
+    text = " ".join(" ".join(found).split())[:300]
+    return (text.rstrip(".") + ".") if text else f"HTTP {response.status_code}."
 
 
 class Jira:
@@ -138,6 +154,11 @@ class Jira:
                 f"Jira is temporarily unavailable (HTTP {response.status_code}). "
                 "Try again in a few minutes."
             )
+        if response.status_code == 400:
+            # Jira answers a key or project that does not exist (or that this account cannot see)
+            # with 400 and its reason, e.g. "An issue with key 'ALPHA-9' does not exist for field 'key'".
+            raise ValueError(f"Jira refused the request: {_reason(response)} "
+                             "The issue or project may not exist, or this account cannot see it.")
         try:
             response.raise_for_status()
         except Exception as exc:
@@ -242,7 +263,7 @@ class Jira:
             if not _KEY_PATTERN.match(key):
                 raise ValueError(
                     f"Invalid Jira issue key {key!r}. "
-                    "Keys must match [A-Z][A-Z0-9]*-<digits> (e.g. ALPHA-1). "
+                    "Keys must match [A-Z][A-Z0-9_]*-<digits> (e.g. ALPHA-1). "
                     "No spaces, quotes, or JQL metacharacters are allowed."
                 )
             if not key.startswith(project_key + "-"):
@@ -339,10 +360,10 @@ class Jira:
             raise ValueError("project_key must be a non-empty string.")
         if project_key is None and issue_keys is not None:
             raise ValueError("issue_keys narrows a project; pass project_key with it.")
-        if project_key is not None and not re.match(r'^[A-Z][A-Z0-9]*$', project_key):
+        if project_key is not None and not re.match(r'^[A-Z][A-Z0-9_]*$', project_key):
             raise ValueError(
                 f"Invalid project key {project_key!r}. "
-                "Project keys must match [A-Z][A-Z0-9]* (e.g. ALPHA). "
+                "Project keys must match [A-Z][A-Z0-9_]* (e.g. ALPHA). "
                 "No spaces, digits at start, or JQL metacharacters are allowed."
             )
 
@@ -368,7 +389,7 @@ class Jira:
                 if not _KEY_PATTERN.match(key):
                     raise ValueError(
                         f"Invalid Jira issue key {key!r}. "
-                        "Keys must match [A-Z][A-Z0-9]*-<digits> (e.g. ALPHA-1). "
+                        "Keys must match [A-Z][A-Z0-9_]*-<digits> (e.g. ALPHA-1). "
                         "No spaces, quotes, or JQL metacharacters are allowed."
                     )
                 if not key.startswith(project_key + "-"):

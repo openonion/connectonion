@@ -48,7 +48,10 @@ docs/cli/slack.md.
 | **acknowledge a message without a reply** | `co feishu react <id> 👍` |
 | **start a group with people (WhatsApp)** | `co whatsapp group create "<name>" <phone>…` |
 | **check a new number, save a name (WhatsApp)** | `co whatsapp lookup +61…`, then `co whatsapp contacts add <jid> --name "<name>"`; send to the name |
-| **fetch a photo or file again (WhatsApp)** | `co whatsapp download <id>` |
+| **send to a WhatsApp group by its name** | `co whatsapp group ls --search <text>`, then `co whatsapp send "<group name>" "text"` |
+| **@mention someone so WhatsApp notifies them** | `co whatsapp send <group> "text" --mention <phone or saved name>` (also on `reply`) |
+| **fetch a photo or file again, or one too large on arrival (WhatsApp)** | `co whatsapp download <id>` (streams files up to 2 GB) |
+| **read voice notes as text (WhatsApp)** | `co whatsapp listen --transcribe` (each note costs credits) |
 | **link WhatsApp when the phone's owner is not at this screen** | `co whatsapp listen --phone +61…`, then send them the 8-character code; a QR changes every ~20 s |
 | see what is waiting | `co feishu ls` |
 | **find out which conversations exist** | `co feishu chats` |

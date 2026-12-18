@@ -45,7 +45,8 @@ The CLI automatically:
 
 ### Jira Cloud
 
-Read explicitly selected Jira issues and live changes with `co jira`.
+Read your Jira issues and their comments with `co jira`: `co jira changes` lists the issues you
+are assignee, reporter or watcher on, and `co jira show KEY-1` gives one issue with its status and comments.
 See [Jira setup, scope and JSON commands](jira.md).
 
 This page walks through the commands in prose. The CLI itself is the register,
@@ -386,6 +387,9 @@ co whatsapp listen                     # scan the QR once; every message → ~/.
 echo "on it" | co whatsapp reply 3EB0A1
 co whatsapp lookup +61412345678       # on WhatsApp? who? sends nothing
 co whatsapp contacts add +61412345678 --name "Alex Example"   # then: co whatsapp send "Alex Example" "Hi"
+co whatsapp group ls --search acme     # the groups this number is in; send to one by its name
+co whatsapp send "Acme onboarding" "Can you check?" --mention 61411111111   # notifies them
+co whatsapp listen --transcribe       # voice notes arrive as text (each one costs credits)
 ```
 
 The same nine verbs, against a linked companion device — which is the only way
@@ -471,8 +475,25 @@ The CLI wraps the same `Gmail` tool your agents use. See
 - `co gdrive get <#>` - download (`--to`); Docs/Sheets/Slides are exported to md/csv/pdf
 - `co gdrive put <path>` - upload (`--name`)
 - `co gdrive rm <#>` - move to trash (recoverable)
+- `co gdrive list --all` - every file, filtered by `--type`, `--in <folder-id>`, `--mine`; `--json` carries md5/sha256
+- `co gdrive verify <files...>` - is each local file already on Drive, byte for byte (read-only)
+- `co gdrive share <id> <email>` / `co gdrive access <id>` - give one person access / list who has it
 
 See [gdrive.md](gdrive.md) for details.
+
+#### `co gsheet` - Google Sheets Row by Row
+
+Uses the `co gdrive` sign-in. Rows are keyed by the header row, so a write
+changes only the cells it names:
+
+```bash
+co gsheet list                                          # Sheets you can open
+co gsheet read "Video tracker" --where status=filming   # JSON rows, each with its _row
+co gsheet append <sheet-id> --row '{"topic":"Teaser","status":"to film"}'
+co gsheet update <sheet-id> --row 7 --set status=published
+```
+
+See [gsheet.md](gsheet.md) for details.
 
 #### Google Calendar and YouTube
 
@@ -567,13 +588,16 @@ See [asana.md](asana.md).
 
 Read the Notion pages and databases your key can read (an internal connection:
 the pages given to it): list them, search titles, read a page with its completeness, and query a
-database by its real columns. Read-only.
+database by its real columns. `changes` and `show --json` let REM read what changed. Writes
+(`create`, `append`, `add`, `update`) print a preview and change Notion only with `--yes`.
 
 ```bash
-co env set NOTION_API_KEY ntn_... --secret
+co auth notion
 co notion check
 co notion pages
 co notion db <database-link> --where "Status=In progress"
+co notion changes --since 2026-12-18T00:00:00Z --json
+co notion append <page-link> "Notes from today" --yes
 ```
 
 See [notion.md](notion.md).

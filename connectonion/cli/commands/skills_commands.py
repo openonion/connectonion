@@ -533,18 +533,30 @@ def repair_broken_links() -> list[str]:
     nothing: a throwaway venv that took the links and was then deleted (#2390).
     A missing skill stays missing (the user may have removed it on purpose),
     and a working link or a user's own directory is never touched.
+
+    Never raises: it runs in front of every command, and a link the system
+    will not let us rewrite (a sandbox that refuses the write although
+    access() allows it, a sticky shared folder) must not stop the command
+    the person actually ran. The link stays broken until `co skills link`.
     """
     repaired = []
+    try:
+        skills = list(BUNDLED_SKILLS.iterdir())
+    except OSError:
+        return repaired
     for _, root in link_targets():
         if not root.is_dir() or not writable(root):
             continue
-        for skill in BUNDLED_SKILLS.iterdir():
+        for skill in skills:
             target = root / skill.name
-            if not target.is_symlink() or target.exists():
+            try:
+                if not target.is_symlink() or target.exists():
+                    continue
+                if not (skill / "SKILL.md").exists():
+                    continue
+                _link_one(skill, target, force=False)
+            except (OSError, RuntimeError):   # RuntimeError: a symlink loop on Python < 3.13
                 continue
-            if not (skill / "SKILL.md").exists():
-                continue
-            _link_one(skill, target, force=False)
             repaired.append(skill.name)
     return repaired
 

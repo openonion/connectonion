@@ -267,3 +267,30 @@ def test_group_ls_prints_one_line_per_group_and_filters(monkeypatch, capsys):
     out = capsys.readouterr().out.splitlines()
     assert out[:2] == ["120363002@g.us\t4\tAcme onboarding", "120363001@g.us\t2\tacme ops"]
     assert not any("Family" in line for line in out)
+
+
+def test_group_ls_json_is_only_json_and_names_the_next_step_once(monkeypatch, capsys):
+    """--json stdout is parsed line by line, so no Next line goes there; and the
+    plain listing names its next step once, not once per table and handler."""
+    import json
+
+    from typer.testing import CliRunner
+
+    from connectonion.cli.main import app
+
+    class Lister:
+        def missing(self):
+            return []
+
+        def groups(self):
+            return GROUPS
+
+    monkeypatch.setattr(listen_commands, "provider", lambda name: Lister())
+
+    as_json = CliRunner().invoke(app, ["whatsapp", "group", "ls", "--json"])
+    assert as_json.exit_code == 0, as_json.output
+    assert [json.loads(line)["chat"] for line in as_json.stdout.splitlines()] == [g["chat"] for g in GROUPS]
+
+    plain = CliRunner().invoke(app, ["whatsapp", "group", "ls"])
+    assert plain.exit_code == 0, plain.output
+    assert (plain.stdout + plain.stderr).count("Next:") == 1

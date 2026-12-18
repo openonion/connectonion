@@ -170,11 +170,12 @@ def test_home_opens_the_week_and_shares_its_rows_with_to_do(tmp_path):
         page.goto(page.url + "#view=today")
         page.locator(".home-brief").wait_for()
         page.locator(".home-meetings .home-link").click()
-        assert page.locator("#today-calendar .agenda-week").is_visible()
+        page.locator("#today-calendar .agenda-week").wait_for()  # count() and is_visible() don't wait for the redraw (#3800)
         page.locator(".home-meetings .home-link").click()
-        assert page.locator("#today-calendar").count() == 0
+        page.locator("#today-calendar").wait_for(state="detached")
         assert page.locator(".night-card, .tgrid, .tnext, .deal").count() == 0
         page.locator(".home-waiting .home-link").click()
+        page.get_by_role("tab").nth(1).wait_for()
         assert page.get_by_role("tab").count() == 2
         assert page.locator(".waiting-row").first.is_visible()
         assert page.locator(".waiting-row .bau-snip, .bau-selbox").count() == 0

@@ -233,7 +233,8 @@ def run(harness: str, prompt: str, model: str, *, cwd: str = "", timeout: int = 
     return {
         "result": answer.get({"codex": "last_message", "antigravity": "response"}.get(harness, "result")),
         "outcome": "timeout" if timed_out else "error" if failed else "natural",
-        "error": error or (f"{harness} exited {exit_code}" if failed else None),
+        "error": error or (None if not failed else f"{harness} exited {exit_code}" if harness != "antigravity"
+                           else f"antigravity ended with {answer.get('status') or 'no status'}"),
         # An empty usage means the delegate reported nothing, which is what
         # `null` says. Passing `{}` on lets a caller read "no tokens" out of it.
         "usage": usage or None,

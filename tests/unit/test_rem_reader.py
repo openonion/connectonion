@@ -3784,6 +3784,26 @@ def test_bots_and_memory_always_show_and_home_once_something_waited():
     assert empty == ['#view=open', '#view=bots', '#view=memory']
 
 
+@pytest.mark.parametrize('shared, waiting, expected', [
+    (False, 0, 'open'), (False, 2, 'open'), (True, 2, 'open'),
+    # A shared notebook with nothing waiting has no To Do place: a bare address and the logo open Memory,
+    # not a page its navigation does not list (#3784 sent every bare address to To Do).
+    (True, 0, 'memory'),
+])
+def test_a_bare_address_opens_a_place_the_rail_shows(shared, waiting, expected):
+    script = '\n'.join([_reader_function('route'), _reader_function('homeView'), _reader_function('railHas'), f'''
+      const REM = {{shared: {json.dumps(shared)}}}, threadEntries = () => new Array({waiting}).fill({{}});
+      const location = {{hash: ''}}, seen = [route().view];
+      location.hash = '#'; seen.push(route().view);
+      location.hash = '#view=open'; seen.push(route().view);
+      console.log(JSON.stringify({{seen, home: homeView(), shown: railHas('open')}}));
+    '''])
+    result = _run_reader_js(script)
+    assert result['seen'] == [expected, expected, 'open']  # an explicit To Do address still opens To Do
+    assert result['home'] == expected
+    assert result['shown'] == (expected == 'open')
+
+
 @pytest.mark.parametrize('language', ['en', 'zh'])
 def test_the_calendar_has_no_rail_place_it_is_part_of_today(language):
     """#3152 (owner, 2026-11-19): the calendar is a component of Today, not its own category; since #3669 Today and

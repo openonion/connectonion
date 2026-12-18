@@ -196,7 +196,7 @@ NEXT = {
     "co whatsapp edit": "co whatsapp log",
     "co whatsapp delete": "co whatsapp log",
     "co whatsapp react": "co whatsapp log",
-    "co whatsapp group ls": 'co whatsapp send "<group name>" "<text>"',
+    "co whatsapp group ls": HANDLER,  # names the first group it listed
     "co whatsapp group create": HANDLER,  # names the new chat id in its own tip
     "co whatsapp group add": HANDLER,
     "co whatsapp lookup": HANDLER,  # names the jid to save

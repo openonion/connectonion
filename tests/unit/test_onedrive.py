@@ -145,6 +145,27 @@ def test_ls_lists_the_folder_and_get_saves_one_file_without_overwriting(monkeypa
         drive.download_shared(LINK, "other.pdf", str(tmp_path))
 
 
+def test_a_download_cut_off_part_way_leaves_no_half_file(monkeypatch, tmp_path):
+    graph(monkeypatch, {("GET", "/driveItem"): (200, FOLDER),
+                        ("GET", "/drives/D1/items/F1/children"): (200, {"value": [REPORT]})})
+
+    def broken():
+        yield b"%PDF-"
+        raise onedrive_module.httpx.ReadError("connection reset")
+
+    class Download:
+        def __enter__(self):
+            return MagicMock(raise_for_status=MagicMock(), iter_bytes=broken)
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(onedrive_module.httpx, "stream", lambda *a, **k: Download())
+    with pytest.raises(onedrive_module.httpx.ReadError):
+        OneDrive().download_shared(LINK, "report.pdf", str(tmp_path))
+    assert not (tmp_path / "report.pdf").exists()
+
+
 def test_the_cli_says_what_went_wrong_and_what_to_run_next(monkeypatch, tmp_path, capsys):
     import typer
 

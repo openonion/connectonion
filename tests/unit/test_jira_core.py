@@ -535,3 +535,32 @@ def test_issue_items_raises_when_all_requested_keys_missing():
     with patch("connectonion.useful_tools.jira.httpx.get", get):
         with pytest.raises(ValueError, match="ALPHA-1"):
             Jira().issue_items("ALPHA", {"ALPHA-1"})
+
+
+@pytest.mark.parametrize("body,expected", [
+    ({"errorMessages": ["An issue with key 'ALPHA-999' does not exist for field 'key'."], "errors": {}},
+     "An issue with key 'ALPHA-999' does not exist for field 'key'."),
+    ({"errorMessages": [], "errors": {"jql": "The value 'NOPE' does not exist for the field 'project'."}},
+     "The value 'NOPE' does not exist for the field 'project'."),
+    (None, "HTTP 400."),
+])
+def test_a_refused_query_says_why_instead_of_an_unexpected_status(body, expected):
+    """Jira answers an unknown or unseen key or project with 400 and its reason: pass the reason on."""
+    get, _ = _mock_get({"/rest/api/3/search/jql": (400, body)})
+    with patch("httpx.get", side_effect=get):
+        with pytest.raises(ValueError) as caught:
+            Jira().show_issue("ALPHA-999")
+    message = str(caught.value)
+    assert expected in message and "may not exist" in message
+    assert "unexpected HTTP" not in message
+
+
+def test_a_project_key_with_an_underscore_is_a_jira_key():
+    """Jira allows A-Z, digits and _ after the first letter (MY_PROJ-1). An issue there must not fail
+    the whole default changes read as "outside the selected scope"."""
+    row = {"key": "MY_PROJ-1", "fields": {"summary": "s", "updated": "2026-11-02T10:00:00.000+0000"}}
+    get, calls = _mock_get({"/rest/api/3/search/jql": (200, {"issues": [row]})})
+    with patch("httpx.get", side_effect=get):
+        assert [r["key"] for r in Jira().changed_issues(None, "2026-11-01T00:00:00+00:00")] == ["MY_PROJ-1"]
+        assert Jira().show_issue("MY_PROJ-1")["key"] == "MY_PROJ-1"
+    assert "key IN (MY_PROJ-1)" in calls[-1]["params"]["jql"]

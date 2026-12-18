@@ -1043,7 +1043,7 @@ Keys:     models.level1 efforts.level1   gpt-6-luna at medium: tag, tag-node, tr
                                          the stages on each level. A notebook on another runner keeps
                                          its one model on every level; the old names model (level3 and
                                          investigate) and models.summary (level1) still work
-          runner                         codex (default; claude-code when Codex cannot run) | claude-code | coai
+          runner                         codex (default; claude-code, then antigravity, when Codex cannot run) | claude-code | antigravity | coai
           speed                          standard (default) | fast: Codex's Fast (priority) tier, faster
                                          and dearer; unattended nights default to standard (#3099)
           language                       en (default) | zh | zh-TW | ja ...: what page prose is written in;
