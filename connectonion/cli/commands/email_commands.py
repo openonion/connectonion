@@ -443,24 +443,35 @@ def _unsellable_name_reason(token: str, name: str) -> str | None:
     /email/check-name is the read-only form of the validator purchase uses
     (length, letters and single dots, the reserved list, the automatic 0x
     mailbox). Which domain is free stays a buy-time question.
+
+    Only the preview asks it. When the check cannot answer (an outage, an older
+    backend, a body we do not recognise) the preview quotes the price as before:
+    the purchase validates the name again and charges nothing on a refusal, so
+    a failed check must never stand between someone and a name they can buy.
     """
-    checked = requests.get(
-        f"{backend_url()}/api/v1/email/check-name",
-        params={"name": name},
-        headers={"Authorization": f"Bearer {token}"},
-        timeout=10,
-    )
+    try:
+        checked = requests.get(
+            f"{backend_url()}/api/v1/email/check-name",
+            params={"name": name},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+    except requests.RequestException:
+        return None
     if not checked.ok:
-        return _err(checked)
-    body = checked.json()
-    if body.get("available") is True:
+        try:
+            message = _err(checked)
+        except ValueError:
+            return None
+        return message if _name_rule_refuses(message) else None
+    try:
+        body = checked.json()
+    except ValueError:
+        return None
+    if not isinstance(body, dict) or body.get("available") is not False:
         return None
     reason = str(body.get("reason") or "")
-    if body.get("available") is False and not _name_rule_refuses(reason):
-        return None
-    if _name_rule_refuses(reason):
-        return reason
-    return "Could not check whether this name can be purchased."
+    return reason if _name_rule_refuses(reason) else None
 
 
 def handle_email_setup(alias: str, domain: str = "mail.openonion.ai", buy: bool = False, make_default: bool = False):
@@ -474,11 +485,11 @@ def handle_email_setup(alias: str, domain: str = "mail.openonion.ai", buy: bool 
     if domain not in settings["domains"]:
         console.print("Unknown hosted domain. Choose one with: co email domains")
         raise typer.Exit(1)
-    refusal = _unsellable_name_reason(token, alias)
-    if refusal:
-        console.print(f"\n[red]✗ {refusal}[/red]\n")
-        raise typer.Exit(1)
     if not buy:
+        refusal = _unsellable_name_reason(token, alias)
+        if refusal:
+            console.print(f"\n[red]✗ {refusal}[/red]\n")
+            raise typer.Exit(1)
         console.print(f"{address}: ${settings['prices']['add']:.2f} one-time, from credits.", markup=False)
         console.print("Availability is checked when you buy; a taken address is not charged.")
         print(f"Add it: co email setup {alias} --domain {domain} --buy{' --default' if make_default else ''}")

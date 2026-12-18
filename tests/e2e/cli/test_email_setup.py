@@ -2,6 +2,7 @@
 from unittest.mock import Mock, patch
 
 import pytest
+import requests
 from typer.testing import CliRunner
 
 from connectonion.cli.main import app
@@ -236,13 +237,15 @@ def test_preview_does_not_offer_buy_for_a_name_the_server_refuses(cloud, alias, 
     cloud[1].assert_not_called()
 
 
-def test_buy_does_not_post_a_name_the_server_refuses(cloud):
-    _names(cloud, lambda name: {'available': False, 'reason': 'This name is reserved'})
+def test_buy_leaves_the_name_rule_to_the_purchase(cloud):
+    asked = []
+    _names(cloud, lambda name: asked.append(name) or {'available': False, 'reason': 'This name is reserved'})
+    cloud[1].return_value = response({'detail': {'message': 'This name is reserved'}}, 400)
     result = CliRunner().invoke(app, ['email', 'setup', 'admin', '--domain', 'steadmail.com', '--buy'])
     assert result.exit_code == 1, result.output
     assert 'This name is reserved' in result.output
-    assert '--buy' not in result.output
-    cloud[1].assert_not_called()
+    assert asked == []
+    cloud[1].assert_called_once()
 
 
 def test_a_name_that_is_only_taken_still_shows_the_price(cloud):
@@ -271,8 +274,29 @@ def test_a_rejected_name_check_is_the_whole_answer(cloud):
             )
         return response(SETTINGS)
     cloud[0].side_effect = get
-    result = CliRunner().invoke(app, ['email', 'setup', 'bad_alias!', '--buy'])
+    result = CliRunner().invoke(app, ['email', 'setup', 'bad_alias!'])
     assert result.exit_code == 1, result.output
     assert 'Name can only contain letters, numbers, and single dots between them' in result.output
     assert '--buy' not in result.output
+    cloud[1].assert_not_called()
+
+
+@pytest.mark.parametrize('check', [
+    response({'detail': 'Internal Server Error'}, 500),
+    response({'detail': 'Not Found'}, 404),
+    response(['unexpected']),
+    response({'email': 'ops@mail.openonion.ai'}),
+    requests.ConnectionError('offline'),
+])
+def test_a_name_check_that_cannot_answer_still_shows_the_price(cloud, check):
+    def get(url, params=None, **kwargs):
+        if str(url).endswith('/email/check-name'):
+            if isinstance(check, Exception):
+                raise check
+            return check
+        return response(SETTINGS)
+    cloud[0].side_effect = get
+    result = CliRunner().invoke(app, ['email', 'setup', 'ops', '--domain', 'steadmail.com'])
+    assert result.exit_code == 0, result.output
+    assert 'ops@steadmail.com: $9.90' in result.output and '--buy' in result.output
     cloud[1].assert_not_called()
