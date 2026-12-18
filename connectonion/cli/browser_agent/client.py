@@ -9,6 +9,7 @@ LLM-Note:
   Errors: _connect() retries transient refusal/backpressure and never unlinks an endpoint whose recorded owner is alive; only a truly stale POSIX socket is removed | missing endpoint → spawn daemon and wait until ready or timeout | setup RuntimeErrors become one clean stderr line, never a traceback containing HMAC-path locals | daemon death, overload shedding, or disconnect mid-request becomes a clean exit 1
 """
 
+import errno
 import functools
 import inspect
 import os
@@ -183,6 +184,26 @@ CONNECT_DEADLINE = 10
 
 class _DaemonNotAnswering(RuntimeError):
     """The daemon's process is alive but it does not accept or answer."""
+
+
+def _connect_denied(sock_path: str, exc: OSError) -> str:
+    """Say that this process may not open the daemon's socket, and why that is not "busy".
+
+    A process sandbox (Codex's workspace-write, macOS seatbelt) refuses the
+    connect with EPERM/EACCES. That was reported as "connection capacity" after
+    a 15 s spawn wait, so agents asked someone to free a browser nobody was
+    using (#3790).
+    """
+    pid = _owner_pid(sock_path)
+    who = f"The browser daemon (pid {pid})" if pid else "The browser daemon"
+    return (
+        f"{who} is running, but this process may not connect to its socket "
+        f"({sock_path}): {exc.strerror or exc}.\n"
+        "This is usually a sandbox around the calling program (for example Codex's "
+        "workspace-write sandbox), not a busy browser.\n"
+        "Next: allow this command to reach that socket (run it outside the sandbox, "
+        "or allow local socket access in the sandbox settings), then run it again"
+    )
 
 
 class _Proc:
@@ -397,8 +418,12 @@ def _connect_posix(sock_path: str):
             if not _owner_alive(sock_path):
                 return None  # stale socket, nobody home — don't burn the retry window
             time.sleep(0.1)
-        except OSError:
+        except OSError as exc:
             conn.close()
+            if exc.errno in (errno.EACCES, errno.EPERM) and _owner_alive(sock_path):
+                # Not "nobody home" and not "busy": this process is not allowed
+                # to connect. Spawning another daemon cannot change that.
+                raise RuntimeError(_connect_denied(sock_path, exc)) from None
             # ConnectionRefused (handled above) is the only error that means
             # "nobody is listening". Any other OSError — EACCES from a process
             # sandbox, EMFILE, ENOBUFS — says nothing about whether the daemon
