@@ -632,6 +632,7 @@ def _spending_skipped(ctx, *, want, problem, fix, runner="") -> str:
         line = f"{named}; fix it with {fix}."
         switch = {"codex": ["config", "set", "runner", "claude-code"],
                   "claude-code": ["config", "set", "runner", "codex"],
+                  "antigravity": ["config", "set", "runner", "codex"],
                   "coai": ["config", "set", "runner", "codex"]}.get(runner)
         if switch:
             line += f" Or switch with {_next(ctx, switch)}."
@@ -941,7 +942,8 @@ def _first_pages(ctx, root, config, say, gate, *, people, projects, orgs, skills
         progress.close()
     if stopped:
         if "model denied access" in stopped:
-            fix = {"claude-code": "claude auth login", "codex": "codex login"}.get(config["runner"], "co auth status")
+            fix = {"claude-code": "claude auth login", "codex": "codex login",
+                   "antigravity": "agy login"}.get(config["runner"], "co auth status")
             say(f"Stopped before the rest: {stopped}. Run {fix}, then retry {_next(ctx, ['init'])}; "
                 "completed pages are retained.")
         else:
@@ -3293,7 +3295,7 @@ def make_rem_app(factory):
             except RemError as error:
                 check("configuration", False, str(error), rem_fix=["config"])
             runner = (config or {}).get("runner", "codex")
-            binary = {"codex": "codex", "claude-code": "claude"}.get(runner)
+            binary = {"codex": "codex", "claude-code": "claude", "antigravity": "agy"}.get(runner)
             if binary:
                 # The same check init makes before its first run (#1943): on PATH, and Codex signed in.
                 from ...rem.runner import ready

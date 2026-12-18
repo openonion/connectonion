@@ -138,7 +138,7 @@ def test_a_model_name_or_no_line_builds_the_co_ai_agent(tmp_path, monkeypatch):
 def test_a_malformed_model_line_says_what_it_should_be(tmp_path):
     from connectonion.cli.co_ai.native_host import configured_model
     co_dir = _host_yaml(tmp_path, 'model: [codex]\n')
-    with pytest.raises(ValueError, match='codex or claude-code'):
+    with pytest.raises(ValueError, match='codex, claude-code or antigravity'):
         configured_model(co_dir)
 
 
@@ -228,3 +228,25 @@ def test_codex_bot_accepts_input_at_native_turn_boundary(tmp_path, monkeypatch):
     agent.input('Start')
     assert calls[-1]['session_id'] == 'native-1' and calls[-1]['prompt'] == 'One more'
     assert not agent.io.push_runtime_input({'prompt': 'too late'})
+
+
+@pytest.mark.parametrize('line, expected_model', [
+    ('model: antigravity\n', ''),
+    ('model: antigravity/gemini-4-hydrogen-medium\n', 'gemini-4-hydrogen-medium'),
+])
+def test_model_antigravity_answers_through_agy_like_claude_code(tmp_path, monkeypatch, line, expected_model):
+    """`model: antigravity[/<model>]` is a native Host as `claude-code` is: agy's own account, no outer model."""
+    from connectonion.cli.co_ai.native_host import host_agent_factory
+    calls = []
+
+    def agy(**kwargs):
+        calls.append(kwargs)
+        return json.dumps({'conversation_id': 'conv-1', 'status': 'SUCCESS', 'response': 'ok'})
+    monkeypatch.setattr(coding_agents, '_run_antigravity', agy)
+    agent = host_agent_factory(tmp_path, _host_yaml(tmp_path, line))()
+    assert type(agent).__name__ == 'NativeAntigravityHostAgent'
+    assert agent.input('Question') == 'ok'
+    assert calls[0]['model'] == expected_model
+    # The next turn resumes the same agy conversation.
+    agent.input('Again')
+    assert calls[1]['session_id'] == 'conv-1'

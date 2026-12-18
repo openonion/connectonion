@@ -381,7 +381,7 @@ def _show_host_or_fail(target: Path) -> None:
 @app.command(epilog="Example:  co host  |  co host --serve  |  co host --stop  |  co host --agent agent.py")
 def host(
     port: Optional[int] = typer.Option(None, "--port", "-p", help="Port, instead of the one in .co/host.yaml"),
-    serve: bool = typer.Option(False, '--serve', help="Run the Host in this terminal with the built-in agent; host.yaml's model: picks codex, claude-code or a model name"),
+    serve: bool = typer.Option(False, '--serve', help="Run the Host in this terminal with the built-in agent; host.yaml's model: picks codex, claude-code, antigravity or a model name"),
     agent_file: Optional[Path] = typer.Option(None, '--agent', exists=True, dir_okay=False, help="Run your own agent.py as the Host instead of the built-in agent"),
     background: bool = typer.Option(False, '--background', help='Install/start the background service (launchd on macOS, systemd on Linux); co init does this for you'),
     status: bool = typer.Option(False, '--status', help='Read-only: print service and process status as JSON without running readiness checks'),
@@ -1014,14 +1014,15 @@ def ai(
              "TMPDIR only; reads are unrestricted at every level.",
     ),
     harness: str = typer.Option(
-        "ours", "--harness", metavar="ours|codex|claude-code",
-        help="Which agent loop runs the task. codex and claude-code run on your own "
+        "ours", "--harness", metavar="ours|codex|claude-code|antigravity",
+        help="Which agent loop runs the task. codex, claude-code and antigravity run on your own "
              "subscription with their own tools; handing the task to them makes no "
              "ConnectOnion model call.",
     ),
     permission_mode: str = typer.Option(
         "default", "--permission-mode",
-        help="Claude Code headless permissions. The default is manual; select a broader mode explicitly.",
+        help="Claude Code headless permissions. The default is manual; select a broader mode explicitly. "
+             "Antigravity takes plan, acceptEdits or bypassPermissions; its default is auto.",
     ),
     timeout: int = typer.Option(600, "--timeout", min=1, help="Delegated harness task timeout, in seconds"),
     speed: Optional[str] = typer.Option(

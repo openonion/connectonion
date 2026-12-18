@@ -1302,7 +1302,7 @@ function nightUsage(asOf) {
   const partial = runs.some(run => tokenFields.some(key => !Number.isFinite(run.model_usage?.tokens[key])));
   const measured = rows.filter(row => Number.isFinite(row.tokens.input_tokens) && Number.isFinite(row.tokens.cached_input_tokens));
   const uncached = measured.reduce((n, row) => n + Math.max(0, row.tokens.input_tokens - row.tokens.cached_input_tokens), 0);
-  const names = { codex: "Codex", "claude-code": "Claude Code" };
+  const names = { codex: "Codex", "claude-code": "Claude Code", antigravity: "Antigravity" };
   const allowance = Object.entries(names).flatMap(([runner, name]) => {
     const usage = rows.filter(row => row.harness === runner);
     if (!usage.length) return [];
