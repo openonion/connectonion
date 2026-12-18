@@ -121,10 +121,25 @@ def _print_listing(drive, files: list, title: str):
 
 
 @google_errors("co gdrive list")
-def handle_gdrive_list(last: int = 20):
-    """List recently modified Drive files as a numbered table."""
+def handle_gdrive_list(last: int = 20, *, every: bool = False, kind: str | None = None,
+                       folder: str | None = None, mine: bool = False, as_json: bool = False):
+    """List Drive files as a numbered table; with filters and --all, every matching file (#3574)."""
     drive = _gdrive()
-    files = drive.list_files(last=last)
+    try:
+        # Only the filters given, so a plain listing calls the tool as it always did.
+        filters = {name: value for name, value in (("kind", kind), ("folder", folder), ("mine", mine)) if value}
+        files = drive.list_files(last=None if every else last, **filters)
+    except ValueError as error:
+        console.print(f"\nError: {error}", markup=False)
+        print_tip("Types: video, image, audio, pdf, folder, doc, sheet, slides, or a MIME type")
+        raise typer.Exit(2)
+    if as_json:
+        # One JSON object per line, md5 and ownership included, so a script
+        # can follow every file to the end without a listing.
+        for item in files:
+            print(json.dumps(item, ensure_ascii=False))
+        print(f"{len(files)} file(s)", file=sys.stderr)
+        return
     if not files:
         _print_listing(drive, [], "Drive")
         console.print("\n[cyan]Google Drive:[/cyan] no files\n")
@@ -247,4 +262,73 @@ def handle_gdrive_info(file_id: str, *, listing: str | None = None, json_output:
         print(json.dumps(result['data'] or result['error'], ensure_ascii=False, indent=2))
         print_tip(f'Next: {result["next_command"]}')
     if not result['complete']:
+        raise typer.Exit(1)
+
+
+def _resolved_or_exit(drive, file_id: str, listing: str | None) -> str:
+    resolved = _resolve_file_id(file_id, drive, listing)
+    if not resolved:
+        console.print(f"\nNo file #{file_id} in your last listing.", markup=False)
+        print_tip("Refresh the listing: co gdrive list")
+        raise typer.Exit(1)
+    return resolved
+
+
+@google_errors("co gdrive list")
+def handle_gdrive_share(file_id: str, email: str, *, role: str = "reader", notify: bool = True,
+                        listing: str | None = None) -> None:
+    """Give one person access to a file or folder (#3735)."""
+    drive = _gdrive()
+    resolved = _resolved_or_exit(drive, file_id, listing)
+    try:
+        granted = drive.share(resolved, email, role=role, notify=notify)
+    except ValueError as error:
+        console.print(f"\nError: {error}", markup=False)
+        raise typer.Exit(2)
+    told = "Drive emailed them" if notify else "no email sent"
+    print(f"shared {resolved} with {granted['email']} as {granted['role']} ({told})")
+    print_tip(f"Check who has access: co gdrive access {shlex.quote(resolved)}")
+
+
+@google_errors("co gdrive list")
+def handle_gdrive_access(file_id: str, *, listing: str | None = None, as_json: bool = False) -> None:
+    """Who can open a file or folder (#3735). Read-only."""
+    drive = _gdrive()
+    resolved = _resolved_or_exit(drive, file_id, listing)
+    people = drive.access(resolved)
+    for person in people:
+        if as_json:
+            print(json.dumps(person, ensure_ascii=False))
+        else:
+            print(f"{person['role']}\t{person['type']}\t{person['who']}\t{person['name']}")
+    if not as_json:
+        print_tip(f"Give someone access: co gdrive share {shlex.quote(resolved)} <email> --role reader")
+
+
+@google_errors("co gdrive list")
+def handle_gdrive_verify(paths: list, *, folder: str | None = None, as_json: bool = False) -> None:
+    """Whether each local file is already on Drive, byte for byte (#3574). Read-only.
+
+    Exits 0 only when every file is `on_drive`, so a script can delete the
+    local copies on success and nothing else."""
+    missing = [p for p in paths if not Path(p).expanduser().is_file()]
+    if missing:
+        console.print(f"\nNot a file: {missing[0]}", markup=False)
+        raise typer.Exit(2)
+    drive = _gdrive()
+    try:
+        results = drive.verify(paths, folder=folder)
+    except ValueError as error:
+        console.print(f"\nError: {error}", markup=False)
+        raise typer.Exit(2)
+    for row in results:
+        if as_json:
+            print(json.dumps(row, ensure_ascii=False))
+        else:
+            print(f"{row['status']}\t{row['path']}\t{row.get('drive_id', '')}")
+    counts = {}
+    for row in results:
+        counts[row["status"]] = counts.get(row["status"], 0) + 1
+    print(" · ".join(f"{n} {status}" for status, n in sorted(counts.items())), file=sys.stderr)
+    if any(row["status"] != "on_drive" for row in results):
         raise typer.Exit(1)

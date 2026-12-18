@@ -23,7 +23,8 @@ WINDOW = re.compile(r"(\d+)\s*([dwmy])", re.IGNORECASE)
 WINDOW_DAYS = {"d": 1, "w": 7, "m": 30, "y": 365}
 # What the providers return and a caller can rely on. Anything else a provider
 # happens to include rides along; these are the ones that are always there.
-LISTING_FIELDS = ("id", "from", "from_name", "to", "date", "subject", "unread")
+LISTING_FIELDS = ("id", "from", "from_name", "to", "date", "subject", "unread",
+                  "internetMessageId", "webLink", "parentFolderId", "hasAttachments", "folderPath")
 
 
 def parse_since(value: str) -> datetime:

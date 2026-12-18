@@ -433,3 +433,19 @@ def test_the_paid_browser_keeps_its_native_screen(monkeypatch):
     browser.close()
 
     assert viewports == []
+
+
+def test_status_lists_profile_directories_and_live_owner(monkeypatch, tmp_path):
+    import os
+    monkeypatch.setenv("CO_BROWSER_PROFILE_DIR", str(tmp_path))
+    _hold(tmp_path, os.getpid())
+    profile = tmp_path / "Profile 2"
+    profile.mkdir()
+    (tmp_path / "ShaderCache").mkdir()
+    core = async_mod.AsyncBrowserCore()
+    core.browser = FakeContext()
+    core._engine_resolution = SimpleNamespace(resolved=engine.SYSTEM)
+    assert core._profile_status().splitlines() == [
+        f"Browser user-data directory: {tmp_path.resolve()} · PID {os.getpid()}",
+        f"Profile on disk: {profile.resolve()}",
+    ]

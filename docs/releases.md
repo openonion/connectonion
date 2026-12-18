@@ -35,6 +35,16 @@ python -m pip install --upgrade 'connectonion==1.9.8'
 Stable **1.9.7** ([notes](releases/1.9.7.md)): REM's redesigned reader, a context-flow policy per counterpart, and a
 Host that answers through Claude Code.
 
+## Candidates for 1.9.9
+
+Preview **1.9.9a1** adds the planned 1.9.9 connector features: Outlook shared mailboxes with a read-only sign-in,
+several Microsoft accounts, OneDrive links, WhatsApp groups by name, mentions and voice notes, Google Drive checks and
+sharing, and Google Sheets rows ([#3786](https://github.com/openonion/connectonion/issues/3786)). [Preview notes](releases/1.9.9a1.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a1'
+```
+
 ## Candidates for 1.9.8
 
 Preview **1.9.8a26** shows WeChat collection progress and keeps distinct messages that share a local number. [Preview notes](releases/1.9.8a26.md).

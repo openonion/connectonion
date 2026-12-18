@@ -334,7 +334,8 @@ def _restart_listener(name: str, inbox: Inbox) -> None:
     print_tip(f"Next: co {name} check")
 
 
-def handle_listen(name: str, raw: bool = False, restart: bool = False, phone: str = "") -> None:
+def handle_listen(name: str, raw: bool = False, restart: bool = False, phone: str = "",
+                  transcribe: bool = False) -> None:
     """Hold the connection and write every message to the inbox."""
     p = _configured(name)
     inbox = Inbox(name)
@@ -356,7 +357,7 @@ def handle_listen(name: str, raw: bool = False, restart: bool = False, phone: st
         errors.print(f"already listening (pid {inbox.listener_pid()}); one listener per directory", style="yellow")
         sys.exit(1)
     started_with = running_version()
-    inbox.record_listener(started_with, ["--raw"] if raw else [])
+    inbox.record_listener(started_with, (["--raw"] if raw else []) + (["--transcribe"] if transcribe else []))
 
     stop = threading.Event()
 
@@ -385,7 +386,8 @@ def handle_listen(name: str, raw: bool = False, restart: bool = False, phone: st
     main = threading.current_thread() is threading.main_thread()
     previous = signal.signal(signal.SIGTERM, terminated) if main else None
     try:
-        p.run(inbox, raw=raw, **({"phone": phone} if phone else {}))
+        p.run(inbox, raw=raw, **({"phone": phone} if phone else {}),
+              **({"transcribe": True} if transcribe else {}))
     except KeyboardInterrupt:
         inbox.log("stopped by Ctrl-C")
     except ListenerStopped as exc:
@@ -488,12 +490,31 @@ def handle_receive(name: str, timeout: Optional[float] = None, start: bool = Tru
     print(_with_context(inbox, message, context))
 
 
+def _mentions(p, name: str, mentions: Optional[list]) -> dict:
+    """The keyword that carries `--mention` to `p.send`, resolved to chat ids (#1862).
+
+    Refused, with nothing sent, by a provider that cannot notify a person
+    by mention, and for a name that is not a saved contact."""
+    if not mentions:
+        return {}
+    resolve = getattr(p, "mention_ids", None)
+    if resolve is None:
+        _refused(name, ValueError(f"co {name} cannot @mention yet (--mention); nothing was sent"))
+    try:
+        return {"mentions": resolve(mentions)}
+    except ValueError as exc:
+        _refused(name, exc)
+
+
 def handle_send(name: str, chat: str, text: Optional[str] = None, reply_to: Optional[str] = None,
-                plain: bool = False, image: Optional[str] = None, file: Optional[str] = None) -> None:
+                plain: bool = False, image: Optional[str] = None, file: Optional[str] = None,
+                mentions: Optional[list] = None) -> None:
     """Send text, or a picture or file with an optional caption. Prints the new message id."""
     p = _configured(name, sends=True)
     inbox = Inbox(name)
+    tagged = _mentions(p, name, mentions)
     body, media, extra = _body_and_media(p, name, "send", text, plain, image, file)
+    extra.update(tagged)
     from ...inbox.whatsapp import WhatsApp
 
     if isinstance(p, WhatsApp):
@@ -561,10 +582,12 @@ def _body_and_media(p, name: str, verb: str, text: Optional[str], plain: bool,
 
 
 def handle_reply(name: str, message_id: str, text: Optional[str] = None, again: bool = False,
-                 plain: bool = False, image: Optional[str] = None, file: Optional[str] = None) -> None:
+                 plain: bool = False, image: Optional[str] = None, file: Optional[str] = None,
+                 mentions: Optional[list] = None) -> None:
     """Reply to a received message where it was asked. Prints the new id."""
     p = _configured(name, sends=True)
     inbox = Inbox(name)
+    tagged = _mentions(p, name, mentions)
     original = inbox.lookup(message_id)
     if original is None:
         errors.print(f"no message {message_id} in {inbox.received}. Next: co {name} log", style="red")
@@ -573,6 +596,7 @@ def handle_reply(name: str, message_id: str, text: Optional[str] = None, again: 
         errors.print(f"already replied to {message_id}; pass --again to reply once more", style="yellow")
         sys.exit(1)
     body, media, extra = _body_and_media(p, name, "reply", text, plain, image, file)
+    extra.update(tagged)
     _mark_answering(p, inbox, original)
     try:
         sent = p.send(original.chat, body, reply_to=message_id, fresh=again, plain=True, **extra)

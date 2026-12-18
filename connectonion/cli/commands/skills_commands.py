@@ -506,7 +506,12 @@ def _link_one(source: Path, target: Path, force: bool) -> str:
 
 
 def link_missing() -> list[str]:
-    """Silently link missing bundled skills, leaving every existing path alone."""
+    """Silently link missing bundled skills, leaving every working path alone.
+
+    A link whose install was deleted (a throwaway venv, an uninstall) counts as
+    missing, so the next co command repairs it instead of leaving Claude or
+    Codex with a broken skill until someone runs `co skills link` (#2390).
+    """
     skills = sorted(d for d in BUNDLED_SKILLS.iterdir() if d.is_dir() and (d / "SKILL.md").exists())
     linked = []
     for _, root in link_targets():
@@ -514,7 +519,7 @@ def link_missing() -> list[str]:
             continue
         for skill in skills:
             target = root / skill.name
-            if target.exists() or target.is_symlink():
+            if target.exists():
                 continue
             _link_one(skill, target, force=False)
             linked.append(skill.name)
