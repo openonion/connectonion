@@ -66,7 +66,7 @@ def handle_ai(
             workspace-write (cwd + TMPDIR), or danger-full-access
         permission_mode: Claude Code's headless permission mode; default is manual
         speed: Codex tier: fast selects priority; standard leaves the user's default
-        effort: Codex reasoning effort for this run; None keeps the user's own setting
+        effort: Codex's reasoning effort, or agy's --effort, for this run; None keeps the user's own setting
 
     Examples:
         co ai                                    # Start web server

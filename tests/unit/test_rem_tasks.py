@@ -580,7 +580,7 @@ def test_dispatch_starts_any_pending_item_with_the_chosen_agent(task_notebook, f
     started = tasks.dispatch(task_notebook, row['keys'][0], agent='claude')
     assert started['agent'] == 'claude' and started['by'] == 'owner'
     assert _finished(task_notebook, started['id'])['result'] == 'completed'
-    with pytest.raises(RemError, match='codex or claude'):
+    with pytest.raises(RemError, match='codex, claude or antigravity'):
         tasks.dispatch(task_notebook, row['keys'][0], agent='gemini')
     with pytest.raises(RemError, match='no longer open'):
         tasks.dispatch(task_notebook, 'people/nobody.md\nNothing.', agent='codex')

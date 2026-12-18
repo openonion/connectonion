@@ -250,7 +250,7 @@ def test_systemd_render_runs_the_saved_installation_every_tick(tmp_path, monkeyp
     service, timer = units["service"], units["timer"]
     assert f'ExecStart="/venv/bin/co" "rem" "--root" "{root}" "sync" "--scheduled"' in service
     assert "Type=oneshot" in service
-    assert 'Environment="PATH=/venv/bin:/opt/codex/bin:/opt/claude/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"' in service
+    assert 'Environment="PATH=/venv/bin:/opt/codex/bin:/opt/claude/bin:/opt/agy/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"' in service
     assert f'Environment="HOME={Path.home()}"' in service
     assert 'Environment="PYTHONPATH=/work/checkout"' in service
     for stream in ("StandardOutput", "StandardError"):

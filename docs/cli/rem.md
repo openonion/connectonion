@@ -3233,8 +3233,10 @@ the scheduled `codex exec` turn and the cited-claim audit get
 `-c model_reasoning_effort=<effort>`; owed tasks and conversations pass it to
 the same adapter. Until 2026-11-17 the `co ai` turns and the audit passed
 none, so they ran at the owner's own `~/.codex/config.toml` setting: 81 worker
-turns of one night at `max` while `config.yaml` said `medium`. Claude Code and
-COAI runners take no effort from REM, and their records say none.
+turns of one night at `max` while `config.yaml` said `medium`. An Antigravity
+runner gets the same effort as `co ai --harness antigravity --effort <effort>`,
+agy's own `--effort`; agy starts at `low`, so `minimal` is sent as `low`.
+Claude Code and COAI runners take no effort from REM, and their records say none.
 `speed: fast` asks Codex for its priority service tier on every turn;
 `standard` (the default) leaves the tier Codex is configured with.
 

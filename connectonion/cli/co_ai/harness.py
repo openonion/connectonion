@@ -69,11 +69,16 @@ EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
 
 
 def validate_effort(harness: str, effort: str | None) -> str | None:
-    """An explicit effort sets a Codex thread's model_reasoning_effort only."""
+    """An explicit effort sets a Codex thread's model_reasoning_effort, or agy's --effort."""
     if effort is None:
         return None
+    if harness == "antigravity":
+        from ...useful_tools.antigravity import EFFORTS as AGY_EFFORTS
+        if effort in AGY_EFFORTS:
+            return None
+        return f"Unknown Antigravity effort {effort!r}. Use low, medium, high, xhigh or max."
     if harness != "codex":
-        return "--effort applies only to --harness codex. Drop --effort."
+        return "--effort applies only to --harness codex or antigravity. Drop --effort."
     if effort not in EFFORTS:
         return f"Unknown effort {effort!r}. Use minimal, low, medium, high, xhigh or max."
     return None
@@ -171,7 +176,7 @@ def run(harness: str, prompt: str, model: str, *, cwd: str = "", timeout: int = 
         user_setup: bool = False, cancelled=None, on_activity=None) -> dict:
     """Hand the task to a native coding agent; return our envelope's fields.
 
-    effort (Codex only) and add_dirs, further directories the delegate may
+    effort (Codex and Antigravity) and add_dirs, further directories the delegate may
     write beside cwd, are for operator callers such as co rem's owed tasks.
     user_setup (Claude only) runs as `co claude run` does, with the user's own
     CLAUDE.md, skills and settings instead of --safe-mode. cancelled, a
@@ -201,7 +206,7 @@ def run(harness: str, prompt: str, model: str, *, cwd: str = "", timeout: int = 
         from ...useful_tools.antigravity import _run_antigravity
         raw = _run_antigravity(prompt=text, cwd=cwd, model=model, timeout=timeout,
                                session_id=session_id, mode=ANTIGRAVITY_MODES[permission_mode],
-                               cancelled=cancelled)
+                               cancelled=cancelled, effort=effort, on_activity=on_activity)
     else:
         from ...useful_tools.claude_code import _run_claude_code, run_co_claude
         claude = run_co_claude if user_setup else _run_claude_code
