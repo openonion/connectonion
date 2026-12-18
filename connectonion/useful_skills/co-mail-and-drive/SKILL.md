@@ -60,10 +60,29 @@ co outlook search "invoice" -n 20
 co outlook sent -n 20
 ```
 
+A second Microsoft account (another tenant) sits beside the default one:
+
+```bash
+co auth microsoft --add                          # keeps the current default
+co outlook accounts                              # * marks the default
+co outlook --account sam@partner.example inbox   # --account goes before the command
+co outlook accounts default sam@partner.example
+co outlook accounts remove sam@partner.example
+```
+
 Shared Outlook reads need delegated folder access and `co auth microsoft --read-only`.
 Use the same mailbox on each call. A folder or mailbox window reads every page unless
 you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
 by immutable ID. Never advance a checkpoint on errors.
+
+Drive beyond one page, by type, folder or owner, with checksums; and who can open a file:
+
+```bash
+co gdrive list --all --type pdf --in <folder-id> --mine --json   # md5/sha256 on every line
+co gdrive verify ./exports/*.pdf --in <folder-id>                # on_drive, differs or missing
+co gdrive access <file-id>                                       # who can open it
+co gdrive share <file-id> sam@example.com --role reader          # changes access; asks Drive to email them
+```
 
 Gmail search takes full Gmail query syntax (`from:`, `subject:`, `after:2026/07/01`,
 `is:unread`). Outlook search is plain text over subject and body.

@@ -3895,7 +3895,7 @@ def _teams_channels(
 outlook_app = _typer_app(
     help="Your Outlook accounts: mail, scheduled sends, contacts and calendar. Bare 'co outlook' shows the default account's inbox (Read-only). "
          "--account EMAIL, before the command, uses another account connected with co auth microsoft --add.",
-    epilog="Example:  co outlook inbox --unread  |  co outlook --account sam@partner.example inbox",
+    epilog="Example:  co outlook inbox --unread  |  co outlook accounts",
 )
 app.add_typer(outlook_app, name="outlook")
 
