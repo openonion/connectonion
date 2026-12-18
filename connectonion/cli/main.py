@@ -1008,8 +1008,8 @@ def ai(
              "TMPDIR only; reads are unrestricted at every level.",
     ),
     harness: str = typer.Option(
-        "ours", "--harness", metavar="ours|codex|claude-code",
-        help="Which agent loop runs the task. codex and claude-code run on your own "
+        "ours", "--harness", metavar="ours|codex|claude-code|antigravity",
+        help="Which agent loop runs the task. codex, claude-code and antigravity run on your own "
              "subscription with their own tools; handing the task to them makes no "
              "ConnectOnion model call.",
     ),
