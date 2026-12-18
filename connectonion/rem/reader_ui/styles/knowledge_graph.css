@@ -284,7 +284,7 @@
   .gx-rings-svg .slash { stroke: var(--grey); stroke-width: 1.2; }
   .gx-rings-svg .far .g { opacity: .45; }
   .gx-rings-svg text { font: var(--w-regular) var(--s-ui) var(--font); fill: var(--grey); paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
-  .gx-rings-svg .far text { font-size: var(--s-meta); opacity: 0; }
+  .gx-rings-svg .far text { opacity: 0; }  /* a lit name is read, so it keeps --s-ui like the inner ring */
   .gx-rings-svg text.quiet { opacity: 0; }
   /* Lit: the record under the pointer and what it touches in ink, with their names; everything else steps back. */
   .gx-rings-svg [data-id], .gx-rings-lines line { transition: opacity var(--t-press) var(--ease-out); }
