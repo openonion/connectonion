@@ -79,14 +79,26 @@ def validate_effort(harness: str, effort: str | None) -> str | None:
     return None
 
 
+# Antigravity's --mode for the Claude Code permission mode a caller already speaks, so
+# co rem and a script ask both delegates the same thing. Unset stays auto: print mode
+# has no one to ask, so a narrower mode refuses every command the turn tries.
+ANTIGRAVITY_MODES = {"default": "auto", "plan": "plan", "acceptEdits": "accept-edits",
+                     "bypassPermissions": "auto"}
+
+
 def validate_permission(harness: str, mode: str) -> str | None:
     """Claude's headless permission choice must be explicit at the caller."""
     from ...useful_tools.claude_code import PERMISSION_MODES
 
+    if harness == "antigravity":
+        if mode in ANTIGRAVITY_MODES:
+            return None
+        return ("Antigravity takes --permission-mode plan, acceptEdits or bypassPermissions "
+                "(agy's plan, accept-edits and auto).")
     if mode not in PERMISSION_MODES:
         return f"Unknown Claude Code permission mode {mode!r}. Use one of: {', '.join(PERMISSION_MODES)}."
     if mode != "default" and harness != "claude-code":
-        return "--permission-mode applies only to --harness claude-code."
+        return "--permission-mode applies only to --harness claude-code or antigravity."
     return None
 
 
@@ -187,7 +199,9 @@ def run(harness: str, prompt: str, model: str, *, cwd: str = "", timeout: int = 
                          effort=effort, writable_roots=add_dirs, cancelled=cancelled, on_activity=on_activity)
     elif harness == "antigravity":
         from ...useful_tools.antigravity import _run_antigravity
-        raw = _run_antigravity(prompt=text, cwd=cwd, model=model, timeout=timeout, session_id=session_id)
+        raw = _run_antigravity(prompt=text, cwd=cwd, model=model, timeout=timeout,
+                               session_id=session_id, mode=ANTIGRAVITY_MODES[permission_mode],
+                               cancelled=cancelled)
     else:
         from ...useful_tools.claude_code import _run_claude_code, run_co_claude
         claude = run_co_claude if user_setup else _run_claude_code
@@ -206,10 +220,11 @@ def run(harness: str, prompt: str, model: str, *, cwd: str = "", timeout: int = 
 
     error = answer.get("error")
     exit_code = answer.get("exit_code")
-    # agy says "status": "ERROR" and ends a timed-out turn with
-    # finished_reason "print_timeout"; the others say it as below.
+    # agy says "status": "ERROR" (or CANCELED, INTERRUPTED, INVALID) and ends a
+    # timed-out turn with finished_reason "print_timeout"; the others say it as below.
+    from ...useful_tools.antigravity import FAILED
     failed = (bool(error) or (isinstance(exit_code, int) and exit_code != 0)
-              or answer.get("status") == "ERROR")
+              or (harness == "antigravity" and answer.get("status") in FAILED))
     usage = dict(answer["usage"]) if isinstance(answer.get("usage"), dict) else {}
     cost = answer.get("total_cost_usd")
     if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0:

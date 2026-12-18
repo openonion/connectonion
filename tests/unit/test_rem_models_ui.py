@@ -40,8 +40,8 @@ def test_the_mapping_the_sheet_draws_is_the_saved_config_with_its_routes(tmp_pat
     value = models.mapping(read_config(root), {"translate": {"runner": "coai", "model": "ollama/deepseek-v4.1-flash:cloud"}})
     assert value["runner"] in ("codex", "claude-code")
     assert [row["level"] for row in value["levels"]] == ["level 1", "level 2", "level 3", "level 4", "investigate"]
-    assert {runner["id"] for runner in value["runners"]} == {"codex", "claude-code", "coai"}
-    assert [runner["local"] for runner in value["runners"]] == [False, False, True]
+    assert {runner["id"] for runner in value["runners"]} == {"codex", "claude-code", "antigravity", "coai"}
+    assert [runner["local"] for runner in value["runners"]] == [False, False, False, True]
     assert value["routes"] == {"translate": {"model": "ollama/deepseek-v4.1-flash:cloud", "run_on": "ollama/deepseek-v4.1-flash:cloud"}}
     assert value["cloud"] == {"runner": "codex", "levels": dict(LEVEL_MODELS)}
     assert value["levels"][0]["stages"][:2] == ["tag", "tag-node"]

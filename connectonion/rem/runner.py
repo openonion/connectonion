@@ -207,11 +207,13 @@ def check_skill(root: Path, stage: str) -> None:
 
 
 INSTALL = {"codex": INSTALL_COMMAND,
-           "claude-code": "npm install -g @anthropic-ai/claude-code"}
+           "claude-code": "npm install -g @anthropic-ai/claude-code",
+           "antigravity": "curl -fsSL https://antigravity.google/cli/install.sh | bash"}
 
 # Whose money a run spends, said before init starts the owner's page (#1943).
 PLAN = {"codex": "on your own Codex plan (your ChatGPT sign-in), not ConnectOnion credits",
         "claude-code": "on your own Claude Code plan, not ConnectOnion credits",
+        "antigravity": "on your own Antigravity plan (your Google sign-in), not ConnectOnion credits",
         "coai": "on your ConnectOnion credits"}
 
 
@@ -239,6 +241,12 @@ def ready(config: dict) -> tuple[str, str]:
         from ..useful_tools.claude_code import _base_command
         if not _base_command():
             return "Claude Code is not installed", INSTALL["claude-code"]
+    elif runner == "antigravity":
+        from ..useful_tools import antigravity
+        # Like Claude Code, only the binary: a signed-out agy is caught by
+        # model_access's first turn ("authentication required" -> agy login).
+        if not antigravity.installed():
+            return "Antigravity is not installed", INSTALL["antigravity"]
     return "", ""
 
 
@@ -247,6 +255,7 @@ def ready(config: dict) -> tuple[str, str]:
 CONFINEMENT = {
     "codex": "Investigation and init use --sandbox danger-full-access for local repository and mail archive research; other stages use --sandbox workspace-write",
     "claude-code": "Investigation and init use --permission-mode bypassPermissions for local repository and mail archive research; other stages use --permission-mode acceptEdits",
+    "antigravity": "Investigation and init use agy --mode auto for local repository and mail archive research; other stages use --mode accept-edits",
     "coai": "ConnectOnion's own loop runs in its default Auto approval mode; that is an approval "
             "policy, not an OS sandbox",
 }
@@ -289,7 +298,8 @@ def harness_flags(config: dict, stage: str) -> list[str]:
     if harness == "codex":
         flags += ["--sandbox", "danger-full-access" if investigating else "workspace-write"]
         flags += ["--speed", config["speed"], "--effort", worker_effort(config)]
-    elif harness == "claude-code":
+    elif harness in ("claude-code", "antigravity"):
+        # co ai turns these into agy's auto and accept-edits (harness.ANTIGRAVITY_MODES).
         flags += ["--permission-mode", "bypassPermissions" if investigating else "acceptEdits"]
     if config["model"] != "default":
         flags += ["--model", config["model"]]
@@ -395,7 +405,8 @@ def model_access(root: Path, config: dict) -> tuple[str, str]:
     try:
         run_task(workspace, "Reply READY only. Do not use tools or read files.", config, "abstract")
     except RunFailed as error:
-        login = {"claude-code": "claude auth login", "codex": "codex login"}.get(config["runner"])
+        login = {"claude-code": "claude auth login", "codex": "codex login",
+                 "antigravity": "agy login"}.get(config["runner"])
         return str(error), (login or "co auth status")
     return "", ""
 

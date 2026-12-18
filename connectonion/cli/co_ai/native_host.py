@@ -1,10 +1,12 @@
-"""A hosted Codex or Claude Code turn uses the native plugin directly, never an outer model.
+"""A hosted Codex, Claude Code or Antigravity turn uses the native plugin directly, never an outer model.
 
 `model:` in .co/host.yaml picks what a Host serves (#3170):
 
     model: codex                  native Codex, the account you are logged into
     model: claude-code            native Claude Code, the account you are logged into
     model: claude-code/<model>    native Claude Code on that model (codex/<model> too)
+    model: antigravity            native Antigravity (agy), the Google account you are signed into
+    model: antigravity/<model>    native Antigravity on that model (`agy models`)
     model: co/gemini-4-hydrogen   the co-ai agent on that model (the default)
 
 A `restricted:` block beside `model: claude-code/<model>` makes that Claude Code
@@ -24,7 +26,7 @@ import yaml
 from ...core.agent import Agent
 from ...core.llm import LLM
 from ...core.usage import DEFAULT_MODEL
-from ...plugins.coding_agents import ClaudeCodePlugin, CodexPlugin
+from ...plugins.coding_agents import AntigravityPlugin, ClaudeCodePlugin, CodexPlugin
 from ...useful_tools.claude_code import ClaudeRestriction
 
 
@@ -51,6 +53,8 @@ class _NativeHostAgent(Agent):
     provider = ''
     tool = ''
     login_command = ''
+    # How the provider says its owner is signed out.
+    login_words = ('not logged in',)
 
     def __init__(self, name: str, plugin, *, co_dir: Path, model: str, label: str):
         self.native_model = model
@@ -119,7 +123,7 @@ class _NativeHostAgent(Agent):
 
     def _failure_reply(self, error: str) -> str:
         """A missing login is the owner's to fix, so it is the reply; anything else is a failed turn (#3215)."""
-        if self.login_command and 'not logged in' in error.lower():
+        if self.login_command and any(words in error.lower() for words in self.login_words):
             return (f'{self.name} is not logged in for this user. '
                     f'Next: run `{self.login_command}` on this computer, then send your message again.')
         raise RuntimeError(f'{self.name} task did not complete: {error or "inspect the provider result"}')
@@ -187,7 +191,26 @@ class NativeClaudeHostAgent(_NativeHostAgent):
         return answer['result'].strip() and answer['result']
 
 
-NATIVE_MODELS = {'codex': NativeCodexHostAgent, 'claude-code': NativeClaudeHostAgent}
+class NativeAntigravityHostAgent(_NativeHostAgent):
+    provider = 'antigravity'
+    tool = 'antigravity'
+    login_command = 'agy login'
+    login_words = ('not logged in', 'not signed in', 'authentication required')
+
+    def __init__(self, workspace: Path, *, co_dir: Path, model: str = '', provider: str = ''):
+        # agy signs in with one Google account; there is no other provider to pick.
+        self.token_provider = provider
+        super().__init__('Antigravity', AntigravityPlugin(workspace=workspace, use_host_permissions=True),
+                         co_dir=co_dir, model=model, label=_label('antigravity', model))
+
+    def _answer_text(self, answer: dict) -> str | None:
+        if answer.get('error') or answer.get('status') != 'completed' or not isinstance(answer.get('result'), str):
+            return None
+        return answer['result'].strip() and answer['result']
+
+
+NATIVE_MODELS = {'codex': NativeCodexHostAgent, 'claude-code': NativeClaudeHostAgent,
+                 'antigravity': NativeAntigravityHostAgent}
 
 
 def _host_config(co_dir: Path) -> dict:
@@ -203,12 +226,15 @@ def configured_model(co_dir: Path) -> str:
     if model is None:
         return DEFAULT_MODEL
     if not isinstance(model, str) or not model.strip():
-        raise ValueError(f"model in {path} must be a model name, codex or claude-code")
+        raise ValueError(f"model in {path} must be a model name, codex, claude-code or antigravity")
     return model.strip()
 
 
 def native_provider(model: str) -> tuple[str, str] | None:
-    """`claude-code/claude-sonnet-4-5` -> ('claude-code', 'claude-sonnet-4-5'); None for a non-native model."""
+    """`claude-code/claude-sonnet-4-5` -> ('claude-code', 'claude-sonnet-4-5'); None for a non-native model.
+
+    `antigravity/gemini-4-hydrogen-medium` is ('antigravity', 'gemini-4-hydrogen-medium').
+    """
     provider, _, native_model = model.partition('/')
     if provider not in NATIVE_MODELS:
         return None

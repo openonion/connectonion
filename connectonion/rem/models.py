@@ -28,10 +28,10 @@ from .files import RemError
 CLOUD = {"runner": "codex", "levels": dict(LEVEL_MODELS)}
 # The sheet's order for the runner row: the two that bring their own catalogue first, then
 # the one that runs ours (and therefore the one a local model needs).
-RUNNER_ORDER = ("codex", "claude-code", "coai")
+RUNNER_ORDER = ("codex", "claude-code", "antigravity", "coai")
 # What a level runs when its model cannot follow the runner it is being switched to.
 RUNNER_DEFAULT = {"codex": dict(LEVEL_MODELS), "claude-code": dict.fromkeys(LEVEL_MODELS, "claude-sonnet-5-5"),
-                  "coai": dict.fromkeys(LEVEL_MODELS, "default")}
+                  "antigravity": dict.fromkeys(LEVEL_MODELS, "default"), "coai": dict.fromkeys(LEVEL_MODELS, "default")}
 
 
 def mapping(config: dict, routes: dict | None = None) -> dict:
@@ -88,14 +88,19 @@ def choices(config: dict, rows: list[dict], *, routes: dict | None = None, catal
     """What a picker offers: only models the notebook's runner can run, its own first (#3664).
 
     Codex offers its own catalogue (`codex debug models`), Claude Code its aliases,
+    Antigravity what `agy models` lists,
     ConnectOnion our managed `co/` models, then every reachable provider's text
     models. Whatever the notebook already runs is always offered, so a picker
     never hides the current choice.
     """
     from ..core.usage import FREE_MANAGED_MODELS, PAID_MANAGED_MODELS
     runner = config["runner"]
-    own = {"codex": list(catalogue) or sorted(set(LEVEL_MODELS.values())), "claude-code": list(CLAUDE_MODELS),
-           "coai": [*FREE_MANAGED_MODELS, *PAID_MANAGED_MODELS]}[runner]
+    if runner == "antigravity":
+        from ..useful_tools.antigravity import models as antigravity_models
+        own = antigravity_models()
+    else:
+        own = {"codex": list(catalogue) or sorted(set(LEVEL_MODELS.values())), "claude-code": list(CLAUDE_MODELS),
+               "coai": [*FREE_MANAGED_MODELS, *PAID_MANAGED_MODELS]}[runner]
     found = [{"id": name, "provider": runner if runner != "coai" else "co", "own": True} for name in own]
     if runner == "coai":
         for row in rows:
@@ -347,6 +352,9 @@ def _follows(runner: str, model: str, level: str) -> str:
     qualified = bool(provider and provider.qualified)
     if runner == "coai":
         return model if model == "default" or qualified else RUNNER_DEFAULT["coai"][level]
+    if runner == "antigravity":
+        # agy names its own models gemini-*; a Codex or Claude name means nothing to it.
+        return model if model == "default" or model.startswith("gemini-") else RUNNER_DEFAULT[runner][level]
     return model if not qualified else RUNNER_DEFAULT[runner][level]
 
 

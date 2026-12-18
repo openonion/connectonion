@@ -400,9 +400,18 @@ co ai --harness antigravity -m gemini-4-hydrogen-medium "/my-skill do the thing"
 
 The turn runs in the current directory with `agy --mode auto`, so it can run
 shell commands without asking: nobody is there to answer in print mode.
-`--timeout` ends the turn and reports `timeout`; `agy models` lists the model
-names; `--resume <session_id>` continues the same conversation. Set `$AGY_CMD`
-to use another `agy` binary.
+`--permission-mode` takes the same words as for Claude Code: `plan` (agy's
+`plan`, read and propose only), `acceptEdits` (agy's `accept-edits`, edits but
+no commands) or `bypassPermissions` (agy's `auto`). `--timeout` ends the turn
+and reports `timeout`, even when agy's own print timeout does not; Ctrl+C or
+the Work Room's Stop ends it too. `agy models` lists the model names;
+`--resume <session_id>` continues the same conversation. Set `$AGY_CMD` to use
+another `agy` binary.
+
+Antigravity is also a token provider, as Claude Code is: `model: antigravity`
+in a Host's `host.yaml` answers every message through agy
+([Host configuration](../network/host-config.md#model)), and
+`co rem config set runner antigravity` runs REM on it ([REM](rem.md#choose-a-harness)).
 
 **Skills**
 - Load and run user-defined skills from `~/.claude/skills/`

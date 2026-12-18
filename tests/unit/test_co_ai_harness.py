@@ -418,11 +418,20 @@ def _fake_agy(monkeypatch, stdout="", stderr="", returncode=0):
     """Record the agy command line and answer with the given output."""
     seen = {}
 
-    def run(cmd, cwd=None, **kwargs):
-        seen.update(cmd=cmd, cwd=cwd)
-        return SimpleNamespace(stdout=stdout, stderr=stderr, returncode=returncode)
+    class Process:
+        pid = 0
 
-    monkeypatch.setattr(agy_module.subprocess, "run", run)
+        def __init__(self, cmd, cwd=None, **kwargs):
+            seen.update(cmd=cmd, cwd=cwd, stdin=kwargs.get("stdin"))
+            self.returncode = returncode
+
+        def communicate(self, timeout=None):
+            return stdout, stderr
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(agy_module.subprocess, "Popen", Process)
     return seen
 
 
@@ -465,6 +474,8 @@ def test_antigravity_command_line_runs_unattended_in_cwd(monkeypatch):
     assert cmd[cmd.index("--model") + 1] == "gemini-4-hydrogen-low"
     assert cmd[cmd.index("--conversation") + 1] == "conv-9"
     assert "--dangerously-skip-permissions" not in cmd
+    # An idle stdin pipe can hold agy's startup forever (antigravity-cli#76).
+    assert seen["stdin"] == agy_module.subprocess.DEVNULL
 
 
 def test_antigravity_unset_model_and_session_pass_nothing(monkeypatch):

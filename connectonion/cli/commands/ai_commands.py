@@ -102,7 +102,7 @@ def handle_ai(
         raise typer.Exit(2)
 
     if permission_mode != "default":
-        console.print("[red]--permission-mode applies only to --harness claude-code.[/red]")
+        console.print("[red]--permission-mode applies only to --harness claude-code or antigravity.[/red]")
         raise typer.Exit(2)
 
     model = model or DEFAULT_MODEL

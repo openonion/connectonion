@@ -1395,7 +1395,7 @@ function modelsSection() {
   return box;
 }
 
-const MODEL_RUNNER_NAMES = { codex: "Codex", "claude-code": "Claude Code", coai: "ConnectOnion" };
+const MODEL_RUNNER_NAMES = { codex: "Codex", "claude-code": "Claude Code", antigravity: "Antigravity", coai: "ConnectOnion" };
 // What each runner can and cannot run, in one line: the two bring their own catalogue, so no local model.
 function modelRunnerWords(runner) {
   return runner === "coai" ? t("Runs the models listed here, local ones included.")
