@@ -63,8 +63,9 @@ class _NativeHostAgent(Agent):
             raise ValueError(f'{self.name} currently accepts text tasks; transcribe selected audio first')
         return super().input(prompt, **kwargs)
 
-    def _runtime_prompt(self, thread):
-        prompt = self.current_session['user_prompt']
+    def _runtime_prompt(self, thread, prompt=None):
+        if prompt is None:
+            prompt = self.current_session['user_prompt']
         if not hasattr(self, 'bot_card'):
             return prompt
         body, revision, session_id, root = self.bot_card
@@ -85,7 +86,8 @@ class _NativeHostAgent(Agent):
         while steerable and (pending := self.io.finish_runtime_inputs()):
             for message in pending:
                 self.record_bot_input(message)
-                text = self._run_native(message['prompt'], self._native_thread())
+                thread = self._native_thread()
+                text = self._run_native(self._runtime_prompt(thread, message['prompt']), thread)
         self._invoke_events('after_iteration')
         return text, 'natural'
 
@@ -159,6 +161,35 @@ class NativeCodexHostAgent(_NativeHostAgent):
         self.token_provider = provider
         super().__init__('Mac Codex', CodexPlugin(workspace=workspace, use_host_permissions=True),
                          co_dir=co_dir, model=model, label=_label('codex', model))
+
+    @property
+    def ephemeral_codex(self) -> bool:
+        return hasattr(self, 'bot_card')
+
+    def _native_thread(self):
+        return '' if self.ephemeral_codex else super()._native_thread()
+
+    def bot_turn_prompt(self, prompt: str) -> str:
+        # The current owner message is already in prompt. Only carry visible
+        # prior messages, never tool traces or hidden system reminders.
+        history = []
+        remaining = 24000
+        messages = self.current_session.get('messages', [])
+        for index in range(len(messages) - 2, -1, -1):
+            item = messages[index]
+            text = item.get('content')
+            if (item.get('internal') or item.get('role') not in ('user', 'assistant')
+                    or not isinstance(text, str) or not text.strip()):
+                continue
+            history.append({'role': item['role'], 'text': text[-remaining:]})
+            remaining -= len(text)
+            if remaining <= 0 or len(history) >= 32:
+                break
+        if not history:
+            return prompt
+        transcript = json.dumps(history[::-1], ensure_ascii=False)
+        return ("Previous REM messages for context only. Do not repeat prior actions.\n"
+                f"{transcript}\n\nCurrent Bot instructions and owner request:\n{prompt}")
 
     def _answer_text(self, answer: dict) -> str | None:
         if (answer.get('error') or answer.get('exit_code') not in (None, 0)

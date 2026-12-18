@@ -11,8 +11,8 @@ A Bot file holds, in our own Agent session structure:
     session {messages, trace, requester, ...}                  its one conversation
     host {status, prompt, result, revision, ...}               the Host's own bookkeeping for that session
 
-At run time the Host converts the file into a native Codex or Claude Code session and resumes it by the native id its
-trace recorded (D9.5); the file stays the long-term record. The Host's SessionStorage reads and writes `bot-<slug>`
+Codex Bot turns use ephemeral threads with recent messages from this file. Claude Code can resume its native id.
+The file stays the long-term record. The Host's SessionStorage reads and writes `bot-<slug>`
 here, so no second copy exists. A role pack (bot_packs/<role>.md) is the template a new Bot is made from; five are
 created on the first pass, the other two on request. A Bot that exists is never rewritten by provisioning.
 """
@@ -268,7 +268,10 @@ def session_view(record, running=False) -> dict:
         if event.get("type") == "provider_invocation" and event.get("invocationId"):
             steps.setdefault(event["invocationId"], {}).update(
                 {key: event[key] for key in ("status", "provider", "currentSummary", "elapsedMs") if key in event})
-    return {"messages": messages, "steps": list(steps.values()), "running": bool(running)}
+    view = {"messages": messages, "steps": list(steps.values()), "running": bool(running)}
+    if not running and getattr(record, "status", None) in ("failed", "interrupted"):
+        view["failed"] = True
+    return view
 
 
 def _migrate_card(root, slug_: str, pack: dict | None, storage=None) -> bool:
@@ -337,6 +340,7 @@ def listing(root: Path) -> list[dict]:
         bot = json.loads(path.read_text(encoding="utf-8"))
         rows.append({"record": f"bots/{bot['slug']}", "slug": bot["slug"], "name": bot["name"], "title": bot.get("title", ""),
                      "role": bot.get("role", ""), "status": bot.get("status", "active"), "icon": bot.get("avatar", "bot"),
+                     **({"shape": bot["shape"]} if bot.get("shape") else {}),
                      "skills": bot.get("skills", []), "automations": bot.get("automations", []),
                      "memory": bot.get("memory", []), "instructions": bot.get("instructions", ""),
                      **{key: value for key, value in bot.get("runtime", {}).items() if value}})
@@ -424,3 +428,54 @@ def preview(text: str, limit: int) -> str:
     line_start = text.rfind("\n", 0, limit) + 1
     label = PRIVATE.search(text[line_start:].partition("\n")[0])
     return text[:limit] + "…" + (" " + label[0] if label else "")
+
+
+def owner_profile(root, bot, edit=None):
+    """Owner-only settings. Never expose the session, credentials or arbitrary Bot fields."""
+    import hashlib
+    if not isinstance(bot, str) or not bot.startswith("bots/") or not SLUG.fullmatch(bot[5:]):
+        raise RemError("Invalid Bot")
+    slug_ = bot[5:]
+
+    def view(row):
+        if not row:
+            raise RemError("No such Bot")
+        values = {k: row.get(k) for k in ("name", "role", "shape", "instructions", "memory", "skills", "automations")}
+        values["revision"] = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+        return values
+
+    if edit is None:
+        return view(read_bot(root, slug_))
+    if not isinstance(edit, str) or len(edit.encode()) > 48000:
+        raise RemError("Invalid settings")
+    changes = json.loads(edit)
+    if not isinstance(changes, dict) or set(changes) - {"name", "shape", "instructions", "revision", "remember"}:
+        raise RemError("Invalid fields")
+
+    def apply(current):
+        if view(current)["revision"] != changes.get("revision"):
+            raise RemError("stale")
+        updated = dict(current)
+        if current.get("role") == "context_manager" and ("name" in changes or "shape" in changes):
+            raise RemError("Fixed identity")
+        for key, limit in (("name", 24), ("instructions", 24000), ("remember", 500)):
+            if key not in changes:
+                continue
+            value = changes[key]
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise RemError("Invalid field")
+            if key == "remember":
+                from datetime import datetime, timezone
+                new = dict(kind="rule", text=value.strip(), at=datetime.now(timezone.utc).isoformat())
+                updated["memory"] = [*current.get("memory", []), new]
+            else:
+                if key == "name" and len(value.splitlines()) != 1:
+                    raise RemError("Invalid name")
+                updated[key] = value.strip()
+        if "shape" in changes:
+            shape = changes["shape"]
+            if type(shape) is not int or not 1 <= shape <= 30:
+                raise RemError("Invalid shape")
+            updated["shape"] = shape
+        return updated
+    return view(update_bot(root, slug_, apply))

@@ -198,6 +198,9 @@ def _inbox(full: dict) -> dict:
     rows = full.get("today_queue", [])
     active = [r for r in rows if r["bucket"] == "mine" and not r.get("closed")][:24]
     paths = {r["record"] for r in active}
+    # The profile avatar is visible before the directory has been requested.
+    if not full.get("shared") and full.get("owner"):
+        paths.add(full["owner"])
     data = _pick(full, "language timezone your_languages owner_language languages_from shared cover_sets "
                  "categories counts totals owner thread_counts public_thread_counts public_threads_only "
                  "connections ignored_senders task_questions release version")
@@ -276,9 +279,9 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
     if name == "capabilities":
         return {"version": 1, "resources": list(VIEWS), "read_only": True}
     if name in ("todo", "history"):
-        from . import todo
+        from . import todo, work
         from .service import now
-        result = ({"cards": todo.todo(root)} if name == "todo"
+        result = ({"cards": todo.todo(root), "personal": work.rows(root)} if name == "todo"
                   else {"items": todo.history(root, validated.before or None, validated.limit)})
         # A token of these answers, so a client can tell an unchanged list from a new one.
         token = hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()[:24]
@@ -342,7 +345,7 @@ def _response_schema(name: str) -> dict:
         "settings": {"language": text, "owner_language": text},
     }
     if name == "todo":
-        return _object(generation=text, as_of=text, cards=items)
+        return _object(generation=text, as_of=text, cards=items, personal=items)
     if name == "history":
         return _object(generation=text, as_of=text, items=items)
     listing = {"items": {"type": "array", "items": row}, "total": {"type": "integer"}}
