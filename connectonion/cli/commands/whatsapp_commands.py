@@ -90,7 +90,9 @@ def handle_group_ls(search: str = "", as_json: bool = False) -> None:
         what = f"no group named like {search!r}" if search else "this account is in no groups"
         errors.print(f"{what}. It can only send to groups it is in. Next: co whatsapp group ls", style="dim")
         return
-    print_tip(f'Next: co whatsapp send "{shown[0]["name"]}" "<text>"')
+    if not as_json:
+        # --json output is one object per line for a parser; a Next line there breaks it.
+        print_tip(f'Next: co whatsapp send "{shown[0]["name"]}" "<text>"')
 
 
 EXIT_GONE = 4
