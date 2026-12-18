@@ -208,7 +208,9 @@ ascending, `--sort -Due` descending.
 
 Text becomes blocks: `# `, `## `, `### ` headings, `- ` bullets, `1. ` numbers,
 `- [ ]`/`- [x]` to-dos, `> ` quotes, `---` dividers, ``` fenced code; other
-lines join into paragraphs split at blank lines. The preview prints the blocks
+lines join into paragraphs split at blank lines. A fence's language is sent as
+the name Notion uses (```py → python, ```ts → typescript, ```sh → shell); one
+Notion does not know becomes plain text. The preview prints the blocks
 exactly as they will be sent.
 
 Long content is split to Notion's limits — 2000 UTF-16 units per text item,
@@ -223,8 +225,11 @@ Any write still over Notion's 500 KB request cap — a title or property value t
 long — is refused before anything is sent. Nothing is truncated.
 
 `add` and `update` check every column name and value first: an unknown column,
-an option that does not exist, a malformed number or date exits 1 listing the
-valid values, and nothing is written. Writable: title, text, number, select,
+a status that does not exist, a malformed number or date exits 1 listing the
+valid values, and nothing is written. A select or multi_select value that is
+not an option yet is added to the column as a new option, as typing a new tag
+in Notion does (this needs the connection to be able to update the database);
+the preview marks it `(new option)`. Option names cannot contain commas. Writable: title, text, number, select,
 status, multi_select, date (`2026-10-31` or `2026-10-31..2026-11-02`),
 checkbox, url, email, phone. `update` changes only the named fields: `--set`
 replaces, `--clear` empties, `--add`/`--remove` change a multi_select's options

@@ -9,6 +9,7 @@ LLM-Note:
 """
 
 import json
+import math
 import re
 import threading
 import time
@@ -954,6 +955,41 @@ LINE = [(re.compile(r"^(#{1,3})\s+(.*)$"), lambda m: _block(f"heading_{len(m[1])
         (re.compile(r"^(?:---+|\*\*\*+)$"), lambda m: {"object": "block", "type": "divider", "divider": {}})]
 
 
+# The languages a Notion code block takes; any other value is refused with a validation error,
+# which would stop a whole create or a long append part way.
+CODE_LANGUAGES = frozenset((
+    "abap", "agda", "arduino", "ascii art", "assembly", "bash", "basic", "bnf", "c", "c#", "c++", "clojure",
+    "coffeescript", "coq", "css", "dart", "dhall", "diff", "docker", "ebnf", "elixir", "elm", "erlang", "f#",
+    "flow", "fortran", "gherkin", "glsl", "go", "graphql", "groovy", "haskell", "hcl", "html", "idris", "java",
+    "javascript", "json", "julia", "kotlin", "latex", "less", "lisp", "livescript", "llvm ir", "lua", "makefile",
+    "markdown", "markup", "matlab", "mathematica", "mermaid", "nix", "notion formula", "objective-c", "ocaml",
+    "pascal", "perl", "php", "plain text", "powershell", "prolog", "protobuf", "purescript", "python", "r",
+    "racket", "reason", "ruby", "rust", "sass", "scala", "scheme", "scss", "shell", "smalltalk", "solidity", "sql",
+    "swift", "toml", "typescript", "vb.net", "verilog", "vhdl", "visual basic", "webassembly", "xml", "yaml",
+    "java/c/c++/c#"))
+# What people type after ``` for those languages.
+CODE_ALIASES = {
+    "py": "python", "python3": "python", "py3": "python", "js": "javascript", "jsx": "javascript",
+    "mjs": "javascript", "cjs": "javascript", "node": "javascript", "ts": "typescript", "tsx": "typescript",
+    "sh": "shell", "zsh": "shell", "console": "shell", "shell-session": "shell", "yml": "yaml", "md": "markdown",
+    "rb": "ruby", "rs": "rust", "kt": "kotlin", "kts": "kotlin", "cs": "c#", "csharp": "c#", "cpp": "c++",
+    "cxx": "c++", "cc": "c++", "hpp": "c++", "h": "c", "objc": "objective-c", "golang": "go",
+    "dockerfile": "docker", "make": "makefile", "tex": "latex", "ps1": "powershell", "pwsh": "powershell",
+    "text": "plain text", "txt": "plain text", "plaintext": "plain text", "plain": "plain text",
+    "proto": "protobuf", "hs": "haskell", "ex": "elixir", "exs": "elixir", "erl": "erlang", "pl": "perl",
+    "jl": "julia", "vb": "visual basic", "wasm": "webassembly", "htm": "html", "svg": "xml", "patch": "diff",
+    "terraform": "hcl", "tf": "hcl", "gql": "graphql", "fs": "f#", "fsharp": "f#", "ml": "ocaml",
+    "clj": "clojure", "rkt": "racket", "scm": "scheme", "sol": "solidity", "mmd": "mermaid", "jsonc": "json",
+    "json5": "json", "postgresql": "sql", "mysql": "sql", "sqlite": "sql"}
+
+
+def code_language(info: str) -> str:
+    """The Notion language for a fence's info string (```py → python); one Notion does not know is plain text."""
+    word = (info.split() or [""])[0].lower()
+    word = CODE_ALIASES.get(word, word)
+    return word if word in CODE_LANGUAGES else "plain text"
+
+
 def text_blocks(text: str) -> list:
     """Markdown-ish text as Notion blocks.
 
@@ -974,7 +1010,7 @@ def text_blocks(text: str) -> list:
     for line in text.replace("\r\n", "\n").split("\n"):
         if fence is not None:
             if line.strip().startswith("```"):
-                blocks.append(_block("code", "\n".join(code), language=fence or "plain text"))
+                blocks.append(_block("code", "\n".join(code), language=code_language(fence)))
                 fence, code = None, []
             else:
                 code.append(line)
@@ -997,7 +1033,7 @@ def text_blocks(text: str) -> list:
             paragraph.append(line.rstrip())
     flush()
     if fence is not None:   # an unclosed fence keeps its text, as code
-        blocks.append(_block("code", "\n".join(code), language=fence or "plain text"))
+        blocks.append(_block("code", "\n".join(code), language=code_language(fence)))
     return [part for block in blocks for part in _fit(block)]
 
 
@@ -1113,6 +1149,34 @@ def create_page(parent_id: str, title: str, blocks: list, *, data_source_id: str
 
 # -- writes: properties ----------------------------------------------------
 
+def _write_option(column: dict, given: str, ds_id: str) -> str:
+    """An option to write: an existing one by its own spelling, or, for select and multi_select, a new name.
+
+    Notion adds a new select or multi_select option to the column when a page is written with it, as the
+    app does when someone types a new tag. A status column's options can only be made in Notion, so an
+    unknown status is refused with the valid ones. Notion does not allow commas in option names.
+    """
+    name = given.strip()
+    for existing in column["options"]:
+        if existing.casefold() == name.casefold():
+            return existing
+    if column["type"] == "status" or not name:
+        return _option(column, given, ds_id)
+    if "," in name:
+        raise NotionError(f"{column['name']} option names cannot contain a comma: {given!r}",
+                          f"co notion columns {ds_id}", "invalid")
+    return name
+
+
+def shown_value(column: dict, raw: str) -> str:
+    """A value as the preview shows it; a select or multi_select option the column lacks is marked new."""
+    if column["type"] not in ("select", "multi_select"):
+        return raw
+    known = {o.casefold() for o in column["options"]}
+    parts = [p.strip() for p in raw.split(",") if p.strip()] if column["type"] == "multi_select" else [raw.strip()]
+    return ", ".join(p + (" (new option)" if p.casefold() not in known else "") for p in parts)
+
+
 def write_value(column: dict, raw: str, ds_id: str) -> dict:
     """One `Name=value` as the property object Notion takes, checked against the column's type and options."""
     kind, name = column["type"], column["name"]
@@ -1126,11 +1190,13 @@ def write_value(column: dict, raw: str, ds_id: str) -> dict:
             number = float(raw)
         except ValueError:
             raise NotionError(f"{name} takes a number, not {raw!r}", f"co notion columns {ds_id}", "invalid") from None
+        if not math.isfinite(number):
+            raise NotionError(f"{name} takes a finite number, not {raw!r}", f"co notion columns {ds_id}", "invalid")
         return {"number": int(number) if number.is_integer() else number}
     if kind in ("select", "status"):
-        return {kind: {"name": _option(column, raw, ds_id)}}
+        return {kind: {"name": _write_option(column, raw, ds_id)}}
     if kind == "multi_select":
-        picked = [_option(column, part, ds_id) for part in raw.split(",") if part.strip()]
+        picked = [_write_option(column, part, ds_id) for part in raw.split(",") if part.strip()]
         return {"multi_select": [{"name": p} for p in dict.fromkeys(picked)]}
     if kind == "date":
         start, _, end = raw.strip().partition("..")
@@ -1173,7 +1239,7 @@ def row_properties(ds: dict, title: str, assignments: list) -> tuple[dict, dict]
             raise NotionError(f"{column['name']} is the title; give it as the second argument, not --set",
                               "co notion add --help", "invalid")
         properties[column["name"]] = write_value(column, raw, ds["id"])
-        shown[column["name"]] = raw
+        shown[column["name"]] = shown_value(column, raw)
     return properties, shown
 
 
@@ -1202,7 +1268,7 @@ def property_changes(ds: dict, current: dict, *, set_: list = (), clear: list = 
         column = _column(ds, name)
         claim(column)
         properties[column["name"]] = write_value(column, raw, ds["id"])
-        shown[column["name"]] = f"{old(column) or '(empty)'} → {raw}"
+        shown[column["name"]] = f"{old(column) or '(empty)'} → {shown_value(column, raw)}"
     for name in clear:
         column = _column(ds, name)
         claim(column)
@@ -1222,14 +1288,15 @@ def property_changes(ds: dict, current: dict, *, set_: list = (), clear: list = 
             if column["name"] in touched:
                 claim(column)   # already set or cleared: refused
             entry = changes.setdefault(column["name"], (column, [], []))
+            pick = _write_option if flag == "--add" else _option   # only an option that exists can be removed
             entry[1 if flag == "--add" else 2].extend(
-                _option(column, part, ds["id"]) for part in raw.split(",") if part.strip())
+                pick(column, part, ds["id"]) for part in raw.split(",") if part.strip())
     for name, (column, added, removed) in changes.items():
         touched.add(name)
         before = property_value(current[name]) if name in current else []
         after = [v for v in before if v not in removed] + [v for v in dict.fromkeys(added) if v not in before]
         properties[name] = {"multi_select": [{"name": v} for v in after]}
-        shown[name] = f"{', '.join(before) or '(empty)'} → {', '.join(after) or '(empty)'}"
+        shown[name] = f"{', '.join(before) or '(empty)'} → {shown_value(column, ', '.join(after)) or '(empty)'}"
     return properties, shown
 
 

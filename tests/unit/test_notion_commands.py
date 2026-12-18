@@ -876,8 +876,8 @@ def test_add_previews_then_creates_a_row_in_the_data_source_and_reads_back(notio
 @pytest.mark.parametrize("assignment, says", [
     ("Priority=high", "No column 'Priority'"),
     ("Status=Blocked", "No Status option 'Blocked'. Valid: Not started, In progress, Done"),
-    ("Tags=docs,nope", "No Tags option 'nope'"),
     ("Points=three", "Points takes a number"),
+    ("Points=nan", "Points takes a finite number"),
     ("Due=next week", "Due takes a date"),
     ("Done=maybe", "Done takes yes or no"),
     ("Owner=ann", "Owner is a people column; co notion cannot set it"),
@@ -1031,3 +1031,46 @@ def test_create_and_add_carry_one_line_of_stdin_text_too(notion):
     assert "body from stdin" in run("page", new_id, "--md").stdout
     added = run("add", TASKS_DB, "Stdin row", "--text", "-", input="row body\n")
     assert "--text=row body" in _next_args(added.stdout) and run(*_next_args(added.stdout)).exit_code == 0
+
+
+@pytest.mark.parametrize("fence, language", [
+    ("py", "python"), ("Python", "python"), ("js", "javascript"), ("ts", "typescript"), ("sh", "shell"),
+    ("bash", "bash"), ("yml", "yaml"), ("c++", "c++"), ("python title=x.py", "python"), ("", "plain text"),
+    ("brainfuck", "plain text"),
+])
+def test_a_fence_language_is_sent_as_the_name_notion_takes(fence, language):
+    (block,) = api.text_blocks(f"```{fence}\nprint(1)\n```")
+    assert block["type"] == "code" and block["code"]["language"] == language
+
+
+def test_a_short_fence_language_writes_and_the_preview_shows_what_is_sent(notion):
+    text = "```py\nprint(1)\n```"
+    preview = run("append", ROADMAP, text)
+    assert preview.exit_code == 0 and "python" in preview.stdout and not writes(notion)
+    done = run("append", ROADMAP, text, "--yes")
+    assert done.exit_code == 0, done.output
+    (method, path, body), = writes(notion)
+    assert body["children"][0]["code"]["language"] == "python"
+
+
+def test_a_new_tag_is_added_as_a_new_option_and_the_preview_marks_it(notion):
+    preview = run("add", TASKS_DB, "Plan launch", "--set", "Tags=docs, launch")
+    assert preview.exit_code == 0, preview.output
+    assert "docs, launch (new option)" in preview.stdout and not writes(notion)
+    done = run("add", TASKS_DB, "Plan launch", "--set", "Tags=docs, launch", "--yes")
+    assert done.exit_code == 0, done.output
+    (method, path, body), = writes(notion)
+    assert body["properties"]["Tags"] == {"multi_select": [{"name": "docs"}, {"name": "launch"}]}
+
+
+def test_update_adds_a_new_tag_but_removes_only_existing_ones_and_never_invents_a_status(notion):
+    preview = run("update", ROW, "--add", "Tags=launch")
+    assert preview.exit_code == 0 and "launch (new option)" in preview.stdout
+    gone = run("update", ROW, "--remove", "Tags=nope", "--yes")
+    assert gone.exit_code == 1 and "No Tags option 'nope'" in gone.stderr
+    status = run("update", ROW, "--set", "Status=Blocked", "--yes")
+    assert status.exit_code == 1 and "No Status option 'Blocked'" in status.stderr and not writes(notion)
+    done = run("update", ROW, "--add", "Tags=launch", "--yes")
+    assert done.exit_code == 0, done.output
+    props = json.loads(run("page", ROW, "--json").stdout)["properties"]
+    assert props["Tags"]["value"] == ["docs", "q4", "launch"]

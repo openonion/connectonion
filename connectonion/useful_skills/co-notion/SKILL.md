@@ -91,6 +91,9 @@ another way.
   `old → new` values that will be sent; check them against the request, then
   rerun the printed command with `--yes` (it names the target by id, so a
   newer list cannot change what is written).
+- A select or multi_select value that is not an option yet becomes a new
+  option; the preview marks it `(new option)`. If it looks like a typo of an
+  existing option ("Urgnet" next to "Urgent"), use the existing one.
 - Long text goes on standard input (`--text -` or `-`). `# ` headings, `- `
   bullets, `1. ` numbers, `- [ ]` to-dos, `> ` quotes, ``` code and `---`
   become those blocks.
