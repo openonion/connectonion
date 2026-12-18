@@ -3756,6 +3756,10 @@ def _onenote_create(section: str = typer.Argument(..., help="Section number from
     handle_onenote_create(section, title, text, listing=listing)
 
 
+from .commands.onenote_source_commands import add_source_commands as _onenote_source_commands
+_onenote_source_commands(onenote_app)  # changes / show --json: the REM source contract (DD-081)
+
+
 # OneDrive / SharePoint folders shared by link (#3679), from the `co auth microsoft` sign-in.
 onedrive_app = _typer_app(
     help="Files in a OneDrive or SharePoint folder someone shared with you by link: ls and get read; put adds a file. "

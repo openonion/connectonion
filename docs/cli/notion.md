@@ -84,6 +84,8 @@ API version, set `NOTION_VERSION` the same way.
 | `co notion page ROW\|LINK [--max-blocks N] [--depth N] [--md]` | properties, nested content, files, coverage; `--md` as a Markdown document | Read-only |
 | `co notion db ROW\|LINK [--where …] [--sort …] [--cursor C] [--source S]` | rows with every property, numbered, filtered and sorted | Read-only |
 | `co notion columns ROW\|LINK [--source S]` | column names, ids, types and options | Read-only |
+| `co notion changes --since TIME [--json]` | pages edited since a time, oldest edit first | Read-only |
+| `co notion show LINK [--json]` | one page as it is now, in the shape REM reads | Read-only |
 | `co notion create PARENT "<title>" [--text T] [--yes]` | a new page under a page | Creates |
 | `co notion append PAGE "<text>" [--start-at N] [--yes]` | content at the end of a page; nothing there changes | Adds |
 | `co notion add DATABASE "<title>" --set "Col=value" [--yes]` | a new record in a data source | Creates |
@@ -234,6 +236,33 @@ status, multi_select, date (`2026-10-31` or `2026-10-31..2026-11-02`),
 checkbox, url, email, phone. `update` changes only the named fields: `--set`
 replaces, `--clear` empties, `--add`/`--remove` change a multi_select's options
 and keep the rest; the preview shows `old → new`.
+
+## For REM: changes and show
+
+A REM source is its command plus two JSON subcommands (#3249); `co notion`
+has both, in the shape `co asana changes` and `co asana show` give:
+
+```bash
+co notion changes --since 2026-11-01T00:00Z --json   # {"since", "until", "items": [{"id", "time", "title", "parent", "link"}]}
+co notion show <id> --json                           # {"id", "title", "text", "author", "author_id", "time", "link", "properties", ...}
+```
+
+`changes` lists the pages this key can read edited since a time (a time with
+its zone, not later than now), oldest first; database rows are pages, so an
+edited row is listed. Notion keeps edit times to the minute, and its search
+can list an edit a few minutes late, so the minute `--since` falls in and the
+ten minutes before it are read again. A page can appear in two consecutive
+lists: keep one per id and time. Pass `until` as the next `--since` and
+nothing in between is missed. Past 5,000 pages it lists nothing and says
+`incomplete`: use a later `--since`.
+
+`show` reads the page now. `text` is its content; a read a limit stopped ends
+with `[INCOMPLETE: …]` and `complete: false`. `author` is the person who
+created the page, or `null` when this key cannot read users (an internal
+connection needs **Read user information** for names); it is never guessed.
+`time` is the last edit, so a reader can tell the page changed since it was
+cited. REM keeps nothing from Notion: a citation `notion:<id>` opens live
+through `co notion show`.
 
 ## Failures and recovery
 
