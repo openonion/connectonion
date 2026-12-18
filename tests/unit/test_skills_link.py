@@ -10,6 +10,7 @@ Tests cover:
 """
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -134,6 +135,27 @@ class TestSkillsLink:
         assert (mine / "SKILL.md").read_text() != "my own version"
 
     @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    def test_the_next_command_repairs_a_link_left_by_a_deleted_venv(self, targets, tmp_path, monkeypatch, capsys):
+        """co init from a throwaway venv took the links; deleting the venv must not leave them broken (#2390)."""
+        bundled = tmp_path / "bundled"
+        source = bundled / "silver-fox"
+        source.mkdir(parents=True)
+        (source / "SKILL.md").write_text("Bundled instructions", encoding="utf-8")
+        monkeypatch.setattr(skills_commands, "BUNDLED_SKILLS", bundled)
+        venv_copy = tmp_path / "throwaway-venv/site-packages/connectonion/useful_skills/silver-fox"
+        venv_copy.mkdir(parents=True)
+        (venv_copy / "SKILL.md").write_text("venv instructions", encoding="utf-8")
+        link = targets[0] / "silver-fox"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(venv_copy, target_is_directory=True)
+        shutil.rmtree(tmp_path / "throwaway-venv")
+
+        assert skills_commands.link_missing() == ["silver-fox", "silver-fox"]
+
+        assert (link / "SKILL.md").read_text(encoding="utf-8") == "Bundled instructions"
+        assert capsys.readouterr().out == ""
+
     def test_repairs_a_dangling_symlink_from_a_removed_install(self, targets, tmp_path):
         """An upgrade that moves the package must not leave a dangling link."""
         stale_source = tmp_path / "old-install" / "co-browser"
