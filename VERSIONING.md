@@ -404,8 +404,8 @@ See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 
 Preview 1.9.9a1 adds the connector features planned for 1.9.9 in one build (#3786, #3787): Outlook shared mailboxes
 with a read-only sign-in, several Microsoft accounts, OneDrive and SharePoint folders shared by link, WhatsApp groups by
-name, mentions, voice-note text and large downloads, Google Drive filters, checks and sharing, and Google Sheets rows.
-Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a1.md).
+name, mentions, voice-note text and large downloads, Google Drive filters, checks and sharing, Google Sheets rows,
+Notion writes, and live Notion, Jira and OneNote reads for REM. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a1.md).
 
 - 1.9.9a1 (connector features for 1.9.9, #3786).
 
