@@ -3,7 +3,7 @@ function route() {
   const hash = typeof location !== "undefined" ? location.hash : "";
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   return { record: params.get("r"), category: params.get("c"), query: params.get("q"), related: params.get("related") || "", heading: params.get("h"),
-    view: !hash || hash === "#" ? "open" : params.get("view"), task: params.get("task"), project: params.get("project"), reviews: params.has("reviews"),
+    view: !hash || hash === "#" ? homeView() : params.get("view"), task: params.get("task"), project: params.get("project"), reviews: params.has("reviews"),
     ...Object.fromEntries(["find", "agent", "when", "from", "to", "person", "tag", "outcome", "dir", "item"].map(key => [key, params.get(key) || ""])) };
 }
 function railActive() {
@@ -109,6 +109,11 @@ const CATEGORY_ICON = { agents: "agent", devices: "layers", bots: "bot", knowled
 // #3783: a place stays reachable even when its list is empty.
 function railHas(key) {
   return key !== "open" || !REM.shared || threadEntries().length > 0;
+}
+// The first page is To Do (#3783), unless a shared notebook has nothing waiting: To Do is then not one of its
+// places, so the page, the logo and a bare address open Memory, which is always there.
+function homeView() {
+  return typeof REM !== "undefined" && REM?.shared && !railHas("open") ? "memory" : "open";
 }
 function railPlaces() {
   return [["open", "list-todo", uiLanguage === "en" ? "To Do" : t("To-do"), "#view=open", undefined, 0],
@@ -598,7 +603,7 @@ function renderRail(routeKey) {
       ...(current ? { "aria-current": "page" } : {}) }, picture, name, word,
       key === "open" && mine ? el("span", { class: "n waiting", text: String(mine) }) : null);
   });
-  document.querySelector(".rail .brand")?.setAttribute("href", "#view=open");
+  document.querySelector(".rail .brand")?.setAttribute("href", "#view=" + homeView());
   nav.replaceChildren(...cells, ...railMore([], active));
   fitRail();
   renderRailEnd(ownerOpen, ["skin-guide", "connections"].includes(routeKey));
