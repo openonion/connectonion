@@ -120,7 +120,8 @@ def other_services():
     from ..environment import process_environment, read_env_file, selected_env_file, configured_secret
     required = {"slack": ["SLACK_BOT_TOKEN"], "asana": ["ASANA_ACCESS_TOKEN"],
                 "notion": ["NOTION_API_KEY"], "feishu": ["FEISHU_APP_ID", "FEISHU_APP_SECRET"],
-                "lark": ["LARK_APP_ID", "LARK_APP_SECRET"]}
+                "lark": ["LARK_APP_ID", "LARK_APP_SECRET"],
+                "jira": ["JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN"]}
     sources = (process_environment(), read_env_file(selected_env_file()))
     encrypted = set(stored_names(global_config_dir()))
     notion = resolve_provider_credentials("notion")

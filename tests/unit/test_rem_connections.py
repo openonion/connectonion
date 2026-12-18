@@ -23,7 +23,7 @@ def test_fresh_services_and_tasks(tmp_path):
     services = rows(tmp_path)
     assert {r["name"] for r in services} == {
         "Gmail", "Outlook", "Google Calendar", "Outlook Calendar", "Teams", "WeChat",
-        "WhatsApp", "Slack", "Asana", "Notion", "Feishu", "Lark", "Codex", "Claude Code"}
+        "WhatsApp", "Slack", "Asana", "Notion", "Feishu", "Lark", "Jira", "Codex", "Claude Code"}
     assert tasks(services) == ["Connect your mailbox", "Connect a calendar"]
 
 

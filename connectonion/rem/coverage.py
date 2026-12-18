@@ -70,7 +70,9 @@ def stored(root) -> list[dict]:
 FIX_COMMANDS = {"whatsapp_link": "co whatsapp listen", "key_capture": "co wechat key capture",
                 # A mailbox whose sign-in expired (#3524): Today's 「重新连接 Gmail」 opens the same login co auth does.
                 "gmail_auth": "co auth google", "outlook_auth": "co auth microsoft",
-                **{name + "_auth": "co auth " + name for name in ("slack", "asana", "notion", "feishu", "lark")}}
+                **{name + "_auth": "co auth " + name for name in ("slack", "asana", "notion", "feishu", "lark")},
+                # Jira has no browser sign-in: its help walks through the hidden-input token setup.
+                "jira_auth": "co jira verify --help"}
 
 
 def fix_command(kind: str) -> str:
