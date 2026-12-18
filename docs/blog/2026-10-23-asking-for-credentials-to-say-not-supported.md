@@ -4,40 +4,38 @@ date: 2026-10-23
 description: A CLI verb should refuse unsupported provider capabilities before demanding credentials for that provider.
 ---
 
-An operator ran `co inbox edit` against a Discord message in a clean workspace
-where Discord credentials had not been configured yet. Instead of learning that
-message editing is not implemented for the Discord inbox adapter, the CLI exited
-with code 3 (`EXIT_CONFIG`) and asked the operator to configure a Discord bot
-token first.
+An operator ran `co telegram edit` on a fresh machine where no Telegram bot
+token had been set up yet. Instead of learning that editing is not wired up for
+the Telegram inbox, the CLI exited with code 3 (`EXIT_CONFIG`) and asked for a
+bot token first.
 
-Had the operator stopped what they were doing, generated and stored the token,
-and re-ran the same command, the CLI would have reached the second gate and
-refused with exit code 1 because the Discord provider does not implement `edit`.
-The credential check was running ahead of the capability check, turning a static
-fact about the adapter into a misleading setup errand.
+Had the operator stopped what they were doing, created and stored the token,
+and run the same command again, the CLI would have reached the second gate and
+refused with exit code 1, because the Telegram provider has no `edit`. The
+credential check ran ahead of the capability check, turning a fixed fact about
+the adapter into a setup errand that could never pay off.
 
-In `listen_commands.py`, `handle_edit`, `handle_delete`, and `handle_react`
-resolved the provider instance and immediately called `_configured(name,
-sends=True, p=p)` before checking whether the provider exposed `edit`, `revoke`,
-or `react`. That ordering made sense when every registered provider supported
-the full verb surface, because a missing credential was the only thing standing
-between the caller and the network call. Once providers with partial verb
-support joined the table—Discord, Telegram, Feishu, and Lark—the assumption
-broke.
+In `listen_commands.py`, `handle_edit`, `handle_delete` and `handle_react` each
+started with `_configured(name, sends=True)`, which exits 3 when credentials
+are missing, and only then asked whether the provider had `edit`, `revoke` or
+`react`. That order made sense while every provider behind these verbs could do
+all three, because a missing credential was the only thing between the caller
+and the network. Once Telegram, Slack, Feishu and Lark shared the same verbs
+without implementing them, the assumption broke.
 
-We inverted the two checks so each handler inspects the provider's capability
-(`getattr(p, "edit", None)`, `getattr(p, "revoke", None)`, and `getattr(p,
-"react", None)`) before calling `_configured`. When a provider does not
-implement the requested verb, the CLI immediately exits with code 1 and names
-the upstream API endpoint and next action, whether or not credentials exist in
-the environment.
+We swapped the two checks. Each handler now looks the provider up, checks
+`getattr(p, "edit", None)` (or `revoke`, or `react`), and only calls
+`_configured(name, sends=True, p=p)` when the verb exists. An unsupported verb
+exits 1 straight away, names the platform endpoint that would do it and the
+next command, whether or not credentials are set. WhatsApp, the one provider
+that has all three, goes through exactly the same steps as before. Discord is
+not affected: `co discord edit`, `delete` and `react` are its own working
+commands.
 
-Twelve parametrized unit tests across Discord, Telegram, Feishu, and Lark
-(`test_unsupported_verbs_refuse_without_credentials_before_asking_for_them`)
-verify that `edit`, `delete`, and `react` refuse with exit code 1 in an
-unconfigured environment, and all 29 tests in
-`tests/unit/test_inbox_edit_and_delete.py` pass.
+A parametrized unit test runs `edit`, `delete` and `react` on Telegram, Slack,
+Feishu and Lark with no credentials and expects the not-implemented message
+and exit code 1.
 
-Validating prerequisites in the wrong order wastes user trust when the first
-check asks for secrets that the second check will never use. Capability checks
-belong ahead of credential checks whenever capability is known statically.
+Asking for a secret that the next check will never use costs the user a trip
+and some trust. When what a provider can do is known before any network call,
+check it before asking for anything.

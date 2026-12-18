@@ -204,16 +204,17 @@ class TestAProviderWithoutThem:
         ("delete", lambda name: listen_commands.handle_delete(name, "om_1")),
         ("react", lambda name: listen_commands.handle_react(name, "om_1", "👍")),
     ])
-    @pytest.mark.parametrize("name", ["discord", "telegram", "feishu", "lark"])
+    @pytest.mark.parametrize("name", ["telegram", "feishu", "lark", "slack"])
     def test_unsupported_verbs_refuse_without_credentials_before_asking_for_them(
             self, monkeypatch, capsys, verb, call, name):
         for env_var in [
-            "DISCORD_BOT_TOKEN",
             "TELEGRAM_BOT_TOKEN",
             "FEISHU_APP_ID",
             "FEISHU_APP_SECRET",
             "LARK_APP_ID",
             "LARK_APP_SECRET",
+            "SLACK_APP_TOKEN",
+            "SLACK_BOT_TOKEN",
         ]:
             monkeypatch.delenv(env_var, raising=False)
 
