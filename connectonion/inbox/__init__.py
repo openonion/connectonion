@@ -67,6 +67,10 @@ PROVIDERS = {
     "telegram": ("connectonion.inbox.telegram", "Telegram", {}),
     # Socket Mode is a WebSocket too; experimental, tested against fakes only.
     "slack": ("connectonion.inbox.slack", "Slack", {}),
+    # Graph delta polling on the Microsoft record `co outlook` already uses.
+    # Only listen, receive, ls, log, done and check: co outlook keeps its own
+    # send and reply, and its reply marks a listened message done.
+    "outlook": ("connectonion.inbox.outlook", "Outlook", {}),
 }
 
 

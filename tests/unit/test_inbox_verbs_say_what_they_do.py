@@ -29,7 +29,12 @@ def help_line(group: str, verb: str) -> str:
     raise AssertionError(f"co {group} --help does not list {verb}")
 
 
-@pytest.mark.parametrize("group", sorted(PROVIDERS))
+# co outlook is a mail command group first: it adds only listen, receive, ls,
+# log, done and check to its own verbs, and has no edit, delete or react.
+INBOX_GROUPS = sorted(set(PROVIDERS) - {"outlook"})
+
+
+@pytest.mark.parametrize("group", INBOX_GROUPS)
 @pytest.mark.parametrize("verb", sorted(VERB_METHOD))
 def test_the_help_matches_what_the_provider_can_do(group, verb):
     module, cls, _ = PROVIDERS[group]

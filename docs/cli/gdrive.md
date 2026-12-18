@@ -143,6 +143,44 @@ co gmail draft attach <draft-id> <Drive-file-id> --drive --link
 The first form reads the file into the Gmail draft without writing a local
 copy. The link form changes neither Drive content nor sharing permissions.
 
+### `co gdrive list --all` — Every file, with checksums
+
+`co gdrive list` shows the 20 most recent files. With `--all` it pages to the
+end, and the filters narrow it: `--type video` (or image, audio, pdf, folder,
+doc, sheet, slides, or a MIME type), `--in <folder-id>` for one folder, and
+`--mine` for files this account owns. `--json` prints one object per file,
+with `md5`, `sha256` and `owned_by_me` wherever Drive has them; `co gdrive info`
+includes them too.
+
+```bash
+co gdrive list --all --type video --mine --json | wc -l
+```
+
+### `co gdrive verify <files...>` — Is it already on Drive?
+
+Before deleting local copies, check each one. A file is `on_drive` when this
+account owns a Drive file with the same name, size and md5; `shared_copy` when
+the same bytes are only in somebody else's file, which disappears if they
+delete it, so it is not a backup; `differs` when a file of that name has other
+bytes; `missing` otherwise. It reads only, and exits 0 only when every file is
+`on_drive`.
+
+```bash
+co gdrive verify ~/video-work/*.mp4 --json
+co gdrive verify clip.mp4 --in <folder-id>
+```
+
+### `co gdrive share <id> <email>` and `co gdrive access <id>` — Sharing
+
+`share` gives one person access to a file or folder at once, as `reader`
+(the default), `commenter` or `writer`. Drive emails them unless
+`--no-notify`. `access` lists who can open it, and reads only.
+
+```bash
+co gdrive share <folder-id> intern@example.com --role writer
+co gdrive access <folder-id>
+```
+
 ### `co gdrive put <path>` — Upload
 
 ```bash

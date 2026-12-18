@@ -2,7 +2,7 @@
 Purpose: Fetch and open WhatsApp media from what a stored record keeps: a later `co whatsapp download <id>`, and the group history bundle WhatsApp sends when the account is added to a group (#2853)
 LLM-Note:
   Dependencies: imports from [base64, hashlib, hmac, zlib, httpx, cryptography] | imported by [inbox/whatsapp.py, cli/commands/whatsapp_commands.py] | tested by [tests/unit/test_whatsapp_history_and_download.py]
-  Data flow: a media variant of a message → reference() → kept on the record as `attachments` | download: reference → fetch() (mmg.whatsapp.net + directPath) → decrypt() → bytes | a history bundle: the same fetch and decrypt under "Group History" → history_entries() → serialized WebMessageInfo, oldest first
+  Data flow: a media variant of a message → reference() → kept on the record as `attachments` | download: reference → download_to() streams to disk, verifies, decrypts (#3079) | in memory: fetch() → decrypt() → bytes | a history bundle: the same fetch and decrypt under "Group History" → history_entries() → serialized WebMessageInfo, oldest first
   State/Effects: one HTTPS GET per file; no WhatsApp connection, so neither needs the listener | writes nothing itself
   Integration: the encryption is WhatsApp's media scheme: HKDF-SHA256 over the media key with a per-kind info string, 112 bytes → iv, cipher key, mac key; the file is AES-256-CBC ciphertext followed by the first 10 bytes of HMAC-SHA256(mac key, iv + ciphertext)
   Errors: MediaGone when WhatsApp's servers no longer have the file (404/410); MediaError for anything that does not verify, with which check failed
@@ -28,8 +28,12 @@ INFO = {"image": "WhatsApp Image Keys", "sticker": "WhatsApp Image Keys",
         "video": "WhatsApp Video Keys", "audio": "WhatsApp Audio Keys",
         "document": "WhatsApp Document Keys", "history": "Group History"}
 # Bounds on what one file may cost. Anyone who can add the account to a group
-# can send it a bundle, and it is read inside the listener.
+# can send it a bundle, and it is read inside the listener. `fetch` keeps a
+# whole file in memory; `download_to` streams to disk and is bounded only by
+# WhatsApp's own 2 GB ceiling, or what the caller asks for (#3079).
 MAX_DOWNLOAD = 64 * 1024 * 1024
+MAX_STREAMED = 2 * 1024 * 1024 * 1024
+_CHUNK = 1024 * 1024
 MAX_HISTORY_BYTES = 16 * 1024 * 1024
 MAX_HISTORY_ENTRIES = 5000
 _MAC_BYTES = 10
@@ -102,6 +106,92 @@ def decrypt(blob: bytes, ref: dict) -> bytes:
     if ref.get("file_sha256") and hashlib.sha256(plain).digest() != base64.b64decode(ref["file_sha256"]):
         raise MediaError("the opened file does not match the message's fileSha256")
     return plain
+
+
+def download_to(ref: dict, target, *, max_bytes: int = MAX_STREAMED, progress=None) -> int:
+    """Stream, verify and decrypt one file into `target`; returns its size (#3079).
+
+    A document sent to keep an uncompressed video can be over a gigabyte, so
+    nothing here holds the file in memory: the ciphertext goes to a `.part`
+    file while its SHA-256 and MAC are computed, then a second pass decrypts
+    it into `target`. Nothing appears at `target` unless every check passed.
+    `progress(done, total)` is called as bytes arrive.
+    """
+    import httpx
+    from pathlib import Path
+
+    from cryptography.hazmat.primitives import padding
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    target = Path(target)
+    encrypted = target.with_name(target.name + ".enc.part")
+    opened = target.with_name(target.name + ".part")
+    iv, cipher_key, mac_key = media_keys(base64.b64decode(ref["media_key"]), INFO[ref["kind"]])
+    whole = hashlib.sha256()
+    mac = hmac.new(mac_key, iv, hashlib.sha256)
+    tail = b""
+    try:
+        with httpx.stream("GET", MEDIA_HOST + ref["direct_path"], timeout=httpx.Timeout(30.0, read=120.0),
+                          follow_redirects=False) as response:
+            if response.status_code in (404, 410):
+                raise MediaGone("WhatsApp no longer has this file: its servers keep media for a limited "
+                                "time. Ask the sender to send it again")
+            if response.status_code != 200:
+                raise MediaError(f"WhatsApp's media server answered {response.status_code}")
+            total = int(response.headers.get("content-length") or 0)
+            if total > max_bytes:
+                raise MediaError(f"the file is {_size(total)}, over the {_size(max_bytes)} limit; "
+                                 "pass a larger --max-size to fetch it")
+            done = 0
+            with open(encrypted, "wb") as out:
+                for chunk in response.iter_bytes(_CHUNK):
+                    done += len(chunk)
+                    if done > max_bytes:
+                        raise MediaError(f"the file grew past the {_size(max_bytes)} limit while downloading")
+                    out.write(chunk)
+                    whole.update(chunk)
+                    # The last 10 bytes are the MAC, not ciphertext: hold them
+                    # back until the next chunk shows they were not the end.
+                    tail += chunk
+                    mac.update(tail[:-_MAC_BYTES])
+                    tail = tail[-_MAC_BYTES:]
+                    if progress:
+                        progress(done, total)
+        if ref.get("file_enc_sha256") and whole.digest() != base64.b64decode(ref["file_enc_sha256"]):
+            raise MediaError("the downloaded file is not the one the message names (fileEncSha256)")
+        if len(tail) < _MAC_BYTES or not hmac.compare_digest(mac.digest()[:_MAC_BYTES], tail):
+            raise MediaError(f"the file does not verify as {ref['kind']} (MAC), so it was not opened")
+        body = done - _MAC_BYTES
+        decryptor = Cipher(algorithms.AES(cipher_key), modes.CBC(iv)).decryptor()
+        unpadder = padding.PKCS7(128).unpadder()
+        plain = hashlib.sha256()
+        size = 0
+        with open(encrypted, "rb") as src, open(opened, "wb") as out:
+            left = body
+            while left > 0:
+                chunk = src.read(min(_CHUNK, left))
+                left -= len(chunk)
+                piece = unpadder.update(decryptor.update(chunk))
+                out.write(piece)
+                plain.update(piece)
+                size += len(piece)
+            piece = unpadder.update(decryptor.finalize()) + unpadder.finalize()
+            out.write(piece)
+            plain.update(piece)
+            size += len(piece)
+        if ref.get("file_sha256") and plain.digest() != base64.b64decode(ref["file_sha256"]):
+            raise MediaError("the opened file does not match the message's fileSha256")
+        opened.replace(target)
+        return size
+    except ValueError as exc:   # bad padding: the key or the file is wrong
+        raise MediaError(f"the file could not be opened: {exc}") from None
+    finally:
+        encrypted.unlink(missing_ok=True)
+        opened.unlink(missing_ok=True)
+
+
+def _size(n: int) -> str:
+    return f"{n / (1024 ** 3):.2f} GB" if n >= 1024 ** 3 else f"{n // (1024 * 1024)} MB"
 
 
 def history_entries(plain: bytes) -> list:
