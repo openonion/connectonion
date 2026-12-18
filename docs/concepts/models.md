@@ -94,6 +94,14 @@ agent = Agent("assistant", model="co/o4-mini")      # Managed
 agent = Agent("assistant", model="o4-mini")         # Your key
 ```
 
+OpenAI's reasoning models (the o-series and the gpt-5 family, but not
+`gpt-5-chat-latest`) accept only their default temperature and answer any other
+value with an error. ConnectOnion leaves `temperature` out of requests to these
+models, directly, through OpenRouter (`openrouter/openai/o4-mini`) and on
+managed keys, so a plugin or `llm_do(..., temperature=0)` call that pins one for
+other models still works here. Every other model gets the temperature it was
+given.
+
 ### Google Gemini Models
 
 #### Gemini 3 (Newest - State-of-the-Art Reasoning)
