@@ -165,6 +165,12 @@ def main(
     if no_tips:
         from .commands.command_tips import suppress_tips
         suppress_tips()
+    # A deleted install (a throwaway venv that ran co init) leaves the skill
+    # links in ~/.claude and ~/.codex pointing at nothing; point them back at
+    # this install (#2390). Only broken links are written: a working setup is
+    # a few lstat calls and no writes.
+    from .commands.skills_commands import repair_broken_links
+    repair_broken_links()
     if ctx.invoked_subcommand is None:
         _show_help()
 
