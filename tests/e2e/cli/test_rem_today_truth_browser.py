@@ -45,17 +45,17 @@ def _faces(page):
 def test_a_promise_170_days_old_is_not_counted_and_asks_done_or_still_open(today):
     page, _, _ = today
     page.evaluate("() => { REM.live = true; render(); }", isolated_context=False)  # a snapshot disables Still open too
-    before = int(page.locator(".night-card .count").inner_text())
+    before = int(page.locator("#main .count-line .count").inner_text())
     page.evaluate(ANCIENT, isolated_context=False)
     # Not one more person waiting, and no red 170 days anywhere on the first screen.
-    assert int(page.locator(".night-card .count").inner_text()) == before
+    assert int(page.locator("#main .count-line .count").inner_text()) == before
     assert "170 d" not in _faces(page)
     asked = page.locator(f'#today-stale li[data-path="{TOMAS}"]')
     assert page.locator("#today-stale > summary").inner_text() == "1 has gone quiet for a long time · Look"
     _open_stale(page)
     assert asked.locator(".stale-when").inner_text() == "Due Apr 14; no new message for 174 days"
     assert asked.get_by_role("button").all_inner_texts() == ["Still open", "Mark done", "Not now", "Ignore", "Hand to Codex", "Hand to Claude", "Show more"]  # the Today strip (#2990)
-    assert asked.evaluate("li => getComputedStyle(li).color") != "rgb(192, 42, 23)"
+    assert asked.evaluate("li => getComputedStyle(li).color") != "rgb(212, 30, 99)"
     # Still open: the owner says it is live, so it counts and burns again.
     asked.get_by_role("button", name="Still open", exact=True).click()
     assert page.locator("#today-stale").count() == 0
@@ -67,11 +67,11 @@ def test_mark_done_on_a_stale_promise_closes_it_through_the_usual_path(today):
     answers["/rem/thread"] = lambda body: (200, {"state": body["state"], "keys": body["keys"]})  # the notebook keeps it
     page.evaluate("() => { REM.live = true; }", isolated_context=False)  # a snapshot keeps no mark (#2990 review)
     page.evaluate(ANCIENT, isolated_context=False)
-    before = int(page.locator(".night-card .count").inner_text())
+    before = int(page.locator("#main .count-line .count").inner_text())
     _open_stale(page)
     page.locator(f'#today-stale li[data-path="{TOMAS}"]').get_by_role("button", name="Mark done", exact=True).click()
     assert page.locator("#today-stale").count() == 0
-    assert int(page.locator(".night-card .count").inner_text()) == before
+    assert int(page.locator("#main .count-line .count").inner_text()) == before
     assert page.evaluate("""() => threadEntries().filter(entry => entry.r.path === 'people/tomas-reyes.md' && /loan agreement/.test(entry.t.text))
       .every(isDone)""", isolated_context=False)
 
@@ -96,15 +96,17 @@ def test_the_side_line_the_sheet_and_the_overnight_section_tell_the_same_number(
     page, _, _ = today
     page.evaluate("""() => {
       const o = (kind, path, n) => ({key: path + n, record: path, title: byPath(path).title, kind});
+      REM.night_counts = {prepared: 3, task: 1, no_reply: 2, could_not_prepare: 1};
       REM.night_outcomes = [o('prepared', 'people/mara-ostrowski.md', 1), o('prepared', 'people/mara-ostrowski.md', 2),
         o('prepared', 'people/ines-halvorsen.md', 3), o('task', 'people/tomas-reyes.md', 4), o('no_reply', 'people/tomas-reyes.md', 5),
         o('no_reply', 'people/ines-halvorsen.md', 6), o('could_not_prepare', 'people/quinn-alder.md', 7)];
       render();
     }""", isolated_context=False)
-    assert page.locator(".side .closed").inner_text().startswith("REM handled 6 things overnight")
+    # The line sits in the night card since sprint T3 (#3311): the night's own block says what it settled.
+    assert page.locator(".night-card .closed").inner_text().startswith("REM handled 6 things")
     assert page.locator(".overnight .night-tally").inner_text() == (
-        "REM handled 6 things overnight: 3 things have a reply drafted; prepared 1 task; 2 things need no reply.")
-    page.locator(".side .closed .link-btn").click()
+        "REM handled 6 things: 3 things have a reply drafted; prepared 1 task; 2 things need no reply.")
+    page.locator(".night-card .closed .link-btn").click()
     lines = page.locator('#night-sheet .night-done li:not([data-kind="could_not_prepare"]) b').all_inner_texts()
     assert sum(int(line.split()[1] if line.startswith("Prepared") else line.split()[0]) for line in lines) == 6, lines
     page.keyboard.press("Escape")
@@ -155,20 +157,20 @@ def test_on_a_phone_send_never_covers_the_card_at_any_scroll(today):
     assert b["y"] >= choices["y"] + choices["height"] - 0.5 and b["y"] + b["height"] <= letter["y"] + letter["height"] + 0.5
 
 
-def test_the_hint_names_the_choice_left_and_a_tap_goes_to_it(today):
+def test_the_hint_counts_the_choices_left_and_a_tap_goes_to_the_first(today):
+    # Owner, 2026-11-22: one pending choice showed three times (in the letter, on its row, in this hint). The slot's
+    # words now show once, on its row; the hint is only a count (it named the choice since sprint 13).
     page, _, _ = today
     page.evaluate(OVERDUE, isolated_context=False)
     page.evaluate(DRAFT, True, isolated_context=False)
+    page.locator(".today-row-open").first.click()  # Today is a desk of rows since #3371: the row opens the card
     card = page.locator(".qcard.open")
     hint, send = card.locator(".choose-hint"), card.locator(".mail-actions").get_by_role("button", name="Send", exact=True)
-    assert hint.inner_text() == "1 choice left: 邮件附件 / 共享文件夹" and send.is_disabled()
-    # The letter's own label names the slot when it has one.
-    page.evaluate("""() => { REM.drafts[0].body = 'Hi Ines,\\n\\nFormat: 【需要你：PDF / CSV】\\n\\nAvery'; REM.approval_outcomes[0].body = REM.drafts[0].body; render(); }""",
-                  isolated_context=False)
-    assert hint.inner_text() == "1 choice left: Format"
-    hint.get_by_role("link", name="Format", exact=True).click()
+    # Send never looks disabled (#3312 E).
+    assert hint.inner_text() == "1 choice left" and not send.is_disabled()
+    hint.get_by_role("link", name="1 choice left", exact=True).click()
     assert page.evaluate("!!document.activeElement.closest('.owner-slot')", isolated_context=False)
-    card.locator(".owner-slot").get_by_role("button", name="CSV").click()
+    card.locator(".owner-slot").get_by_role("button", name="共享文件夹").click()
     assert hint.is_hidden() and send.is_enabled()
 
 
@@ -179,17 +181,19 @@ def test_last_night_is_said_in_words_and_quiet_nights_give_the_row_back(today):
     import re
     card = page.locator(".night-card")
     assert card.locator(".hyp, .hyp-wrap").count() == 0
-    read = lambda: int((re.search(r"read (\d+) mail", page.locator(".night-card .nh").inner_text()) or [0, 0])[1])  # noqa: E731
+    # Reads come from every source, so they are items, not mails (#3396: the heading called them mails).
+    read = lambda: int((re.search(r"read (\d+) item", page.locator(".night-card .nh").inner_text()) or [0, 0])[1])  # noqa: E731
     before = read()
     page.evaluate("""() => { const at = Date.parse(REM.as_of) - 4 * 3600000;
       REM.logs = [...REM.logs, {phase: 'sync', started_at: new Date(at).toISOString(), finished_at: new Date(at + 600000).toISOString(), items: 9}];
       REM.brief_logs = REM.logs; render(); }""", isolated_context=False)
     head = page.locator(".night-card .nh")
-    assert "Last night" in head.inner_text() and read() == before + 9  # a run's mails are counted in words
+    assert "Last night" in head.inner_text() and read() == before + 9  # a run's reads are counted in words
     page.evaluate("""() => { REM.logs = REM.logs.filter(run => Date.parse(REM.as_of) - Date.parse(run.started_at) > 3 * 86400000);
-      REM.brief_logs = REM.logs; REM.night_outcomes = []; render(); }""", isolated_context=False)
+      // A quiet night has no runs anywhere: since #3391 the whole night also rides night_runs, which the heading reads.
+      REM.brief_logs = REM.logs; REM.night_runs = []; REM.night_outcomes = []; render(); }""", isolated_context=False)
     assert page.locator(".night-card .nh").count() == 0
-    assert page.locator(".deal").count() == int(page.locator(".night-card .count").inner_text())
+    assert page.locator(".deal").count() == int(page.locator("#main .count-line .count").inner_text())
 
 
 @pytest.mark.parametrize("size", [(1440, 900), (390, 844)])

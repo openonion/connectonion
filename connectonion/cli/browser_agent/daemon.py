@@ -553,6 +553,8 @@ class BrowserDaemon:
         """
         if requested_engine == self.engine_mode:
             return None
+        if requested_engine == "system" and await self._fall_back_to_system():
+            return None
         if requested_engine != "auto":
             return self._engine_pin_refusal(requested_engine)
         if self.engine_mode != "onion":
@@ -560,6 +562,29 @@ class BrowserDaemon:
         if await self._paid_browser_is_live():
             return None
         return self._paid_relaunch_refusal()
+
+    async def _fall_back_to_system(self) -> bool:
+        """Re-pin a paid daemon with no paid browser running to system Chrome.
+
+        A pin protects running pages. When the paid engine is not running —
+        it ended, or it could not start at all (#3294) — there is nothing on
+        it to protect, and the old way out, `co browser close`, ended every
+        other session's tabs (#3299). The tab board is kept, so each session
+        gets its tab back on system Chrome with its next command.
+
+        Never for a Remote Browser daemon (its egress policy needs the paid
+        engine), and never while a launch is under way: that launch already
+        chose the paid engine and would come up under the wrong pin.
+        """
+        if self.engine_mode != "onion" or self._remote_egress:
+            return False
+        if await self._browser_is_alive():
+            return False
+        if self.browser._lifecycle_lock.locked():
+            return False
+        self.engine_mode = "system"
+        self.browser._engine_mode = "system"
+        return True
 
     async def _paid_browser_is_live(self) -> bool:
         """Is the paid session this daemon was pinned for still open?"""
@@ -577,17 +602,20 @@ class BrowserDaemon:
 
     def _paid_relaunch_refusal(self) -> str:
         """A bare command must not restart a paid browser on the caller's behalf."""
-        # Only commands this daemon would actually accept, in this state. The pin
-        # is immutable while the daemon lives, so `--engine system` here would be
-        # refused as a conflict — offering it would be the #1510 circle again.
+        # Only commands this daemon would actually accept, in this state: with
+        # no paid browser running, `--engine system` re-pins the daemon
+        # (_fall_back_to_system), so it is offered before `close`, which ends
+        # every session's tabs.
         return (
             "browser daemon is pinned to engine=wtf and its paid session is no "
             "longer open. Starting it again bills, so a command with no engine "
             "of its own has to say:\n\n"
             "Start a new paid session:\n"
             "  co browser --engine wtf <verb> ...\n\n"
-            "Or close this daemon — the next command then picks its own engine, "
-            "and your logins are still there:\n"
+            "Or switch this daemon to system Chrome — free, and other sessions "
+            "keep their tabs:\n"
+            "  co browser --engine system <verb> ...\n\n"
+            "Or close this daemon, which ends every session's tabs:\n"
             "  co browser close"
         )
 
@@ -606,7 +634,8 @@ class BrowserDaemon:
             f"  co browser --engine {pinned} <verb> ...\n\n"
             f"Stop repeating the flag — make it this machine's default:\n"
             f"  co browser config {pinned}\n\n"
-            f"Or start over on the engine you asked for:\n"
+            f"Or start over on the engine you asked for — this ends every "
+            f"session's tabs:\n"
             f"  co browser close"
         )
 
@@ -726,6 +755,15 @@ class BrowserDaemon:
                 f"Next: co browser tab ls   (who is running what)   ·   "
                 f"or open your own tab: co browser tab open <name>   ·   "
                 f"or start over: co browser close"
+            )
+        if (
+            verb in {"go_to", "newtab", "open_browser"}
+            and getattr(self.browser, "_engine_mode", None) == "onion"
+            and self.browser.browser is None
+        ):
+            return 1, (
+                f"{verb} timed out after {deadline:g}s before WTF Browser opened or attached.\n"
+                "Retry the command with WTF Browser visible and check for a connection approval prompt."
             )
         what = _WAITS_ON.get(verb, "the browser, which did not answer")
         return 1, (
@@ -1115,6 +1153,8 @@ class BrowserDaemon:
             + session
             + (f" · ended={engine['terminal_reason']}" if engine.get("terminal_reason") else "")
         )
+        if not getattr(self, "_remote_egress", False) and isinstance(self.browser, AsyncBrowserCore):
+            lines.append(self.browser._profile_status())
         # Surface stealth-driver health here so a misconfigured driver (webdriver leak) is
         # visible where users look for browser state, not only in `co doctor`.
         stealth, version, detail = driver_stealth_status()
@@ -1954,7 +1994,7 @@ class BrowserDaemon:
                 self._defer_context_probe = True
                 return False
             closed = payload.startswith(
-                ("Browser closed", "No browser is open", "No browser was open")
+                ("Browser closed", "Detached from WTF Browser", "No browser is open", "No browser was open")
             ) or (
                 ok is False
                 and (

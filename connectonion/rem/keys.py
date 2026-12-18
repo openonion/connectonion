@@ -37,18 +37,47 @@ def slug(service: str, account: str = "") -> str:
     return words
 
 
-def page(service: str, account: str, *, purpose: str = "", link: str = "", created: str = "", key: str) -> str:
+def _is_random_secret(token: str) -> bool:
+    classes = sum(bool(re.search(p, token)) for p in (r"[a-z]", r"[A-Z]", r"\d", r"[^A-Za-z0-9]"))
+    return classes >= 3 and _entropy(token) >= 3.5
+
+
+_PEM_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)")
+_JWT_TOKEN = re.compile(r"\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]*")
+_RANDOM_TOKEN = re.compile(r"(?<![\w/.:@-])[A-Za-z0-9+/=_!$%*#-]{16,}(?![\w/.:@-])")
+
+
+def _safe_notes(notes: str, *, secret: str = "") -> str:
+    """Keep plain context notes while redacting secret-shaped tokens so no secret enters the notebook."""
+    text = (notes or "").strip()
+    if not text:
+        return ""
+    if secret:
+        text = text.replace(secret, "[redacted]")
+    text = _PEM_BLOCK.sub("[redacted]", text)
+    text = _JWT_TOKEN.sub("[redacted]", text)
+    text = KEY_SHAPES.sub("[redacted]", text)
+    text = _RANDOM_TOKEN.sub(lambda m: "[redacted]" if _is_random_secret(m.group(0)) else m.group(0), text)
+    text = re.sub(r"(?m)^(\s*)#+\s*", r"\1- ", text)
+    return text.strip()
+
+
+def page(service: str, account: str, *, purpose: str = "", link: str = "", created: str = "",
+         notes: str = "", key: str) -> str:
     """The page for one key: its facts and a note on where the value is. Never the value."""
     values = {"Service": service, "Account": account or "Unknown", "Purpose": purpose or "Unknown",
               "Who else has it": "Unknown", "Used in": "Unknown", "Created": created or date.today().isoformat(),
               "Rotated": "Unknown", "Expires": "Unknown", "Link": link or "Unknown",
               "Vault": f"macOS Keychain ({vault.service_name(key)})"}
     facts = "\n".join(f"- {field}: {values[field]}" for field in FIELDS)
-    return (f"# {service}\n\n## Facts\n{facts}\n\n## Notes\nThe secret is in this Mac's Keychain, not in this notebook. "
+    cleaned = _safe_notes(notes)
+    extra = f"{cleaned}\n\n" if cleaned else ""
+    return (f"# {service}\n\n## Facts\n{facts}\n\n## Notes\n{extra}"
+            "The secret is in this Mac's Keychain, not in this notebook. "
             "Copy it from the reader on this Mac.\n")
 
 
-def add(root, service: str, account: str, secret: str, *, purpose: str = "", link: str = "") -> str:
+def add(root, service: str, account: str, secret: str, *, purpose: str = "", link: str = "", notes: str = "") -> str:
     """File one key: the value to the vault first, then its page. Returns the page's record path."""
     service, account = service.strip(), account.strip()
     if not service:
@@ -58,7 +87,8 @@ def add(root, service: str, account: str, secret: str, *, purpose: str = "", lin
     vault.put(key, account, secret)
     book = Notebook(Path(root))
     if not book.path(record).exists():
-        book.write(record, page(service, account, purpose=purpose, link=_link(link), key=key))
+        safe_notes = _safe_notes(notes, secret=secret)
+        book.write(record, page(service, account, purpose=purpose, link=_link(link), notes=safe_notes, key=key))
     return record
 
 
@@ -90,6 +120,7 @@ def import_csv(root, text: str) -> dict:
     where = {kind: _column(header, kind) for kind in COLUMNS}
     if where["service"] is None and where["link"] is None or where["secret"] is None:
         raise RemError("This does not look like a password export: it needs a name or URL column and a password column")
+    vault._supported()
     filed = skipped = 0
     for row in body:
         cell = lambda kind: row[where[kind]].strip() if where[kind] is not None and where[kind] < len(row) else ""  # noqa: E731
@@ -97,30 +128,135 @@ def import_csv(root, text: str) -> dict:
         if not service or not cell("secret"):
             skipped += 1
             continue
-        add(root, service, cell("account"), cell("secret"), link=cell("link"))
+        add(root, service, cell("account"), cell("secret"), link=cell("link"), notes=cell("notes"))
         filed += 1
     return {"filed": filed, "skipped": skipped}
 
 
-def import_browser(root, browser: str = "chrome") -> dict:
-    """Every saved login in a browser's vault (Chrome/Edge/Brave): the value to the OS vault, a page per key.
+class KeyImportError(RemError):
+    """An import that could not run, with a `code` the reader turns into what to do (#3305)."""
 
-    Returns counts only (filed, skipped), never a URL, account or value, so the reply is safe to show or log.
-    """
-    from ..useful_tools import chrome_passwords
-    try:
-        logins = chrome_passwords.all_logins(browser)
-    except chrome_passwords.ChromeError as error:
-        raise RemError(str(error))
+    def __init__(self, message: str, code: str = "failed"):
+        super().__init__(message)
+        self.code = code
+
+
+NO_GUI = ("REM's Host is running outside your login session (it was restarted by a background process), so macOS "
+          "cannot show the Keychain prompt. Run `co rem open` in this Mac's Terminal, then import again.")
+
+
+def _need_prompt() -> None:
+    """Refuse before reading anything when this Host cannot show the system prompt: it would only fail."""
+    from .live_host import launch_session
+    if launch_session() not in ("Aqua", ""):
+        raise KeyImportError(NO_GUI, "no_gui")
+
+
+def _site(url: str) -> str:
+    return re.sub(r"^https?://(www\.)?|/.*$", "", url) or url
+
+
+def _file_logins(root, logins) -> dict:
+    """Each login's value to the vault and a page per key; the reply names sites, never an account or value."""
     filed = skipped = 0
+    sites = []
     for login in logins:
-        service = re.sub(r"^https?://(www\.)?|/.*$", "", login["url"]) or login["url"]
+        service = _site(login["url"])
         if not service or not login["password"]:
             skipped += 1
             continue
         add(root, service, login["username"], login["password"], link=login["url"])
         filed += 1
-    return {"filed": filed, "skipped": skipped}
+        sites.append(service)
+    return {"filed": filed, "skipped": skipped, "sites": sorted(set(sites))}
+
+
+def import_browser(root, browser: str = "chrome") -> dict:
+    """Every saved login in a browser's vault (Chrome/Edge/Brave): the value to the OS vault, a page per key.
+
+    Returns counts and site names only, never an account or value, so the reply is safe to show.
+    """
+    from ..useful_tools import chrome_passwords, macos_keychain
+    _need_prompt()
+    try:
+        logins = chrome_passwords.all_logins(browser)
+    except chrome_passwords.ChromeError as error:
+        raise KeyImportError(str(error), getattr(error, "code", "no_data"))
+    except macos_keychain.KeychainError as error:
+        raise KeyImportError(NO_GUI if error.code == "no_gui" else str(error), error.code)
+    return _file_logins(root, logins)
+
+
+def import_keychain(root) -> dict:
+    """The login keychain's internet passwords: listing asks nothing, and macOS asks once per value read.
+
+    A declined or unanswered prompt stops the import there; what was filed stays filed and the reply says so.
+    """
+    from ..useful_tools import macos_keychain
+    vault._supported()
+    _need_prompt()
+    try:
+        items = macos_keychain.internet_passwords()
+    except macos_keychain.KeychainError as error:
+        raise KeyImportError(str(error), error.code)
+    logins, stopped = [], ""
+    for item in items:
+        try:
+            secret = macos_keychain.internet_password(item["server"], item["account"])
+        except macos_keychain.KeychainError as error:
+            if error.code == "not_found":
+                continue
+            if error.code == "no_gui" and not logins:
+                raise KeyImportError(NO_GUI, "no_gui")
+            stopped = error.code
+            break
+        logins.append({"url": item["server"], "username": item["account"], "password": secret})
+    result = _file_logins(root, logins)
+    return {**result, "stopped": stopped} if stopped else result
+
+
+def env_names(path: Path | None = None) -> dict:
+    """The names of co's own credentials in keys.env and where that file is: never a value (#3305)."""
+    from ..environment import EnvironmentError as EnvFileError, display_path, parse_env_file, selected_env_file
+    path = path or selected_env_file()
+    if not path.exists():
+        return {"where": display_path(path), "names": []}
+    try:
+        bindings = parse_env_file(path)
+    except EnvFileError as error:  # its message names the line, never a value
+        return {"where": display_path(path), "names": [], "error": str(error)}
+    names = [item.key for item in bindings if item.key and item.key != "AGENT_CONFIG_PATH"]
+    names = sorted(dict.fromkeys(names))
+    return {"where": display_path(path), "names": names, **env_groups(names)}
+
+
+# What counts as a credential in keys.env (#3326): a name that ENDS in a secret word. GOOGLE_ACCESS_TOKEN and
+# OPENAI_API_KEY are credentials; GOOGLE_TOKEN_EXPIRES_AT, GOOGLE_SCOPES, IS_EMAIL_ACTIVE, CO_BROWSER_ENGINE and
+# AGENT_ADDRESS are settings. The owner read 29 raw variable names as "29 keys" next to "you have no keys".
+SECRET_NAME = re.compile(r"(?:^|_)(?:API_KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|PAT|CREDENTIALS?)$")
+# The service a variable belongs to, by its first word; anything unlisted is named after that word.
+SERVICES = {"GOOGLE": "Google", "GMAIL": "Google", "GEMINI": "Google", "YOUTUBE": "Google", "GDRIVE": "Google",
+            "MICROSOFT": "Microsoft", "OUTLOOK": "Microsoft", "MS": "Microsoft", "AZURE": "Microsoft",
+            "LARK": "Lark", "FEISHU": "Lark", "OPENAI": "OpenAI", "ANTHROPIC": "Anthropic", "CLAUDE": "Anthropic",
+            "OPENONION": "OpenOnion", "CO": "OpenOnion", "GITHUB": "GitHub", "GH": "GitHub", "SLACK": "Slack",
+            "DISCORD": "Discord", "TELEGRAM": "Telegram", "WHATSAPP": "WhatsApp", "LINEAR": "Linear",
+            "ASANA": "Asana", "CANNY": "Canny", "NOTION": "Notion", "SYNO": "Synology", "SYNOLOGY": "Synology",
+            "FREESOUND": "Freesound", "STRIPE": "Stripe", "AWS": "AWS", "DEEPSEEK": "DeepSeek"}
+
+
+def env_groups(names: list[str]) -> dict:
+    """Credentials grouped by service with a count, and the settings apart: names only, never a value."""
+    services: dict[str, int] = {}
+    settings = []
+    for name in names:
+        if not SECRET_NAME.search(name):
+            settings.append(name)
+            continue
+        word = name.split("_", 1)[0]
+        service = SERVICES.get(word, word.title())
+        services[service] = services.get(service, 0) + 1
+    return {"services": [{"service": name, "count": count} for name, count in sorted(services.items())],
+            "settings": settings}
 
 
 def _entropy(token: str) -> float:

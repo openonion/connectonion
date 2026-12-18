@@ -3,6 +3,7 @@
 import json
 import re
 import types
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -446,7 +447,7 @@ def test_runner_codex_is_co_ai_delegating_with_investigation_tools(tmp_path, co_
     argv = co_ai[0]
     assert argv[1:3] == ["ai", "--json"]
     assert argv[3:13] == ["--harness", "codex", "--sandbox", "danger-full-access", "--speed", "standard",
-                         "--effort", "medium", "--model", read_config(root)["model"]]
+                         "--effort", "low", "--model", read_config(root)["model"]]
     # The Skill is told the page's real path, extension included: an earlier
     # version cut the record at its first "." and pointed it at people/rowan.
     assert argv[-1].startswith("/rem-investigate ") and "/notebook/people/rowan.md" in argv[-1]
@@ -810,7 +811,7 @@ def test_project_mentions_are_not_gathered_for_owner_projects_or_skills(project_
 # attended and scheduled investigation runs.
 PINNED = {
     "codex": ["ai", "--json", "--harness", "codex", "--sandbox", "danger-full-access",
-              "--speed", "standard", "--effort", "medium", "--model", "gpt-5.6-luna", "--timeout", "1200"],
+              "--speed", "standard", "--effort", "low", "--model", "gpt-5.6-luna", "--timeout", "1200"],
     "claude-code": ["ai", "--json", "--harness", "claude-code", "--permission-mode", "bypassPermissions",
                     "--model", "sonnet", "--timeout", "1200"],
 }
@@ -2686,7 +2687,9 @@ def test_hedged_lines_left_after_the_final_round_get_one_editing_turn_that_names
         if note.startswith("Editing round"):
             text = notebook.path("people/rowan.md").read_text()
             notebook.path("people/rowan.md").write_text(
-                text.replace("; whether it was sent is not established [1]", " [1]"))
+                text.replace("- 2026-03-01 asked for a deck; whether it was sent is not established [1]",
+                             "- Superseded: 2026-03-01 asked for a deck; whether it was sent is not established — "
+                             "Only the request is documented [1]\n- 2026-03-01 asked for a deck [1]"))
             return {"changed": ["people/rowan.md"], "usage": {"input_tokens": 7}, "report": "edited"}
         return {"changed": [], "usage": {"input_tokens": 5}, "report": "NO CHANGE"}
 
@@ -2697,7 +2700,7 @@ def test_hedged_lines_left_after_the_final_round_get_one_editing_turn_that_names
     assert "not established" in notes[-1] and "History" in notes[-1]
     assert carried[-1] == ["page", "round"]  # the page and the list, no evidence, no coverage
     assert out["hedged_lines"] == [1, 0]
-    assert "not established" not in inv.Notebook(root).read("people/rowan.md")
+    assert "- 2026-03-01 asked for a deck [1]" in inv.Notebook(root).read("people/rowan.md")
 
 
 def test_a_page_with_no_hedged_lines_gets_no_editing_turn(tmp_path, monkeypatch):
@@ -3036,7 +3039,7 @@ def test_an_investigated_page_that_loses_its_sources_is_restored(tmp_path):
               + '\n## Sources\n- [1] outlook:unsw-invitation\n\n'
               + 'Investigation: mapped 2026-10-16 · investigated 2026-10-16 (outlook)\n')
     notebook.write(record, before.replace('outlook:unsw-invitation', 'outlook:new-mail'))
-    reason, lost = inv._keep_unless_lost(notebook, record, before)
+    reason, lost = inv._round_loss(notebook, record, before)
     assert reason == "Maintenance kept 0 of the page's 1 cited sources; kept the old page"
     assert lost == []
     assert notebook.read(record) != before   # the caller decides when to restore
@@ -3064,8 +3067,6 @@ def test_a_final_round_that_guts_the_page_is_undone(tmp_path):
 
 def test_an_evidence_round_that_paraphrases_carried_quotes_is_restored_and_retried(tmp_path, monkeypatch):
     """connectonion (2026-10-15): round six left zero of round five's fifteen owner quotes."""
-    # Mechanical restore placed nothing here, so the repair turn is what is tested.
-    monkeypatch.setattr('connectonion.rem.page_review.restore_dropped', lambda before, after, exempt=frozenset(), **kw: after)
     notebook = inv.Notebook(_notebook(tmp_path, 'codex'))
     record = 'projects/co.md'
     notebook.stub_project(record, 'co', ['/w/co'])
@@ -3091,8 +3092,6 @@ def test_an_evidence_round_that_paraphrases_carried_quotes_is_restored_and_retri
 
 
 def test_a_round_repairs_its_carried_quotes_and_keeps_its_other_change(tmp_path, monkeypatch):
-    # Mechanical restore placed nothing here, so the repair turn is what is tested.
-    monkeypatch.setattr('connectonion.rem.page_review.restore_dropped', lambda before, after, exempt=frozenset(), **kw: after)
     notebook = inv.Notebook(_notebook(tmp_path, 'codex'))
     record = 'projects/example.md'
     notebook.stub_project(record, 'example', ['/work/example'])
@@ -3136,7 +3135,7 @@ def test_escaped_quotes_whitespace_and_case_do_not_count_as_lost_quotes(tmp_path
     after = before.replace('"', '\\"').replace('Keep this simple', 'KEEP  this\tsimple')
     after = after.replace('Read every source', 'READ every SOURCE')
     notebook.write(record, after)
-    assert inv._keep_unless_lost(notebook, record, before) == ('', [])
+    assert inv._round_loss(notebook, record, before) == ('', [])
 
 
 def test_the_round_note_keeps_earlier_quotes_word_for_word():
@@ -3176,8 +3175,6 @@ def test_org_gather_queries_each_distinct_server_term_once():
 
 
 def test_quote_loss_with_no_accepted_round_still_records_material_for_retry(tmp_path, monkeypatch):
-    # Mechanical restore placed nothing here, so the repair turn is what is tested.
-    monkeypatch.setattr('connectonion.rem.page_review.restore_dropped', lambda before, after, exempt=frozenset(), **kw: after)
     root = _notebook(tmp_path, 'codex')
     notebook, record = inv.Notebook(root), 'people/rowan.md'
     full = notebook.read(record).replace('## History\n',
@@ -3208,7 +3205,7 @@ def test_quote_retention_counts_distinct_carried_prose_quotes(tmp_path, quotes, 
     after = '# Quotes\n' + ''.join(f'- “quote {n}”\n' for n in range(kept))
     after += '- “new quote one”\n- “new quote two”\n'
     notebook.write(record, after)
-    reason, lost = inv._keep_unless_lost(notebook, record, before)
+    reason, lost = inv._round_loss(notebook, record, before)
     assert bool(reason) == restored
     assert bool(lost) == restored
     assert notebook.read(record) == after
@@ -3222,7 +3219,7 @@ def test_a_restore_never_brings_back_quotes_the_turns_audit_refuted(tmp_path, pa
     sound = before.replace('- “quote 0”\n', '').replace('- “quote 1”\n', '')
     after = sound.replace('“', '').replace('”', '') if paraphrase else sound
     notebook.write(record, after)
-    reason, lost = inv._keep_unless_lost(notebook, record, before, ['“quote 0”', '“quote 1”'])
+    reason, lost = inv._round_loss(notebook, record, before, ['“quote 0”', '“quote 1”'])
     assert bool(reason) == paraphrase
     assert not {'quote 0', 'quote 1'}.intersection(lost)
     if reason:
@@ -3350,6 +3347,9 @@ def test_a_short_person_page_gets_one_quote_turn_with_only_its_cited_originals(t
     page += '- [5] codex:avery:1 — 2026-10-02\n'
     hedged = page.replace('Avery discusses the pilot', 'The outcome is not established; Avery discusses the pilot')
     notebook.write(record, hedged)
+    title, lead = page.split('\n\n', 1)
+    marker = '- Superseded: The outcome is not established; Avery discusses the pilot with the user — Only the discussion is documented [1]'
+    page = title + '\n\n' + marker + '\n' + lead
     uncited = {'source': 'gmail:avery-uncited', 'role': 'other', 'text': 'Unrelated.'}
     parts = [[originals[0], uncited, originals[1]], [originals[2], continuation, originals[3], cited]]
     turns, progress = [], []
@@ -3468,7 +3468,7 @@ def test_no_synthesis_turn_when_no_part_round_changed_the_page(tmp_path):
     assert "skipped; no earlier round changed the page" in out["report"]
 
 
-def test_a_round_that_paraphrases_carried_quotes_gets_them_put_back_without_another_turn(tmp_path):
+def test_a_round_that_paraphrases_all_quotes_is_refused_after_a_failed_repair(tmp_path):
     """2026-10-20: two of four owner rounds were thrown away for dropping quotes, 7-15 minutes each."""
     notebook = inv.Notebook(_notebook(tmp_path, 'codex'))
     record = 'projects/example.md'
@@ -3486,12 +3486,11 @@ def test_a_round_that_paraphrases_carried_quotes_gets_them_put_back_without_anot
             notebook.write(record, full.replace('“', '').replace('”', ''))
         return {'changed': [record], 'usage': {'input_tokens': 5}}
 
-    out = inv.run_rounds(runner, notebook, record, lambda text: {'role': 'page', 'text': text}, [],
-                         [[{'source': 'codex:example:2', 'text': 'New material'}]], {})
-    page = notebook.read(record)
-    assert all(line.split(' (')[0][2:] in page for line in lines)
-    assert out['refused_rounds'] == [] and out['repaired_rounds'] == 0
-    assert not any(note.startswith('Repair') for note in notes)
+    with pytest.raises(inv.RemError, match="Round 1 rejected"):
+        inv.run_rounds(runner, notebook, record, lambda text: {'role': 'page', 'text': text}, [],
+                       [[{'source': 'codex:example:2', 'text': 'New material'}]], {})
+    assert notebook.read(record) == full
+    assert any(note.startswith('Repair') for note in notes)
 
 
 def test_the_editing_turn_puts_back_a_quote_and_source_it_deleted_with_a_hedge(tmp_path):
@@ -3707,7 +3706,7 @@ def test_an_investigated_page_is_appended_to_with_its_own_task_and_the_archive(t
     page = next(item for item in seen if item.get("role") == "page")
     assert page["append"] is True
     task = next(item for item in seen if item.get("source") == "investigation:append")
-    assert "Never remove" in task["text"] and "was" in task["text"] and "until" in task["text"]
+    assert "Markdown patch" in task["text"] and "Superseded:" in task["text"]
     assert str(root / ".state" / "mail") in task["text"]
     assert result["mode"] == "append"
 
@@ -3720,7 +3719,8 @@ def test_an_unfilled_page_and_a_rewrite_are_written_whole(tmp_path, monkeypatch)
                                  clients={}, subscriptions={}, mode=mode,
                                  runner=lambda notebook, items, config, stage: seen.extend(items) or {"changed": []})
         assert not any(item.get("source") == "investigation:append" for item in seen)
-        assert not next(item for item in seen if item.get("role") == "page").get("append")
+        page = next(item for item in seen if item.get("role") == "page")
+        assert page.get("rewrite") and not page.get("append")
         assert result["mode"] == "write"
 
 
@@ -3735,3 +3735,73 @@ def test_an_append_runs_no_whole_page_synthesis_editing_or_quote_round(tmp_path,
     assert inv.prepare_round(book, state) is None
     from connectonion.rem import native_round
     assert native_round._followup_items(book, state) is None
+
+
+def test_a_person_with_no_address_does_not_scan_the_whole_mailbox():
+    """2026-12-08: WeChat-only people ("AF", wxid_...) each spent 10 minutes listing every mail."""
+    class Mail:
+        def my_addresses(self): return {"me@example.org"}
+        def list_emails(self, *args, **kwargs):
+            raise AssertionError("the whole mailbox was listed for a name")
+        list_with = list_between = list_emails
+        get_email_body = list_emails
+
+    items, coverage = inv.gather("AF", ["af", "wxid_abc123"], days=30, clients={"gmail": Mail()},
+                                 subscriptions={}, record="people/af.md")
+    assert not [item for item in items if item["source"].startswith("gmail:")]
+    assert any(line.startswith("gmail") and "no address on the page" in line for line in coverage)
+
+
+def _ledgered_mailbox(tmp_path, through):
+    """A ledger of two recent mails and a mailbox that must not be listed."""
+    from connectonion.rem.mail_archive import record_headers
+    now = datetime.now(timezone.utc)
+    record_headers(tmp_path, "gmail", [
+        {"id": "m1", "date": (now - timedelta(days=3)).isoformat(), "from": "Rowan Ashdown <rowan@example.org>",
+         "to": ["me@example.org"], "subject": "Pilot dates"},
+        {"id": "m2", "date": (now - timedelta(days=2)).isoformat(), "from": "staff@example.net",
+         "to": ["me@example.org"], "subject": "After the meeting"}], now - timedelta(days=40), through)
+
+    class Mail:
+        def __init__(self):
+            self.read, self.asked = [], []
+        def my_addresses(self): return {"me@example.org"}
+        def list_with(self, address, start, end, *args, **kwargs):
+            self.asked.append((address, start))
+            return []
+        def list_emails(self, *args, **kwargs):
+            raise AssertionError("the whole mailbox was listed")
+        list_between = list_between_for_rem = list_emails
+        def get_email_body(self, message_id):
+            self.read.append(message_id)
+            return "From: Rowan Ashdown <rowan@example.org>\nSubject: Pilot dates\n\n--- Email Body ---\n\nThe pilot starts Monday."
+    return Mail()
+
+
+@pytest.mark.parametrize("handles", [["rowan@example.org"], ["rowan ashdown"], ["rowan ashdown", "wxid_rowan"]])
+def test_inside_the_header_ledger_a_person_is_found_locally_and_read_by_id(tmp_path, handles):
+    """#3693 (owner, 2026-12-09: «直接搜原始的不就行了»): an address, a name or a WeChat contact's name is matched
+    against the headers the collect already listed; only the matched mail is read, by its id."""
+    box = _ledgered_mailbox(tmp_path, datetime.now(timezone.utc) + timedelta(minutes=5))
+    items, coverage = inv.gather("Rowan Ashdown", handles, days=30, clients={"gmail": box}, subscriptions={},
+                                 archive_root=tmp_path, record="people/rowan-ashdown.md")
+    assert box.read == ["m1"] and box.asked == []
+    assert any("The pilot starts Monday." in item["text"] for item in items)
+    assert any(line.startswith("gmail") and "matched 1 of 2 listed headers locally" in line for line in coverage)
+
+
+def test_a_short_chat_name_matches_a_participant_not_a_word_in_a_subject(tmp_path):
+    """"AF" is in "After" and "staff": a WeChat contact's name matches a sender or recipient, as a word."""
+    box = _ledgered_mailbox(tmp_path, datetime.now(timezone.utc) + timedelta(minutes=5))
+    items, coverage = inv.gather("AF", ["af", "wxid_af"], days=30, clients={"gmail": box}, subscriptions={},
+                                 archive_root=tmp_path, record="people/af.md")
+    assert box.read == []
+
+
+def test_only_the_time_after_the_ledger_is_asked_of_the_server(tmp_path):
+    through = datetime.now(timezone.utc) - timedelta(hours=6)
+    box = _ledgered_mailbox(tmp_path, through)
+    inv.gather("Rowan Ashdown", ["rowan@example.org"], days=30, clients={"gmail": box}, subscriptions={},
+               archive_root=tmp_path, record="people/rowan-ashdown.md")
+    assert box.read == ["m1"]
+    assert [(address, start[:16]) for address, start in box.asked] == [("rowan@example.org", through.isoformat()[:16])]

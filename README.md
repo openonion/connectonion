@@ -43,6 +43,8 @@ work, keep it on your machine, and carry it into the next task.
 <a href="docs/cli/gcalendar.md"><img src="https://www.connectonion.com/logos/meet.svg?v=3" width="80" height="80" alt="Google Meet" title="Google Meet · co gcalendar meet"></a>
 <a href="docs/cli/onenote.md"><img src="https://www.connectonion.com/logos/onenote.svg?v=3" width="80" height="80" alt="OneNote" title="OneNote · co onenote"></a>
 <a href="docs/cli/obsidian.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/obsidian.svg" width="80" height="80" alt="Obsidian" title="Obsidian · co obsidian"></a>
+<a href="docs/cli/notion.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/notion.svg" width="80" height="80" alt="Notion" title="Notion · co notion"></a>
+<a href="docs/cli/granola.md"><img src="https://raw.githubusercontent.com/openonion/connectonion/main/assets/logos/granola.svg" width="80" height="80" alt="Granola" title="Granola · co granola"></a>
 <a href="docs/cli/outlook.md"><img src="https://www.connectonion.com/logos/teams.svg?v=3" width="80" height="80" alt="Teams meetings" title="Teams meetings · co outlook calendar"></a></p>
 
 <p><b>Chat apps</b><br>
@@ -146,14 +148,14 @@ Captured with `python scripts/capture_rem_reader.py --readme docs/assets/rem-rea
 - **Keep context in your hands.** Local Markdown pages can be read by you and
   your agents. An approved schedule keeps them current.
 
-### Try co rem · 1.9.6
+### Try co rem · 1.9.8
 
 Start with [the setup guide](https://docs.connectonion.com/rem#start)
 for account setup, source choices and model costs. Daily scheduling currently
 requires **macOS**. Then run:
 
 ```bash
-pip install --upgrade 'connectonion==1.9.6'
+pip install --upgrade 'connectonion==1.9.8'
 # build your map and first pages; approve nightly upkeep when prompted
 co rem init
 # read the local notebook
@@ -351,7 +353,7 @@ opens in place. Replies to people you trust can go on their own through a
 
 ## Project
 
-**Stable 1.9.6** is what `pip install connectonion` installs; previews
+**Stable 1.9.8** is what `pip install connectonion` installs; previews
 remain opt-in ([release channels](docs/releases.md),
 [release notes](https://github.com/openonion/connectonion/releases)).
 Questions go to [Discussions](https://github.com/openonion/connectonion/discussions)

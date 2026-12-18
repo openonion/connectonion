@@ -69,6 +69,10 @@ Search stayed linear and nobody minded. [2]
 - [1] codex:s1:12 — originating page: `decisions/trigger-choice.md`.
 - [2] codex:s3:7 — originating page: `decisions/receipts.md`.
 """
+LONG = "knowledge/a-day-of-ticks.md"
+LONG_TEXT = "# A day of ticks\n\nA tick ran each hour. [1]\n\n" + "".join(
+    f"## {part}\nThe {part.lower()} tick wrote its receipt. [1]\n\n" for part in ("Morning", "Noon", "Evening", "Night")
+) + "## Sources\n- [1] codex:s9:1 — owner, 2026-02-05\n"
 DECISION = "decisions/trigger-choice.md"
 DECISION_TEXT = """# Trigger choice: a tick or a calendar
 
@@ -104,6 +108,7 @@ def notebook(root):
     nb = Notebook(root)
     nb.write(OLD, OLD_TEXT)
     nb.write(NEW, NEW_TEXT)
+    nb.write(LONG, LONG_TEXT)
     nb.write(DECISION, DECISION_TEXT)
     nb.write("decisions/receipts.md", "# Receipts are written by the job\n\nThe job writes it. “Write a receipt.” [1]\n\n"
              "## Why\nA schedule is a promise.\n\n## Sources\n- [1] codex:s3:7 — owner, 2026-02-04\n")
@@ -137,6 +142,19 @@ def open_entry(page, uri, record):
     page.goto(uri + "#r=" + record.replace("/", "%2F"))
     page.locator(".entry h1").wait_for()
     return page.locator(".entry")
+
+
+def test_focusing_a_snapshot_does_not_replace_its_navigation(page):
+    page, _ = page
+    page.locator('#nav a[href="#view=memory"]').first.wait_for(state="attached")
+    assert page.evaluate("""async () => {
+      await loadDetails();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const link = document.querySelector('#nav a[href="#view=memory"]');
+      window.dispatchEvent(new Event("focus"));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      return link.isConnected;
+    }""", isolated_context=False)
 
 
 def test_the_entry_is_printed_once_and_sources_is_the_one_last_section(page):
@@ -198,7 +216,15 @@ def test_an_alias_equal_to_the_title_and_counters_at_zero_are_not_shown(page):
     entry = open_entry(page, uri, OLD)
     assert "Also known as" not in page.locator("#main").inner_text()
     assert entry.locator(".gx-stats, .entry-counts").count() == 0
-    assert entry.locator(".toc").count() == 0  # two sections: no outline
+    # Two sections: the side column does not print the headings again, on a desk or as the phone's jump bar.
+    assert page.locator("#main .toc, #main .jump").count() == 0
+    assert page.locator("#main .page-nav .gx-local").count() == 1  # its place in the graph keeps its place
+
+
+def test_a_long_entry_keeps_its_outline(page):
+    page, uri = page
+    open_entry(page, uri, LONG)
+    assert page.locator("#main .page-nav .toc a").all_inner_texts() == ["Morning", "Noon", "Evening", "Night", "Sources"]
 
 
 def test_headings_have_more_room_above_than_below_and_the_text_has_room(page):
@@ -210,7 +236,7 @@ def test_headings_have_more_room_above_than_below_and_the_text_has_room(page):
     body = entry.locator(".entry-text p").first.evaluate(
         "p => { const s = getComputedStyle(p); return [parseFloat(s.lineHeight) / parseFloat(s.fontSize), parseFloat(s.fontSize), p.getBoundingClientRect().width]; }")
     assert body[0] >= 1.7
-    assert 30 * body[1] <= body[2] <= 36 * body[1]  # about 34 Chinese or 70 Latin characters
+    assert 30 * body[1] <= body[2] <= 52 * body[1]  # un-squeezed 3-column reading sheet (~740px on desktop, #3306)
     quote = entry.locator(".entry-text blockquote")
     assert quote.count() == 1 and "The calendar trigger never fired" in quote.inner_text()
 
@@ -234,7 +260,7 @@ def test_a_decision_and_a_principle_follow_the_same_rules(page):
     assert "Coding session" in entry.locator(".entry-sources ol > li").inner_text()
     entry = open_entry(page, uri, PRINCIPLE)
     text = page.locator("#main").inner_text()
-    assert text.count("twice the reported answer disagreed") == 1 and text.count("Reach for it when") == 1
+    assert text.count("Twice the reported answer disagreed") == 1 and "Pattern:" not in text and text.count("Reach for it when") == 1
     assert entry.locator(".entry-drawn a").all_inner_texts() == ["Trigger choice", "Receipts are written by the job"]
     assert "the calendar said it was scheduled" in entry.locator(".entry-drawn").inner_text()
     assert entry.locator(".entry-sources").count() == 0 and page.locator("#main .deep-note").count() == 0
@@ -245,6 +271,6 @@ def test_on_a_phone_the_side_column_folds_below_the_text(page):
     page.set_viewport_size({"width": 390, "height": 844})
     entry = open_entry(page, uri, OLD)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    tops = page.evaluate("""() => ['.entry-sources', '.gx-rail'].map(s => document.querySelector('.entry ' + s).getBoundingClientRect().top)""")
+    tops = page.evaluate("""() => ['.entry-sources', '.page-nav .gx-rail'].map(s => document.querySelector('#main ' + s).getBoundingClientRect().top)""")
     assert tops[1] > tops[0]
     assert re.fullmatch(r"\d+(\.\d+)?px", entry.locator(".entry-text p").first.evaluate("p => getComputedStyle(p).fontSize"))

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import List, Literal, Optional
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -298,7 +299,9 @@ class TodoList:
             else:
                 text = item.content
 
-            table.add_row(f"[{style}]{icon}[/]", f"[{style}]{text}[/]")
+            # The text is the agent's own words, so a bracket in it is content:
+            # "Update [/etc/hosts] handler" was read as a closing tag and raised.
+            table.add_row(f"[{style}]{icon}[/]", f"[{style}]{escape(text)}[/]")
 
         # Count stats
         completed = sum(1 for t in self._todos if t.status == "completed")

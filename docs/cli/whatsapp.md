@@ -14,6 +14,11 @@ echo "on it" | co whatsapp reply 3EB0A1
 co whatsapp consume -- claude -p       # one command per message, stdout is the reply
 ```
 
+In a project with `.co/host.yaml`, `consume` answers only the senders that its
+`trust:` admits, and tells the command who the sender is (`CO_CALLER_ADDRESS`,
+`CO_CALLER_TRUST`). Add people with `co trust add whatsapp:+<phone>`; see
+[Who may do what](../network/who-may-do-what.md).
+
 ## Read this before you link a number
 
 This links a **companion device**, the same mechanism as WhatsApp Web: the
@@ -121,6 +126,20 @@ because they behave the same here.
 peer's JID (`447700900123@s.whatsapp.net`) for a direct one, so `reply` lands
 where the question was asked either way.
 
+
+### Which message a reply answers
+
+A received reply carries `quoted` (id, sender, text, kind, `from_me`) and,
+right after its `text`, a one-line `reply_to`:
+
+```json
+{"text":"Yes please","reply_to":"↩ replying to you: \"Cover for the launch video, v2\" (id 3EB0COVER)", …}
+```
+
+A reaction says `↩ reacting to …` with the text of the message it is on, taken
+from your own log. `co whatsapp log` adds the line to replies stored before it
+existed. Read `text` and `reply_to` together before acting on a short reply.
+
 ## Photos, documents and voice notes
 
 A media message arrives with `kind` set to what it is — `image`, `video`,
@@ -148,6 +167,7 @@ fetched afterwards:
 ```bash
 co whatsapp download 3EB0C127D8F1A2B4E5F6             # → ~/.co/inbox/whatsapp/media/3EB0….pdf
 co whatsapp download 3EB0C127D8F1A2B4E5F6 --to ./files
+co whatsapp download 3EB0C127D8F1A2B4E5F6 --to ./video --max-size 2G
 ```
 
 It needs no listener: it is one HTTPS request to WhatsApp's media server and a
@@ -160,8 +180,16 @@ that file.
 **When it fails, it says so.** An expired or unreachable file leaves
 `{"media":{"error":"…"}}` on the record and a line in `log`, and writes no
 file — a zero-byte document is worse than an error, because a consumer reads
-it as an empty document. Anything over 64 MB is refused the same way rather
-than filling the disk the inbox lives on.
+it as an empty document.
+
+**Large files.** The listener does not fetch anything over 64 MB on arrival,
+so an inbox cannot fill the disk it lives on. Such a record says
+`{"media":{"skipped":"too large to fetch on arrival","size":…,"next":"co whatsapp download <id>"}}`
+and keeps its keys. `co whatsapp download` streams to disk instead of holding
+the file in memory, so a document up to WhatsApp's 2 GB ceiling (how people
+send an uncompressed video) can be fetched; `--max-size 500M` sets a lower
+cap. Files over 100 MB print progress every 100 MB, and no partial file is
+left behind if any check fails (#3079).
 
 **What `kind` means.** It names what a person sent: `text`, `image`, `audio`
 and so on. WhatsApp also attaches delivery metadata to messages
@@ -173,6 +201,21 @@ answered only `text` skipped them. A frame that carries nothing but that
 metadata is not a message and is not recorded. Before #1837 it was recorded,
 and because the sender's real first message shares its id, the real message
 was then dropped as a duplicate.
+
+### Voice notes as text
+
+A voice note arrives as `kind: "audio"` with no words, so an agent has nothing
+to answer. Start the listener with `--transcribe` and each voice note is turned
+into text as it arrives: the transcript goes in `text`, with
+`transcribed: true`, before the message is queued, so a consumer reads it as it
+reads typed text. It is off unless set, because every voice note calls a model
+and costs credits. When transcription fails the record stays as it was, with
+`media.transcript_error`, and the `.ogg` file is still there. The flag is kept
+across `listen --restart` and automatic upgrades.
+
+```bash
+co whatsapp listen --transcribe
+```
 
 ## Joining a group: its earlier messages
 
@@ -191,6 +234,45 @@ key derivation ("Group History") and the zlib-compressed payload come from an
 open-source client that implements the sending side; they have not yet been
 checked against a bundle from a real phone. If the key is wrong the MAC check
 fails, and the bundle's record says so: nothing is guessed.
+
+## Sending to a group by its name
+
+`co whatsapp group ls` asks WhatsApp, through the listener, which groups this
+account is in, and prints the chat id, member count and name of each. A group
+that is not listed is one the account is not in, and it cannot send there:
+the account sends as the linked device, so it must be a member.
+
+```bash
+co whatsapp group ls --search acme
+co whatsapp group ls --json
+co whatsapp send "Acme onboarding" "Files attached below"
+```
+
+`send` tries a saved contact, a chat id and a phone number first, then a group
+name. An exact name, ignoring case, wins; otherwise the one group whose name
+contains the text. When more than one group matches, nothing is sent and the
+candidates are listed, because a message sent to the wrong group cannot be
+taken back. Use the chat id then.
+
+## Mentioning someone in a group
+
+`--mention` makes WhatsApp notify a person, the same as tapping their name
+after `@` on the phone. Give a phone number with its country code, a chat id
+or a saved contact name, once per person:
+
+```bash
+co whatsapp send "Acme onboarding" "Can you check the invoice?" --mention 61411111111
+co whatsapp reply 3EB0C4A1 "Done" --mention Priya --mention 61422222222
+```
+
+Typing `@61411111111` into the text is not enough: WhatsApp notifies only the
+people listed in the message's mentions, and the text alone lists nobody.
+`@<number>` is added to the front of the text for anyone it does not already
+show, so the others in the group see who the message is for. A mention goes
+with text, not with a picture or file yet, and a number and a LID cannot be
+mentioned in the same message. Other inboxes refuse `--mention` and send
+nothing. The listener has to run 1.9.9a1 or later; an older one is refused
+before anything is sent.
 
 ## Groups: when the bot answers
 

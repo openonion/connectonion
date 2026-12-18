@@ -24,6 +24,8 @@ def test_wechat_people_keeps_named_one_to_one_chats_only(monkeypatch):
     monkeypatch.setattr(engine, "open_readonly", lambda b: None)
     monkeypatch.setattr(engine, "owner_username", lambda d: "wxid_me")
     monkeypatch.setattr(engine, "names", lambda conn: {"wxid_mara": "Mara", "123@chatroom": "Group", "gh_news": "News"})
+    monkeypatch.setattr(engine, "verified_accounts", lambda conn: set())  # #3339: none verified here
+    monkeypatch.setattr(engine, "friends", lambda conn: [])  # #3347: no address book here; chats only
     monkeypatch.setattr(engine, "all_messages", lambda d, known: [
         {"chat": "wxid_mara", "chat_name": "Mara", "sender": "wxid_mara"},
         {"chat": "wxid_mara", "chat_name": "Mara", "sender": "wxid_me"},
@@ -43,13 +45,17 @@ def test_wechat_is_on_by_default_once_keys_are_captured(tmp_path, monkeypatch):
     monkeypatch.setattr(svc.Path, "home", staticmethod(lambda: tmp_path / "nokeys"))
     off = service.subscriptions(tmp_path / "rem")["wechat"]
     assert off["enabled"] is False and off["adapter"] == "waiting for co wechat"
-    # Keys captured: on by default, no prompt (context over control).
+    # Keys captured: on by default for the owner's default ~/.co/rem notebook (#3375), off for non-default roots.
     home = tmp_path / "haskeys"
     (home / ".co" / "wechat").mkdir(parents=True)
     (home / ".co" / "wechat" / "keys.json").write_text("{}")
     monkeypatch.setattr(svc.Path, "home", staticmethod(lambda: home))
-    on = service.subscriptions(tmp_path / "rem")["wechat"]
+    default_root = home / ".co" / "rem"
+    prepare(default_root)
+    on = service.subscriptions(default_root)["wechat"]
     assert on["enabled"] is True and on["consented"] is True and on["chats"] == ["*"]
+    other = service.subscriptions(tmp_path / "rem")["wechat"]
+    assert other["enabled"] is False and other["consented"] is False
 
 
 def test_seed_chat_people_adds_new_two_way_contacts_only(tmp_path, monkeypatch):
@@ -102,6 +108,22 @@ def test_an_unsubscribed_wechat_source_is_not_re_consented(tmp_path, monkeypatch
     svc.write_json(svc.state_path(tmp_path / "rem", "subscriptions.json"), saved)
     sub = svc.subscriptions(tmp_path / "rem")["wechat"]
     assert sub["consented"] is False and sub.get("unsubscribed") is True
+
+
+def test_saved_keys_do_not_approve_a_new_group_chat(tmp_path, monkeypatch):
+    from connectonion.rem import service
+
+    home = tmp_path / "home"
+    keys = home / ".co/wechat/keys.json"
+    keys.parent.mkdir(parents=True)
+    keys.write_text("{}")
+    monkeypatch.setattr(service.Path, "home", staticmethod(lambda: home))
+    root = home / ".co/rem"
+    service.toggle_source(root, "wechat", True, chats=["123@chatroom"])
+    sub = service.subscriptions(root)["wechat"]
+    assert sub["enabled"] and not sub["consented"]
+    service.approve_sources(root)
+    assert service.subscriptions(root)["wechat"]["consented"]
 
 
 def test_seed_requires_consent_so_a_seeded_page_is_also_readable(tmp_path, monkeypatch):

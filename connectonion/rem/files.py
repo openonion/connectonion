@@ -20,6 +20,16 @@ from .facts import FIELDS
 # Person-page labels the roster reads back. Contact lines are skipped when
 # looking for the opening line: "Phone: Unknown" is not who somebody is.
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# A chat handle: a WeChat id (wxid_… or a custom id) or another chat's bare id. One plain token, never a pattern;
+# a WhatsApp jid (…@s.whatsapp.net) already reads as EMAIL. Lets 不是人 mark a chat-only contact (#3339).
+CHAT_HANDLE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{4,63}")
+
+
+def person_handle(text: str) -> bool:
+    """One address or chat handle the owner can mark 是人 / 不是人."""
+    return bool(EMAIL.fullmatch(text) or CHAT_HANDLE.fullmatch(text))
+
+
 DOMAIN_HANDLE = re.compile(r"^@?([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})$")
 ALIAS_LABELS = ("also known as:", "aka:", "别名:", "别名：")
 CITATION = re.compile(r"\s*\[W?\d+\]")
@@ -46,7 +56,7 @@ CONTACT_LABELS = ALIAS_LABELS + EMAIL_LABELS + (
     "location:", "time zone:", "links:", "how we know them:", "first contact:", "last contact:",
     "电话:", "电话：", "公司:", "公司：")
 
-CATEGORIES = ("people", "orgs", "projects", "skills", "knowledge", "keys", "opportunities",
+CATEGORIES = ("people", "orgs", "devices", "agents", "bots", "projects", "skills", "knowledge", "keys", "opportunities",
               "decisions", "principles", "works", "agenda", "sessions", "notes", "logs")
 MAX_NOTE_BYTES = 1_000_000
 # The map's default window. 90 days left out people the owner works with every
@@ -79,6 +89,17 @@ def notebook_path(relative: str) -> bool:
     return _relative_form(relative) and not _hidden(relative)
 
 
+def record_path_error(record: str) -> str | None:
+    """Check the logical page name without opening the notebook."""
+    path = PurePosixPath(record)
+    parts = path.parts
+    if len(parts) < 2 or parts[0] not in CATEGORIES or path.suffix != ".md":
+        return "expected a Markdown record inside a co rem category"
+    if parts[0] == "skills" and (len(parts) < 3 or parts[1] not in ("catalog", "candidates", "approved")):
+        return "skill notes belong in skills/catalog or skills/candidates"
+    return None
+
+
 def safe_path(root: Path, relative: str) -> Path:
     """Reject traversal and links instead of following them into another store."""
     if not _relative_form(relative):
@@ -91,6 +112,24 @@ def safe_path(root: Path, relative: str) -> Path:
         if path.is_symlink():
             raise RemError("Symlinks are not supported inside the notebook")
     return path
+
+
+def _page_newlines(previous: str, content: str) -> str:
+    """A text-mode reader normalizes CRLF. Keep original line endings on surviving rows."""
+    if "\r" not in previous or "\r" in content:
+        return content
+    if previous.count("\n") == previous.count("\r\n") == previous.count("\r"):
+        return content.replace("\n", "\r\n")
+    from difflib import SequenceMatcher
+    old, new = previous.splitlines(keepends=True), content.splitlines(keepends=True)
+    matches = SequenceMatcher(None, [row.rstrip("\r\n") for row in old],
+                              [row.rstrip("\r\n") for row in new], autojunk=False)
+    for a, b, size in matches.get_matching_blocks():
+        for offset in range(size):
+            prior = old[a + offset]
+            if prior.endswith(("\n", "\r")):
+                new[b + offset] = prior
+    return "".join(new)
 
 
 def atomic_write(path: Path, text: str) -> None:
@@ -116,7 +155,7 @@ def atomic_write(path: Path, text: str) -> None:
 # Notebook.delete touch it; the lock's own files, rewritten or created by every
 # Host minute tick, are bookkeeping and do not (nor does the reader's full walk).
 CHANGED = "reader-changed"
-QUIET_STATE = {"maintenance-owner.json", "maintenance.lock", CHANGED}
+QUIET_STATE = {"maintenance-owner.json", "maintenance.lock", CHANGED, "status-card.json"}
 
 
 def _changed(path: Path) -> None:
@@ -405,6 +444,19 @@ class Notebook:
     def __init__(self, root: Path):
         self.root = root.resolve()
 
+    def _held_cache(self) -> dict | None:
+        from . import tags
+        return tags.held_store(self.root)
+
+    def _invalidate_held(self, record: str) -> None:
+        cache = self._held_cache()
+        if cache is not None:
+            reads = cache.get("_notebook_reads")
+            cache.clear()
+            if isinstance(reads, dict):
+                reads.pop(record, None)
+                cache["_notebook_reads"] = reads
+
     def path(self, record: str, *, writing: bool = False) -> Path:
         try:
             path = safe_path(self.root, record)
@@ -413,13 +465,11 @@ class Notebook:
             # repr, because this is the one place the path has not yet been checked for control characters.
             raise RemError(f"{record!r}: {error}") from error
         parts = PurePosixPath(record).parts
-        if parts[0] not in CATEGORIES or len(parts) < 2 or path.suffix != ".md":
-            raise RemError(f"{record}: expected a Markdown record inside a co rem category")
+        if error_message := record_path_error(record):
+            raise RemError(f"{record}: {error_message}")
         if writing and (path.name.lower() in ("agents.md", "skill.md", "claude.md")
                         or parts[:2] == ("skills", "approved")):
             raise RemError("Runtime instructions and approved Skills are not writable notebook targets")
-        if parts[0] == "skills" and (len(parts) < 3 or parts[1] not in ("catalog", "candidates", "approved")):
-            raise RemError(f"{record}: skill notes belong in skills/catalog or skills/candidates")
         if path.is_file() and path.stat().st_nlink != 1:
             raise RemError(f"{record}: hardlinked files are not supported notebook content")
         return path
@@ -428,6 +478,10 @@ class Notebook:
         if category and category not in CATEGORIES:
             # Category names are ours, never private, so the offending value can be shown.
             raise RemError(f"Unknown category {category!r}; choose from {', '.join(CATEGORIES)}")
+        cache = self._held_cache()
+        if cache is not None and category in cache.get("_notebook_lists", {}):
+            return list(cache["_notebook_lists"][category])
+        reads = cache.setdefault("_notebook_reads", {}) if cache is not None else None
         result = []
         for name in (category,) if category else CATEGORIES:
             directory = safe_path(self.root, name)
@@ -438,6 +492,9 @@ class Notebook:
                 # every command refuse the whole notebook as a "hidden path".
                 if any(part.startswith(".") for part in PurePosixPath(record).parts):
                     continue
+                # A counterpart's policy file sits beside its page and is not a page (#3542).
+                if record.endswith(".policy.md"):
+                    continue
                 # A page no command can use is left out by name rather than failing
                 # every command; asking for that one page still refuses it (read()).
                 try:
@@ -447,7 +504,12 @@ class Notebook:
                     if path.stat().st_size > MAX_NOTE_BYTES:
                         _warn_skipped(record, "it is larger than 1 MB, the page limit; split or trim it to include it")
                         continue
-                    path.read_bytes().decode("utf-8")
+                    if reads is not None and record in reads:
+                        text = reads[record]
+                    else:
+                        text = path.read_bytes().decode("utf-8")
+                        if reads is not None:
+                            reads[record] = text
                 except UnicodeDecodeError:
                     _warn_skipped(record, "it is not UTF-8 text; re-save it as UTF-8 to include it")
                     continue
@@ -455,6 +517,8 @@ class Notebook:
                     _warn_skipped(record, str(error).removeprefix(f"{record!r}: ").removeprefix(f"{record}: ").removeprefix(f"{record} "))
                     continue
                 result.append(record)
+        if cache is not None:
+            cache.setdefault("_notebook_lists", {})[category] = tuple(result)
         return result
 
     PERSON_SECTIONS = ("Who they are", "Why they are here", "Our relationship",
@@ -488,8 +552,10 @@ class Notebook:
         # stage had, and sends the paid stage looking for it.
         # Addresses are not names: seeded into Also known as too, 64 of 295 pages
         # in the 1.9.2b3 run said nothing there but the Email line again.
+        # An address is a real mail address only: a WeCom contact's WeChat id ends "@openim" and is a handle, not
+        # mail; written to Handles alone it never reached the roster and the night stubbed that friend again (#3347).
         seeded = {"Handles": ", ".join(handles),
-                  "Also known as": ", ".join(handle for handle in handles if "@" not in handle)}
+                  "Also known as": ", ".join(handle for handle in handles if not EMAIL.fullmatch(handle))}
         seeded.update({k.replace("_", " ").capitalize(): v for k, v in known.items() if v})
         lines = [f"# {name}", "", self.PERSON_LEAD, "", "## Facts"]
         lines += [f"- {label}: {seeded.get(label) or 'Unknown'}" for label in self.PERSON_CONTACT]
@@ -691,25 +757,44 @@ class Notebook:
         return self.path(record).is_file()
 
     def read(self, record: str) -> str:
+        cache = self._held_cache()
+        if cache is not None and record in cache.get("_notebook_reads", {}):
+            return cache["_notebook_reads"][record]
         path = self.path(record)
         if not path.is_file():
             raise RemError(f"Record not found: {record}; list the notebook for current record paths")
         if path.stat().st_size > MAX_NOTE_BYTES:
             raise RemError(f"{record} is larger than 1 MB, the page limit; split or trim it to use it")
         try:
-            return path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError as error:
             raise RemError(f"{record} is not UTF-8 text; re-save it as UTF-8 to use it") from error
+        if cache is not None:
+            cache.setdefault("_notebook_reads", {})[record] = text
+        return text
 
-    def write(self, record: str, content: str) -> bool:
+    def write(self, record: str, content: str, *, migrating_privacy=False) -> bool:
         path = self.path(record, writing=True)
         if not isinstance(content, str) or len(content.encode("utf-8")) > MAX_NOTE_BYTES:
             raise RemError("Markdown exceeds the one-megabyte writing limit")
         if KEY_SHAPES.search(content):
             raise RemError("Refusing to write secret-shaped content (a key or token) into a notebook page")
-        if path.exists() and self.read(record) == content:
+        previous = self.read(record) if path.exists() else None
+        # A masked knowledge page keeps its number, or is given the next one, here where pages are written (#3385).
+        from .masked import numbered
+        from .tags import materialise_privacy, migrated
+        if not migrating_privacy:
+            if migrated(self.root):
+                content = materialise_privacy(record, content, defaults=previous is None)
+            content = numbered(self.root, record, content, previous)
+        if previous == content:
             return False
+        if previous:
+            from .translate import index_legacy
+            index_legacy(self.root, record, previous)
+            content = _page_newlines(path.read_bytes().decode("utf-8"), content)
         atomic_write(path, content)
+        self._invalidate_held(record)
         return True
 
     def delete(self, record: str) -> bool:
@@ -718,6 +803,7 @@ class Notebook:
             return False
         path.unlink()
         _changed(path)
+        self._invalidate_held(record)
         return True
 
     def search(self, query: str, category: str = "") -> list[dict]:

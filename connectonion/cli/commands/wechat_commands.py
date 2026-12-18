@@ -3,7 +3,7 @@ Purpose: `co wechat` — read the owner's own WeChat for Mac history locally, re
 LLM-Note:
   Dependencies: imports from [os, re, platform, pathlib, typer, rich.console, ...useful_tools.wechat] | imported by [cli/main.py via wechat_app] | decryption engine (SQLCipher 4, cryptography — no new package) in useful_tools/wechat.py
   Data flow: co wechat (bare) → first run sets up what is missing (Full Disk Access, keys via `key capture`) → numbered recent chats | read N|name → one chat's messages | search WORDS | key capture → one consent, a re-signed copy under lldb captures each database's key by salt → ~/.co/wechat/keys.json (0600) | tables → each db's tables + counts | decrypt / export → raw copies
-  State/Effects: read-only except `key set` (upserts one line in ~/.co/keys.env) and `decrypt` (writes plaintext SQLite copies to --out) | the container probe runs in a timed daemon thread so a TCC prompt cannot hang a non-interactive run | never writes to WeChat's files or network
+  State/Effects: read-only except `key set` (upserts one line in ~/.co/keys.env) and `decrypt` (writes plaintext SQLite copies to --out) | the container probe is deadline-bounded (useful_tools/bounded_fs), so a TCC prompt or a wedged folder cannot hang a non-interactive run | never writes to WeChat's files or network
   Integration: cli/main.py registers wechat_app under the name "wechat" | design + staged plan in docs/wechat-read.md | relates to #1215 (live read/send); REM admission of the export is the next step
   Errors: macOS-only — exit 2 off macOS | exit 2 when a read command lacks container access or the key, each with the exact next step | WrongKeyError per database is reported and skipped | `key set` exit 2 on a malformed key
 """
@@ -17,14 +17,12 @@ import typer
 from rich.console import Console
 
 from ..typer_groups import _OneSuggestion
+from .wechat_help import verbatim
 
 console = Console()
 
 # WeChat 4.x for Mac. db_storage holds the SQLCipher databases. See docs/wechat-read.md.
-WECHAT_CONTAINER = (
-    Path.home()
-    / "Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files"
-)
+# The path lives in useful_tools/wechat.py, one source of truth for the CLI and REM.
 KEYS_ENV = Path.home() / ".co" / "keys.env"
 KEY_NAME = "WECHAT_DB_KEY"
 # SQLCipher 4 raw key: x'<64 hex chars>' (a 32-byte AES-256 key).
@@ -33,9 +31,11 @@ RAW_KEY_RE = re.compile(r"^x'[0-9a-fA-F]{64}'$")
 DOCS = "docs/wechat-read.md"
 
 wechat_app = typer.Typer(
-    cls=_OneSuggestion,
+    cls=verbatim("co wechat", _OneSuggestion),
     help="Read your own WeChat for Mac chats on this Mac (read-only). Run co wechat on its own: the first time it "
-         "sets up what is missing, then it lists your recent chats. macOS only. Nothing is sent.",
+         "sets up what is missing, then it lists your recent chats. It ends with a coverage line: how many chat "
+         "databases it found, how many a key opens, and any it cannot read with the fix (co wechat key capture). "
+         "macOS only. Nothing is sent.",
     no_args_is_help=False,
     invoke_without_command=True,
     epilog="Example:  co wechat  |  co wechat read 1  |  co wechat search 合同",
@@ -84,54 +84,59 @@ def _write_key(value: str) -> None:
     os.chmod(KEYS_ENV, 0o600)
 
 
-def _probe_container() -> tuple[str, Path | None]:
-    """Look for a db_storage under the WeChat container. May block on a TCC prompt."""
+def _probe_container(timeout: float = 3.0) -> tuple[str, Path | None]:
+    """Look for a db_storage under the WeChat container with a deadline, so a wedged folder cannot hang.
+
+    Presence is one stat. Finding the account is a single shallow, bounded look (a saved account is a
+    stat only); nothing here recurses into WeChat's tree (#3489).
+    """
+    from ...useful_tools import wechat as engine
     try:
-        if not WECHAT_CONTAINER.exists():
+        if not engine.wechat_present():
             return "missing", None
-        # Several accounts can live here; the one in use is the one whose chat list WeChat wrote last.
-        accounts = [a for a in WECHAT_CONTAINER.iterdir() if (a / "db_storage").is_dir()]
-        if not accounts:
+        db_storage = engine.locate_db_storage(timeout=timeout)
+        if db_storage is None:
             return "missing", None
-        latest = lambda a: max((p.stat().st_mtime for p in (a / "db_storage" / "session").glob("session.db*")), default=0)
-        return "ok", max(accounts, key=latest)
+        return "ok", db_storage.parent
+    except engine.BoundedTimeout:
+        return "blocked", None
     except PermissionError:
         return "blocked", None
 
 
 def _container_status(timeout: float = 3.0) -> tuple[str, Path | None]:
-    """Report access to the WeChat container without hanging on a TCC prompt.
+    """Report access to the WeChat container without hanging on a TCC prompt or a folder that will not list.
 
     Returns (status, account_dir). status is one of: "missing" (WeChat not
     installed / no data here), "blocked" (macOS has not granted access, or the
-    probe did not return in time — grant Full Disk Access), "ok" (a db_storage
-    was found). The filesystem probe runs in a daemon thread so that a pending
-    macOS privacy prompt cannot hang a non-interactive run.
+    look did not return in time — grant Full Disk Access), "ok" (a db_storage
+    was found). The look itself is deadline-bounded in useful_tools/bounded_fs,
+    so no thread of our own is needed; the readable reason for "blocked" is
+    wechat.container_problem().
     """
-    import threading
-
-    result: list[tuple[str, Path | None]] = []
-    worker = threading.Thread(target=lambda: result.append(_probe_container()), daemon=True)
-    worker.start()
-    worker.join(timeout)
-    return result[0] if result else ("blocked", None)
+    return _probe_container(timeout)
 
 
-@wechat_app.command("doctor", epilog="Example:  co wechat doctor")
+@wechat_app.command("doctor", cls=verbatim("co wechat doctor"))
 def doctor():
     """Check whether WeChat chats can be read: macOS, access to the WeChat data folder, and saved keys. Read-only; exits 2 if something is missing."""
     _require_macos()
+    from ...useful_tools import wechat as engine
     console.print("[bold]co wechat doctor[/bold]\n")
 
+    # The owner asked now: look afresh rather than repeating a recent look's deadline (#3523).
+    engine.forget_block()
     status, account = _container_status()
     if status == "ok":
         console.print(f"[green]OK[/green]  WeChat data found: {account}")
     elif status == "blocked":
-        console.print("[yellow]BLOCKED[/yellow]  macOS denied access to WeChat's container.")
+        console.print("[yellow]BLOCKED[/yellow]  macOS denied access to WeChat's container, or the folder read did not return.")
+        if engine.container_problem():
+            console.print(f"        {engine.container_problem()}")
         console.print(f"        Turn on Full Disk Access for {_terminal_app()}:")
         console.print("        System Settings -> Privacy & Security -> Full Disk Access (co wechat opens it for you).")
     else:
-        console.print(f"[yellow]MISSING[/yellow]  No WeChat data under {WECHAT_CONTAINER}")
+        console.print(f"[yellow]MISSING[/yellow]  No WeChat data under {engine.WECHAT_CONTAINER}")
         console.print("        Open WeChat for Mac and sign in, then migrate the history you want from your phone")
         console.print("        (WeChat on phone -> Settings -> General -> Chat Log Migration & Backup -> Migrate to a computer).")
 
@@ -150,7 +155,7 @@ def doctor():
 
 
 key_app = typer.Typer(
-    cls=_OneSuggestion,
+    cls=verbatim("co wechat key", _OneSuggestion),
     help="WeChat database keys. Read-only unless you run capture or set: capture gets them after one question; set saves one you already have.",
     no_args_is_help=False,
     invoke_without_command=True,
@@ -173,13 +178,15 @@ def key_help(ctx: typer.Context):
             "co wechat key capture gets them for you, after one question: it quits WeChat, opens a re-signed copy",
             "under Apple's debugger (lldb) while the copy opens your chats, saves each key by its database's salt,",
             "and reopens the real WeChat, which is never changed. Only macOS tools are used; nothing is installed.",
+            "Run it again whenever WeChat has new databases (after migrating chat history from your phone, or when",
+            "co wechat tables lists one as skipped): the new keys are added and the saved ones kept.",
             "",
             "Next: co wechat key capture   (or just: co wechat, which asks the first time)",
         ])
     )
 
 
-@key_app.command("capture", epilog="Example:  co wechat key capture  |  co wechat key capture --yes")
+@key_app.command("capture", cls=verbatim("co wechat key capture"))
 def key_capture(yes: bool = typer.Option(False, "--yes", help="Skip the question; for a script you started yourself"),
                 keep_copy: bool = typer.Option(False, "--keep-copy", help="Keep the 1.4 GB re-signed copy for the next capture")):
     """Writes the key of every WeChat database on this Mac to ~/.co/wechat/keys.json (0600), after one question. Quits and reopens WeChat."""
@@ -193,8 +200,10 @@ def key_capture(yes: bool = typer.Option(False, "--yes", help="Skip the question
     if not yes and not typer.confirm("This quits WeChat, opens a re-signed copy under Apple's debugger while it opens your chats, "
                                      "saves the keys on this Mac, then reopens WeChat. Continue?", default=True):
         raise typer.Exit(1)
-    from ...useful_tools import wechat as engine
-    total = len(engine.message_dbs(account / "db_storage"))
+    total = len(_dbs(account / "db_storage"))
+    if not total:
+        console.print("[yellow]No WeChat databases could be listed.[/yellow] Run:  co wechat doctor")
+        raise typer.Exit(2)
     done = capture_keys(account / "db_storage", keep_copy=keep_copy)
     console.print(f"[green]Saved keys for {done} of {total} databases[/green] in {KEY_MAP}.")
     # The copy took WeChat's one Mac session, so the real app asks to log in once more; reading never does.
@@ -203,7 +212,7 @@ def key_capture(yes: bool = typer.Option(False, "--yes", help="Skip the question
     raise typer.Exit(0 if done else 1)
 
 
-@key_app.command("set", epilog="Example:  co wechat key set \"x'0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0'\"")
+@key_app.command("set", cls=verbatim("co wechat key set"))
 def key_set(
     key: str = typer.Argument(..., help="The SQLCipher raw key as x'<64 hex chars>', obtained per co wechat key --help"),
 ):
@@ -263,6 +272,16 @@ def _ready() -> Path:
     return account / "db_storage"
 
 
+def _dbs(db_storage: Path) -> list[Path]:
+    """This account's databases, or none with the recorded reason when the folder will not list in time (#3489)."""
+    from ...useful_tools import wechat as engine
+    try:
+        return engine.message_dbs(db_storage)
+    except engine.BoundedTimeout as exc:
+        console.print(f"[yellow]{exc.reason}[/yellow] Run:  co wechat doctor")
+        return []
+
+
 def _terminal_app() -> str:
     """The app macOS asks Full Disk Access for: the terminal this command runs in (tmux included)."""
     import subprocess
@@ -287,11 +306,15 @@ def _wait_for_access(wait_seconds: int = 300) -> Path | None:
     """Open the Full Disk Access pane, name the app to add, and continue by itself once access is granted."""
     import subprocess
     import time
+    from ...useful_tools import bounded_fs
     console.print(f"macOS needs Full Disk Access for [bold]{_terminal_app()}[/bold] so co wechat can read WeChat's files.")
     console.print("Opening System Settings → Privacy & Security → Full Disk Access. Turn it on there; this waits and continues by itself.")
     subprocess.run(["open", FDA_PANE], check=False)
     for _ in range(wait_seconds // 3):
         time.sleep(3)
+        bounded_fs.reset()  # a deadline recorded before access was granted must not hide the new access
+        from ...useful_tools import wechat as engine
+        engine.forget_block()  # the deadline this run recorded on disk must not hide the new access either
         status, account = _container_status()
         if status == "ok":
             console.print("[green]Access granted.[/green]")
@@ -360,6 +383,22 @@ def _quit_wechat() -> None:
     time.sleep(1)
 
 
+def merge_captured(keys: dict, lines: list, salts: set) -> set:
+    """Add captured "<hmac salt> <key>" lines to `keys` (by database salt) and return the salts newly seen.
+
+    Keys already saved are kept: a later capture, e.g. after migrating chat history, only adds (#3351).
+    """
+    import re
+    found = set()
+    # Only "<32 hex> <64 hex>" lines are captures; the hook writes nothing else, but a torn write is possible.
+    for salt, key in (line.split() for line in lines if re.fullmatch(r"[0-9a-f]{32} [0-9a-f]{64}", line.strip())):
+        db = bytes(b ^ 0x3A for b in bytes.fromhex(salt)).hex()
+        if db in salts:
+            keys[db] = "x'" + key + "'"
+            found.add(db)
+    return found
+
+
 def capture_keys(db_storage: Path, wait_seconds: int = 600, keep_copy: bool = False) -> int:
     """Quit WeChat, open the re-signed copy under lldb, record each database's key by salt, restore WeChat.
 
@@ -369,7 +408,10 @@ def capture_keys(db_storage: Path, wait_seconds: int = 600, keep_copy: bool = Fa
     import tempfile
     import time
     from ...useful_tools import wechat as engine
-    salts = {engine.db_salt(p) for p in engine.message_dbs(db_storage)}
+    paths = _dbs(db_storage)
+    if not paths:
+        return 0
+    salts = {engine.db_salt(p) for p in paths}
     work = Path(tempfile.mkdtemp(prefix="co-wechat-"))
     os.chmod(work, 0o700)
     capture = work / "captured.txt"
@@ -393,12 +435,7 @@ def capture_keys(db_storage: Path, wait_seconds: int = 600, keep_copy: bool = Fa
         found = set()
         for _ in range(wait_seconds // 3):
             time.sleep(3)
-            for line in capture.read_text().splitlines() if capture.is_file() else []:
-                salt, _, key = line.partition(" ")
-                db = bytes(b ^ 0x3A for b in bytes.fromhex(salt)).hex()
-                if db in salts:
-                    keys[db] = "x'" + key + "'"
-                    found.add(db)
+            found |= merge_captured(keys, capture.read_text().splitlines() if capture.is_file() else [], salts)
             console.print(f"\r  {len(found)} of {len(salts)} databases", end="")
             if found >= salts:
                 break
@@ -417,7 +454,10 @@ def capture_keys(db_storage: Path, wait_seconds: int = 600, keep_copy: bool = Fa
         if not keep_copy and DEBUG_COPY.is_dir():
             import shutil
             shutil.rmtree(DEBUG_COPY, ignore_errors=True)
-    _save_key_map(keys)
+    before = len(salts & set(_key_map()))
+    _save_key_map(keys)  # merged into the saved map: earlier keys are kept (#3351)
+    total = len(salts & set(keys))
+    console.print(f"新抓到 {max(total - before, 0)} 个，共 {total} 个 / {len(salts)} 个数据库有密钥")
     if not found:
         console.print("[yellow]No keys appeared.[/yellow] The copy has to log in for WeChat to open its databases. "
                       "Run co wechat key capture again and log in on the window it opens.")
@@ -488,7 +528,11 @@ def recent(ctx: typer.Context, limit: int = typer.Option(20, "--limit", help="Ho
     KEY_DIR.mkdir(parents=True, exist_ok=True)
     LISTING.write_text(json.dumps({"at": time.time(), "chats": [r["username"] for r in rows]}))
     os.chmod(LISTING, 0o600)
-    console.print("\nNext: co wechat read 1  (a number above, or a name)")
+    # What this list could not see: databases with no key (e.g. history migrated after the last capture, #3351).
+    coverage = engine.message_coverage(db_storage)
+    console.print("\n" + engine.coverage_line(coverage))
+    console.print("Next: " + (engine.KEY_FIX + "  (unlock the databases above)" if coverage["skipped"]
+                              else "co wechat read 1  (a number above, or a name)"))
 
 
 def _who(db_storage: Path, who: str, known: dict) -> str | None:
@@ -506,10 +550,10 @@ def _who(db_storage: Path, who: str, known: dict) -> str | None:
 
 
 def _message_dbs(db_storage: Path) -> list:
-    return [c for c in (_open(p) for p in sorted((db_storage / "message").glob("*message_[0-9]*.db"))) if c]
+    return [c for c in (_open(p) for p in _dbs(db_storage)) if c]
 
 
-@wechat_app.command("read", epilog="Example:  co wechat read 1  |  co wechat read 妈妈 --limit 50")
+@wechat_app.command("read", cls=verbatim("co wechat read"))
 def read(who: str = typer.Argument(..., help="A number from co wechat, or a name"),
          limit: int = typer.Option(30, "--limit", help="How many recent messages")):
     """Show one chat's recent messages, oldest first. Read-only."""
@@ -532,7 +576,7 @@ def read(who: str = typer.Argument(..., help="A number from co wechat, or a name
     raise typer.Exit(1)
 
 
-@wechat_app.command("search", epilog="Example:  co wechat search 合同  |  co wechat search invoice --limit 50")
+@wechat_app.command("search", cls=verbatim("co wechat search"))
 def search(words: str = typer.Argument(..., help="Text to look for in messages"),
            limit: int = typer.Option(20, "--limit", help="How many results")):
     """Find text messages that contain the words, across your chats, newest first. Read-only."""
@@ -557,13 +601,57 @@ def search(words: str = typer.Argument(..., help="Text to look for in messages")
         console.print(f"No messages contain {words}.")
 
 
-@wechat_app.command("tables", epilog="Example:  co wechat tables")
-def tables():
-    """List each WeChat database with its tables and row counts, for raw access. Read-only."""
+@wechat_app.command("contacts", cls=verbatim("co wechat contacts"))
+def contacts(friends: bool = typer.Option(False, "--friends", help="List friends only"),
+             search: str = typer.Option("", "--search", help="Names, remarks, aliases or ids that contain this"),
+             limit: int = typer.Option(50, "--limit", help="How many to list"),
+             as_json: bool = typer.Option(False, "--json", help="One JSON object")):
+    """Count your WeChat contacts (friends, groups, accounts) and find one. Read-only."""
+    import json
     from ...useful_tools import wechat as engine
     db_storage = _ready()
+    conn = _open(db_storage / "contact" / "contact.db")
+    if conn is None:
+        console.print("[yellow]contact.db has no saved key.[/yellow] Run:  co wechat key capture")
+        raise typer.Exit(2)
+    rows = engine.contacts(conn, engine.owner_username(db_storage))
+    counts = {kind: sum(1 for row in rows if row["kind"] == kind) for kind in ("friend", "group", "account", "other")}
+    needle = search.casefold()
+    listed = [row for row in rows if (not friends or row["kind"] == "friend") and (not needle or any(
+        needle in row[field].casefold() for field in ("name", "remark", "nick_name", "alias", "username")))]
+    # Friends first, then the ones he named himself, then by name.
+    listed.sort(key=lambda row: (row["kind"] != "friend", not row["remark"], row["name"].casefold()))
+    shown = listed[:limit] if (friends or search) else []
+    if as_json:
+        typer.echo(json.dumps({"counts": counts, "matched": len(listed), "contacts": shown}, ensure_ascii=False))
+        return
+    say = lambda text: console.print(text, markup=False, highlight=False)  # noqa: E731
+    say(f"Friends {counts['friend']} · groups {counts['group']} · official accounts {counts['account']}"
+        f" · seen only in groups {counts['other']}")
+    for row in shown:
+        nick = f" ({row['nick_name']})" if row["remark"] and row["nick_name"] not in ("", row["remark"]) else ""
+        say(f"  {row['name']}{nick}  {row['kind']}  {row['username']}")
+    if len(listed) > len(shown) and shown:
+        say(f"  … {len(listed) - len(shown)} more: narrow with --search or raise --limit")
+    if not (friends or search):
+        say("Next: co wechat contacts --friends --search NAME")
+    elif shown:
+        say("Next: co wechat read NAME")
+    else:
+        say("No contact matches. Next: co wechat contacts --friends")
+
+
+@wechat_app.command("tables", cls=verbatim("co wechat tables"))
+def tables(as_json: bool = typer.Option(False, "--json", help="Print chat-database coverage as JSON: found, read, skipped, missing_keys")):
+    """List each WeChat database with its tables and row counts, then how many chat databases can be read. Read-only."""
+    import json
+    from ...useful_tools import wechat as engine
+    db_storage = _ready()
+    if as_json:
+        print(json.dumps(engine.message_coverage(db_storage), ensure_ascii=False))
+        return
     opened = 0
-    for path in engine.message_dbs(db_storage):
+    for path in _dbs(db_storage):
         conn = _open(path)
         if conn is None:
             console.print(f"[yellow]{path.name}[/yellow]: no key opens it yet (run: co wechat key capture)")
@@ -571,12 +659,16 @@ def tables():
         opened += 1
         listing = ", ".join(f"{name}({rows})" for name, rows in engine.tables(conn)) or "(no tables)"
         console.print(f"[bold]{path.name}[/bold]: {listing}")
+    coverage = engine.message_coverage(db_storage)
+    console.print("\n" + engine.coverage_line(coverage))
     if not opened:
         console.print("[yellow]No key opens any WeChat database yet.[/yellow] Run:  co wechat key capture")
         raise typer.Exit(2)
+    if coverage["skipped"]:
+        console.print("Next: " + engine.KEY_FIX)
 
 
-@wechat_app.command("decrypt", epilog="Example:  co wechat decrypt --out ~/wechat-plain")
+@wechat_app.command("decrypt", cls=verbatim("co wechat decrypt"))
 def decrypt(
     out: Path = typer.Option(Path("wechat-plain"), "--out", help="Directory to write plaintext SQLite copies into"),
 ):
@@ -586,7 +678,7 @@ def decrypt(
     db_storage = _ready()
     out.mkdir(parents=True, exist_ok=True)
     written = 0
-    for path in engine.message_dbs(db_storage):
+    for path in _dbs(db_storage):
         key = _key_for(path)
         try:
             plaintext = engine.decrypt_db(path, key) if key else None
@@ -603,7 +695,7 @@ def decrypt(
     raise typer.Exit(0 if written else 2)
 
 
-@wechat_app.command("export", epilog='Example:  co wechat export --db contact.db --table contact --format json --out contacts.json')
+@wechat_app.command("export", cls=verbatim("co wechat export"))
 def export(
     db: str = typer.Option(..., "--db", help="A database file name, as shown by: co wechat tables"),
     table: str = typer.Option(..., "--table", help="A table in that database, as shown by: co wechat tables"),
@@ -613,10 +705,9 @@ def export(
     """Writes one table from a WeChat database as JSON or Markdown to --out, or prints it. Reads WeChat only."""
     import json
     import sqlite3
-    from ...useful_tools import wechat as engine
 
     db_storage = _ready()
-    matches = [p for p in engine.message_dbs(db_storage) if p.name == db]
+    matches = [p for p in _dbs(db_storage) if p.name == db]
     if not matches:
         console.print(f"[yellow]No database named {db}.[/yellow] List them:  co wechat tables")
         raise typer.Exit(2)

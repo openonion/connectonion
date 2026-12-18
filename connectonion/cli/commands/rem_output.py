@@ -362,6 +362,8 @@ def render(value, command: str, *, failed: bool = False) -> str:
         text = _investigation_text(value, failed)
     else:
         title = 'co rem ' + ('status' if command == 'rem' else command.replace('-', ' '))
+        if command == 'collect' and isinstance(value, dict) and value.get('dry_run') and 'collection' in value:
+            value = {('listed_mail' if k == 'collection' else k): v for k, v in value.items()}
         if command in ('status', 'rem') and isinstance(value, dict):
             value = dict(value)
             if str(value.get('state', '')).startswith('Not started'):
@@ -559,7 +561,7 @@ def sync_summary(value, spell=lambda arguments: 'co rem ' + ' '.join(arguments))
     if tokens:
         lines.append(rem_look.section('Tokens', said(tokens)))
     record = run.get('id') or batch.get('id')
-    if record:
+    if record and value.get('record_kept', True):
         lines.append(rem_look.section('Full record', style.command(spell(['logs', record]))))
     outcome = str(value.get('outcome') or batch.get('outcome') or 'unknown').replace('_', ' ')
     title = style.heading('co rem sync') + (' — ' + style.error('needs attention')

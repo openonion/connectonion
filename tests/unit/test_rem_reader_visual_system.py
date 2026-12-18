@@ -23,11 +23,11 @@ from pathlib import Path
 from connectonion.rem.reader import TEMPLATE
 
 DOC = Path(__file__).resolve().parents[2] / 'docs' / 'cli' / 'rem-visual-system.md'
-FAMILIES = {'var(--font)', 'var(--mono)', 'inherit'}
+FAMILIES = {'var(--font)', 'var(--heading)', 'var(--mono)', 'inherit'}
 # The scale, smallest first. --s-meta is the caption step: axis ticks and badges, never a sentence or a cell.
-SCALE = {'--s-meta': '11px', '--s-ui': '13px', '--s-body': '15px', '--s-lead': '17px', '--s-title': '20px',
+SCALE = {'--s-meta': '11px', '--s-ui': '13px', '--s-body': '16px', '--s-lead': '18px', '--s-title': '20px',
          '--s-head': '24px', '--s-display': '44px'}
-LEADING = {'--lh-tight': '1.05', '--lh-head': '1.25', '--lh-ui': '1.4', '--lh-body': '1.55', '--lh-read': '1.7'}
+LEADING = {'--lh-tight': '1.05', '--lh-head': '1.25', '--lh-ui': '1.4', '--lh-body': '1.6', '--lh-read': '1.7'}
 # First match wins; a rule is filed under the first selector class that names a place.
 PLACES = (('projects', r'\.pd\b|\.pd-|\.pa\b|\.pa-|\.project-|\.projects-view|\.record-focus\.projects'),
           ('people', r'\.r4-people|\.people-|\.rhythm|\.person-|\.contact-|\.rh-'),
@@ -36,13 +36,14 @@ PLACES = (('projects', r'\.pd\b|\.pd-|\.pa\b|\.pa-|\.project-|\.projects-view|\.
           ('agenda', r'\.ag\b|\.ag-|\.agenda|\.cal-'),
           ('sessions', r'\.session'),
           ('today', r'\.today|\.q[a-z]+\b|\.night-|\.deal\b|\.morning|\.n3-'),
+          ('places', r'\.place\b|\.place-'),
           ('record', r'\.focus-|\.deep-|\.note\b|\.factlist|\.fact-|\.relation|\.evidence|\.memory-|\.cite\b'))
 # What is left to burn down, by place. Projects is done (#3096) and stays at zero. Lower a number in the
 # change that fixes its place; never raise one.
-CAPTION_ALLOWED = {'projects': 0, 'people': 10, 'organisations': 50, 'knowledge': 25, 'agenda': 10, 'sessions': 37,
+CAPTION_ALLOWED = {'projects': 0, 'places': 0, 'people': 10, 'organisations': 50, 'knowledge': 25, 'agenda': 10, 'sessions': 31,
                    'today': 23, 'record': 27, 'shared': 179}
-LEADING_ALLOWED = {'projects': 0, 'people': 10, 'organisations': 37, 'knowledge': 25, 'agenda': 8, 'sessions': 39,
-                   'today': 43, 'record': 34, 'shared': 151}
+LEADING_ALLOWED = {'projects': 0, 'places': 0, 'people': 10, 'organisations': 37, 'knowledge': 25, 'agenda': 8, 'sessions': 35,
+                   'today': 43, 'record': 34, 'shared': 144}
 
 
 def _rules(html=None):
@@ -102,7 +103,7 @@ def test_the_sheet_holds_the_written_scale_and_the_document_names_every_step():
     light, words = _sheet(), DOC.read_text(encoding='utf-8')
     assert {name: light[name] for name in light if name.startswith('--s-')} == SCALE
     assert {name: light[name] for name in light if name.startswith('--lh-')} == LEADING
-    for name in [*SCALE, *LEADING, '--font', '--mono', '--ink', '--grey', '--pencil', '--rule', '--well', '--paper',
+    for name in [*SCALE, *LEADING, '--heading', '--font', '--mono', '--ink', '--grey', '--pencil', '--rule', '--well', '--paper',
                  '--green', '--red', *(f'--heat-{n}' for n in range(5))]:
         assert name in light, name
         assert f'`{name}`' in words, f'{name} is in the sheet and not in the written system'

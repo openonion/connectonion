@@ -195,7 +195,7 @@ def test_scheduled_run_record_keeps_page_evidence_and_inspection_report(tmp_path
     assert record["pages"][0]["evidence"] == evidence
     assert "Inspected /mail/archive/2026-10.md" in record["pages"][0]["report"]
     from connectonion.rem.reader import snapshot
-    assert snapshot(root)["logs"][0]["pages"][0]["evidence"] == evidence
+    assert snapshot(root, local=True)["logs"][0]["pages"][0]["evidence"] == evidence
 
 
 def test_scheduled_investigation_failure_marks_background_attention(tmp_path, monkeypatch):
@@ -240,7 +240,7 @@ def test_manual_run_record_keeps_page_evidence_and_inspection_report(tmp_path):
         config["efforts"]["investigate"] if config["runner"] == "codex" else "")  # no effort is claimed for another harness
     assert record["report"] == "Inspected /work/reader/README.md"
     from connectonion.rem.reader import snapshot
-    assert snapshot(root)["logs"][0]["report"] == record["report"]
+    assert snapshot(root, local=True)["logs"][0]["report"] == record["report"]
 
 
 def test_an_unexpected_failure_keeps_its_traceback_in_the_run_record(tmp_path):

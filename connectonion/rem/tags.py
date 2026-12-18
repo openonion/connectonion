@@ -8,11 +8,37 @@ disagree with them. docs/cli/rem-tags.md is the contract.
 """
 
 import re
+import threading
 from collections import Counter
+from contextlib import contextmanager
+from pathlib import Path
 
 from .files import read_json, state_path, write_json
 
-TAG_KINDS = ("course", "team", "organisation", "project", "role", "topic", "place")
+TAG_KINDS = ("course", "team", "organisation", "project", "role", "topic", "place", "privacy")
+PRIVACY_LABELS = {"personal": "私人", "sensitive": "敏感"}
+PRIVATE = re.compile(r"[\[［]#?(personal|sensitive|private)[\]］]", re.I)
+COVER_SETS = {"all": (), "cover": ("sensitive",), "shared": ("sensitive",),
+              "public": ("personal", "sensitive"), "passages": ("personal", "sensitive")}
+
+
+def privacy_marks(text: str) -> set[str]:
+    return {"personal" if mark.lower() == "private" else mark.lower() for mark in PRIVATE.findall(text)}
+
+
+def keep_privacy(original: str, replacement: str) -> str:
+    """A computed replacement inherits the original line's privacy labels."""
+    for match in PRIVATE.finditer(original):
+        if not privacy_marks(match[0]) <= privacy_marks(replacement):
+            replacement += " " + match[0]
+    return replacement
+
+
+def privacy_level(text: str) -> str:
+    marks = privacy_marks(text)
+    return "sensitive" if "sensitive" in marks else "personal" if marks else ""
+
+
 # Kinds that name something: their evidence must contain the name.
 NAMED_KINDS = ("course", "team", "organisation", "project", "place")
 CATCH_ALL = {"misc", "general", "other", "workflow", "platform", "tools", "automation", "people", "contact", "work"}
@@ -32,7 +58,8 @@ SLUG = re.compile(r"[^\W_](?:[\w-]{0,38}[^\W_])?")
 def normalise(text: str) -> str:
     """`Capstone 9900` -> `capstone-9900`; `tag:COMP9900` -> `comp9900`. The session rule."""
     text = re.sub(r"^tag:", "", str(text).strip().lower())
-    return re.sub(r"-+", "-", re.sub(r"[\s_]+", "-", re.sub(r"[^\w\s-]", "", text))).strip("-")
+    slug = re.sub(r"-+", "-", re.sub(r"[\s_]+", "-", re.sub(r"[^\w\s-]", "", text))).strip("-")
+    return next((key for key, label in PRIVACY_LABELS.items() if label == slug), slug)
 
 
 def parse_line(value: str) -> list[dict]:
@@ -50,6 +77,30 @@ def page_tags(text: str) -> list[str]:
     """The slugs on a page, in page order; [] when it has no Tags line."""
     match = LINE.search(text)
     return [row["tag"] for row in parse_line(match[1])] if match else []
+
+
+# Where the owner reaches a person is a tag on them (#3687; owner, 2026-12-09: «来源应该合并到 tag 里面»), not a second
+# filter: People's chips and `tag:` search treat WeChat and Mail like any other tag. Derived at snapshot time, never
+# written to a page, and kept out of the graph (every person would hang off two hubs).
+CHANNELS = {"mail": "Mail", "wechat": "WeChat"}
+# The reader's own rule (facts().email): an address anywhere on the page.
+ADDRESS = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+
+
+def channel_tags(records: list[dict], chat: dict, idle) -> dict:
+    """Add `mail` / `wechat` to each person record's tags; {slug: people carrying it}. A page reaches the person by
+    mail when it has an address or mail counts, by WeChat when the night saw a chat or it is an address-book friend."""
+    counts = Counter()
+    for record in records:
+        if record["category"] != "people":
+            continue
+        reached = {"mail": bool(ADDRESS.search(record["text"]) or (record.get("mail") or {}).get("mails")),
+                   "wechat": record["path"] in chat or record["path"] in idle}
+        for slug in CHANNELS:
+            if reached[slug]:
+                record["tags"] = [*record["tags"], slug] if slug not in record["tags"] else record["tags"]
+                counts[slug] += 1
+    return dict(counts)
 
 
 def format_line(rows: list[dict]) -> str:
@@ -141,6 +192,8 @@ def entries(root) -> dict:
         slug = normalise(slug)
         if slug and resolve(found, slug) is None:
             found[slug] = {"label": slug, "kind": "topic", "aliases": []}
+    found.update({slug: {"label": label, "kind": "privacy", "aliases": []}
+                  for slug, label in PRIVACY_LABELS.items()})
     return found
 
 
@@ -148,8 +201,79 @@ def counts(texts) -> Counter:
     return Counter(tag for text in texts for tag in page_tags(text))
 
 
+# One page build reads the notebook and writes none of it. Tag nodes asked for the whole-notebook tag scans once
+# per tag page, each reading every page: with every WeChat friend on a page (~1.8k people, #3347) that doubled the
+# build. `held` keeps each scan's answer for one build only, so the long-running Host never serves a stale one.
+_LOCAL = threading.local()
+# Root spelling -> its resolution, so a build does not resolve it on every page read (#3523).
+_RESOLVED: dict = {}
+
+
+def _held_map() -> dict:
+    found = getattr(_LOCAL, "held", None)
+    if found is None:
+        found = _LOCAL.held = {}
+    return found
+
+
+def _root_key(root) -> str:
+    """The store key for one spelling of the notebook root, resolved once (#3523).
+
+    One `co rem status` reads the notebook ~39,000 times, and every read resolved the root
+    (realpath syscalls on each parent) only to look this key up. The spelling is stable within
+    a run, so the answer is kept; the map is bounded because a Host may name many notebooks.
+    """
+    text = str(root)
+    found = _RESOLVED.get(text)
+    if found is None:
+        found = str(Path(text).resolve())
+        if len(_RESOLVED) >= 64:
+            _RESOLVED.clear()
+        _RESOLVED[text] = found
+    return found
+
+
+def held_store(root) -> dict | None:
+    return _held_map().get(_root_key(root))
+
+
+def __getattr__(name: str):
+    if name == "_HELD":
+        return _held_map()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+@contextmanager
+def held(root):
+    mapping = _held_map()
+    key = _root_key(root)
+    outer = key in mapping
+    mapping.setdefault(key, {})
+    try:
+        yield
+    finally:
+        if not outer:
+            mapping.pop(key, None)
+
+
+def once(root, name: str, compute):
+    """`compute()`, or inside `held(root)` the answer this build already has."""
+    store = held_store(root)
+    if store is None:
+        return compute()
+    if name not in store:
+        store[name] = compute()
+    return store[name]
+
+
 def vocabulary(root, records=None) -> dict:
     """Every tag with its count over the pages: {slug: {label, kind, aliases, count}}."""
+    if records is None:
+        return once(root, "vocabulary", lambda: _vocabulary(root, None))
+    return _vocabulary(root, records)
+
+
+def _vocabulary(root, records) -> dict:
     from .files import Notebook
     if records is None:
         book = Notebook(root)
@@ -184,3 +308,117 @@ def item_tags(texts: dict, record: str, text: str) -> list[str]:
     linked = re.findall(r"\]\((?:\.\./)?((?:people|orgs)/[^)#\s]+\.md)\)", text)
     found = [tag for path in [record, *linked] for tag in page_tags(texts.get(path, ""))]
     return list(dict.fromkeys(found))
+
+
+def default_privacy(record: str, text: str) -> set[str]:
+    """Defaults are materialised once, so removing a chip is an owner decision."""
+    if record.startswith("devices/"):
+        return {"sensitive"}
+    if record.startswith("orgs/") and re.search(r"(?mi)^\s*[-*]\s*Kind\s*[:：]\s*personal\b", text):
+        return {"personal"}
+    if record.startswith("projects/"):
+        from .project_pages import private
+        if private(record, text):
+            return {"personal"}
+    return set()
+
+
+def page_privacy(record: str, text: str, *, legacy=False) -> set[str]:
+    if record.startswith("bots/"):
+        return set()
+    values = PRIVACY_LABELS.keys() & page_tags(text)
+    values.update(privacy_marks(text.partition("\n")[0]))
+    return values | default_privacy(record, text) if legacy else values
+
+
+def tag_rows(text):
+    line = LINE.search(text)
+    return parse_line(line[1]) if line else []
+
+
+def materialise_privacy(record, text, *, defaults):
+    title, sep, body = text.partition("\n")
+    marks = privacy_marks(title) if title.startswith("# ") else set()
+    values = marks | (default_privacy(record, text) if defaults else set())
+    if not values or record.startswith("bots/"):
+        return text
+    rows = tag_rows(text)
+    rows.extend({"tag": slug} for slug in sorted(values - set(page_tags(text))))
+    title = PRIVATE.sub("", title).rstrip()
+    return with_tags(title + (sep or "\n") + body, rows)
+
+
+def edit_tag(root, record, label, enabled, line=None):
+    from .files import Notebook, RemError, maintenance_lock
+    with maintenance_lock(root):
+        book = Notebook(root)
+        text = book.read(record)
+        slug = resolve(entries(root), label) or normalise(label)
+        if not SLUG.fullmatch(slug):
+            raise RemError("Choose a valid tag")
+        if line is not None:
+            if slug not in PRIVACY_LABELS or not line.strip() or text.splitlines().count(line) != 1:
+                raise RemError("Select one current line and a privacy tag")
+            cleaned = PRIVATE.sub(lambda m: "" if slug in privacy_marks(m[0]) else m[0], line).rstrip()
+            changed = cleaned + (" [#" + slug + "]" if enabled else "")
+            text = "\n".join(changed if row == line else row for row in text.split("\n"))
+        else:
+            if slug in PRIVACY_LABELS and record.startswith("bots/"):
+                raise RemError("Tag a line inside the Bot")
+            if slug in PRIVACY_LABELS:
+                migrate_privacy(root)
+                text = book.read(record)
+            rows = [row for row in tag_rows(text) if row["tag"] != slug]
+            if enabled:
+                rows.append({"tag": slug})
+            text = with_tags(text, rows)
+        book.write(record, text)
+        return {"tags": page_tags(text), "text": book.read(record)}
+
+
+PRIVACY_MIGRATION = "privacy-tags-v1.json"
+
+
+def migrated(root):
+    return state_path(root, PRIVACY_MIGRATION).is_file()
+
+
+def migrate_privacy(root):
+    """Run under the notebook maintenance lock. Journal originals before the first write."""
+    from .files import Notebook, RemError
+    path = state_path(root, PRIVACY_MIGRATION)
+    pending = path.with_suffix(".pending.json")
+    journal = read_json(pending, {})
+    if path.exists():
+        return []
+    book = Notebook(root)
+    if not journal:
+        originals = {}
+        for record in book.list():
+            before = book.read(record)
+            if materialise_privacy(record, before, defaults=True) != before:
+                originals[record] = before
+        journal = {"originals": originals}
+        write_json(pending, journal)
+    changed = []
+    for record, before in journal["originals"].items():
+        after = materialise_privacy(record, before, defaults=True)
+        if book.read(record) not in (before, after):
+            raise RemError(f"{record} changed during privacy migration; reconcile its edits first")
+        if book.write(record, after, migrating_privacy=True):
+            changed.append(record)
+    pending.replace(path)
+    return changed
+
+
+def undo_privacy_migration(root):
+    from .files import Notebook, RemError
+    path = state_path(root, PRIVACY_MIGRATION)
+    originals = read_json(path, {}).get("originals", {})
+    book = Notebook(root)
+    for record, before in originals.items():
+        if not book.exists(record) or book.read(record) not in (before, materialise_privacy(record, before, defaults=True)):
+            raise RemError(f"{record} changed after privacy migration; keep or reconcile its edits first")
+    changed = [record for record, before in originals.items() if book.write(record, before, migrating_privacy=True)]
+    path.unlink(missing_ok=True)
+    return changed

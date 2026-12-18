@@ -81,7 +81,7 @@ def reader(tmp_path, monkeypatch):
         page.on("pageerror", lambda error: errors.append(str(error)))
         context.route("http*://**/*", serve)
         page.goto(BASE)
-        page.locator(".night-card .count").wait_for()
+        page.locator("#main .todo-title h1").wait_for()
 
         def open_page(hash_, width=1440, language="zh", live=False):
             page.set_viewport_size({"width": width, "height": 900})
@@ -225,7 +225,7 @@ def test_org_record_has_no_today_projection(reader):
 # nothing to expand, each fact in one place. #3131 (2026-11-19): one line per fact, place and last contact in the
 # header's third line, and what is unknown in the card's tooltip, not a line of "not found".
 @pytest.mark.parametrize("width", [1440, 390])
-def test_profile_card_shows_every_known_fact_under_the_name_without_expanding(reader, width):
+def test_profile_card_leads_with_contacts_then_expands_to_every_known_fact(reader, width):
     open_page, _ = reader
     page = open_page("r=" + MARA.replace("/", "%2F"), width=width, language="en")
     page.evaluate("""() => {
@@ -242,6 +242,9 @@ def test_profile_card_shows_every_known_fact_under_the_name_without_expanding(re
     assert card.is_visible() and card.evaluate("n => !n.closest('details')")
     name, box = _box(page.locator(".person-head h1")), _box(card)
     assert name["y"] + name["height"] <= box["y"] < 844, "the card is under the name, on the first screen"
+    assert "Email" in card.inner_text() and "Phone" in card.inner_text()
+    assert "Signing entity" not in card.inner_text()
+    card.locator(".more-facts summary").click()
     labels = card.locator(".pc-k").all_inner_texts()
     for label in ["Email", "Phone", "GitHub", "Discord", "Signing entity", "How we know them", "First contact",
                   "Also known as", "Language"]:

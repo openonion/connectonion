@@ -1,4 +1,4 @@
-"""Kind first, then the name (owner, 2026-11-19, #3140): `co rem investigate person "Jalaj Jain"`. Invented data only."""
+"""Kind first, then the name (owner, 2026-11-19, #3140): `co rem investigate person "Mara Ostrowski"`. Invented data only."""
 import json
 
 import pytest

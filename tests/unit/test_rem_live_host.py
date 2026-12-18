@@ -32,6 +32,8 @@ def startup(monkeypatch):
     monkeypatch.setattr("connectonion.project.selected_identity_dir", lambda: identity)
     monkeypatch.setattr("connectonion.cli.co_ai.main._owner_invite_lock", lambda p: nullcontext())
     monkeypatch.setattr(live_host.time, "sleep", lambda seconds: None)
+    # Which launchd session runs the test is the machine's, not the test's: a Terminal is Aqua, an agent is Background.
+    monkeypatch.setattr(live_host, "launch_session", lambda: "Background")
     return identity
 
 
@@ -659,7 +661,114 @@ def test_the_upgrade_watch_keeps_looking_after_a_half_written_install(monkeypatc
             raise SyntaxError("half-written _version.py")
         done.set()
     monkeypatch.setattr(live_host, "notice_upgrade", notice)
+    monkeypatch.setattr(reader, "cached_page", lambda root, name: (None, False))
     start, stop = server._create_rem_upgrade_lifespan(tmp_path)
     asyncio.run(start())
     assert done.wait(2) and ticks[:2] == [tmp_path, tmp_path]
     asyncio.run(stop())
+
+
+def test_a_host_starts_building_the_remote_page_when_it_starts(monkeypatch, tmp_path):
+    """#3573: the saved shared.html lives in the OS temp folder, which macOS clears. A Host
+    that serves REM starts its build at startup, so the first remote open is not 'preparing'."""
+    import asyncio
+    import threading
+    from connectonion.network.host import server
+    spawned, done = [], threading.Event()
+    monkeypatch.setattr(reader.subprocess, "Popen", lambda args, **kw: spawned.append(args) or done.set())
+    start, stop = server._create_rem_upgrade_lifespan(tmp_path)
+    asyncio.run(start())
+    assert done.wait(5), "no build of the remote page was started"
+    asyncio.run(stop())
+    # The remote page and the full snapshot its pages are answered from (#3699).
+    assert {"remote", "full"} <= set(spawned[0]) and str(tmp_path) in spawned[0]
+    [thread.join(5) for thread in threading.enumerate() if thread.name == "rem-remote-prewarm"]
+
+
+def test_a_host_without_its_notebook_folder_starts_no_build(monkeypatch, tmp_path):
+    import asyncio
+    from connectonion.network.host import server
+    monkeypatch.setattr(reader.subprocess, "Popen", lambda *a, **k: pytest.fail("built a missing notebook"))
+    start, stop = server._create_rem_upgrade_lifespan(tmp_path / "missing")
+    asyncio.run(start())
+    asyncio.run(stop())
+
+
+def _background_host(startup, monkeypatch, session="Background"):
+    record = {"address": "owner", "pid": 42, "port": 5000, "command": "-m connectonion.cli.main ai",
+              "install": live_host._install(), **({"session": session} if session else {})}
+    write_json(startup / "rem-live-host.json", record)
+    monkeypatch.setattr(live_host, "_alive", lambda saved: True)
+    monkeypatch.setattr(live_host, "_busy", lambda directory: False)
+    monkeypatch.setattr(live_host, "_inside", lambda pid: False)
+    monkeypatch.setattr(live_host, "_upgrade", lambda *a, **k: None)
+    monkeypatch.setattr(reader, "host_online", lambda *a, **k: True)
+    return record
+
+
+@pytest.mark.parametrize("session", ["Background", None])
+def test_opening_from_the_owners_terminal_moves_a_background_host_into_his_session(startup, monkeypatch, session):
+    # #3305: an agent restarted the Host from a Background session, so macOS could not show the Keychain prompt.
+    # The owner opening REM from his own Terminal (Aqua) replaces it once; a record without the field counts as outside.
+    _background_host(startup, monkeypatch, session)
+    monkeypatch.setattr(live_host, "launch_session", lambda: "Aqua")
+    retired, started = [], []
+    monkeypatch.setattr(live_host, "_retire", lambda saved: retired.append(saved["pid"]))
+    monkeypatch.setattr(live_host, "_free", lambda port: True)
+    process = SimpleNamespace(pid=43, args=["python", "-m", "connectonion.cli.main", "ai", "--port", "5000"], poll=lambda: None)
+    monkeypatch.setattr(live_host, "_spawn", lambda directory, port=None: started.append(port) or process)
+    monkeypatch.setattr(live_host, "answers", lambda port, address: True, raising=False)
+    assert live_host.ensure_online("owner") is None
+    assert retired == [42] and started == [5000]
+    assert live_host.read_json(startup / "rem-live-host.json", {})["session"] == "Aqua"
+
+
+def test_a_host_already_in_the_owners_session_is_reused(startup, monkeypatch):
+    _background_host(startup, monkeypatch, "Aqua")
+    monkeypatch.setattr(live_host, "launch_session", lambda: "Aqua")
+    monkeypatch.setattr(live_host, "_retire", lambda saved: pytest.fail("moved a Host that was already in Aqua"))
+    monkeypatch.setattr(live_host, "_spawn", lambda *a, **k: pytest.fail("duplicate Host"))
+    assert live_host.ensure_online("owner") is None
+
+
+def test_an_agent_open_never_moves_the_host_and_a_busy_host_is_left_alone(startup, monkeypatch):
+    _background_host(startup, monkeypatch, "Background")
+    monkeypatch.setattr(live_host, "_retire", lambda saved: pytest.fail("an agent open moved the Host"))
+    monkeypatch.setattr(live_host, "_spawn", lambda *a, **k: pytest.fail("duplicate Host"))
+    assert live_host.ensure_online("owner") is None  # this open is Background itself: nothing to gain
+    monkeypatch.setattr(live_host, "launch_session", lambda: "Aqua")
+    monkeypatch.setattr(live_host, "_busy", lambda directory: True)
+    assert live_host.ensure_online("owner") is None  # unfinished work keeps the Host where it is
+
+
+@pytest.mark.parametrize("build", ["live", "file"])
+def test_manual_open_waits_for_the_installed_reader_build_when_a_page_is_saved(startup, monkeypatch, build):
+    root = startup / "rem"
+    from connectonion.rem.config import prepare
+    prepare(root)
+    reader._publish(root, {build: ({f"{build}.html": "Saved reader"}, "", 0)}, reader.reader_version(root))
+    queued = []
+    monkeypatch.setattr(live_host, "_upgrade", lambda *a, **k: live_host.REPLACE)
+    monkeypatch.setattr(reader, "owner_changed", lambda path: queued.append(path) or True)
+    monkeypatch.setattr(live_host, "_renew", lambda *a, **k: pytest.fail("restarted before reader preparation"))
+    result = live_host.ensure_online("owner")
+    assert isinstance(result, live_host.Notice)
+    assert queued == [root]
+
+
+def test_scheduled_handoff_waits_for_approval_and_verifies_same_port(startup, monkeypatch):
+    decisions = iter((live_host.BUSY, live_host.REPLACE, live_host.REPLACE))
+    restarted = []
+    write_json(startup / "rem-live-host.json", {"address": "owner", "pid": 12, "port": 18765})
+    monkeypatch.setattr(live_host, "_upgrade", lambda *a, **k: next(decisions))
+
+    def renew(directory, saved, address, **kwargs):
+        restarted.append(saved["port"])
+        return SimpleNamespace(pid=13, args=["co", "ai", "--port", "18765"])
+
+    monkeypatch.setattr(live_host, "_renew", renew)
+    monkeypatch.setattr(live_host, "answers", lambda port, address: port == 18765 and address == "owner")
+    assert live_host.renew_idle(directory=startup) == "busy"
+    assert restarted == []
+    assert live_host.renew_idle(directory=startup) == "restarted"
+    assert restarted == [18765]

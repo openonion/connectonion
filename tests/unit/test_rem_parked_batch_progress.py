@@ -137,3 +137,52 @@ def test_status_says_the_progress_was_not_saved_and_why(notebook, monkeypatch):
     assert "read again" in state and "not read since" not in state
     status = CliRunner().invoke(app, ["rem", "--root", str(notebook), "status"])
     assert "progress was not saved" in status.output, status.output
+
+
+def test_parked_wechat_review_keeps_the_original_after_task_cleanup(notebook):
+    path = state_path(notebook, "tasks/first/wechat-originals.json")
+    message = {"role": "other", "source": "wechat:123456abcdef", "timestamp": FIRST, "text": "Original"}
+    write_json(path, [message])
+    items = [{"role": "extract", "source": "wechat", "sources": [message["source"]], "text": "Digest"},
+             {"role": "original_evidence", "source": "investigation:original-evidence", "file": str(path)}]
+    material = native._batch_material({"operation": "batch"}, items)
+    refusals.remember_refusal(notebook, WREN, [message["source"]], "timeout", stage="parked", material=material)
+    path.unlink()
+    prepared = service_retry(notebook, refusals.refused_for(notebook, WREN))
+    assert prepared["material"] == [message]
+
+
+def test_old_parked_chat_reopens_only_its_originals(notebook, monkeypatch):
+    from connectonion.rem import chat
+
+    message = {"role": "other", "source": "wechat:123456abcdef", "timestamp": FIRST, "text": "Original"}
+    items = [{"role": "extract", "source": "wechat", "sources": [message["source"]], "text": "Digest"},
+             {"role": "original_evidence", "source": "investigation:original-evidence",
+              "file": str(notebook / "gone" / "wechat-originals.json")}]
+    monkeypatch.setattr(service, "subscriptions", lambda root: {"wechat": {"enabled": True, "consented": True}})
+    monkeypatch.setattr(chat, "wechat_window", lambda sub, start: [message, {**message, "source": "wechat:000000000000"}])
+    assert service_retry(notebook, {"material": items})["material"] == [message]
+    # A refusal after recovery can leave both the old pointer and the newly read rows.
+    assert service_retry(notebook, {"material": [*items, message]})["material"] == [message]
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_incomplete_wechat_retry_stays_pending(notebook, monkeypatch, enabled):
+    from connectonion.rem import chat
+
+    ids = ["wechat:123456abcdef", "wechat:000000000000"]
+    items = [{"role": "extract", "source": "wechat", "sources": ids, "text": "Digest"},
+             {"role": "original_evidence", "source": "investigation:original-evidence",
+              "file": str(notebook / "gone" / "wechat-originals.json")}]
+    refusals.remember_refusal(notebook, WREN, ids, "timeout", stage="parked", material=items)
+    entry = refusals.refused_for(notebook, WREN)
+    monkeypatch.setattr(service, "subscriptions", lambda root: {"wechat": {"enabled": enabled, "consented": True}})
+
+    def incomplete(sub, start):
+        assert enabled, "A disabled source must never be read"
+        return [{"role": "other", "source": ids[0], "timestamp": FIRST, "text": "Only one available"}]
+
+    monkeypatch.setattr(chat, "wechat_window", incomplete)
+    with pytest.raises(RemError, match="missing original"):
+        service_retry(notebook, entry)
+    assert refusals.refused_for(notebook, WREN) == entry

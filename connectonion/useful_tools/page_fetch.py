@@ -59,7 +59,16 @@ def _check_public(url: str) -> None:
     host = (parsed.hostname or "").lower()
     if parsed.scheme not in ("http", "https") or not host:
         raise FetchError(f"Only http and https URLs can be fetched, not {url!r}.")
-    if "." not in host and not host.startswith("["):
+    # urlparse() removes the brackets around an IPv6 literal, and a public
+    # IPv6 address has no dot. Recognise the literal here; the private-address
+    # check below is what decides whether it may actually be fetched.
+    ipv6_literal = False
+    if ":" in host:
+        try:
+            ipv6_literal = ipaddress.ip_address(host).version == 6
+        except ValueError:
+            pass
+    if "." not in host and not ipv6_literal and not host.startswith("["):
         raise FetchError(f"{host} is not a public host name.", "Local pages: use curl through bash.")
     try:
         addresses = _resolve(host)

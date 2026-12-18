@@ -10,6 +10,7 @@ Tests cover:
 """
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -134,6 +135,27 @@ class TestSkillsLink:
         assert (mine / "SKILL.md").read_text() != "my own version"
 
     @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    def test_the_next_command_repairs_a_link_left_by_a_deleted_venv(self, targets, tmp_path, monkeypatch, capsys):
+        """co init from a throwaway venv took the links; deleting the venv must not leave them broken (#2390)."""
+        bundled = tmp_path / "bundled"
+        source = bundled / "silver-fox"
+        source.mkdir(parents=True)
+        (source / "SKILL.md").write_text("Bundled instructions", encoding="utf-8")
+        monkeypatch.setattr(skills_commands, "BUNDLED_SKILLS", bundled)
+        venv_copy = tmp_path / "throwaway-venv/site-packages/connectonion/useful_skills/silver-fox"
+        venv_copy.mkdir(parents=True)
+        (venv_copy / "SKILL.md").write_text("venv instructions", encoding="utf-8")
+        link = targets[0] / "silver-fox"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(venv_copy, target_is_directory=True)
+        shutil.rmtree(tmp_path / "throwaway-venv")
+
+        assert skills_commands.link_missing() == ["silver-fox", "silver-fox"]
+
+        assert (link / "SKILL.md").read_text(encoding="utf-8") == "Bundled instructions"
+        assert capsys.readouterr().out == ""
+
     def test_repairs_a_dangling_symlink_from_a_removed_install(self, targets, tmp_path):
         """An upgrade that moves the package must not leave a dangling link."""
         stale_source = tmp_path / "old-install" / "co-browser"
@@ -206,3 +228,59 @@ def test_a_tool_that_is_not_installed_is_never_created(capsys):
     assert (claude / "skills" / "co-browser" / "SKILL.md").exists()
     assert not (Path.home() / ".codex").exists()
     assert "no .codex, skipped" in capsys.readouterr().out
+
+
+def test_discord_skill_ships_links_and_is_discoverable(targets):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+    import json
+
+    runner = CliRunner()
+    assert "co-discord" in bundled_names()
+    for _ in range(2):
+        result = runner.invoke(app, ["skills", "link", "--only", "co-discord"])
+        assert result.exit_code == 0, result.output
+        assert "--force" not in result.stdout
+    for root in targets:
+        assert [p.name for p in root.iterdir()] == ["co-discord"]
+        skill = (root / "co-discord" / "SKILL.md").read_text()
+        assert "Discord" in parse_frontmatter(skill)["description"]
+        assert "co discord inbox --dm" in skill
+        assert "co discord receive" in skill
+    found = runner.invoke(app, ["skills", "discover", "--no-save", "--json"])
+    assert {s["source"] for s in json.loads(found.stdout)["skills"] if s["name"] == "co-discord"} == {"codex", "claude"}
+
+
+def test_unknown_skill_selection_writes_nothing(targets):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+
+    result = CliRunner().invoke(app, ["skills", "link", "--only", "../bad"])
+    assert result.exit_code == 2
+    assert all(not p.exists() for p in targets)
+
+
+def test_copy_discord_uses_same_skill_as_link(tmp_path, monkeypatch):
+    from connectonion.cli.commands.copy_commands import handle_copy
+
+    monkeypatch.chdir(tmp_path)
+    handle_copy(["co-discord"])
+    source = BUNDLED_SKILLS / "co-discord" / "SKILL.md"
+    assert (tmp_path / ".co/skills/co-discord/SKILL.md").read_bytes() == source.read_bytes()
+
+
+def test_list_does_not_call_permission_warnings_broken_links(monkeypatch, capsys):
+    from importlib import import_module
+
+    skills = import_module("connectonion.useful_plugins.skills")
+
+    monkeypatch.setattr(skills, "_discover_all_skills", lambda: [])
+    monkeypatch.setattr(skills, "find_skill_problems", lambda: [
+        ("claude-user", "demo", "Claude Code allowed-tools permissions are not auto-approved by ConnectOnion"),
+        ("user", "missing", "broken symlink"),
+    ])
+    skills_commands.handle_skills_list()
+    output = capsys.readouterr().out
+    assert "2 skill warnings" in output
+    assert "2 broken link" not in output
+    assert "allowed-tools" in output and "broken symlink" in output

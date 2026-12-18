@@ -228,6 +228,7 @@ _CO_PATH_EFFECTS = {
     ("gcalendar", "update"): ("external_effect", "ask", "updating an event notifies everyone invited to it"),
     ("outlook", "calendar", "update"): ("external_effect", "ask", "updating an event notifies everyone invited to it"),
     ("outlook", "calendar", "teams"): ("external_effect", "ask", "a Teams meeting invites other people"),
+    ("teams", "send"): ("external_effect", "ask", "sending a Teams message requires human approval"),
     ("youtube", "put"): ("publication", "ask", "uploading a video publishes it"),
     ("youtube", "update"): ("publication", "ask", "changing a published video requires human approval"),
     ("gmail", "draft", "send"): ("external_effect", "ask", "sending mail requires human approval"),
@@ -1160,14 +1161,16 @@ _WHY_AND_INSTEAD = {
         "the policy allows it inside the workspace.",
     ),
     "command": (
-        "nothing classifies it as verification or as read-only, and nothing has "
-        "granted it. `sed` and `awk` land here on purpose: they take a program, "
-        "so they are execution, not reading",
-        "For inspecting a file or output, `head`, `tail`, `cat`, `grep`, `wc`, "
-        "`cut`, `sort`, `uniq` and `jq` all run without a grant, and "
-        "`read_file(limit=, offset=)` is better than any of them. For anything "
-        "else, name the goal rather than trying a different command that does "
-        "the same thing.",
+        "it could not be judged safe: it does not parse, a `find` flag makes it "
+        "delete or execute (-delete, -exec, -execdir, -ok), a file it writes "
+        "depends on a variable or substitution, or it is a chat-channel turn "
+        "and nothing granted it. Ordinary shell commands run without a grant",
+        "Spell the path out literally instead of building it from a variable, "
+        "or search with `find` without those flags. For inspecting a file or "
+        "output, `head`, `tail`, `cat`, `grep`, `wc`, `cut`, `sort`, `uniq` and "
+        "`jq` all run without a grant, and `read_file(limit=, offset=)` is "
+        "better than any of them. For anything else, name the goal rather than "
+        "trying a different command that does the same thing.",
     ),
     "unknown": (
         "the tool is not one the policy knows, so it never runs silently",
@@ -1449,6 +1452,7 @@ _SPECIAL_OF_EFFECT = {
 _OWNER_ACCOUNT_SENDS = {
     "Gmail": {"send", "reply"},
     "Outlook": {"send", "reply"},
+    "Teams": {"send_message"},
     "GoogleCalendar": {"create_event", "create_meet", "update_event", "delete_event"},
     "MicrosoftCalendar": {"create_event", "create_teams_meeting", "update_event", "delete_event"},
 }
@@ -1463,6 +1467,7 @@ _CO_SPECIAL_PATHS = {
     ("gmail", "draft", "send"): "as_owner",
     ("outlook", "send"): "as_owner",
     ("outlook", "reply"): "as_owner",
+    ("teams", "send"): "as_owner",
     ("gcalendar", "create"): "as_owner",
     ("gcalendar", "update"): "as_owner",
     ("gcalendar", "delete"): "as_owner",

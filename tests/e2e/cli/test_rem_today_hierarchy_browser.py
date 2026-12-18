@@ -61,6 +61,26 @@ def test_the_rails_numbers_are_worded_controls(today, size):
     assert "approve" not in others.inner_text().lower()
 
 
+def _raise(page, path):
+    """Open one summary row: Today's top is a list now (owner, 2026-11-29), and a row's thread and draft open beside
+    it in a drawer, one at a time. A face or a row both open the same drawer, so the one already open is closed first."""
+    detail = page.locator("#today-detail .qcard")
+    if detail.count() and detail.get_attribute("data-path") == path:
+        return detail
+    if page.locator("#today-detail .qclose").count():
+        page.locator("#today-detail .qclose").click()
+        page.wait_for_function("() => !document.getElementById('today-detail')")
+    page.locator(f'.today-row[data-path="{path}"] .today-row-open').click()
+    card = page.locator("#today-detail .qcard")
+    card.wait_for()
+    assert card.get_attribute("data-path") == path
+    return card
+
+
+def _paths(page):
+    return [row.get_attribute("data-path") for row in page.locator(".today-brief .today-row[data-path]").all()]
+
+
 @pytest.mark.parametrize("size", SIZES)
 def test_the_header_and_the_badge_say_the_same_number_and_the_people_are_a_subset_in_words(today, size):
     page, _, _ = today
@@ -69,8 +89,8 @@ def test_the_header_and_the_badge_say_the_same_number_and_the_people_are_a_subse
     people = page.locator(".deal").count()
     assert mine and people
     badge = page.locator("#nav .n.waiting" if size[0] > 640 else "#tabbar .tab .n")
-    assert int(page.locator(".night-card .count").inner_text()) == int(badge.inner_text()) == mine
-    line = page.locator(".night-card .count-line")
+    assert int(page.locator("#main .count-line .count").inner_text()) == int(badge.inner_text()) == mine
+    line = page.locator("#main .count-line")
     assert line.locator(".count-words").inner_text() == "things waiting on you"
     assert line.locator(".count-words").is_visible()       # a phone says what the number counts, too
     assert "Start with" not in line.inner_text()  # the faces say where to start (#2994)
@@ -89,34 +109,38 @@ def test_every_card_has_one_primary_and_the_three_closes_are_words_without_a_hov
     _phone(page, size)
     page.evaluate(LIVE, isolated_context=False)
     page.mouse.move(1, size[1] - 1)
-    cards = page.locator(".today-brief .qcard")
-    assert cards.count() >= 3
-    for i in range(cards.count()):
-        page.locator(".deal").nth(i).click()
+    rows = page.locator(".today-brief .today-row")
+    assert rows.count() >= 3
+    for path in _paths(page):
+        card = _raise(page, path)
         page.mouse.move(1, size[1] - 1)
-        card = page.locator(".today-brief .qcard.focal")
-        assert len(_primaries(card)) == 1, (i, _primaries(card))
+        assert len(_primaries(card)) == 1, (path, _primaries(card))
         line = card.locator(".qitem").first.locator(".handoff-line")
         for word in ("Mark done", "Not now", "Ignore"):
-            assert line.get_by_role("button", name=word, exact=True).is_visible(), (i, word)
+            assert line.get_by_role("button", name=word, exact=True).is_visible(), (path, word)
         # The hand-offs stay visible words (D-100); only the talk folds under a worded More, never a bare glyph.
         for word in ("Hand to Codex", "Hand to Claude"):
-            assert line.get_by_role("button", name=word, exact=True).is_visible(), (i, word)
+            assert line.get_by_role("button", name=word, exact=True).is_visible(), (path, word)
         assert line.locator(":scope > .strip-more").inner_text() == "Show more"
 
 
 def test_the_reply_card_leads_with_send(today):
     page, _, _ = today
     page.evaluate(DRAFT, True, isolated_context=False)
-    card = page.locator(".today-brief .qcard.focal")
+    _phone(page, (1440, 900))
+    card = _raise(page, "people/ines-halvorsen.md")
     assert _primaries(card) == ["Send"]
 
 
-def test_a_card_with_nothing_else_to_do_leads_with_mark_done_in_bold(today):
+def test_a_row_with_nothing_else_to_do_leads_with_mark_done_in_bold(today):
+    """One opens at a time now, so each row's own strip is read under the list, not all cards at once."""
     page, _, _ = today
     page.evaluate(LIVE, isolated_context=False)
-    leads = page.evaluate("""() => [...document.querySelectorAll('.qcard .strip-lead')].map(node =>
-      [node.textContent.trim(), Number(getComputedStyle(node).fontWeight)])""", isolated_context=False)
+    leads = []
+    for path in _paths(page):
+        _raise(page, path)
+        leads += page.evaluate("""() => [...document.querySelectorAll('#today-detail .qcard .strip-lead')].map(node =>
+          [node.textContent.trim(), Number(getComputedStyle(node).fontWeight)])""", isolated_context=False)
     assert leads and all(weight >= 600 for _, weight in leads), leads
     assert {text for text, _ in leads} <= {"Mark done", "Hand to Codex"}
 
@@ -125,7 +149,7 @@ def test_on_a_phone_the_closes_are_one_line_and_no_glyph_stands_alone(today):
     page, _, _ = today
     _phone(page, (390, 844))
     page.evaluate(LIVE, isolated_context=False)
-    card = page.locator(".today-brief .qcard.focal")
+    card = _raise(page, _paths(page)[0])
     line = card.locator(".qitem").first.locator(".handoff-line")
     tops = [round(button.bounding_box()["y"]) for button in line.locator(":scope > :is(.strip-done, .strip-later, .strip-ignore)").all()]
     assert len(tops) == 3 and max(tops) - min(tops) <= 4, tops            # the three closes are the first line
@@ -183,11 +207,11 @@ def test_a_held_reply_leaves_the_count_the_badge_and_the_waiting_rows_together(t
     page.evaluate(DRAFT, True, isolated_context=False)
     page.evaluate("() => { REM.drafts[0].status = 'held'; threadEntries.cached = null; render(); }", isolated_context=False)
     badge = int(page.locator("#nav .n.waiting").inner_text())
-    assert int(page.locator(".night-card .count").inner_text()) == badge
+    assert int(page.locator("#main .count-line .count").inner_text()) == badge
     page.evaluate("location.hash = '#view=open'", isolated_context=False)
-    band = page.locator(".task-band").filter(has=page.get_by_role("heading", name="Waiting on you")).first
-    band.wait_for()
-    assert band.locator("ul.threads > li").count() == badge
+    open_view = page.locator(".bau-open")
+    open_view.wait_for()
+    assert open_view.locator("ul.threads > li").count() == badge
 
 
 def test_a_refused_mark_in_close_all_keeps_undo_for_the_saved_ones_and_never_says_saved(today):
@@ -210,7 +234,9 @@ def test_show_more_closes_on_escape_and_when_a_talk_is_chosen(today):
     page, _, answers = today
     answers["/rem/talk"] = [(200, {"id": "a" * 32, "agent": "codex", "state": "idle", "about": {"key": "x"}, "turns": []})] * 3
     page.evaluate(LIVE, isolated_context=False)
-    row = page.locator(".today-brief .qcard.focal .qitem").first
+    _phone(page, (1440, 900))
+    _raise(page, _paths(page)[0])
+    row = page.locator("#today-detail .qcard .qitem").first
     row.locator(".strip-more").click()
     assert page.locator("#item-context").evaluate("node => node.open")
     page.keyboard.press("Escape")
@@ -227,6 +253,38 @@ def test_with_nothing_waiting_on_you_the_header_never_names_people(today):
     # Faces still dealt, but nothing of theirs is waiting on you: the zero branch must not name people.
     page.evaluate("() => { threadCounts = () => ({mine: 0, theirs: 0, other: 0, quiet: 0, open: 0}); render(); }", isolated_context=False)
     assert page.locator(".deal").count() > 0
-    line = page.locator(".night-card .count-line")
+    line = page.locator("#main .count-line")
     assert line.inner_text().split("\n") == ["0", "Nobody is waiting on you today."]
     assert "Start with" not in line.inner_text()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_single_reply_has_visible_item_actions_and_outlook_mark(today, width):
+    page, requests, _ = today
+    page.set_viewport_size({"width": width, "height": 900})
+    _phone(page, (width, 900))
+    page.evaluate(DRAFT, True, isolated_context=False)
+    card = _raise(page, "people/ines-halvorsen.md")
+    footer = card.locator(".draft-triage")
+    for name in ("Mark done", "Not now", "Ignore", "Hand to Codex", "Hand to Claude Code"):
+        assert footer.get_by_role("button", name=name, exact=True).is_visible()
+    closes = [footer.locator(cls).bounding_box() for cls in (".strip-done", ".strip-later", ".strip-ignore")]
+    agents = [footer.locator(f'[data-agent="{agent}"]').bounding_box() for agent in ("codex", "claude")]
+    context = footer.locator(".strip-more").bounding_box()
+    for row in (closes, agents):
+        assert len({box["y"] for box in row}) == 1
+        assert all(left["x"] + left["width"] + 4 <= right["x"] for left, right in zip(row, row[1:]))
+    assert max(box["y"] + box["height"] for box in closes) + 4 <= agents[0]["y"]
+    assert max(box["y"] + box["height"] for box in agents) + 4 <= context["y"]
+    assert footer.locator("button").evaluate_all("""nodes => nodes.every(n =>
+        ['marginTop','marginBottom','marginLeft','marginRight'].every(k => parseFloat(getComputedStyle(n)[k]) >= 0))""")
+    logo = card.locator(".mail-head").get_by_role("img", name="Outlook reply")
+    assert logo.is_visible()
+    assert "data:image/svg+xml" in logo.evaluate("el => getComputedStyle(el).backgroundImage")
+    footer.get_by_role("button", name="Not now").click()
+    assert all(" · " in text for text in footer.locator(".later-choice").all_inner_texts())
+    footer.get_by_role("button", name="Cancel").click()
+    assert footer.get_by_role("button", name="Not now").evaluate("el => el === document.activeElement")
+    assert not any(path in ("/rem/draft", "/rem/task") and body for path, body in requests)
+    # The list above is the index now: no ‹ 1 / 2 › pager inside the detail (owner, 2026-11-29).
+    assert card.locator(".qnav").count() == 0

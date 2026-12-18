@@ -30,6 +30,7 @@ the `co email` exception). The output still carries the recovery step; read it.
 | `co outlook` | the user's **personal Outlook** | same, on the Microsoft account |
 | `co email` | the **agent's own** address (`*@mail.openonion.ai`) | "send from the agent", "what did the agent receive" |
 | `co gdrive` | the user's **Google Drive** | "my files", "that doc" |
+| `co onedrive` | a **OneDrive / SharePoint folder shared by link** | "put this PDF in the folder they sent", "what is in that SharePoint link" |
 | `co outlook calendar` | the user's **Outlook calendar** | "my meetings", "am I free", "book a Teams call" (Google: `co gcalendar`) |
 
 When both mail accounts are connected and the request is ambiguous, ask which one
@@ -50,9 +51,51 @@ co gmail sent -n 20
 ```bash
 co outlook                   # bare command = inbox
 co outlook inbox -n 25 -u
+co outlook folders --mailbox quotes@example.com --json
+co outlook inbox --mailbox quotes@example.com --folder "Inbox/Quotes" --since 1d --json
+co outlook read ID --mailbox quotes@example.com --json
+co outlook download ID --mailbox quotes@example.com --dir ./samples
 co outlook read 3 --listing <listing-id>            # same token rule as Gmail
 co outlook search "invoice" -n 20
 co outlook sent -n 20
+```
+
+A second Microsoft account (another tenant) sits beside the default one:
+
+```bash
+co auth microsoft --add                          # keeps the current default
+co outlook accounts                              # * marks the default
+co outlook --account sam@partner.example inbox   # --account goes before the command
+co outlook accounts default sam@partner.example
+co outlook accounts remove sam@partner.example
+```
+
+Outlook as an inbox, like `co telegram listen`: one JSON line per new email, read-only in Outlook.
+
+```bash
+co outlook listen                                  # background; CO_OUTLOOK_MAILBOX=quotes@example.com for a shared box
+co outlook receive -t 60                           # next email as JSON; exit 124 if none
+co outlook reply ID "Thanks, quote attached"       # also marks the listened email done
+co outlook done ID                                 # handled without a reply
+co outlook ls                                      # queued, not taken
+co outlook log --since 7d
+co outlook check
+```
+
+`CO_OUTLOOK_FROM=a@x.com,b@y.com` keeps only those senders and then also reads Junk Email.
+
+Shared Outlook reads need delegated folder access and `co auth microsoft --read-only`.
+Use the same mailbox on each call. A folder or mailbox window reads every page unless
+you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
+by immutable ID. Never advance a checkpoint on errors.
+
+Drive beyond one page, by type, folder or owner, with checksums; and who can open a file:
+
+```bash
+co gdrive list --all --type pdf --in <folder-id> --mine --json   # md5/sha256 on every line
+co gdrive verify ./exports/*.pdf --in <folder-id>                # on_drive, differs or missing
+co gdrive access <file-id>                                       # who can open it
+co gdrive share <file-id> sam@example.com --role reader          # changes access; asks Drive to email them
 ```
 
 Gmail search takes full Gmail query syntax (`from:`, `subject:`, `after:2026/07/01`,
@@ -142,12 +185,16 @@ when output is piped; it is part of the CLI contract.
 ```bash
 co gmail send bob@example.com "Subject" "Body text"
 co gmail reply 18f2c9d0a1b2c3d4 "Sounds good, see you then."
+co gmail reply 18f2c9d0a1b2c3d4 "Signed copy attached." --cc sam@example.com --attach signed.pdf
+co gmail reply 18f2c9d0a1b2c3d4 "Draft for review" --draft   # unsent, in the thread
 co gmail send bob@example.com "Report" - < body.md      # '-' body reads stdin
 co gmail send bob@example.com "Invoice" "Attached." --cc a@x.com --attach invoice.pdf
 ```
 
-`--cc`, `--bcc` and `--attach/-a` (repeatable) work on **both** `co gmail send` and
-`co outlook send`. Attachments are checked before the send: a missing file or a set
+`--cc`, `--bcc` and `--attach/-a` (repeatable) work on `co gmail send`, `co gmail reply`
+and `co outlook send`. `co gmail reply --all` keeps everyone on the original, and
+`--draft` saves the reply unsent in its thread for `draft review` / `send`. Gmail has
+no `--at`: the draft is the hold. Attachments are checked before the send: a missing file or a set
 over the size limit (Gmail 25MB, Outlook 3MB) exits `1` without sending.
 
 `co outlook reply` takes `--cc` / `--bcc` too, and the reply stays in its thread —

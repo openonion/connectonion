@@ -19,9 +19,132 @@ no `AsyncClient`, and every remote agent call crashed.
   overflow the OIP frame limit. If a target read fails, the command says
   "nothing was written" and stops before loading any cookies ([#2887](https://github.com/openonion/connectonion/issues/2887)).
 
-## Current preview
+## Current release
 
-Release candidate **1.9.7rc8**: rc7's reworded topic link reviews no longer re-ask the stored ones; the stale path questions migrate to page titles ([#3292](https://github.com/openonion/connectonion/pull/3292)). See [1.9.7rc8 notes](releases/1.9.7rc8.md).
+Stable **1.9.8** is the default production channel. REM is organised around To-do, Bots and Memory, Bots keep their
+conversations and Tasks keep their answers, and REM reads WeChat, mail and Discord more carefully. Trust, upgrades and
+the file and shell tools are fixed. See [1.9.8 notes](releases/1.9.8.md) and the
+[GitHub release](https://github.com/openonion/connectonion/releases/tag/v1.9.8).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.8'
+```
+
+## Previous stable
+
+Stable **1.9.7** ([notes](releases/1.9.7.md)): REM's redesigned reader, a context-flow policy per counterpart, and a
+Host that answers through Claude Code.
+
+## Candidates for 1.9.9
+
+Preview **1.9.9a1** adds the planned 1.9.9 connector features: Outlook shared mailboxes with a read-only sign-in,
+several Microsoft accounts, OneDrive links, WhatsApp groups by name, mentions and voice notes, Google Drive checks and
+sharing, and Google Sheets rows ([#3786](https://github.com/openonion/connectonion/issues/3786)). [Preview notes](releases/1.9.9a1.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a1'
+```
+
+## Candidates for 1.9.8
+
+Preview **1.9.8a26** shows WeChat collection progress and keeps distinct messages that share a local number. [Preview notes](releases/1.9.8a26.md).
+
+Preview **1.9.8a25** lets REM finish a citation review when the original message contains a blank line. [Preview notes](releases/1.9.8a25.md).
+
+Preview **1.9.8a24** preserves completed REM reviews during Codex archive delays and keeps original WeChat messages available for a retry. [Preview notes](releases/1.9.8a24.md).
+
+Preview **1.9.8a23** lets you search the REM Bot list, see which Bot needs an answer and keep a draft in each chat. [Preview notes](releases/1.9.8a23.md).
+
+Preview **1.9.8a22** helps REM resume WeChat catchup on an existing contact and count compressed Codex sessions once. [Preview notes](releases/1.9.8a22.md).
+
+Preview **1.9.8a21** adds offline Discord DM search, opt-in history import and bot-based server administration. Discord may terminate accounts for personal automation. [Preview notes](releases/1.9.8a21.md).
+
+Preview **1.9.8a20** lets REM finish an investigation when a cited message contains double quotes. [Preview notes](releases/1.9.8a20.md).
+
+Preview **1.9.8a19** keeps answers with the Task that asked. Review a Bot’s reply and its attachments in the conversation. [Preview notes](releases/1.9.8a19.md).
+
+Preview **1.9.8a18** checks selected devices overnight. REM Bots keep their conversations, privacy follows tags, and page updates preserve earlier entries. [Preview notes](releases/1.9.8a18.md).
+
+Preview **1.9.8a17** makes REM a page worth opening: every count is true, Home is quiet, each to-do is one sentence, and work goes to your Bots, which you talk to like a chat. [Preview notes](releases/1.9.8a17.md).
+
+Preview **1.9.8a10** makes WeChat and Mail tags on a person, so People filters by one row of chips. [Preview notes](releases/1.9.8a10.md).
+
+Preview **1.9.8a9** lets the night finish investigations again: a WeChat contact with no email address no longer scans the whole mailbox. [Preview notes](releases/1.9.8a9.md).
+
+Preview **1.9.8a8** shows the owner his own Agenda, calendar and to-dos when he opens co rem from another device, with the page built when the Host starts. [Preview notes](releases/1.9.8a8.md).
+
+Preview **1.9.8a7** migrates Task records into SQLite on an explicit opt-in, with replay, snapshots and Markdown export. [Preview notes](releases/1.9.8a7.md).
+
+Preview **1.9.8a6** discovers other devices through the same connected Gmail account and adds local confirmation Tasks. [Preview notes](releases/1.9.8a6.md).
+
+Preview **1.9.8a5** adds Settings ▸ Models: choose which model runs each REM level, switch runner in one click and undo it exactly. `co rem models` finds every provider, Ollama included, and says whose money each one spends. [Preview notes](releases/1.9.8a5.md).
+
+Preview **1.9.8a4** shows one principle per row in Porcelain. Expand its evidence to visit the supporting decisions, or follow a decision back to the principle. [Preview notes](releases/1.9.8a4.md).
+
+Preview **1.9.8a3** keeps `co browser` working after `co rem upgrade`. [Preview notes](releases/1.9.8a3.md).
+
+Preview **1.9.8a2** gives each REM task a file of its own and adds `co rem task migrate`, which shows what it would move before it writes anything. [Preview notes](releases/1.9.8a2.md).
+
+Preview **1.9.8a1** adds REM's four skin guides to Settings. It makes privacy scope visible and improves mobile replies, calendar layout and directory alignment. [Preview notes](releases/1.9.8a1.md).
+
+## Candidates for 1.9.7
+
+Release candidate **1.9.7rc44** lets REM continue when WeChat onboarding times out and records the resulting round as partial. [Candidate notes](releases/1.9.7rc44.md).
+
+Before it, release candidate **1.9.7rc43** fixes interrupted REM rounds, incremental mail indexing, Host relay reconnection and session writes, and keyboard focus in the REM reader. [Candidate notes](releases/1.9.7rc43.md).
+
+Before it, release candidate **1.9.7rc42** previews moving published REM Markdown between devices. [Candidate notes](releases/1.9.7rc42.md).
+
+Before it, release candidate **1.9.7rc41** adds support for authorized ordinary SSH devices and device-level context-flow policy. [Candidate notes](releases/1.9.7rc41.md).
+
+Before it, release candidate **1.9.7rc40** fixes `co rem open` after snapshot cache cleanup. Today's Waiting on others link opens the matching list, and task titles have more room next to an open draft drawer on desktop. Phone navigation keeps the waiting filters visible and identifies the current tab for assistive technology. [Candidate notes](releases/1.9.7rc40.md).
+
+Before it, release candidate **1.9.7rc39**: Today uses the Waiting-for-you row, the calendar and the week's weather are on Today again and the night's curve sleeps only where work ran (#3603); one chosen state and lifted tables in every place (#3608); a sensitive passage is frosted glass over a stand-in and its words leave the page until cleared (#3604); every place is in the rail on a computer, with pages for Principles, Decisions, Opportunities and Works (#3091, #3095); the knowledge graph is 3D wherever 3D can run; session pages keep the agent's replies and fold one program's job into one page; replies that need a yes/no or a time offer buttons (#3301). [Candidate notes](releases/1.9.7rc39.md).
+
+Before it, release candidate **1.9.7rc38**: the reader's page is near pure white with soft depth, a waiting row keeps its controls and its height under the pointer, and each page decides what its right half is for (#3589); Principles says its caveat once on the place and dates each principle by the decisions it rests on (#3588); the Sessions list folds a job that ran many times into one row, gives an unsummarised session an honest title and pages evenly (#3587); at 只看公开 the places about the owner's own people, items, keys, machines and sessions are closed, one hidden item is one curtain, and the badge, the tab and the hidden line agree (#3586); `co auth notion` signs in through Notion or takes a pasted token (#3455). See the [1.9.7rc38 notes](releases/1.9.7rc38.md).
+
+Before it, release candidate **1.9.7rc37**: every person, organisation, agent and device has a policy file beside its page, and what REM sends is decided from it: the owner chooses per topic whether it goes by itself, asks first or is never mentioned; what must wait becomes an approve item in Today with a 24-hour expiry; a project is suggested as public only when its repository was checked, and once the owner confirms, replies about its published content go by themselves (#3542). The bright green is #00ff85 in the reader's skins, the Control Center, the starter page and the API docs (#3582). The policy stage and the reply writer's topic choice have not been run with a real model. See [1.9.7rc37 notes](releases/1.9.7rc37.md).
+
+Before it, release candidate **1.9.7rc36**: co rem status reads each whole-notebook scan once and says it is counting, about twice as fast, and prints only its card (#3516, #3514); Today's sleep curve reads like a real hypnogram: idle is awake at the top, each run sinks to the depth of its work, every run is marked, and a run's stage reads in the owner's words (#3520, #3504); a round start that passes the deadline resumes after the steps it finished, and when Gmail or WeChat has brought nothing for days, the night card's first line says so in amber, grouped by day, with its cause and the owner's fix (#3525, #3524); a person page says what they know from the owner (#3547), one person on two pages is found again (#3537), one number for people and organisations (#3538), rows that keep two lines and a Done lane that means finished (#3540, #3539), and Today's hand-off count and notebook clock (#3518, #3517). See [1.9.7rc36 notes](releases/1.9.7rc36.md).
+Before it, release candidate **1.9.7rc35** shows recorded overnight tokens and estimated subscription usage in REM Today ([#3488](https://github.com/openonion/connectonion/issues/3488)). Remote REM serves the owner a cached, compressed snapshot. See [1.9.7rc35 notes](releases/1.9.7rc35.md).
+
+Release candidate **1.9.7rc34** fixes the unattended REM upgrade on macOS. REM rebuilds an incompatible reader index before switching the idle reader on its existing URL. If preparation fails, the previous usable page stays available ([#3483](https://github.com/openonion/connectonion/issues/3483)). Today's task draft drawer shows **Write full screen** beside **More** and **Send** ([#3484](https://github.com/openonion/connectonion/pull/3484)). See [1.9.7rc34 notes](releases/1.9.7rc34.md).
+
+Release candidate **1.9.7rc33** strips `[personal]` and `[sensitive]` passages server-side before serializing shared REM snapshots ([#3435](https://github.com/openonion/connectonion/issues/3435)), fixes task-summary/empty-heading/private-link leaks and non-default WeChat inheritance ([#3436](https://github.com/openonion/connectonion/issues/3436), [#3417](https://github.com/openonion/connectonion/issues/3417), [#3387](https://github.com/openonion/connectonion/issues/3387), [#3375](https://github.com/openonion/connectonion/issues/3375)), makes `Write full screen` / `全屏写` visibly labeled on Today reply cards ([#3479](https://github.com/openonion/connectonion/issues/3479)), adds phone knowledge-graph priority labels, middle-truncation, tap-to-inspect, and accessible mini-graph links ([#3390](https://github.com/openonion/connectonion/issues/3390)), resolves elapsed-appointment, Memory-changes, organisation-count, translation-count, and Keys-loading inconsistencies ([#3439](https://github.com/openonion/connectonion/issues/3439), [#3438](https://github.com/openonion/connectonion/issues/3438), [#3437](https://github.com/openonion/connectonion/issues/3437), [#3364](https://github.com/openonion/connectonion/issues/3364)), updates the opt-in `overnight` schedule to ten half-hour waves (`22:00`–`02:30`) with a `03:00` cutoff and late-wave task gating ([#3480](https://github.com/openonion/connectonion/issues/3480)), keeps upgraded macOS REM live Hosts in the owner's `Aqua` GUI session ([#3317](https://github.com/openonion/connectonion/issues/3317)), and ships Notion markdown/list support ([#3452](https://github.com/openonion/connectonion/pull/3452)). See [1.9.7rc33 notes](releases/1.9.7rc33.md).
+
+Release candidate **1.9.7rc32** splits the 22k-line `reader.html` monolith into modular `connectonion/rem/reader_ui/` source files assembled in memory with zero build toolchain ([#3478](https://github.com/openonion/connectonion/pull/3478)), adds the opt-in five-start `overnight` REM schedule profile (`00:00`–`03:00` with a hard `03:30` continuation stop to keep daytime five-hour rolling quotas clean, [#3480](https://github.com/openonion/connectonion/issues/3480)), adds atomic staged `co rem upgrade` with post-upgrade HTML prewarming and resilient scheduled wrappers ([#3363](https://github.com/openonion/connectonion/issues/3363), [#3474](https://github.com/openonion/connectonion/issues/3474)), fixes REM's live Host onto dedicated preferred port `18765` with macOS tab reuse and safe daily-deduped `co rem open --morning`, and extends browser upgrade build polling to 180 seconds. See [1.9.7rc32 notes](releases/1.9.7rc32.md).
+
+Release candidate **1.9.7rc31** introduces REM's Cold Porcelain visual grounding, four pluggable skins (`Porcelain`, `Klein`, `Onion`, `Classic`), a three-column entity and entry reading layout, and 56 real-notebook fixes across `#view=open` batch triage, `cover`/`public` quote redaction, Evidence Drawer geometry, 1,300+ contact pagination, sub-120ms search, live 2D/3D graph theme sync, and cross-platform Keychain error handling ([#3470](https://github.com/openonion/connectonion/issues/3470)). See [1.9.7rc31 notes](releases/1.9.7rc31.md).
+
+Release candidate **1.9.7rc30** migrates REM to SQLite store v3 (persistent WAL, incremental vacuum, per-record upserts, external-content FTS5 with CJK search, and cached attachment/translation/research text) and serves a CLI-hosted loopback live reader with gzip compression, native PDF/image/table attachment previews via `/rem/attachment`, bounded idle refreshes, unclipped schedule hour labels, and mobile Today layout fixes ([#3469](https://github.com/openonion/connectonion/issues/3469), [#3468](https://github.com/openonion/connectonion/issues/3468), [#3467](https://github.com/openonion/connectonion/issues/3467)). See [1.9.7rc30 notes](releases/1.9.7rc30.md).
+
+Release candidate **1.9.7rc29** splits REM Waiting on You into a tag-grouped triage list with in-place completion and a focused item console, adds a synchronized horizontal flipper strip to Today, deduplicates cross-page obligations, and self-heals `owner_record()` when `.state/map.json` is absent ([#3464](https://github.com/openonion/connectonion/pull/3464)). See [1.9.7rc29 notes](releases/1.9.7rc29.md).
+
+Release candidate **1.9.7rc28** adds REM SQLite store v2 queries, Agent Host security gates, first-class `devices` pages, reader performance fixes ([#3458](https://github.com/openonion/connectonion/pull/3458), [#3453](https://github.com/openonion/connectonion/issues/3453)), and the `co teams` Microsoft Teams CLI and `Teams` tool ([#3459](https://github.com/openonion/connectonion/pull/3459), [#1907](https://github.com/openonion/connectonion/issues/1907)). See [1.9.7rc28 notes](releases/1.9.7rc28.md).
+
+Release candidate **1.9.7rc27** updates the REM Today reply workspace. See [1.9.7rc27 notes](releases/1.9.7rc27.md).
+
+Release candidate **1.9.7rc26** adds attachment sending and downloads for the agent mailbox (#3440). See [1.9.7rc26 notes](releases/1.9.7rc26.md).
+
+Release candidate **1.9.7rc25**: REM uses Luna at medium for routine work and Sol at low for abstraction and independent investigation, with explicit choices preserved (#3426); sensitive relation reasons and stray privacy marks are curtained (#3427, #3425). Also includes standalone Obsidian live reads (#3064), sync/agenda fixes (#3055) and memory regex errors (#3255). See [1.9.7rc25 notes](releases/1.9.7rc25.md).
+
+Release candidate **1.9.7rc24**: a queued page says its place in the night's queue and the pace the night really keeps, and says 今晚 only when it falls inside tonight's run (#3421, #3420); a Today card's time says 已过 once it passes, with a countdown before it and job titles that read as titles, and an organisation's website and connection reasons say only what is true (#3423, #3422). See [1.9.7rc24 notes](releases/1.9.7rc24.md).
+Before it, release candidate **1.9.7rc23**: privacy: a line that opens with a privacy mark is curtained in place at 遮敏感 in every section kind; on rc22 such a line showed in full with its raw mark, and a Chinese reader says its own labels in Chinese and shows a page's English as its original (#3416, #3410); once the fix for a stuck page is installed, Today and status say the next round skips it, in local time, over one night window (#3414, #3413); the owner's side of a client organisation is found from what real pages say, so 你这边对接的人 appears on real client orgs (#3415, #3397). See [1.9.7rc23 notes](releases/1.9.7rc23.md).
+Before it, release candidate **1.9.7rc22**: a tag or search view never scrolls sideways: a privacy curtain's cap is a length, not a width (#3407, #3404); Today says when before how old, says each event once, and fits a phone without a caption running off the card (#3408, #3406, #3379); a facts card keeps a short value whole and its labels speak Chinese (#3409, #3405). See [1.9.7rc22 notes](releases/1.9.7rc22.md).
+Before it, release candidate **1.9.7rc21**: a draft the page check refused says the page is unchanged, in the owner's words, and what happens next from the night's own retry ledger: 今晚会再试一次, or 已暂停 after N tries (#3398, #2235); one night, one count: Today's 昨夜 heading adds up the curve's own stretches, the side line says 待办, and the Codex line no longer sounds like one task both running and stopped (#3399, #3396); an organisation's connections give the line that links the pair, or say plainly which page names which, and the owner's own people are no longer drawn inside a client's org tree (#3400, #3397); a job that can never be prepared is set aside and the round goes on: a skill page whose skill is no longer installed stopped every background round from 06:15, and Today now says when one error keeps stopping the night (#3403, #3402). See [1.9.7rc21 notes](releases/1.9.7rc21.md).
+Before it, release candidate **1.9.7rc20**: the tag-page title never carries a privacy mark: a page check refuses one, the page build moves an old mark onto the page's passages once, and a masked page reads 个人事项 1, 2 …, numbered once in the order it was first masked (#3386, #3385); course and team codes read 课程 3900 / 团队 … wherever an organisation's name shows (#3389, #3388); a mail Outlook or Gmail says is gone is asked for once more a day later, then the night stops waiting and says so instead of promising 会再试 (#3393, #3392); Today's night curve carries the whole night, not the last 21 runs, a stuck stretch keeps its own caption and the axis ends after the last run (#3394, #3391). See [1.9.7rc20 notes](releases/1.9.7rc20.md).
+Before it, release candidate **1.9.7rc19**: the night's sleep curve tells the truth: a parked or stuck stretch draws as 清醒, captioned 卡住 N 分钟 · 已自动跳过, and the phone names the highest level the night reached; the desk title counts what the cards show (#3382, #3379); an uninvestigated WeChat friend's facts card no longer prints the raw WeChat id and says the rest comes with investigation (#3381, #3372); the upgrade backfill is versioned, so the retitle and the first/last-chat fields reach notebooks already backfilled on rc17 (#3380, #3368). See [1.9.7rc19 notes](releases/1.9.7rc19.md).
+Before it, release candidate **1.9.7rc18**: the night can no longer loop on one task: a tag page that cannot be tagged alone waits instead of raising after the others were written, and a scheduled next parks a task whose input changed (#3377, #3376); Today opens with the night as a sleep curve, the night's work under it and one primary action per card (#3371); a WeChat-only person page says when you last talked, the 90-day count and who wrote last, with the raw WeChat id moved into ⋯ (#3374, #3372); the People filters are labelled 来源 and 标签 and course codes read as names (#3373); `co wechat` and `co rem` help speak to the AI that runs them (#3361). See [1.9.7rc18 notes](releases/1.9.7rc18.md).
+Before it, release candidate **1.9.7rc17**: WeChat works on an upgraded notebook without waiting for a night run: the first page build backfills each source's chat activity and onboarding record, `co rem map` records them like the night, status counts the pages a source already holds, punctuation-only WeChat names fall back to the remark or 微信好友（无名字 · …1234）, and the People row marks only the minority source (#3369, #3368). See [1.9.7rc17 notes](releases/1.9.7rc17.md).
+Before it, release candidate **1.9.7rc16**: REM gets faster and WeChat-complete: the same-person check and the whole-notebook scans run once per build (`co rem status` ~20 s → ~11 s on 1,352 people, #3365); every WeChat friend gets a page, chats are read from the full-text index too, and the People table counts WeChat activity, folds friends without recent chats and labels the id 微信 (#3357, #3346); a wrong-channel reply is rewritten on the thread's own channel and full screen holds send until it is (#3358); every source reports its coverage and Today names what REM can't read with one button (#3354, #3356); opening the reader no longer asks for translation status (#3352); one token sheet for states and motion (#3362); 3D graph fit and search refinements (#3342). See [1.9.7rc16 notes](releases/1.9.7rc16.md).
+Before it, release candidate **1.9.7rc15**: the agent's page is the Control Center everywhere: `.co/control_center.html` (an existing `dashboard.html` is still served, with a rename hint), the `CONTROL_CENTER_SNAPSHOT` frame (the old frame name is sent alongside for one preview cycle) and the `control-center` skill ([#3336](https://github.com/openonion/connectonion/issues/3336)). See [1.9.7rc15 notes](releases/1.9.7rc15.md).
+Before it, release candidate **1.9.7rc14**: owner-facing text names pages, not raw `[[…md]]` paths, and the breadcrumb is only as wide as its text ([#3338](https://github.com/openonion/connectonion/pull/3338)); the knowledge graph is alive — 3D in the live reader, a live draggable 2D graph on phone ([#3330](https://github.com/openonion/connectonion/pull/3330)); 不是人 works on WeChat-only people from the ⋯ menu, and the map and the night honour it ([#3341](https://github.com/openonion/connectonion/pull/3341)). See [1.9.7rc14 notes](releases/1.9.7rc14.md).
+Before it, release candidate **1.9.7rc13**: adding a source onboards it — `co rem map [people|orgs|projects] --source NAME [--dry-run]` builds pages from one source with no model, each source declaring the kinds it yields ([#3334](https://github.com/openonion/connectonion/pull/3334)); `co rem sources add` maps it at once, the night re-maps WeChat and new or widened local sources, and per-source status shows in `co rem sources` / `co rem status` ([#3335](https://github.com/openonion/connectonion/pull/3335)). See [1.9.7rc13 notes](releases/1.9.7rc13.md).
+Before it, release candidate **1.9.7rc12**: the Keys page lists the vault grouped by site (above 30 keys every site folds to one row with its count, searchable, a two-line list on phone) and co's own keys grouped by service with settings folded ([#3327](https://github.com/openonion/connectonion/pull/3327)); tags render as quiet chips on every page kind ([#3313](https://github.com/openonion/connectonion/pull/3313)). See [1.9.7rc12 notes](releases/1.9.7rc12.md).
+Before it, release candidate **1.9.7rc11**: the Today reply card and its full-screen compose, rebuilt to one spec: one filled 发送, the letter in full, a line naming the message REM read, ‹ i/n ›, honest channels (a draft on a channel the person is not on is refused and offered 改写成邮件), send states with undo and retry, and a full screen with × top-right and clickable open questions ([#3324](https://github.com/openonion/connectonion/pull/3324)). See [1.9.7rc11 notes](releases/1.9.7rc11.md).
+Before it, release candidate **1.9.7rc10**: the Keys page imports with one 一键导入 (Chrome, Edge, Brave, the macOS Keychain, Apple Passwords via its CSV export, or a CSV), shows a waiting step while the system asks to 允许, and says why when the REM Host cannot show that prompt; co's own keys from `~/.co/keys.env` are listed by name ([#3316](https://github.com/openonion/connectonion/pull/3316)). See [1.9.7rc10 notes](releases/1.9.7rc10.md).
+Before it, release candidate **1.9.7rc9**: `co discord` as your own account (experimental), a system Chrome fallback that keeps other sessions' tabs, a bare `co host` that no longer stops serving silently, and `co call` that names the address it signed with. See [1.9.7rc9 notes](releases/1.9.7rc9.md).
+Before it, release candidate **1.9.7rc8**: rc7's reworded topic link reviews no longer re-ask the stored ones; the stale path questions migrate to page titles ([#3292](https://github.com/openonion/connectonion/pull/3292)). See [1.9.7rc8 notes](releases/1.9.7rc8.md).
 Before it, release candidate **1.9.7rc7**: a reader polish batch (record pages open at one width, a project page's "in Today" opens the filtered Waiting view, calendar titles clamp, the empty Keys page leads with one-click import, a topic link review names the page not its file path) and the WeChat upgrade fix — an existing install's stale wechat source now implies consent once keys are captured, and seeding matches the reader's gate, so the night both seeds and fills WeChat people. See [1.9.7rc7 notes](releases/1.9.7rc7.md).
 Before it, release candidate **1.9.7rc6**: WeChat as a co rem source that seeds people into the map and the night. See [1.9.7rc6 notes](releases/1.9.7rc6.md).
 Before it, release candidate **1.9.7rc5**: the Control Center has an admin section, shown only to admins: who joined, Remove/Block, rotate the invite without a restart, activity, health and the log. See [1.9.7rc5 notes](releases/1.9.7rc5.md).
@@ -32,7 +155,7 @@ Before it, release candidate **1.9.7rc1**: a restricted claude-code Host from ho
 and `co asana`. See [1.9.7rc1 notes](releases/1.9.7rc1.md).
 
 ```bash
-python -m pip install --upgrade 'connectonion==1.9.7rc5'
+python -m pip install --upgrade 'connectonion==1.9.7rc33'
 ```
 
 ## Current release

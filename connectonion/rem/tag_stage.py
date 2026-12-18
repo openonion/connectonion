@@ -66,7 +66,8 @@ def prepare(root: Path, records: list[str], *, directory: Path, native: bool = F
     for page_id, record in ids.items():
         (directory / "pages" / f"{page_id}.md").write_text(_excerpt(before[record]), encoding="utf-8")
     known = tags.vocabulary(root)
-    shown = sorted(known.items(), key=lambda item: (-item[1]["count"], item[0]))[:SHOWN_VOCABULARY]
+    assignable = [(slug, entry) for slug, entry in known.items() if entry["kind"] != "privacy"]
+    shown = sorted(assignable, key=lambda item: (-item[1]["count"], item[0]))[:SHOWN_VOCABULARY]
     write_json(directory / "vocabulary.json", [{"tag": slug, **entry} for slug, entry in shown], readable=True)
     output = directory / "candidate.json"
     task = (f"<co_rem_task> Tag {len(ids)} pages: {', '.join(f'pages/{page_id}.md' for page_id in ids)}. "
@@ -119,7 +120,7 @@ def _new_entries(root: Path, proposals, known: dict) -> tuple[dict, dict]:
         if not slug or tags.resolve(known, slug) or slug in accepted:
             continue
         label, kind = str(row.get("label") or "").strip(), row.get("kind")
-        if (not tags.SLUG.fullmatch(slug) or kind not in tags.TAG_KINDS or not label or slug in tags.CATCH_ALL
+        if (not tags.SLUG.fullmatch(slug) or kind not in tags.TAG_KINDS or kind == "privacy" or not label or slug in tags.CATCH_ALL
                 or slug in people or tags.normalise(label) in people):
             refused[slug] = "bad new tag"
         elif len(accepted) >= NEW_PER_TURN:
@@ -223,17 +224,32 @@ def check(root: Path, task: dict, output: dict) -> dict:
 
 
 def promote(root: Path, plan: dict) -> list[str]:
-    """Write each page's Tags line and nothing else; the caller holds the maintenance lock."""
-    book, marks, changed = Notebook(root), read_json(state_path(root, MARKS), {}), []
-    if plan["new"]:
-        tags.save(root, {**tags.entries(root), **plan["new"]})
+    """Write each page's Tags line and nothing else; the caller holds the maintenance lock.
+
+    Every page is checked before any is written. 2026-11-23: one page whose Tags line could not be
+    set alone raised "nothing written" partway through, after the pages before it were written; those
+    writes made the task's inputs stale and every later turn of the night failed "Task input changed".
+    A page that cannot be tagged alone is now left as it was, waiting, and named in `plan["refused"]`."""
+    book, marks, changed, writes = Notebook(root), read_json(state_path(root, MARKS), {}), [], []
     for record, entry in plan["pages"].items():
         current = book.read(record)
         if current != entry["before"]:
             continue   # changed since it was read: it waits for the next turn
-        after = tags.with_tags(current, entry["rows"])
+        try:
+            privacy = [row for row in tags.tag_rows(current) if row["tag"] in tags.PRIVACY_LABELS]
+            rows = [row for row in entry["rows"] if row["tag"] not in tags.PRIVACY_LABELS]
+            after = tags.with_tags(current, rows + privacy)
+        except ValueError as error:   # no title and no Facts to hold the line
+            plan["refused"].append({"record": record, "tag": "", "reason": f"{error}; page left untagged"})
+            continue
         if not tags.only_tags_changed(current, after):
-            raise RemError(f"{record}: tagging would change more than its Tags line; nothing written")
+            plan["refused"].append({"record": record, "tag": "",
+                                    "reason": "tagging would change more than its Tags line; page left untagged"})
+            continue
+        writes.append((record, current, after))
+    if plan["new"]:
+        tags.save(root, {**tags.entries(root), **plan["new"]})
+    for record, current, after in writes:
         if after != current:
             book.write(record, after)
             changed.append(record)
@@ -266,7 +282,7 @@ def tag_pages(root: Path, *, limit: int = 200, run=None, say=None, only=None) ->
         raise RemError(f"{problem}; run `{fix}` and tag again")
     rows, started = (list(only) if only else candidates(root)[:limit]), time.monotonic()
     record = {"id": "run_" + uuid.uuid4().hex, "phase": "tag", "started_at": service.now().isoformat(),
-              "outcome": "running", "runner_attempts": 0, "changed": [], "items": len(rows), "tagged": 0,
+              "outcome": "running", "runner_attempts": 0, "changed": [], "added_lines": {}, "items": len(rows), "tagged": 0,
               "failed": 0, "refused": [], "errors": [], "usage": {}, "model": settings["model"]}
     path = state_path(root, f"runs/{record['id']}.json")
     for offset in range(0, len(rows), BATCH):

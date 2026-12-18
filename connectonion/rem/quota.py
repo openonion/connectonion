@@ -148,6 +148,21 @@ def _tokens_known(run: dict) -> bool:
     return isinstance(usage, dict) and any(isinstance(value, (int, float)) and value > 0 for value in usage.values())
 
 
+def overnight_estimate(run: dict) -> dict | None:
+    """A run's own token estimate against a verified Codex subscription window."""
+    readings = run.get("quota") or {}
+    before, after = readings.get("before") or {}, readings.get("after") or {}
+    if (not _tokens_known(run) or run.get("effort") not in TOKENS_PER_POINT
+            or run.get("speed") not in ("standard", "fast")
+            or any(reading.get("window_minutes") != 7 * 24 * 60
+                   or not isinstance(reading.get("resets_at"), (int, float))
+                   or reading.get("plan") != "pro" for reading in (before, after))
+            or abs(after["resets_at"] - before["resets_at"]) > 3600):
+        return None
+    return {"percent": _token_points(run["usage"], run["speed"], run["effort"]),
+            "resets_at": after["resets_at"], "window_minutes": after["window_minutes"]}
+
+
 def group_points(runs: list[dict]) -> float:
     """What overlapping runs cost: their own tokens when known, the meter's movement as the cap.
 

@@ -1,0 +1,9 @@
+version: v1.9.8a6
+images:
+  - file: device-scan.webp
+    alt: First scan publishes a card and a repeat scan lists Old MBP with a pending Task.
+    caption: The second device appears after its own scan and shows the Task to review.
+    scenario: Run the command twice using two fictional devices and an offline Gmail draft fixture.
+    viewport: CLI, Menlo 20 px
+    commit: dc9f66fda271c70c83b80e6e5257e0040b9ea339
+    source_run: Local capture of the CLI with the offline fixture for issue 3659.

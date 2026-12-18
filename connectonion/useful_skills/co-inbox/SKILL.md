@@ -12,9 +12,13 @@ read them. Nothing here knows what an agent is.
 a clean hour, and `consume` runs commands whose own failures it reports on
 stderr while continuing.
 
-`co discord …` takes the same verbs for a Discord bot (`DISCORD_BOT_TOKEN`,
-Message Content intent on). Its ids are Discord's message ids and its chat is
-the channel id. See docs/cli/discord.md.
+For Discord DMs, inbox search and server administration, use the **co-discord** skill.
+Check the inbox identity with `co discord check` before sending.
+Inbox send and reply act immediately and can use a linked personal account.
+Use `co discord setup` and `co discord server list` for bot administration.
+Follow `co discord --help` to channel, member, role and invite management.
+Bot changes including edit, delete and react preview until `--yes`. Check
+the target and confirm the result with a fresh read. See docs/cli/discord.md.
 
 `co slack …` (experimental) takes the same verbs for a Slack app over Socket
 Mode (`SLACK_APP_TOKEN` xapp- and `SLACK_BOT_TOKEN` xoxb-). Its ids are
@@ -210,9 +214,18 @@ reply. Somebody quoting a line and writing "this one is wrong" gives you three
 words and a pronoun; the quote is the noun.
 
 ```json
+"text": "this one is wrong",
+"reply_to": "↩ replying to you: \"deploy 41 is live\" (id om_7a1c)",
 "quoted": {"id":"om_7a1c","sender":"on_9d4e","text":"deploy 41 is live",
            "kind":"text","from_me":true}
 ```
+
+**Check the reply target before you act on a short reply.** "Yes please", "the
+first one" and "no, test it yourself" mean nothing on their own. `reply_to`
+sits right after `text` in `receive`, `log` and `consume` and says which
+message it is (`you` when it is one of yours), so read the two together.
+A WhatsApp reaction or edit gets the same line (`↩ reacting to`, `↩ editing`).
+A message that quotes nothing has no `reply_to` and is unchanged.
 
 `from_me` is the field that changes what you do. **Replying to the bot and
 replying to somebody else in the same group are different events**, and

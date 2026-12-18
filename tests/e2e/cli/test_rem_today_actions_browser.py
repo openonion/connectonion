@@ -102,7 +102,7 @@ def open_today(folder, size=(1440, 900), language="en"):
         page.on("pageerror", lambda error: errors.append(str(error)))
         context.route("http*://**/*", serve)
         page.goto(BASE)
-        page.locator(".night-card .count").wait_for()
+        page.locator("#main .count-line .count").wait_for()
         page.evaluate(SCENE, {"todos": TODOS}, isolated_context=False)
         if language != "en":
             page.evaluate("language => { setInterfaceLanguage(language); render(); scrollTo(0, 0); }", language, isolated_context=False)
@@ -133,17 +133,18 @@ def _focal(page):
 
 def _numbers(page):
     """Every count Today prints about what waits on you: the header's, the rail badge's and the phone tab's."""
-    return page.evaluate("""() => ({header: document.querySelector('.night-card .count')?.textContent,
+    return page.evaluate("""() => ({header: document.querySelector('#main .count-line .count')?.textContent,
       badges: [...document.querySelectorAll('#rail .n, #tabbar .n, nav .n')].filter(node => node.getClientRects().length).map(node => node.textContent)})""",
                          isolated_context=False)
 
 
 def test_today_opens_on_the_cards_and_the_schedule_comes_after_them(today):
-    """#3072: what he can act on comes first. #3152: then the calendar, a component of Today, then the to-dos."""
+    """#3072 & #3470: what he can act on comes first; bottom 7-col calendar is gated to #view=agenda."""
     page, _, _ = today
-    deck, calendar, todos = _top(page, ".today-brief"), _top(page, "#today-calendar"), _top(page, ".day-plan.todos")
-    assert deck < calendar < todos, (deck, calendar, todos)
-    assert page.locator(".day-plan-proposal").count() == 0  # the day plan is suggested blocks now, not a list
+    deck, todos = _top(page, ".today-brief"), _top(page, ".day-plan.todos")
+    assert deck < todos, (deck, todos)
+    assert page.locator("#today-calendar").count() == 0
+    assert page.locator(".day-plan-proposal").count() == 0
     card = page.locator(".today-brief .qcard.focal")
     assert card.bounding_box()["y"] < page.viewport_size["height"], "the first card is on the first screen"
     assert card.locator(".strip-done").first.is_visible()
@@ -168,12 +169,10 @@ def test_mark_done_moves_on_to_the_next_card_and_never_back_to_the_first(today):
     page.evaluate("path => dealCard(path)", order[1], isolated_context=False)
     page.evaluate("scrollTo(0, 120)", isolated_context=False)
     before, scroll = _numbers(page), page.evaluate("scrollY", isolated_context=False)
-    proposals = page.locator("#today-calendar .cal-suggest").count()  # the day plan's suggested blocks (#3152)
     page.locator(".qcard.focal .strip-done").first.click()
     page.locator("#done-notice").wait_for()
     assert _focal(page) == order[2], "the card that followed it is in front"
     assert order[1] not in page.locator(".today-brief .qcard").evaluate_all("cards => cards.map(card => card.dataset.path)")
-    assert page.locator("#today-calendar .cal-suggest").count() == proposals - 1, "its proposed half hour left with it"
     after = _numbers(page)
     assert int(after["header"]) == int(before["header"]) - 1
     assert after["badges"] and set(after["badges"]) == {after["header"]}, after
@@ -352,8 +351,6 @@ def test_in_chinese_the_item_and_its_proposal_use_the_translated_page(desk):
     card = page.locator(".qcard.focal")
     assert "她在等你发第三季度的收据" in card.locator(".words").first.inner_text()
     assert card.locator(".words .lang-status").count() == 0, "a translated row is not marked 原文"
-    proposals = page.locator("#today-calendar .cal-suggest .cal-ev-title").all_inner_texts()
-    assert any("她在等你发第三季度的收据" in text for text in proposals), proposals
     # A page with no translation shows its own words, marked 原文: nothing is made up.
     page.evaluate("dealCard('people/mara-ostrowski.md')", isolated_context=False)
     assert page.locator(".qcard.focal .words .lang-status").first.inner_text() == "原文"

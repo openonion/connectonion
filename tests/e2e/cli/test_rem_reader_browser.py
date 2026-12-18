@@ -148,9 +148,10 @@ def test_file_reader_navigation_search_and_mobile(tmp_path, monkeypatch):
             page.route("http://**/*", lambda route: route.abort())
             page.route("https://**/*", lambda route: route.abort())
             page.goto(page_path.as_uri())
-            page.locator(".night-card .count").wait_for()
+            page.locator("#main .count-line .count").wait_for()
             page.screenshot(path=str(shots / "rem-desktop.png"), full_page=True)
-            page.locator('#nav a[href="#c=projects"]').click()
+            page.locator('#nav a[href="#view=memory"]').click()  # Projects is a section of Memory (#3669)
+            page.locator('#main .hub a[href="#c=projects"]').click()
             page.locator("#main").get_by_role("link", name="Aurora", exact=True).first.click()
             # A project page is a map: no open-work rows and no Mark done; open work lives in Today (#3096).
             page.locator(".record-focus.projects").first.wait_for()
@@ -197,7 +198,7 @@ def test_reader_runs_inside_opaque_rem_iframe(tmp_path, monkeypatch):
         page.locator("iframe").evaluate("(frame, content) => frame.srcdoc = content",
                                          html.replace("<head>", "<head>" + csp))
         frame = page.frame_locator("iframe")
-        frame.locator(".night-card .count").wait_for()
+        frame.locator("#main .count-line .count").wait_for()
         assert frame.locator('.today-brief').is_visible()
         assert frame.locator("body").evaluate("body => getComputedStyle(body).fontFamily")
         browser.close()
@@ -319,7 +320,7 @@ def test_reader_contains_overflow_and_keeps_content_visible(reader_page, tmp_pat
     shots.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(shots / f"reader-{width}.png"), full_page=True)
     page.evaluate("location.hash = ''")  # Today (the brand on a desk, the Today tab on a phone)
-    page.locator(".night-card .count").wait_for()
+    page.locator("#main .count-line .count").wait_for()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.screenshot(path=str(shots / f"contents-{width}.png"), full_page=True)
     page.emulate_media(color_scheme="dark")
@@ -343,11 +344,14 @@ def test_reader_mobile_menu_keyboard_and_resize(reader_page):
     expect(button).to_have_attribute("aria-expanded", "false")
     expect(button).to_be_focused()
     page.keyboard.press("Space")
-    page.locator("#nav").get_by_role("link", name="People").click()
+    page.locator("#nav").get_by_role("link", name="Memory").click()  # People is in Memory, empty or not (#3669)
+    page.locator("#main .hub a[href='#c=people']").click()
     expect(page.get_by_role("heading", name="People", exact=True)).to_be_visible()
     expect(button).to_have_attribute("aria-expanded", "false")
-    assert page.locator('#main .empty .lead').inner_text() == 'No contacts yet'
-    assert page.locator('#main .empty a').inner_text() == 'Explore memory →'
+    # #3095: an empty place says what it will hold and names the command that fills it, not "Explore memory"
+    assert page.locator('#main .place-empty-lead').inner_text().startswith('People will hold a page for everyone you write to')
+    assert page.locator('#main .place-empty code.place-command').inner_text() == 'co rem investigate'
+    assert page.locator('#main .empty').count() == 0
     assert page.locator("#main").evaluate("e => e.getBoundingClientRect().top") < 260
     page.set_viewport_size({"width": 1440, "height": 1000})
     expect(page.locator("#nav")).to_be_visible()
@@ -408,14 +412,14 @@ def test_catalog_search_and_root_command_regressions(tmp_path):
     with sync_playwright() as api:
         browser=api.chromium.launch(channel='chrome',headless=True)
         page=browser.new_page();page.goto(path.as_uri())
-        page.locator('#nav a[href="#c=skills"]').click()
+        page.locator('#nav a[href="#view=memory"]').click();page.locator('#main .hub a[href="#c=skills"]').click()
         page.locator('.skills-view a[href^="#r=skills%2Fcatalog%2F"]').wait_for()
         assert page.locator('.skills-view a[href^="#r=skills%2Fcatalog%2F"]').count() == 1
         page.locator('#q').fill('Demo');page.wait_for_function("document.querySelectorAll('.hits > li').length === 1")
         assert page.locator('.hits > li').count()==1
         # Since #1976 a skill installed twice is one catalog page; its copies are listed on it.
         page.locator('.hits .t a').click();page.get_by_role('heading', name='Demo', exact=True).wait_for()
-        page.locator('#nav a[href="#c=people"]').click()
+        page.locator('#nav a[href="#view=memory"]').click();page.locator('#main .hub a[href="#c=people"]').click()
         page.evaluate('''() => {
           copyToClipboard = command => { window.copiedCommand = command; };
         }''', isolated_context=False)
@@ -516,9 +520,11 @@ def test_today_draft_coverage_slots_and_honest_snapshot_actions(tmp_path, monkey
           const template = REM.drafts.find(d => d.status === 'prepared');
           window.fetch = async (url, options) => {
             const request = JSON.parse(options.body); draftRequests.push(request);
+            // /rem/approve answers per approval, as the Host does; the full-screen writer now waits for that answer.
             const result = request.action === 'prepare'
               ? {...template, id: 'nova-ready', thread: 'mail:gmail:nova',
-                  to: 'nova@example.test', body: 'The demo is ready.', status: 'prepared'} : {status: 'sent'};
+                  to: 'nova@example.test', body: 'The demo is ready.', status: 'prepared'}
+              : request.ids ? {results: request.ids.map(id => ({id, status: 'sent'}))} : {status: 'sent'};
             return {ok: true, json: async () => result};
           };
           setInterfaceLanguage(language);
@@ -543,7 +549,7 @@ def test_today_draft_coverage_slots_and_honest_snapshot_actions(tmp_path, monkey
         assert display_date in task.locator('.draft-reason').inner_text()
         assert task.locator('.kind-badge').inner_text() == ('Gmail 回信' if language == 'zh' else 'Gmail reply')
         assert letter.locator('.kind-badge').inner_text() == ('Gmail 回信' if language == 'zh' else 'Gmail reply')
-        assert answered.locator('.kind-badge').inner_text() == ('Outlook 回信' if language == 'zh' else 'Outlook reply')
+        assert answered.locator('.outlook-mark').get_attribute('aria-label') == ('Outlook 回信' if language == 'zh' else 'Outlook reply')
         # The row REM thinks is answered leads with Mark done, its strip's own button. This page is a file:// snapshot,
         # which keeps no mark (#2990 review), so it is shown disabled and the card says why in words.
         lead = answered.locator('.strip-done.strip-lead')
@@ -569,11 +575,11 @@ def test_today_draft_coverage_slots_and_honest_snapshot_actions(tmp_path, monkey
             assert ('今晚' if language == 'zh' else 'tonight') in note and 'co rem' not in note  # D-60: no command
         open_card(letter)
         if live:
-            # Build 3b re-review: an unanswered question keeps Send unready (aria-disabled since sprint 22, so a click
-            # still says what is missing), with a plain hint, so nothing is sent.
-            assert letter.get_by_role('button', name='发送' if language == 'zh' else 'Send', exact=True).is_disabled()
+            # An unanswered question no longer greys Send (#3312 E replaces the aria-disabled look the owner read as
+            # dead): Send stays the filled button, the hint names what is left, and nothing is sent until it is answered.
+            assert not letter.get_by_role('button', name='发送' if language == 'zh' else 'Send', exact=True).is_disabled()
             # Sprint 13: the hint names what is left to choose, in the reader's language.
-            assert ('处要选：' if language == 'zh' else ' left: ') in letter.locator('.choose-hint').inner_text()
+            assert ('处要选' if language == 'zh' else ' left') in letter.locator('.choose-hint').inner_text()
             assert page.evaluate('draftRequests.length', isolated_context=False) == 0
         else:
             # D-60 (build 3b review): Send disabled, no command anywhere on the page, one plain line says why.
@@ -592,8 +598,9 @@ def test_today_draft_coverage_slots_and_honest_snapshot_actions(tmp_path, monkey
             dialog = page.locator('dialog.writer')
             dialog.get_by_role('button', name='发送' if language == 'zh' else 'Send', exact=True).click()
             assert dialog.is_visible()
-            assert ('先填好标出的部分' if language == 'zh' else 'Fill the marked part first') in dialog.inner_text()
-            dialog.get_by_role('textbox').fill('The demo is ready for release.')
+            # Full screen names REM's open question and points to its choices on the right (#3312 E, F).
+            assert ('先在右边回答 REM 的问题' if language == 'zh' else "Answer REM's question on the right first") in dialog.inner_text()
+            dialog.locator('.writer-body').fill('The demo is ready for release.')
             dialog.get_by_role('button', name='发送' if language == 'zh' else 'Send', exact=True).click()
             # dialog.close() dispatches its removal through the close event.
             dialog.wait_for(state='detached')

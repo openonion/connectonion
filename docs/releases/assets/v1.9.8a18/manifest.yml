@@ -1,0 +1,16 @@
+version: v1.9.8a18
+images:
+- file: bots.webp
+  alt: The research Bot beside the five default Bots
+  caption: Select a Bot to continue its conversation.
+  scenario: Fictional reader notebook, Research Fellow, desktop
+  viewport: 1440x900@1x
+  commit: 562e426ed
+  source_run: connectonion PR 3730 fixture capture
+- file: mobile.webp
+  alt: The research Bot with its composer above the mobile navigation
+  caption: A single conversation fills the phone screen.
+  scenario: Fictional reader notebook, Research Fellow, mobile
+  viewport: 390x844@1x
+  commit: 562e426ed
+  source_run: connectonion PR 3730 fixture capture

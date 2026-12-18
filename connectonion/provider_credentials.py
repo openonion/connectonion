@@ -1,4 +1,4 @@
-"""Whole-account Google/Microsoft credentials and stateless broker refresh."""
+"""Whole-account Google/Microsoft/Notion credentials and stateless broker refresh."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import re
 
 import httpx
 
-from .environment import (explicit_env_file, process_environment, provider_keys,
+from .environment import (PROVIDER_EXTRA_FIELDS, explicit_env_file, process_environment, provider_keys,
                           publish_values, publish_authorization, read_env_file, selected_env_file)
 from .env_file import env_lock, write_env_unlocked
 
@@ -52,8 +52,14 @@ class ProviderCredentials:
     @property
     def auth_command(self) -> str:
         import shlex
-        selector = f" --env-file {shlex.quote(str(self.path))}" if self.path and explicit_env_file() else ""
-        return f"co{selector} auth {self.provider}"
+        stored = self.provider == "microsoft" and self.path is not None and self.path == _RECORD_FILES.get("microsoft")
+        selector = f" --env-file {shlex.quote(str(explicit_env_file()))}" if self.path and explicit_env_file() else ""
+        command = f"co{selector} auth {self.provider}" + (" --add" if stored else "")
+        if self.provider == "microsoft" and self.get("MAIL_READER"):
+            command += " --read-only"
+            if self.get("PUBLIC_CLIENT_ID"):
+                command += f" --app-id {shlex.quote(self.get('PUBLIC_CLIENT_ID'))} --tenant {shlex.quote(self.get('DIRECTORY_ID') or '')}"
+        return command
 
     def where(self) -> str:
         """Which source the record came from, as a person would name it.
@@ -77,9 +83,28 @@ class ProviderCredentials:
                 self.auth_command)
 
 
+# One provider's record read from a file of its own for this process, such as
+# a second Microsoft account picked with `co outlook --account` (#3100).
+_RECORD_FILES: dict[str, Path] = {}
+
+
+def select_record_file(provider: str, path: Path | None) -> None:
+    """Read `provider`'s whole record from `path` for the rest of this process (None: back to normal)."""
+    if path is None:
+        _RECORD_FILES.pop(provider, None)
+    else:
+        _RECORD_FILES[provider] = Path(path).resolve()
+
+
 def resolve_provider_credentials(provider: str) -> ProviderCredentials:
-    """Process record > explicitly selected file > default global file; no merging."""
+    """Chosen account file > process record > explicitly selected file > default global file; no merging."""
     keys = provider_keys(provider)
+    if provider in _RECORD_FILES:
+        # An account named on the command line is the one asked for, so it
+        # wins over a record exported in the shell as well.
+        values = read_env_file(_RECORD_FILES[provider], required=True)
+        return ProviderCredentials(provider, {key: values[key] for key in keys if key in values},
+                                   _RECORD_FILES[provider])
     inherited = process_environment()
     if any(key in inherited for key in keys):
         return ProviderCredentials(provider, {key: inherited[key] for key in keys if key in inherited})
@@ -152,12 +177,21 @@ def _latest(record: ProviderCredentials) -> ProviderCredentials:
         return record
     values = read_env_file(record.path, required=True)
     current = ProviderCredentials(record.provider, {key: values[key] for key in provider_keys(record.provider) if key in values}, record.path)
+    if record.provider == "microsoft" and any(record.get(key) != current.get(key)
+                                               for key in ("MAIL_READER", "PUBLIC_CLIENT_ID", "DIRECTORY_ID")):
+        raise ProviderCredentialError("record_changed", "The Microsoft sign-in mode changed.", "co status")
     if current.values == record.values:
         return current
     old_email, new_email = record.get("EMAIL"), current.get("EMAIL")
     same_account = (old_email and new_email and old_email.casefold() == new_email.casefold())
+    # A Notion grant is its bot: the same bot id is the same installation, rotated
+    # by another process, even when the owner's email was withheld.
+    old_bot, new_bot = record.get("BOT_ID"), current.get("BOT_ID")
+    if old_bot and new_bot:
+        same_account = old_bot == new_bot and (not (old_email and new_email) or same_account)
     same_grant = _rotated_here(record.get("REFRESH_TOKEN"), current.get("REFRESH_TOKEN"), record.path)
-    if (old_email and new_email and not same_account) or not (same_account or same_grant):
+    if ((old_email and new_email) or (old_bot and new_bot)) and not same_account \
+            or not (same_account or same_grant):
         raise ProviderCredentialError("record_changed", "The selected credential record changed during this operation.", "co status")
     return current
 
@@ -171,15 +205,19 @@ def _validated_values(record: ProviderCredentials, data: dict) -> dict[str, str]
         values = dict(record.values)
         mapping = {"access_token": "ACCESS_TOKEN", "refresh_token": "REFRESH_TOKEN",
                    "expires_at": "TOKEN_EXPIRES_AT", "scopes": "SCOPES",
-                   f"{record.provider}_email": "EMAIL"}
+                   f"{record.provider}_email": "EMAIL",
+                   **{extra.lower(): extra for extra in PROVIDER_EXTRA_FIELDS.get(record.provider.upper(), ())}}
         for field_name, suffix in mapping.items():
             value = data.get(field_name)
             if value is None:
                 continue
-            if not isinstance(value, str) or (suffix in ("ACCESS_TOKEN", "REFRESH_TOKEN", "EMAIL") and not value):
+            if not isinstance(value, str) or (suffix in ("ACCESS_TOKEN", "REFRESH_TOKEN", "EMAIL", "BOT_ID")
+                                              and not value):
                 raise ValueError
             if suffix == "EMAIL" and record.get("EMAIL") and value.casefold() != record.get("EMAIL").casefold():
                 raise ValueError
+            if suffix == "BOT_ID" and record.get("BOT_ID") and value != record.get("BOT_ID"):
+                raise ValueError     # a refresh answered for another installation
             values[f"{record.provider.upper()}_{suffix}"] = value
         return values
     except (KeyError, TypeError, ValueError, AttributeError):
@@ -223,16 +261,24 @@ def refresh_credentials(record: ProviderCredentials, *, backend: str, api_key: s
                     "the record is incomplete. Run co env to see which source supplies it.",
                     record.auth_command)
             try:
-                response = post(f"{backend}/api/v1/oauth/{record.provider}/refresh",
-                                headers={"Authorization": f"Bearer {api_key}"},
-                                json={"refresh_token": refresh_token}, timeout=15.0)
+                if latest.provider == "microsoft" and latest.get("PUBLIC_CLIENT_ID"):
+                    from .microsoft_reader import refresh
+                    data = refresh(latest, post)
+                else:
+                    response = post(f"{backend}/api/v1/oauth/{record.provider}/refresh",
+                                    headers={"Authorization": f"Bearer {api_key}"},
+                                    json={"refresh_token": refresh_token}, timeout=15.0)
+                    if response.status_code != 200:
+                        _refresh_error(record, response)
+                    data = response.json()
+                    if latest.provider == "microsoft" and latest.get("MAIL_READER"):
+                        from .microsoft_reader import check_scopes
+                        data["scopes"] = check_scopes(data.get("scopes", ""))
             except httpx.HTTPError:
                 raise ProviderCredentialError("network_error", "Cannot reach the authorization service; saved credentials kept.", "co status") from None
-            if response.status_code != 200:
-                _refresh_error(record, response)
-            try:
-                data = response.json()
-            except ValueError:
+            except ProviderCredentialError:
+                raise
+            except (TypeError, ValueError, AttributeError):
                 data = None
             values = _validated_values(latest, data)
             rotated = values.get(f"{record.provider.upper()}_REFRESH_TOKEN")
@@ -250,5 +296,9 @@ def save_authorization(provider: str, path: Path, credentials: dict) -> None:
     record = ProviderCredentials(provider, {}, Path(path).resolve())
     values = _validated_values(record, credentials)
     with env_lock(record.path):
-        write_env_unlocked(record.path, values, strip_prefix=f"{provider.upper()}_")
+        if provider.upper() == "NOTION":
+            # NOTION_API_KEY (the manual way) and NOTION_VERSION share the prefix but are not the record's.
+            write_env_unlocked(record.path, values, remove=set(provider_keys(provider)))
+        else:
+            write_env_unlocked(record.path, values, strip_prefix=f"{provider.upper()}_")
     publish_authorization(provider, values)

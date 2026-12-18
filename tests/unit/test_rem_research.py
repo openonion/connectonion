@@ -29,7 +29,7 @@ def test_research_policy_reaches_each_investigation_kind(kind):
                  'web/sources.json', 'Inference:', '[personal]', '[sensitive]']:
         assert rule in text
     assert 'longer is not better' not in text
-    assert 'Do not rewrite' in text
+    assert 'Skip facts already present, including paraphrases.' in text
 
 
 def test_research_commands_are_given_exactly_and_help_is_only_the_fallback():
@@ -74,7 +74,7 @@ def test_project_session_prompt_allows_research_and_preserves_existing_page(tmp_
                         'Read no original checkout', 'NEW file']:
         assert prohibition not in text
     assert candidate.read_text() == '# Atlas\n\nExisting supported history.'
-    assert 'Do not rewrite' in text
+    assert 'Skip facts already present, including paraphrases.' in text
 
 
 @pytest.mark.parametrize('native', [False, True])
@@ -318,9 +318,7 @@ def test_duplicate_web_capture_does_not_discard_an_investigation(tmp_path, nativ
 
 
 @pytest.mark.parametrize('native', [False, True])
-def test_investigation_restores_filled_facts_replaced_with_unknown(tmp_path, native):
-    from connectonion.rem import facts
-
+def test_investigation_refuses_cited_facts_replaced_with_unknown(tmp_path, native):
     prepare(tmp_path)
     book, record = Notebook(tmp_path), 'people/mira.md'
     book.stub_person(record, 'Mira Vale')
@@ -338,13 +336,10 @@ def test_investigation_restores_filled_facts_replaced_with_unknown(tmp_path, nat
     text = text.replace('[UNSW Founders](https://unswfounders.com/accelerators) [1]', 'Unknown')
     candidate.write_text(text)
     items = [{'source': 'gmail:atlas', 'text': 'Mira leads Atlas. Founder programme.'}]
-    runner._promote_candidate(book, record, candidate, original, items, directory, None, native=native)
-    saved = facts.parse(book.read(record), record)
-    assert saved['How we know them'][0]['value'] == 'Founder programme'
-    assert saved['How we know them'][0]['citations']
-    assert saved['Also known as'][0]['value'] == 'mira@example.org'
-    assert saved['Links'][0]['value'] == '[UNSW Founders](https://unswfounders.com/accelerators)'
-    assert saved['Links'][0]['citations']
+    with pytest.raises(runner.RunFailed, match='How we know them: Founder programme') as refused:
+        runner._promote_candidate(book, record, candidate, original, items, directory, None, native=native)
+    assert 'Links: [UNSW Founders]' in str(refused.value)
+    assert book.read(record) == original
 
 
 def test_restored_unknown_fact_keeps_source_identity_when_numbers_change():
@@ -362,7 +357,7 @@ def test_restored_unknown_fact_keeps_source_identity_when_numbers_change():
 
 def test_supported_fact_preservation_and_location_timezone_derivation_are_in_person_rules():
     text = runner.instructions('investigate', page_kind='person')
-    for rule in ['Never replace a filled Facts field', 'original source IDs', 'stated reason',
+    for rule in ['Superseded: <line key> — <reason> [n]', 'Copy the old line’s words',
                  'Australia/Sydney (from location) [n]', "location's source", 'several time zones',
                  'do not guess a fixed UTC offset']:
         assert rule in text
@@ -423,7 +418,7 @@ def test_timezone_from_cited_unambiguous_location(location, zone):
 
 
 @pytest.mark.parametrize('native', [False, True])
-def test_promotion_derives_timezone_after_restoring_location(tmp_path, native):
+def test_promotion_derives_timezone_from_retained_location(tmp_path, native):
     prepare(tmp_path)
     book, record = Notebook(tmp_path), 'people/mira.md'
     book.stub_person(record, 'Mira Vale')
@@ -435,7 +430,7 @@ def test_promotion_derives_timezone_after_restoring_location(tmp_path, native):
     directory = tmp_path / '.state/tasks/research'
     directory.mkdir(parents=True)
     candidate = directory / 'candidate.md'
-    candidate.write_text(original.replace('UNSW Sydney 2052 [17]', 'Unknown'))
+    candidate.write_text(original)
     items = [{'source': 'gmail:atlas', 'text': 'Mira leads Atlas. UNSW Sydney 2052.'}]
     runner._promote_candidate(book, record, candidate, original, items, directory, None, native=native)
     from connectonion.rem import facts
@@ -445,7 +440,7 @@ def test_promotion_derives_timezone_after_restoring_location(tmp_path, native):
     assert saved['Time zone'][0]['citations'] == saved['Location'][0]['citations']
 
 
-def test_maintenance_derives_timezone_after_restoring_location(tmp_path):
+def test_maintenance_derives_timezone_from_retained_location(tmp_path):
     prepare(tmp_path)
     book, record = Notebook(tmp_path), 'people/mira.md'
     book.stub_person(record, 'Mira Vale')
@@ -453,7 +448,7 @@ def test_maintenance_derives_timezone_after_restoring_location(tmp_path):
     original = original.replace('## Sources\n', '## Sources\n- [1] gmail:location — 2026-11-06\n')
     book.write(record, original)
     working = Notebook(tmp_path / 'working')
-    working.write(record, original.replace('UNSW Sydney 2052 [1]', 'Unknown'))
+    working.write(record, original.replace('## Who they are\n', '## Who they are\n- Studies in Sydney. [1]\n'))
     directory = tmp_path / '.state/tasks/maintenance'
     directory.mkdir(parents=True)
     items = [{'source': 'gmail:location', 'text': 'UNSW Sydney 2052'}]
@@ -544,7 +539,7 @@ def test_promotion_merges_duplicate_insight_prefixes(tmp_path, native):
 @pytest.mark.parametrize('label', ['Role', 'Last contact'])
 @pytest.mark.parametrize('reason', [True, False])
 @pytest.mark.parametrize('native', [False, True])
-def test_cited_fact_clearing_requires_source_removal_and_ledger_reason(tmp_path, monkeypatch, label, reason, native):
+def test_cited_fact_clearing_requires_cited_superseded_line(tmp_path, monkeypatch, label, reason, native):
     from types import SimpleNamespace
     from connectonion.rem import facts
 
@@ -562,17 +557,23 @@ def test_cited_fact_clearing_requires_source_removal_and_ledger_reason(tmp_path,
     text = text.replace('- [1] gmail:invalidated\n', '- [1] gmail:correction\n')
     text = text.replace('## Who they are\n', '## Who they are\nMira leads Atlas. [1]\n')
     candidate = tmp_path / 'candidate.md'
+    if reason:
+        text = text.replace(f'- {label}: Unknown', f'- {label}: Unknown\n- Superseded: {label}: {value} — Original attributed to a namesake [1]')
     candidate.write_text(text)
-    report = f'- Removed fact: {label} — original attributed to a namesake; gmail:correction.' if reason else ''
+    report = f'- Removed fact: {label} — original attributed to a namesake; gmail:correction.' if not reason else ''
     items = [{'source': 'gmail:correction', 'text': 'Mira leads Atlas. Previous evidence concerns a namesake.'}]
     result = {'result': report}
-    runner.promote_with_repairs(book, record, candidate, original, items, tmp_path, result,
-        workdir=tmp_path, config=default_config(), stage='investigate', repairs=0, native=native,
-        run=lambda *args: pytest.fail('Offline correction must not call a model'))
-    saved = facts.parse(book.read(record), record)
-    assert bool(saved[label]) is not reason
-    if not reason:
-        assert saved[label][0]['value'] == value
+    def promote():
+        runner.promote_with_repairs(book, record, candidate, original, items, tmp_path, result,
+            workdir=tmp_path, config=default_config(), stage='investigate', repairs=0, native=native,
+            run=lambda *args: pytest.fail('Offline correction must not call a model'))
+    if reason:
+        promote()
+        assert not facts.parse(book.read(record), record)[label]
+    else:
+        with pytest.raises(runner.RunFailed, match=f'Dropped claim line the page had: - {label}'):
+            promote()
+        assert book.read(record) == original
 
 
 def test_filled_fact_lost_during_later_cleanup_is_sent_back_to_repair(tmp_path):
