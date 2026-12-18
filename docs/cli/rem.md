@@ -141,9 +141,10 @@ The notebook is a folder on your machine, `~/.co/rem`. Saved mail bodies stay
 in its owner-only `.state/` and never go into a page; a model reads them only
 through the login you choose. By default it runs on your own Codex plan
 (`gpt-6-luna`, your ChatGPT sign-in), or on Claude Code (Sonnet) when Codex is
-not installed or not signed in, and spends no OpenOnion credits. A notebook
+not installed or not signed in, then on Antigravity (`agy`, your Google
+sign-in) when only that is installed, and spends no OpenOnion credits. A notebook
 keeps the runner saved in its `config.yaml`; change it with
-`co rem config set runner claude-code`.
+`co rem config set runner claude-code` or `co rem config set runner antigravity`.
 
 What it costs, measured: the first run writes up to 16 pages at a time. An earlier
 real notebook trial wrote 198 of 242 people, project and organisation pages in
@@ -561,7 +562,7 @@ co rem init / investigate / sync / abstract
       |
       | stage Skill + source Skill + page shape + material paths
       v
-co ai --json --harness <codex | claude-code | ours> /rem-<stage>
+co ai --json --harness <codex | claude-code | antigravity | ours> /rem-<stage>
       |
       +-- Codex tool       --> Codex subscription
       +-- Claude Code tool --> Claude Code subscription
@@ -2898,6 +2899,7 @@ rule to discard companies or event opportunities.
 ```bash
 co rem config set runner codex models.level3 gpt-6-luna
 co rem config set runner claude-code model default
+co rem config set runner antigravity model default
 co rem config set runner coai model co/gemini-3.8-flash
 co rem config set runner coai model ollama/qwen3
 ```
@@ -3073,6 +3075,7 @@ nobody watching. So every stage, scheduled or started by hand, runs confined:
 |---|---|---|
 | `codex` | `--sandbox workspace-write` | Read files; write only inside `.state/tasks/` and TMPDIR; no network |
 | `claude-code` | `--permission-mode acceptEdits` | Read and write inside `.state/tasks/`; commands, web fetch/search and reads elsewhere are denied, since nobody is there to approve them |
+| `antigravity` | `--permission-mode acceptEdits` (agy `--mode accept-edits`) | Edits, but no commands, since nobody is there to approve them; investigation and init use `bypassPermissions` (agy `--mode auto`), as for Claude Code |
 
 `co rem start` shows the row for the configured runner in its consent
 summary, as `model_permissions`, before you approve the schedule, and

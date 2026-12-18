@@ -1203,6 +1203,7 @@ def _quota_status(config: dict, logs: list[dict]) -> dict:
 MODEL_ROUTE = {
     "codex": "through your own Codex login (no API key, no OpenOnion server)",
     "claude-code": "through your own Claude Code login (no API key, no OpenOnion server)",
+    "antigravity": "through your own Antigravity login, your Google account (no API key, no OpenOnion server)",
     "coai": "through ConnectOnion's own agent loop: a co/ model goes through OpenOnion's "
             "server on your OpenOnion account, any other model through your own provider key",
 }

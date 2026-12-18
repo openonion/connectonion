@@ -34,7 +34,7 @@ def local_timezone() -> str:
 
 
 # Every stage runs through co ai. "default" lets the selected harness choose its model.
-RUNNERS = ("codex", "coai", "claude-code")
+RUNNERS = ("codex", "coai", "claude-code", "antigravity")
 
 
 def schedule_runner() -> str:
@@ -526,14 +526,16 @@ def saved(config: dict) -> dict:
 
 
 def first_runner(config: dict) -> dict:
-    """Codex when it can run; otherwise Claude Code, if that can."""
+    """Codex when it can run; otherwise Claude Code, then Antigravity, if that can."""
     from .runner import ready
     config['schedule']['runner'] = schedule_runner()
     if not ready(config)[0]:
         return config
-    fallback = {**config, "runner": "claude-code", "model": "claude-sonnet-5-5",
-                "models": dict.fromkeys(LEVEL_MODELS, "claude-sonnet-5-5")}
-    return fallback if not ready(fallback)[0] else config
+    for runner, model in (("claude-code", "claude-sonnet-5-5"), ("antigravity", "default")):
+        fallback = {**config, "runner": runner, "model": model, "models": dict.fromkeys(LEVEL_MODELS, model)}
+        if not ready(fallback)[0]:
+            return fallback
+    return config
 
 
 def set_config(root: Path, pairs: list[str], *, check: bool = True) -> dict:

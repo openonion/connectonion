@@ -1,4 +1,4 @@
-"""Provider plugins for bounded Codex and Claude Code delegation.
+"""Provider plugins for bounded Codex, Claude Code and Antigravity delegation.
 
 LLM-Note:
   This is the lifecycle writer for the OIP Work Room: it creates the monotonic
@@ -35,6 +35,7 @@ from ..core.provider_permissions import (
     provider_permission_state,
     selected_provider_permission_option,
 )
+from ..useful_tools.antigravity import _run_antigravity, envelope as _antigravity_envelope
 from ..useful_tools.claude_code import ClaudeRestriction, run_co_claude
 from ..useful_tools.codex import codex as _run_codex
 
@@ -378,6 +379,78 @@ class ClaudeCodePlugin(_CodingAgentPlugin):
             AUTO: ("auto", PermissionMode.AUTO),
             FULL_ACCESS: ("auto", PermissionMode.FULL_ACCESS),
         }[current]
+
+class AntigravityPlugin(_CodingAgentPlugin):
+    """Install an Antigravity (`agy`) tool whose workspace and authority are operator-owned.
+
+    agy's print mode has no approval channel, so the three modes map onto its
+    own --mode: read-only plans without changing anything, auto and full
+    access run with --mode auto (irreversible commands are refused, never asked).
+    """
+
+    provider = "antigravity"
+    display_name = "Antigravity"
+
+    def __init__(
+        self,
+        *,
+        permission_mode: PermissionMode | str = PermissionMode.AUTO,
+        workspace: str | Path | None = None,
+        use_host_permissions: bool = False,
+    ) -> None:
+        self.use_host_permissions = use_host_permissions
+        super().__init__(permission_mode=permission_mode, workspace=workspace)
+
+    def antigravity(
+        self,
+        prompt: str,
+        cwd: str = ".",
+        session_id: str = "",
+        model: str = "",
+        timeout: int = 600,
+        agent=None,
+    ) -> str:
+        """Run or resume Antigravity inside the configured workspace."""
+        working_directory, error = self._cwd(cwd)
+        if error:
+            return json.dumps({"provider": "antigravity", "session_id": session_id, "error": error})
+        effective_mode = self._policy(agent)
+        mode = "plan" if effective_mode == PermissionMode.READ_ONLY else "auto"
+        stop = _stop_check(agent, "antigravity")
+        return self._invoke(
+            agent,
+            prompt,
+            lambda: json.dumps(_antigravity_envelope(_run_antigravity(
+                prompt=prompt, cwd=str(working_directory), model=model, timeout=timeout,
+                session_id=session_id, mode=mode, cancelled=stop,
+            ))),
+            permission_mode=effective_mode,
+            automatic=mode == "auto",
+        )
+
+    def _policy(self, agent) -> PermissionMode:
+        if not self.use_host_permissions:
+            return self.permission_mode
+        session = getattr(agent, "current_session", {}) or {}
+        return {READ_ONLY: PermissionMode.READ_ONLY, AUTO: PermissionMode.AUTO,
+                FULL_ACCESS: PermissionMode.FULL_ACCESS}[mode_of(session)]
+
+
+def _stop_check(agent, provider: str):
+    """True once the Work Room's Stop names this invocation, or the whole turn."""
+    io = getattr(agent, "io", None)
+    parent_id = _parent_tool_call_id(agent)
+    invocation_id = f"{provider}:{parent_id}" if parent_id else ""
+    targeted = getattr(io, "is_provider_cancelled", None)
+    everything = getattr(io, "is_cancelled", None)
+
+    def stopped() -> bool:
+        if callable(everything) and everything():
+            return True
+        return bool(invocation_id and callable(targeted) and targeted(invocation_id))
+
+    return stopped
+
 
 def _parent_tool_call_id(agent) -> str | None:
     session = getattr(agent, "current_session", None)

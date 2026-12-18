@@ -219,11 +219,15 @@ co_dir: null
 ```yaml
 # Which agent answers, as provider/model. Default: the managed co/ default.
 model: claude-code/claude-sonnet-5-5   # or codex/<model>, co/<model>, codex, claude-code
+# model: antigravity/gemini-4-hydrogen-medium   # or antigravity: Google's agy on your Google sign-in
 ```
 
 `co host --serve` and the background service build the agent from this line.
-`/info` reports the same provider/model. When this names `codex` or
-`claude-code` and the Host serves an `agent.py` on another model (such as the
+`/info` reports the same provider/model. `antigravity` answers through the
+Antigravity CLI (`agy`) as `claude-code` does through Claude Code: your own
+sign-in (`agy login`), one agy conversation per Host session, and the Host's
+permission mode (read-only runs agy in `plan` mode, otherwise `auto`).
+When this names `codex`, `claude-code` or `antigravity` and the Host serves an `agent.py` on another model (such as the
 `co/` default), the Host refuses to start rather than send every message
 through that other model first.
 
