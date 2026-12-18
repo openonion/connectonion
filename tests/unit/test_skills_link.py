@@ -227,6 +227,41 @@ class TestSkillsLink:
         assert skills_commands.repair_broken_links() == []
         assert (root / "silver-fox").is_symlink() and not (root / "silver-fox").exists()
 
+    @pytest.mark.skipif(os.name == "nt", reason="symlinks need privilege on Windows")
+    def test_a_link_the_system_refuses_to_rewrite_does_not_stop_the_command(self, targets, tmp_path, monkeypatch):
+        """access() can say writable while the write is refused (a sandbox, a
+        sticky shared folder). The repair runs before every command, so it must
+        give up quietly rather than fail the command the person ran."""
+        from typer.testing import CliRunner
+        from connectonion.cli.main import app
+
+        bundled = tmp_path / "bundled"
+        for name in ("amber-owl", "silver-fox"):
+            (bundled / name).mkdir(parents=True)
+            (bundled / name / "SKILL.md").write_text(f"# {name}\n", encoding="utf-8")
+        monkeypatch.setattr(skills_commands, "BUNDLED_SKILLS", bundled)
+        root = targets[1]
+        root.mkdir(parents=True)
+        for name in ("amber-owl", "silver-fox"):
+            (root / name).symlink_to(tmp_path / "gone" / name, target_is_directory=True)
+        real = skills_commands._link_one
+
+        def refused(source, target, force):
+            if source.name == "amber-owl":
+                raise PermissionError(1, "Operation not permitted", str(target))
+            return real(source, target, force)
+        monkeypatch.setattr(skills_commands, "_link_one", refused)
+
+        assert skills_commands.repair_broken_links() == ["silver-fox"]
+        assert (root / "silver-fox").resolve() == (bundled / "silver-fox").resolve()
+        (root / "silver-fox").unlink()
+        (root / "silver-fox").symlink_to(tmp_path / "gone" / "silver-fox", target_is_directory=True)
+
+        result = CliRunner().invoke(app, ["skills", "--help"])
+
+        assert result.exit_code == 0, result.output
+        assert (root / "silver-fox").resolve() == (bundled / "silver-fox").resolve()
+
     def test_repairs_a_dangling_symlink_from_a_removed_install(self, targets, tmp_path):
         """An upgrade that moves the package must not leave a dangling link."""
         stale_source = tmp_path / "old-install" / "co-browser"
