@@ -377,6 +377,13 @@ def test_a_page_is_written_once_from_the_material_and_the_status_line_says_so(wo
 
 @pytest.fixture
 def atlas(tmp_path, monkeypatch):
+    # One UTC date for every message; the tests below that cross midnight say so.
+    return _atlas_world(tmp_path, monkeypatch, "UTC", NOW.replace(hour=12, minute=0, second=0, microsecond=0))
+
+
+def _atlas_world(tmp_path, monkeypatch, zone, now):
+    monkeypatch.setattr("connectonion.rem.config.local_timezone", lambda: zone)
+    monkeypatch.setitem(globals(), "NOW", now)
     root, record = tmp_path / "rem", "projects/atlas.md"
     prepare(root)
     notebook = Notebook(root)
@@ -506,7 +513,51 @@ def test_project_quote_round_can_repair_a_rejected_edit_once(atlas):
     assert out["usage"]["input_tokens"] == 21
 
 
-def test_project_quote_round_restores_dropped_quote_and_keeps_new_quotes(atlas):
+# Twelve messages from 24 hours to about 21 hours before "now", so each case crosses
+# midnight in its own zone: UTC at 23:30Z, Sydney (UTC+11 in December) at 12:30Z (#3742).
+ACROSS_MIDNIGHT = [("UTC", datetime(2026, 12, 13, 23, 30, tzinfo=timezone.utc)),
+                   ("Australia/Sydney", datetime(2026, 12, 13, 12, 30, tzinfo=timezone.utc))]
+
+
+@pytest.mark.parametrize("zone,now", ACROSS_MIDNIGHT)
+def test_project_quote_round_may_move_last_activity_to_a_newer_day(tmp_path, monkeypatch, zone, now):
+    atlas = _atlas_world(tmp_path, monkeypatch, zone, now)
+    calls, first = [], []
+
+    def page_from(prompt):
+        calls.append(prompt)
+        if len(calls) == 2:
+            first.append(project_pages.last_activity(atlas.notebook.read(atlas.record)))
+        return _atlas_page(atlas.messages, 3 if len(calls) == 1 else 9)
+
+    out = write_page(atlas.root, atlas.record, config=atlas.config, run=_fake_runner(page_from))
+
+    assert len(calls) == 2  # no repair over the moved date
+    assert out["quote_round"] == {"quotes": [3, 9], "unquoted_decisions": [0, 0]}
+    after = project_pages.last_activity(atlas.notebook.read(atlas.record))
+    assert first[0].endswith("[3]") and after.endswith("[9]")
+    assert first[0].split()[0] < after.split()[0]  # the round cited a message from the next local day
+
+
+@pytest.mark.parametrize("zone,now", ACROSS_MIDNIGHT)
+def test_project_quote_round_across_midnight_still_refuses_a_dropped_quote(tmp_path, monkeypatch, zone, now):
+    atlas = _atlas_world(tmp_path, monkeypatch, zone, now)
+    first = []
+
+    def page_from(prompt):
+        if not first:
+            first.append(_atlas_page(atlas.messages))
+            return first[0]
+        return _atlas_page(atlas.messages, 9).replace(f'“{atlas.messages[2]["text"]}”', atlas.messages[2]["text"])
+
+    out = write_page(atlas.root, atlas.record, config=atlas.config, run=_fake_runner(page_from))
+
+    edited = atlas.notebook.read(atlas.record)
+    assert all(f'“{message["text"]}”' in edited for message in atlas.messages[:3])
+    assert out["quote_round"] == {"quotes": [3, 3], "unquoted_decisions": [0, 0]}
+
+
+def test_project_quote_round_refuses_an_edit_that_drops_a_quote(atlas):
     saved = []
 
     def page_from(prompt):
@@ -518,10 +569,10 @@ def test_project_quote_round_restores_dropped_quote_and_keeps_new_quotes(atlas):
 
     run = _fake_runner(page_from)
     out = write_page(atlas.root, atlas.record, config=atlas.config, run=run)
-    assert len(run.calls) == 2
+    assert len(run.calls) == 3  # one repair was offered
     edited = atlas.notebook.read(atlas.record)
-    assert all(f'“{message["text"]}”' in edited for message in atlas.messages[:9])
-    assert out["quote_round"] == {"quotes": [3, 9], "unquoted_decisions": [0, 0]}
+    assert all(f'“{message["text"]}”' in edited for message in atlas.messages[:3])
+    assert out["quote_round"] == {"quotes": [3, 3], "unquoted_decisions": [0, 0]}
     assert page_state(atlas.root, atlas.record)["written_through"] == out["through"]
 
 
@@ -607,7 +658,7 @@ def test_project_quote_round_that_shrinks_the_page_restores_the_first_page(atlas
 
     run = _fake_runner(page_from)
     out = write_page(atlas.root, atlas.record, config=atlas.config, run=run)
-    assert len(run.calls) == 2
+    assert len(run.calls) == 3  # the repair also omitted the cited detail
     assert atlas.notebook.read(atlas.record).split("\nInvestigation:")[0].rstrip() == saved[1].split("\nInvestigation:")[0].rstrip()
     assert out["quote_round"] == {"quotes": [3, 3], "unquoted_decisions": [0, 0]}
 

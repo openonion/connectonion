@@ -51,6 +51,23 @@ def get_email_attachments(email_id: str, sent: bool = False) -> list:
     return _get(_mail_path(email_id, sent) + "/attachments").json()["attachments"]
 
 
+def safe_attachment_filename(filename: str, attachment_id) -> str:
+    """Turn a provider-supplied name into one ordinary local filename."""
+    name = re.split(r"[/\\]", filename)[-1]
+    name = re.sub(r'[<>:"|?*\x00-\x1f]', "_", name).rstrip(" .")
+    # Windows ignores trailing dots and spaces in the *stem* when resolving
+    # device names, so "CON .txt" is still the CON device. Strip them before
+    # the reserved-name check, not just at the end of the whole filename.
+    stem = name.split(".")[0].rstrip(" .").upper()
+    reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                *(f"LPT{i}" for i in range(1, 10))}
+    if stem in reserved:
+        name = "_" + name
+    if name in ("", ".", "..") or any(ord(c) < 32 for c in name):
+        name = f"attachment-{attachment_id}"
+    return name
+
+
 def download_email_attachment(email_id: str, attachment_id: int, output_dir: str = ".",
                               sent: bool = False) -> dict:
     """Download one file, verify SHA256 and refuse to overwrite an existing path."""
@@ -62,12 +79,7 @@ def download_email_attachment(email_id: str, attachment_id: int, output_dir: str
     data = response.content
     if len(data) != file["size"] or hashlib.sha256(data).hexdigest() != file["sha256"]:
         raise ValueError("Attachment size or SHA256 verification failed")
-    filename = re.split(r"[/\\]", file["filename"])[-1]
-    filename = re.sub(r'[<>:"|?*\x00-\x1f]', "_", filename).rstrip(" .")
-    if filename.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}:
-        filename = "_" + filename
-    if filename in ("", ".", "..") or any(ord(c) < 32 for c in filename):
-        filename = f"attachment-{file['id']}"
+    filename = safe_attachment_filename(file["filename"], file["id"])
     destination = Path(output_dir).expanduser()
     destination.mkdir(parents=True, exist_ok=True)
     target = destination / filename

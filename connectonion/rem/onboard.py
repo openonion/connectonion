@@ -51,7 +51,8 @@ def _mail_rows(name, sub, days):
 
 def _wechat_rows(name, sub, days):
     from .chat import wechat_people
-    return [{**row, "kind": "person"} for row in wechat_people()]
+    return [{**row, "kind": "person", "source_kind": "wechat"} for row in
+            wechat_people(chats=sub.get("chats"), since=sub.get("since", ""), strict=True)]
 
 
 def _coding_rows(name, sub, days, root=None):
@@ -72,10 +73,15 @@ def _roster(notebook):
     people = notebook.people()
     by_handle = {h.casefold(): p["path"] for p in people for h in (*p["aliases"], *p["emails"])}
     by_name = {}
+    ambiguous = set()
     for person in people:
         key = " ".join(person["title"].split()).casefold()
         if len(key.split()) >= 2:
-            by_name.setdefault(key, person["path"])
+            if key in by_name:
+                ambiguous.add(key)
+            by_name[key] = person["path"]
+    for key in ambiguous:
+        by_name.pop(key)
     return by_handle, by_name
 
 
@@ -109,6 +115,10 @@ def _people(notebook, people_rows, write):
     # The owner's 不是人 on a handle sticks: such a contact is never stubbed or merged into a page, by
     # `co rem map` or by the night's re-map (#3339). A page already made for it is set aside by the census.
     marks = person_marks(notebook.root)
+    ambiguous = rem_map._wechat_name_collisions(people_rows)
+    wechat_handles = {handle.casefold() for handle in read_json(state_path(notebook.root, ACTIVITY), {})}
+    wechat_records = {record for handle, record in by_handle.items()
+                      if handle.startswith("wxid_") or handle in wechat_handles}
     out = {"create": [], "merge": [], "known": 0, "skip": 0, "not_person": 0, "retitled": []}
     for group in rem_map._people_groups(people_rows):
         handles = [row["address"] for row in group]
@@ -130,7 +140,9 @@ def _people(notebook, people_rows, write):
                 or not (friend or rem_map.worth_a_page(sent, received))):
             out["skip"] += 1
             continue
-        record = by_name.get(name.casefold()) if len(name.split()) >= 2 else None
+        record = by_name.get(name.casefold()) if name.casefold() not in ambiguous else None
+        if record in wechat_records and any(r.get("source_kind") == "wechat" for r in group):
+            record = None
         rank = _rank(group)
         if record:
             # An existing page already has material from elsewhere (mail); the new handle adds to it.
@@ -144,7 +156,6 @@ def _people(notebook, people_rows, write):
             emails = ", ".join(h for h in handles if "@" in h)
             if write:
                 notebook.stub_person(record, name, handles, **({"email": emails} if emails else {}))
-            by_name[name.casefold()] = record
         by_handle.update({h.casefold(): record for h in handles})
     return out
 
@@ -248,8 +259,6 @@ def plan(root: Path, source_rows: list[dict], kinds: tuple, *, write: bool) -> d
     for kind in KIND_WORDS:
         if kind in kinds:
             result[kind] = APPLY[kind](notebook, [r for r in source_rows if ROW_KIND.get(r.get("kind")) == kind], write)
-    if write and any("last" in r for r in source_rows):
-        record_activity(root, source_rows)
     friends = [r for r in source_rows if r.get("friend")]
     if "people" in result and friends:
         # How much of the address book this machine holds chats for: the map says how to sync more (#3347).
@@ -261,19 +270,21 @@ def plan(root: Path, source_rows: list[dict], kinds: tuple, *, write: bool) -> d
 ACTIVITY = "wechat-activity.json"   # per chat handle: when the owner last talked, who wrote last, 90-day count
 
 
-def record_activity(root: Path, source_rows: list[dict]) -> None:
+def record_activity(root: Path, source_rows: list[dict], *, since="") -> None:
     """Keep each chat handle's activity where the reader finds it, so People sorts WeChat people by when the owner
     actually last talked with them (#3346). Rewritten by every map and night; a handle with no chat is left out."""
     from .files import write_json
     write_json(state_path(root, ACTIVITY), {
         row["address"]: {"last": row["last"], "mine": row.get("last_mine"), "n90": row.get("n90", 0),
                          "total": row.get("sent", 0) + row.get("received", 0),
-                         "first": row.get("first", ""), "preview": row.get("preview", "")}
+                         "sent": row.get("sent", 0), "received": row.get("received", 0),
+                         "first": row.get("first", ""), "preview": row.get("preview", ""),
+                         **({"since": since} if since else {})}
         for row in source_rows if row.get("last")})
 
 
 # The fields record_activity writes: the person header reads first and preview (#3374).
-ACTIVITY_FIELDS = ("last", "mine", "n90", "total", "first", "preview")
+ACTIVITY_FIELDS = ("last", "mine", "n90", "total", "sent", "received", "first", "preview", "since")
 
 
 def activity(root: Path) -> dict:
@@ -295,13 +306,15 @@ def coverage(out: dict) -> str:
     friends, chats = out.get("friends", 0), out.get("chats", 0)
     if not friends:
         return ""
+    if out.get("since"):
+        return f"授权范围内 · 微信好友 {friends:,} · 有聊天 {chats:,} · 暂无可研究聊天 {friends - chats:,}"
     return f"微信好友 {friends:,} · 找到聊天 {chats:,} · 还缺 {friends - chats:,}"
 
 
 def sync_hint(out: dict) -> str:
     """One line when WeChat for Mac holds chats for few of the owner's friends: how to bring the rest over."""
     friends, chats = out.get("friends", 0), out.get("chats", 0)
-    if not friends or chats * 4 >= friends:
+    if out.get("since") or not friends or chats * 4 >= friends:
         return ""
     return (f"Only {chats} of {friends} WeChat friends have chats on this Mac. To give REM more, on your phone: "
             "WeChat → 设置 → 聊天 → 聊天记录迁移与备份 → 迁移到电脑.")
@@ -358,6 +371,8 @@ def queue_first(root: Path, source: str, records: list) -> None:
         record = item if isinstance(item, str) else item["record"]
         entry = asked.setdefault(record, {"source": source, "at": now().isoformat()})
         if not isinstance(item, str):
+            if entry.get("material") is False and item.get("material", True):
+                entry["at"] = now().isoformat()
             entry.update(rank=item.get("rank", 0), material=item.get("material", True))
     write_json(state_path(root, ASKED), asked)
 
@@ -395,6 +410,8 @@ def _record(root: Path, name: str, sub: dict, result: dict, source_rows: list[di
     from .files import write_json
     from .service import now
     people = result.get("people", {"create": [], "merge": []})
+    if sub.get("kind") == "wechat" and "people" in result:
+        record_activity(root, source_rows, since=sub.get("since", ""))
     queue_first(root, name, [*people["create"], *people["merge"]])
     _queue_unseen(root, name, source_rows)
     _wake(root, name, source_rows)
@@ -403,7 +420,8 @@ def _record(root: Path, name: str, sub: dict, result: dict, source_rows: list[di
                   "created": {kind: len(out["create"]) for kind, out in result.items()},
                   "merged": len(people["merge"]), "backfill_version": BACKFILL_VERSION,
                   **({"backfilled": True} if backfilled else {}),
-                  **({"chats": {"friends": people["friends"], "chats": people["chats"]}} if people.get("friends") else {})}
+                  **({"chats": {"friends": people["friends"], "chats": people["chats"],
+                                "since": sub.get("since", "")}} if people.get("friends") else {})}
     write_json(state_path(root, STATE), done)
 
 
@@ -444,7 +462,7 @@ def held_pages(root: Path, sub: dict) -> int:
 # whose backfill writes new fields or fixes more bumps this, so notebooks an older backfill (or map) already
 # reached get it once more on the next page build. rc17's backfill had run, so rc18's retitle and the
 # first/preview fields never reached the owner's notebook (#3368). Records with no version are version 1.
-BACKFILL_VERSION = 2
+BACKFILL_VERSION = 3
 
 
 def backfill(root: Path) -> list[str]:
@@ -456,13 +474,21 @@ def backfill(root: Path) -> list[str]:
     done = read_json(state_path(root, STATE), {})
     filled = []
     for name, sub in subscriptions(root).items():
+        version = done.get(name, {}).get("backfill_version", 1)
         if (sub.get("kind") not in NIGHTLY or not (sub.get("enabled") and sub.get("consented"))
-                or done.get(name, {}).get("backfill_version", 1) >= BACKFILL_VERSION or not held_pages(root, sub)):
+                or version >= BACKFILL_VERSION or not held_pages(root, sub)):
             continue
-        source_rows = rows(root, name, sub, MAP_DAYS)
+        # v2 already has useful reader data. Upgrade its counts/scope at the
+        # next scheduled map, avoiding another full database scan on page load.
+        if version == 2 and state_path(root, ACTIVITY).is_file():
+            continue
+        try:
+            source_rows = rows(root, name, sub, MAP_DAYS)
+        except (RemError, OSError) as error:
+            _record_error(root, name, error)
+            continue
         if not source_rows:
             continue
-        record_activity(root, source_rows)
         # Titles an older map made from bare punctuation ("^ ^") are fixed now, not at the next map (#3368).
         _retitle_known(Notebook(root), [r for r in source_rows if ROW_KIND.get(r.get("kind")) == "people"])
         result = plan(root, source_rows, yields(sub), write=False)
@@ -475,19 +501,26 @@ def backfill(root: Path) -> list[str]:
 def run_due(root: Path, subs: dict, *, night: bool, days: int | None = None, only=()) -> list[str]:
     """Onboard every due source (or only the named ones); the records it created. An unreadable source is
     recorded where `co rem sources` shows it, not fatal."""
-    from .files import MAP_DAYS, write_json
+    from .files import MAP_DAYS
     created = []
     for name in (n for n in due(root, subs, night=night) if not only or n in only):
         try:
             result = onboard(root, name, subs[name], days or MAP_DAYS)
         except (RemError, OSError) as error:
             # One unreadable source must not stop the round; the reason stays where `co rem sources` shows it.
-            done = read_json(state_path(root, STATE), {})
-            done.setdefault(name, {})["error"] = f"{type(error).__name__}: {error}"[:300]
-            write_json(state_path(root, STATE), done)
+            _record_error(root, name, error)
             continue
         created += [row["record"] if isinstance(row, dict) else row for out in result.values() for row in out["create"]]
     return created
+
+
+def _record_error(root: Path, name: str, error) -> None:
+    from .files import write_json
+
+    path = state_path(root, STATE)
+    done = read_json(path, {})
+    done.setdefault(name, {})["error"] = f"{type(error).__name__}: {error}"[:300]
+    write_json(path, done)
 
 
 def summary(root: Path, name: str) -> dict:

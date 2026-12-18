@@ -74,9 +74,11 @@ _IMAGE_MAGIC = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n", "image/p
 # listener reads every request as text and answers only "'text'" (#3001); it
 # also predates the upgrade restart, so it never replaces itself.
 MEDIA_LISTENER_SINCE = "1.8.9b16"
+# A listener older than this sends `--mention` as plain text: nobody is notified (#1862).
+MENTION_LISTENER_SINCE = "1.9.9a1"
 # Every request kind this listener performs; a request with no kind is text.
 REQUEST_KINDS = {None, "lookup", "reaction", "edit", "revoke", "group_create", "group_add",
-                 "image", "document"}
+                 "groups", "image", "document"}
 
 # How long `send` waits for the listener to pick the request up and answer.
 SEND_TIMEOUT_SECONDS = 30.0
@@ -85,6 +87,9 @@ SEND_TIMEOUT_SECONDS = 30.0
 # sending a message somebody was told had failed — and may have sent again.
 ABANDONED_AFTER_SECONDS = SEND_TIMEOUT_SECONDS + 5.0
 _SEND_POLL = 0.05
+# How long a held lock may go without a recorded pid before the listener
+# holding it counts as one from before pids were recorded (#3732).
+_PID_WAIT_SECONDS = 1.0
 
 
 def _sdk():
@@ -156,6 +161,22 @@ def outdated_message() -> str:
     installed, _ = _neonize_versions()
     return (f"WhatsApp rejected this client as outdated (405): the bundled WhatsApp protocol "
             f"(neonize {installed or 'unknown'}) is too old. Upgrade: {UPGRADE}")
+
+
+def _answer_error(name: str, payload: dict, error: str) -> str:
+    """The listener's error, unless it is the bare key a too-old listener gives.
+
+    A listener from before pictures and files reads every request as text and
+    fails on the missing key before sending anything, so its whole answer is
+    `'text'` (#3001, #3732). The version check before queueing cannot see every
+    such listener (one with no recorded pid, or a second one still draining the
+    same outbox), so the answer itself is read too: a request with no text that
+    comes back as `'text'` was taken by a listener that does not know its kind.
+    """
+    if error == "'text'" and "text" not in payload:
+        return (f"the listener that took this is from before pictures and files and read it as text, "
+                f"so nothing was sent. Next: co {name} listen --restart")
+    return error
 
 
 def _sending_failed(exc: Exception) -> str:
@@ -645,7 +666,7 @@ class WhatsApp:
 
     # ---- inbound -----------------------------------------------------------
 
-    def run(self, inbox: Inbox, *, raw: bool = False, phone: str = "") -> None:
+    def run(self, inbox: Inbox, *, raw: bool = False, phone: str = "", transcribe: bool = False) -> None:
         """Hold the linked connection and write every message. Blocks.
 
         Also drains the outbox, because this process owns the only socket.
@@ -773,6 +794,8 @@ class WhatsApp:
             # Before `take`, because the queue record is what a consumer reads:
             # a path that arrives after delivery arrives after the answer.
             self.fetch_media(inbox, message, event, _client)
+            if transcribe:
+                self.transcribe_voice(inbox, message)
             self.take(inbox, message, raw=raw)
 
         # Things that happen to this account which are not somebody typing. They
@@ -1132,6 +1155,18 @@ class WhatsApp:
         mime = _mime_of(event.Message, message.kind)
         file_name = _file_name_of(event.Message) if message.kind == "document" else ""
         target = directory / f"{safe}{_media_suffix(message.kind, file_name, mime)}"
+        variant = _variant_of(event.Message, message.kind)
+        declared = int(getattr(variant, "fileLength", 0) or 0)
+        if declared > MEDIA_MAX_BYTES:
+            # Not fetched on arrival, so an inbox cannot fill a disk; the keys
+            # are on the record, so the owner can still fetch it (#3079).
+            message.media = {"skipped": "too large to fetch on arrival", "size": declared,
+                             "next": f"co {self.name} download {message.id}"}
+            if file_name:
+                message.media["name"] = file_name
+            inbox.log(f"media of {message.id} is {declared} bytes; not fetched on arrival. "
+                      f"Next: co {self.name} download {message.id}")
+            return
         try:
             directory.mkdir(parents=True, exist_ok=True)
             client.download_any(event.Message, str(target))
@@ -1150,6 +1185,32 @@ class WhatsApp:
         if file_name:
             message.media["name"] = file_name
         inbox.log(f"media of {message.id} saved to {target} ({size} bytes)")
+
+    def transcribe_voice(self, inbox: Inbox, message: Message) -> None:
+        """Put a voice note's words in `text`, so an agent can answer it (#1861).
+
+        Only with `listen --transcribe`, because each one calls a model and
+        costs credits. The transcript goes in before `take`, so a consumer
+        reads it as it reads typed text, with `transcribed: true` to say it
+        was spoken. Never raises: a failure leaves the record as it was, with
+        `media.transcript_error`, and the file is still there to listen to.
+        """
+        path = (message.media or {}).get("path") if message.kind == "audio" else None
+        if not path:
+            return
+        try:
+            from ..transcribe import transcribe
+
+            words = (transcribe(path) or "").strip()
+            if not words:
+                raise RuntimeError("the model heard no words")
+        except Exception as exc:
+            message.media["transcript_error"] = f"{type(exc).__name__}: {exc}"
+            inbox.log(f"voice note {message.id} not transcribed: {exc}")
+            return
+        message.text = words
+        message.transcribed = True
+        inbox.log(f"voice note {message.id} transcribed ({len(words)} characters)")
 
     def read_history(self, inbox: Inbox, message: Message, event) -> None:
         """Expand a group history bundle into the messages it holds (#2853).
@@ -1310,16 +1371,41 @@ class WhatsApp:
         return {"kind": "document", "path": str(path), "size": size, "mime": mime, "name": path.name}
 
     def resolve_chat(self, target: str) -> tuple:
-        """(chat id, phone to check first) for a JID, a saved contact name or a phone number."""
-        return resolve_chat(target)
+        """(chat id, phone to check first) for a JID, a saved contact name, a phone number or a group's name.
+
+        A group's name is the last thing tried, because only the listener
+        knows which groups this account is in (#3419)."""
+        try:
+            return resolve_chat(target)
+        except ValueError as no_contact:
+            try:
+                groups = self.groups()
+            except RuntimeError:
+                raise no_contact from None
+            return pick_group(groups, target), ""
+
+    def groups(self) -> list:
+        """The groups this account is in, live from WhatsApp: chat, name and member count (#3419)."""
+        return self._request({"kind": "groups"})["groups"]
 
     def lookup(self, phones: list) -> list:
         """Whether each number is on WhatsApp, and who it is. Sends nothing to them (#2964)."""
         return self._request({"kind": "lookup", "phones": list(phones)})["results"]
 
+    def mention_ids(self, targets: list) -> list:
+        """Chat ids for `--mention`: a number, a chat id or a saved contact name (#1862)."""
+        ids = []
+        for target in targets:
+            chat, _ = self.resolve_chat(target)
+            if not chat.endswith(("@s.whatsapp.net", "@lid")):
+                raise ValueError(f"{target!r} is not a person, so it cannot be @mentioned. "
+                                 "Next: co whatsapp contacts ls")
+            ids.append(chat)
+        return ids
+
     def send(self, chat: str, text: str, *, reply_to: Optional[str] = None, fresh: bool = False,
              plain: bool = False, image: Optional[str] = None, file: Optional[str] = None,
-             phone: str = "") -> str:
+             phone: str = "", mentions: Optional[list] = None) -> str:
         """Send text to a chat. Returns the new message id.
 
         The listener owns the connection, so this hands the request over and
@@ -1334,6 +1420,13 @@ class WhatsApp:
         """
         media = self.attachment(image=image, file=file)
         caption = text if plain else to_whatsapp(text)
+        if mentions:
+            if media:
+                raise RuntimeError("--mention goes with text, not with a picture or file yet; nothing was sent")
+            self._listener_handles("@mention people", MENTION_LISTENER_SINCE)
+            caption = with_mentions(caption, mentions)
+            return self._queue({"chat": chat, "text": caption, "reply_to": reply_to, "phone": phone,
+                                "mentions": list(mentions)})
         if media:
             self._listener_handles("send pictures or files", MEDIA_LISTENER_SINCE)
             # The listener reads the file from this absolute path (#1856).
@@ -1351,13 +1444,23 @@ class WhatsApp:
 
         inbox = Inbox(self.name)
         pid = inbox.listener_pid()
-        if pid is None or pid < 0:
+        # -1 is a lock that is held with no pid written anywhere. A listener of
+        # this release writes listen.pid the moment it takes the lock, so that
+        # lasts an instant; one that stays is a listener from before listen.pid
+        # and listener.json, which is older than any `since` here. It used to be
+        # waved through, and it answered a picture with only "'text'" (#3732).
+        deadline = time.monotonic() + _PID_WAIT_SECONDS
+        while pid is not None and pid < 0 and time.monotonic() < deadline:
+            time.sleep(_SEND_POLL)
+            pid = inbox.listener_pid()
+        if pid is None:
             return
-        version = inbox.listener_version(pid)
+        version = inbox.listener_version(pid) if pid >= 0 else None
         if version and Version(version) >= Version(since):
             return
         running = f"runs {version}" if version else "started before version tracking"
-        raise RuntimeError(f"the running listener (pid {pid}) {running}, older than {since}, and cannot "
+        which = f"pid {pid}" if pid >= 0 else "pid not recorded"
+        raise RuntimeError(f"the running listener ({which}) {running}, older than {since}, and cannot "
                            f"{what}; nothing was sent. Next: co {self.name} listen --restart")
 
     def render(self, text: str) -> str:
@@ -1447,7 +1550,7 @@ class WhatsApp:
                     "listener rather than opening a second one. Next: co whatsapp listen"
                 )
         if result.get("error"):
-            raise RuntimeError(result["error"])
+            raise RuntimeError(_answer_error(self.name, payload, result["error"]))
         return result
 
     def _drain_outbox(self, inbox: Inbox, stop: threading.Event) -> None:
@@ -1500,6 +1603,8 @@ class WhatsApp:
                                    f"the co that asked. Next: co {self.name} listen --restart")
             if kind == "lookup":
                 return {"results": [self._lookup_now(phone) for phone in payload["phones"]]}
+            if kind == "groups":
+                return {"groups": self._groups_now()}
             if payload.get("phone"):
                 # Given a number, not a WhatsApp id: only an account WhatsApp
                 # confirms gets the message, at the id WhatsApp gives for it.
@@ -1519,7 +1624,8 @@ class WhatsApp:
                 return self._group_now(payload["phones"], chat=payload["chat"])
             if kind in ("image", "document"):
                 return self._media_now(payload)
-            return self._send_now(payload["chat"], payload["text"], payload.get("reply_to"))
+            return self._send_now(payload["chat"], payload["text"], payload.get("reply_to"),
+                                  payload.get("mentions"))
         except Exception as exc:
             raise RuntimeError(_sending_failed(exc)) from exc
 
@@ -1581,6 +1687,22 @@ class WhatsApp:
             result["invite_link"] = self._client.get_group_invite_link(group)
         return result
 
+    def _groups_now(self) -> list:
+        """Every group this account is in, as WhatsApp lists them now.
+
+        The name used to appear only in the "added to …" record of a group
+        joined while the listener ran, so an agent asked to send to a group
+        by name had to grep raw logs, and could not tell "not in that group"
+        from "name never recorded" (#3419)."""
+        if self._client is None:
+            raise RuntimeError("not connected")
+        found = []
+        for info in self._client.get_joined_groups():
+            name = getattr(getattr(info, "GroupName", None), "Name", "") or ""
+            found.append({"chat": _jid_str(info.JID), "name": str(name),
+                          "members": len(getattr(info, "Participants", None) or [])})
+        return sorted(found, key=lambda g: (g["name"].casefold(), g["chat"]))
+
     def _account_of(self, phone: str) -> str:
         """The JID WhatsApp gives this number; refuses one with no account."""
         if self._client is None:
@@ -1613,13 +1735,26 @@ class WhatsApp:
                 "about": info.Status, "has_photo": bool(info.PictureID),
                 "saved_as": saved_name([_user_of(jid)])}
 
-    def _send_now(self, chat: str, text: str, reply_to: Optional[str] = None) -> str:
-        """The actual send, on the listener's own connection."""
+    def _send_now(self, chat: str, text: str, reply_to: Optional[str] = None,
+                  mentions: Optional[list] = None) -> str:
+        """The actual send, on the listener's own connection.
+
+        Mentions go in contextInfo.mentionedJID, which is what makes WhatsApp
+        notify the person; `@<number>` in the text alone notifies no one when
+        the number is a LID or the text was rewritten (#1862)."""
         if self._client is None:
             raise RuntimeError("not connected")
+        tags = {}
+        if mentions:
+            lids = all(m.endswith("@lid") for m in mentions)
+            if not lids and any(m.endswith("@lid") for m in mentions):
+                raise RuntimeError("cannot mention a phone number and a LID in one message; "
+                                   "send two messages")
+            tags = {"ghost_mentions": " ".join("@" + _user_of(m) for m in mentions),
+                    "mentions_are_lids": lids}
         quoted = self._quoted(reply_to) if reply_to else None
-        body = text if quoted is None else self._client.build_reply_message(text, quoted)
-        result = self._client.send_message(_build_jid(chat), body)
+        body = text if quoted is None else self._client.build_reply_message(text, quoted, **tags)
+        result = self._client.send_message(_build_jid(chat), body, **(tags if quoted is None else {}))
         return str(getattr(result, "ID", "") or "")
 
     def _media_now(self, payload: dict) -> str:
@@ -1697,6 +1832,35 @@ class WhatsApp:
             ),
             Message=e2e.Message(conversation=original.text or ""),
         )
+
+
+def with_mentions(text: str, mentions: list) -> str:
+    """The text with `@<number>` for each mention that it does not already show.
+
+    WhatsApp renders the mention where `@<number>` stands in the text and
+    replaces it with the person's name; without it the person is notified
+    but nobody else sees who the message is for."""
+    missing = [f"@{_user_of(m)}" for m in mentions if f"@{_user_of(m)}" not in text]
+    return " ".join(missing + [text]) if missing else text
+
+
+def pick_group(groups: list, target: str) -> str:
+    """The one group `target` names: an exact name, else the only name containing it.
+
+    Refuses rather than guesses, because a message sent to the wrong group
+    cannot be taken back; the refusal lists the candidates."""
+    want = target.strip().casefold()
+    exact = [g for g in groups if g["name"].casefold() == want]
+    hits = exact or [g for g in groups if want and want in g["name"].casefold()]
+    if len(hits) == 1:
+        return hits[0]["chat"]
+    if not hits:
+        raise ValueError(f"no contact and no group named {target!r}; this account is in "
+                         f"{len(groups)} group(s). Next: co whatsapp group ls")
+    names = "; ".join(f"{g['name']} ({g['chat']})" for g in hits[:10])
+    raise ValueError(f"{target!r} matches {len(hits)} groups: {names}. "
+                     "Send to the chat id instead. Next: co whatsapp group ls --search "
+                     f"{json.dumps(target, ensure_ascii=False)}")
 
 
 def _iso(timestamp) -> str:

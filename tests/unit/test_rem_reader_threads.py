@@ -730,3 +730,27 @@ def test_the_writer_is_told_what_was_closed_and_a_draft_that_reopens_it_is_refus
     assert threads.closed_errors(notebook, 'people/fern.md', moved) == []
     _reply(notebook, 'fern@example.test')
     assert threads.closed_errors(notebook, 'people/fern.md', draft) == [], 'new inbound mail may reopen it'
+
+
+def test_shared_row_excludes_owner_metadata(tmp_path):
+    from connectonion.rem import reader, headlines
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import write_json, Notebook
+    prepare(tmp_path)
+    detail = 'You owe Fern the report.'
+    path = 'people/fern.md'
+    Notebook(tmp_path).write(path, '# Fern\n\n## Open threads\n- ' + detail + '\n\n## Sources\n- [1] [personal] classified\n')
+    write_json(headlines.cache_path(tmp_path, 'en'), {headlines.cache_key(dict(record=path, text=detail)): 'classified'})
+    row, = reader.snapshot(tmp_path, local=False)['today_queue']
+    assert 'classified' not in str(row)
+    assert not {'headline', 'sources', 'counterpart'} & row.keys()
+
+
+def test_owner_public_view_has_no_private_row_actions(tmp_path):
+    from connectonion.rem import reader
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import Notebook
+    prepare(tmp_path)
+    Notebook(tmp_path).write('people/fern.md', '# Fern\n\n## Open threads\n- You owe Fern tea.\n')
+    row, = reader.snapshot(tmp_path, local=True, public_only=True)['today_queue']
+    assert not {'outcome', 'task', 'reply'} & row.keys()

@@ -30,7 +30,7 @@ def test_brand_logo_svg_remains_exact_and_unchanged():
     assert ORIGINAL_BRAND_MARK in html
 
 
-def test_default_porcelain_viridian_palette_enforces_cold_porcelain_and_anti_muddy_rules():
+def test_default_openonion_palette_and_contrast():
     html = TEMPLATE.read_text(encoding="utf-8")
     sheet = html.split("/* fuse:tokens */", 1)[1].split("/* /fuse:tokens */", 1)[0]
     root_match = re.search(r":root \{(.*?)\n  \}", sheet, re.S)
@@ -38,14 +38,12 @@ def test_default_porcelain_viridian_palette_enforces_cold_porcelain_and_anti_mud
     root = root_match.group(1)
     colors = dict(re.findall(r"(--[\w-]+):\s*(#[0-9a-fA-F]{6});", root))
 
-    # 1. Cold Porcelain B >= R law (zero warm cream or yellow tint on canvas/well/rule)
-    for surface in ("--canvas", "--paper", "--well", "--rule"):
-        assert surface in colors, f"Missing {surface}"
-        h = colors[surface]
-        r, g, b = int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)
-        assert b >= r and g >= r, f"{surface}={h} violates Cold Porcelain B>=G>=R rule"
+    assert colors["--canvas"] == "#e9ecf0"
+    assert colors["--paper"] == "#ffffff"
+    assert colors["--well"] == "#f3f5f7"
+    assert colors["--raised"] == "#ffffff"
+    assert colors["--ink"] == "#0f1411"
 
-    # 2. Pure unmuddied Obsidian night slab + Lucid Viridian signal + Rose-Pink quiet lever
     for required in ("--night", "--night-ink", "--night-sub", "--night-rule", "--viridian", "--viridian-bright", "--viridian-wash", "--rose-bright"):
         assert required in colors, f"Missing semantic token {required}"
 
@@ -59,6 +57,9 @@ def test_default_porcelain_viridian_palette_enforces_cold_porcelain_and_anti_mud
     assert _contrast(colors["--night"], colors["--night-sub"]) >= 4.5
     assert _contrast(colors["--night"], colors["--viridian-bright"]) >= 7.0
     assert _contrast(colors["--night"], colors["--rose-bright"]) >= 4.5
+    assert colors["--viridian-bright"] == "#22d27a"
+    assert _contrast(colors["--paper"], colors["--viridian"]) >= 4.5
+    assert "#00dc96" not in sheet, "the old viridian is still written somewhere in the sheet"
 
 
 def test_pluggable_skins_and_settings_skin_switcher_are_wired():
@@ -80,3 +81,13 @@ def test_night_card_renders_on_obsidian_with_viridian_curve_and_rose_dawn():
     assert rem_stroke and "stroke: var(--viridian-bright)" in rem_stroke.group(1)
     dawn = re.search(r"\.night-card \.hypno \.dawn\s*\{([^}]+)\}", css)
     assert dawn and "background: var(--rose-bright)" in dawn.group(1)
+
+
+def test_every_shared_skin_token_has_a_role_in_the_design_guide():
+    from connectonion.rem.reader_template import read_part
+
+    css = re.sub(r"/\*.*?\*/", "", read_part("styles/tokens.css"), flags=re.S)
+    definitions = set(re.findall(r"(--[\w-]+)\s*:", css))
+    catalog = read_part("scripts/skin_guide_export.js")
+    roles = set(re.findall(r'"(--[\w-]+)"\s*:\s*"[^"]+"', catalog))
+    assert roles == definitions

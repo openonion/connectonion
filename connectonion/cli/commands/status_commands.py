@@ -19,6 +19,7 @@ from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 
+from ...environment import configured_secret as _is_configured
 from ...backend import backend_url
 from ...credentials import account_in_token
 from ...project import project_identity, project_root
@@ -50,6 +51,7 @@ CREDENTIAL_ENV_VARS = (
 OAUTH_CONNECTIONS = (
     ("Google OAuth", "GOOGLE", "co auth google"),
     ("Microsoft OAuth", "MICROSOFT", "co auth microsoft"),
+    ("Notion OAuth", "NOTION", "co auth notion"),
 )
 
 _OAUTH_ENV_VARS = {
@@ -57,34 +59,6 @@ _OAUTH_ENV_VARS = {
     for _provider, prefix, _action in OAUTH_CONNECTIONS
     for suffix in ("ACCESS_TOKEN", "REFRESH_TOKEN", "TOKEN_EXPIRES_AT", "SCOPES", "EMAIL")
 }
-
-_PLACEHOLDER_VALUES = {
-    "changeme",
-    "replace-me",
-    "replace_me",
-    "your-api-key-here",
-    "your_api_key_here",
-}
-
-
-def _is_configured(value: object) -> bool:
-    """Return whether *value* looks like a real configured secret.
-
-    Values are inspected only in memory unless the caller explicitly selects
-    the ``--reveal`` display path.
-    """
-    if value is None:
-        return False
-    normalized = str(value).strip().strip("\"'")
-    if not normalized:
-        return False
-    lowered = normalized.lower()
-    return not (
-        lowered in _PLACEHOLDER_VALUES
-        or lowered.startswith(("sk-your", "your-", "your_", "<"))
-        or (lowered.startswith("${") and lowered.endswith("}"))
-    )
-
 
 def _read_credential_file(
     path: Path,
@@ -145,7 +119,7 @@ def _selected_credential_values(
     )
     from ...environment import provider_keys
     selected = {}
-    for prefix in ("GOOGLE", "MICROSOFT"):
+    for prefix in ("GOOGLE", "MICROSOFT", "NOTION"):
         record_keys = provider_keys(prefix)
         record = next((values for _source, values in sources if any(key in values for key in record_keys)), {})
         selected.update({name: record.get(name) for name in names if name in record_keys})

@@ -40,11 +40,18 @@ def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool 
              *([highlight(seen(value['calendar']['text'])), ""] if value.get('calendar') else []),
              *([highlight(seen(value['day_plan']['text'])), ""] if value.get('day_plan') else []),
              *_notebook(root, value, counts, spell), "",
-             *_mailboxes(root, spell), *_archive(value, spell), ""]
+             *_mailboxes(root, spell), *_stale_sources(value, spell), *_archive(value, spell), ""]
     if value.get('models'):
         lines += [rem_look.section('Models'), *(row for line in value['models'] for row in _level_rows(line))]
     if value.get('schedule_runner'):
         lines += [rem_look.section('Schedule runner', value['schedule_runner'])]
+    if (window := value.get('schedule_window')) and (window.get('window_end') or verbose):
+        lines += [rem_look.section('Schedule window', window['summary'])]
+    if (up := value.get('auto_upgrade')) and up.get('outcome') in ('failed', 'upgraded'):
+        label = (style.warn(f"failed ({up.get('target') or 'unknown'}): {up.get('error', '')}")
+                 if up['outcome'] == 'failed'
+                 else f"upgraded {up.get('from', '')} -> {up.get('to', '')}" + (" · reader prewarmed" if up.get('prewarmed') else ""))
+        lines += [rem_look.section('Auto-upgrade', label)]
     if value.get('last_turn'):
         turn = value['last_turn']
         exit_code = f" · exit {turn['exit_code']}" if turn.get('exit_code') is not None else ''
@@ -140,12 +147,13 @@ def _tonight(value):
 
 def _waiting(root, found: dict, value: dict | None = None) -> list[str]:
     """What needs the owner, first: the open threads waiting on them, counted as the reader's home counts them."""
-    from ...rem.census import open_threads
-    found = open_threads(Path(root), found)
+    from ...rem.census import open_threads, waiting_counts
+    from ...rem.connections import connections
+    found = waiting_counts(open_threads(Path(root), found), connections(Path(root), stale=(value or {}).get("stale_sources")))
     unmatched = (value or {}).get('closed_unmatched', 0)
     # A mark kept although its line is gone (#3174): said, so nothing the owner closed is lost quietly.
     gone = [rem_look.follow(f"{_plural(unmatched, 'closed item')} no longer match a line on their page", glyph='')] if unmatched else []
-    return [rem_look.section("Waiting on you", f"{_number(found['mine'])} of {_plural(found['open'], 'open thread')}"),
+    return [rem_look.section("Waiting on you", f"{_number(found['mine'])} of {_plural(found['open'], 'open item')}"),
             *gone, ""]
 
 
@@ -377,7 +385,8 @@ def _notebook(root, value: dict, counts: dict, spell) -> list[str]:
     lines.append(rem_look.row("People coverage", "pages for correspondents meeting the page rule in the archive"))
     if coverage.get("missing"):
         lines.append(rem_look.follow(style.muted(
-            f"{coverage['missing']} people you write to have no page yet"), glyph=""))
+            "1 person you write to has no page yet" if coverage["missing"] == 1
+            else f"{coverage['missing']} people you write to have no page yet"), glyph=""))
     for line in _sources_mapped(root):
         lines.append(line)
     if private := _private_unwritten(root):
@@ -482,6 +491,24 @@ def _mailboxes(root, spell=lambda arguments: "co rem " + " ".join(arguments)) ->
             lines.append(rem_look.follow(style.command(command)))
     return lines
 
+
+
+def _stale_sources(value: dict, spell=lambda arguments: "co rem " + " ".join(arguments)) -> list[str]:
+    """A read source that brought nothing new for days (#3524): ✗, since when, and what holds it."""
+    rows = []
+    for row in value.get("stale_sources") or []:
+        if row.get("fix") == "session_import":
+            detail = row.get("error") or f"Session files waiting for import for {row['days']} days"
+            rows.append(rem_look.row(row["source"], highlight(detail), style.warn(rem_look.BROKEN)))
+            continue
+        last = f"; last {row['last'][:10]}" if row.get("last") else ""
+        why = (f"; held: {row['held']}" if row.get("held")
+               else "; the last read failed" if row.get("error") else "")
+        rows.append(rem_look.row(f"No news {row['source']}",
+                                 highlight(f"nothing new for {row['days']} days{last}{why}"),
+                                 style.warn(rem_look.BROKEN)))
+        rows.append(rem_look.follow(style.command(spell(["logs"]))))
+    return rows
 
 def _archive(value: dict, spell=lambda arguments: "co rem " + " ".join(arguments)) -> list[str]:
     """An unfinished init mail archive (#2035): ↻ and how far it got; nothing once it is complete."""

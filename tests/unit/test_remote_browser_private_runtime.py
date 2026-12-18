@@ -433,6 +433,8 @@ class FakeManager:
 
 class FakePaidRun:
     def __init__(self, context):
+        self.page = FakePage()
+        self.page.context = context
         self.closable = context
         self.session = SimpleNamespace(session_id="paid-private", paid_until=1234)
         self.terminal_reason = None

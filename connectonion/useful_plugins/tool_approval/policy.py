@@ -1161,14 +1161,16 @@ _WHY_AND_INSTEAD = {
         "the policy allows it inside the workspace.",
     ),
     "command": (
-        "nothing classifies it as verification or as read-only, and nothing has "
-        "granted it. `sed` and `awk` land here on purpose: they take a program, "
-        "so they are execution, not reading",
-        "For inspecting a file or output, `head`, `tail`, `cat`, `grep`, `wc`, "
-        "`cut`, `sort`, `uniq` and `jq` all run without a grant, and "
-        "`read_file(limit=, offset=)` is better than any of them. For anything "
-        "else, name the goal rather than trying a different command that does "
-        "the same thing.",
+        "it could not be judged safe: it does not parse, a `find` flag makes it "
+        "delete or execute (-delete, -exec, -execdir, -ok), a file it writes "
+        "depends on a variable or substitution, or it is a chat-channel turn "
+        "and nothing granted it. Ordinary shell commands run without a grant",
+        "Spell the path out literally instead of building it from a variable, "
+        "or search with `find` without those flags. For inspecting a file or "
+        "output, `head`, `tail`, `cat`, `grep`, `wc`, `cut`, `sort`, `uniq` and "
+        "`jq` all run without a grant, and `read_file(limit=, offset=)` is "
+        "better than any of them. For anything else, name the goal rather than "
+        "trying a different command that does the same thing.",
     ),
     "unknown": (
         "the tool is not one the policy knows, so it never runs silently",

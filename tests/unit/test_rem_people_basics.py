@@ -136,7 +136,7 @@ def test_people_coverage_counts_qualifying_archive_correspondents_without_pages(
     from rich.text import Text
     plain = Text.from_markup(shown).plain
     assert "50%" in next(line for line in plain.splitlines() if "People" in line)
-    assert "1 people you write to have no page yet" in plain
+    assert "1 person you write to has no page yet" in plain
 
 
 def test_archive_coverage_uses_the_maps_recipient_and_alias_rules(tmp_path):

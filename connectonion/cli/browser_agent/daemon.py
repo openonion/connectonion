@@ -756,6 +756,15 @@ class BrowserDaemon:
                 f"or open your own tab: co browser tab open <name>   ·   "
                 f"or start over: co browser close"
             )
+        if (
+            verb in {"go_to", "newtab", "open_browser"}
+            and getattr(self.browser, "_engine_mode", None) == "onion"
+            and self.browser.browser is None
+        ):
+            return 1, (
+                f"{verb} timed out after {deadline:g}s before WTF Browser opened or attached.\n"
+                "Retry the command with WTF Browser visible and check for a connection approval prompt."
+            )
         what = _WAITS_ON.get(verb, "the browser, which did not answer")
         return 1, (
             f"{verb or 'the command'} did not finish within {deadline:g}s — it was "
@@ -1144,6 +1153,8 @@ class BrowserDaemon:
             + session
             + (f" · ended={engine['terminal_reason']}" if engine.get("terminal_reason") else "")
         )
+        if not getattr(self, "_remote_egress", False) and isinstance(self.browser, AsyncBrowserCore):
+            lines.append(self.browser._profile_status())
         # Surface stealth-driver health here so a misconfigured driver (webdriver leak) is
         # visible where users look for browser state, not only in `co doctor`.
         stealth, version, detail = driver_stealth_status()
@@ -1983,7 +1994,7 @@ class BrowserDaemon:
                 self._defer_context_probe = True
                 return False
             closed = payload.startswith(
-                ("Browser closed", "No browser is open", "No browser was open")
+                ("Browser closed", "Detached from WTF Browser", "No browser is open", "No browser was open")
             ) or (
                 ok is False
                 and (

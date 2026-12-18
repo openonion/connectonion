@@ -56,7 +56,7 @@ CONTACT_LABELS = ALIAS_LABELS + EMAIL_LABELS + (
     "location:", "time zone:", "links:", "how we know them:", "first contact:", "last contact:",
     "电话:", "电话：", "公司:", "公司：")
 
-CATEGORIES = ("people", "orgs", "devices", "projects", "skills", "knowledge", "keys", "opportunities",
+CATEGORIES = ("people", "orgs", "devices", "agents", "bots", "projects", "skills", "knowledge", "keys", "opportunities",
               "decisions", "principles", "works", "agenda", "sessions", "notes", "logs")
 MAX_NOTE_BYTES = 1_000_000
 # The map's default window. 90 days left out people the owner works with every
@@ -89,6 +89,17 @@ def notebook_path(relative: str) -> bool:
     return _relative_form(relative) and not _hidden(relative)
 
 
+def record_path_error(record: str) -> str | None:
+    """Check the logical page name without opening the notebook."""
+    path = PurePosixPath(record)
+    parts = path.parts
+    if len(parts) < 2 or parts[0] not in CATEGORIES or path.suffix != ".md":
+        return "expected a Markdown record inside a co rem category"
+    if parts[0] == "skills" and (len(parts) < 3 or parts[1] not in ("catalog", "candidates", "approved")):
+        return "skill notes belong in skills/catalog or skills/candidates"
+    return None
+
+
 def safe_path(root: Path, relative: str) -> Path:
     """Reject traversal and links instead of following them into another store."""
     if not _relative_form(relative):
@@ -101,6 +112,24 @@ def safe_path(root: Path, relative: str) -> Path:
         if path.is_symlink():
             raise RemError("Symlinks are not supported inside the notebook")
     return path
+
+
+def _page_newlines(previous: str, content: str) -> str:
+    """A text-mode reader normalizes CRLF. Keep original line endings on surviving rows."""
+    if "\r" not in previous or "\r" in content:
+        return content
+    if previous.count("\n") == previous.count("\r\n") == previous.count("\r"):
+        return content.replace("\n", "\r\n")
+    from difflib import SequenceMatcher
+    old, new = previous.splitlines(keepends=True), content.splitlines(keepends=True)
+    matches = SequenceMatcher(None, [row.rstrip("\r\n") for row in old],
+                              [row.rstrip("\r\n") for row in new], autojunk=False)
+    for a, b, size in matches.get_matching_blocks():
+        for offset in range(size):
+            prior = old[a + offset]
+            if prior.endswith(("\n", "\r")):
+                new[b + offset] = prior
+    return "".join(new)
 
 
 def atomic_write(path: Path, text: str) -> None:
@@ -126,7 +155,7 @@ def atomic_write(path: Path, text: str) -> None:
 # Notebook.delete touch it; the lock's own files, rewritten or created by every
 # Host minute tick, are bookkeeping and do not (nor does the reader's full walk).
 CHANGED = "reader-changed"
-QUIET_STATE = {"maintenance-owner.json", "maintenance.lock", CHANGED}
+QUIET_STATE = {"maintenance-owner.json", "maintenance.lock", CHANGED, "status-card.json"}
 
 
 def _changed(path: Path) -> None:
@@ -436,13 +465,11 @@ class Notebook:
             # repr, because this is the one place the path has not yet been checked for control characters.
             raise RemError(f"{record!r}: {error}") from error
         parts = PurePosixPath(record).parts
-        if parts[0] not in CATEGORIES or len(parts) < 2 or path.suffix != ".md":
-            raise RemError(f"{record}: expected a Markdown record inside a co rem category")
+        if error_message := record_path_error(record):
+            raise RemError(f"{record}: {error_message}")
         if writing and (path.name.lower() in ("agents.md", "skill.md", "claude.md")
                         or parts[:2] == ("skills", "approved")):
             raise RemError("Runtime instructions and approved Skills are not writable notebook targets")
-        if parts[0] == "skills" and (len(parts) < 3 or parts[1] not in ("catalog", "candidates", "approved")):
-            raise RemError(f"{record}: skill notes belong in skills/catalog or skills/candidates")
         if path.is_file() and path.stat().st_nlink != 1:
             raise RemError(f"{record}: hardlinked files are not supported notebook content")
         return path
@@ -464,6 +491,9 @@ class Notebook:
                 # links, an editor's hidden settings folder. Each one used to make
                 # every command refuse the whole notebook as a "hidden path".
                 if any(part.startswith(".") for part in PurePosixPath(record).parts):
+                    continue
+                # A counterpart's policy file sits beside its page and is not a page (#3542).
+                if record.endswith(".policy.md"):
                     continue
                 # A page no command can use is left out by name rather than failing
                 # every command; asking for that one page still refuses it (read()).
@@ -743,7 +773,7 @@ class Notebook:
             cache.setdefault("_notebook_reads", {})[record] = text
         return text
 
-    def write(self, record: str, content: str) -> bool:
+    def write(self, record: str, content: str, *, migrating_privacy=False) -> bool:
         path = self.path(record, writing=True)
         if not isinstance(content, str) or len(content.encode("utf-8")) > MAX_NOTE_BYTES:
             raise RemError("Markdown exceeds the one-megabyte writing limit")
@@ -752,9 +782,17 @@ class Notebook:
         previous = self.read(record) if path.exists() else None
         # A masked knowledge page keeps its number, or is given the next one, here where pages are written (#3385).
         from .masked import numbered
-        content = numbered(self.root, record, content, previous)
+        from .tags import materialise_privacy, migrated
+        if not migrating_privacy:
+            if migrated(self.root):
+                content = materialise_privacy(record, content, defaults=previous is None)
+            content = numbered(self.root, record, content, previous)
         if previous == content:
             return False
+        if previous:
+            from .translate import index_legacy
+            index_legacy(self.root, record, previous)
+            content = _page_newlines(path.read_bytes().decode("utf-8"), content)
         atomic_write(path, content)
         self._invalidate_held(record)
         return True

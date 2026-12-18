@@ -58,11 +58,11 @@ def _topic_proposal_is_offline(request, monkeypatch):
 def _calendars_are_never_read(request, monkeypatch):
     """The nightly round reads the owner's calendars for Agenda (#2998); no unit test may reach one,
     even on a machine whose co login can. test_rem_calendar brings a fake calendar of its own."""
-    from connectonion.rem import calendar, todos
-    # His to-dos are read in the same step (#3087); test_rem_todos brings fake tasks of its own.
-    if not request.module.__name__.endswith("test_rem_todos"):
+    from connectonion.rem import calendar, microsoft_todo as todos
+    # His to-dos are read in the same step (#3087); test_rem_microsoft_todo brings fake tasks of its own.
+    if not request.module.__name__.endswith("test_rem_microsoft_todo"):
         monkeypatch.setattr(todos, "available", lambda: False)
-    if request.module.__name__.endswith(("test_rem_calendar", "test_rem_todos")):
+    if request.module.__name__.endswith(("test_rem_calendar", "test_rem_microsoft_todo")):
         return
     monkeypatch.setattr(calendar, "available", lambda kind: False)
 

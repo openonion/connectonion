@@ -191,6 +191,7 @@ NEXT = {
     "co whatsapp edit": "co whatsapp log",
     "co whatsapp delete": "co whatsapp log",
     "co whatsapp react": "co whatsapp log",
+    "co whatsapp group ls": 'co whatsapp send "<group name>" "<text>"',
     "co whatsapp group create": HANDLER,  # names the new chat id in its own tip
     "co whatsapp group add": HANDLER,
     "co whatsapp lookup": HANDLER,  # names the jid to save
@@ -203,14 +204,25 @@ NEXT = {
     "co whatsapp chats": HANDLER,
     "co whatsapp log": "co whatsapp ls",
     "co whatsapp consume": "co whatsapp ls",
+    "co discord backfill": HANDLER,
+    "co discord inbox": HANDLER,
+    "co discord search": HANDLER,
+    "co discord read": HANDLER,
+    "co discord setup": HANDLER,
+    "co discord bot": HANDLER,
+    "co discord server *": HANDLER,
+    "co discord role *": HANDLER,
+    "co discord member *": HANDLER,
+    "co discord channel *": HANDLER,
+    "co discord invite *": HANDLER,
     "co discord listen": "co discord receive --timeout 0",
     "co discord receive": "co discord reply <message-id>",
     "co discord send": "co discord receive --timeout 0",
     "co discord reply": "co discord receive --timeout 0",
     "co discord done": "co discord receive --timeout 0",
-    "co discord edit": "co discord log",
-    "co discord delete": "co discord log",
-    "co discord react": "co discord log",
+    "co discord edit": HANDLER,
+    "co discord delete": HANDLER,
+    "co discord react": HANDLER,
     "co discord check": HANDLER,  # every branch of _report_connection names its own
     "co discord ls": "co discord receive --timeout 0",
     "co discord chats": HANDLER,
@@ -300,6 +312,9 @@ NEXT = {
     "co onenote create": HANDLER,
     "co onenote changes": HANDLER,
     "co onenote show": HANDLER,
+    "co onedrive ls": HANDLER,       # each handler names the next onedrive command (#3679)
+    "co onedrive get": HANDLER,
+    "co onedrive put": HANDLER,
     "co teams check": HANDLER,       # each handler names the next teams command (#1907)
     "co teams chats": HANDLER,
     "co teams ls": HANDLER,
@@ -310,6 +325,10 @@ NEXT = {
     "co outlook calendar *": HANDLER,
     "co gcalendar *": HANDLER,
     "co gdrive *": HANDLER,
+    "co gsheet list": HANDLER,       # names the first sheet's id
+    "co gsheet read": "co gsheet update <sheet> --row <n> --set COLUMN=VALUE",
+    "co gsheet append": HANDLER,     # names co gsheet read for the same sheet
+    "co gsheet update": "co gsheet read <sheet>",
     "co gmail *": HANDLER,
     # Each co linear handler names the next command from what it found (#2049).
     "co mcp ls": HANDLER,            # names co mcp tools <server>
@@ -341,7 +360,16 @@ NEXT = {
     # `show` back at the category. A static line here would contradict that.
     "co rem *": HANDLER,
     "co outlook inbox": HANDLER,
+    "co outlook folders": HANDLER,   # names co outlook inbox --folder, with --mailbox when given
+    "co outlook accounts default": "co outlook accounts",
+    "co outlook accounts remove": "co outlook accounts",
     "co outlook read": HANDLER,
+    "co outlook listen": "co outlook receive --timeout 0",
+    "co outlook receive": "co outlook reply <message-id> \"<message>\"",
+    "co outlook done": "co outlook receive --timeout 0",
+    "co outlook check": HANDLER,  # every branch of _report_connection names its own
+    "co outlook ls": "co outlook receive --timeout 0",
+    "co outlook log": "co outlook ls",
     "co outlook reply": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook send": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook sent": HANDLER,  # 1.8.4 already emits a contextual next step
@@ -368,7 +396,7 @@ NEXT = {
     "co skills copy": "What is installed now:  co skills list",
     "co skills manifest": "Preview what would be published:  co announce --dry-run",
     "co skills list": "Link them into Claude Code and Codex:  co skills link",
-    "co skills link": "What is linked now:  co skills list",
+    "co skills link": "Check each source:  co skills discover --no-save",
     "co skills index": HANDLER,   # Next: co doctor, or co skills index after --remove
     "co sms pair": "Read what the phone uploads:  co sms inbox",
     "co sms inbox": "See paired phones:  co sms devices",

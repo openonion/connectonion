@@ -263,13 +263,58 @@ def version_line(name: str, inbox: Inbox, pid, *, installed: Optional[str]) -> s
     return ""
 
 
+def _lock_holder_pid(inbox: Inbox) -> Optional[int]:
+    """The pid a listener wrote inside listen.lock, from before listen.pid (#3702).
+
+    Those releases wrote the bare pid into the lock file, so it is the only
+    place naming the process that actually holds the lock. Windows keeps the
+    locked byte unreadable to every other process, so this answers on posix.
+    """
+    try:
+        return int(inbox.lock.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _stop_listener(name: str, inbox: Inbox, pid: int) -> Optional[int]:
+    """SIGTERM the listener `pid`; return the pid that was signalled, or None.
+
+    listen.pid can name a listener that is already gone: one started by an
+    older co holds the lock without recording its pid there. Those releases
+    wrote it inside listen.lock, so look for the real holder instead of
+    crashing with its traceback and leaving the old listener running.
+    """
+    import signal
+    try:
+        os.kill(pid, signal.SIGTERM)
+        return pid
+    except ProcessLookupError:
+        holder = _lock_holder_pid(inbox)
+        if not holder or holder <= 0:
+            errors.print(f"listen.pid names pid {pid}, which is gone, and {inbox.lock.name} names "
+                         f"no pid this co can read. Find the listener with `lsof {inbox.lock}` and "
+                         f"stop it, then run `co {name} listen`.", style="red")
+            return None
+        inbox.log(f"listen.pid named {pid}, which is gone; stopping {holder} from listen.lock")
+        try:
+            os.kill(holder, signal.SIGTERM)
+        except ProcessLookupError:
+            errors.print(f"pid {holder} in {inbox.lock.name} is gone too, yet the lock is held. "
+                         f"Find the listener with `lsof {inbox.lock}` and stop it, then run "
+                         f"`co {name} listen`.", style="red")
+            return None
+        return holder
+
+
 def _restart_listener(name: str, inbox: Inbox) -> None:
     """`listen --restart`: stop the running listener, start one in the background."""
-    import signal
     pid = inbox.listener_pid()
     if pid and pid > 0:
+        stopped = _stop_listener(name, inbox, pid)
+        if stopped is None:
+            sys.exit(1)
+        pid = stopped
         inbox.log(f"stopped by listen --restart (pid {pid})")
-        os.kill(pid, signal.SIGTERM)
         for _ in range(100):  # up to 10s for it to let go of the lock
             if inbox.listener_pid() is None:
                 break
@@ -288,7 +333,8 @@ def _restart_listener(name: str, inbox: Inbox) -> None:
     print_tip(f"Next: co {name} check")
 
 
-def handle_listen(name: str, raw: bool = False, restart: bool = False, phone: str = "") -> None:
+def handle_listen(name: str, raw: bool = False, restart: bool = False, phone: str = "",
+                  transcribe: bool = False) -> None:
     """Hold the connection and write every message to the inbox."""
     p = _configured(name)
     inbox = Inbox(name)
@@ -310,7 +356,7 @@ def handle_listen(name: str, raw: bool = False, restart: bool = False, phone: st
         errors.print(f"already listening (pid {inbox.listener_pid()}); one listener per directory", style="yellow")
         sys.exit(1)
     started_with = running_version()
-    inbox.record_listener(started_with, ["--raw"] if raw else [])
+    inbox.record_listener(started_with, (["--raw"] if raw else []) + (["--transcribe"] if transcribe else []))
 
     stop = threading.Event()
 
@@ -339,7 +385,8 @@ def handle_listen(name: str, raw: bool = False, restart: bool = False, phone: st
     main = threading.current_thread() is threading.main_thread()
     previous = signal.signal(signal.SIGTERM, terminated) if main else None
     try:
-        p.run(inbox, raw=raw, **({"phone": phone} if phone else {}))
+        p.run(inbox, raw=raw, **({"phone": phone} if phone else {}),
+              **({"transcribe": True} if transcribe else {}))
     except KeyboardInterrupt:
         inbox.log("stopped by Ctrl-C")
     except ListenerStopped as exc:
@@ -442,12 +489,31 @@ def handle_receive(name: str, timeout: Optional[float] = None, start: bool = Tru
     print(_with_context(inbox, message, context))
 
 
+def _mentions(p, name: str, mentions: Optional[list]) -> dict:
+    """The keyword that carries `--mention` to `p.send`, resolved to chat ids (#1862).
+
+    Refused, with nothing sent, by a provider that cannot notify a person
+    by mention, and for a name that is not a saved contact."""
+    if not mentions:
+        return {}
+    resolve = getattr(p, "mention_ids", None)
+    if resolve is None:
+        _refused(name, ValueError(f"co {name} cannot @mention yet (--mention); nothing was sent"))
+    try:
+        return {"mentions": resolve(mentions)}
+    except ValueError as exc:
+        _refused(name, exc)
+
+
 def handle_send(name: str, chat: str, text: Optional[str] = None, reply_to: Optional[str] = None,
-                plain: bool = False, image: Optional[str] = None, file: Optional[str] = None) -> None:
+                plain: bool = False, image: Optional[str] = None, file: Optional[str] = None,
+                mentions: Optional[list] = None) -> None:
     """Send text, or a picture or file with an optional caption. Prints the new message id."""
     p = _configured(name, sends=True)
     inbox = Inbox(name)
+    tagged = _mentions(p, name, mentions)
     body, media, extra = _body_and_media(p, name, "send", text, plain, image, file)
+    extra.update(tagged)
     from ...inbox.whatsapp import WhatsApp
 
     if isinstance(p, WhatsApp):
@@ -515,10 +581,12 @@ def _body_and_media(p, name: str, verb: str, text: Optional[str], plain: bool,
 
 
 def handle_reply(name: str, message_id: str, text: Optional[str] = None, again: bool = False,
-                 plain: bool = False, image: Optional[str] = None, file: Optional[str] = None) -> None:
+                 plain: bool = False, image: Optional[str] = None, file: Optional[str] = None,
+                 mentions: Optional[list] = None) -> None:
     """Reply to a received message where it was asked. Prints the new id."""
     p = _configured(name, sends=True)
     inbox = Inbox(name)
+    tagged = _mentions(p, name, mentions)
     original = inbox.lookup(message_id)
     if original is None:
         errors.print(f"no message {message_id} in {inbox.received}. Next: co {name} log", style="red")
@@ -527,6 +595,7 @@ def handle_reply(name: str, message_id: str, text: Optional[str] = None, again: 
         errors.print(f"already replied to {message_id}; pass --again to reply once more", style="yellow")
         sys.exit(1)
     body, media, extra = _body_and_media(p, name, "reply", text, plain, image, file)
+    extra.update(tagged)
     _mark_answering(p, inbox, original)
     try:
         sent = p.send(original.chat, body, reply_to=message_id, fresh=again, plain=True, **extra)
@@ -868,7 +937,8 @@ def handle_chats(name: str) -> None:
         # Plain print, not Rich: Rich expands \t into spaces, and `cut -f1` has
         # to give the chat id — the one thing every other verb needs and nothing
         # else prints. The same reason `ls` writes its rows this way.
-        print(f"{row['chat']}\t{'group' if row['group'] else 'direct'}\t"
+        kind = row.get("chat_type") or ("group" if row["group"] else "direct")
+        print(f"{row['chat']}\t{kind}\t"
               f"{row['messages']}\t{row['mentioned']}\t{row['last_at']}\t{who}\t{text}")
     print_tip(f"Next: co {name} log --chat <id>")
 

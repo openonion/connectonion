@@ -186,6 +186,16 @@ async def test_a_stalled_cookie_store_is_a_timeout_that_names_it(line, quick, mo
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("verb", ["open_browser", "go_to https://example.com"])
+async def test_timeout_before_wtf_context_exists_names_attachment(verb):
+    server = BrowserDaemon("/tmp/unused.sock", headless=True, engine_mode="onion")
+    code, message = await server._deadline_report(envelope(verb), "test", 120)
+    assert code == 1
+    assert "before WTF Browser opened or attached" in message
+    assert "approval prompt" in message
+
+
+@pytest.mark.asyncio
 async def test_a_longer_timeout_of_its_own_extends_the_deadline(monkeypatch):
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = stalled_core()

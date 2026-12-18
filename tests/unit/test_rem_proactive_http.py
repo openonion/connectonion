@@ -193,3 +193,26 @@ def test_host_approval_clock_dispatches_receipt_through_public_task_cli(host, mo
     monkeypatch.setattr(tasks, 'host_dispatch', dispatch)
     asyncio.run(approval_tick(host.root, None, None, 60)(service.now()))
     assert called == [(host.root, item)]
+
+
+def test_authenticated_reader_reviews_upload_and_rejects_stale_send(host, monkeypatch):
+    from tests.unit.test_rem_reply_channels import _saved, ID, ROW
+    from urllib.parse import urlencode
+    monkeypatch.setattr(drafts, "candidates", lambda root, **kw: [ROW])
+    initial = _saved(host.root)
+    cookie = f"co_rem={host.token}"
+    edit = dict(revision=drafts.mail_revision(initial), to="review@example.test", subject="Update",
+                body="See notes", files=[{"name": "notes.txt", "data": "YWJj"}])
+    request = json.dumps({"action": "save", "id": ID, "edit": edit}).encode()
+    assert call(host.routes, "POST", "/rem/draft", body=request)[0] == 401
+    status, _, body = call(host.routes, "POST", "/rem/draft", cookie=cookie, body=request)
+    assert status == 200
+    saved = json.loads(body)
+    file, = saved["files"]
+    query = urlencode({"id": f"draft:{ID}:{file['id']}:notes.txt"}).encode()
+    assert call(host.routes, "GET", "/rem/attachment", query=query)[0] == 401
+    status, _, attachment = call(host.routes, "GET", "/rem/attachment", query=query, cookie=cookie)
+    assert status == 200 and attachment == "abc"
+    stale = json.dumps({"action": "send", "id": ID, "revision": edit["revision"]}).encode()
+    monkeypatch.setattr(drafts, "mail_client", lambda *_: None)
+    assert call(host.routes, "POST", "/rem/draft", cookie=cookie, body=stale)[0] == 409

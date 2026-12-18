@@ -25,8 +25,8 @@ def _build_regression_notebook(root: Path) -> None:
     # Private topic (#3387) linked from Mara's Insight
     book.write(
         "knowledge/secret-health-check.md",
-        "# Secret clinic appointment [personal]\n\n"
-        "Private note on the clinic checkup [personal] [1].\n\n"
+        "# Secret clinic appointment [sensitive]\n\n"
+        "Private note on the clinic checkup [sensitive] [1].\n\n"
         "## Sources\n"
         "1. gmail:priv-1\n",
     )
@@ -99,7 +99,7 @@ def test_3436_task_status_and_result_respect_privacy_levels():
     template = rem_reader.TEMPLATE.read_text(encoding="utf-8")
     script = r"""
 const fs = require('fs');
-const html = fs.readFileSync(process.argv[1], 'utf8');
+const html = fs.readFileSync(0, 'utf8');
 const slice = name => {
   const start = html.indexOf('function ' + name + '(');
   let depth = 0, i = html.indexOf('{', start);
@@ -148,7 +148,8 @@ const allStatus = taskStatus(entry.task, entry);
 console.log(JSON.stringify({ pubStatus, pubNode, pubRes, covStatus, covNode, hasCovReply: (covRes.kids || []).some(k => k.tag === 'textarea'), allStatus }));
 """
     proc = subprocess.run(
-        ["node", "-e", script, str(rem_reader.TEMPLATE)],
+        ["node", "-e", script],
+        input=template,
         capture_output=True,
         text=True,
         check=True,
@@ -199,7 +200,8 @@ def test_browser_3306_3417_3387_3437_3438_end_to_end(tmp_path):
         assert metrics["proseW"] >= 660, metrics
         assert metrics["navLeft"] >= metrics["proseRight"] + 20, metrics
         assert 240 <= metrics["navW"] <= 280 and metrics["navPos"] == "sticky", metrics
-        assert metrics["hasPerm"] and "No permissions inferred yet" in metrics["permText"], metrics
+        # With nothing inferred the panel says where the person stands and points at the page's Policy section (#3542).
+        assert metrics["hasPerm"] and "Cannot reach your agent yet" in metrics["permText"], metrics
         assert metrics["hasToc"], metrics
 
         # Evidence drawer open: .page-nav hides cleanly and middle heading/prose never crushes
@@ -222,12 +224,13 @@ def test_browser_3306_3417_3387_3437_3438_end_to_end(tmp_path):
         assert "Secret clinic appointment" not in cover_text
         assert "Personal item" in cover_text
 
-        # Search also masks private title at Cover sensitive
+        # Search omits sensitive records entirely at Cover sensitive
         page.evaluate("() => { location.hash = '#q=checkup'; }", isolated_context=False)
         page.wait_for_timeout(150)
         search_cover = page.locator("#main").inner_text()
         assert "Secret clinic appointment" not in search_cover
-        assert "Personal item" in search_cover
+        assert "clinic checkup" not in search_cover
+        assert "Personal item" not in search_cover
 
         # At Show all: real title shows and 0 curtains remain
         page.goto(html_path.as_uri() + "#r=people%2Fmara-ostrowski.md")
@@ -237,7 +240,8 @@ def test_browser_3306_3417_3387_3437_3438_end_to_end(tmp_path):
         assert page.locator("#main .curtain").count() == 0
 
         # 3. #3417: At Public only, 100%-private section vanishes (heading included), mixed section keeps heading + public line
-        page.evaluate("() => setPrivacy('public')", isolated_context=False)
+        # As a remote reader starts with it: passages leave, the page itself is not closed (#3586).
+        page.evaluate("() => setPrivacy('public', { started: true })", isolated_context=False)
         headings = page.locator("#main .deep-note .note h2").all_inner_texts()
         assert not any("Private medical notes" in h for h in headings), headings
         assert any("Mixed notes" in h for h in headings), headings

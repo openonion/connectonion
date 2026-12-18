@@ -289,6 +289,13 @@ def _run_claude_code(
     if restriction:
         restriction = restriction.for_caller(caller)
     extra_env = restriction.environment(caller) if restriction else {}
+    provider = getattr(agent, "token_provider", "")
+    if isinstance(provider, str) and provider:
+        choices = {"bedrock": "CLAUDE_CODE_USE_BEDROCK", "vertex": "CLAUDE_CODE_USE_VERTEX",
+                   "foundry": "CLAUDE_CODE_USE_FOUNDRY"}
+        if provider not in (*choices, "anthropic"):
+            raise ValueError("Unknown Claude Code provider")
+        extra_env.update({key: "1" if name == provider else "0" for name, key in choices.items()})
     argv = _stream_command(
         command, prompt, session_id, permission_mode, model, bridge_settings, add_dirs,
         restriction=restriction, caller=caller,

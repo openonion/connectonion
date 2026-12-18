@@ -57,7 +57,7 @@ STAGE_LEVELS = {
     "tag": "level1", "tag-node": "level1", "translate": "level1",
     "extract": "level1", "sessions-summary": "level1",
     # 2: narrow judgements and organisation.
-    "topic": "level2", "same-person": "level2", "plan": "level2",
+    "topic": "level2", "same-person": "level2", "plan": "level2", "policy": "level2",
     # 3: routine upkeep, pages, drafts and orchestration.
     "maintain": "level3", "init": "level3",
     "projects": "level3", "reply-draft": "level3", "native": "level3",
@@ -82,10 +82,35 @@ def level_effort(config: dict, stage: str) -> str:
 
 
 def describe_levels(config: dict) -> list[str]:
-    """One line per level for status and config: its model and effort, then the stages on it."""
+    """One line per level for status and config: what it runs on, then the stages on it.
+
+    A provider-qualified model (`ollama/<model>`, `co/<model>`) names its
+    provider itself; a bare name is the runner's own catalogue and is shown as
+    `codex · gpt-6-luna`, because that name is not an OpenAI one (#3496).
+    """
+    return [f"{row['level']} {row['run_on']} at {row['effort']} · " + ", ".join(row["stages"])
+            for row in level_rows(config)]
+
+
+def level_rows(config: dict) -> list[dict]:
+    """Each level as what it will run on: the label, provider and model, effort, stages."""
     efforts = config.get("efforts") or dict.fromkeys(LEVEL_MODELS, config.get("effort", ""))
-    return [f"{key.replace('level', 'level ')} {config['models'][key]} at {efforts[key]} · "
-            + ", ".join(stage for stage, level in STAGE_LEVELS.items() if level == key) for key in LEVEL_MODELS]
+    return [{"level": key.replace("level", "level "), "run_on": _run_on(config, config["models"][key]),
+             "model": config["models"][key], "effort": efforts[key],
+             "stages": [stage for stage, level in STAGE_LEVELS.items() if level == key]}
+            for key in LEVEL_MODELS]
+
+
+def _run_on(config: dict, model: str) -> str:
+    """What will supply the tokens for this level, in one field."""
+    return run_on(config["runner"], model)
+
+
+def run_on(runner: str, model: str) -> str:
+    """A model as the one field that says who runs it: `ollama/x`, or `codex · gpt-6-luna`."""
+    from .. import model_providers
+    provider = model_providers.provider_for(model)
+    return model if provider and provider.qualified else f"{model_providers.shown(model, runner)} · {model}"
 
 
 def default_config() -> dict:
@@ -154,6 +179,8 @@ def default_config() -> dict:
                        # Tagging is the cheapest stage: 20 pages a level-1 turn, checked
                        # by code (#3093). A round's stated end, like translation's.
                        "tags_per_round": 400, "tag_nodes_per_round": 6, "topic_min_pages": 2,
+                       # Policy files for the counterparts the night touched (#3542): 8 a level-2 turn.
+                       "policies_per_round": 24,
                        # Pages at once for init's first run and investigate CATEGORY;
                        # --workers overrides one run. Measured 2026-10-20 (Codex, fast):
                        # 4/8/12/16 workers wrote ~30/38/61/63 pages an hour with no
@@ -184,12 +211,64 @@ def default_config() -> dict:
 
 
 LANGUAGE = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
-# D-104: schedules are compared night against night (.state/night-stats.jsonl). dense is a
-# slot every 30 minutes from 22:00 to 07:00, each with its 15-minute follow-ups.
+# D-104: schedules are compared night against night (.state/night-stats.jsonl).
+# dense is a slot every 30 minutes from 22:00 to 07:00, each with its 15-minute follow-ups.
+# #3480 (updated 2026-11-27): overnight runs 10 half-hour waves from 22:00 through 02:30
+# in the saved local IANA timezone. 22:00-02:00 each get one +15min continuation; 02:30 has
+# no 02:45 continuation (latest fire 02:30). Long/deepening/investigation work stops at 01:00,
+# new model turns stop at 02:40, and no new work starts after 03:00 (in-flight turns finish
+# cleanly), preserving a clean 5-hour rolling quota buffer before daytime coding.
 # Times set with `config set schedule.times` win over any profile.
 PROFILES = {"default": default_config()["schedule"]["times"],
             "dense": sorted(f"{hour:02d}:{minute:02d}" for hour in (*range(22, 24), *range(0, 8))
-                            for minute in (0, 30) if (hour, minute) != (7, 30))}
+                            for minute in (0, 30) if (hour, minute) != (7, 30)),
+            "overnight": ["22:00", "22:30", "23:00", "23:30",
+                          "00:00", "00:30", "01:00", "01:30", "02:00", "02:30"]}
+PROFILE_WINDOW_ENDS = {"overnight": "02:30"}
+PROFILE_POLICIES = {
+    "overnight": {
+        "window_start": "22:00",
+        "window_end": "03:00",
+        "latest_fire": "02:30",
+        "long_work_cutoff": "01:00",
+        "model_turn_cutoff": "02:40",
+        "policy": "no new work after 03:00 (in-flight turns finish cleanly)",
+    }
+}
+
+
+def _matches_profile_times(raw_schedule: dict, profile: str) -> bool:
+    times = list(raw_schedule.get("times") or [])
+    expected = list(PROFILES[profile])
+    return times == expected or sorted(times) == sorted(expected)
+
+
+def continuation_window_end(config: dict) -> str | None:
+    """Hard cutoff (HH:MM) for 15-minute continuation turns on bounded overnight profiles (#3480)."""
+    raw_schedule = config.get("schedule")
+    if not isinstance(raw_schedule, dict):
+        return None
+    profile = raw_schedule.get("profile")
+    if not isinstance(profile, str):
+        return None
+    cutoff = PROFILE_WINDOW_ENDS.get(profile)
+    if not cutoff:
+        return None
+    # Only enforce the profile cutoff when times match the profile (explicit custom times keep their own span).
+    return cutoff if _matches_profile_times(raw_schedule, profile) else None
+
+
+def profile_policy(config: dict) -> dict | None:
+    """Explicit schedule window & late-wave policy metadata for bounded profiles (#3480)."""
+    raw_schedule = config.get("schedule")
+    if not isinstance(raw_schedule, dict):
+        return None
+    profile = raw_schedule.get("profile")
+    if not isinstance(profile, str) or profile not in PROFILE_POLICIES:
+        return None
+    if not _matches_profile_times(raw_schedule, profile):
+        return None
+    return dict(PROFILE_POLICIES[profile])
 
 
 def validate(config: dict) -> dict:
@@ -234,7 +313,9 @@ def validate(config: dict) -> dict:
                        for value in hours.values()) or hours['start'] >= hours['end']):
             raise RemError('schedule.working_hours requires start before end, both HH:MM')
     if schedule["profile"] not in PROFILES:
-        raise RemError(f"schedule.profile must be {' or '.join(PROFILES)}")
+        names = list(PROFILES)
+        listed = ", ".join(names[:-1]) + " or " + names[-1] if len(names) > 1 else names[0]
+        raise RemError(f"schedule.profile must be {listed}")
     if schedule["runner"] not in ("codex-exec", "codex-app"):
         raise RemError("schedule.runner must be codex-exec or codex-app")
     times = schedule["times"]
@@ -455,11 +536,11 @@ def first_runner(config: dict) -> dict:
     return fallback if not ready(fallback)[0] else config
 
 
-def set_config(root: Path, pairs: list[str]) -> dict:
+def set_config(root: Path, pairs: list[str], *, check: bool = True) -> dict:
     if not pairs or len(pairs) % 2:
         raise RemError("config set needs KEY VALUE pairs")
     with maintenance_lock(root):
-        return _set_config(root, pairs)
+        return _set_config(root, pairs, check=check)
 
 
 def request_language(root: Path, language: str) -> dict:
@@ -473,7 +554,7 @@ def request_language(root: Path, language: str) -> dict:
         return _set_config(root, ["languages", ",".join([*config["languages"], language])])
 
 
-def _set_config(root: Path, pairs: list[str]) -> dict:
+def _set_config(root: Path, pairs: list[str], *, check: bool = True) -> dict:
     migrate_schedule_pin(root)
     config = copy.deepcopy(read_config(root, validated=False))
     previous_runner = config["runner"]
@@ -520,6 +601,10 @@ def _set_config(root: Path, pairs: list[str]) -> dict:
     explicit = set(read_json(state_path(root, EXPLICIT), [])) | set(pairs[::2])
     config["model"], config["effort"] = config["models"]["level3"], config["efforts"]["level3"]
     validate(config)
+    if check:
+        # A model the runner cannot reach is refused here, not at 01:00 (#3496).
+        from .models import check_models
+        check_models(config, set(pairs[::2]))
     atomic_write(safe_path(root, "config.yaml"), yaml.safe_dump(saved(config), sort_keys=False))
     write_json(state_path(root, EXPLICIT), sorted(explicit))
     if "schedule.times" in pairs[::2]:

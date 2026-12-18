@@ -17,7 +17,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .files import read_json, state_path, write_json
+from .files import notebook_path, read_json, record_path_error, state_path, write_json
 
 REFUSED = "refused-investigations.json"
 # A refused page is retried at most this often: the same material refused
@@ -62,6 +62,11 @@ def causes_in_words(causes: list[str]) -> str:
     return "; ".join(said + ([f"and {more} more {'cause' if more == 1 else 'causes'}"] if more > 0 else []))
 
 
+def _page_record(record: str) -> bool:
+    """A parked task's record can also be a reply draft ID (#3757)."""
+    return notebook_path(record) and record_path_error(record) is None
+
+
 def refused_pages(root: Path) -> dict:
     return read_json(state_path(root, REFUSED), {})
 
@@ -90,6 +95,8 @@ def remember_refusal(root: Path, record: str, sources: list[str], why: str, *, s
     `parked`: the native round set the page aside (refused again and again, or
     its preparation hung). That note stays until the page is accepted.
     `candidate`: where the last page a parked task wrote is kept for the owner."""
+    if not _page_record(record):
+        return
     from .catchup import identity, number
     ledger = refused_pages(root)
     entry = ledger.get(record) or {}
@@ -145,7 +152,8 @@ def due_for_retry(root: Path, *, now: datetime | None = None) -> dict:
     cutoff = ((now or datetime.now(timezone.utc)) - timedelta(hours=RETRY_HOURS)).isoformat()
     from .catchup import number
     night = number(root)
-    entries = refused_pages(root).items()
+    # Old ledgers can contain draft IDs. Keep the history, retry only pages.
+    entries = ((key, entry) for key, entry in refused_pages(root).items() if _page_record(key))
     return dict(sorted(((record, entry) for record, entry in entries
                         if (max(entry.get("at", ""), entry.get("retried_at", "")) < cutoff if night is None
                             else night not in (entry.get('catchup_night'), entry.get('retried_night')))

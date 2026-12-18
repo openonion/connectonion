@@ -50,6 +50,8 @@ def night(root, cursor, *, stop_after=None):
     """The stages of the tasks a night serves, in order, until it is done or cut short."""
     directory = root / 'task'
     directory.mkdir(exist_ok=True)
+    for row in cursor.get("summaries", []):
+        Notebook(root).write(row["record"], "# Fixture\n")
     served = []
     while stop_after is None or len(served) < stop_after:
         task = native_round.prepare_task(root, cursor, read_config(root), directory)

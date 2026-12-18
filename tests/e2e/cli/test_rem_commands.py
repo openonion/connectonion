@@ -305,7 +305,7 @@ def test_default_open_falls_back_to_a_snapshot_that_exists_and_renders_the_pages
     assert runner.invoke(app, ["rem", "open", "--no-launch"]).exit_code == 0
     assert "Joined yesterday" not in snapshot.read_text(encoding="utf-8")
     assert 'id="rem-updating"' in snapshot.read_text(encoding="utf-8")
-    reader.refresh(tmp_path / ".co/rem")                     # what the detached build runs
+    reader.refresh(tmp_path / ".co/rem", ("file",))          # what the detached build runs
     assert runner.invoke(app, ["rem", "open", "--no-launch"]).exit_code == 0
     assert "Joined yesterday" in snapshot.read_text(encoding="utf-8")
     assert "rem-updating" not in snapshot.read_text(encoding="utf-8")
