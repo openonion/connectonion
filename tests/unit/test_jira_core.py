@@ -233,7 +233,7 @@ def test_invalid_credentials_raise_auth_error_with_standard_message():
 
 
 def test_401_message_does_not_speculate_about_cause():
-    """9-5: same 401 path; no speculation words; repair hint present."""
+    """Same 401 path: no guessing at the cause, and the repair points at co jira verify."""
     get, _ = _mock_get({"/rest/api/3/myself": (401, {})})
 
     with patch("connectonion.useful_tools.jira.httpx.get", get):
@@ -243,7 +243,8 @@ def test_401_message_does_not_speculate_about_cause():
     msg = str(exc_info.value)
     assert "expired" not in msg
     assert "invalid token" not in msg
-    assert "export JIRA_API_TOKEN" in msg
+    assert "co jira verify --help" in msg
+    assert "export JIRA_API_TOKEN" not in msg
 
 
 def test_no_records_written_when_auth_fails(caplog):
