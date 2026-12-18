@@ -38,6 +38,8 @@ USAGE = (
     "One task = one tab. Solo use needs no -t at all. Running several agents on this\n"
     "browser? Each opens its own tab once, adds -t <name> to EVERY command (including\n"
     "a quoted task), and closes it when finished. The browser stays open until `close`.\n"
+    "Tabs run their commands at the same time. They share one clipboard, so a paste\n"
+    "waits for another tab's paste; `co browser status` shows what is running now.\n"
     "\n"
     "Contention: if another agent is mid-task on the shared main tab, your bare command\n"
     "fails with exit 4 and tells you who has it and what to run instead — agents discover\n"

@@ -449,3 +449,31 @@ def test_status_lists_profile_directories_and_live_owner(monkeypatch, tmp_path):
         f"Browser user-data directory: {tmp_path.resolve()} · PID {os.getpid()}",
         f"Profile on disk: {profile.resolve()}",
     ]
+
+
+
+@pytest.mark.asyncio
+async def test_a_named_tab_never_takes_over_a_desktop_tab_after_attach(monkeypatch):
+    # #3689: attached to a WTF Browser that was already open, a named tab
+    # adopted the person's other open tab and its first go_to navigated it away.
+    paid = FakePaidRun()
+    desktop = paid.page
+    theirs = FakePage()
+    desktop.context.pages.append(theirs)
+    paid.closable = SimpleNamespace(close=desktop.context.close)  # browser-level handle
+    monkeypatch.setattr(async_mod, "ASYNC_BROWSER_AVAILABLE", True)
+    monkeypatch.setattr(async_mod, "async_playwright", lambda: FakeManager(FakePlaywright()))
+
+    async def attach(*args, **kwargs):
+        return paid
+
+    monkeypatch.setattr(async_mod.browser_engine, "launch_async", attach)
+    core = async_mod.AsyncBrowserCore(engine_resolver=lambda mode: onion_resolution())
+    await core.open_browser()
+
+    assert core._pages[None] is desktop  # the main tab is the page it attached to
+    await core._ensure_page("work")
+    named = core._pages["work"]
+
+    assert named is not desktop and named is not theirs
+    assert desktop.context.pages == [desktop, theirs, named]
