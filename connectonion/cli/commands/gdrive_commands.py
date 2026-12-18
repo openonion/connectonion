@@ -126,7 +126,9 @@ def handle_gdrive_list(last: int = 20, *, every: bool = False, kind: str | None 
     """List Drive files as a numbered table; with filters and --all, every matching file (#3574)."""
     drive = _gdrive()
     try:
-        files = drive.list_files(last=None if every else last, kind=kind, folder=folder, mine=mine)
+        # Only the filters given, so a plain listing calls the tool as it always did.
+        filters = {name: value for name, value in (("kind", kind), ("folder", folder), ("mine", mine)) if value}
+        files = drive.list_files(last=None if every else last, **filters)
     except ValueError as error:
         console.print(f"\nError: {error}", markup=False)
         print_tip("Types: video, image, audio, pdf, folder, doc, sheet, slides, or a MIME type")

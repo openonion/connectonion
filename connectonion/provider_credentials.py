@@ -52,8 +52,9 @@ class ProviderCredentials:
     @property
     def auth_command(self) -> str:
         import shlex
-        selector = f" --env-file {shlex.quote(str(self.path))}" if self.path and explicit_env_file() else ""
-        command = f"co{selector} auth {self.provider}"
+        stored = self.provider == "microsoft" and self.path is not None and self.path == _RECORD_FILES.get("microsoft")
+        selector = f" --env-file {shlex.quote(str(explicit_env_file()))}" if self.path and explicit_env_file() else ""
+        command = f"co{selector} auth {self.provider}" + (" --add" if stored else "")
         if self.provider == "microsoft" and self.get("MAIL_READER"):
             command += " --read-only"
             if self.get("PUBLIC_CLIENT_ID"):
@@ -82,9 +83,28 @@ class ProviderCredentials:
                 self.auth_command)
 
 
+# One provider's record read from a file of its own for this process, such as
+# a second Microsoft account picked with `co outlook --account` (#3100).
+_RECORD_FILES: dict[str, Path] = {}
+
+
+def select_record_file(provider: str, path: Path | None) -> None:
+    """Read `provider`'s whole record from `path` for the rest of this process (None: back to normal)."""
+    if path is None:
+        _RECORD_FILES.pop(provider, None)
+    else:
+        _RECORD_FILES[provider] = Path(path).resolve()
+
+
 def resolve_provider_credentials(provider: str) -> ProviderCredentials:
-    """Process record > explicitly selected file > default global file; no merging."""
+    """Chosen account file > process record > explicitly selected file > default global file; no merging."""
     keys = provider_keys(provider)
+    if provider in _RECORD_FILES:
+        # An account named on the command line is the one asked for, so it
+        # wins over a record exported in the shell as well.
+        values = read_env_file(_RECORD_FILES[provider], required=True)
+        return ProviderCredentials(provider, {key: values[key] for key in keys if key in values},
+                                   _RECORD_FILES[provider])
     inherited = process_environment()
     if any(key in inherited for key in keys):
         return ProviderCredentials(provider, {key: inherited[key] for key in keys if key in inherited})

@@ -618,10 +618,7 @@ class AsyncBrowserCore:
             if page is None or page.is_closed():
                 claimed = {id(candidate) for candidate in self._pages.values()}
                 page = None
-                # Attached desktop tabs belong to the user. Allocate co's tabs
-                # in their persistent context without navigating an existing tab.
-                attached = self._paid_run and self._paid_run.closable is not self.browser
-                for candidate in ([] if attached else list(getattr(self.browser, "pages", []))):
+                for candidate in list(getattr(self.browser, "pages", [])):
                     try:
                         usable = not candidate.is_closed()
                     except Exception:

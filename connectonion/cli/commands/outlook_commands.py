@@ -678,3 +678,52 @@ def handle_outlook_cancel(email_id: str):
         raise typer.Exit(1) from None
     console.print(f"\n[green]✓ Canceled[/green] scheduled email {email_id}")
     print_tip("Next: co outlook scheduled")
+
+
+def handle_outlook_accounts(json_output: bool = False):
+    """Every connected Microsoft account, the default first."""
+    import json
+    from ...environment import load_environment
+    from ...microsoft_accounts import accounts
+    load_environment()
+    rows = accounts()
+    if json_output:
+        for row in rows:
+            print(json.dumps(row))
+        return
+    if not rows:
+        print("No Microsoft account is connected. Next: co auth microsoft")
+        return
+    for row in rows:
+        mark = "* " if row["default"] else "  "
+        note = "  (default)" if row["default"] else ""
+        note += "  mail read-only" if row["mail_only"] else ""
+        print(f"{mark}{row['email']}{note}")
+    if len(rows) == 1:
+        print("Next: co auth microsoft --add   (connect another account beside it)")
+    else:
+        other = next(row["email"] for row in rows if not row["default"])
+        print(f"Next: co outlook --account {other} inbox")
+
+
+def handle_outlook_accounts_default(email: str):
+    from ...microsoft_accounts import AccountError, set_default
+    try:
+        old = set_default(email)
+    except AccountError as error:
+        print(error)
+        raise typer.Exit(1) from None
+    if old and old != email.strip().casefold():
+        print(f"{email.strip().casefold()} is now the default. {old} stays connected: co outlook --account {old} inbox")
+    else:
+        print(f"{email.strip().casefold()} is the default.")
+
+
+def handle_outlook_accounts_remove(email: str):
+    from ...microsoft_accounts import AccountError, remove
+    try:
+        remove(email)
+    except AccountError as error:
+        print(error)
+        raise typer.Exit(1) from None
+    print(f"Removed {email.strip().casefold()} from this computer. Its Microsoft sign-in is no longer saved here.")

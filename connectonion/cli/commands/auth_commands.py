@@ -361,7 +361,7 @@ def _interactive() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def handle_microsoft_auth(core: bool = False, *, read_only=False, app_id=None, tenant=None):
+def handle_microsoft_auth(core: bool = False, *, read_only=False, app_id=None, tenant=None, add=False):
     """Connect a Microsoft account with explicit consent for the requested operations."""
     if read_only and app_id:
         import httpx
@@ -373,7 +373,7 @@ def handle_microsoft_auth(core: bool = False, *, read_only=False, app_id=None, t
             raise typer.Exit(1) from None
     else:
         credentials = _microsoft_broker(core, read_only)
-    _finish_microsoft(credentials)
+    _finish_microsoft(credentials, add=add)
 
 
 def _microsoft_broker(core, read_only):
@@ -411,13 +411,24 @@ def _microsoft_broker(core, read_only):
             raise typer.Exit(1)
 
 
-def _finish_microsoft(credentials):
+def _finish_microsoft(credentials, add=False):
     console.print("\n💾 Saving credentials...", style="cyan")
 
     from ...environment import selected_env_file
-    env_file = selected_env_file()
+    from ...microsoft_accounts import AccountError, default_email, saved_path_for
+    try:
+        env_file = saved_path_for(credentials["microsoft_email"], add=True) if add else selected_env_file()
+    except AccountError as error:
+        print(error)
+        raise typer.Exit(1) from None
     _save_microsoft_to_env(env_file, credentials)
     console.print(f"   ✓ Saved to {env_file}", style="green")
+    if env_file != selected_env_file():
+        email = credentials["microsoft_email"]
+        console.print(f"\n✅ Added {email} beside your default account {default_email()}.", markup=False)
+        print(f"Next: co outlook --account {email} inbox   (or make it the default: "
+              f"co outlook accounts default {email})")
+        return
 
     # Success message
     console.print("\n✅ [bold green]Microsoft account connected![/bold green]")

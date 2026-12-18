@@ -79,6 +79,24 @@ See Microsoft's [delegated mail guide](https://learn.microsoft.com/en-us/graph/o
 [immutable IDs](https://learn.microsoft.com/en-us/graph/outlook-immutable-id)
 and [device code sign-in](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code).
 
+## More than one Microsoft account
+
+Connect a second account, for example a mailbox a partner company gave you in its own Microsoft 365 tenant, without signing out of your own:
+
+```bash
+co auth microsoft --add                         # sign in to the second account; your default stays
+co outlook accounts                             # list them; * marks the default
+co outlook --account sam@partner.example inbox  # one command as the second account
+co outlook accounts default sam@partner.example # make it the default from now on
+co outlook accounts remove sam@partner.example  # forget it on this computer
+```
+
+`--account` goes before the command and works for every `co outlook` command, the calendar and contacts included. Without it, commands use the default account.
+
+The default account is the `MICROSOFT_*` record in `~/.co/keys.env`, as before, so nothing changes for one account. Each extra account is a file of its own in `~/.co/microsoft-accounts/`, holding only that account's sign-in, so refreshing one account never touches another. `co outlook accounts default` swaps the two files' records; neither sign-in is lost. The default can't be removed until another account is the default.
+
+For an account that belongs to a separate project, `co --env-file PATH auth microsoft` and `co --env-file PATH outlook inbox` keep it in that project's env file instead.
+
 ## Setup
 
 `co outlook` needs a connected Microsoft account:

@@ -488,7 +488,7 @@ def deploy(
         raise typer.Exit(1)
 
 
-@app.command(epilog="Example:  co auth  |  co auth status  |  co auth google  |  co auth notion  |  co auth asana")
+@app.command(epilog="Example:  co auth  |  co auth status  |  co auth google  |  co auth microsoft --add  |  co auth notion  |  co auth asana")
 def auth(service: Optional[str] = typer.Argument(None, help="login, status, logout, or a service: google, microsoft, notion, feishu, lark, slack, asana"),
          scopes: Optional[str] = typer.Option(None, "--scopes", help="Google: comma-separated limited scopes. Default: Gmail, Calendar, Drive and YouTube."),
          app_id: Optional[str] = typer.Option(None, "--app-id", metavar="APP_ID",
@@ -498,6 +498,8 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
                                         help="Microsoft mail reader only. User.Read, Mail.Read, Mail.Read.Shared, offline_access. No send or write."),
          core: bool = typer.Option(False, "--core",
                                    help="Microsoft: mail, calendar, contacts and people, including write and send. Default also includes OneNote, OneDrive, Teams and To Do."),
+         add: bool = typer.Option(False, "--add",
+                                  help="Microsoft: connect another account and keep the current default. Use it with co outlook --account EMAIL."),
          paste: bool = typer.Option(False, "--paste",
                                     help="Asana: paste a token you make yourself instead; the co browser is not used at all. "
                                          "Notion: paste a token instead of the browser sign-in")):
@@ -520,12 +522,15 @@ def auth(service: Optional[str] = typer.Argument(None, help="login, status, logo
     if core and service != "microsoft":
         print("--core is only supported for Microsoft. Next: co auth microsoft --help")
         raise typer.Exit(2)
+    if add and service != "microsoft":
+        print("--add is only supported for Microsoft. Next: co auth microsoft --add")
+        raise typer.Exit(2)
     if service == "google":
         from .commands.auth_commands import handle_google_auth
         handle_google_auth(scopes=scopes)
     elif service == "microsoft":
         from .commands.auth_commands import handle_microsoft_auth
-        handle_microsoft_auth(core=core, read_only=read_only, app_id=app_id, tenant=tenant)
+        handle_microsoft_auth(core=core, read_only=read_only, app_id=app_id, tenant=tenant, add=add)
     elif service in ("feishu", "lark"):
         from .commands.feishu_auth import handle_feishu_auth
         handle_feishu_auth(brand=service, app_id=app_id)
@@ -2439,7 +2444,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     ):
         """Send text, or a picture or file, to a chat. Prints the new message id. Sends a message to the chat."""
         from .commands.listen_commands import handle_send
-        handle_send(name, chat, text, reply_to=reply_to, plain=plain, image=image, file=file, mentions=mention)
+        handle_send(name, chat, text, reply_to=reply_to, plain=plain, image=image, file=file, **({"mentions": mention} if mention else {}))
 
     if name == "discord":
         _send.__doc__ = ("Sends text immediately as the linked personal account or, if unlinked, the bot. "
@@ -2470,7 +2475,7 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     ):
         """Reply to a received message, in the chat it came from. Prints the new message id. Sends a message to that chat."""
         from .commands.listen_commands import handle_reply
-        handle_reply(name, message_id, text, again=again, plain=plain, image=image, file=file, mentions=mention)
+        handle_reply(name, message_id, text, again=again, plain=plain, image=image, file=file, **({"mentions": mention} if mention else {}))
 
     if name == "discord":
         from .commands import discord_admin, discord_local, discord_backfill
@@ -3109,7 +3114,9 @@ def gdrive_list(
 ):
     """List recently modified files, numbered for get/rm. Read-only."""
     from .commands.gdrive_commands import handle_gdrive_list
-    handle_gdrive_list(last=last, every=every, kind=kind, folder=folder, mine=mine, as_json=as_json)
+    options = {name: value for name, value in (("every", every), ("kind", kind), ("folder", folder),
+                                               ("mine", mine), ("as_json", as_json)) if value}
+    handle_gdrive_list(last=last, **options)
 
 
 @gdrive_app.command("search", epilog="Example:  co gdrive search \"Q3 report\" -n 10")
@@ -3166,7 +3173,7 @@ def gdrive_share(
     role: str = typer.Option("reader", "--role", help="reader, commenter or writer"),
     no_notify: bool = typer.Option(False, "--no-notify", help="Grant access without Drive's sharing email"),
 ):
-    """Give one person access to a file or folder. Shares it at once, and Drive emails them unless --no-notify."""
+    """Give one person access to a file or folder. Changes who can open it at once, and Drive emails them unless --no-notify."""
     from .commands.gdrive_commands import handle_gdrive_share
     handle_gdrive_share(file_id, email, role=role, notify=not no_notify, listing=listing)
 
@@ -3886,18 +3893,58 @@ def _teams_channels(
 # Outlook command group. `co outlook` (no args) shows the Outlook inbox.
 # Uses the MICROSOFT_* OAuth tokens saved to .env by `co auth microsoft`.
 outlook_app = _typer_app(
-    help="Your Outlook account: mail, scheduled sends, contacts and calendar. Bare 'co outlook' shows the inbox (Read-only).",
-    epilog="Example:  co outlook inbox --unread",
+    help="Your Outlook accounts: mail, scheduled sends, contacts and calendar. Bare 'co outlook' shows the default account's inbox (Read-only). "
+         "--account EMAIL, before the command, uses another account connected with co auth microsoft --add.",
+    epilog="Example:  co outlook inbox --unread  |  co outlook --account sam@partner.example inbox",
 )
 app.add_typer(outlook_app, name="outlook")
 
 
 @outlook_app.callback(invoke_without_command=True)
-def outlook_callback(ctx: typer.Context):
+def outlook_callback(ctx: typer.Context,
+                     account: Optional[str] = typer.Option(None, "--account", metavar="EMAIL",
+                         help="Use this connected Microsoft account instead of the default; put it before the command. See co outlook accounts.")):
     """With no subcommand, show the Outlook inbox."""
+    if account:
+        from ..microsoft_accounts import AccountError, use
+        try:
+            use(account)
+        except AccountError as error:
+            print(error)
+            raise typer.Exit(2) from None
     if ctx.invoked_subcommand is None:
         from .commands.outlook_commands import handle_outlook_inbox
         handle_outlook_inbox()
+
+
+outlook_accounts_app = _typer_app(
+    help="List the connected Microsoft accounts, pick the default or remove one. Bare 'co outlook accounts' lists them (Read-only).",
+    epilog="Example:  co outlook accounts  |  co outlook accounts default sam@partner.example",
+)
+outlook_app.add_typer(outlook_accounts_app, name="accounts", rich_help_panel="Accounts")
+
+
+@outlook_accounts_app.callback(invoke_without_command=True)
+def outlook_accounts_callback(ctx: typer.Context,
+                              json_output: bool = typer.Option(False, "--json", help="One JSON object per account")):
+    """List connected Microsoft accounts and mark the default. Read-only."""
+    if ctx.invoked_subcommand is None:
+        from .commands.outlook_commands import handle_outlook_accounts
+        handle_outlook_accounts(json_output=json_output)
+
+
+@outlook_accounts_app.command("default", epilog="Example:  co outlook accounts default sam@partner.example")
+def outlook_accounts_default(email: str = typer.Argument(..., metavar="EMAIL", help="A connected account (see co outlook accounts)")):
+    """Make a connected account the default for every co outlook command. Changes which account the env file holds."""
+    from .commands.outlook_commands import handle_outlook_accounts_default
+    handle_outlook_accounts_default(email)
+
+
+@outlook_accounts_app.command("remove", epilog="Example:  co outlook accounts remove sam@partner.example")
+def outlook_accounts_remove(email: str = typer.Argument(..., metavar="EMAIL", help="A connected account that is not the default")):
+    """Disconnect one extra account and keep the others. Removes its saved sign-in from this computer."""
+    from .commands.outlook_commands import handle_outlook_accounts_remove
+    handle_outlook_accounts_remove(email)
 
 
 outlook_contact_app = _typer_app(

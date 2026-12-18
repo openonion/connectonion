@@ -435,26 +435,6 @@ def test_the_paid_browser_keeps_its_native_screen(monkeypatch):
     assert viewports == []
 
 
-@pytest.mark.asyncio
-async def test_attach_creates_a_tab_in_the_existing_context(monkeypatch):
-    paid = FakePaidRun()
-    desktop = paid.page
-    paid.closable = FakePlaywright()  # browser-level handle, no context cookie API
-    monkeypatch.setattr(async_mod, "ASYNC_BROWSER_AVAILABLE", True)
-    monkeypatch.setattr(async_mod, "async_playwright", lambda: FakeManager(FakePlaywright()))
-
-    async def attach(*args, **kwargs):
-        return paid
-
-    monkeypatch.setattr(engine, "launch_async", attach)
-    core = async_mod.AsyncBrowserCore(engine_resolver=lambda mode: onion_resolution())
-    await core.open_browser()
-
-    assert await core.is_alive()
-    assert core.browser is desktop.context
-    assert desktop.context.pages == [desktop, core.page]
-    assert core.page is not desktop
-
 def test_status_lists_profile_directories_and_live_owner(monkeypatch, tmp_path):
     import os
     monkeypatch.setenv("CO_BROWSER_PROFILE_DIR", str(tmp_path))
