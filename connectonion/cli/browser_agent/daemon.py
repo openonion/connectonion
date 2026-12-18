@@ -803,6 +803,15 @@ class BrowserDaemon:
             and getattr(self.browser, "_engine_mode", None) == "onion"
             and self.browser.browser is None
         ):
+            if getattr(self.browser, "_preparing_engine", False):
+                # The page was never asked for: the time went on preparing the
+                # paid browser, which on a first run is a one-time download.
+                return 1, (
+                    f"{verb} timed out after {deadline:g}s while WTF Browser was still being "
+                    "prepared — on a first run that is the one-time browser download, which "
+                    "carries on in the background.\n"
+                    "Next: run the same command again in a minute or two"
+                )
             return 1, (
                 f"{verb} timed out after {deadline:g}s before WTF Browser opened or attached.\n"
                 "Retry the command with WTF Browser visible and check for a connection approval prompt."

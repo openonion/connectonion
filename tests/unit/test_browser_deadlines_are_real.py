@@ -564,3 +564,32 @@ def test_a_closed_page_future_is_not_logged_as_never_retrieved():
     daemon_module._quiet_closed_targets(Loop(), other)
 
     assert logged == [other]
+
+
+@pytest.mark.asyncio
+async def test_a_first_run_download_is_named_not_the_page(monkeypatch, quick):
+    # #3183: the first `--engine wtf go_to` spent its 120 s on the one-time
+    # browser download and was reported as "waiting on the page to load".
+    import threading
+
+    monkeypatch.setattr(daemon_module, "OPERATION_TIMEOUT", 0.3, raising=False)
+    release = threading.Event()
+
+    def downloading(mode):
+        release.wait(10)
+        raise RuntimeError("released")
+
+    server = BrowserDaemon("/tmp/unused.sock", headless=True, engine_mode="onion")
+    server.browser = AsyncBrowserCore(headless=True, engine_mode="onion", engine_resolver=downloading)
+    try:
+        code, message = await asyncio.wait_for(
+            server.dispatch_async(json.dumps({"v": 1, "caller": "t", "account": "", "tab": None,
+                                              "line": "go_to https://example.com",
+                                              "engine": "onion"})), 10
+        )
+    finally:
+        release.set()
+
+    assert code == 1
+    assert "still being prepared" in message and "one-time browser download" in message
+    assert "page to load" not in message

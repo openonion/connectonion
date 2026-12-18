@@ -507,6 +507,9 @@ class AsyncBrowserCore:
         self._engine_mode = engine_mode
         self._engine_resolver = engine_resolver
         self._engine_resolution = None
+        # True while the engine is being prepared off the event loop. For the
+        # paid engine that includes the one-time browser download (#3183).
+        self._preparing_engine = False
         self._paid_run = None
         self.current_url = ""
         self.screenshots_dir = str(Path.cwd() / ".tmp")
@@ -774,16 +777,19 @@ class AsyncBrowserCore:
                     await self._teardown_unlocked()
 
             policy = self._launch_policy
+            self._preparing_engine = True
             try:
                 resolution = await asyncio.to_thread(
                     self._engine_resolver, self._engine_mode
                 )
             except BaseException as exc:
+                self._preparing_engine = False
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                     raise
                 if policy is not None:
                     raise native_egress_failure() from None
                 raise
+            self._preparing_engine = False
             self._engine_resolution = resolution
 
             if policy is not None and resolution.resolved != browser_engine.ONION:
