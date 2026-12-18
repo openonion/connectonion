@@ -1559,7 +1559,10 @@ def test_permission_error_never_unlinks_a_live_socket(short_sock, monkeypatch):
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(socket.socket, "connect", denied)
-    assert c._connect_posix(short_sock) is None
+    # A live owner plus EACCES means a sandbox, not a dead daemon: say so
+    # instead of returning None, which would start a second daemon (#3790).
+    with pytest.raises(RuntimeError, match="may not connect to its socket"):
+        c._connect_posix(short_sock)
     monkeypatch.setattr(socket.socket, "connect", real_connect)
 
     # The live daemon keeps its socket, and a normal client still reaches it.
