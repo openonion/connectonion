@@ -10,6 +10,7 @@ from rich.markup import escape
 
 from ...environment import selected_command
 from .. import style
+from ..typer_groups import _OneSuggestion
 from .command_tips import mark_next_step_named, selected_tip, tips_enabled
 
 
@@ -298,6 +299,7 @@ def handle_jira_issues(
 
 
 jira_app = typer.Typer(
+    cls=_OneSuggestion,
     help="Read-only Jira Cloud access: verify credentials, list projects, read issues and their comments, or list live changes. No source copies are stored. "
          "Set JIRA_URL and JIRA_EMAIL with co env set; follow co jira verify --help for hidden token setup.",
     epilog="Example: co jira verify",
