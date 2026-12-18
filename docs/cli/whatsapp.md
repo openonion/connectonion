@@ -211,6 +211,25 @@ open-source client that implements the sending side; they have not yet been
 checked against a bundle from a real phone. If the key is wrong the MAC check
 fails, and the bundle's record says so: nothing is guessed.
 
+## Sending to a group by its name
+
+`co whatsapp group ls` asks WhatsApp, through the listener, which groups this
+account is in, and prints the chat id, member count and name of each. A group
+that is not listed is one the account is not in, and it cannot send there:
+the account sends as the linked device, so it must be a member.
+
+```bash
+co whatsapp group ls --search acme
+co whatsapp group ls --json
+co whatsapp send "Acme onboarding" "Files attached below"
+```
+
+`send` tries a saved contact, a chat id and a phone number first, then a group
+name. An exact name, ignoring case, wins; otherwise the one group whose name
+contains the text. When more than one group matches, nothing is sent and the
+candidates are listed, because a message sent to the wrong group cannot be
+taken back. Use the chat id then.
+
 ## Groups: when the bot answers
 
 In a group, `mentioned` is true when the message @-mentions the linked number,

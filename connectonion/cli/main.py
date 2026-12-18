@@ -2342,7 +2342,7 @@ _INBOX_IDS = {
 _SEND_TO = {
     "feishu": "Who: a chat id (oc_…), a user id (ou_…, on_…), an email, a +phone, a saved contact or a group name",
     "lark": "Who: a chat id (oc_…), a user id (ou_…, on_…), an email, a +phone, a saved contact or a group name",
-    "whatsapp": "Chat id, a saved contact name, or a phone number with its country code",
+    "whatsapp": "Chat id, a saved contact name, a group's name, or a phone number with its country code",
 }
 _SEND_EXAMPLES = {
     "feishu": 'co feishu send alex@example.com "Hello"  |  co feishu send "Ops Room" "Deploy done"  |  '
@@ -2697,9 +2697,20 @@ app.add_typer(_slack_app, name="slack",
 _whatsapp_app = _inbox_group("whatsapp", "WhatsApp as an inbox: listen, receive, send, reply. Sends as your linked account.",
                              writes=True, media=True)
 _whatsapp_groups = _typer_app(
-    help="Start a group, or add people to one. One line per person. Creates or changes WhatsApp groups.",
-    epilog='Example:  co whatsapp group create "Acme onboarding" 61412345678 61498765432  |  '
+    help="List the groups this account is in, start a group, or add people to one.",
+    epilog='Example:  co whatsapp group ls --search acme  |  '
+           'co whatsapp group create "Acme onboarding" 61412345678 61498765432  |  '
            'co whatsapp group add 120363012345678901@g.us 61412345678')
+
+
+@_whatsapp_groups.command("ls", epilog='Example:  co whatsapp group ls  |  co whatsapp group ls --search acme --json')
+def _whatsapp_group_ls(
+    search: str = typer.Option("", "--search", help="Only groups whose name contains this text, ignoring case"),
+    as_json: bool = typer.Option(False, "--json", help="One JSON object per group: chat, name, members"),
+):
+    """List the groups this account is in, live from WhatsApp: chat id, name and member count. Read-only. A group not listed is one this account is not in, so it cannot send there. `co whatsapp send "<group name>"` takes an exact or unique name."""
+    from .commands.whatsapp_commands import handle_group_ls
+    handle_group_ls(search=search, as_json=as_json)
 
 
 @_whatsapp_groups.command(
@@ -2715,7 +2726,7 @@ def _whatsapp_group_create(
 
 @_whatsapp_groups.command("add", epilog="Example:  co whatsapp group add 120363012345678901@g.us 61412345678 61498765432")
 def _whatsapp_group_add(
-    chat: str = typer.Argument(..., help="The group's chat id, from `co whatsapp chats`"),
+    chat: str = typer.Argument(..., help="The group's chat id, from `co whatsapp group ls`"),
     phones: List[str] = typer.Argument(..., help="Phone numbers with country code"),
 ):
     """Add people to a group this account administers. One line per person. Changes the group's members."""

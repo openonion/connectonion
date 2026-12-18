@@ -1,5 +1,5 @@
 """
-Purpose: `co whatsapp lookup`, `co whatsapp contacts add|ls|rm` (#2964) and `co whatsapp download` (#2853)
+Purpose: `co whatsapp lookup`, `co whatsapp contacts add|ls|rm` (#2964), `co whatsapp group ls` (#3419) and `co whatsapp download` (#2853)
 LLM-Note:
   Dependencies: imports from [json, sys, inbox/whatsapp_contacts.py, cli/commands/listen_commands.py (_configured, errors), command_tips] | imported by [cli/main.py (the whatsapp group)] | tested by [tests/unit/test_whatsapp_contacts.py]
   Data flow: lookup → phone_digits() for each number → WhatsApp.lookup() through the listener's outbox → one JSON object per number on stdout | contacts add/rm → contacts.json | contacts ls → one line per contact
@@ -70,6 +70,27 @@ def handle_contacts_rm(which: str) -> None:
         errors.print(f"no saved contact {which!r}. Next: co whatsapp contacts ls", style="red")
         sys.exit(1)
     print(f"{removed['jid']}\t{removed['name']}")
+
+
+def handle_group_ls(search: str = "", as_json: bool = False) -> None:
+    """The groups this account is in, one per line: chat id, member count, name (#3419)."""
+    p = _configured("whatsapp", sends=True)
+    try:
+        groups = p.groups()
+    except RuntimeError as exc:
+        _refused("whatsapp", exc)
+    want = search.strip().casefold()
+    shown = [g for g in groups if want in g["name"].casefold()]
+    for group in shown:
+        if as_json:
+            print(json.dumps(group, ensure_ascii=False))
+        else:
+            print(f"{group['chat']}\t{group['members']}\t{group['name']}")
+    if not shown:
+        what = f"no group named like {search!r}" if search else "this account is in no groups"
+        errors.print(f"{what}. It can only send to groups it is in. Next: co whatsapp group ls", style="dim")
+        return
+    print_tip(f'Next: co whatsapp send "{shown[0]["name"]}" "<text>"')
 
 
 EXIT_GONE = 4

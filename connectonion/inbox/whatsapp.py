@@ -76,7 +76,7 @@ _IMAGE_MAGIC = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n", "image/p
 MEDIA_LISTENER_SINCE = "1.8.9b16"
 # Every request kind this listener performs; a request with no kind is text.
 REQUEST_KINDS = {None, "lookup", "reaction", "edit", "revoke", "group_create", "group_add",
-                 "image", "document"}
+                 "groups", "image", "document"}
 
 # How long `send` waits for the listener to pick the request up and answer.
 SEND_TIMEOUT_SECONDS = 30.0
@@ -1329,8 +1329,22 @@ class WhatsApp:
         return {"kind": "document", "path": str(path), "size": size, "mime": mime, "name": path.name}
 
     def resolve_chat(self, target: str) -> tuple:
-        """(chat id, phone to check first) for a JID, a saved contact name or a phone number."""
-        return resolve_chat(target)
+        """(chat id, phone to check first) for a JID, a saved contact name, a phone number or a group's name.
+
+        A group's name is the last thing tried, because only the listener
+        knows which groups this account is in (#3419)."""
+        try:
+            return resolve_chat(target)
+        except ValueError as no_contact:
+            try:
+                groups = self.groups()
+            except RuntimeError:
+                raise no_contact from None
+            return pick_group(groups, target), ""
+
+    def groups(self) -> list:
+        """The groups this account is in, live from WhatsApp: chat, name and member count (#3419)."""
+        return self._request({"kind": "groups"})["groups"]
 
     def lookup(self, phones: list) -> list:
         """Whether each number is on WhatsApp, and who it is. Sends nothing to them (#2964)."""
@@ -1529,6 +1543,8 @@ class WhatsApp:
                                    f"the co that asked. Next: co {self.name} listen --restart")
             if kind == "lookup":
                 return {"results": [self._lookup_now(phone) for phone in payload["phones"]]}
+            if kind == "groups":
+                return {"groups": self._groups_now()}
             if payload.get("phone"):
                 # Given a number, not a WhatsApp id: only an account WhatsApp
                 # confirms gets the message, at the id WhatsApp gives for it.
@@ -1609,6 +1625,22 @@ class WhatsApp:
         if needs_invite:
             result["invite_link"] = self._client.get_group_invite_link(group)
         return result
+
+    def _groups_now(self) -> list:
+        """Every group this account is in, as WhatsApp lists them now.
+
+        The name used to appear only in the "added to …" record of a group
+        joined while the listener ran, so an agent asked to send to a group
+        by name had to grep raw logs, and could not tell "not in that group"
+        from "name never recorded" (#3419)."""
+        if self._client is None:
+            raise RuntimeError("not connected")
+        found = []
+        for info in self._client.get_joined_groups():
+            name = getattr(getattr(info, "GroupName", None), "Name", "") or ""
+            found.append({"chat": _jid_str(info.JID), "name": str(name),
+                          "members": len(getattr(info, "Participants", None) or [])})
+        return sorted(found, key=lambda g: (g["name"].casefold(), g["chat"]))
 
     def _account_of(self, phone: str) -> str:
         """The JID WhatsApp gives this number; refuses one with no account."""
@@ -1726,6 +1758,25 @@ class WhatsApp:
             ),
             Message=e2e.Message(conversation=original.text or ""),
         )
+
+
+def pick_group(groups: list, target: str) -> str:
+    """The one group `target` names: an exact name, else the only name containing it.
+
+    Refuses rather than guesses, because a message sent to the wrong group
+    cannot be taken back; the refusal lists the candidates."""
+    want = target.strip().casefold()
+    exact = [g for g in groups if g["name"].casefold() == want]
+    hits = exact or [g for g in groups if want and want in g["name"].casefold()]
+    if len(hits) == 1:
+        return hits[0]["chat"]
+    if not hits:
+        raise ValueError(f"no contact and no group named {target!r}; this account is in "
+                         f"{len(groups)} group(s). Next: co whatsapp group ls")
+    names = "; ".join(f"{g['name']} ({g['chat']})" for g in hits[:10])
+    raise ValueError(f"{target!r} matches {len(hits)} groups: {names}. "
+                     "Send to the chat id instead. Next: co whatsapp group ls --search "
+                     f"{json.dumps(target, ensure_ascii=False)}")
 
 
 def _iso(timestamp) -> str:
