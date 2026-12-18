@@ -166,3 +166,35 @@ def test_controlled_window_enforces_limit_and_unread(outlook):
     assert len(rows) == 1
     assert outlook._request.call_count == 1
     assert "isRead eq false" in outlook._request.call_args.kwargs["params"]["$filter"]
+
+
+def test_a_forwarded_email_is_saved_under_a_name_windows_accepts(outlook, tmp_path):
+    # Attached emails are named by their subject, and "RE:"/"FW:" carry a colon
+    # that Windows refuses in a file name, so the whole download failed there.
+    outlook._request = Mock(side_effect=[{"value": [
+        {"@odata.type": "#microsoft.graph.itemAttachment", "id": "fw", "name": 'FW: Quote? "Q4" <draft>'}]},
+        b"Subject: Quote\r\n\r\nbody"])
+    invoke("download", "graph-id", "--dir", str(tmp_path))
+    assert [p.name for p in tmp_path.iterdir()] == ["FW_ Quote_ _Q4_ _draft_.eml"]
+
+
+def test_a_read_only_refresh_without_scopes_keeps_the_saved_ones():
+    # A broker refresh may omit scopes (as it may the email and refresh token);
+    # that is not a wider grant, so the read-only account keeps working.
+    from datetime import datetime, timedelta, timezone
+    record = ProviderCredentials("microsoft", {
+        "MICROSOFT_ACCESS_TOKEN": "a", "MICROSOFT_REFRESH_TOKEN": "r", "MICROSOFT_EMAIL": "r@example.test",
+        "MICROSOFT_SCOPES": SCOPES, "MICROSOFT_MAIL_READER": "1"})
+    expires = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    post = Mock(return_value=httpx.Response(200, json={"access_token": "b", "expires_at": expires}))
+    import connectonion.provider_credentials as module
+    original, module.publish_values = module.publish_values, lambda *a, **k: None
+    try:
+        assert refresh_credentials(record, backend="https://broker.invalid", api_key="k", post=post) == "b"
+    finally:
+        module.publish_values = original
+    assert record.get("SCOPES") == SCOPES and record.get("MAIL_READER") == "1"
+    post.return_value = httpx.Response(200, json={"access_token": "c", "expires_at": expires,
+                                                  "scopes": SCOPES + " Mail.Send"})
+    with pytest.raises(ProviderCredentialError):
+        refresh_credentials(record, backend="https://broker.invalid", api_key="k", post=post)

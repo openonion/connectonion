@@ -200,6 +200,15 @@ class TestMailboxAndFilters:
         assert graph.calls[0][1] == "/users/quotes@example.com/mailFolders/INBOX-ID/messages/delta"
         assert queued(box) == ["A"]
 
+    def test_a_shared_mailbox_message_names_the_mailbox_in_every_tip(self, monkeypatch):
+        # read and download only find a shared mailbox's message through --mailbox.
+        monkeypatch.setenv("CO_OUTLOOK_MAILBOX", "quotes@example.com")
+        item = mail("A", hasAttachments=True)
+        item["body"] = {"content": "x" * (module.MAX_TEXT + 10)}
+        text = Outlook(client=FakeGraph()).to_message(item).text
+        assert "co outlook read A --mailbox quotes@example.com shows all of it" in text
+        assert "co outlook download A --mailbox quotes@example.com" in text
+
     def test_junk_is_read_only_when_senders_are_named(self, monkeypatch):
         assert Outlook(client=FakeGraph()).folders == ["Inbox"]
         monkeypatch.setenv("CO_OUTLOOK_FROM", "Alice@Example.com, bob@example.com")

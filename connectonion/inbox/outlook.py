@@ -296,11 +296,12 @@ class Outlook:
             return None
         subject = item.get("subject") or "(no subject)"
         body = ((item.get("body") or {}).get("content") or item.get("bodyPreview") or "").strip()
+        # A shared mailbox's message is read and downloaded through that mailbox.
+        where = f" --mailbox {self.mailbox}" if self.mailbox else ""
         if len(body) > MAX_TEXT:
-            body = body[:MAX_TEXT] + f"\n[cut at {MAX_TEXT} characters; co outlook read {item['id']} shows all of it]"
+            body = body[:MAX_TEXT] + f"\n[cut at {MAX_TEXT} characters; co outlook read {item['id']}{where} shows all of it]"
         text = f"Subject: {subject}\n\n{body}".rstrip()
         if item.get("hasAttachments"):
-            where = f" --mailbox {self.mailbox}" if self.mailbox else ""
             text += f"\n\n[attachments: co outlook download {item['id']}{where}]"
         received = item.get("receivedDateTime") or iso_utc()
         return Message(

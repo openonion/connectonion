@@ -107,8 +107,15 @@ class OneDrive:
                           follow_redirects=True) as response:
             response.raise_for_status()
             with target.open("xb") as out:
-                for chunk in response.iter_bytes():
-                    out.write(chunk)
+                try:
+                    for chunk in response.iter_bytes():
+                        out.write(chunk)
+                except BaseException:
+                    # A download cut off part way must not leave half a file
+                    # behind: the next try would refuse it as already there.
+                    out.close()
+                    target.unlink(missing_ok=True)
+                    raise
         return str(target)
 
     def upload_to_shared(self, path: str, link: str, replace: bool = False) -> dict:

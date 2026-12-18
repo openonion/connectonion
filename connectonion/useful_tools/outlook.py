@@ -46,6 +46,7 @@ Example:
 
 import html
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -588,9 +589,14 @@ class Outlook:
             if attachment.get("isInline") and not include_inline:
                 # Embedded signature images and logos, not documents (#924).
                 continue
+            raw_name = str(attachment.get("name", ""))
+            if attachment.get("@odata.type") == "#microsoft.graph.itemAttachment":
+                # An attached email is named by its subject, and "RE:" or "FW:" is
+                # in most of them: a colon Windows refuses in a file name.
+                raw_name = re.sub(r'[:*?"<>|]', "_", raw_name)
             # The name is sender-controlled: keep the last path segment only, so
             # "../../.ssh/authorized_keys" cannot escape the chosen directory.
-            name = os.path.basename(str(attachment.get("name", "")).replace("\\", "/"))
+            name = os.path.basename(raw_name.replace("\\", "/"))
             # Control characters can forge CLI output (including ANSI escapes).
             name = "".join(
                 "_" if ord(character) < 32 or ord(character) == 127 else character

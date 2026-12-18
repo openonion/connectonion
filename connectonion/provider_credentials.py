@@ -271,9 +271,11 @@ def refresh_credentials(record: ProviderCredentials, *, backend: str, api_key: s
                     if response.status_code != 200:
                         _refresh_error(record, response)
                     data = response.json()
-                    if latest.provider == "microsoft" and latest.get("MAIL_READER"):
+                    if latest.provider == "microsoft" and latest.get("MAIL_READER") and data.get("scopes"):
+                        # The broker may leave scopes out of a refresh, as it may the email
+                        # and refresh token; the saved read-only scopes then stay as they are.
                         from .microsoft_reader import check_scopes
-                        data["scopes"] = check_scopes(data.get("scopes", ""))
+                        data["scopes"] = check_scopes(data["scopes"])
             except httpx.HTTPError:
                 raise ProviderCredentialError("network_error", "Cannot reach the authorization service; saved credentials kept.", "co status") from None
             except ProviderCredentialError:
