@@ -239,6 +239,26 @@ contains the text. When more than one group matches, nothing is sent and the
 candidates are listed, because a message sent to the wrong group cannot be
 taken back. Use the chat id then.
 
+## Mentioning someone in a group
+
+`--mention` makes WhatsApp notify a person, the same as tapping their name
+after `@` on the phone. Give a phone number with its country code, a chat id
+or a saved contact name, once per person:
+
+```bash
+co whatsapp send "Acme onboarding" "Can you check the invoice?" --mention 61411111111
+co whatsapp reply 3EB0C4A1 "Done" --mention Priya --mention 61422222222
+```
+
+Typing `@61411111111` into the text is not enough: WhatsApp notifies only the
+people listed in the message's mentions, and the text alone lists nobody.
+`@<number>` is added to the front of the text for anyone it does not already
+show, so the others in the group see who the message is for. A mention goes
+with text, not with a picture or file yet, and a number and a LID cannot be
+mentioned in the same message. Other inboxes refuse `--mention` and send
+nothing. The listener has to run 1.9.9a1 or later; an older one is refused
+before anything is sent.
+
 ## Groups: when the bot answers
 
 In a group, `mentioned` is true when the message @-mentions the linked number,

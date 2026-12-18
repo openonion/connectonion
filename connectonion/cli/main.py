@@ -2430,10 +2430,12 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
                                             help="Send a picture (JPEG, PNG, WebP, up to 16 MB); the text becomes its optional caption." + not_here),
         file: Optional[str] = typer.Option(None, "--file", metavar="PATH",
                                            help="Send any file as a document (up to 100 MB); the text becomes its optional caption." + not_here),
+        mention: Optional[List[str]] = typer.Option(None, "--mention", metavar="WHO",
+                                                    help="WhatsApp: @mention someone in a group so they are notified: a phone number with its country code, a chat id or a saved contact name. Repeatable." + ("" if name == "whatsapp" else " Not supported here; refuses and sends nothing.")),
     ):
         """Send text, or a picture or file, to a chat. Prints the new message id. Sends a message to the chat."""
         from .commands.listen_commands import handle_send
-        handle_send(name, chat, text, reply_to=reply_to, plain=plain, image=image, file=file)
+        handle_send(name, chat, text, reply_to=reply_to, plain=plain, image=image, file=file, mentions=mention)
 
     if name == "discord":
         _send.__doc__ = ("Sends text immediately as the linked personal account or, if unlinked, the bot. "
@@ -2459,10 +2461,12 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
                                             help="Answer with a picture (JPEG, PNG, WebP, up to 16 MB); the text becomes its optional caption." + not_here),
         file: Optional[str] = typer.Option(None, "--file", metavar="PATH",
                                            help="Answer with any file as a document (up to 100 MB); the text becomes its optional caption." + not_here),
+        mention: Optional[List[str]] = typer.Option(None, "--mention", metavar="WHO",
+                                                    help="WhatsApp: @mention someone in a group so they are notified: a phone number with its country code, a chat id or a saved contact name. Repeatable." + ("" if name == "whatsapp" else " Not supported here; refuses and sends nothing.")),
     ):
         """Reply to a received message, in the chat it came from. Prints the new message id. Sends a message to that chat."""
         from .commands.listen_commands import handle_reply
-        handle_reply(name, message_id, text, again=again, plain=plain, image=image, file=file)
+        handle_reply(name, message_id, text, again=again, plain=plain, image=image, file=file, mentions=mention)
 
     if name == "discord":
         from .commands import discord_admin, discord_local, discord_backfill

@@ -74,6 +74,8 @@ _IMAGE_MAGIC = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n", "image/p
 # listener reads every request as text and answers only "'text'" (#3001); it
 # also predates the upgrade restart, so it never replaces itself.
 MEDIA_LISTENER_SINCE = "1.8.9b16"
+# A listener older than this sends `--mention` as plain text: nobody is notified (#1862).
+MENTION_LISTENER_SINCE = "1.9.9a1"
 # Every request kind this listener performs; a request with no kind is text.
 REQUEST_KINDS = {None, "lookup", "reaction", "edit", "revoke", "group_create", "group_add",
                  "groups", "image", "document"}
@@ -1362,9 +1364,20 @@ class WhatsApp:
         """Whether each number is on WhatsApp, and who it is. Sends nothing to them (#2964)."""
         return self._request({"kind": "lookup", "phones": list(phones)})["results"]
 
+    def mention_ids(self, targets: list) -> list:
+        """Chat ids for `--mention`: a number, a chat id or a saved contact name (#1862)."""
+        ids = []
+        for target in targets:
+            chat, _ = self.resolve_chat(target)
+            if not chat.endswith(("@s.whatsapp.net", "@lid")):
+                raise ValueError(f"{target!r} is not a person, so it cannot be @mentioned. "
+                                 "Next: co whatsapp contacts ls")
+            ids.append(chat)
+        return ids
+
     def send(self, chat: str, text: str, *, reply_to: Optional[str] = None, fresh: bool = False,
              plain: bool = False, image: Optional[str] = None, file: Optional[str] = None,
-             phone: str = "") -> str:
+             phone: str = "", mentions: Optional[list] = None) -> str:
         """Send text to a chat. Returns the new message id.
 
         The listener owns the connection, so this hands the request over and
@@ -1379,6 +1392,13 @@ class WhatsApp:
         """
         media = self.attachment(image=image, file=file)
         caption = text if plain else to_whatsapp(text)
+        if mentions:
+            if media:
+                raise RuntimeError("--mention goes with text, not with a picture or file yet; nothing was sent")
+            self._listener_handles("@mention people", MENTION_LISTENER_SINCE)
+            caption = with_mentions(caption, mentions)
+            return self._queue({"chat": chat, "text": caption, "reply_to": reply_to, "phone": phone,
+                                "mentions": list(mentions)})
         if media:
             self._listener_handles("send pictures or files", MEDIA_LISTENER_SINCE)
             # The listener reads the file from this absolute path (#1856).
@@ -1576,7 +1596,8 @@ class WhatsApp:
                 return self._group_now(payload["phones"], chat=payload["chat"])
             if kind in ("image", "document"):
                 return self._media_now(payload)
-            return self._send_now(payload["chat"], payload["text"], payload.get("reply_to"))
+            return self._send_now(payload["chat"], payload["text"], payload.get("reply_to"),
+                                  payload.get("mentions"))
         except Exception as exc:
             raise RuntimeError(_sending_failed(exc)) from exc
 
@@ -1686,13 +1707,26 @@ class WhatsApp:
                 "about": info.Status, "has_photo": bool(info.PictureID),
                 "saved_as": saved_name([_user_of(jid)])}
 
-    def _send_now(self, chat: str, text: str, reply_to: Optional[str] = None) -> str:
-        """The actual send, on the listener's own connection."""
+    def _send_now(self, chat: str, text: str, reply_to: Optional[str] = None,
+                  mentions: Optional[list] = None) -> str:
+        """The actual send, on the listener's own connection.
+
+        Mentions go in contextInfo.mentionedJID, which is what makes WhatsApp
+        notify the person; `@<number>` in the text alone notifies no one when
+        the number is a LID or the text was rewritten (#1862)."""
         if self._client is None:
             raise RuntimeError("not connected")
+        tags = {}
+        if mentions:
+            lids = all(m.endswith("@lid") for m in mentions)
+            if not lids and any(m.endswith("@lid") for m in mentions):
+                raise RuntimeError("cannot mention a phone number and a LID in one message; "
+                                   "send two messages")
+            tags = {"ghost_mentions": " ".join("@" + _user_of(m) for m in mentions),
+                    "mentions_are_lids": lids}
         quoted = self._quoted(reply_to) if reply_to else None
-        body = text if quoted is None else self._client.build_reply_message(text, quoted)
-        result = self._client.send_message(_build_jid(chat), body)
+        body = text if quoted is None else self._client.build_reply_message(text, quoted, **tags)
+        result = self._client.send_message(_build_jid(chat), body, **(tags if quoted is None else {}))
         return str(getattr(result, "ID", "") or "")
 
     def _media_now(self, payload: dict) -> str:
@@ -1770,6 +1804,16 @@ class WhatsApp:
             ),
             Message=e2e.Message(conversation=original.text or ""),
         )
+
+
+def with_mentions(text: str, mentions: list) -> str:
+    """The text with `@<number>` for each mention that it does not already show.
+
+    WhatsApp renders the mention where `@<number>` stands in the text and
+    replaces it with the person's name; without it the person is notified
+    but nobody else sees who the message is for."""
+    missing = [f"@{_user_of(m)}" for m in mentions if f"@{_user_of(m)}" not in text]
+    return " ".join(missing + [text]) if missing else text
 
 
 def pick_group(groups: list, target: str) -> str:
