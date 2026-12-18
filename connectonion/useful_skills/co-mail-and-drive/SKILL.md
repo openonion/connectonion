@@ -70,6 +70,20 @@ co outlook accounts default sam@partner.example
 co outlook accounts remove sam@partner.example
 ```
 
+Outlook as an inbox, like `co telegram listen`: one JSON line per new email, read-only in Outlook.
+
+```bash
+co outlook listen                                  # background; CO_OUTLOOK_MAILBOX=quotes@example.com for a shared box
+co outlook receive -t 60                           # next email as JSON; exit 124 if none
+co outlook reply ID "Thanks, quote attached"       # also marks the listened email done
+co outlook done ID                                 # handled without a reply
+co outlook ls                                      # queued, not taken
+co outlook log --since 7d
+co outlook check
+```
+
+`CO_OUTLOOK_FROM=a@x.com,b@y.com` keeps only those senders and then also reads Junk Email.
+
 Shared Outlook reads need delegated folder access and `co auth microsoft --read-only`.
 Use the same mailbox on each call. A folder or mailbox window reads every page unless
 you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate

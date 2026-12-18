@@ -79,6 +79,43 @@ See Microsoft's [delegated mail guide](https://learn.microsoft.com/en-us/graph/o
 [immutable IDs](https://learn.microsoft.com/en-us/graph/outlook-immutable-id)
 and [device code sign-in](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code).
 
+## Listen for new mail
+
+`co outlook listen` treats a mailbox like a chat inbox, the same way `co telegram listen` does. It follows
+Microsoft Graph's delta query and writes each new email to `~/.co/inbox/outlook`, where `co outlook receive`
+hands it out as one JSON line. It only reads: it never marks, moves or deletes mail, so a `--read-only`
+sign-in is enough.
+
+```bash
+co outlook listen                         # runs in the background; one listener per computer
+co outlook receive -t 60                  # the next email as JSON; exit 124 if none came
+co outlook reply ID "Thanks, quote attached"   # replies and marks the listened email done
+co outlook done ID                        # handled without a reply
+co outlook ls                             # queued, not yet taken
+co outlook log --since 7d                 # everything the listener has seen
+co outlook check                          # sign-in, mailbox, folders and queue
+```
+
+Each email arrives with the subject and plain-text body in `text`, the sender's address in `sender`, and the
+conversation in `chat`. Ids are immutable ids, so `co outlook read ID` and `co outlook reply ID` keep working
+after a rule moves the email. An email with files names the `co outlook download` command for them.
+
+Settings are environment variables, for example in the project's `.env`:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `CO_OUTLOOK_MAILBOX` | your own mailbox | A shared mailbox, such as `quotes@example.com`. Needs `Mail.Read.Shared`, which `co auth microsoft --read-only` asks for |
+| `CO_OUTLOOK_FOLDERS` | `Inbox` | Comma-separated folder paths, as `co outlook folders` prints them |
+| `CO_OUTLOOK_FROM` | everyone | Only these senders, comma-separated. With it set, Junk Email is read too |
+| `CO_OUTLOOK_EVERY` | `60s` | How often to look: `90`, `90s`, `5m`. Never less than 15 seconds |
+| `CO_OUTLOOK_SINCE` | now | How far back the first listen starts: `7d`, `12h` or a date |
+
+Junk Email is read only with `CO_OUTLOOK_FROM`. A quote request from a new customer often lands there, but
+without a sender list the listener would queue every spam message for your agent to answer.
+
+The listener does not reply on its own. A `host.yaml` handler that answers mail replies in the thread from
+your own mailbox only; a reply as a shared mailbox is yours to send with `co outlook reply`.
+
 ## More than one Microsoft account
 
 Connect a second account, for example a mailbox a partner company gave you in its own Microsoft 365 tenant, without signing out of your own:

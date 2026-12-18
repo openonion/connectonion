@@ -4094,6 +4094,68 @@ def outlook_reply(
                          reply_all=reply_all, draft=draft)
 
 
+# Outlook as an inbox, beside co telegram and co whatsapp (#1733): the same
+# queue directory and handlers, so receive, ls, log and done behave the same.
+# Not the full inbox group: co outlook already has send and reply, and its
+# reply marks a listened message done.
+_OUTLOOK_ID = "AAkALgAAAAAAHYQDEapmEc2byACqAC-EWg0A"
+
+
+@outlook_app.command("listen", rich_help_panel="Listen",
+                     epilog="Example:  co outlook listen  |  CO_OUTLOOK_MAILBOX=quotes@example.com co outlook listen --raw")
+def outlook_listen(
+    raw: bool = typer.Option(False, "--raw", help="Keep Graph's message JSON in inbox.jsonl"),
+    restart: bool = typer.Option(False, "--restart", help="Stop the running listener and start one on this version"),
+):
+    """Follow new mail with Graph's delta query and queue each email for receive. Read-only in Outlook: it never marks, moves or deletes mail. Writes the local queue in ~/.co/inbox/outlook. Environment: CO_OUTLOOK_MAILBOX (a shared mailbox), CO_OUTLOOK_FOLDERS (default Inbox), CO_OUTLOOK_FROM (only these senders; also reads Junk Email), CO_OUTLOOK_EVERY (default 60s), CO_OUTLOOK_SINCE (default now)."""
+    from .commands.listen_commands import handle_listen
+    handle_listen("outlook", raw=raw, restart=restart)
+
+
+@outlook_app.command("receive", rich_help_panel="Listen",
+                     epilog="Example:  co outlook receive -t 60  |  co outlook receive -t 0 --no-start")
+def outlook_receive(
+    timeout: Optional[float] = typer.Option(None, "--timeout", "-t", help="Seconds to wait; 0 looks once. Exit 124 if none."),
+    no_start: bool = typer.Option(False, "--no-start", help="Do not start a background listener"),
+):
+    """Print the next queued email as one JSON line, taking it from the queue. Changes the local queue; starts a background listener unless --no-start."""
+    from .commands.listen_commands import handle_receive
+    handle_receive("outlook", timeout=timeout, start=not no_start)
+
+
+@outlook_app.command("ls", rich_help_panel="Listen", epilog="Example:  co outlook ls")
+def outlook_ls():
+    """List queued emails (id, sender, subject) without taking them. Read-only."""
+    from .commands.listen_commands import handle_ls
+    handle_ls("outlook")
+
+
+@outlook_app.command("log", rich_help_panel="Listen", epilog="Example:  co outlook log -n 20  |  co outlook log --since 7d")
+def outlook_log(
+    follow: bool = typer.Option(False, "--follow", "-f", help="Keep printing new emails"),
+    sender: Optional[str] = typer.Option(None, "--sender", help="Only this sender address"),
+    since: Optional[str] = typer.Option(None, "--since", metavar="30d|2026-06-01", help="Only what arrived in this window"),
+    last: Optional[int] = typer.Option(None, "--last", "-n", min=1, help="Keep only the most recent N"),
+):
+    """Every email the listener has queued, one JSON line each. Read-only."""
+    from .commands.listen_commands import handle_log
+    handle_log("outlook", follow=follow, chat=None, sender=sender, since=since, last=last)
+
+
+@outlook_app.command("done", rich_help_panel="Listen", epilog=f"Example:  co outlook done {_OUTLOOK_ID}")
+def outlook_done(message_id: str = typer.Argument(..., help="Id of an email you took with receive")):
+    """Mark a received email handled without replying; otherwise it returns to the queue after an hour. Changes the local queue; nothing in Outlook."""
+    from .commands.listen_commands import handle_done
+    handle_done("outlook", message_id)
+
+
+@outlook_app.command("check", rich_help_panel="Listen", epilog="Example:  co outlook check")
+def outlook_check():
+    """Check the listener's sign-in, mailbox, folders and queue. Read-only; exits 3 on a problem."""
+    from .commands.listen_commands import handle_check
+    handle_check("outlook")
+
+
 @outlook_app.command("drafts", rich_help_panel="Drafts", epilog="Example:  co outlook drafts -n 10")
 def outlook_drafts(last: int = typer.Option(25, "--last", "-n", help="How many drafts to show")):
     """List unsent drafts, newest first, numbered, each with a link that opens it in Outlook. Read-only."""

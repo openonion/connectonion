@@ -362,6 +362,12 @@ NEXT = {
     "co outlook accounts default": "co outlook accounts",
     "co outlook accounts remove": "co outlook accounts",
     "co outlook read": HANDLER,
+    "co outlook listen": "co outlook receive --timeout 0",
+    "co outlook receive": "co outlook reply <message-id> \"<message>\"",
+    "co outlook done": "co outlook receive --timeout 0",
+    "co outlook check": HANDLER,  # every branch of _report_connection names its own
+    "co outlook ls": "co outlook receive --timeout 0",
+    "co outlook log": "co outlook ls",
     "co outlook reply": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook send": HANDLER,  # 1.8.4 already emits a contextual next step
     "co outlook sent": HANDLER,  # 1.8.4 already emits a contextual next step

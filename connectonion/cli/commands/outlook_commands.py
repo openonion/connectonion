@@ -456,6 +456,8 @@ def handle_outlook_reply(email_id: str, message: str, at: str = None, *, attachm
         console.print(f"\n[green]✓ Reply scheduled[/green] for [bold]{send_at}[/bold] to email {email_id}")
     else:
         console.print(f"\n[green]✓ Replied{' to all' if reply_all else ''}[/green] to email {email_id}")
+    if not draft:
+        _mark_listened_done(resolved)
     if cc:
         console.print(f"  Cc: {cc}")
     if bcc:
@@ -464,6 +466,22 @@ def handle_outlook_reply(email_id: str, message: str, at: str = None, *, attachm
         names = ", ".join(Path(p).name for p in attachments)
         console.print(f"  Attached: {names}")
     _after_send(send_at, draft)
+
+
+def _mark_listened_done(message_id: str) -> None:
+    """A reply, sent now or scheduled, handles an email `co outlook listen`
+    queued, so it leaves the queue instead of coming back from receive an hour
+    later. Mail the listener never saw is left alone, and a broken queue never
+    turns a sent reply into an error."""
+    try:
+        from ...inbox.store import Inbox, default_home
+        if not default_home("outlook").is_dir():
+            return
+        inbox = Inbox("outlook")
+        if inbox.known(message_id):
+            inbox.done(message_id, by="reply")
+    except OSError:
+        pass
 
 
 @microsoft_errors("co outlook inbox")
