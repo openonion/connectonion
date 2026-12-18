@@ -351,7 +351,8 @@ yours and the AI's, the whole reply and not only the quoted part, and the report
 on top: Codex for a Codex session, Claude Code for a Claude Code one, on your own
 plan (the other one if that one is not installed, ConnectOnion's default model if
 neither is). Each sentence about someone's health, family, personal travel or
-home, money, visa or legal matters, or a third party's own business is replaced
+home, money, visa or legal matters, or a third party's own business or contact
+details (also one cut short, like `name@gmail`, which no address rule matches) is replaced
 with `[removed: <why>]`, in the page and in the session copy, and a person's name
 no rule caught becomes `[person]`. It removes when unsure. The preview says how
 many went and from which messages; put any back with `--edit`. When the session

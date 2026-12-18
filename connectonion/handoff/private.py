@@ -32,7 +32,8 @@ Categories:
 - money: personal finances, salary, debts, personal invoices, fundraising, investors, deal terms, equity
 - legal and immigration: visas, residency, lawyers, disputes
 - about someone else: a third party's own private details: their personal life, situation or plans,
-  what they confided, their contact details
+  what they confided, their contact details, also when written incompletely (an address cut short
+  like name@gmail or name@qq, a phone number missing digits): it still points at the person
 
 When unsure, include it: a work sentence removed by mistake costs the reader little; a private one
 kept goes to someone it should not.
