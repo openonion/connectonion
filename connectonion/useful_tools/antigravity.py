@@ -33,8 +33,10 @@ import time
 # before commands, auto also runs commands (irreversible ones still ask, and
 # print mode refuses what it would have asked).
 MODES = ("plan", "accept-edits", "auto")
-# How long after agy's own --print-timeout we stop waiting for it.
-GRACE_S = 30
+# How long after agy's own --print-timeout we stop waiting for it. co rem kills
+# `co ai` ADAPTER_CLEANUP_S (30s) after the same timeout, and that kill cannot
+# reach agy's own session, so our deadline and the kill must land well inside it.
+GRACE_S = 10
 INSTALL = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
 LOGIN = "agy login"
 FAILED = ("ERROR", "CANCELED", "INTERRUPTED", "INVALID")
@@ -80,7 +82,19 @@ def _run_antigravity(prompt: str, cwd: str, model: str = "", timeout: int = 600,
 
 
 def _wait(process, deadline: float, cancelled) -> tuple[str, str, str]:
-    """(stdout, stderr, how it ended): "" when agy exited, else "cancelled" or "deadline"."""
+    """(stdout, stderr, how it ended): "" when agy exited, else "cancelled" or "deadline".
+
+    agy runs in a session of its own, so Ctrl-C (or the SystemExit a SIGTERM
+    handler raises) never reaches it: it is ended here before the exception goes on.
+    """
+    try:
+        return _wait_for(process, deadline, cancelled)
+    except BaseException:
+        _kill(process)
+        raise
+
+
+def _wait_for(process, deadline: float, cancelled) -> tuple[str, str, str]:
     while True:
         step = max(0.0, min(1.0, deadline - time.monotonic()))
         try:
@@ -160,4 +174,5 @@ def models() -> list[str]:
 
 
 def _base_command() -> list[str]:
-    return shlex.split(os.environ.get("AGY_CMD", "agy"))
+    # An empty $AGY_CMD means unset: otherwise the first flag would be run as the binary.
+    return shlex.split(os.environ.get("AGY_CMD") or "agy")

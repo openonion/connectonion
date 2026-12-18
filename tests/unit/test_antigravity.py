@@ -128,3 +128,36 @@ def test_rem_falls_back_to_antigravity_when_only_agy_is_installed(monkeypatch):
     monkeypatch.setattr(runner, "ready", lambda c: ("", "") if c["runner"] == "antigravity" else ("missing", "fix"))
     chosen = rem_config.first_runner(rem_config.default_config())
     assert chosen["runner"] == "antigravity" and set(chosen["models"].values()) == {"default"}
+
+
+def test_ctrl_c_ends_agy_too_since_it_runs_in_its_own_session(monkeypatch):
+    process = _Process(hang=True)
+    _popen(monkeypatch, process)
+
+    def interrupt(timeout=None):
+        raise KeyboardInterrupt
+    process.communicate = interrupt
+    with pytest.raises(KeyboardInterrupt):
+        agy._run_antigravity("hi", ".", timeout=60)
+    assert process.killed
+
+
+def test_our_deadline_lands_before_co_rem_kills_co_ai():
+    from connectonion.rem.runner import ADAPTER_CLEANUP_S
+
+    # co rem's kill of `co ai` cannot reach agy's session; ours has to come first,
+    # with room for co ai's own start-up and the kill itself.
+    assert agy.GRACE_S + 10 <= ADAPTER_CLEANUP_S
+
+
+def test_an_empty_agy_cmd_means_the_default_binary(monkeypatch):
+    monkeypatch.setenv("AGY_CMD", "")
+    assert agy._base_command() == ["agy"]
+
+
+def test_a_failed_status_with_no_error_text_names_the_status(monkeypatch):
+    monkeypatch.setattr("connectonion.useful_tools.antigravity._run_antigravity",
+                        lambda **_: json.dumps({"conversation_id": "c1", "status": "ERROR"}))
+    answer = harness_mod.run("antigravity", "hi", "", cwd=".")
+    assert answer["outcome"] == "error"
+    assert answer["error"] == "antigravity ended with ERROR"

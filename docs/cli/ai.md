@@ -403,8 +403,9 @@ shell commands without asking: nobody is there to answer in print mode.
 `--permission-mode` takes the same words as for Claude Code: `plan` (agy's
 `plan`, read and propose only), `acceptEdits` (agy's `accept-edits`, edits but
 no commands) or `bypassPermissions` (agy's `auto`). `--timeout` ends the turn
-and reports `timeout`, even when agy's own print timeout does not; Ctrl+C or
-the Work Room's Stop ends it too. `agy models` lists the model names;
+and reports `timeout`, even when agy's own print timeout does not (agy gets 10
+more seconds to answer before it is stopped); Ctrl+C or the Work Room's Stop
+ends it too. `agy models` lists the model names;
 `--resume <session_id>` continues the same conversation. Set `$AGY_CMD` to use
 another `agy` binary.
 
