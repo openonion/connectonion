@@ -29,6 +29,14 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
+Preview **1.9.9a3** makes `co auth microsoft --read-only` work without an app of your own: read-only mail scopes on
+sign-in and refresh, never wider, an admin link that approves reading mail only, and a sign-in you can finish over SSH
+([#3815](https://github.com/openonion/connectonion/pull/3815), [#3817](https://github.com/openonion/connectonion/pull/3817)). [Preview notes](releases/1.9.9a3.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a3'
+```
+
 Preview **1.9.9a2** fixes `co browser` where it stalled or failed without saying why: sandboxed agents, named tabs
 in the WTF Browser, the macOS Keychain prompt, the first engine download and a browser left running from an older co ([#3812](https://github.com/openonion/connectonion/pull/3812)). [Preview notes](releases/1.9.9a2.md).
 

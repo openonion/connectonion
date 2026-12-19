@@ -400,7 +400,16 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a2
+## Current Version: 1.9.9a3
+
+Preview 1.9.9a3 makes `co auth microsoft --read-only` work through OpenOnion's own Microsoft app, with no app of your
+own: the sign-in and every refresh ask for exactly the read-only mail scopes and refuse a wider token, a refused sign-in
+prints an admin link that approves reading mail only, and the sign-in can be finished from a server reached over SSH by
+pasting back the address the browser stopped on. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a3.md).
+
+- 1.9.9a3 (Microsoft read-only sign-in through the broker, #3815, #3817; oo-api#313).
+
+## Previous preview: 1.9.9a2
 
 Preview 1.9.9a2 fixes `co browser` where it stalled or failed without saying why: a sandboxed process that may not
 reach the running browser now says so instead of starting a second one, a named tab no longer takes over the WTF Browser
