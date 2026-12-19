@@ -76,7 +76,7 @@ def _reply(root, item, body, release_at):
     if saved['version'] != item['version'] or saved.get('status') != 'prepared':
         raise RemError('This reply is no longer prepared; reload Today')
     text = saved['body'] if body is None else body
-    if not text.strip() or drafts.has_slots(text):
+    if not text.strip() or drafts.has_slots(text, reviewed_citations=item.get('reviewed_citations') is True):
         raise RemError('Fill the marked part first / 先填好标出的部分')
     claim = {**item, 'body': text, 'status': 'scheduling', 'release_at': release_at}
     _save(root, read_json(state_path(root, 'approvals.json'), {}), claim)
@@ -233,6 +233,8 @@ def _approve(root, ids, *, bodies=None, by='owner', release_at=None, revisions=N
                 revision = (revisions or {}).get(key)
                 if (revision or saved.get("reviewed")) and revision != drafts.mail_revision(saved):
                     raise RemError("The draft changed. Reload before sending.")
+                if by == 'owner' and revision and (bodies or {}).get(key) is None and saved.get('channel', 'mail') == 'mail':
+                    item = {**item, 'reviewed_citations': True}
             value = ACTIONS[item['kind']](root, item, (bodies or {}).get(key), release_at)
             results.append(_save(root, queue, {**value, 'by': by}))
         except (RemError, ValueError, RequestException, HTTPError, HttpError) as error:
@@ -369,7 +371,8 @@ def _deliver(root, item):
     saved = drafts._current(root, item['draft_id'])
     if saved.get('version') != item['version'] or saved.get('status') != 'held':
         raise RemError('This held reply changed; delivery stopped. Check the latest draft.')
-    return drafts._send_locked(root, item['draft_id'], item['body'], held=True)
+    return drafts._send_locked(root, item['draft_id'], item['body'], held=True,
+                               reviewed_citations=item.get('by') == 'owner' and item.get('reviewed_citations') is True)
 
 
 def _record_outlook_send(root, item, receipt):
