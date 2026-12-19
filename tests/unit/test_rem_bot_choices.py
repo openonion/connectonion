@@ -171,3 +171,31 @@ def test_owner_json_round_trip_across_sqlite_cutover(choice):
     assert (item["card"], item["answer"]) == (card["id"], "Tue")
     copy = root / "markdown" / "tasks" / (card["task"] + ".md")
     assert task_records.parse(copy.read_text(encoding="utf-8"))["asking"] is None
+
+
+def test_custom_reply_targets_only_one_revision_even_with_two_open_questions(choice):
+    from connectonion.rem.files import RemError
+
+    root, first = choice
+    other = task_records.create(root, "Another date")["id"]
+    task_records.ask(root, other, "bots/code", "Which week?", options=["Now", "Next"], from_="bot-code")
+    cards = {card["task"]: card for card in task_questions.bot_choices(root)}
+    target = cards[other]
+    calls = []
+    routes = dict(bot_turn=lambda sid, text, **kw: calls.append((sid, text)), ensure_owner=lambda sid: sid == "bot-code")
+    packet = dict(task=other, revision=target["revision"], reply="下个月，等我确认。")
+    for change in ({"revision": "stale"}, {"bot": "bots/research"}, {"reply": " "}, {"reply": "界" * 1400},
+                   {"option": "Now"}):
+        with pytest.raises(RemError):
+            task_questions.answer_choice(root, {**packet, **change}, **routes)
+    with pytest.raises(RemError):
+        task_questions.answer_choice(root, packet, bot_turn=routes["bot_turn"], ensure_owner=lambda sid: None)
+    assert calls == []
+    assert task_questions.answer_choice(root, packet, **routes)["accepted"]
+    assert target["can_reply"] is True
+    with pytest.raises(RemError):
+        task_questions.answer_choice(root, packet, **routes)
+    assert calls == [("bot-code", f"Task {other}\nQuestion: Which week?\nReply: {packet['reply']}")]
+    pending, = task_questions.bot_choices(root)
+    assert pending["task"] == first["task"]
+    assert pending["revision"] == first["revision"]
