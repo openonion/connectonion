@@ -36,6 +36,16 @@ Listings accept limit 1–200 (default 50), offset, query and tag. Responses inc
 
 The local session reads data.json. Remote reads only use the Host's remote-data.json and retain its redaction rules. Treat both as private owner data. Requests cannot select a more privileged projection. Edits made outside REM are detected on the scheduled reader tree check. A corrupt generation schedules a rebuild. Sending, approving, changing credentials and running Bots remain outside the reader API.
 
+## Reply to an ordinary Bot decision
+
+An owner may send a signed REM_TASK_ANSWER with a choice containing task,
+revision and exactly one of option or reply. Use reply only for plain questions
+advertising can_reply in the current task_choices list. Text is limited to
+4096 UTF-8 bytes. A listed option must still match exactly. The Host derives
+the destination from the current question and rejects a stale revision,
+duplicate answer, tool request or mail draft. Refresh after a lost acknowledgement.
+Never resend the text as a generic chat message.
+
 ## Approve a night draft
 
 Approving is the owner's act, not a device's: any device he paired, Mac or phone, may send these two signed frames over the same owner session. A Bot or any other peer is not the owner and is refused with `Owner required`.
