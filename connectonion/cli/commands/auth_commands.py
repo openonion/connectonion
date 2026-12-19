@@ -311,11 +311,18 @@ def _pasted_callback(expected_state: str) -> dict:
     nothing listens; the address it failed to load carries the same fields."""
     console.print("Sign in on any computer. Your browser then stops on a 127.0.0.1 address that does not"
                   " load; copy that whole address from the address bar and paste it here.", markup=False)
+    import sys
+    if sys.platform != "win32":
+        # The terminal's own line editing keeps 1024 (macOS) or 4095 (Linux) characters,
+        # less than the sealed credentials; readline reads the whole line.
+        import readline  # noqa: F401
     params = parse_qs(urlparse(input("Address: ").strip()).query)
-    if params.get("state", [None])[0] != expected_state:
-        console.print("That address is not from this sign-in. Nothing was saved; run the same co auth microsoft command again.", markup=False)
+    fields = _callback_fields(params)
+    if params.get("state", [None])[0] != expected_state or not fields:
+        console.print("That address is not the one this sign-in ended on. Nothing was saved;"
+                      " run the same co auth microsoft command again.", markup=False)
         raise typer.Exit(1)
-    return _callback_fields(params)
+    return fields
 
 
 def _microsoft_callback_server(provider: str = "Microsoft"):

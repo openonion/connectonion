@@ -288,3 +288,35 @@ def test_a_pasted_address_from_another_sign_in_is_refused(monkeypatch):
     with pytest.raises(auth_commands.typer.Exit):
         auth_commands._authorize_microsoft("test", "read-only")
     decrypt.assert_not_called()
+
+
+def test_a_pasted_address_without_the_sign_in_result_is_refused(monkeypatch):
+    decrypt = _signed_in_over_ssh(monkeypatch, "http://127.0.0.1:50123/callback?state=s1")
+    with pytest.raises(auth_commands.typer.Exit):
+        auth_commands._authorize_microsoft("test", "read-only")
+    decrypt.assert_not_called()
+
+
+def test_a_long_pasted_address_reaches_co_whole_through_a_terminal():
+    # Sealed Microsoft tokens make the address several KB; a terminal's own line
+    # editing keeps 1024 (macOS) or 4095 (Linux) characters and then stops reading.
+    import os, pty, select, signal, sys, time
+    if sys.platform == "win32":
+        pytest.skip("POSIX terminals only")
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execv(sys.executable, [sys.executable, "-c",
+                 "from connectonion.cli.commands import auth_commands as a\n"
+                 "f = a._pasted_callback('s1'); print('LEN=%d END' % len(f['ciphertext']))"])
+    os.set_blocking(fd, False)
+    data = ("http://127.0.0.1:1/callback?state=s1&ciphertext=" + "x" * 7000 + "\r").encode()
+    out, sent, end = b"", 0, time.time() + 40
+    while time.time() < end and b"END" not in out:
+        readable, writable, _ = select.select([fd], [fd] if sent < len(data) else [], [], 0.1)
+        if readable:
+            out += os.read(fd, 65536)
+        if writable and b"Address: " in out:
+            sent += os.write(fd, data[sent:sent + 256])
+    os.kill(pid, signal.SIGKILL)
+    os.waitpid(pid, 0)
+    assert b"LEN=7000 END" in out
