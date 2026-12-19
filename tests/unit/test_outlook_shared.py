@@ -256,3 +256,35 @@ def test_a_widened_read_only_refresh_names_the_fix_and_keeps_the_saved_account()
     assert "more than read-only" in str(refused.value)
     assert refused.value.next_command == "co auth microsoft --read-only"
     assert record.get("ACCESS_TOKEN") == "a"
+
+
+def _signed_in_over_ssh(monkeypatch, pasted):
+    # A headless server over SSH: the handoff lands on 127.0.0.1 of the person's
+    # laptop, so they paste the address their browser could not load.
+    monkeypatch.setattr(auth_commands, "load_api_key", lambda: "test")
+    monkeypatch.setattr(auth_commands, "_remote_session", lambda: True)
+    monkeypatch.setattr(auth_commands, "_interactive", lambda: True)
+    response = Mock(status_code=200)
+    response.json.return_value = {"auth_url": "https://login.example.test/?state=s1&scope="
+                                  "openid+offline_access+User.Read+Mail.Read+Mail.Read.Shared"}
+    monkeypatch.setattr(auth_commands.requests, "get", Mock(return_value=response))
+    monkeypatch.setattr(auth_commands.webbrowser, "open", Mock(side_effect=AssertionError("no browser here")))
+    monkeypatch.setattr("builtins.input", lambda prompt="": pasted)
+    decrypt = Mock(return_value={"access_token": "a", "refresh_token": "r", "expires_at": "2030-01-01T00:00:00",
+                                 "microsoft_email": "r@example.test", "scopes": "User.Read,Mail.Read,Mail.Read.Shared"})
+    monkeypatch.setattr(auth_commands, "_decrypt_microsoft_handoff", decrypt)
+    return decrypt
+
+
+def test_a_pasted_handoff_address_finishes_the_sign_in(monkeypatch):
+    decrypt = _signed_in_over_ssh(monkeypatch, "http://127.0.0.1:50123/callback?state=s1&ciphertext=sealed")
+    credentials = auth_commands._authorize_microsoft("test", "read-only")
+    assert decrypt.call_args.args[1] == "sealed"
+    assert credentials["mail_reader"] == "1" and credentials["scopes"] == "Mail.Read Mail.Read.Shared User.Read"
+
+
+def test_a_pasted_address_from_another_sign_in_is_refused(monkeypatch):
+    decrypt = _signed_in_over_ssh(monkeypatch, "http://127.0.0.1:50123/callback?state=other&ciphertext=sealed")
+    with pytest.raises(auth_commands.typer.Exit):
+        auth_commands._authorize_microsoft("test", "read-only")
+    decrypt.assert_not_called()
