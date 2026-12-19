@@ -312,7 +312,11 @@ BRACKETED = re.compile(r'\[[^\]]*\]|［[^］]*］|【[^】]*】')
 OWNER_SLOT = re.compile(r'【需要你：\S(?:[^【】\n]*\S)? — \S(?:[^【】\n]*\S)?】')
 
 
-def has_slots(body):
+def has_slots(body, *, reviewed_citations=False):
+    # The unattended writer remains strict. Only a version-bound owner approval
+    # may treat short numeric references as literal text.
+    if reviewed_citations:
+        body = re.sub(r'\[[0-9]{1,4}\]', '', body)
     return bool(re.search(r'[\[\]［］【】]', body))
 
 
@@ -662,7 +666,7 @@ def send(root, draft_id, body=None, *, revision=None):
         return _send_locked(root, draft_id, body, revision=revision)
 
 
-def _send_locked(root, draft_id, body=None, *, held=False, revision=None):
+def _send_locked(root, draft_id, body=None, *, held=False, revision=None, reviewed_citations=False):
     saved = _current(root, draft_id)
     if not held and (revision or saved.get("reviewed")) and revision != mail_revision(saved):
         raise RemError("The draft changed. Reload before sending.")
@@ -677,7 +681,7 @@ def _send_locked(root, draft_id, body=None, *, held=False, revision=None):
     text = body if body is not None else saved['body']
     if not text.strip():
         raise RemError('The reply body is empty')
-    if has_slots(text):
+    if has_slots(text, reviewed_citations=held and reviewed_citations):
         raise RemError('Fill the marked part first / 先填好标出的部分')
     if saved.get('channel', 'mail') != 'mail':
         # A reply goes out where it was asked unless the person is reachable on the chat it was rewritten for:
