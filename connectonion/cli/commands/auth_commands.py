@@ -288,6 +288,43 @@ def _decrypt_microsoft_handoff(private_key: PrivateKey, ciphertext: str, provide
     return credentials
 
 
+def _callback_fields(params: dict) -> dict:
+    """What oo-api's handoff redirect carries: an error with its reason, or the sealed credentials."""
+    error = params.get("error", [None])[0]
+    if error:
+        # oo-api's codes for why (#1887): "access_denied AADSTS65004".
+        reason = params.get("reason", [None])[0]
+        return {"error": error, **({"reason": reason[:120]} if reason else {})}
+    ciphertext = params.get("ciphertext", [None])[0]
+    return {"ciphertext": ciphertext} if ciphertext else {}
+
+
+def _remote_session() -> bool:
+    """No browser can open here for the person at the keyboard: SSH, or no display."""
+    import os
+    from ...useful_tools.browser_tools.chrome_finder import has_a_display
+    return bool(os.environ.get("SSH_CONNECTION")) or not has_a_display()
+
+
+def _pasted_callback(expected_state: str) -> dict:
+    """Over SSH the handoff lands on 127.0.0.1 of the person's own computer, where
+    nothing listens; the address it failed to load carries the same fields."""
+    console.print("Sign in on any computer. Your browser then stops on a 127.0.0.1 address that does not"
+                  " load; copy that whole address from the address bar and paste it here.", markup=False)
+    import sys
+    if sys.platform != "win32":
+        # The terminal's own line editing keeps 1024 (macOS) or 4095 (Linux) characters,
+        # less than the sealed credentials; readline reads the whole line.
+        import readline  # noqa: F401
+    params = parse_qs(urlparse(input("Address: ").strip()).query)
+    fields = _callback_fields(params)
+    if params.get("state", [None])[0] != expected_state or not fields:
+        console.print("That address is not the one this sign-in ended on. Nothing was saved;"
+                      " run the same co auth microsoft command again.", markup=False)
+        raise typer.Exit(1)
+    return fields
+
+
 def _microsoft_callback_server(provider: str = "Microsoft"):
     """Bind a one-command loopback receiver; nothing is written by the backend."""
     result = {}
@@ -303,24 +340,18 @@ def _microsoft_callback_server(provider: str = "Microsoft"):
                 self.end_headers()
                 return
 
-            error = params.get("error", [None])[0]
-            ciphertext = params.get("ciphertext", [None])[0]
-            if error:
-                result["error"] = error
-                # oo-api's codes for why (#1887): "access_denied AADSTS65004".
-                reason = params.get("reason", [None])[0]
-                if reason:
-                    result["reason"] = reason[:120]
-                status = 400
-                message = f"{provider} authorization was cancelled. You may close this tab.".encode()
-            elif ciphertext:
-                result["ciphertext"] = ciphertext
-                status = 200
-                message = f"{provider} authorization complete. You may close this tab.".encode()
-            else:
+            fields = _callback_fields(params)
+            if not fields:
                 self.send_response(400)
                 self.end_headers()
                 return
+            result.update(fields)
+            if "error" in fields:
+                status = 400
+                message = f"{provider} authorization was cancelled. You may close this tab.".encode()
+            else:
+                status = 200
+                message = f"{provider} authorization complete. You may close this tab.".encode()
 
             self.send_response(status)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
@@ -506,21 +537,28 @@ def _authorize_microsoft(api_key: str, profile: str) -> dict:
             raise typer.Exit(1)
         expected_state["value"] = state
 
-        # Open browser
-        console.print("\n🌐 Opening browser for Microsoft authentication...")
-        _print_oauth_url(auth_url)
+        if _remote_session() and _interactive():
+            console.print("\n🌐 Open this address in a browser on any computer:")
+            _print_oauth_url(auth_url)
+            if not read_only:
+                _print_admin_link()
+            callback_result.update(_pasted_callback(state))
+        else:
+            # Open browser
+            console.print("\n🌐 Opening browser for Microsoft authentication...")
+            _print_oauth_url(auth_url)
 
-        webbrowser.open(auth_url)
+            webbrowser.open(auth_url)
 
-        console.print("⏳ Waiting for authorization...", style="yellow")
-        console.print("   (Complete the authorization in your browser)", style="dim")
-        if not read_only:
-            _print_admin_link()
+            console.print("⏳ Waiting for authorization...", style="yellow")
+            console.print("   (Complete the authorization in your browser)", style="dim")
+            if not read_only:
+                _print_admin_link()
 
-        deadline = monotonic() + 300
-        while not callback_result and monotonic() < deadline:
-            callback_server.timeout = min(1, max(0, deadline - monotonic()))
-            callback_server.handle_request()
+            deadline = monotonic() + 300
+            while not callback_result and monotonic() < deadline:
+                callback_server.timeout = min(1, max(0, deadline - monotonic()))
+                callback_server.handle_request()
         if callback_result.get("error"):
             raise _Refused(callback_result.get("reason") or callback_result["error"])
         if "ciphertext" not in callback_result:
