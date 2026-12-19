@@ -230,3 +230,23 @@ def test_relay_supports_macos_socks_proxy():
 
     project = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
     assert any(dep.startswith("python-socks[asyncio]") for dep in project["project"]["dependencies"])
+
+
+def test_local_inbox_during_rebuild(owner, monkeypatch):
+    started = []
+    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kwargs: started.append(args[1]))
+    _, _, body = get(owner, "inbox")
+    generation = json.loads(body)["generation"]
+    Notebook(owner).write("projects/fresh.md", "# Fresh\n\nOnly local.")
+    status, _, body = get(owner, "inbox")
+    assert status == 200 and json.loads(body)["generation"] == generation
+    assert started == ["data.json"]
+    assert get(owner, "inbox", f"known={generation}".encode())[0] == 200
+    assert get(owner, "directory", f"generation={generation}".encode())[0] == 200
+    assert get(owner, "directory", b"generation=old")[0] == 409
+    assert get(owner, "directory")[0] == 503
+    assert get(owner, "inbox", cookie="")[0] == 401
+    built = reader._manifest(owner)["rows"]["full"]["built_at"]
+    for age in (-1, 900):
+        monkeypatch.setattr(reader, "_now", lambda: built + age)
+        assert get(owner, "inbox")[0] == 503
