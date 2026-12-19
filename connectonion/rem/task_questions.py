@@ -321,3 +321,78 @@ def deliver_waiting(root, receipt):
         for _, run in _answer_runs(root, history):
             if run["result"] == "queued" and run.get("waiting_for") == "do-" + receipt["id"]:
                 deliver(root, run["id"])
+
+
+def _later(task):
+    latest = datetime.fromisoformat(task["history"][-1]["at"].replace("Z", "+00:00"))
+    at = max(datetime.now(timezone.utc), latest + timedelta(seconds=1))
+    return at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _draft_id(task, card=None):
+    if card and card.get("draft"):
+        return card["draft"]["id"]
+    return next((source[6:] for source in task.get("source") or [] if str(source).startswith("draft:")), None)
+
+
+def _skip_draft(root, draft_id, state):
+    from . import drafts
+    if not draft_id:
+        return
+    saved = read_json(drafts.path(root, draft_id), {})
+    if saved.get("status") != "prepared":
+        return
+    write_json(drafts.path(root, draft_id), {**saved, "status": "skipped",
+               "status_before_skip": saved["status"], "skipped_by_todo_mark": state})
+
+
+def _restore_draft(root, draft_id):
+    from . import drafts
+    if not draft_id:
+        return
+    saved = read_json(drafts.path(root, draft_id), {})
+    if saved.get("status") != "skipped" or not saved.get("skipped_by_todo_mark"):
+        return
+    status = saved.pop("status_before_skip", None) or drafts.prepared_status(saved)
+    saved.pop("skipped_by_todo_mark", None)
+    write_json(drafts.path(root, draft_id), {**saved, "status": status})
+
+
+def mark(root, task_id, revision, state, *, device=None):
+    """Owner complete or delete on a To Do question, without answering or sending."""
+    if (state not in ("done", "ignored", "deleted", "open")
+            or not all(isinstance(value, str) and value for value in (task_id, revision, state))):
+        raise RemError("Expected task, revision and state done, ignored, deleted or open")
+    with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+        task = task_records.read(root, task_id)
+        if state == "open":
+            return _reopen_mark(root, task, device)
+        card = _card(task)
+        if card is None or card["revision"] != revision:
+            raise RemError("This question has changed or already been answered. Refresh Today.")
+        _skip_draft(root, _draft_id(task, card), state)
+        verb = "done" if state == "done" else "ignore"
+        task["history"].append(task_records._history_line(_later(task), "owner", verb,
+                               {"q": card["q"], "device": device, "mark": state}))
+        task_records._save(root, task)
+        from .owner_today import record
+        record(root, "task-mark", task=task_id, state=state, title=card["title"])
+        updated = task_records.read(root, task_id)
+        return {"task": task_id, "state": state, "status": updated["status"], "question": None}
+
+
+def _reopen_mark(root, task, device):
+    if task["status"] == "open":
+        raise RemError("This question is already open.")
+    last = next((event for event in reversed(task["history"])
+                 if event["verb"] in ("done", "ignore") and event["who"] == "owner"), None)
+    if not last:
+        raise RemError("This question cannot be reopened.")
+    _restore_draft(root, _draft_id(task))
+    task["history"].append(task_records._history_line(_later(task), "owner", "reopen",
+                           {"device": device, "mark": "open"}))
+    task_records._save(root, task)
+    from .owner_today import record
+    record(root, "task-mark", task=task["id"], state="open", title=task.get("title") or "")
+    updated = task_records.read(root, task["id"])
+    return {"task": task["id"], "state": "open", "status": updated["status"], "question": _card(updated)}

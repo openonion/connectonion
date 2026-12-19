@@ -13,8 +13,8 @@ def rows(root):
 
 
 def tasks(services):
-    return _run_reader_js(reader_functions("connectionTasks") + """
-      const REM = {connections: """ + json.dumps(services) + """};
+    return _run_reader_js(reader_functions("todoMarkClosed", "connectionTasks") + """
+      const REM = {connections: """ + json.dumps(services) + """, todo_marks: {}};
       console.log(JSON.stringify(connectionTasks().map(row => row.title)));
     """)
 
@@ -75,7 +75,7 @@ def test_calendar_grant_is_separate_from_mail_and_refreshable_access_expiry(tmp_
 
 
 def test_fresh_task_list_is_reachable_and_owner_only(tmp_path):
-    result = _run_reader_js(reader_functions("railHas", "connectionTasks") + """
+    result = _run_reader_js(reader_functions("todoMarkClosed", "railHas", "connectionTasks") + """
       const REM = {connections: """ + json.dumps(rows(tmp_path)) + """};
       const threadEntries = () => [];
       const owner = railHas("open");
@@ -143,8 +143,10 @@ def test_failed_session_import_has_live_sync_and_snapshot_explanation(tmp_path, 
         with pytest.raises(OSError):
             sessions.import_sessions(tmp_path, consented_only=True)
     services = rows(tmp_path)
-    result = _run_reader_js(reader_functions("connectionTasks", "connectionTaskRow", "connectionAction", "sourceFixButton") + """
-        const REM = {connections: """ + json.dumps(services) + """};
+    result = _run_reader_js(reader_functions("todoMarkClosed", "todoCircle", "todoDeleteButton", "bindTodoSwipe",
+                                            "dressTodoRow", "connectionTasks", "connectionTaskRow",
+                                            "connectionAction", "sourceFixButton") + """
+        const REM = {connections: """ + json.dumps(services) + """, todo_marks: {}};
         const el = (tag, attrs, children = []) => ({tag, ...attrs, children});
         let live = true;
         const liveHere = () => live;
@@ -153,7 +155,7 @@ def test_failed_session_import_has_live_sync_and_snapshot_explanation(tmp_path, 
         console.log(JSON.stringify([button, connectionTaskRow(task)]));
     """)
     live, snapshot = result
-    assert live['children'][-1]['tag'] == 'button' and live['children'][-1]['text'] == 'Sync now'
+    assert any(child.get('text') == 'Sync now' for child in live['children'] if isinstance(child, dict))
     assert 'live reader' in str(snapshot)
     assert 'co rem' not in str(result)
     sessions.import_sessions(tmp_path, consented_only=True)

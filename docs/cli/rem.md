@@ -1862,7 +1862,11 @@ pinned to that edge: it comes into view with the draft.
   links to each ready draft and closed item from the night. The phone follows the same order.
 - **To-do** opens from **All to-dos** or the rail. Switch between **Waiting on you** and
   **Waiting on others**. Select a subject to read the evidence. **Open draft** leads to the prepared
-  reply for review. **Done** checks off an item, and **More** holds **Snooze** and **Details**.
+  reply for review. The circle on the left marks any To Do row done, including mail,
+  waiting-on-you and waiting-on-others rows, decisions, approvals, Microsoft To Do tasks
+  and connection rows. Swipe left, or use **Delete**, to dismiss a row. Both marks stay
+  in the notebook so a later night or Bot can see what you closed, and **Undo** brings
+  the row back. **More** holds **Snooze**, **Delete** and **Details**.
   Older requests waiting on you sit in the collapsed **Backlog** at the bottom.
   Connected Microsoft To Do tasks appear here when there are open tasks.
   Translation progress is under **Settings** beside the language controls.

@@ -13,8 +13,9 @@ function connectionSummary() {
 function connectionTasks() {
   const rows = REM.shared ? [] : REM.connections || [];
   return rows.filter(row => row.task).map(row => ({
-    title: t(row.task, { service: t(row.name) }), group: row.setup, row: row.setup ? null : row
-  }));
+    title: t(row.task, { service: t(row.name) }), group: row.setup, row: row.setup ? null : row,
+    mark: "connection:" + (row.setup ? row.setup : row.id)
+  })).filter(task => typeof todoMarkClosed !== "function" || !todoMarkClosed(task.mark));
 }
 
 function connectionAction(row, label, settings = false) {
@@ -40,9 +41,16 @@ function connectionAction(row, label, settings = false) {
 }
 
 function connectionTaskRow(task) {
-  if (!task.row) return el("li", { class: "set-row" }, [
-    el("a", { href: "#view=connections&from=" + task.group, text: task.title })]);
-  return el("li", { class: "set-row source-quiet-line" }, [el("span", { text: task.title }), connectionAction(task.row, t("Reconnect"))]);
+  const row = !task.row ? el("li", { class: "set-row" }, [
+    el("a", { href: "#view=connections&from=" + task.group, text: task.title })])
+    : el("li", { class: "set-row source-quiet-line" }, [el("span", { text: task.title }), connectionAction(task.row, t("Reconnect"))]);
+  if (typeof dressTodoRow !== "function") return row;
+  return dressTodoRow(row, {
+    done: false,
+    onComplete: () => closeConnectionTask(task, "done"),
+    onUndo: () => closeConnectionTask(task, "open"),
+    onDelete: () => closeConnectionTask(task, "deleted")
+  });
 }
 
 function connectionsPage(main) {

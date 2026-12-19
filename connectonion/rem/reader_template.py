@@ -32,6 +32,7 @@ STYLE_PARTS: tuple[str, ...] = (
 SCRIPT_PARTS: tuple[str, ...] = (
     "scripts/i18n_and_boot.js",
     "scripts/dismiss_control.js",
+    "scripts/todo_row_actions.js",
     "scripts/privacy_and_theme.js",
     "scripts/markdown_and_tags.js",
     "scripts/mail_review.js",

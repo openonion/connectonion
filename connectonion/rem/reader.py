@@ -650,6 +650,8 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     # His open to-dos as the night saved them (#3087); a shared page carries none.
     from .microsoft_todo import read as read_todos
     data['todos'] = read_todos(root) if local else None
+    from .todo_marks import listing as todo_marks
+    data['todo_marks'] = todo_marks(root) if local else {}
     from .weather import read as read_weather
     data['weather'] = read_weather(root) if local else None  # the forecast is for his place: his own reader only
     from .day_plan import read as read_day_plan

@@ -20,6 +20,8 @@ POST /rem/policy sets one topic for one counterpart to flow by itself, ask first
 POST /rem/translate-all starts, follows or stops translating every page (translate.every_page).
 POST /rem/investigate runs `co rem investigate PAGE --enrich` (or its quick and rewrite levels) for the
 Investigate button, follows it step by step, and undoes it or accepts or discards a rewrite (page_runs).
+POST /rem/task-mark records the owner's complete or delete on a To Do question; POST /rem/todo-mark
+does the same for Microsoft To Do and connection rows. Both stay in the notebook for later AI rounds.
 
 Only loopback clients, and only a Host header naming loopback (a rebound DNS
 name gets nothing), are answered. A translation runs in a worker thread; the
@@ -238,7 +240,7 @@ async def handle_rem_http(scope, receive, send, routes):
         await _keys(scope, receive, send, root, headers)
     elif scope["method"] == "POST" and scope["path"] == "/rem/source-fix":
         await _source_fix(receive, send, headers, root)
-    elif scope["method"] == "POST" and scope["path"] in ("/rem/tag", "/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-choice", "/rem/task-draft", "/rem/task-answer", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
+    elif scope["method"] == "POST" and scope["path"] in ("/rem/tag", "/rem/draft", "/rem/thread", "/rem/translation-request", "/rem/translate-all", "/rem/language", "/rem/approve", "/rem/task", "/rem/task-choice", "/rem/task-draft", "/rem/task-answer", "/rem/task-mark", "/rem/todo-mark", "/rem/talk", "/rem/review", "/rem/sender", "/rem/person", "/rem/investigate", "/rem/direct-send", "/rem/policy", "/rem/models", "/rem/bots"):
         await _action(scope, receive, send, root, headers, routes)
     else:
         await _reply(send, 404, "not found")
@@ -488,6 +490,24 @@ async def _action(scope, receive, send, root, headers, routes):
         operation = lambda: task_questions.answer(root, body["task"], body["revision"], body["option"],
                                                  bot_turn=bot_turn if routes.get("bot_turn") else None,
                                                  ensure_owner=routes.get("ensure_bot_owner"), approval_io=approval_io)
+    elif scope["path"] == "/rem/task-mark":
+        from ...rem import task_questions
+        if (not all(isinstance(body.get(key), str) for key in ("task", "revision", "state"))
+                or body.get("state") not in ("done", "ignored", "deleted", "open")
+                or not isinstance(body.get("device"), (str, type(None)))):
+            await _reply(send, 400, json.dumps({"error": "Expected task, revision and state done, ignored, deleted or open"}), "application/json")
+            return
+        operation = lambda: task_questions.mark(root, body["task"], body["revision"], body["state"],
+                                               device=body.get("device"))
+    elif scope["path"] == "/rem/todo-mark":
+        from ...rem import todo_marks
+        if (not isinstance(body.get("key"), str) or body.get("state") not in ("done", "deleted", "open")
+                or not isinstance(body.get("device"), (str, type(None)))
+                or not isinstance(body.get("title"), (str, type(None)))):
+            await _reply(send, 400, json.dumps({"error": "Expected a To Do mark key and state done, deleted or open"}), "application/json")
+            return
+        operation = lambda: todo_marks.set_mark(root, body["key"], body["state"],
+                                               device=body.get("device"), title=body.get("title") or "")
     elif scope["path"] == "/rem/task":
         from ...rem import tasks
         action = body.get("action", "status")
@@ -703,7 +723,8 @@ async def _action(scope, receive, send, root, headers, routes):
             or scope["path"] in ("/rem/talk", "/rem/translate-all")
             # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
             or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "session", "say", "remember", "forget") and not result.get("answered")):
-        if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request") or (
+        if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request",
+                             "/rem/task-mark", "/rem/todo-mark") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
             await asyncio.to_thread(owner_changed, root, builds=("live",))
         else:
