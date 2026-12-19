@@ -1587,7 +1587,7 @@ class WhatsApp:
                     _publish(answer, outcome if isinstance(outcome, dict) else {"id": outcome})
                 except Exception as exc:
                     _publish(answer, {"error": str(exc)})
-                    inbox.log(f"{payload.get('kind') or 'send'} {request.name} to {payload.get('chat')} failed: {exc}")
+                    inbox.log(f"send to {payload.get('chat')} failed ({payload.get('kind') or 'text'} request {request.name}): {exc}")
             stop.wait(_SEND_POLL)
 
     def _perform(self, payload: dict) -> str:
