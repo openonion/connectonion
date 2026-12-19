@@ -118,7 +118,7 @@ def _load(path: Path, mtime_ns: int, inode: int) -> dict:
     return data
 
 
-def _snapshot(root: Path, remote: bool, expected: str, *, inbox: bool = False) -> tuple[dict, str]:
+def _snapshot(root: Path, remote: bool, expected: str, *, inbox: bool = False) -> tuple[dict, str, bool]:
     build, name = ("remote", "remote-data.json") if remote else ("full", "data.json")
     manifest = reader._manifest(root)
     version = reader.reader_version(root)
@@ -126,7 +126,8 @@ def _snapshot(root: Path, remote: bool, expected: str, *, inbox: bool = False) -
     row = manifest["rows"].get(build, {})
     page = reader.REMOTE_PAGE if remote else name
     now = reader._now()
-    if not file or reader._behind(row, version, now, build):
+    behind = not file or reader._behind(row, version, now, build)
+    if behind:
         reader._rebuild_stale(root, page, version, owner=True)
         # Stay on the selected local or remote publication. Never mix scopes.
         if not (file and (inbox or expected) and 0 <= now - row.get("built_at", 0) < 900):
@@ -139,7 +140,7 @@ def _snapshot(root: Path, remote: bool, expected: str, *, inbox: bool = False) -
     path = reader._cache_dir() / file
     try:
         stat = path.lstat()
-        return _load(path, stat.st_mtime_ns, stat.st_ino), generation
+        return _load(path, stat.st_mtime_ns, stat.st_ino), generation, behind
     except (OSError, ValueError):
         reader._replace(reader._cached(root, "invalid-" + build), file)
         reader._spawn_refresh(root, [build])
@@ -283,7 +284,7 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         # A token of these answers, so a client can tell an unchanged list from a new one.
         token = hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()[:24]
         return {**result, "generation": token, "as_of": now().isoformat()}
-    full, generation = _snapshot(root, remote, validated.generation, inbox=name == "inbox")
+    full, generation, behind = _snapshot(root, remote, validated.generation, inbox=name == "inbox")
     if isinstance(validated, Inbox) and validated.known == generation:
         result = {"unchanged": True}
     elif name in ("inbox", "queue", "directory", "project_list", "bot_list", "brief", "questions", "lookup"):
@@ -297,6 +298,8 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         if type(validated) is Page:
             from .todo import tasks_about
             result["tasks"] = tasks_about(root, validated.record)
+    if behind and name == "inbox":
+        result["refresh_pending"] = True
     if remote and name == "shell":
         result.pop("root", None)
         result.pop("root_display", None)
@@ -315,9 +318,14 @@ def _response_schema(name: str) -> dict:
     row = _object(path=text, category=text, title=text)
     items = {"type": "array", "items": obj}
     if name == "inbox":
-        return {"oneOf": [_object(generation=text, as_of=text, unchanged={"const": True}),
-                          _object(generation=text, as_of=text, mobile_inbox={"const": True},
-                                  records=items, today_queue=items, queue_more={"type": "boolean"})]}
+        variants = [
+            _object(generation=text, as_of=text, unchanged={"const": True}),
+            _object(generation=text, as_of=text, mobile_inbox={"const": True},
+                    records=items, today_queue=items, queue_more={"type": "boolean"}),
+        ]
+        for variant in variants:
+            variant["properties"]["refresh_pending"] = {"const": True}
+        return {"oneOf": variants}
     fields = {
         "lookup": {"matches": obj},
         "queue": {"records": items, "today_queue": items},
