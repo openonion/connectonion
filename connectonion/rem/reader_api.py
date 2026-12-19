@@ -281,7 +281,9 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
     if name in ("todo", "history"):
         from . import todo, work
         from .service import now
-        result = ({"cards": todo.todo(root), "personal": work.rows(root)} if name == "todo"
+        # Protocol support only. The command still verifies owner access and provider availability.
+        result = ({"cards": todo.todo(root), "personal": work.rows(root),
+                   "actions": ["bot_files", "compose", "create", "finish", "reopen", "transcribe"]} if name == "todo"
                   else {"items": todo.history(root, validated.before or None, validated.limit)})
         # A token of these answers, so a client can tell an unchanged list from a new one.
         token = hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()[:24]
@@ -345,7 +347,8 @@ def _response_schema(name: str) -> dict:
         "settings": {"language": text, "owner_language": text},
     }
     if name == "todo":
-        return _object(generation=text, as_of=text, cards=items, personal=items)
+        return _object(generation=text, as_of=text, cards=items, personal=items,
+                       actions={"type": "array", "items": text})
     if name == "history":
         return _object(generation=text, as_of=text, items=items)
     listing = {"items": {"type": "array", "items": row}, "total": {"type": "integer"}}
