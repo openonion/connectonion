@@ -52,6 +52,15 @@ FAILED = ("ERROR", "CANCELED", "INTERRUPTED", "INVALID")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
+def split_effort(model: str) -> tuple[str, str]:
+    """gemini-4-hydrogen-high → (gemini-4-hydrogen, high): agy's names are a model and an effort.
+
+    agy refuses a suffixed name with a different --effort, so an explicit effort
+    sends the bare model; a name without an effort suffix comes back whole."""
+    base, _, suffix = model.rpartition("-")
+    return (base, suffix) if base and suffix in EFFORTS else (model, "")
+
+
 def effort_for(level: str) -> str:
     """A Codex-scale effort (minimal..max, REM's config) in agy's words: agy starts at low."""
     return "low" if level == "minimal" else level
@@ -74,6 +83,8 @@ def _run_antigravity(prompt: str, cwd: str, model: str = "", timeout: int = 600,
                            "error": f"Unknown Antigravity effort {effort!r}. Use one of: {', '.join(EFFORTS)}."})
     cmd = [*_base_command(), "-p", prompt, "--output-format", "stream-json" if on_activity else "json",
            "--mode", mode, "--print-timeout", f"{timeout}s"]
+    if effort:
+        model = split_effort(model)[0]
     for flag, value in (("--model", model), ("--effort", effort), ("--conversation", session_id)):
         cmd += [flag, value] if value else []
     try:
@@ -273,7 +284,10 @@ _SLUG = re.compile(r"^[a-z0-9][a-z0-9.]*(?:-[a-z0-9.]+)+$")
 
 
 def models() -> list[str]:
-    """agy's own model names (`agy models`), or [] when agy cannot be asked."""
+    """agy's own models (`agy models`), effort suffix folded away, or [] when agy cannot be asked.
+
+    agy lists gemini-4-hydrogen-low ... -xhigh: one model at four efforts, and
+    the effort is chosen on its own (--effort, REM's efforts.levelN)."""
     if not installed():
         return []
     try:
@@ -284,7 +298,7 @@ def models() -> list[str]:
     if done.returncode:
         return []
     words = (word.strip("`,()") for line in done.stdout.splitlines() for word in line.replace("|", " ").split())
-    return list(dict.fromkeys(word for word in words if _SLUG.match(word)))
+    return list(dict.fromkeys(split_effort(word)[0] for word in words if _SLUG.match(word)))
 
 
 def _base_command() -> list[str]:
