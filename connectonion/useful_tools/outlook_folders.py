@@ -18,11 +18,18 @@ class Mailbox:
     def __init__(self, client, address):
         self.client = client
         self.root = "/me"
-        if address is not None:
+        own = (client._credentials.get("EMAIL") or "").casefold()
+        if address is not None and address.casefold() != own:
             if not re.fullmatch(r"[^@\s/?#]+@[^@\s/?#]+", address):
                 raise ValueError("--mailbox needs a Microsoft 365 mailbox address.")
             if not client._credentials.scopes.intersection({"Mail.Read.Shared", "Mail.ReadWrite.Shared"}):
-                raise ValueError("Mail.Read.Shared is required. Run co auth microsoft --read-only.")
+                # Replacing this sign-in with a read-only one would cost its send
+                # and calendar rights, and a personal account has no shared
+                # mailboxes to read (#3860). Add the work account beside it.
+                raise ValueError(
+                    f"--mailbox {address} needs Mail.Read.Shared, which this sign-in does not have. "
+                    "Shared mailboxes need a work or school account. Next: co auth microsoft --read-only --add, "
+                    "then co outlook --account <that account> inbox --mailbox " + address)
             self.root = f"/users/{segment(address)}"
 
     def pages(self, path, params=None):
