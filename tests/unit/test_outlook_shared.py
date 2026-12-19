@@ -198,3 +198,61 @@ def test_a_read_only_refresh_without_scopes_keeps_the_saved_ones():
                                                   "scopes": SCOPES + " Mail.Send"})
     with pytest.raises(ProviderCredentialError):
         refresh_credentials(record, backend="https://broker.invalid", api_key="k", post=post)
+
+
+def test_a_read_only_refresh_asks_the_broker_for_the_read_only_profile():
+    # Without it the broker refreshes with .default: every scope the user or their
+    # tenant admin ever approved, which the reader then refuses as too wide.
+    from datetime import datetime, timedelta, timezone
+    expires = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    import connectonion.provider_credentials as module
+    original, module.publish_values = module.publish_values, lambda *a, **k: None
+    try:
+        for reader, profile in (({"MICROSOFT_MAIL_READER": "1"}, {"profile": "read-only"}), ({}, {})):
+            record = ProviderCredentials("microsoft", {
+                "MICROSOFT_ACCESS_TOKEN": "a", "MICROSOFT_REFRESH_TOKEN": "r", "MICROSOFT_EMAIL": "r@example.test",
+                "MICROSOFT_SCOPES": SCOPES, **reader})
+            post = Mock(return_value=httpx.Response(200, json={"access_token": "b", "expires_at": expires}))
+            refresh_credentials(record, backend="https://broker.invalid", api_key="k", post=post)
+            assert post.call_args.kwargs["json"] == {"refresh_token": "r", **profile}
+    finally:
+        module.publish_values = original
+
+
+def test_a_refused_read_only_sign_in_gives_the_read_only_admin_link(monkeypatch):
+    # The full admin link would ask an IT admin to approve sending and writing too.
+    monkeypatch.setattr(auth_commands, "load_api_key", lambda: "test")
+
+    def refused(api_key, profile):
+        assert profile == "read-only"
+        raise auth_commands._Refused("access_denied AADSTS65001")
+    monkeypatch.setattr(auth_commands, "_authorize_microsoft", refused)
+    result = CliRunner().invoke(app, ["auth", "microsoft", "--read-only"])
+    assert result.exit_code == 1
+    assert "/api/v1/oauth/microsoft/admin-consent?profile=read-only" in result.output
+    assert "reading mail only" in result.output
+    assert "Next: co auth microsoft --read-only" in result.output
+
+
+def test_a_widened_read_only_sign_in_says_why_without_the_admin_link(monkeypatch):
+    # An admin link cannot help when the account already approved more than reading.
+    monkeypatch.setattr(auth_commands, "load_api_key", lambda: "test")
+
+    def widened(api_key, profile):
+        raise auth_commands._Refused("scope_widened")
+    monkeypatch.setattr(auth_commands, "_authorize_microsoft", widened)
+    result = CliRunner().invoke(app, ["auth", "microsoft", "--read-only"])
+    assert result.exit_code == 1 and "more than read-only mail" in result.output
+    assert "admin-consent" not in result.output
+
+
+def test_a_widened_read_only_refresh_names_the_fix_and_keeps_the_saved_account():
+    record = ProviderCredentials("microsoft", {
+        "MICROSOFT_ACCESS_TOKEN": "a", "MICROSOFT_REFRESH_TOKEN": "r", "MICROSOFT_EMAIL": "r@example.test",
+        "MICROSOFT_SCOPES": SCOPES, "MICROSOFT_MAIL_READER": "1"})
+    post = Mock(return_value=httpx.Response(403, json={"detail": {"error": "scope_widened", "message": "x"}}))
+    with pytest.raises(ProviderCredentialError) as refused:
+        refresh_credentials(record, backend="https://broker.invalid", api_key="k", post=post)
+    assert "more than read-only" in str(refused.value)
+    assert refused.value.next_command == "co auth microsoft --read-only"
+    assert record.get("ACCESS_TOKEN") == "a"
