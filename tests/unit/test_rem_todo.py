@@ -224,3 +224,21 @@ def test_writer_title_and_private_fallback(night):
     assert _card(night, 'approval')['overview_title'] == 'Confirm Tuesday with Sarah'
     _draft(night, private=True, overview_title='Confirm Tuesday with Sarah')
     assert _card(night, 'approval')['overview_title'] == 'Review reply'
+
+
+def test_pending_owner_dates_use_the_notebook_calendar(night, monkeypatch):
+    from datetime import date
+    from connectonion.rem import service
+
+    monkeypatch.setattr(service, 'notebook_today', lambda root: date(2026, 12, 20))
+    body = ('Quoted 2022-03-05. 【需要你：确认 — 2026-12-20】 【需要你：确认 — 2026-12-21】'
+            '【需要你：确认 — 2026-02-31】 【需要你：确认 — next week】')
+    _draft(night, body=body)
+    assert 'past_due' not in _card(night, 'approval')['draft']
+    body += '【需要你：确认 — 2026-12-18】【需要你：确认 — 2026-12-16】'
+    _draft(night, body=body)
+    view = _card(night, 'approval')['draft']
+    assert view['past_due'] == '2026-12-16'
+    assert view['body'] == body
+    _draft(night, body="We met on 2026-12-16.")
+    assert 'past_due' not in _card(night, 'approval')['draft']
