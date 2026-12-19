@@ -1587,7 +1587,7 @@ class WhatsApp:
                     _publish(answer, outcome if isinstance(outcome, dict) else {"id": outcome})
                 except Exception as exc:
                     _publish(answer, {"error": str(exc)})
-                    inbox.log(f"send to {payload.get('chat')} failed: {exc}")
+                    inbox.log(f"send to {payload.get('chat')} failed ({payload.get('kind') or 'text'} request {request.name}): {exc}")
             stop.wait(_SEND_POLL)
 
     def _perform(self, payload: dict) -> str:
@@ -1624,6 +1624,11 @@ class WhatsApp:
                 return self._group_now(payload["phones"], chat=payload["chat"])
             if kind in ("image", "document"):
                 return self._media_now(payload)
+            if not isinstance(payload.get("text"), str):
+                # A send with nothing to send failed as KeyError('text') and told
+                # the person only the key's name (#3859).
+                raise ValueError("this send request has no text, so nothing was sent. "
+                                 "Next: co whatsapp send <chat> \"<text>\", or --file for a picture or file")
             return self._send_now(payload["chat"], payload["text"], payload.get("reply_to"),
                                   payload.get("mentions"))
         except Exception as exc:
