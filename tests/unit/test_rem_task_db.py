@@ -61,12 +61,15 @@ def test_failed_write_rolls_back_event_projection_and_journal(tmp_path):
     task_id = task_with_context(root)
     task_db.migrate(root, write=True)
     before = tasks.read(root, task_id)
+    copy = root / "markdown" / "tasks" / f"{task_id}.md"
+    original = copy.read_bytes()
     with sqlite3.connect(root / "notebook.db") as db:
         db.execute("""CREATE TRIGGER reject_answer BEFORE INSERT ON changes
                       WHEN NEW.kind = 'task-event' BEGIN SELECT RAISE(ABORT, 'fixture'); END""")
     with pytest.raises(RemError, match="notebook.db"):
         tasks.append(root, task_id, "owner", "answer", at=LATER, q="q1")
     assert tasks.read(root, task_id) == before
+    assert copy.read_bytes() == original
     assert task_db.verify(root)["changes"] == 4
 
 
@@ -107,6 +110,8 @@ def test_bad_import_and_unknown_database_preserve_the_files(tmp_path):
         db.execute("CREATE TABLE unrelated (id INTEGER)")
     with pytest.raises(RemError, match="schema"):
         tasks.read(root, task_id)
+    with pytest.raises(RemError, match="schema"):
+        task_db.migrate(root, write=True)
 
 
 def test_cli_preview_import_put_export_and_verify(tmp_path):
@@ -196,3 +201,103 @@ def test_markdown_export_round_trips_unicode_line_separators(tmp_path):
     assert task_db.verify(out) == {"tasks": 1, "changes": 1}
     with pytest.raises(RemError, match="who:"):
         task_events.put(root, {**event, "who": "owner\u2028night"})
+
+
+def test_read_only_markdown_follows_commits_and_rebuilds_without_import(tmp_path):
+    root = tmp_path / "note"
+    task_id = task_with_context(root)
+    source = root / "tasks" / f"{task_id}.md"
+    copy = root / "markdown" / "tasks" / source.name
+    original = source.read_bytes()
+    task_db.migrate(root)
+    assert not copy.exists()
+    task_db.migrate(root, write=True)
+    assert copy.read_bytes() == original
+    assert not copy.stat().st_mode & 0o222
+
+    copy.chmod(0o600)
+    copy.write_text("external edit", encoding="utf-8")
+    tasks.append(root, task_id, "owner", "answer", at=LATER, q="q1")
+    expected = copy.read_bytes()
+    assert tasks.parse(expected.decode()) == tasks.read(root, task_id)
+    assert expected != original and source.read_bytes() == original
+    assert not copy.stat().st_mode & 0o222
+    copy.chmod(0o600)
+    copy.unlink()
+    assert task_db.migrate(root, write=True)["imported"] == 0
+    assert copy.read_bytes() == expected
+    assert task_db.verify(root)["changes"] == 5
+
+
+def test_failed_publication_retries_from_committed_rows_on_next_write(tmp_path, caplog):
+    root = tmp_path / "note"
+    task_db.migrate(root, write=True)
+    folder = root / "markdown" / "tasks"
+    folder.parent.mkdir(exist_ok=True)
+    if folder.exists():
+        folder.rmdir()
+    folder.write_text("blocked")
+    task = tasks.create(root, "Private task", at=AT)
+    assert tasks.read(root, task["id"])["title"] == "Private task"
+    assert "Markdown" in caplog.text and "Private task" not in caplog.text
+    folder.unlink()
+    tasks.create(root, "Another", at=LATER)
+    assert len(list(folder.glob("*.md"))) == 2
+    assert task_db.verify(root) == {"tasks": 2, "changes": 2}
+
+
+def test_read_only_copy_never_follows_a_link(tmp_path):
+    root = tmp_path / "note"
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    task_id = task_with_context(root)
+    (root / "markdown").symlink_to(target, target_is_directory=True)
+    task_db.migrate(root, write=True)
+    assert tasks.read(root, task_id)["asking"]
+    assert not list(target.iterdir())
+
+
+def test_failed_rebuild_retries_only_blocked_copy_and_allows_new_tasks(tmp_path):
+    root = tmp_path / "note"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    folder = root / "markdown" / "tasks"
+    copy = folder / f"{task_id}.md"
+    copy.chmod(0o600)
+    copy.unlink()
+    copy.mkdir()  # Simulate one obstructed destination during the rebuild.
+    report = task_db.migrate(root, write=True)
+    assert report["markdown_pending"] == 1
+    other = tasks.create(root, "Unaffected", at=AT)
+    other_copy = folder / (other["id"] + ".md")
+    assert other_copy.is_file()
+    modified = other_copy.stat().st_mtime_ns
+    copy.rmdir()
+    tasks.create(root, "Retry", at=LATER)
+    assert tasks.parse(copy.read_text(encoding="utf-8")) == tasks.read(root, task_id)
+    assert other_copy.stat().st_mtime_ns == modified
+
+
+def test_cli_reports_incomplete_publication_and_rebuilds_same_root(tmp_path):
+    import json
+
+    from typer.testing import CliRunner
+
+    from connectonion.cli.main import app
+
+    root = tmp_path / "copy"
+    task_id = task_with_context(root)
+    blocked = root / "markdown"
+    blocked.write_text("blocked")
+    args = ["rem", "--root", str(root), "--json", "task", "migrate", "--sqlite", "--write"]
+    runner = CliRunner()
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    reply = json.loads(result.stdout)
+    assert reply["data"]["markdown_pending"] == 1
+    assert str(root) in str(reply["next"])
+    blocked.unlink()
+    rebuilt = runner.invoke(app, args)
+    assert rebuilt.exit_code == 0, rebuilt.output
+    assert "markdown_pending" not in json.loads(rebuilt.stdout)["data"]
+    assert (blocked / "tasks" / f"{task_id}.md").is_file()

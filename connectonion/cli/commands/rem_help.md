@@ -2172,7 +2172,8 @@ Start with a copy of the notebook. Without --sqlite, imports Open threads,
 marks, approvals and receipts into the Task store this notebook uses.
 With --sqlite, imports existing Task Markdown and keeps those files as a
 snapshot. Policy, other pages and the Today view keep their existing stores.
-Effects:  --write changes the Task store only. A second SQLite import adds no rows.
+Effects:  --sqlite --write publishes read-only copies in markdown/tasks/.
+          Repeat it to rebuild copies from SQLite without reimporting files.
 Undo:     Keep the original notebook when trying the preview on a copy.
           To take SQLite Task edits back to Markdown, use co rem task export DIR.
 Example:  co rem task migrate --sqlite --dry-run
