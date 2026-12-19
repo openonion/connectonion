@@ -250,3 +250,31 @@ def test_local_inbox_during_rebuild(owner, monkeypatch):
     for age in (-1, 900):
         monkeypatch.setattr(reader, "_now", lambda: built + age)
         assert get(owner, "inbox")[0] == 503
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_pending_inbox_revalidates_after_publish(owner, monkeypatch, remote):
+    def inbox(**params):
+        if remote:
+            return ask(owner, "inbox", **params)["result"]
+        query = ("known=" + params["known"]).encode() if params else b""
+        return json.loads(get(owner, "inbox", query)[2])
+
+    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kwargs: True)
+    first = inbox()
+    assert "refresh_pending" not in first
+    Notebook(owner).write("projects/new.md", "# Fresh\n\nNew task.\n")
+    assert inbox()["refresh_pending"] is True
+    same = inbox(known=first["generation"])
+    assert same["unchanged"] and same["refresh_pending"]
+    assert "records" not in same
+    assert reader.refresh(owner, ("remote" if remote else "full",))
+    fresh = inbox(known=first["generation"])
+    assert fresh["generation"] != first["generation"]
+    assert "refresh_pending" not in fresh
+    assert "refresh_pending" not in inbox(known=fresh["generation"])
+    schema = json.loads(get(owner, "openapi.json")[2])
+    response = schema["paths"]["/rem/api/v1/inbox"]["get"]["responses"]["200"]
+    variants = response["content"]["application/json"]["schema"]["oneOf"]
+    assert all("refresh_pending" in item["properties"] and "refresh_pending" not in item["required"]
+               for item in variants)
