@@ -766,6 +766,15 @@ def _accepted(turn: dict) -> int:
                if '"rem.submitted"' in line and '"accepted"' in line)
 
 
+RUNNER_GUIDANCE = {
+    'authentication': 'Check Codex sign-in',
+    'usage_limit': 'Check the Codex usage limit',
+    'connection': 'Check the network connection to Codex',
+    'tls': 'Check the TLS connection during preparation',
+    'unknown': 'Cause unknown. Check the turn receipt',
+}
+
+
 def schedule_failure(root: Path) -> dict | None:
     """Surface failed turns from their receipts, without inventing scheduler state."""
     receipts = [read_json(path, {}) for path in state_path(root, 'turns').glob('*.json')]
@@ -790,13 +799,17 @@ def schedule_failure(root: Path) -> dict | None:
     if not blocked and not failures:
         return None
     evidence = ' '.join((last.get('reason') or f"{last.get('result')} (exit {last.get('exit_code')})").split())[:240]
-    return {'code': 'blocked' if blocked else 'repeated_failure', 'evidence': evidence,
+    runner = 'tls' if last.get('error_class') == 'SSLError' else last.get('runner_failure')
+    guidance = RUNNER_GUIDANCE.get(str(runner))
+    same_error = 0 if guidance else _same_error_streak(failures)
+    return {'code': 'blocked' if blocked else 'repeated_failure', 'evidence': guidance or evidence,
+            **({'runner_failure': runner} if guidance else {}),
             # `empty`: how many of them exited 0 with no task served and nothing submitted.
             **({'failures': len(failures), 'since': failures[-1].get('started_at', ''),
                 'empty': sum(bool(turn.get('produced_nothing')) for turn in failures),
                 'code_error': _code_error_streak(failures),
-                'same_error': _same_error_streak(failures),
-                **({'stuck': _stuck_on(root, failures[0].get('reason') or '', failures)} if _same_error_streak(failures) else {})}
+                'same_error': same_error,
+                **({'stuck': _stuck_on(root, failures[0].get('reason') or '', failures)} if same_error else {})}
                if failures else {})}
 
 

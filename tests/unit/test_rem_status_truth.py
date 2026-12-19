@@ -275,3 +275,31 @@ def test_today_says_a_code_error_honestly(language, said, calm):
     output = _run_reader_js(script)
     assert said in output and calm not in output
     assert "has no attribute" not in output     # the raw message stays for whoever debugs it, not on Today
+
+
+@pytest.mark.parametrize("count", [1, 3])
+@pytest.mark.parametrize("kind,zh,en", [
+    ("connection", "网络连接", "network connection"),
+    ("authentication", "登录状态", "sign-in"),
+    ("usage_limit", "可用额度", "usage limit"),
+    ("unknown", "运行回执", "turn receipt"),
+    ("tls", "TLS", "TLS"),
+])
+def test_runner_failure_guidance(tmp_path, rem_clock, count, kind, zh, en):
+    import json
+    import re
+    from connectonion.cli.commands.rem_status import _today
+    from connectonion.rem.reader import TEMPLATE
+    from tests.unit.test_rem_reader import _run_reader_js
+    extra = {"error_class": "SSLError"} if kind == "tls" else {"runner_failure": kind}
+    _failed_turns(tmp_path, ["private diagnostic"] * count, **extra)
+    warning = service.schedule_failure(tmp_path)
+    assert warning["runner_failure"] == kind
+    assert not warning["same_error"] and "stuck" not in warning
+    cli = " ".join(_today(tmp_path, {"schedule_failure": warning}))
+    assert en in cli and "co rem logs" not in cli and "private diagnostic" not in cli
+    function = re.search(r"function turnTrouble\(.*?\n\}", TEMPLATE.read_text(), re.S)[0]
+    for language, expected in [("zh", zh), ("en", en)]:
+        script = f'uiLanguage = "{language}"; const REM = {{status: {{timezone: "UTC"}}}};\n' + function
+        output = _run_reader_js(script + '\nconsole.log(JSON.stringify(turnTrouble(' + json.dumps(warning) + ')));')
+        assert expected in output and "private diagnostic" not in output
