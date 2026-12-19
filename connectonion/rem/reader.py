@@ -440,7 +440,7 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     from .reader_model import graph_snapshot, topic_mentions
     from .topic_map import scan_topics, topic_aliases
     # A topic stub has no links of its own yet; the cited sentences that name it are the links.
-    topic_rows = {} if today else {path: row for row in scan_topics(notebook) for path in row['existing']}
+    topic_rows = {} if today else {path: row for row in scan_topics(notebook, existing_only=True) for path in row['existing']}
     for record in records:
         if record['category'] == 'knowledge':
             candidate = topic_rows.get(record['path'], {'evidence': []})

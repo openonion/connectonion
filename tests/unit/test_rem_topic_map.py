@@ -548,3 +548,24 @@ def test_questions_still_match_on_their_words(tmp_path):
     propose(tmp_path, 'question', ['people/ellis.md'], 'When did you meet Ellis?', 'a basis')
     propose(tmp_path, 'question', ['people/ellis.md'], 'Where does Ellis work?', 'a basis')
     assert len(listing(tmp_path)) == 2
+
+
+def test_existing_only_joins_aliases_before_skipping_unpublished_candidates(tmp_path, monkeypatch):
+    from connectonion.rem import topic_map
+    notebook = Notebook(tmp_path)
+    batch = topic(notebook)
+    batch.write_text(batch.read_text() + "\n- Solar cells | photovoltaics | people/mara.md | Mara, 2026-02-01, gmail:extra1 | Mara discussed solar cells.\n")
+    notebook.stub_topic("knowledge/heat.md", "Heat storage", ["Heat storage"], private=False)
+    rows = topic_map.scan_topics(notebook)
+    expected = [row for row in rows if row["existing"]]
+    assert len(rows) == 2 and len(expected) == 1 and expected[0]["source_count"] == 3
+    original = topic_map._candidate
+    visited = []
+
+    def observe(group, *args):
+        visited.append(group["existing"])
+        return original(group, *args)
+
+    monkeypatch.setattr(topic_map, "_candidate", observe)
+    assert topic_map.scan_topics(notebook, existing_only=True) == expected
+    assert visited == [["knowledge/heat.md"]]
