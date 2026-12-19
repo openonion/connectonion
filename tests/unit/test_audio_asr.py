@@ -160,6 +160,7 @@ def test_cli_help_json_and_error(audio, monkeypatch):
     from rich.text import Text
     help_text = Text.from_ansi(result.output).plain
     assert result.exit_code == 0 and '--provider' in help_text and 'Codex' in help_text
+    assert 'Uploads audio' in help_text and 'Local providers keep audio' in help_text
     monkeypatch.setattr(module(), 'asr', lambda *args, **kwargs: {'provider': 'codex', 'text': '你好'})
     result = runner.invoke(app, [str(audio), '--json'])
     assert result.exit_code == 0 and json.loads(result.stdout)['text'] == '你好'

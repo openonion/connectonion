@@ -14,7 +14,9 @@ def transcribe_audio(
     json_out: bool = typer.Option(False, '--json', help='Return provider and text as JSON, or ok=false on failure'),
     resume: Optional[str] = typer.Option(None, '--resume', help='Job ID from an interrupted result; reuse completed parts of the same audio'),
 ):
-    """Transcribe with one local or cloud provider.
+    """Uploads audio to Codex by default or to ConnectOnion when selected.
+
+    Local providers keep audio on this machine. --correct codex sends text only for correction.
 
     co asr models lists providers. co asr install paraformer downloads local weights.
     Local CPU inference needs connectonion[asr]. All providers require FFmpeg.
