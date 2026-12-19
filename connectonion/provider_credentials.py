@@ -230,6 +230,10 @@ def _refresh_error(record: ProviderCredentials, response) -> None:
         detail = payload.get("detail") if isinstance(payload, dict) else None
     except (TypeError, ValueError):
         detail = None
+    if response.status_code == 403 and isinstance(detail, dict) and detail.get("error") == "scope_widened":
+        raise ProviderCredentialError("permission_denied", "Microsoft returned more than read-only mail access, so the"
+                                      " token was not used: this account approved broader OpenOnion access."
+                                      " Remove that approval at https://myapps.microsoft.com, then sign in again.", "co auth microsoft --read-only")
     if response.status_code == 401 and isinstance(detail, dict) and detail.get("error") == "reauth_required":
         raise ProviderCredentialError("reauth_required", f"{record.provider.title()} authorization expired or was revoked.", record.auth_command)
     if response.status_code == 401:
@@ -265,9 +269,13 @@ def refresh_credentials(record: ProviderCredentials, *, backend: str, api_key: s
                     from .microsoft_reader import refresh
                     data = refresh(latest, post)
                 else:
+                    body = {"refresh_token": refresh_token}
+                    if latest.provider == "microsoft" and latest.get("MAIL_READER"):
+                        # Exactly the reader's scopes, not every scope ever approved (oo-api#313).
+                        body["profile"] = "read-only"
                     response = post(f"{backend}/api/v1/oauth/{record.provider}/refresh",
                                     headers={"Authorization": f"Bearer {api_key}"},
-                                    json={"refresh_token": refresh_token}, timeout=15.0)
+                                    json=body, timeout=15.0)
                     if response.status_code != 200:
                         _refresh_error(record, response)
                     data = response.json()

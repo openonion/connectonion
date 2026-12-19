@@ -356,6 +356,15 @@ def _print_admin_link() -> None:
     console.print(f"   {backend_url()}/api/v1/oauth/microsoft/admin-consent", markup=False, soft_wrap=True)
 
 
+def _print_read_only_admin_link() -> None:
+    """The admin link that names only the mail reader's scopes (connectonion#3738)."""
+    console.print("If your organisation needs an administrator's approval, send them this link."
+                  " It approves reading mail only, nothing that sends or changes mail:", markup=False)
+    console.print(f"   {backend_url()}/api/v1/oauth/microsoft/admin-consent?profile=read-only",
+                  markup=False, soft_wrap=True)
+    console.print("Next: co auth microsoft --read-only", markup=False)
+
+
 def _interactive() -> bool:
     import sys
     return sys.stdin.isatty() and sys.stdout.isatty()
@@ -393,7 +402,14 @@ def _microsoft_broker(core, read_only):
             return _authorize_microsoft(api_key, profile)
         except _Refused as refused:
             if read_only:
+                if str(refused) == "scope_widened":
+                    # oo-api refused a token Microsoft widened with an earlier, broader approval.
+                    console.print("Microsoft granted more than read-only mail, because this account already approved"
+                                  " broader OpenOnion access; nothing was saved. Remove that approval at"
+                                  " https://myapps.microsoft.com, then run co auth microsoft --read-only.", markup=False)
+                    raise typer.Exit(1)
                 console.print("Microsoft read-only sign-in was refused. No account changes made.")
+                _print_read_only_admin_link()
                 raise typer.Exit(1)
             if profile == "core":
                 console.print(f"\n❌ Microsoft authorization was cancelled ({refused}).", style="red")
