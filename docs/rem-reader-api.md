@@ -71,3 +71,8 @@ generation still identifies the data on screen. Keep that page and retry
 the small inbox read with `known` in the foreground. An absent flag means
 no pending replacement was signalled. Do not repeat a write. This hint
 does not permit a cross-scope read or extend the 900-second fallback.
+
+An API read schedules only the selected data projection. Local reads need
+the full publication and signed OIP reads need the remote publication.
+Polling is not an owner edit. The legacy HTML dependency graph is separate.
+An inbox awaiting a scheduled tree check also signals pending until the check confirms the generation or publishes an external edit.

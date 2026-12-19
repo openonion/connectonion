@@ -99,12 +99,12 @@ def test_validation_and_no_write_routes(owner):
 
 def test_remote_never_uses_local_generation(owner, monkeypatch):
     started = []
-    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kwargs: started.append(args[1]))
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kwargs: started.extend(args[1]))
     Notebook(owner).write("projects/fresh.md", "# Fresh\n\nOnly local.")
     assert reader.refresh(owner, ("full",))
     result = ask(owner, "shell")
     assert result["code"] == "preparing" and "result" not in result
-    assert started == [reader.REMOTE_PAGE]
+    assert started == ["remote"]
 
 
 def test_pagination_validation_and_relay_size(owner, monkeypatch):
@@ -143,7 +143,8 @@ def test_external_edit_schedules_walk(owner, monkeypatch):
     now = reader._now()
     monkeypatch.setattr(reader, "_now", lambda: now + reader.REBUILD_INTERVAL + 2)
     monkeypatch.setattr(reader, "_spawn_refresh", reader.refresh)
-    ask(owner, "memory")
+    assert ask(owner, "inbox", known=previous)["result"]["refresh_pending"]
+    assert "refresh_pending" not in ask(owner, "inbox")["result"]
     assert ask(owner, "page", record="people/ada.md", generation=previous)["code"] == "stale"
     assert "Changed by another tool" in ask(owner, "page", record="people/ada.md")["result"]["record"]["text"]
 
@@ -214,10 +215,10 @@ def test_inbox_excludes_closed_and_unrelated_records():
 def test_inbox_uses_recent_remote_publication_during_refresh(owner, monkeypatch):
     first = ask(owner, "inbox")["result"]
     started = []
-    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kw: started.append(args[1]))
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kw: started.extend(args[1]))
     Notebook(owner).write("projects/pending.md", "# Pending\n\nNot published.")
     assert ask(owner, "inbox", known=first["generation"])["result"]["unchanged"]
-    assert started == [reader.REMOTE_PAGE]
+    assert started == ["remote"]
     assert "pending.md" not in json.dumps(ask(owner, "directory", generation=first["generation"]))
     now = reader._now()
     monkeypatch.setattr(reader, "_now", lambda: now + 901)
@@ -234,13 +235,13 @@ def test_relay_supports_macos_socks_proxy():
 
 def test_local_inbox_during_rebuild(owner, monkeypatch):
     started = []
-    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kwargs: started.append(args[1]))
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kwargs: started.extend(args[1]))
     _, _, body = get(owner, "inbox")
     generation = json.loads(body)["generation"]
     Notebook(owner).write("projects/fresh.md", "# Fresh\n\nOnly local.")
     status, _, body = get(owner, "inbox")
     assert status == 200 and json.loads(body)["generation"] == generation
-    assert started == ["data.json"]
+    assert started == ["full"]
     assert get(owner, "inbox", f"known={generation}".encode())[0] == 200
     assert get(owner, "directory", f"generation={generation}".encode())[0] == 200
     assert get(owner, "directory", b"generation=old")[0] == 409
@@ -260,7 +261,7 @@ def test_pending_inbox_revalidates_after_publish(owner, monkeypatch, remote):
         query = ("known=" + params["known"]).encode() if params else b""
         return json.loads(get(owner, "inbox", query)[2])
 
-    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kwargs: True)
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kwargs: True)
     first = inbox()
     assert "refresh_pending" not in first
     Notebook(owner).write("projects/new.md", "# Fresh\n\nNew task.\n")
@@ -278,3 +279,38 @@ def test_pending_inbox_revalidates_after_publish(owner, monkeypatch, remote):
     variants = response["content"]["application/json"]["schema"]["oneOf"]
     assert all("refresh_pending" in item["properties"] and "refresh_pending" not in item["required"]
                for item in variants)
+
+
+@pytest.mark.parametrize("remote", [False, True])
+@pytest.mark.parametrize("state", ["behind", "unchecked"])
+def test_inbox_only_schedules_requested_build(owner, monkeypatch, remote, state):
+    worker = []
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: worker.extend(builds))
+    before = reader._read(reader._cached(owner, "owner"))
+    if state == "behind":
+        Notebook(owner).write("projects/rebuild.md", "# Rebuild\n")
+    else:
+        now = reader._now()
+        monkeypatch.setattr(reader, "_now", lambda: now + reader.REBUILD_INTERVAL + 1)
+    if remote:
+        assert ask(owner, "inbox")["ok"]
+    else:
+        assert get(owner, "inbox")[0] == 200
+    assert worker == ["remote" if remote else "full"]
+    assert reader._read(reader._cached(owner, "owner")) == before
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_api_refresh_leaves_other_publication_intact(owner, monkeypatch, remote):
+    original = reader._manifest(owner)["files"]
+    selected, other = ("remote-data.json", "data.json") if remote else ("data.json", "remote-data.json")
+    Notebook(owner).write("projects/updated.md", "# Updated\n")
+    monkeypatch.setattr(reader, "_spawn_refresh", reader.refresh)
+    if remote:
+        assert ask(owner, "inbox")["ok"]
+    else:
+        assert get(owner, "inbox")[0] == 200
+    published = reader._manifest(owner)["files"]
+    assert published[selected] != original[selected]
+    assert published[other] == original[other]
+    assert "live.html" not in published
