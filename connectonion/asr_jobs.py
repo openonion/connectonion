@@ -3,14 +3,15 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import re
 import tempfile
 from contextlib import contextmanager
+from pathlib import Path
 from uuid import UUID, uuid4
 
-from .audio_asr import ASRError, ASRInterrupted, MAX_AUDIO_BYTES
 from .asr_media import export_window, windows
+from .asr_models import MODELS
+from .audio_asr import MAX_AUDIO_BYTES, ASRError, ASRInterrupted
 
 
 def _root() -> Path:
@@ -40,7 +41,7 @@ def load(identifier: str) -> dict:
 def _valid(state) -> bool:
     required = {'version', 'sha256', 'provider', 'language', 'model', 'duration', 'segments', 'completed'}
     if (not isinstance(state, dict) or not required.issubset(state) or type(state.get('version')) is not int or state['version'] != 1
-            or state.get('provider') not in ('codex', 'connectonion')
+            or state.get('provider') not in ('codex', 'connectonion', *MODELS)
             or not isinstance(state.get('sha256'), str) or not re.fullmatch('[a-f0-9]{64}', state['sha256'])):
         return False
     duration = state.get('duration')
@@ -53,6 +54,8 @@ def _valid(state) -> bool:
             or not re.fullmatch(r'[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*', state['language'])):
         return False
     model = state.get('model')
+    if state['provider'] in MODELS and model != MODELS[state['provider']].archive:
+        return False
     if (state['provider'] == 'codex' and model is not None) or (state['provider'] == 'connectonion'
             and (not isinstance(model, str) or not model.startswith('co/'))):
         return False
