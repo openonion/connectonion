@@ -1,13 +1,13 @@
 # REM task records
 
-Design: issue #3636, "定稿 · 1.9.8 数据结构". This page describes step one: a task is a file of its own.
+Design: issue #3636, "定稿 · 1.9.8 数据结构". Tasks use Markdown by default. The SQLite preview makes the database authoritative for tasks (#3662).
 
 A task is something that should get done: a reply owed, a question for the owner, work handed to a Bot. Until
 1.9.8 a task was a line of text under a page's `## Open threads`, and its state lived elsewhere, keyed by that
 line's exact words (`.state/threads.json`, `.state/approvals.json`, receipts under `.state/tasks/`). Rewording
-the line lost the state. Now each task has an id and one file.
+the line lost the state. Each task has a stable ID across both storage formats.
 
-## Where
+## Default file store
 
 `<notebook>/tasks/<id>.md`, beside the page folders. It is not a page: `co rem list` and the reader's
 categories do not show it, the night does not investigate it, and no search indexes it.
@@ -29,6 +29,31 @@ into the active Task store. Once SQLite is active, Task producers such
 as Gmail device discovery write there too. The original `tasks/*.md`
 files remain as the pre-import snapshot. These commands cover Tasks.
 Pages, the policy store and Today's existing inputs are outside the migration.
+
+### Read-only Markdown for people and agents
+
+The SQLite preview reserves `markdown/tasks/<id>.md` inside the notebook
+for generated copies. Keep unrelated files out of that directory. After a
+task commits, REM renders its history and context from SQLite and replaces
+its copy atomically. Use the same validated commands for updates even if
+your agent reads the Markdown. Edits to these copies never flow back into
+the notebook.
+
+If a copy fails, the task is still saved. The next task write retries pending
+copies. A blocked file does not prevent other copies from updating. To restore
+deleted copies or populate an existing SQLite notebook, rerun the following
+command on that same notebook after checking the output directory.
+
+```bash
+co rem --root /path/to/notebook-copy task migrate --sqlite --write
+```
+
+With SQLite already active, this rebuilds the copies without importing old
+files. On incomplete publication the migration JSON includes
+`markdown_pending` with the remaining count, or `null` if the count is
+unavailable. Back up the database even when all copies are current.
+
+### Read, update and back up
 
 Read a Task with `co rem task get TASK_ID`. `co rem task schema` prints
 the supported JSON input for `co rem task put < event.json`. A Task edit

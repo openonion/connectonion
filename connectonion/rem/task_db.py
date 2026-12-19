@@ -3,6 +3,7 @@
 from contextlib import closing, contextmanager
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import sqlite3
@@ -12,7 +13,7 @@ from uuid import uuid4
 from yaml import YAMLError
 
 from . import task_records
-from .files import RemError, maintenance_lock
+from .files import RemError, maintenance_lock, safe_path
 
 NAME = "notebook.db"
 APPLICATION_ID = int.from_bytes(b"core", "big")
@@ -162,6 +163,52 @@ def _save(db, origin, task):
     for event in task["history"]:
         _record_change(db, origin, task_id, "task-event", event["text"])
     _refresh(db, task_id)
+    # Commit the retry marker with the task, including during the initial import.
+    db.execute("INSERT OR IGNORE INTO meta VALUES ('markdown:' || ?, ?)", (task_id, task_id))
+
+
+def _publish_task(root, task):
+    name = task_records._path(root, task["id"]).name
+    target = safe_path(Path(root), f"markdown/tasks/{name}")
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    text = task_records.render(task["id"], task["history"], task["context"])
+    with TemporaryDirectory(dir=target.parent) as folder:
+        staged = Path(folder) / name
+        with staged.open("w", encoding="utf-8", newline="\n") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        staged.chmod(0o400)
+        if os.name == "nt" and target.exists():
+            target.chmod(0o600)  # Windows cannot replace a read-only destination.
+        staged.replace(target)
+
+
+def _publish(root):
+    """Acknowledge each copy only after replacement. A crash leaves a retryable marker."""
+    try:
+        with _open(path(root), "rw") as db:
+            # Serialize publishers so an older snapshot cannot replace a newer one.
+            db.execute("BEGIN IMMEDIATE")
+            rows = db.execute("SELECT key, value FROM meta WHERE key GLOB 'markdown:*'").fetchall()
+            pending = 0
+            for key, task_id in rows:
+                row = db.execute("SELECT projection FROM tasks WHERE id=?", (task_id,)).fetchone()
+                try:
+                    if row is None:
+                        raise RemError("Missing task for Markdown copy")
+                    _publish_task(root, _task(db, task_id, row[0]))
+                except (OSError, RemError, ValueError):
+                    pending += 1
+                else:
+                    db.execute("DELETE FROM meta WHERE key=?", (key,))
+    except (OSError, RemError):
+        pending = None  # A committed write must never be reported as a failed task action.
+    if pending != 0:
+        logging.getLogger(__name__).warning(
+            "Tasks committed. Markdown refresh incomplete. Retry on the same notebook with "
+            "co rem --root <notebook> task migrate --sqlite --write.")
+    return pending
 
 
 def save_many(root: Path, tasks) -> None:
@@ -170,6 +217,7 @@ def save_many(root: Path, tasks) -> None:
         origin = _origin(db)
         for task in tasks:
             _save(db, origin, task)
+    _publish(root)
 
 
 def _file_tasks(root):
@@ -227,8 +275,15 @@ def migrate(root: Path, *, write=False) -> dict:
         return _migration_report(root)
     with maintenance_lock(root):
         if active(root):
-            return _migration_report(root)
-        return {"active": True, "imported": _import(root), "would_import": 0}
+            report = _migration_report(root)
+            with _open(path(root), "rw") as db:
+                db.execute("INSERT OR IGNORE INTO meta SELECT 'markdown:' || id, id FROM tasks")
+        else:
+            report = {"active": True, "imported": _import(root), "would_import": 0}
+        pending = _publish(root)
+        if pending != 0:
+            report["markdown_pending"] = pending
+        return report
 
 
 def _check(db):
