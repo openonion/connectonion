@@ -250,3 +250,27 @@ def test_live_actions_are_advertised_on_both_owner_transports(owner):
     assert ask(owner, "todo")["result"]["actions"] == actions
     assert get(owner, "todo", cookie="")[0] == 401
     assert not request(owner, address="visitor", op="reader", version=1, resource="todo")["ok"]
+
+
+def test_live_language_follows_owner_without_second_scan(owner, monkeypatch):
+    from connectonion.rem import languages
+
+    scans = []
+    prefs = {"languages": ["en", "zh-CN"], "from": "set", "english_terms": ["private"]}
+
+    def read(root):
+        scans.append(root)
+        return prefs
+
+    monkeypatch.setattr(languages, "owner_languages", read)
+    first = json.loads(get(owner, "todo")[2])
+    assert first["owner_language"] == "zh-CN"
+    assert first["your_languages"] == ["en", "zh-CN"]
+    assert "english_terms" not in first
+    assert scans == [owner]
+    prefs["from"] = "detected"
+    second = ask(owner, "todo")["result"]
+    assert second["owner_language"] == "en"
+    assert second["generation"] != first["generation"]
+    prefs["languages"] = []
+    assert ask(owner, "todo")["result"]["owner_language"] is None
