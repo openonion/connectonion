@@ -793,7 +793,7 @@ def _bot_data(root, records, *, public):
         records.append({"path": row["record"], "category": "bots", "title": f"{row['name']} · {row['title']}".rstrip(" ·"),
                         "text": row["instructions"],
                         "updated": datetime.fromtimestamp(stamp, timezone.utc).isoformat(timespec="seconds"),
-                        "bot": {key: row[key] for key in ("role", "status", "icon", "skills", "automations", "harness",
+                        "bot": {key: row[key] for key in ("role", "status", "icon", "shape", "skills", "automations", "harness",
                                                           "provider", "model", "device") if key in row}
                                | {"memory": [] if public else row["memory"], "last": bots.preview(last, 240),
                                   "running": (bot.get("host") or {}).get("status") == "running",

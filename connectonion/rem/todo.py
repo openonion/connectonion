@@ -374,3 +374,29 @@ def close_sent(root, saved):
         if _approved(task, saved):
             task['history'].append(task_records._history_line(_after(task), 'host', 'done', {'draft': saved['id']}))
             task_records._save(root, task)
+
+
+def edit_draft(root, data):
+    """Explicitly save a revision. Approval always requires another signed command."""
+    from . import drafts
+    raw = data.get("edit")
+    if not isinstance(raw, str) or len(raw.encode()) > 4_080_000:
+        raise RemError("Invalid edit")
+    edit = json.loads(raw)
+    if not isinstance(edit, dict) or set(edit) != {"to", "cc", "bcc", "subject", "body", "files"}:
+        raise RemError("Invalid edit")
+    files = edit["files"]
+    if not isinstance(files, list) or len(files) > 100:
+        raise RemError("Invalid attachments")
+    saved_files = read_json(drafts.path(root, data["draft_id"]), {}).get("files", [])
+    for i, f in enumerate(files):
+        if type(f) is int and 0 <= f < len(saved_files):
+            files[i] = {k: saved_files[f][k] for k in ("id", "name")}
+        elif not isinstance(f, dict) or set(f) != {"name", "data"}:
+            raise RemError("Invalid attachment")
+    def check():
+        _, _, fields = _open_draft_card(root, data["card"], data["draft_id"])
+        if fields["version"] != data["version"]:
+            raise RemError("stale")
+    saved = drafts.save_mail(root, data["draft_id"], dict(edit, revision=data["revision"]), check=check)
+    return {"card":data["card"], "status":"saved", "revision":saved["revision"]}

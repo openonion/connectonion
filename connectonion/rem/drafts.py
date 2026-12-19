@@ -618,10 +618,12 @@ def _review_files(root, saved, files):
     return result
 
 
-def save_mail(root, draft_id, edit):
+def save_mail(root, draft_id, edit, *, check=None):
     """Only the owner can change an envelope. Provider, sender and thread stay bound to the account."""
     from .files import maintenance_lock
     with maintenance_lock(root):
+        if check:
+            check()
         saved = _current(root, draft_id)
         if (saved.get("status") != "prepared" or saved.get("channel", "mail") != "mail"
                 or edit.get("revision") != mail_revision(saved)):
