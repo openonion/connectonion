@@ -2,6 +2,16 @@
 
 The Host serves owner data over the existing loopback HTTP and signed OIP transports. The OO relay forwards messages by session. It needs no REM endpoints, local files or browser cookies. A relay sees the forwarded JSON. A signature authenticates the command and does not encrypt its contents.
 
+## Live action support
+
+The owner-only todo view includes actions shared by signed OIP and loopback.
+bot_files means REM_BOT_SAY understands files as well as text. compose, create,
+finish, reopen and transcribe identify REM_WORK operations. These indicate
+protocol support, never permission or provider health. An explicit empty list
+disables all listed actions. A reader version alone is insufficient. Earlier
+work-aware builds returned personal alongside cards but omitted actions.
+Do not transmit a caption alone to a text-only Host.
+
 ## Connect
 
 For a local owner session, use `GET /rem/api/v1/openapi.json` for the OpenAPI 3.1 contract and `GET /rem/api/v1/{resource}` for reads. The existing local Host and origin checks and HttpOnly co_rem cookie apply. Do not send a loopback cookie to a phone. Replies use no-store.
