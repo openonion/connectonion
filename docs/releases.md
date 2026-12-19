@@ -29,6 +29,14 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
+Preview **1.9.9a4** makes `co ai --harness antigravity` and REM's Antigravity runner accept a model and an effort
+that disagree, with the explicit effort winning, and lists each agy model once
+([#3809](https://github.com/openonion/connectonion/pull/3809)). [Preview notes](releases/1.9.9a4.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a4'
+```
+
 Preview **1.9.9a3** makes `co auth microsoft --read-only` work without an app of your own: read-only mail scopes on
 sign-in and refresh, never wider, an admin link that approves reading mail only, and a sign-in you can finish over SSH
 ([#3815](https://github.com/openonion/connectonion/pull/3815), [#3817](https://github.com/openonion/connectonion/pull/3817)). [Preview notes](releases/1.9.9a3.md).
