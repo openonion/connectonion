@@ -400,7 +400,16 @@ Stable remains 1.8.3; this does not authorize final 1.8.4 or cloud provisioning.
 See [1.8.4a2 notes](docs/releases/1.8.4a2.md) and the
 [local acceptance record](docs/acceptance/1.8.4-live-followup/README.md).
 
-## Current Version: 1.9.9a3
+## Current Version: 1.9.9a4
+
+Preview 1.9.9a4 lets an explicit effort win over the effort in an Antigravity model's name: agy's names such as
+`gemini-4-hydrogen-high` are one model at one effort, and agy refuses the name with a different `--effort`, which REM
+sent whenever a level's model and effort disagreed. REM's model picker now lists `gemini-4-hydrogen` once and the effort
+is chosen on its own. Stable stays 1.9.8. See the [preview notes](docs/releases/1.9.9a4.md).
+
+- 1.9.9a4 (Antigravity model names and effort, #3809).
+
+## Previous preview: 1.9.9a3
 
 Preview 1.9.9a3 makes `co auth microsoft --read-only` work through OpenOnion's own Microsoft app, with no app of your
 own: the sign-in and every refresh ask for exactly the read-only mail scopes and refuse a wider token, a refused sign-in
