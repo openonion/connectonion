@@ -181,7 +181,7 @@ def old_host(startup):
     interpreter it runs under (another install's, when it is not this one's)."""
     started = []
 
-    def run(version="0.0.1", python=sys.executable, deaf=False, install=None):
+    def run(version="0.0.1", python=sys.executable, deaf=False, install=None, legacy=False):
         for _ in range(3):   # a port picked free can be taken before the stub binds it
             port = _free_port()
             args = [python, *(["-c", DEAF] if deaf else []), str(STUB), "owner", version,
@@ -189,10 +189,10 @@ def old_host(startup):
             if process := _stub(args, port):
                 break
         started.append(process)
-        # No "install": a record a 1.9.5 Host wrote, the one an owner has after the upgrade.
+        # Modern lifecycle tests must also identify the install on Python.app.
         write_json(startup / "rem-live-host.json", {"address": "owner", "pid": process.pid, "port": port,
                                                     "command": " ".join(args[1:]),
-                                                    **({"install": install} if install else {})})
+                                                    **({} if legacy else {"install": install or live_host._install()})})
         return process, port
     yield run
     for process in started:
@@ -277,6 +277,17 @@ def _other_interpreter(tmp_path):
     return str(other / "python")
 
 
+@pytest.mark.parametrize("exact", [True, False])
+def test_legacy_record_requires_exact_interpreter(old_host, startup, monkeypatch, exact):
+    process, _ = old_host(legacy=True)
+    saved = live_host.read_json(startup / "rem-live-host.json", {})
+    assert "install" not in saved
+    interpreter = sys.executable if exact else "/Other/Python.app/Contents/MacOS/Python"
+    command = f"{interpreter} {saved['command']}"
+    monkeypatch.setattr(live_host, "_command_line", lambda pid: command if pid == process.pid else None)
+    assert live_host._started_here(saved) is exact
+
+
 def test_a_record_naming_this_install_is_ours_whatever_ps_shows_as_the_interpreter(startup, old_host, tmp_path, monkeypatch):
     """Homebrew and python.org Pythons re-exec Python.app, so ps never shows sys.executable."""
     process, port = old_host(python=_other_interpreter(tmp_path), install=live_host._install())
@@ -317,7 +328,7 @@ def test_a_host_another_install_started_is_never_signalled_or_used(startup, old_
     other = tmp_path / "other-install" / "bin"
     other.mkdir(parents=True)
     (other / "python").symlink_to(sys.executable)
-    process, port = old_host(python=str(other / "python"))
+    process, port = old_host(python=str(other / "python"), legacy=True)
     for opening in (live_host.start, live_host.ensure_online):
         notice = opening("owner")
         assert isinstance(notice, live_host.Notice) and f"port {port} (pid {process.pid})" in notice
@@ -548,7 +559,7 @@ def test_a_turn_inside_the_old_host_that_runs_co_rem_open_does_not_stop_its_own_
                             env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2])})
     try:
         write_json(startup / "rem-live-host.json", {"address": "owner", "pid": host.pid, "port": port,
-                                                    "command": " ".join(args[1:])})
+                                                    "install": live_host._install(), "command": " ".join(args[1:])})
         output = host.communicate("recorded\n", timeout=30)[0]
         assert f"said: {live_host.BUSY}" in output, output
         assert host.returncode == 0            # it ran to the end: nothing stopped it
