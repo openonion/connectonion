@@ -124,23 +124,24 @@ def _snapshot(root: Path, remote: bool, expected: str, *, inbox: bool = False) -
     version = reader.reader_version(root)
     file = manifest["files"].get(name)
     row = manifest["rows"].get(build, {})
-    page = reader.REMOTE_PAGE if remote else name
     now = reader._now()
     behind = not file or reader._behind(row, version, now, build)
+    pending = behind or reader._unchecked(row, now)
+    if pending:
+        # A v1 read needs one projection. Legacy HTML also queues local details
+        # and an owner edit can invalidate a running pass. Polling does neither.
+        reader._spawn_refresh(root, [build])
     if behind:
-        reader._rebuild_stale(root, page, version, owner=True)
         # Stay on the selected local or remote publication. Never mix scopes.
         if not (file and (inbox or expected) and 0 <= now - row.get("built_at", 0) < 900):
             raise APIError(503, "preparing", "REM is preparing the reader. Try again shortly.")
-    elif reader._unchecked(row, now):
-        reader._rebuild_stale(root, page, version, owner=True)
     generation = hashlib.sha256(file.encode()).hexdigest()[:24]
     if expected and generation != expected:
         raise APIError(409, "stale", "Refresh the reader before loading this item.")
     path = reader._cache_dir() / file
     try:
         stat = path.lstat()
-        return _load(path, stat.st_mtime_ns, stat.st_ino), generation, behind
+        return _load(path, stat.st_mtime_ns, stat.st_ino), generation, pending
     except (OSError, ValueError):
         reader._replace(reader._cached(root, "invalid-" + build), file)
         reader._spawn_refresh(root, [build])
@@ -284,7 +285,7 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         # A token of these answers, so a client can tell an unchanged list from a new one.
         token = hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()[:24]
         return {**result, "generation": token, "as_of": now().isoformat()}
-    full, generation, behind = _snapshot(root, remote, validated.generation, inbox=name == "inbox")
+    full, generation, pending = _snapshot(root, remote, validated.generation, inbox=name == "inbox")
     if isinstance(validated, Inbox) and validated.known == generation:
         result = {"unchanged": True}
     elif name in ("inbox", "queue", "directory", "project_list", "bot_list", "brief", "questions", "lookup"):
@@ -298,7 +299,7 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         if type(validated) is Page:
             from .todo import tasks_about
             result["tasks"] = tasks_about(root, validated.record)
-    if behind and name == "inbox":
+    if pending and name == "inbox":
         result["refresh_pending"] = True
     if remote and name == "shell":
         result.pop("root", None)
