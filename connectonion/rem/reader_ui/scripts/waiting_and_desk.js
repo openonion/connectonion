@@ -129,7 +129,10 @@ function waitingMore(entry, detail) {
   const snooze = el("button", { type: "button", text: t("Snooze") });
   const menu = el("div", { class: "waiting-menu" }, [snooze, threadTagEditor(entry), el("a", { href: detail, text: t("Details →") })]);
   snooze.onclick = () => laterChooser(menu, until => () => bauCloseEntry(entry, true, "skipped", until));
+  const remove = el("button", { type: "button", text: t("Delete") });
+  remove.onclick = () => bauCloseEntry(entry, true, "ignored");
   more.appendChild(menu);
+  menu.insertBefore(remove, menu.children[1] || null);
   return more;
 }
 function waitingSubject(entry, title, detail) {
@@ -143,13 +146,14 @@ function waitingTitle(entry) {
   const level = entryPrivacyLevel(entry);
   return entry.row.headline + (level ? " [" + level + "]" : "");
 }
+function closeWaiting(entry, done, state = "done", home = false) {
+  if (home) return setDone(entry, done, state);
+  return bauCloseEntry(entry, done, state);
+}
 function waitingRow(entry, home = false) {
   const who = openCounterpart(entry), name = threadWho(who), done = openSessionDone.has(doneKey(entry));
   const detail = openHref({ dir: entry.t.dir, tag: "", item: openItemId(entry) });
   const draft = preparedReply(entry), until = entry.t.due ? dueLabel(entry.t) : age(entry.t.since);
-  const check = el("button", { type: "button", class: "waiting-check", ...(home ? snapshotWhy("This is an offline snapshot; open REM to mark it.") : {}), text: done ? t("Undo") : t("Done"),
-    "aria-label": t(done ? "Undo" : "Done") });
-  check.onclick = () => home ? setDone(entry, true) : bauCloseEntry(entry, !done);
   const title = waitingTitle(entry);
   const subject = waitingSubject(entry, title, detail);
   const task = rowTask(entry);
@@ -161,7 +165,7 @@ function waitingRow(entry, home = false) {
     if (panel.querySelector(".mail-review")) openTaskPanel(draft.subject, panel, action);
     else panel.querySelector(".mail-write")?.click();
   };
-  return el("li", { class: "waiting-row" + (done ? " checked" : ""), "data-path": who.path }, [
+  const row = el("li", { class: "waiting-row" + (done ? " checked" : ""), "data-path": who.path }, [
     avatar(name), el("div", { class: "waiting-copy" }, [el("a", { class: "waiting-name", href: href(who), text: name }), subject]),
     el("div", { class: "waiting-meta" }, [
       recheck ? el("span", { class: "waiting-state", "data-recheck": recheck.kind, text: t("Recheck") }) : null,
@@ -169,7 +173,14 @@ function waitingRow(entry, home = false) {
       el("span", { class: "waiting-age", text: entry.t.due ? until : until ? t("waiting {age}", { age: until }) : t("No due date") })]),
     action, REM.active_bots?.length && !done && !handed(task) ? el("div", {class: "waiting-handoff"},
       handChoices(entry, redrawKeepingScroll, el("span"), "task")) : null,
-    home && draft ? null : check, home && !liveHere() ? null : waitingMore(entry, detail)]);
+    home && !liveHere() ? null : waitingMore(entry, detail)]);
+  return dressTodoRow(row, {
+    done,
+    why: home ? snapshotWhy("This is an offline snapshot; open REM to mark it.") : {},
+    onComplete: () => closeWaiting(entry, true, "done", home),
+    onUndo: () => closeWaiting(entry, false, "done", home),
+    onDelete: () => closeWaiting(entry, true, "ignored", home)
+  });
 }
 function bauRenderDetail(main, current, visibleList, dir, tag) {
   const key = doneKey(current), idx = Math.max(0, visibleList.findIndex(e => doneKey(e) === key));
@@ -985,10 +996,16 @@ function todoNotes(todos) {
   return [failed, google].filter(Boolean);
 }
 function todoRow(task, today) {
-  return el("li", {class: "day-plan-item todo-item"}, [
+  const row = el("li", {class: "day-plan-item todo-item"}, [
     el("p", {class: "day-plan-when", text: t("To-do") + " — " + todoDue(task, today)}),
     el("p", {class: "day-plan-text", title: task.title, text: task.title}),
     task.list ? el("p", {class: "todo-list-name", text: t("List: {list}", {list: task.list})}) : null]);
+  return dressTodoRow(row, {
+    done: false,
+    onComplete: () => closeMicrosoftTodo(task, "done"),
+    onUndo: () => closeMicrosoftTodo(task, "open"),
+    onDelete: () => closeMicrosoftTodo(task, "deleted")
+  });
 }
 Object.assign(UI.zh, {
   "Questions for you": "等你回答",
@@ -999,11 +1016,13 @@ Object.assign(UI.zh, {
   "Could not save the answer. Try again.": "回答未保存，请重试。"
 });
 function taskQuestionRow(card, {compact = false, answered} = {}) {
+  const close = state => closeTaskCard(card, state);
   if (card.draft) {
     const draft = REM.drafts?.find(d => d.id === card.draft.id && d.version === card.draft.version);
-    return el("li", {class:"task-question"}, [el("strong", {text:card.title}),
+    const row = el("li", {class:"task-question"}, [el("strong", {text:card.title}),
       el("p", {text:card.question}), editableMail(draft) ? mailReview(draft, answered)
         : el("p", {text: draft && ["sent","held"].includes(draft.status) ? approvalStatus(REM.approval_pending?.find(i => i.draft_id === draft.id && i.version === draft.version) || draft) : t("Draft unavailable")})]);
+    return dressTodoRow(row, { done: false, onComplete: () => close("done"), onUndo: () => close("open"), onDelete: () => close("deleted") });
   }
   const status = el("p", { role: "status", tabindex: "-1" });
   const choices = el("div", { class: "task-question-choices" });
@@ -1039,7 +1058,8 @@ function taskQuestionRow(card, {compact = false, answered} = {}) {
     };
     choices.append(button);
   }
-  return item;
+  if (compact) return item;
+  return dressTodoRow(item, { done: false, onComplete: () => close("done"), onUndo: () => close("open"), onDelete: () => close("deleted") });
 }
 function taskQuestionSection(cards = REM.task_questions || []) {
   if (REM.shared || !cards.length) return null;
@@ -1054,7 +1074,8 @@ function todoSection() {
   if (!todos || REM.shared) return null;
   const today = calendarDay(REM.as_of), notes = todoNotes(todos);
   // Overdue first, then by due day; the ones with no date last.
-  const tasks = [...todos.tasks].sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
+  const tasks = [...todos.tasks].filter(task => !todoMarkClosed("ms:" + task.id))
+    .sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999"));
   if (!tasks.length && !notes.length && !todos.read_at) return null;
   // One statement when nothing is listed (#3085: "no open to-dos" stood over "a task list was not read", a false
   // empty). "No open to-dos" is said only when every connected list was read and none holds one; with a list

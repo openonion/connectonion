@@ -3693,6 +3693,7 @@ def _rail(language, room=2000, active='skills', filled=True):
     return _run_reader_js('\n'.join([
         'Object.assign(UI, {en: ' + english + ', zh: ' + chinese + '}); uiLanguage = ' + json.dumps(language) + ';',
         read_part('scripts/dismiss_control.js'), labels, re.search(r'function label\(.*', page)[0], re.search(r'function memoryCategories\(.*', page)[0],
+        _reader_function("todoMarkClosed"),
         _reader_function("connectionTasks"),
         # renderRail names the header's language button too: the page's own function, not a stand-in.
         re.search(r'function renderLangToggle\(.*?\n\}', page, re.S)[0],
@@ -3851,8 +3852,11 @@ def test_agenda_counts_the_calendars_it_read_and_left_out_in_a_sentence():
 
 
 def _todo_section(todos, shared=False):
-    return _run_reader_js(_reader_function('todoDue') + _reader_function('todoNotes') + _reader_function('todoRow') + _reader_function('todoSection')
-        + '\nconst REM = ' + json.dumps({'todos': todos, 'as_of': '2026-11-17T09:00:00Z', 'shared': shared}) + ';'
+    helpers = ''.join(_reader_function(name) for name in
+                      ('todoDue', 'todoNotes', 'todoCircle', 'todoDeleteButton', 'bindTodoSwipe', 'dressTodoRow',
+                       'todoMarkClosed', 'todoRow', 'todoSection'))
+    return _run_reader_js(helpers
+        + '\nconst REM = ' + json.dumps({'todos': todos, 'as_of': '2026-11-17T09:00:00Z', 'shared': shared, 'todo_marks': {}}) + ';'
         + r'''const el = (tag, attrs = {}, children = []) => ({tag, ...attrs, children});
         const calendarDay = at => at.slice(0, 10), calendarDate = day => day, fmtTime = at => at.slice(0, 10);
         const words = node => node == null ? [] : typeof node === 'string' ? [node] : [node.text, ...(node.children || []).flatMap(words)].filter(Boolean);
@@ -3870,10 +3874,10 @@ def test_today_lists_to_dos_in_words_overdue_first_apart_from_events():
     assert section['label'] == 'To-dos'
     assert section['words'] == [
         'To-dos',
-        'To-do — overdue since 2026-11-12', 'Post the old invoice', 'List: Tasks',
-        'To-do — due today', 'Call the glazier', 'List: Workshop',
-        'To-do — due 2026-11-20', 'Renew the harbour permit', 'List: Tasks',
-        'To-do — no due date', 'Order lantern glass', 'List: Workshop',
+        'To-do — overdue since 2026-11-12', 'Post the old invoice', 'List: Tasks', 'Delete',
+        'To-do — due today', 'Call the glazier', 'List: Workshop', 'Delete',
+        'To-do — due 2026-11-20', 'Renew the harbour permit', 'List: Tasks', 'Delete',
+        'To-do — no due date', 'Order lantern glass', 'List: Workshop', 'Delete',
         'Google Tasks are not read: Google must be reconnected with access to tasks.']
 
 

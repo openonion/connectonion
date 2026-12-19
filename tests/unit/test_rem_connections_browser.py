@@ -32,6 +32,7 @@ def waiting_views(payload):
       const whyNotes = list, sentNote = noop, todayCrumb = noop, waitingVisible = always, waitingOnYou = always;
       const inBacklog = noop, waitingEntries = entries => entries.filter(waitingOnYou), newestWaiting = noop, isDone = noop, answered = noop, agentBusy = noop;
       const openSessionDone = new Set(), doneKey = noop, waitingRow = () => '<li>Thread</li>';
+      const dressTodoRow = row => row, todoMarkClosed = () => false;
       const agendaEntries = list, agOnDay = list, agToday = noop, calendarDay = noop, agTime = noop, fmtTime = noop;
       const todayCal = {}, homeMeetings = noop, homeNightResults = noop, weekChanges = list;
       const railPlace = x => x, railPlaces = () => [['open']], railCell = (...args) => args.at(-1);

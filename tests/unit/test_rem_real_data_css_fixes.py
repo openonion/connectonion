@@ -397,7 +397,7 @@ def test_p1_bug12_15_28_specificity_dark_slab_contrast_and_micro_polish(browser_
         page.evaluate(JS_CONTRAST_HELPERS, isolated_context=False)
         # Checking a row keeps it in place and exposes Undo, even under the pointer.
         page.goto(html_path.as_uri() + "#view=open")
-        page.locator(".quiet-todo .waiting-check").first.click()
+        page.locator(".quiet-todo .waiting-row .waiting-check").first.click()
         done_row = page.locator(".waiting-row.checked")
         done_row.hover()
         assert done_row.get_by_role("button", name="Undo").is_visible()

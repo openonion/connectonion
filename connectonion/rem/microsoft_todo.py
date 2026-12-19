@@ -93,6 +93,9 @@ def read(root) -> dict | None:
     if saved is None:
         return None
     error = saved.get('error')
-    return {'tasks': saved.get('tasks', []), 'read_at': saved.get('read_at', ''), 'google': saved.get('google'),
+    from .todo_marks import marked_ids
+    hidden = marked_ids(root, 'ms')
+    tasks = [task for task in saved.get('tasks', []) if task.get('id') not in hidden]
+    return {'tasks': tasks, 'read_at': saved.get('read_at', ''), 'google': saved.get('google'),
             'error': error and {'at': error['at'], 'reason': PHRASES.get(error['reason'], 'a fault in REM'),
                                 'error': error.get('error', '')}}

@@ -407,7 +407,7 @@ const UI = {
     "legal entity": "法律主体",
     "your contacts": "你的联系人",
     "All {n} changes →": "查看全部 {n} 项变化 →",
-    "Mark done": "标为完成",
+    "Mark done": "标为完成", "Delete": "删除", "Deleted": "已删除",
     "Needs you": "等你处理",
     "Reply in {channel}": "在 {channel} 里回复",
     "Follow up in {channel}": "在 {channel} 里跟进",
