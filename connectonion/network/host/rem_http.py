@@ -447,7 +447,7 @@ async def _action(scope, receive, send, root, headers, routes):
         await _reply(send, 415, "application/json required")
         return
     try:
-        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] == "/rem/draft" else 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
+        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] == "/rem/draft" else 65536 if scope["path"] in ("/rem/task-choice", "/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
     except (ValueError, UnicodeDecodeError):
         await _reply(send, 400, json.dumps({"error": "Invalid JSON"}), "application/json")
         return

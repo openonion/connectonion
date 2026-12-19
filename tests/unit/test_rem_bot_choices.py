@@ -73,7 +73,8 @@ def test_local_question_without_bot_route_is_not_a_reply_target(choice):
     assert [c["task"] for c in task_questions.bot_choices(root)] == [original["task"]]
 
 
-def test_loopback_choices_require_owner_cookie_and_answer_same_session(choice):
+@pytest.mark.parametrize("written", [False, True])
+def test_loopback_choices_require_owner_cookie_and_answer_same_session(choice, written):
     import json
 
     from connectonion.network.host.rem_http import handle_rem_http
@@ -102,11 +103,15 @@ def test_loopback_choices_require_owner_cookie_and_answer_same_session(choice):
         return replies[0]["status"], replies[1]["body"]
 
     body = dict(task=card["task"], revision=card["revision"], option="Tue")
+    if written:
+        body.pop("option")
+        body["reply"] = "界" * 1365 + "!"
     assert exchange(owner=False)[0] == exchange(body, owner=False)[0] == 401
     assert json.loads(exchange()[1])["choices"][0]["task"] == card["task"]
     assert json.loads(exchange(body)[1])["accepted"]
     assert exchange(body)[0] == 409
-    assert calls == [("bot-code", "Tue")]
+    expected = f"Task {card['task']}\nQuestion: When?\nReply: {body['reply']}" if written else "Tue"
+    assert calls == [("bot-code", expected)]
 
 
 def test_signed_conversation_post_requires_admin_and_valid_bot(choice):
