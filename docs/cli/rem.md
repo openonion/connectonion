@@ -43,7 +43,10 @@ co rem --root /path/to/notebook-copy task migrate --sqlite --write
 co rem --root /path/to/notebook-copy task verify
 ```
 
-After activation, Task changes go to `notebook.db`. Use `co rem task get
+After activation, Task changes go to `notebook.db`. REM publishes read-only
+copies under `markdown/tasks/` after commit. To rebuild them on an active
+SQLite notebook, repeat the same migration command with `--write`.
+The original `tasks/` files stay unchanged. Use `co rem task get
 TASK_ID` to read one record, `co rem task schema` and `co rem task put` for
 explicit JSON events, and `co rem task export DIRECTORY` to recover Markdown
 in a new folder. `co rem task backup FILE` takes a checked SQLite snapshot.

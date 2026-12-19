@@ -129,3 +129,45 @@ def test_signed_conversation_post_requires_admin_and_valid_bot(choice):
     assert not send('bots/missing')['ok']
     assert send('bots/code')['result']['sent']
     assert calls == [('bot-code', 'Follow up')]
+
+
+def test_owner_json_round_trip_across_sqlite_cutover(choice):
+    """A paired client can read details and answer without ever loading the HTML reader."""
+    from test_rem_oip import request
+    from connectonion.rem import task_db
+
+    root, original = choice
+
+    def read(resource):
+        frame = request(root, op="reader", version=1, resource=resource, params={})
+        assert frame["ok"] and "html" not in frame
+        return frame["result"]
+
+    before = read("todo")
+    card, = before["cards"]
+    assert card["question"] == "When?" and card["options"] == ["Mon", "Tue"]
+    assert card["task"] == original["task"]
+    assert read("history")["items"] == []
+    task_db.migrate(root, write=True)
+    after = read("todo")
+    assert after["cards"] == before["cards"] and after["generation"] == before["generation"]
+    assert not request(root, address="visitor", op="reader", version=1, resource="todo")["ok"]
+
+    sent, calls = [], []
+
+    async def capture(reply):
+        sent.append(reply)
+
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda who: who == "owner"),
+                  ensure_bot_owner=lambda sid: "owner",
+                  bot_turn=lambda sid, text, **kw: calls.append((sid, text)))
+    conn = dict(authenticated=True, signed_commands=True, agent_address="owner")
+    answer = dict(task=card["task"], revision=card["revision"], option="Tue")
+    frame = dict(type="REM_TASK_ANSWER", request_id="r1", choice=answer)
+    asyncio.run(rem.handle_rem_answer(frame, capture, conn, routes))
+    assert sent[0]["ok"] and calls == [("bot-code", "Tue")]
+    assert read("todo")["cards"] == []
+    item, = read("history")["items"]
+    assert (item["card"], item["answer"]) == (card["id"], "Tue")
+    copy = root / "markdown" / "tasks" / (card["task"] + ".md")
+    assert task_records.parse(copy.read_text(encoding="utf-8"))["asking"] is None
