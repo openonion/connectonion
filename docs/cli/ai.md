@@ -395,8 +395,12 @@ call is made.
 ```bash
 curl -fsSL https://antigravity.google/cli/install.sh | bash
 agy login                     # Google sign-in; agy login --no-browser prints a URL instead
-co ai --harness antigravity -m gemini-4-hydrogen-medium "/my-skill do the thing"
+co ai --harness antigravity -m gemini-4-hydrogen --effort high "/my-skill do the thing"
 ```
+
+agy's model names carry an effort: `gemini-4-hydrogen-low`, `-medium`, `-high`
+and `-xhigh` are one model at four efforts. `-m gemini-4-hydrogen-high` alone
+works too; when `--effort` is also given, `--effort` wins.
 
 The turn runs in the current directory with `agy --mode auto`, so it can run
 shell commands without asking: nobody is there to answer in print mode.

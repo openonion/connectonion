@@ -306,3 +306,33 @@ def test_ctrl_c_ends_a_streaming_agy_too(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         agy._run_antigravity("hi", ".", timeout=60, on_activity=interrupt)
     assert process.killed
+
+
+def test_an_explicit_effort_wins_over_the_models_own_suffix(monkeypatch):
+    # agy refuses gemini-4-hydrogen-high with --effort low ("conflicts").
+    seen = {}
+    _popen(monkeypatch, _Process(stdout=json.dumps({"status": "SUCCESS", "response": "ok"})), seen)
+    harness_mod.run("antigravity", "do it", "gemini-4-hydrogen-high", effort="low")
+    cmd = seen["cmd"]
+    assert (cmd[cmd.index("--model") + 1], cmd[cmd.index("--effort") + 1]) == ("gemini-4-hydrogen", "low")
+
+
+def test_without_effort_the_suffixed_name_goes_through_whole(monkeypatch):
+    seen = {}
+    _popen(monkeypatch, _Process(stdout=json.dumps({"status": "SUCCESS", "response": "ok"})), seen)
+    harness_mod.run("antigravity", "do it", "gemini-4-hydrogen-high")
+    assert seen["cmd"][seen["cmd"].index("--model") + 1] == "gemini-4-hydrogen-high"
+
+
+def test_split_effort_only_takes_an_effort_word_off_the_end():
+    assert agy.split_effort("gemini-4-hydrogen-xhigh") == ("gemini-4-hydrogen", "xhigh")
+    assert agy.split_effort("gemini-4-flash-lite") == ("gemini-4-flash-lite", "")
+    assert agy.split_effort("high") == ("high", "")
+
+
+def test_models_lists_each_model_once_without_its_efforts(monkeypatch):
+    listing = "gemini-4-hydrogen-high\ngemini-4-hydrogen-xhigh\ngemini-4-hydrogen-medium\ngemini-4-hydrogen-low\n"
+    monkeypatch.setattr(agy, "installed", lambda: True)
+    monkeypatch.setattr(agy.subprocess, "run",
+                        lambda *a, **k: agy.subprocess.CompletedProcess(a, 0, stdout=listing, stderr=""))
+    assert agy.models() == ["gemini-4-hydrogen"]
