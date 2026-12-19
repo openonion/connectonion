@@ -559,6 +559,44 @@ class TestOutlookListInbox:
                 'unread': True
             }]
 
+    @patch('connectonion.useful_tools.outlook.httpx')
+    def test_list_sent_returns_dicts(self, mock_httpx):
+        """Sent Items come back as dicts, with the recipient instead of a sender."""
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            'value': [{
+                'id': 'sent-1',
+                'subject': '[CO-NODE] laptop (0xabc1...def2)',
+                'sentDateTime': '2026-12-13T00:00:00Z',
+                'bodyPreview': 'node report',
+                'toRecipients': [{'emailAddress': {'address': 'me@example.com'}}],
+            }]
+        }
+        mock_httpx.request.return_value = mock_response
+
+        with patch.dict(os.environ, {
+            "MICROSOFT_SCOPES": "Mail.Read,Mail.Send",
+            "MICROSOFT_ACCESS_TOKEN": "test-token",
+            "MICROSOFT_REFRESH_TOKEN": "test-refresh",
+            "MICROSOFT_TOKEN_EXPIRES_AT": "2099-12-31T23:59:59Z"
+        }, clear=False):
+            from connectonion.useful_tools.outlook import Outlook
+            sent = Outlook().list_sent(last=5)
+
+        assert sent == [{
+            'id': 'sent-1',
+            'from': '',
+            'subject': '[CO-NODE] laptop (0xabc1...def2)',
+            'date': '2026-12-13T00:00:00Z',
+            'to': 'me@example.com',
+            'snippet': 'node report',
+            'unread': False,
+        }]
+        called = mock_httpx.request.call_args
+        assert called.kwargs["headers"]["Prefer"] == 'IdType="ImmutableId"'
+        assert "/sentitems/" in called.args[1]
+
 
 class TestOutlookRetriesOnlyWhatIsSafeToRepeat:
     """A 504 from Graph's gateway can arrive after the mailbox already sent the
