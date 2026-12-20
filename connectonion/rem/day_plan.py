@@ -22,6 +22,22 @@ _DUE_EN_TIME = re.compile(r'\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b', re.I)
 _DUE_ZH_TIME = re.compile(r'(上午|早上|早晨|中午|下午|晚上|傍晚)\s*(\d{1,2})\s*(?:[:：](\d{2})|点(半|\d{1,2}分?)?)')
 
 
+
+def _to_you(text: str) -> str:
+    """A page names the owner "the user"; a line written to the owner says "you".
+
+    `co rem status` printed "Tamara asked the user to remove personal items" (#3864).
+    The reader already turns page lines into the second person; this does the same
+    for the two shapes a proposal takes: someone asked the user, and the user owes.
+    """
+    text = re.sub(r"^The user owes\b", "You owe", text)
+    text = re.sub(r"^The user (?=\w+ed\b)", "You ", text)   # a past tense reads the same: asked, promised
+    text = re.sub(r"^The user's\b", "Your", text)
+    text = re.sub(r"(?<=\S )the user's\b", "your", text)
+    # Only after a word that takes a person: "the user manual" is a thing, not the owner.
+    return re.sub(r"\b(asked|told|reminded|invited|emailed|thanked|sent|gave|owes|with|for|from|to|on) the user\b(?! (?:manual|guide|interface|account|name|id)\b)",
+                  r"\1 you", text)
+
 def _parse_clock(hour_s, minute_s=None, mer_s=None, zh_part=None, zh_min=None):
     hour = int(hour_s)
     if zh_min == '半':
@@ -322,7 +338,7 @@ def text(plan, today):
             lines.append(_event_text(row))
         else:
             when = (row['time'] + '–' + row['end_time']) if row['time'] else row['placement']
-            lines.append(' — '.join(part for part in [when, 'Proposed: ' + row['text'], row['reason'], row['record']] if part))
+            lines.append(' — '.join(part for part in [when, 'Proposed: ' + _to_you(row['text']), row['reason'], row['record']] if part))
     tomorrow = next((d for d in plan['days'] if d['date'] == (date.fromisoformat(today) + timedelta(days=1)).isoformat()), None)
     events = [row for row in (tomorrow or {}).get('items', []) if row['kind'] == 'event']
     if events:
