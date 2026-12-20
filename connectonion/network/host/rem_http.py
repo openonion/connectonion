@@ -1,6 +1,6 @@
 """The owner's live co rem on this computer: GET /rem and POST /rem/translate.
 
-`co rem open` opens http://127.0.0.1:<port>/rem?token=<t>. /rem and
+`co rem open` opens http://127.0.0.1:<port>/rem?token=<t>. /rem, /rem/start.json and
 /rem/data.json answer from the pages saved outside the notebook (reader.py,
 `cached_page`); /rem/version tells the open page when a newer one has landed.
 The token is the secret in the Host's identity directory (`rem-reader-token`, mode 600), so
@@ -185,16 +185,13 @@ async def handle_rem_http(scope, receive, send, routes):
         from ...rem.task_questions import bot_choices
         cards = await asyncio.to_thread(bot_choices, root)
         await _reply(send, 200, json.dumps({"choices": cards}), "application/json")
-    elif scope["method"] == "GET" and scope["path"] in ("/rem", "/rem/data.json"):
+    elif scope["method"] == "GET" and scope["path"] in ("/rem", "/rem/data.json", "/rem/start.json"):
         from ...rem.reader import cached_page
         # The saved page at once; a stale one is rebuilt by a detached process
         # and the open page reloads when /rem/version names a newer render.
         ACTIVE_READER_SEEN[str(root)] = time.monotonic()
-        name = "live.html" if scope["path"] == "/rem" else "data.json"
+        name = "live.html" if scope["path"] == "/rem" else scope["path"].split("/")[-1]
         page, _ = await asyncio.to_thread(cached_page, root, name)
-        if name == "live.html":
-            from ...rem.reader_assets import browser_document
-            page = await asyncio.to_thread(browser_document, page)
         await _reply(send, 200, page, "text/html" if name == "live.html" else "application/json",
                      accept_encoding=headers.get("accept-encoding", ""))
     elif scope["method"] == "GET" and scope["path"].startswith("/rem/ui/"):

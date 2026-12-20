@@ -1009,6 +1009,11 @@ def _live_data(today: dict) -> dict:
     return {**today, "records": records, "source_context": sources, "reviews": reviews[:1]}
 
 
+def _live_payload(full: dict) -> dict:
+    return {**_live_data(full), "live": True, "live_link": "", "deferred_details": True,
+            "detail_url": "/rem/data.json", "graph_3d": GRAPH_3D_URL, "page_query": False}
+
+
 def _page(full: dict, *, live: bool, compact: bool = False, query_pages: bool = False) -> str:
     shell = _live_data(full) if live else _today_data(full)
     from .live_host import live_link
@@ -1116,7 +1121,7 @@ def write_reader(root: Path) -> Path:
 # details, and every open did it again. Three builds, each keyed by reader_version:
 # "live" is the fast Today shell; "full" is its lazy JSON; "file" is the explicit
 # offline snapshot. A build runs once at a time, in a detached process.
-BUILDS = {"live.html": "live", "data.json": "full", "file.html": "file", SHARED_PAGE: "shared", REMOTE_PAGE: "remote"}
+BUILDS = {"start.json": "live", "live.html": "live", "data.json": "full", "file.html": "file", SHARED_PAGE: "shared", REMOTE_PAGE: "remote"}
 # A rebuild costs ~100 s of CPU on a real notebook under load, and a night run
 # keeps writing: at most one per interval unless the owner acted. Each interval
 # the background build walks the notebook (~17 s of stat calls, never on the
@@ -1126,7 +1131,7 @@ REBUILD_INTERVAL = 600
 STALE_SCHEDULE_SECONDS = 3600
 STALE_LIVE_SECONDS = 1800
 # The live page asks for its details as soon as it loads, so it keeps both current.
-NEEDS = {"live.html": ("live", "full"), "data.json": ("full",), "file.html": ("file",), SHARED_PAGE: ("shared",),
+NEEDS = {"start.json": ("live", "full"), "live.html": ("live", "full"), "data.json": ("full",), "file.html": ("file",), SHARED_PAGE: ("shared",),
          REMOTE_PAGE: ("remote", "full")}
 LOG_LINES = 200
 # Only with no saved page at all is one rendered while the owner waits, and then
@@ -1274,7 +1279,8 @@ def _render(root: Path, build: str, as_of: str | None = None) -> tuple[dict, str
     full = snapshot(root, local=True, today=True) if build == "live" else snapshot(root, local=build not in ("remote", "shared"))
     full["as_of"] = as_of or full["as_of"]
     if build == "live":
-        texts = {"live.html": _page(full, live=True)}
+        from .reader_assets import publication
+        texts = publication(full)
     elif build == "full":
         texts = {"data.json": json.dumps(full, ensure_ascii=False, default=str)}
     elif build == "shared":
@@ -1350,7 +1356,7 @@ def _outgoing() -> bool:
 
 def _reader_install():
     from .reader_template import part_stamp, ui_parts
-    fingerprint = hashlib.sha256(json.dumps(part_stamp(ui_parts())).encode()).hexdigest()
+    fingerprint = hashlib.sha256(json.dumps(part_stamp((*ui_parts(), Path(__file__).with_name("reader_assets.py")))).encode()).hexdigest()
     return [_release(), fingerprint]
 
 
@@ -1446,7 +1452,7 @@ def refresh(root: Path, builds=("live", "full")) -> bool:
 
 def _pending_builds(root: Path) -> list[str]:
     """Only explicitly requested builds wait behind the current worker."""
-    return [build for build in BUILDS.values() if _cached(root, f"pending-{build}").is_file()]
+    return [build for build in dict.fromkeys(BUILDS.values()) if _cached(root, f"pending-{build}").is_file()]
 
 
 def _refresh_once(root: Path, builds):
@@ -1457,7 +1463,7 @@ def _refresh_once(root: Path, builds):
         from .store import prepare_reader_index
         index_rebuilt = prepare_reader_index(root)
         pending = _pending_builds(root)
-        wanted = [build for build in BUILDS.values() if build in builds or build in pending]
+        wanted = [build for build in dict.fromkeys(BUILDS.values()) if build in builds or build in pending]
         for build in pending:
             _cached(root, f"pending-{build}").unlink()
         for _ in range(3):

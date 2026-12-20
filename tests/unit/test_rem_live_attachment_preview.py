@@ -254,7 +254,7 @@ def test_owner_changes_and_live_refreshes_never_build_file_html(notebook, monkey
     monkeypatch.setattr(reader, "snapshot", lambda *args, **kwargs: {"as_of": "now"})
     monkeypatch.setattr(reader, "_page", lambda *args, **kwargs: "HTML")
     monkeypatch.setattr(reader, "_today_data", lambda data: data)
-    assert set(reader._render(notebook, "live")[0]) == {"live.html"}
+    assert set(reader._render(notebook, "live")[0]) == {"live.html", "start.json"}
     assert set(reader._render(notebook, "full")[0]) == {"data.json"}
     assert set(reader._render(notebook, "file")[0]) == {"file.html"}
 
