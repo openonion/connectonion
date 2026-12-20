@@ -82,6 +82,14 @@ async def handle_rem_read(data, send_msg, conn, routes):
             response["error"] = "co rem is available only to the Host owner"
         elif root is None or not root.is_dir():
             response["error"] = "co rem is not available on this Host"
+        elif data.get("op") == "bot_file":
+            from ....rem.files import RemError
+            from ..rem_http import bot_file
+            try:
+                file = await asyncio.to_thread(bot_file, routes, data.get("bot"), data.get("id"))
+                response.update(ok=True, result=file)
+            except (RemError, ValueError, OSError):
+                response["error"] = "File unavailable"
         elif data.get("op") == "bot_session":
             from ....rem.files import RemError
             try:

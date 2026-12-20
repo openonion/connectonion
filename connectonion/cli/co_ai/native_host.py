@@ -86,12 +86,12 @@ class _NativeHostAgent(Agent):
         steerable = self.provider == 'codex' and hasattr(self, 'bot_card') and self.io is not None
         if steerable:
             self.io.open_runtime_inputs()
-        text = self._run_native(self._runtime_prompt(thread), thread)
+        text = self._run_native(self.current_session['user_prompt'], thread)
         while steerable and (pending := self.io.finish_runtime_inputs()):
             for message in pending:
                 self.record_bot_input(message)
                 thread = self._native_thread()
-                text = self._run_native(self._runtime_prompt(thread, message['prompt']), thread)
+                text = self._run_native(message['prompt'], thread)
         self._invoke_events('after_iteration')
         return text, 'natural'
 
@@ -101,25 +101,53 @@ class _NativeHostAgent(Agent):
                             'runtime_input': True, 'turn': self.current_session['turn']})
 
     def _run_native(self, prompt, thread):
+        from ...rem.bot_files import output_folder
+        with output_folder(hasattr(self, 'bot_card')) as folder:
+            if folder:
+                prompt = (f'REM output folder: {json.dumps(str(folder))}\n'
+                          'Only when returning files, write final copies directly there for this reply. '
+                          'No links or subfolders. Up to 5 files and 3 MB total. Mention file names only, '
+                          'never the temporary path. Do not send externally.\n\n' + prompt)
+            elif hasattr(self, 'bot_card'):
+                prompt = 'File delivery unavailable this turn. Reply in text only.\n\n' + prompt
+            return self._finish_native(self._runtime_prompt(thread, prompt), thread, folder)
+
+    def _finish_native(self, prompt, thread, folder):
+        from ...rem.bot_files import capture
+        from ...rem.files import RemError
+        files = []
         result = self.execute_tool(self.tool, {
             'prompt': prompt, 'model': self.native_model, 'session_id': thread,
         })
         if result['status'] != 'success':
             text = self._failure_reply(_provider_error(result['result']))
         else:
-            text = self._completed_text(result['result'])
+            text = self._completed_text(result['result'], allow_blank=folder is not None)
             if hasattr(self, 'bot_card'):
                 self.current_session['bot_card_rev'] = self.bot_card[1]
-        self.current_session['messages'].append({'role': 'assistant', 'content': text, 'id': self._next_trace_id()})
+            if folder:
+                text = text.replace(str(folder), '[REM]')
+                try:
+                    files = capture(self.bot_card[3], folder)
+                except (RemError, OSError):
+                    text += '\n\nREM could not attach these files. Retry with up to 5 regular files (3 MB total).'
+        if not text:
+            if not files:
+                raise RuntimeError(f'{self.name} did not return a completed text answer')
+            text = '📎 ' + ', '.join(item['name'] for item in files)
+        message = {'role': 'assistant', 'content': text, 'id': self._next_trace_id()}
+        if files:
+            message['rem_files'] = files
+        self.current_session['messages'].append(message)
         return text
 
-    def _completed_text(self, raw) -> str:
+    def _completed_text(self, raw, *, allow_blank=False) -> str:
         try:
             answer = json.loads(raw)
         except (ValueError, TypeError):
             raise RuntimeError(f'{self.name} returned an invalid result') from None
         text = self._answer_text(answer) if isinstance(answer, dict) else None
-        if not text:
+        if text is None or (not text and not allow_blank):
             raise RuntimeError(f'{self.name} did not return a completed text answer')
         return text
 
@@ -197,7 +225,8 @@ class NativeCodexHostAgent(_NativeHostAgent):
 
     def _answer_text(self, answer: dict) -> str | None:
         if (answer.get('error') or answer.get('exit_code') not in (None, 0)
-                or answer.get('status') == 'cancelled' or not isinstance(answer.get('last_message'), str)):
+                or answer.get('status') not in (None, '', 'completed', 'success', 'ok')
+                or not isinstance(answer.get('last_message'), str)):
             return None
         return answer['last_message'].strip() and answer['last_message']
 

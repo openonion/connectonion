@@ -262,7 +262,9 @@ def session_view(record, running=False) -> dict:
     """What a Bot's page shows: its one session as a chat (#3726 D8, D9). The owner's and the Bot's own words in order,
     each run's steps beside the reply they led to; the system prompt and internal reminders stay out."""
     session = (record.session if record else None) or {}
-    messages = [{"role": m["role"], "text": m["content"]} for m in session.get("messages", [])
+    from .bot_files import visible
+    messages = [{"role": m["role"], "text": m["content"], **({"files": files} if (files := visible(m)) else {})}
+                for m in session.get("messages", [])
                 if m.get("role") in ("user", "assistant") and not m.get("internal")
                 and isinstance(m.get("content"), str) and m["content"].strip()]
     steps = {}
