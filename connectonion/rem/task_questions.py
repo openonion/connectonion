@@ -184,6 +184,10 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
             if chat:
                 return None
             raise RemError("This question has changed or already been answered. Refresh Today.")
+        from .delegated_decision import instance_matches, question_instance
+        instance = question_instance(task, card["q"])
+        if instance and not instance_matches(root, card["bot"], instance):
+            raise RemError("The original Bot is no longer available.")
         if choice_only and (not is_bot_choice(card) or (card["session"] and not ensure_owner)):
             raise RemError("Open this question on the Host.")
         if custom and (not choice_only or not card["session"] or chat):
@@ -216,6 +220,8 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
                     f"Task {task_id}\nQuestion: {card['question']}\nReply: {option}" if custom else option
                 )
                 work["continuation"]["bot_session"] = card["session"]
+                if instance:
+                    work["continuation"]["answer_instance"] = instance
             run = tasks.reserve(root, work, bot=card["bot"])
             fields["receipt"] = run["id"]
         task["history"].append(task_records._history_line(at, "owner", "answer", fields))

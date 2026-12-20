@@ -49,6 +49,8 @@ def inspect(root, task, storage, registry, host):
     # queued for delivery to a busy Bot.
     for path in state_path(root, "tasks").glob("do-*/receipt.json"):
         run = read_json(path, {})
+        if run.get("decision_task") == task["id"] and run.get("answer_instance") and run.get("result") != "handed":
+            return _blocked("busy" if run.get("result") == "queued" else "unverified")
         if (run.get("bot_session") == sid or run.get("decision_task") == task["id"]) and (
                 run.get("result") in ("queued", "starting", "running")):
             return _blocked("busy")

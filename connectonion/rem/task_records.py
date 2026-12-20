@@ -256,7 +256,6 @@ def ask(root: Path, task_id: str, who: str, text: str, *, options=(), from_: str
     """
     with maintenance_lock(root):
         task = read(root, task_id)
-        q = _next_q(task['history'])
         draft = {}
         if draft_id:
             from . import drafts
@@ -264,10 +263,16 @@ def ask(root: Path, task_id: str, who: str, text: str, *, options=(), from_: str
             if saved.get('channel', 'mail') != 'mail' or saved.get('status') != 'prepared':
                 raise RemError('This email is not ready for review.')
             draft = {'draft_id': draft_id, 'version': saved['version']}
-        task['history'].append(_history_line(at, who, 'ask', {**draft,
-            'q': q, 'from': from_ or None, 'text': text, 'options': json.dumps(list(options), ensure_ascii=False)}))
-        _save(root, task)
-    return f'{task_id}#{q}'
+        return _ask_locked(root, task, who, text, options, from_, at, draft)
+
+
+def _ask_locked(root, task, who, text, options, from_, at, extra):
+    """Share one write path after checking the live task under maintenance_lock."""
+    q = _next_q(task['history'])
+    task['history'].append(_history_line(at, who, 'ask', {**extra,
+        'q': q, 'from': from_ or None, 'text': text, 'options': json.dumps(list(options), ensure_ascii=False)}))
+    _save(root, task)
+    return f"{task['id']}#{q}"
 
 
 def page_rev(root: Path, page: str) -> str:
