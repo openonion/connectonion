@@ -688,7 +688,9 @@ class Inbox:
             row = seen.setdefault(chat, {
                 "chat": chat, "messages": 0, "mentioned": 0,
                 "last_sender": "", "last_sender_name": "", "last_text": "", "last_at": "",
-                "group": str(chat).endswith("@g.us") or str(chat).startswith("oc_"),
+                # iMessage says so itself: chat_type, and ";+;" in a group's chat.guid.
+                "group": str(chat).endswith("@g.us") or str(chat).startswith("oc_")
+                or ";+;" in str(chat) or record.get("chat_type") == "group",
             })
             if self.provider == "discord":
                 kind = record.get("chat_type")

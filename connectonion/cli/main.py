@@ -2347,10 +2347,12 @@ _INBOX_IDS = {
     "slack": ("C0123456789", "C0123456789:1727500000.123456"),  # "<channel>:<ts>"
     "github": ("openonion/connectonion#2147",
                "github.com:openonion/connectonion:issue:2161234567:4f1c2a9be07d35c86a10"),
+    # A chat.guid has semicolons, so the example carries its shell quotes.
+    "imessage": ('"iMessage;-;+61412345678"', "8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B"),
 }
 
 
-# Inbox providers: feishu, lark, whatsapp, telegram, discord, slack, github. One directory per provider under
+# Inbox providers: feishu, lark, whatsapp, telegram, discord, slack, github, imessage. One directory per provider under
 # ~/.co/inbox/, the same nine verbs on each. The tool knows nothing about
 # agents; anything that can read a file consumes it (DD-063).
 # What `send` takes as its first argument where it is more than a chat id.
@@ -2358,6 +2360,8 @@ _SEND_TO = {
     "feishu": "Who: a chat id (oc_…), a user id (ou_…, on_…), an email, a +phone, a saved contact or a group name",
     "lark": "Who: a chat id (oc_…), a user id (ou_…, on_…), an email, a +phone, a saved contact or a group name",
     "whatsapp": "Chat id, a saved contact name, a group's name, or a phone number with its country code",
+    "imessage": "A chat id from `co imessage chats` (quote it: it has semicolons), or a phone number "
+                "with its country code or an email on iMessage",
 }
 _SEND_EXAMPLES = {
     "feishu": 'co feishu send alex@example.com "Hello"  |  co feishu send "Ops Room" "Deploy done"  |  '
@@ -2366,6 +2370,8 @@ _SEND_EXAMPLES = {
             'co lark send Alex "On my way"  |  echo "Hello" | co lark send oc_5ce6d572455d361153b7cb51da133945',
     "whatsapp": 'co whatsapp send 61412345678@s.whatsapp.net "Hello"  |  co whatsapp send "Alex Example" "Hello"  |  '
                 'co whatsapp send +61412345678 "Hello"  |  echo "Hello" | co whatsapp send 61412345678@s.whatsapp.net',
+    "imessage": 'co imessage send +61412345678 "Hello"  |  co imessage send alex@example.com "Hello"  |  '
+                'co imessage send "iMessage;+;chat123456789" "Lunch?"  |  echo "Hello" | co imessage send +61412345678',
 }
 
 
@@ -2387,16 +2393,16 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     that read and empty the local queue, and no send, reply, edit, delete or
     react; its consume keeps the command's output on this machine."""
     co, chat, msg = f"co {name}", *_INBOX_IDS[name]
-    brand = {"github": "GitHub"}.get(name, name.capitalize())
+    brand = {"github": "GitHub", "imessage": "iMessage"}.get(name, name.capitalize())
     with_send = with_send and not read_only
-    not_here = "" if media else f" Not supported on {name.capitalize()} yet; commands using this option fail and nothing is sent."
+    not_here = "" if media else f" Not supported on {brand} yet; commands using this option fail and nothing is sent."
     group = group if group is not None else _typer_app(
         help=help_text,
         epilog=('Example:  co discord setup  |  co discord server list  |  co discord channel list 123'
                 if name == "discord" else f'Example:  {co} check  |  {co} receive -t 60  |  {co} done {msg}'
                 if read_only else f'Example:  {co} check  |  {co} receive -t 60  |  {co} reply {msg} "On it"'))
     def refuses(what: str) -> Optional[str]:
-        return None if writes else (f"{what} Not implemented for {name.capitalize()} yet: it refuses, "
+        return None if writes else (f"{what} Not implemented for {brand} yet: it refuses, "
                                     "names the API endpoint that would do it, and sends nothing. Read-only.")
 
     if name == "whatsapp":
@@ -2742,6 +2748,16 @@ def _slack_search(
 
 app.add_typer(_slack_app, name="slack",
               short_help="Experimental: Slack bot as an inbox, and a reader for its channels.")
+# iMessage on the Mac co runs on: the local Messages database, read-only, and
+# the Messages app through osascript. Experimental: never run against a real
+# Apple ID, only a fake chat.db and a fake osascript (#1919).
+app.add_typer(
+    _inbox_group("imessage", "Experimental: iMessage on this Mac as an inbox: listen, receive, send, reply. "
+                             "Reads the local Messages database (read-only). Sends through the Messages app "
+                             "as your own Apple ID. macOS only. Setup: Full Disk Access for your terminal, "
+                             "then co imessage check. Not yet tested against a real account; report problems "
+                             "at https://github.com/openonion/connectonion/issues"),
+    name="imessage", short_help="Experimental: iMessage on a Mac as an inbox (macOS only).")
 _whatsapp_app = _inbox_group("whatsapp", "WhatsApp as an inbox: listen, receive, send, reply. Sends as your linked account.",
                              writes=True, media=True)
 _whatsapp_groups = _typer_app(

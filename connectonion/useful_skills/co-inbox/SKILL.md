@@ -36,6 +36,12 @@ locally instead of posting it. Each record carries an `event` object (repo,
 number, kind, action, url). `co github issues | pulls | issue` read through
 `gh` directly. See docs/cli/github.md.
 
+`co imessage …` (experimental, macOS only) takes the same verbs for iMessage on
+the Mac co runs on: it reads `~/Library/Messages/chat.db` read-only (Full Disk
+Access) and sends through the Messages app as the owner's own Apple ID. Its ids
+are message guids, its chat is the chat guid (quote it: it has semicolons), and
+group messages arrive with `mentioned: false`. See docs/cli/imessage.md.
+
 ## Which command
 
 | you want to | run |
