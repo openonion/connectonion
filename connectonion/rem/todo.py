@@ -116,6 +116,20 @@ def _overview(card, labels, zh):
     return generic
 
 
+def reader_titles(root, cards, drafts):
+    """Use the same revision-bound labels as the native To Do endpoint."""
+    from .languages import owner_language
+    labels = read_json(state_path(root, 'todo-titles.json'), {})
+    zh = (owner_language(root) or '').startswith('zh')
+    by_version = {(d.get('id'), d.get('version')): d for d in drafts if d.get('revision')}
+    for card in cards:
+        ref = card.get('draft')
+        if ref:
+            draft = by_version.get((ref['id'], ref['version']))
+            if draft:
+                card['overview_title'] = _overview({'draft': draft, 'overview_title': draft.get('overview_title')}, labels, zh)
+
+
 def todo(root):
     """Every open question, oldest first."""
     cards = [card for task in task_records.listing(root) if (card := _card(root, task))]

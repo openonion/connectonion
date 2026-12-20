@@ -50,8 +50,18 @@ function bindTodoSwipe(row, onDelete) {
   if (!row.hasAttribute("tabindex")) row.setAttribute("tabindex", "0");
   return row;
 }
-function dressTodoRow(row, { done, onComplete, onUndo, onDelete, why = {} }) {
+function dressTodoRow(row, { contactName, done, onComplete, onUndo, onDelete, why = {} }) {
   if (!row || typeof row !== "object") return row;
+  if (contactName && row.querySelector) {
+    const link = row.querySelector(".waiting-name");
+    const avatar = row.querySelector(":scope > .msg-avatar");
+    if (link && avatar) {
+      link.setAttribute("aria-label", contactName);
+      link.title = contactName;
+      avatar.replaceWith(link);
+      link.replaceChildren(avatar);
+    }
+  }
   if (row.classList) row.classList.add("todo-swipe");
   else row.class = ((row.class || "") + " todo-swipe").trim();
   const circle = todoCircle(done, done ? onUndo : onComplete, why);

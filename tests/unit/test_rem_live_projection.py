@@ -194,3 +194,37 @@ def test_stalled_boot_has_a_visible_retry_without_scroll():
             assert pending and retry.bounding_box()["y"] < 676 and page.evaluate("scrollY === 0")
             page.close()
         browser.close()
+
+
+def test_queue_start_defers_draft_body_and_binds_it_to_one_publication(tmp_path, monkeypatch):
+    import json
+    from test_rem_live_reader import call
+    from connectonion.rem import reader, reader_assets
+    from connectonion.rem.config import prepare
+    from connectonion.rem.live_host import reader_token
+
+    root = tmp_path / "rem"
+    prepare(root)
+    routes = dict(rem_root=root, identity_dir=tmp_path)
+    cookie = "co_rem=" + reader_token(tmp_path)
+    draft = {"id": "abc", "version": 3, "body": "Only on expansion", "private": True}
+    monkeypatch.setattr(reader, "_live_payload", lambda full: {
+        "today_queue": [{"bucket": "mine", "record": "r"}],
+        "records": [{"path": "r", "text": "active"}, {"path": "s", "text": "Deferred" * 50000}],
+        "drafts": [draft], "source_context": {}, "task_questions": [{"overview_title": "Confirm time"}],
+    })
+    files = reader_assets.publication({})
+    assert "Only on expansion" not in files["start.json"]
+    assert "Deferred" not in files["start.json"]
+    first = json.loads(files["start.json"])
+    assert first["task_questions"][0]["overview_title"] == "Confirm time"
+    reader._publish(root, {"live": (files, "", 0)}, [0, 0, *reader._reader_install()])
+    url = "/rem/continuation.json"
+    query = ("generation=" + first["continuation"]).encode()
+    assert call(routes, "GET", url, query=query)[0] == 401
+    assert call(routes, "GET", url, query=b"generation=old", cookie=cookie)[0] == 409
+    assert call(routes, "GET", url, query=query + b"&draft=-1", cookie=cookie)[0] == 404
+    status, _, body = call(routes, "GET", url, query=query + b"&draft=0", cookie=cookie)
+    assert status == 200 and json.loads(body) == draft
+    status, _, body = call(routes, "GET", url, query=query, cookie=cookie)
+    assert status == 200 and json.loads(body)["records"][1]["path"] == "s"

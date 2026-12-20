@@ -194,6 +194,11 @@ async def handle_rem_http(scope, receive, send, routes):
         page, _ = await asyncio.to_thread(cached_page, root, name)
         await _reply(send, 200, page, "text/html" if name == "live.html" else "application/json",
                      accept_encoding=headers.get("accept-encoding", ""))
+    elif scope["method"] == "GET" and scope["path"] == "/rem/continuation.json":
+        from ...rem.reader_assets import continuation
+        query = parse_qs(scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)
+        status, body = await asyncio.to_thread(continuation, root, query)
+        await _reply(send, status, body, "application/json", accept_encoding=headers.get("accept-encoding", ""))
     elif scope["method"] == "GET" and scope["path"].startswith("/rem/ui/"):
         from ...rem.reader_assets import bundle
         assets, _ = await asyncio.to_thread(bundle)

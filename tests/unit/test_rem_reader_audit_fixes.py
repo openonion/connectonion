@@ -78,15 +78,19 @@ def _go(tab, fragment, level=None):
     tab.wait_for_timeout(300)
 
 
-def test_a_narrow_todo_row_reads_its_ask_on_two_lines_with_no_room_held_for_hover(browser, reader_file):
+def test_a_narrow_todo_row_reads_its_ask_on_one_line_with_no_room_held_for_hover(browser, reader_file):
     tab = _open(browser, reader_file, width=390, height=844)
     tab.wait_for_selector(".todo-title")
     tab.wait_for_selector(".waiting-list .waiting-row .waiting-subject")
     ask = tab.evaluate("""() => { const node = document.querySelector('.waiting-list .waiting-row .waiting-subject'), style = getComputedStyle(node);
-      return { pad: style.paddingRight, clamp: style.webkitLineClamp, space: style.whiteSpace,
+      return { pad: style.paddingRight, size: style.fontSize, space: style.whiteSpace,
                room: node.clientWidth - parseFloat(style.paddingRight), over: document.documentElement.scrollWidth - innerWidth }; }""")
     assert ask["pad"] == "0px" and ask["room"] >= 280, ask      # it was 252px of padding in a 324px line
-    assert ask["clamp"] == "2" and ask["space"] == "normal", ask
+    assert ask["size"] == "18px" and ask["space"] == "nowrap", ask
+    row = tab.locator(".quiet-todo .waiting-row").first
+    assert row.locator(".waiting-name .msg-avatar").is_visible()
+    assert row.locator(".waiting-name").get_attribute("aria-label")
+    assert not row.locator(".waiting-age").is_visible()
     assert ask["over"] <= 0, ask
     # No verbs sit over the words on a narrow screen that has a pointer: the row's reserved place is given back.
     for row in tab.locator(".waiting-list .waiting-row").all():
@@ -144,3 +148,65 @@ def test_the_lead_card_under_a_page_title_says_the_age_is_time_waited(browser, r
     # Every age that is not today, a moment to come or a deadline alone says it is time waited.
     waited = [age for age in ages if any(ch.isdigit() for ch in age.split("·")[0]) and "today" not in age.lower() and ":" not in age]
     assert waited and all(age.lower().startswith("waiting") for age in waited), ages
+
+
+@pytest.mark.parametrize("width", [320, 390, 1280])
+def test_draft_overview_and_direct_question_answers(browser, reader_file, width):
+    tab = _open(browser, reader_file, width=width, height=844)
+    tab.evaluate("""() => {
+      liveHere = () => true;
+      window.sent = [];
+      hostPost = async (path, payload) => { sent.push([path,payload]); return {ok:true}; };
+      REM.drafts = [{id:"example",version:1}];
+      editableMail = () => true;
+      mailReview = () => el("textarea", {class:"mock-editor"});
+      const task = {task:"a",revision:3,title:"邮件草稿".repeat(15),question:"检查回复".repeat(25)};
+      document.querySelector("#main").replaceChildren(taskQuestionSection([
+        {...task, overview_title:"确认会议", draft:{id:"example",version:1}},
+        {...task, task:"other", draft:{id:"example",version:1}},
+        {...task, task:"b", options:["A","B","C","D"]}
+      ]));
+    }""")
+    assert not tab.locator(".mock-editor").count()
+    summary = tab.locator(".task-questions summary").first
+    assert summary.inner_text() == "确认会议"
+    assert not tab.locator(".task-question-choices").is_visible()
+    assert "检查回复" not in tab.locator(".task-questions").inner_text()
+    summary.click(timeout=2500)
+    assert "检查回复" in tab.locator(".task-questions").inner_text()
+    editor = tab.locator(".mock-editor")
+    tab.evaluate("""() => {
+      const state = viewState();
+      if (JSON.stringify(state).includes("检查回复")) throw Error("draft preview in reload state");
+      document.querySelector(".draft-overview").open = false;
+      restoreView(state);
+    }""")
+    assert tab.locator(".draft-overview[open]").count() == 1
+    editor.fill("retain edits")
+    summary.click()
+    assert not editor.is_visible()
+    summary.click()
+    assert editor.input_value() == "retain edits"
+    assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    tab.locator(".task-questions summary").last.click()
+    tab.locator(".task-question-choices button").nth(2).click()
+    assert tab.evaluate("sent") == [["/rem/task-answer", {"task": "b", "revision": 3, "option": "C"}]]
+    tab.close()
+
+
+def test_covered_task_disclosure_never_mounts_private_subject_question_or_editor(browser, reader_file):
+    tab = _open(browser, reader_file, width=390)
+    tab.evaluate("""() => {
+      setPrivacy("cover", {save:false,redraw:false});
+      REM.drafts = [{id:"mail",version:1,private:true}];
+      editableMail = () => true;
+      mailReview = () => el("textarea");
+      document.querySelector("#main").replaceChildren(taskQuestionSection([{
+        title:"SecretSubject",question:"SecretQuestion",task:"private1",revision:"r1",
+        draft:{id:"mail",version:1},overview_title:"SecretLabel"
+      }]));
+    }""")
+    tab.locator(".draft-overview summary").click()
+    assert "Secret" not in tab.locator(".draft-overview").text_content()
+    assert not tab.locator(".draft-overview textarea").count()
+    tab.close()

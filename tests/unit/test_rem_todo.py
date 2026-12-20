@@ -224,3 +224,15 @@ def test_writer_title_and_private_fallback(night):
     assert _card(night, 'approval')['overview_title'] == 'Confirm Tuesday with Sarah'
     _draft(night, private=True, overview_title='Confirm Tuesday with Sarah')
     assert _card(night, 'approval')['overview_title'] == 'Review reply'
+
+
+def test_reader_and_apple_overviews_match_only_the_same_mail_revision(night):
+    approval = _card(night, 'approval')
+    ref = approval['draft']
+    todo.save_overview_titles(night, {ref['revision']: 'Confirm Tuesday'})
+    cards = [{'draft': {'id': ref['id'], 'version': version}} for version in (ref['version'], 'other')]
+    todo.reader_titles(night, cards, [ref])
+    assert cards[0]['overview_title'] == _card(night, 'approval')['overview_title'] == 'Confirm Tuesday'
+    assert 'overview_title' not in cards[1]
+    todo.reader_titles(night, cards, [dict(ref, private=True)])
+    assert cards[0]['overview_title'] == 'Review reply'

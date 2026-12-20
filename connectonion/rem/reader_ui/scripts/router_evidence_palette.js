@@ -27,10 +27,56 @@ function readerPageLayout(state, closed) {
   if (!state.category || ["agenda", "projects"].includes(state.category)) return "workspace";
   return "directory";
 }
+// Capture the publication's order before Memory replaces its record index.
+const queueStart = REM?.continuation ? {records: REM.records.slice(), today_queue: REM.today_queue.slice()} : null;
+async function readContinuation(params = {}) {
+  const query = new URLSearchParams({generation: REM.continuation, ...params});
+  const response = await fetch("/rem/continuation.json?" + query, {
+    cache:"no-store", signal:AbortSignal.timeout?.(15000)
+  });
+  if (!response.ok) throw Object.assign(new Error(), {stale:response.status === 409});
+  return response.json();
+}
+function queueRetry(error, retry) {
+  const button = el("button", {type:"button", text:error.stale ?
+    (uiLanguage === "zh" ? "数据已更新，重新加载" : "Data changed. Reload") : t("Retry")});
+  button.onclick = error.stale ? reloadOnto : retry;
+  return button;
+}
+function queueNavigation(state, main) {
+  if (!REM.continuation) return false;
+  if (state.view === "open" && !state.item && !state.task && !state.record && !state.category &&
+      !state.query && !state.reviews && !state.related && !state.project && !state.find) return false;
+  if (liveMemoryRoute(state)) return false;
+  if ((state.view === "bots" || state.record?.startsWith("bots/")) && !state.query &&
+      !state.category && !state.reviews && !state.task) return false;
+  const loading = el("p", {role:"status", text:t("Loading…")});
+  main.replaceChildren(loading);
+  const hash = location.hash;
+  queueStart.pending ??= readContinuation().finally(() => { queueStart.pending = null; });
+  queueStart.pending.then(rest => {
+    if (!loading.isConnected || location.hash !== hash) return;
+    for (const key of ["today_queue", "records"]) {
+      rest[key] = rest[key].map(row => Number.isInteger(row) ? queueStart[key][row] : row);
+    }
+    Object.assign(REM, rest);
+    delete REM.continuation;
+    queueStart.records = queueStart.today_queue = null;
+    threadEntries.cached = null;
+    webMemory.shell = null;
+    webMemory.generation = webMemory.query = "";
+    render();
+  }).catch(error => {
+    if (loading.isConnected && location.hash === hash) loading.replaceChildren(queueRetry(error, () => render()));
+  });
+  return true;
+}
+
 function render() {
   if (!REM) return;
   const state = route();
   const main = document.getElementById("main");
+  if (queueNavigation(state, main)) return;
   document.getElementById("record-list")?.remove();
   if (revealedPage !== state.record) revealedPage = "";
   const closed = publicClosedPlace(state);

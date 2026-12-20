@@ -26,7 +26,7 @@ Match WIKI_RESULT by request_id. On success, result contains the same object as 
 | records, people | Page metadata, paged. records accepts category including orgs, skills and sessions. |
 | search | Required query, optional category. Case-insensitive substring over visible title and text. |
 | page | Required record path from a list. Returns record, cited source_context, and tasks: the Tasks about that page as `{id, title, status, asking, reason}`, open or closed. |
-| todo | What waits on the owner, read live (no generation): `cards`, each `{id, kind, title, question, options, reason, bot, task, revision, asked_at, message}`. `kind` is approval, decision or collaboration; an approval of a night draft adds `draft: {id, version, revision, to, cc, subject, body}`, the words that will go out. Their generation is a token of the answer, not a snapshot to pin. Nothing else is a To Do card: progress and handled threads are not. |
+| todo | What waits on the owner, read live (no generation): `cards`, each `{id, kind, title, overview_title, question, options, reason, bot, task, revision, asked_at, message}`. `kind` is approval, decision or collaboration; an approval of a night draft adds `draft: {id, version, revision, to, cc, subject, body}`, the words that will go out. Their generation is a token of the answer, not a snapshot to pin. Nothing else is a To Do card: progress and handled threads are not. |
 | history | What the owner answered, newest first, read live: `items`, each `{card, kind, title, answer, answered_by, device, answered_at, task, message}`. Optional before (an answered_at) and limit 1–200. |
 | source | Required record and id. Only an excerpt cited on that page and retained in this generation is available. |
 | graph, changes, agenda, settings | Graph, recent changes, calendar and tasks, or saved preferences. Local-only fields may be absent or null remotely. |
@@ -63,6 +63,19 @@ The signed inbox resource returns at most 24 active Waiting on you rows, their r
 
 During a rebuild, inbox and pinned follow-ups may use the published remote generation for up to 15 minutes from publication. Local data is never substituted. A new publication invalidates prior pins. The directory is metadata only. Use lookup with query for up to three matching lines per record, queue for task context, bot_list and project_list for their respective indexes, brief for Today, questions for reviews, and page for an individual body. Remote sections above 64 KiB use a gzip+base64 data envelope. Inbox and conditional responses stay plain JSON.
 
+### Task titles
+
+Use the short `overview_title` in To Do and fall back to the task title.
+Keep subject, body, reason and options inside the detail. Local browser
+draft labels use the same mail revision as the native owner view. A private
+draft uses a generic label. Opening a covered draft keeps the original text
+hidden until the owner changes the privacy setting. Bot chat still presents
+its inline choices directly.
+
+For correspondence in To Do, render one 18px subject with ellipsis at phone
+and desktop widths. Keep the contact link on the avatar, preserve attention
+and action controls, and show the full subject after opening the item.
+
 ### Live browser Memory
 
 Opening Memory in the local reader loads directory metadata once. Select a page
@@ -98,3 +111,16 @@ The HTML contains no notebook JSON for the packaged live template. The
 explicit offline export remains self-contained. The startup object still
 includes grouped queue membership, citation context and drafts.
 For startup measurements count both responses plus any uncached UI assets.
+
+Large owner projections with a To Do queue retain the active threads, Bot
+profiles and draft identifiers in the overview. The browser requests
+`GET /rem/continuation.json?generation=…&draft=0` on expansion. The index
+refers to that exact publication, with the ID and version checked before
+mounting an editor. A failed read offers retry. HTTP 409 offers a refresh
+that preserves the reader position. Opening a different panel that requires
+the remaining projection omits the draft argument. Integer entries in its
+records and queue refer to the original zero-based overview arrays. Memory
+continues to use its own API. The continuation shares the owner checks and
+no-store policy. Neither the static bundle nor shared snapshots use this
+endpoint. This split reduces initial transfer, without imposing a fixed
+maximum on the number of active threads or their size.
