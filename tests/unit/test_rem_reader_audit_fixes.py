@@ -158,14 +158,18 @@ def test_draft_overview_and_direct_question_answers(browser, reader_file, width)
       mailReview = () => el("textarea", {class:"mock-editor"});
       const task = {task:"a",revision:3,title:"邮件草稿".repeat(15),question:"检查回复".repeat(25)};
       document.querySelector("#main").replaceChildren(taskQuestionSection([
-        {...task, draft:{id:"example",version:1}},
+        {...task, overview_title:"确认会议", draft:{id:"example",version:1}},
         {...task, task:"other", draft:{id:"example",version:1}},
         {...task, task:"b", options:["A","B","C","D"]}
       ]));
     }""")
     assert not tab.locator(".mock-editor").count()
     summary = tab.locator(".task-questions summary").first
+    assert summary.inner_text() == "确认会议"
+    assert not tab.locator(".task-question-choices").is_visible()
+    assert "检查回复" not in tab.locator(".task-questions").inner_text()
     summary.click(timeout=2500)
+    assert "检查回复" in tab.locator(".task-questions").inner_text()
     editor = tab.locator(".mock-editor")
     tab.evaluate("""() => {
       const state = viewState();
@@ -180,6 +184,25 @@ def test_draft_overview_and_direct_question_answers(browser, reader_file, width)
     summary.click()
     assert editor.input_value() == "retain edits"
     assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    tab.locator(".task-questions summary").last.click()
     tab.locator(".task-question-choices button").nth(2).click()
     assert tab.evaluate("sent") == [["/rem/task-answer", {"task": "b", "revision": 3, "option": "C"}]]
+    tab.close()
+
+
+def test_covered_task_disclosure_never_mounts_private_subject_question_or_editor(browser, reader_file):
+    tab = _open(browser, reader_file, width=390)
+    tab.evaluate("""() => {
+      setPrivacy("cover", {save:false,redraw:false});
+      REM.drafts = [{id:"mail",version:1,private:true}];
+      editableMail = () => true;
+      mailReview = () => el("textarea");
+      document.querySelector("#main").replaceChildren(taskQuestionSection([{
+        title:"SecretSubject",question:"SecretQuestion",task:"private1",revision:"r1",
+        draft:{id:"mail",version:1},overview_title:"SecretLabel"
+      }]));
+    }""")
+    tab.locator(".draft-overview summary").click()
+    assert "Secret" not in tab.locator(".draft-overview").text_content()
+    assert not tab.locator(".draft-overview textarea").count()
     tab.close()
