@@ -2200,8 +2200,7 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
             result["usage"] = _thread_usage(selected_config, prior_turn_usage, result.get("usage"))
             prior_turn_usage = None
             resuming = False
-        written = candidate.read_text(encoding="utf-8") if candidate and candidate.is_file() else None
-    untouched = written is not None and (not written.strip() if task.get("patch") else written == before[record])
+        untouched = candidate and candidate.is_file() and candidate.read_text(encoding="utf-8") == ("" if task.get("patch") else before[record])
         if candidate and not summary and (not candidate.is_file()
                                           or untouched and not task.get("patch") and stage not in ("enrich", "muse")
                                           and "NO CHANGE" not in str(result.get("result") or "")):
