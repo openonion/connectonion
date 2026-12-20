@@ -99,12 +99,12 @@ def test_validation_and_no_write_routes(owner):
 
 def test_remote_never_uses_local_generation(owner, monkeypatch):
     started = []
-    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kwargs: started.append(args[1]))
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kwargs: started.extend(args[1]))
     Notebook(owner).write("projects/fresh.md", "# Fresh\n\nOnly local.")
     assert reader.refresh(owner, ("full",))
     result = ask(owner, "shell")
     assert result["code"] == "preparing" and "result" not in result
-    assert started == [reader.REMOTE_PAGE]
+    assert started == ["remote"]
 
 
 def test_pagination_validation_and_relay_size(owner, monkeypatch):
@@ -143,7 +143,8 @@ def test_external_edit_schedules_walk(owner, monkeypatch):
     now = reader._now()
     monkeypatch.setattr(reader, "_now", lambda: now + reader.REBUILD_INTERVAL + 2)
     monkeypatch.setattr(reader, "_spawn_refresh", reader.refresh)
-    ask(owner, "memory")
+    assert ask(owner, "inbox", known=previous)["result"]["refresh_pending"]
+    assert "refresh_pending" not in ask(owner, "inbox")["result"]
     assert ask(owner, "page", record="people/ada.md", generation=previous)["code"] == "stale"
     assert "Changed by another tool" in ask(owner, "page", record="people/ada.md")["result"]["record"]["text"]
 
@@ -214,10 +215,10 @@ def test_inbox_excludes_closed_and_unrelated_records():
 def test_inbox_uses_recent_remote_publication_during_refresh(owner, monkeypatch):
     first = ask(owner, "inbox")["result"]
     started = []
-    monkeypatch.setattr(reader, "_rebuild_stale", lambda *args, **kw: started.append(args[1]))
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kw: started.extend(args[1]))
     Notebook(owner).write("projects/pending.md", "# Pending\n\nNot published.")
     assert ask(owner, "inbox", known=first["generation"])["result"]["unchanged"]
-    assert started == [reader.REMOTE_PAGE]
+    assert started == ["remote"]
     assert "pending.md" not in json.dumps(ask(owner, "directory", generation=first["generation"]))
     now = reader._now()
     monkeypatch.setattr(reader, "_now", lambda: now + 901)
@@ -250,3 +251,51 @@ def test_live_actions_are_advertised_on_both_owner_transports(owner):
     assert ask(owner, "todo")["result"]["actions"] == actions
     assert get(owner, "todo", cookie="")[0] == 401
     assert not request(owner, address="visitor", op="reader", version=1, resource="todo")["ok"]
+
+
+def test_local_inbox_during_rebuild(owner, monkeypatch):
+    started = []
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kwargs: started.extend(args[1]))
+    _, _, body = get(owner, "inbox")
+    generation = json.loads(body)["generation"]
+    Notebook(owner).write("projects/fresh.md", "# Fresh\n\nOnly local.")
+    status, _, body = get(owner, "inbox")
+    assert status == 200 and json.loads(body)["generation"] == generation
+    assert started == ["full"]
+    assert get(owner, "inbox", f"known={generation}".encode())[0] == 200
+    assert get(owner, "directory", f"generation={generation}".encode())[0] == 200
+    assert get(owner, "directory", b"generation=old")[0] == 409
+    assert get(owner, "directory")[0] == 503
+    assert get(owner, "inbox", cookie="")[0] == 401
+    built = reader._manifest(owner)["rows"]["full"]["built_at"]
+    for age in (-1, 900):
+        monkeypatch.setattr(reader, "_now", lambda: built + age)
+        assert get(owner, "inbox")[0] == 503
+
+
+@pytest.mark.parametrize("remote", [False, True])
+def test_pending_inbox_revalidates_after_publish(owner, monkeypatch, remote):
+    def inbox(**params):
+        if remote:
+            return ask(owner, "inbox", **params)["result"]
+        query = ("known=" + params["known"]).encode() if params else b""
+        return json.loads(get(owner, "inbox", query)[2])
+
+    monkeypatch.setattr(reader, "_spawn_refresh", lambda *args, **kwargs: True)
+    first = inbox()
+    assert "refresh_pending" not in first
+    Notebook(owner).write("projects/new.md", "# Fresh\n\nNew task.\n")
+    assert inbox()["refresh_pending"] is True
+    same = inbox(known=first["generation"])
+    assert same["unchanged"] and same["refresh_pending"]
+    assert "records" not in same
+    assert reader.refresh(owner, ("remote" if remote else "full",))
+    fresh = inbox(known=first["generation"])
+    assert fresh["generation"] != first["generation"]
+    assert "refresh_pending" not in fresh
+    assert "refresh_pending" not in inbox(known=fresh["generation"])
+    schema = json.loads(get(owner, "openapi.json")[2])
+    response = schema["paths"]["/rem/api/v1/inbox"]["get"]["responses"]["200"]
+    variants = response["content"]["application/json"]["schema"]["oneOf"]
+    assert all("refresh_pending" in item["properties"] and "refresh_pending" not in item["required"]
+               for item in variants)

@@ -61,7 +61,16 @@ Cross-repository coverage lives in rem-apple/tests/test_reader_relay.py. It uses
 
 The signed inbox resource returns at most 24 active Waiting on you rows, their record identities and display metadata, counts and language preferences. It carries no page body, graph, project index, source context, or HTML. Supply the last inbox generation as known to validate a protected disk cache. A matching generation returns unchanged without the rows. Other screens request their own generation-pinned projection on navigation. Owners on a stale generation must refresh.
 
-During a rebuild, inbox and pinned follow-ups may use the published remote generation for up to 15 minutes from publication. Local data is never substituted. A new publication invalidates prior pins. The directory is metadata only. Use lookup with query for up to three matching lines per record, queue for task context, bot_list and project_list for their respective indexes, brief for Today, questions for reviews, and page for an individual body. Remote sections above 64 KiB use a gzip+base64 data envelope. Inbox and conditional responses stay plain JSON.
+During a rebuild, inbox and pinned follow-ups may use the most recent published generation for less than 15 minutes from publication. Authenticated loopback reads stay on the local generation. Remote reads use only the separate remote generation. Unpinned detail requests wait for the rebuild. A new publication invalidates prior pins. The directory is metadata only. Use lookup with query for up to three matching lines per record, queue for task context, bot_list and project_list for their respective indexes, brief for Today, questions for reviews, and page for an individual body. Remote sections above 64 KiB use a gzip+base64 data envelope. Inbox and conditional responses stay plain JSON.
+
+### Inbox revalidation during a rebuild
+
+A recent authorized publication served during a rebuild or scheduled file check carries
+`refresh_pending: true` on the inbox, including an `unchanged` reply. The
+generation still identifies the data on screen. Keep that page and retry
+the small inbox read with `known` in the foreground. An absent flag means
+no pending replacement was signalled. Do not repeat a write. This hint
+does not permit a cross-scope read or extend the 900-second fallback.
 
 ### Recover a lost owner task response
 
@@ -93,3 +102,14 @@ Clients send task changes as an owner-only work command with action
 after verifying the owner review, and rechecks at receiver admission before
 calling the existing Bot session. An unresolved send blocks reuse of the
 same review revision. Never retry a follow-up automatically.
+
+### Concurrent installations
+
+A CLI upgrade may prewarm a notebook while a separate Mac Host continues
+to serve it. Each installation now scopes Reader manifests, generation
+files, build coordination and failure state by the resolved notebook and
+Python environment prefix. Older installations can keep using the original
+cache during a rolling upgrade. Release and template checks still apply in
+each environment. The stable file URL, Bot Host discovery and owner edit
+signal remain shared per notebook. This does not duplicate the database or
+change device trust. Each installation builds its own first snapshot.
