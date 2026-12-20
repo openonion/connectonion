@@ -10,4 +10,4 @@ Shrinking the circle would buy a few pixels at the cost of a harder tap. Instead
 
 The same preview now gets 300 pixels. At 320 pixels the gain was also 34 pixels. At desktop width the line stayed exactly where it was. Long sentences can still trail off, but the reader gets a few more words before deciding to open one.
 
-[Before](images/rem-narrow/before.png) and [after](images/rem-narrow/after.png) show the same sample inbox.
+[Before](../images/rem-narrow/before.png) and [after](../images/rem-narrow/after.png) show the same sample inbox.
