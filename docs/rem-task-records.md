@@ -190,3 +190,26 @@ Bot session reads include the pending cards for that session. The reader submits
 An email question can use `task_records.ask(root, task_id, "bots/correspondence", "Send this reply?", from_="bot-correspondence", draft_id=draft_id)`. The history carries the draft id and source version. The owner reads the current envelope from the local reader. Sending completes that question after delivery, provided it is still the active question for that Task.
 
 Bot settings are accessible from the gear in chat and from Settings → Bots. Only the local execution Host is selectable. A discovered machine with no execution binding stays disabled.
+
+### Initial personal task delivery (#3924)
+
+For a new personal task assigned to a Bot, the creating Host stores a local
+delivery receipt before committing the task. Its ID is the task ID. Delivery
+requires the matching committed creation event and the original Bot. A peer
+that only imported the Task has no right to start another turn.
+
+A task can be saved while delivery is queued. The existing Host retry clock
+can submit a queued task after checking ownership. An explicit rejection leaves
+it queued. Once the Host crosses the call boundary, an interrupted or ambiguous
+attempt remains uncertain and must never be automatically replayed. Acceptance
+is recorded before projecting the hand event. If maintenance prevents that
+event, the next tick repairs the projection without contacting the Bot again.
+Acceptance does not mean the Bot finished. Legacy tasks without a receipt must
+not start running after upgrade.
+
+The response retains sent for older clients and adds delivery for delegated
+tasks. queued is eligible for retry on the originating Host, uncertain requires
+reconciliation and accepted indicates a received turn. Completing a queued task
+cancels its delegation even if the task later reopens. Recheck the signed
+requester's current admin grant, the original Host and the Bot instance at
+retry. A new Bot with the same name cannot inherit a queued command.
