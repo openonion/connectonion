@@ -22,6 +22,7 @@ import json
 import os
 import re
 import tomllib
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -78,13 +79,19 @@ def read_bot(root, slug_: str) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
-def update_bot(root, slug_: str, change) -> dict:
-    """Read, change and write one Bot file under its own lock; `change` gets the current dict (or None)."""
+@contextmanager
+def _bot_lock(root, slug_, *, shared=False):
     import fcntl
     path = bot_file(root, slug_)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_name(f".{slug_}.lock").open("a") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
+        fcntl.flock(held, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        yield path
+
+
+def update_bot(root, slug_: str, change) -> dict:
+    """Read, change and write one Bot file under its own lock; `change` gets the current dict (or None)."""
+    with _bot_lock(root, slug_) as path:
         current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
         data = change(current)
         if data is not current or not path.is_file():
@@ -125,7 +132,10 @@ def _from_card(raw: str, pack: dict | None, slug_: str) -> dict:
 
 def session_card(root, session_id):
     """(runtime fields, what the Bot reads first, its revision) for a native session (#3726 D9.5)."""
-    bot = read_bot(root, session_id.removeprefix("bot-"))
+    # A turn registered while settings are being saved must see the committed engine.
+    slug_ = session_id.removeprefix("bot-")
+    with _bot_lock(root, slug_, shared=True):
+        bot = read_bot(root, slug_)
     if bot is None:
         raise RemError("Unknown Bot.")
     memory = "\n".join(f"- {m['text']}" for m in bot.get("memory", []))
@@ -448,7 +458,8 @@ def owner_profile(root, bot, edit=None, *, routes=None):
     slug_ = bot[5:]
 
     def engine_lock():
-        if routes and routes.get("bot_engine_restricted"):
+        restricted = (routes or {}).get("bot_engine_restricted")
+        if restricted is True or (callable(restricted) and restricted()):
             return "restricted"
         if routes and (registry := routes.get("bot_registry")) is not None:
             active = registry.get("bot-" + slug_)

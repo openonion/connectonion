@@ -130,3 +130,33 @@ def test_running_and_restricted_hosts_reject_switch_even_after_profile_load(tmp_
         routes = {'bot_engine_restricted': True}
     result = bots.owner_profile(tmp_path, 'bots/code', edit, routes={})
     assert result['engine'] == 'antigravity'
+
+
+def test_session_start_waits_for_engine_write(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    bots.provision(tmp_path)
+    started = Event()
+
+    def start():
+        started.set()
+        return bots.session_card(tmp_path, 'bot-code')[0]['harness']
+
+    def change(row):
+        nonlocal pending
+        pending = pool.submit(start)
+        assert started.wait(3)
+        with pytest.raises(TimeoutError):
+            pending.result(timeout=0.1)
+        return {**row, 'runtime': {**row['runtime'], 'harness': 'antigravity'}}
+
+    pending = None
+    with ThreadPoolExecutor(1) as pool:
+        bots.update_bot(tmp_path, 'code', change)
+        assert pending.result(timeout=3) == 'antigravity'
+
+
+def test_native_factory_restricts_engine_switching(tmp_path):
+    (tmp_path / 'host.yaml').write_text('model: claude-code/sonnet\nrestricted: {}\n')
+    assert host_agent_factory(tmp_path, tmp_path).bot_engine_restricted
