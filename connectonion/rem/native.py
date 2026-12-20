@@ -652,7 +652,7 @@ def _next_round(root, cursor, *, scheduled, notices, driven=False):
         return {"outcome": "done", "reason": reason, "notices": notices}
     # A resumed audit can spend this night's last call before the cursor rolls over.
     # Keep the translation tail below, but defer the next source read to a fresh budget.
-    if continuing and reason != "daily cap reached":
+    if continuing and (night is None or reason != "daily cap reached"):
         cursor = native_round.prepare(root, config, scheduled=scheduled, carry=cursor)
         if cursor.get('reason'):
             return {'outcome': 'done', 'reason': cursor['reason'], 'notices': notices}
