@@ -202,3 +202,8 @@ when the owner answers two cards out of order. The Host uses the committed
 answer receipt to recover the task title, question and reply. The Bot sees
 that context. The REM conversation shows the owner's reply without internal
 routing fields. A retry does not choose the most recent question in chat.
+
+The optional choice `id` and the delivered conversation message's `reply_to`
+both use the original task and question. The event projection retains a
+committed answer until its matching session message is available. Equal
+answers to different questions stay separate.

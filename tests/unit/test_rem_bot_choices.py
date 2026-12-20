@@ -303,3 +303,28 @@ def test_mismatched_session_cannot_starve_another_answer(choice, monkeypatch):
         tasks.retry_bot_queue(root, lambda *args: calls.append(args))
     assert calls == [("bot-code", decision(second, "Mon"))]
     assert read_json(paths[0], {})["result"] == "failed"
+
+
+def test_conversation_shows_one_answer_per_question_even_for_identical_text(choice):
+    from connectonion.rem import bots, todo
+    from connectonion.network.host.rem_http import bot_conversation
+
+    root, first = choice
+    bots.provision(root)
+    other = task_records.create(root, "Ship release")["id"]
+    task_records.ask(root, other, "bots/code", "When?", options=["Mon", "Tue"], from_="bot-code")
+    cards = task_questions.bot_choices(root)
+    assert {card.get("id") for card in cards} == {event["card"] for event in todo.bot_events(root, "bots/code")}
+    messages = []
+    for card in cards:
+        task_questions.answer(root, card["task"], card["revision"], "Tue",
+                              bot_turn=lambda sid, prompt: messages.append(dict(role="user", content=prompt)))
+    session = SimpleNamespace(session={"messages": messages[:1]})
+    routes = dict(rem_root=root, bot_storage={"bot-code": session}, bot_registry={})
+    view = bot_conversation(routes, "bots/code")
+    assert [m["text"] for m in view["messages"]] == ["Tue"]
+    assert [e["card"] for e in view["events"] if e["event"] == "answer"] == [cards[1]["id"]]
+    session.session["messages"] = messages
+    view = bot_conversation(routes, "bots/code")
+    assert [m["text"] for m in view["messages"]] == ["Tue", "Tue"]
+    assert [e["event"] for e in view["events"]] == ["ask", "ask"]
