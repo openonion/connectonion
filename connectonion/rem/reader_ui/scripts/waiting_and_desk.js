@@ -1015,13 +1015,29 @@ Object.assign(UI.zh, {
   "Choose one of the options shown on this question.": "请选择这条问题上显示的选项。",
   "Could not save the answer. Try again.": "回答未保存，请重试。"
 });
-function taskQuestionRow(card, {compact = false, answered} = {}) {
+function taskQuestionRow(card, {compact = false, overview = false, answered} = {}) {
   const close = state => closeTaskCard(card, state);
   if (card.draft) {
     const draft = REM.drafts?.find(d => d.id === card.draft.id && d.version === card.draft.version);
-    const row = el("li", {class:"task-question"}, [el("strong", {text:card.title}),
-      el("p", {text:card.question}), editableMail(draft) ? mailReview(draft, answered)
-        : el("p", {text: draft && ["sent","held"].includes(draft.status) ? approvalStatus(REM.approval_pending?.find(i => i.draft_id === draft.id && i.version === draft.version) || draft) : t("Draft unavailable")})]);
+    const review = () => editableMail(draft) ? mailReview(draft, answered)
+      : el("p", {text: draft && ["sent","held"].includes(draft.status)
+        ? approvalStatus(REM.approval_pending?.find(i => i.draft_id === draft.id && i.version === draft.version) || draft)
+        : t("Draft unavailable")});
+    const title = el("strong", {text:card.title});
+    const question = el("span", {class:"draft-preview", text:card.question});
+    const row = el(compact ? "div" : "li", {class:"task-question"});
+    if (overview) {
+      // viewState otherwise persists summary text and reopens duplicate titles together.
+      const id = "draft-" + encodeURIComponent(JSON.stringify([card.task, card.revision, card.draft.id, card.draft.version]));
+      const details = el("details", {id, class:"draft-overview"}, [el("summary", {}, [title, question])]);
+      details.ontoggle = details.fill = () => {
+        if (details.open && details.childElementCount === 1) details.append(review());
+      };
+      row.append(details);
+    } else {
+      row.append(title, question, review());
+    }
+    if (compact) return row;
     return dressTodoRow(row, { done: false, onComplete: () => close("done"), onUndo: () => close("open"), onDelete: () => close("deleted") });
   }
   const status = el("p", { role: "status", tabindex: "-1" });
@@ -1043,9 +1059,9 @@ function taskQuestionRow(card, {compact = false, answered} = {}) {
         REM.task_questions = (REM.task_questions || []).flatMap(row => row.task === card.task ? (reply.question ? [reply.question] : []) : [row]);
         if (answered) { answered(); return; }
         if (reply.question) {
-          const next = taskQuestionRow(reply.question);
+          const next = taskQuestionRow(reply.question, {overview});
           item.replaceWith(next);
-          next.querySelector("button")?.focus();
+          next.querySelector("summary, .task-question-choices button, .task-question-choices input")?.focus();
           return;
         }
         choices.remove();
@@ -1065,7 +1081,7 @@ function taskQuestionSection(cards = REM.task_questions || []) {
   if (REM.shared || !cards.length) return null;
   return el("section", { class: "day-plan", "aria-label": t("Questions for you") }, [
     el("h2", { text: t("Questions for you") }),
-    el("ul", { class: "day-plan-list task-questions" }, cards.map(card => taskQuestionRow(card)))
+    el("ul", { class: "day-plan-list task-questions" }, cards.map(card => taskQuestionRow(card, {overview:true})))
   ]);
 }
 

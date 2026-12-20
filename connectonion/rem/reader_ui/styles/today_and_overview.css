@@ -655,3 +655,20 @@
   .mail-confirm { padding-bottom: 0; }
   .hub > h1, #main:has(.connection-group) > h1 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 }
+
+/* Keep task contents stacked between the completion and delete controls. */
+.task-question { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--u1); }
+.task-question.todo-swipe { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--u2); align-items: start; }
+.task-question.todo-swipe > * { grid-column: 2; min-width: 0; }
+.task-question.todo-swipe > .bau-circle { grid-column: 1; grid-row: 1; }
+.task-question.todo-swipe > .todo-delete { grid-column: 3; grid-row: 1; }
+.draft-overview summary { cursor: pointer; min-height: var(--control-size); }
+.draft-preview { display: block; color: var(--grey); margin-top: var(--u1); }
+.draft-overview:not([open]) :is(strong, .draft-preview) {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.draft-overview summary { list-style: none; position: relative; padding-inline-end: 1.25rem; }
+.draft-overview summary::-webkit-details-marker { display: none; }
+.draft-overview summary::after { content: "›"; position: absolute; inset-inline-end: 0; top: 0; color: var(--grey); }
+.draft-overview[open] summary::after { transform: rotate(90deg); }
+.task-question-choices > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
