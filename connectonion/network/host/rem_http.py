@@ -421,7 +421,8 @@ def _bot_view(routes, bot: str) -> dict:
     if not routes.get("bot_storage") or not bots.read_bot(root, bot[5:]):
         raise RemError("No such Bot")
     active = routes["bot_registry"].get(session_id)
-    return bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"))
+    return bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"),
+                             root=root, session_id=session_id)
 
 
 def bot_file(routes, bot: str, key: str) -> dict:
@@ -433,11 +434,11 @@ def bot_conversation(routes, bot: str) -> dict:
     from ...rem import todo
     view = _bot_view(routes, bot)
     root = routes["rem_root"]
-    from ...rem.work import display
-    for message in view["messages"]:
-        if message["role"] == "user":
-            message["text"] = display(message["text"])
-    return {**view, "events": todo.bot_events(root, bot), "bot": bot}
+    replies = {(m["reply_to"], m["text"]) for m in view["messages"] if "reply_to" in m}
+    # The owner can see a receipt before the session has persisted the turn.
+    events = [event for event in todo.bot_events(root, bot)
+              if event["event"] != "answer" or (event["card"], event["text"]) not in replies]
+    return {**view, "events": events, "bot": bot}
 
 
 def local_bot_sender(routes, *, retry=False):
@@ -477,7 +478,7 @@ async def _action(scope, receive, send, root, headers, routes):
         await _reply(send, 415, "application/json required")
         return
     try:
-        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] in ("/rem/draft", "/rem/task-draft", "/rem/bots") else 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
+        body = json.loads(await read_body(receive, 4_100_000 if scope["path"] in ("/rem/draft", "/rem/task-draft", "/rem/bots", "/rem/task-choice") else 65536 if scope["path"] in ("/rem/thread", "/rem/approve", "/rem/talk", "/rem/bots", "/rem/review") else 4096) or b"{}")
     except (ValueError, UnicodeDecodeError):
         await _reply(send, 400, json.dumps({"error": "Invalid JSON"}), "application/json")
         return
@@ -716,7 +717,8 @@ async def _action(scope, receive, send, root, headers, routes):
 
                 def operation():
                     active = registry.get(session_id)
-                    view = bots.session_view(storage.get(session_id), active and active.status == "running")
+                    view = bots.session_view(storage.get(session_id), active and active.status == "running",
+                                             root=root, session_id=session_id)
                     return {**view, "questions": session_questions(root, session_id)}
         else:
             await _reply(send, 400, json.dumps({"error": "Expected provision, configure, session, say, remember or forget"}), "application/json")
