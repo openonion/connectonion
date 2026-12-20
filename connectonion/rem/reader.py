@@ -976,8 +976,41 @@ def _reader_fonts():
     return "\n".join(styles)
 
 
+def _live_data(today: dict) -> dict:
+    """Keep the live To Do queue usable without embedding every person's notes."""
+    from .reader_model import _source_ids
+    from .threads import done_key
+
+    if not isinstance(today.get("today_queue"), list):
+        return today  # Legacy pages derive the queue from the preview text.
+
+    paths = {row["record"] for row in today["today_queue"]}
+    paths.add(today.get("owner"))
+    # One visible row may represent several records. Keys use display-shortened
+    # IDs, so normalize the record side with the same helper as the producer.
+    members = {key.partition("\n")[0] for row in today["today_queue"] for key in row.get("keys", [])}
+    records = []
+    retained = []
+    for record in today["records"]:
+        path = record["path"]
+        if (path in paths or record["category"] in ("bots", "projects")
+                or done_key(path, "").partition("\n")[0] in members):
+            retained.append(record)
+            records.append(record)
+        else:
+            records.append({**record, "text": "", "translations": {}})
+
+    ids = _source_ids(retained)
+    ids.update(source for draft in today.get("drafts", []) for source in draft.get("sources", []))
+    sources = {key: value for key, value in today.get("source_context", {}).items() if key in ids}
+    # The landing view offers the next connection review. Opening Reviews
+    # reads the full list from the detail publication.
+    reviews = [r for r in today.get("reviews", []) if r.get("status") == "pending" and r.get("kind") == "link"]
+    return {**today, "records": records, "source_context": sources, "reviews": reviews[:1]}
+
+
 def _page(full: dict, *, live: bool, compact: bool = False, query_pages: bool = False) -> str:
-    shell = full if live else _today_data(full)
+    shell = _live_data(full) if live else _today_data(full)
     from .live_host import live_link
     # Only the owner's own snapshot of the notebook a live reader serves links to it.
     # A compact page is read on another device, where a localhost link (and its token) has no place.

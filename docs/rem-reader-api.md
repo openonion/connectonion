@@ -70,3 +70,16 @@ to read its body and citations. Search asks for matching excerpts. Follow-up
 reads carry the directory generation. If the publication changes, renew the
 directory before displaying the new page. An API outage does not authorize a
 full snapshot fallback. Offline exports keep their embedded detail payload.
+
+### Initial live projection
+
+The local browser starts with the information needed to render To Do. Preserve
+records referenced by grouped queue keys, draft citations and Bot previews.
+Keep directory labels available without inlining unrelated notebook text.
+The complete offline export and the signed API have separate projections.
+
+Authenticated HTTP responses can reuse content-addressed styles and scripts
+under /rem/ui/. Assets are derived only from the installed package. Never
+cache the HTML document, owner JSON, or a response built from notebook input.
+If the saved document is from a different template, serve its self-contained
+version intact until the Host publishes a matching build.
