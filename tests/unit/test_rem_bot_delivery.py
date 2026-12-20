@@ -1,0 +1,172 @@
+"""Owner reads files produced by one successful native turn, without parsing reply paths."""
+import asyncio
+import base64
+import json
+from pathlib import Path
+
+import pytest
+
+from connectonion.cli.co_ai.native_host import host_agent_factory
+from connectonion.network.host.rem_http import bot_conversation
+from connectonion.network.host.session import SessionStorage
+from connectonion.network.host.session.turn import input_handler
+from connectonion.network.host.ws_router.rem import handle_rem_read
+from connectonion.plugins import coding_agents
+from connectonion.rem import bots
+
+
+class Trust:
+    def is_admin(self, address):
+        return address == 'owner'
+
+
+def read(routes, address='owner', **fields):
+    sent = []
+
+    async def send(frame):
+        sent.append(frame)
+
+    conn = dict(authenticated=True, signed_commands=True, agent_address=address)
+    asyncio.run(handle_rem_read(dict(request_id='r', **fields), send, conn, routes))
+    return sent[0]
+
+
+@pytest.fixture
+def run(tmp_path, monkeypatch):
+    root = tmp_path / 'rem'
+    root.mkdir()
+    bots.provision(root)
+    factory = host_agent_factory(tmp_path, tmp_path, model='codex')
+    storage = SessionStorage(tmp_path / 'sessions.jsonl')
+    storage.bot_root = root
+    routes = dict(rem_root=root, bot_storage=storage, bot_registry={}, trust_agent=Trust())
+
+    def invoke(write, failure=False, text='Ready', status='completed', unavailable=False):
+        folders = []
+
+        def provider(**kwargs):
+            line = next((x for x in kwargs['prompt'].splitlines() if x.startswith('REM output folder: ')), None)
+            if not line:
+                return json.dumps(dict(last_message='Ready', exit_code=0))
+            folder = Path(json.loads(line.split(': ', 1)[1]))
+            folders.append(folder)
+            write(folder)
+            return json.dumps(dict(last_message=text, status=status, exit_code=int(failure)))
+
+        monkeypatch.setattr(coding_agents, '_run_codex', provider)
+        input_handler(factory, storage, 'Make a report', 3600, {'session_id': 'bot-code'},
+                      requester={'address': 'owner', 'level': 'admin'}, is_admin=True)
+        assert not folders if unavailable else len(folders) == 1 and not folders[0].exists()
+        return routes
+
+    return invoke
+
+
+def test_bot_returns_private_files_only_on_open(run, tmp_path):
+    def produce(folder):
+        (folder / '数据.csv').write_bytes(b'a,b\n1,2')
+        (folder / 'plot.png').write_bytes(b'\x89PNG\r\n\x1a\n')
+
+    routes = run(produce)
+    view = bot_conversation(routes, 'bots/code')
+    message = view['messages'][-1]
+    assert message['role'] == 'assistant' and message['text'] == 'Ready'
+    assert len(message['files']) == 2
+    assert str(tmp_path) not in json.dumps(view)
+    item = next(f for f in message['files'] if f['name'] == '数据.csv')
+    assert item.keys() == {'id', 'name', 'size', 'sha256'} and item['size'] == 7
+    ask = dict(op='bot_file', bot='bots/code', id=item['id'])
+    assert not read(routes, address='visitor', **ask)['ok']
+    assert not read(routes, **{**ask, 'bot': 'bots/correspondence'})['ok']
+    assert not read(routes, **{**ask, 'id': '../outside'})['ok']
+    routes['bot_storage'] = SessionStorage(tmp_path / 'sessions.jsonl')
+    routes['bot_storage'].bot_root = routes['rem_root']
+    assert read(routes, **ask)['result'] == {**item, 'data': base64.b64encode(b'a,b\n1,2').decode()}
+    history = dict(op='bot_session', bot='bots/code', message_page=True)
+    first = read(routes, **history, message_cursor='')['result']
+    assert first['messages'][-1] == message
+    assert read(routes, **history, message_cursor=first['message_cursor'])['result']['messages'] == []
+    stored = routes['rem_root'] / '.state' / 'bot-files' / item['id']
+    stored.write_bytes(b'changed')
+    assert not read(routes, **ask)['ok']
+
+
+@pytest.mark.parametrize('kind', ['empty', 'hidden', 'link', 'hardlink', 'dir', 'too_many', 'too_large', 'duplicate'])
+def test_incomplete_set_keeps_reply_without_partial_files(run, kind, monkeypatch):
+    def write(folder):
+        first = folder / 'one.txt'
+        first.write_text('one')
+        if kind == 'empty':
+            (folder / 'empty').touch()
+        elif kind == 'hidden':
+            (folder / '.private').write_text('hidden')
+        elif kind == 'link':
+            (folder / 'second').symlink_to(first)
+        elif kind == 'hardlink':
+            (folder / 'second').hardlink_to(first)
+        elif kind == 'dir':
+            (folder / 'second').mkdir()
+        elif kind == 'too_many':
+            for number in range(5):
+                (folder / str(number)).write_bytes(b'z')
+        elif kind == 'too_large':
+            (folder / 'second').write_bytes(b'z' * 2_999_998)
+        elif kind == 'duplicate':
+            # Simulate the two entries a case-sensitive provider can create on Linux.
+            original = Path.iterdir
+            monkeypatch.setattr(Path, 'iterdir', lambda path: iter([first, folder / 'ONE.txt'])
+                                if path == folder else original(path))
+
+    routes = run(write)
+    message = bot_conversation(routes, 'bots/code')['messages'][-1]
+    assert 'files' not in message
+    assert message['text'].startswith('Ready') and 'could not attach' in message['text']
+    assert not list((routes['rem_root'] / '.state' / 'bot-files').glob('*'))
+
+
+def test_failed_turn_does_not_publish_files(run):
+    with pytest.raises(RuntimeError):
+        run(lambda folder: (folder / 'draft.txt').write_text('private'), failure=True)
+
+
+def test_no_files_keeps_plain_reply(run):
+    routes = run(lambda folder: None)
+    view = bot_conversation(routes, 'bots/code')
+    assert view['messages'][-1] == {'role': 'assistant', 'text': 'Ready'}
+
+
+@pytest.mark.parametrize('text', ['', '  \n'])
+def test_attachment_alone_is_a_reply(run, text):
+    routes = run(lambda folder: (folder / 'only.csv').write_text('a,b'), text=text)
+    reply = bot_conversation(routes, 'bots/code')['messages'][-1]
+    assert reply['text'] == '📎 only.csv' and reply['files'][0]['name'] == 'only.csv'
+
+
+@pytest.mark.parametrize('status', ['cancelled', 'failed', 'interrupted'])
+def test_no_partial_files_after_cancellation(run, status):
+    with pytest.raises(RuntimeError):
+        run(lambda folder: (folder / 'partial').write_text('draft'), status=status)
+
+
+@pytest.mark.parametrize('fault', ['create', 'cleanup'])
+def test_temporary_directory_failure_does_not_repeat_or_lose_text(run, monkeypatch, fault):
+    from connectonion.rem import bot_files
+
+    original = bot_files.TemporaryDirectory
+    calls = []
+
+    class Faulty(original):
+        def __init__(self, *args, **kwargs):
+            calls.append(fault)
+            if fault == 'create':
+                raise OSError()
+            super().__init__(*args, **kwargs)
+
+        def cleanup(self):
+            super().cleanup()
+            raise OSError()
+
+    monkeypatch.setattr(bot_files, 'TemporaryDirectory', Faulty)
+    routes = run(lambda folder: None, unavailable=fault == 'create')
+    assert calls == [fault]
+    assert bot_conversation(routes, 'bots/code')['messages'][-1]['text'] == 'Ready'

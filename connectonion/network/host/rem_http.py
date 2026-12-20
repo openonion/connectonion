@@ -411,8 +411,8 @@ def configure_bot_sessions(routes, storage, registry, directory, address):
     bots.provision(root, defaults=False, storage=storage, owner=owner)
 
 
-def bot_conversation(routes, bot: str) -> dict:
-    from ...rem import bots, todo
+def _bot_view(routes, bot: str) -> dict:
+    from ...rem import bots
     from ...rem.files import RemError
     if not isinstance(bot, str) or not bot.startswith("bots/") or not bots.SLUG.fullmatch(bot[5:]):
         raise RemError("Invalid Bot")
@@ -421,7 +421,18 @@ def bot_conversation(routes, bot: str) -> dict:
     if not routes.get("bot_storage") or not bots.read_bot(root, bot[5:]):
         raise RemError("No such Bot")
     active = routes["bot_registry"].get(session_id)
-    view = bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"))
+    return bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"))
+
+
+def bot_file(routes, bot: str, key: str) -> dict:
+    from ...rem.bot_files import download
+    return download(routes["rem_root"], _bot_view(routes, bot)["messages"], key)
+
+
+def bot_conversation(routes, bot: str) -> dict:
+    from ...rem import todo
+    view = _bot_view(routes, bot)
+    root = routes["rem_root"]
     from ...rem.work import display
     for message in view["messages"]:
         if message["role"] == "user":
@@ -478,6 +489,8 @@ async def _action(scope, receive, send, root, headers, routes):
     bot_turn = local_bot_sender(routes)
     if scope["path"] == "/rem/bots" and body.get("action") == "conversation" and routes.get("bot_storage") is not None:
         operation = lambda: bot_conversation(routes, body.get("bot"))
+    elif scope["path"] == "/rem/bots" and body.get("action") == "file":
+        operation = lambda: bot_file(routes, body.get("bot"), body.get("id"))
     elif scope["path"] == "/rem/bots" and body.get("action") == "profile":
         from ...rem.bots import owner_profile
         operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"))
@@ -753,7 +766,7 @@ async def _action(scope, receive, send, root, headers, routes):
             or scope["path"] in ("/rem/talk", "/rem/translate-all")
             # A Bot's chat lives in its Host session, not in the notebook: reading or sending rebuilds no page.
             or scope["path"] == "/rem/bots" and body.get("action") == "profile" and "edit" not in body
-            or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "session", "say", "remember", "forget", "review", "transcribe") and not result.get("answered")):
+            or scope["path"] == "/rem/bots" and body.get("action") in ("conversation", "file", "session", "say", "remember", "forget", "review", "transcribe") and not result.get("answered")):
         if scope["path"] in ("/rem/thread", "/rem/sender", "/rem/language", "/rem/translation-request",
                              "/rem/task-mark", "/rem/todo-mark") or (
                 scope["path"] == "/rem/task-answer" and not result.get("bot")):
