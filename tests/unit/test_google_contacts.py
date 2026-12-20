@@ -40,8 +40,9 @@ def test_list_returns_saved_contacts_across_pages_up_to_the_limit():
     assert tool.list_contacts(max_results=5) == [
         {"id": "people/c1", "name": "Nadia Marsh", "email": "marsh@example.com", "source": "saved"},
         {"id": "people/c2", "name": "Sam Lee", "email": "sam@example.com", "source": "saved"}]
-    assert tool.list_contacts(max_results=1)[0]["id"] == "people/c1"
     people.otherContacts.assert_not_called()
+    first_only, _ = contacts(pages=True)
+    assert [c["id"] for c in first_only.list_contacts(max_results=1)] == ["people/c1"]
 
 
 def test_search_reads_saved_then_people_you_wrote_to_and_shows_an_address_once():

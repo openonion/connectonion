@@ -2967,7 +2967,8 @@ def gmail_search(
 # `co outlook contact`: the same three verbs and output shape, so an agent
 # that knows one knows the other (#813).
 gmail_contact_app = _typer_app(
-    help="Add, list, and search Google contacts. list and search are Read-only; search also finds people you wrote to.",
+    help="Experimental: add, list, and search Google contacts. Not yet tested against a real account; report problems at "
+         "https://github.com/openonion/connectonion/issues. list and search are Read-only; search also finds people you wrote to.",
     epilog="Example:  co gmail contact search sam",
     no_args_is_help=True,
 )

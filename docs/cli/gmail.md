@@ -235,8 +235,10 @@ co gmail search "subject:meeting after:2026/07/01" -n 25
 
 Search results use the same full-ID and `--listing` rules as the inbox.
 
-### `co gmail contact` — Google contacts
+### `co gmail contact` — Google contacts (experimental)
 
+Experimental: not yet tested against a real Google account. Please report
+problems as a [GitHub issue](https://github.com/openonion/connectonion/issues).
 The same three verbs as `co outlook contact`:
 
 ```bash
