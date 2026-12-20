@@ -169,3 +169,22 @@ Clients send task changes as an owner-only work command with action
 after verifying the owner review, and rechecks at receiver admission before
 calling the existing Bot session. An unresolved send blocks reuse of the
 same review revision. Never retry a follow-up automatically.
+
+### Delegated Bot decisions (#3925)
+
+Only a verified delegated turn may return a structured ordinary decision.
+The Host generates the turn marker and binds it to the original task, Bot
+instance, and history. The provider can supply only a question and a small
+list of choices. The existing owner choice endpoint persists the reply and
+resumes that task. This protocol never requests tool permission, triggers
+an approval or sends mail. Ordinary prose and other sessions remain chat.
+
+A turn can bind during dispatch, but only accepted handoffs can commit
+questions. Check the original Bot instance again before accepting and
+delivering a reply. Retry explicit refusal only. After an ambiguous
+submission block completion and automatic redelivery pending reconciliation.
+
+An early decision waits for the same dispatch attempt to be accepted.
+A lost reply acknowledgement can be reconciled at review against one exact
+owner reply and its completed Bot response in the assigned session. Missing
+or conflicting evidence keeps review blocked without replay.

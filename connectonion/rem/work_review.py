@@ -47,8 +47,17 @@ def inspect(root, task, storage, registry, host):
         return _blocked("decision")
     # A decision may already be answered while its continuation is still
     # queued for delivery to a busy Bot.
+    uncertain = []
     for path in state_path(root, "tasks").glob("do-*/receipt.json"):
         run = read_json(path, {})
+        if run.get("decision_task") == task["id"] and run.get("answer_instance") and run.get("result") != "handed":
+            if run.get("result") != "uncertain" or run["answer_instance"] != receipt["instance"]:
+                return _blocked("busy" if run.get("result") == "queued" else "unverified")
+            from .tasks import _answer_prompt
+            try:
+                uncertain.append(_answer_prompt(root, run))
+            except RemError:
+                return _blocked("unverified")
         if (run.get("bot_session") == sid or run.get("decision_task") == task["id"]) and (
                 run.get("result") in ("queued", "starting", "running")):
             return _blocked("busy")
@@ -62,6 +71,16 @@ def inspect(root, task, storage, registry, host):
     starts = [i for i, m in enumerate(messages) if m["role"] == "user" and m["content"] == prompt]
     if len(starts) != 1 or messages[-1]["role"] != "assistant":
         return _blocked("unverified")
+    # Lost acknowledgements are recoverable only from a unique completed
+    # exchange in this exact Bot session. Never enqueue a second turn.
+    for expected in uncertain:
+        matches = [i for i, m in enumerate(messages) if i > starts[0]
+                   and m["role"] == "user" and m["content"] == expected]
+        if len(matches) != 1:
+            return _blocked("unverified")
+        reply = next((m for m in messages[matches[0]+1:] if not m.get("tool_calls")), None)
+        if not reply or reply["role"] != "assistant":
+            return _blocked("unverified")
     # Only an explicitly bound exchange belongs to this task. A later free-form
     # chat with the same Bot could concern an entirely different assignment.
     answer = None

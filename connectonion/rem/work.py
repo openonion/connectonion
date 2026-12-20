@@ -130,8 +130,11 @@ def _project_acceptance(root, task, target):
             if not current["bot"]:
                 receipt = _intent(root, current)
                 current["history"].append(tasks._history_line(None, "owner", "hand", {
-                    "bot": target, "instance": receipt["instance"], "host": receipt["host"]}))
-                tasks._save(root, current)
+                    "bot": target, "instance": receipt["instance"], "host": receipt["host"],
+                    "dispatch": receipt.get("attempt")}))
+                from .delegated_decision import commit_early
+                if not commit_early(root, current, target, receipt):
+                    tasks._save(root, current)
             _receipt(root, task["id"]).unlink(missing_ok=True)
     except (RemError, OSError):
         logging.getLogger(__name__).debug("Initial Bot handoff projection pending")
@@ -185,6 +188,7 @@ def _dispatch(root, task, send, *, host="", authorized=None):
                 return _row(root, current)
             # Claim locally before crossing the process boundary. A crash
             # during submit has an unknown outcome, even after a restart.
+            intent = dict(intent, attempt=secrets.token_hex(16))
             _record(root, current, intent, "uncertain")
     except RemError:
         return row

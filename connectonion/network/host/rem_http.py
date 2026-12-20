@@ -459,6 +459,10 @@ def local_bot_sender(routes, *, retry=False):
         if verify and not verify(routes.get("initial_delivery_host", ""),
                                  getattr(routes.get("trust_agent"), "is_admin", None)):
             return False
+        if routes.get("rem_root") and prompt.startswith("REM decision "):
+            from ...rem.delegated_decision import verify_reply
+            if not verify_reply(routes["rem_root"], session_id, prompt):
+                return False
         accepted = routes["bot_turn"](session_id, prompt, local=True)
         if accepted and acknowledge:
             # Commit at the receiving side before replying to the submitter.

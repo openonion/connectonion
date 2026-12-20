@@ -702,6 +702,11 @@ def _answer_prompt(root, receipt):
         elif event['verb'] == 'answer' and fields.get('receipt') == receipt['id']:
             if not question or question.get('from') != receipt['bot_session']:
                 break
+            if question.get('instance'):
+                from .delegated_decision import instance_matches
+                if (question['instance'] != receipt.get('answer_instance')
+                        or not instance_matches(root, receipt['bot'], question['instance'])):
+                    break
             context = json.dumps({'title': task['title'], 'question': question['text']}, ensure_ascii=False)
             return f"REM decision {task['id']}#{q} {context}\nReply: {fields['value']}"
     raise _UnmatchedAnswer('Cannot match this reply to its original Bot question.')
@@ -723,8 +728,16 @@ def deliver_bot(root, task_id, bot_turn):
                     return receipt
             else:
                 prompt = f"Task {receipt['decision_task']}\n\n{receipt['prompt']}"
-            if bot_turn(receipt['bot_session'], prompt) is not False:
+            # A lost acknowledgement must never replay an owner's decision.
+            guarded = bool(receipt.get('answer_instance'))
+            if guarded:
+                write_json(folder / 'receipt.json', dict(receipt, result='uncertain'))
+            accepted = bot_turn(receipt['bot_session'], prompt)
+            if accepted is True or (not guarded and accepted is not False):
                 receipt.update(result='handed', finished_at=now().isoformat())
+            elif guarded and accepted is not False:
+                receipt.update(result='uncertain')
+            if guarded or accepted is not False:
                 write_json(folder / 'receipt.json', receipt)
         return receipt
 

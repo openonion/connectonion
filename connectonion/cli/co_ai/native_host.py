@@ -102,6 +102,10 @@ class _NativeHostAgent(Agent):
 
     def _run_native(self, prompt, thread):
         from ...rem.bot_files import output_folder
+        decision = None
+        if hasattr(self, 'bot_card'):
+            from ...rem.delegated_decision import bind
+            decision = bind(self.bot_card[3], self.bot_card[2], prompt)
         with output_folder(hasattr(self, 'bot_card')) as folder:
             if folder:
                 prompt = (f'REM output folder: {json.dumps(str(folder))}\n'
@@ -110,9 +114,14 @@ class _NativeHostAgent(Agent):
                           'never the temporary path. Do not send externally.\n\n' + prompt)
             elif hasattr(self, 'bot_card'):
                 prompt = 'File delivery unavailable this turn. Reply in text only.\n\n' + prompt
-            return self._finish_native(self._runtime_prompt(thread, prompt), thread, folder)
+            if decision:
+                body = self.bot_card[0]
+                prompt = f"{body}\n{decision.instructions()}\n\n{prompt}"
+            else:
+                prompt = self._runtime_prompt(thread, prompt)
+            return self._finish_native(prompt, thread, folder, decision)
 
-    def _finish_native(self, prompt, thread, folder):
+    def _finish_native(self, prompt, thread, folder, decision=None):
         from ...rem.bot_files import capture
         from ...rem.files import RemError
         files = []
@@ -123,6 +132,8 @@ class _NativeHostAgent(Agent):
             text = self._failure_reply(_provider_error(result['result']))
         else:
             text = self._completed_text(result['result'], allow_blank=folder is not None)
+            if decision and text:
+                text = decision.consume(text)
             if hasattr(self, 'bot_card'):
                 self.current_session['bot_card_rev'] = self.bot_card[1]
             if folder:
