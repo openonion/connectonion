@@ -392,7 +392,7 @@ def test_reads_keep_gh_exit_code_and_name_gh_when_missing(monkeypatch):
     from connectonion.cli.commands import github_commands
     monkeypatch.setattr(github_commands.shutil, "which", lambda name: None)
     result = CliRunner().invoke(app, ["github", "issues", "acme/app"])
-    assert result.exit_code == 3 and "cli.github.com" in result.output
+    assert result.exit_code == 3 and "GitHub CLI (gh) is not installed" in result.output
     monkeypatch.setattr(github_commands.shutil, "which", lambda name: "/usr/bin/gh")
     monkeypatch.setattr(github_commands.subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(args, 4))
     assert CliRunner().invoke(app, ["github", "issue", "acme/app", "1"]).exit_code == 4
