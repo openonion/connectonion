@@ -429,6 +429,21 @@ outbound WebSocket, so no public URL and no port. Your own app's two tokens live
 in `~/.co/keys.env` as `SLACK_APP_TOKEN` (`xapp-`) and `SLACK_BOT_TOKEN`
 (`xoxb-`). See [slack.md](slack.md).
 
+#### `co github` - GitHub Activity as a Read-Only Inbox (Experimental)
+
+```bash
+gh auth login                                   # once; co uses gh's own login
+co github watch openonion/connectonion          # name the repository to follow
+co github receive -t 60                         # next issue, PR, comment or review as one JSON line
+co github consume --once ./route-event.sh       # your program gets the JSON; its output stays local
+co github issues openonion/connectonion         # quick read, gh's --json passed through
+```
+
+Never writes to GitHub: no send, reply, edit, delete or react, and `consume`
+keeps your command's output on this machine. Not yet tested against a real
+account; report problems at https://github.com/openonion/connectonion/issues.
+See [github.md](github.md).
+
 ---
 
 #### `co gmail` - Send & Read Gmail
