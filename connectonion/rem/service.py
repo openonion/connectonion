@@ -1041,7 +1041,7 @@ def wechat_reviews(logs):
     """Latest review per task in these newest-first logs, including repairs after a refusal."""
     latest = {}
     for row in logs:
-        if row.get("wechat_review") and not row.get("pending_review"):
+        if row.get("wechat_review") and row["outcome"] in ("completed", "parked", "refused"):
             latest.setdefault(row.get("task_id") or row["id"], row)
     if not latest:
         return {}

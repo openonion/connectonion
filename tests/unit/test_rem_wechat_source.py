@@ -519,3 +519,18 @@ def test_mixed_source_writer_checks_its_own_instructions_not_chat_text(tmp_path)
     assert review["guidance"] and review["unavailable"] == 1
     instructions.write_text("No source instructions.")
     assert native._wechat_review(task)["wechat_review"]["guidance"] is False
+
+
+def test_wechat_citation_hints_preserve_page_numbers_and_count_media(tmp_path):
+    from connectonion.rem import runner
+    from connectonion.rem.files import read_json
+
+    page = {"role": "page", "one_page": True, "record": "people/mara.md", "source": "investigation:page",
+            "text": "# Mara\n\n## Sources\n- [1] gmail:abc\n- [3] wechat:000000000001 — 2026-11-19\n"}
+    items = [page, *[{"role": "other", "source": f"wechat:{n:012x}", "text": text}
+                     for n, text in enumerate(("Hello", "[图片]", "Repair?", "Yes"), 1)]]
+    runner.task_prompt(tmp_path, items, "maintain", "wechat", native=True)
+    material = read_json(tmp_path / "material.json", [])
+    assert [m["citation_hint"] for m in material[1:]] == ["[3]", "[2]", "[4]", "[5]"]
+    assert "citation_hint" not in items[1]
+    assert "citation_hint: [5]" in (tmp_path / "material.md").read_text()

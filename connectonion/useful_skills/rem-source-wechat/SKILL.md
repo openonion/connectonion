@@ -16,7 +16,9 @@ description: Interpret authorized WeChat for Mac messages as REM evidence.
   the image, voice message, or attachment contained.
   If a question is followed by a media placeholder, the answer may be in
   that message. Say what the text establishes. Do not assume a reply is owed
-  or the issue is resolved. Check the attachment before suggesting a reply.
+  or the issue is resolved. Keep the question in Open threads with outcome
+  unknown, even if no action is due. Check the attachment before suggesting
+  a reply. A placeholder cannot support the words of the adjacent answer.
 - Quote an ambiguous fragment as written or leave it out. Never turn a
   nearby name into the object of a deal, an employer or a referral channel.
   For example, “论坛了解维修” could name a channel or a topic. It supports

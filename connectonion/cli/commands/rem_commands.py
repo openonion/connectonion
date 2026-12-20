@@ -2770,6 +2770,8 @@ def make_rem_app(factory):
             _WRITTEN.extend(row['changed'])
             planned = parked_text(row['parked']) + plan_text(row)
             if not ctx.obj['json']:
+                if row.get('review_waiting'):
+                    planned += " · draft awaiting citation review"
                 if row.get('wechat_reviews'):
                     from .rem_status import wechat_review_text
                     planned += " · Pages with WeChat evidence " + wechat_review_text(row['wechat_reviews'])

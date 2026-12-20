@@ -1065,6 +1065,9 @@ def _log(root, task, outcome, **fields):
         fields.setdefault("refused", read_json(Path(task["directory"]) / "review.json", {}).get("refused", []))
     if outcome == "completed" and "after" not in task["run"].get("quota", {}):
         task["run"].setdefault("quota", {})["after"] = quota.read(read_config(root))
+    if fields.get("pending_review"):
+        # A repaired draft can reuse the previous review's run while waiting for budget.
+        task["run"].pop("wechat_review", None)
     task["run"].update(outcome=outcome, finished_at=service.now().isoformat(), usage=task.get("usage"), **fields)
     write_json(state_path(root, f"runs/{task['run']['id']}.json"), task["run"])
     if task.get("operation") == "abstract" and outcome in ("completed", "discarded", "parked"):
