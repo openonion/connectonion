@@ -3081,6 +3081,8 @@ def make_rem_app(factory):
                                       "missing_keys": coverage["missing_keys"],
                                       "skipped": [f"{s['item']}: {s['reason']}" for s in coverage["skipped"]]}
                                      if coverage else {})}
+                from ...rem.connections import live_services
+                rows.update(live_services(rows))
                 return rows, ["sync", "--dry-run"]
             _handle(ctx, shown, ["config"])
 
