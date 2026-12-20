@@ -60,7 +60,7 @@ def _draft(root, fields):
     return saved, result
 
 
-def _card(root, task):
+def _card(root, task, *, previews=None):
     card = task_questions._card(task)
     if not card:
         return None
@@ -76,6 +76,8 @@ def _card(root, task):
         result['overview_title'] = saved.get('overview_title')
         if saved.get('status') != 'prepared' or saved.get('version') != fields['version']:
             return None   # held for sending, or gone: approved on another page, or the night will ask again
+        if previews is not None:
+            previews.append((result['draft'], saved))
     return result
 
 
@@ -118,15 +120,13 @@ def _overview(card, labels, zh):
 
 def todo(root):
     """Every open question, oldest first."""
-    cards = [card for task in task_records.listing(root) if (card := _card(root, task))]
-    from . import drafts
     from .writer_mail import attach_writer_mail
-    pairs = [(card['draft'], read_json(drafts.path(root, card['draft']['id']), {}))
-             for card in cards if card.get('draft')]
+    pairs = []
+    cards = [card for task in task_records.listing(root) if (card := _card(root, task, previews=pairs))]
     # Do not walk the notebook for every phone request. Unclassified originals stay covered.
     if pairs:
         attach_writer_mail(root, [saved for _, saved in pairs if saved.get('status') == 'prepared'
-                                  and all(saved.get(k) for k in ('thread', 'version', 'provider', 'to'))], records=[])
+                                  and all(saved.get(k) for k in ('thread', 'version', 'provider', 'to'))], records=[], preview_only=True)
         for envelope, saved in pairs:
             original = (saved.get('writer_mail') or {}).get('original')
             if original and saved.get('version') == envelope['version']:
