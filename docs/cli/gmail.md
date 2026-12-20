@@ -235,6 +235,27 @@ co gmail search "subject:meeting after:2026/07/01" -n 25
 
 Search results use the same full-ID and `--listing` rules as the inbox.
 
+### `co gmail contact` — Google contacts
+
+The same three verbs as `co outlook contact`:
+
+```bash
+co gmail contact list -n 50              # saved contacts
+co gmail contact search nadia            # saved contacts, then people you wrote to
+co gmail contact add "Nadia Marsh" marsh@example.com
+```
+
+Most people keep few saved contacts, but Gmail remembers everyone they wrote to
+as an "other contact". `search` looks in both and shows which one each row
+came from (`"source": "saved"` or `"other"` with `--json`). `add` leaves an
+address that is already a saved contact as it is, so running it twice never
+makes a duplicate.
+
+`list` and `search` need the `contacts` or `contacts.readonly` permission,
+`search` reads other contacts only when `contacts.other.readonly` was granted,
+and `add` needs `contacts`. A login without them says so and names
+`co auth google` to grant them.
+
 ## Piping
 
 ### Structured pages and mailbox actions (1.8.4 candidate)

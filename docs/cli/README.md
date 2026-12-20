@@ -466,6 +466,9 @@ co gdrive put report.pdf               # upload
 - `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`
 - `co gmail sent` - list recently sent emails
 - `co gmail search <query>` - search with Gmail query syntax
+- `co gmail contact add <name> <email>` - save a Google contact (an address already saved is left as it is)
+- `co gmail contact list` - list saved contacts (`--last/-n`, `--json`)
+- `co gmail contact search <query>` - find contacts by name or email, saved ones first, then people you wrote to
 
 The CLI wraps the same `Gmail` tool your agents use. See
 [gmail.md](gmail.md) for details.

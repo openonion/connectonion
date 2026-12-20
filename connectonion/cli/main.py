@@ -2963,6 +2963,49 @@ def gmail_search(
     handle_gmail_search(query, last=last)
 
 
+# Google Contacts sit under `co gmail` the way Outlook's sit under
+# `co outlook contact`: the same three verbs and output shape, so an agent
+# that knows one knows the other (#813).
+gmail_contact_app = _typer_app(
+    help="Add, list, and search Google contacts. list and search are Read-only; search also finds people you wrote to.",
+    epilog="Example:  co gmail contact search sam",
+    no_args_is_help=True,
+)
+gmail_app.add_typer(gmail_contact_app, name="contact")
+
+
+@gmail_contact_app.command("add", epilog="Example:  co gmail contact add \"Sam Lee\" sam@example.com")
+def gmail_contact_add(
+    name: str = typer.Argument(..., help="Contact display name"),
+    email: str = typer.Argument(..., help="Contact email address"),
+    json_output: bool = typer.Option(False, "--json", help="Print the contact as JSON"),
+):
+    """Save a contact with a name and email address. Creates it in your Google contacts; an address already saved is left as it is."""
+    from .commands.google_contacts_commands import handle_gmail_contact_add
+    handle_gmail_contact_add(name, email, json_output=json_output)
+
+
+@gmail_contact_app.command("list", epilog="Example:  co gmail contact list -n 50  |  co gmail contact list --json")
+def gmail_contact_list(
+    last: int = typer.Option(25, "--last", "-n", min=1, help="How many contacts to show"),
+    json_output: bool = typer.Option(False, "--json", help="Print JSON with full resource names"),
+):
+    """List saved Google contacts. Read-only."""
+    from .commands.google_contacts_commands import handle_gmail_contact_list
+    handle_gmail_contact_list(last=last, json_output=json_output)
+
+
+@gmail_contact_app.command("search", epilog="Example:  co gmail contact search sam@example.com  |  co gmail contact search nadia --json")
+def gmail_contact_search(
+    query: str = typer.Argument(..., help="Name or email substring"),
+    last: int = typer.Option(25, "--last", "-n", min=1, help="How many matches to show"),
+    json_output: bool = typer.Option(False, "--json", help="Print JSON with full resource names and where each came from"),
+):
+    """Search saved contacts, then people you wrote to, by name or email. Read-only."""
+    from .commands.google_contacts_commands import handle_gmail_contact_search
+    handle_gmail_contact_search(query, last=last, json_output=json_output)
+
+
 _DRAFT_ID = "r-5419627513466803292"  # the shape Gmail gives draft IDs
 _DRIVE_ID = "1Zx9Kq3VbT7mR2pL8wN4cY6hJ0dF5sGaE"  # the shape Drive gives file IDs
 
