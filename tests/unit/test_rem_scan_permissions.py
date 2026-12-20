@@ -1,5 +1,6 @@
 """Untrusted session folders must not prevent REM from preparing its next task (#3066)."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -7,11 +8,11 @@ import pytest
 from connectonion.rem import investigate, map as rem_map, project_material, project_pages, scan, sessions
 
 
-@pytest.fixture(params=["exists", "stat"])
+@pytest.fixture(params=[Path, os], ids=["path-stat", "os-stat"])
 def protected(tmp_path, monkeypatch, request):
     folder = tmp_path / "protected"
     folder.mkdir()
-    probe = getattr(Path, request.param)
+    probe = request.param.stat
     probes = []
 
     def denied(path, *args, **kwargs):
@@ -20,7 +21,7 @@ def protected(tmp_path, monkeypatch, request):
             raise PermissionError(13, "Permission denied", str(path))
         return probe(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, request.param, denied)
+    monkeypatch.setattr(request.param, "stat", denied)
     return folder, probes
 
 
@@ -84,7 +85,7 @@ def test_repository_probe_preserves_git_directories_and_worktree_files(tmp_path,
 def test_repository_probe_does_not_hide_other_io_errors(tmp_path, monkeypatch):
     def broken(path):
         raise OSError(5, "Input/output error", str(path))
-    monkeypatch.setattr(Path, "exists", broken)
+    monkeypatch.setattr(Path, "stat", broken)
     with pytest.raises(OSError, match="Input/output error"):
         scan.is_repository(tmp_path)
 
@@ -119,3 +120,17 @@ def test_one_import_asks_about_a_folder_once(tmp_path, monkeypatch):
     for _ in range(3):
         sessions._project_path(str(tmp_path / "work"))
     assert asked == [str(tmp_path / "work")]
+
+
+def test_repository_probe_reports_a_real_stat_error(tmp_path, monkeypatch):
+    original = os.stat
+    marker = tmp_path / ".git"
+
+    def broken(path, *args, **kwargs):
+        if path == marker:
+            raise OSError(5, "Input/output error", str(path))
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", broken)
+    with pytest.raises(OSError, match="Input/output error"):
+        scan.is_repository(tmp_path)
