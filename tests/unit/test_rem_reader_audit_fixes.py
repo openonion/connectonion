@@ -91,7 +91,7 @@ def test_a_narrow_todo_row_reads_its_ask_on_two_lines_with_no_room_held_for_hove
     # No verbs sit over the words on a narrow screen that has a pointer: the row's reserved place is given back.
     for row in tab.locator(".waiting-list .waiting-row").all():
         text = row.locator(".waiting-subject").bounding_box()
-        for button in row.locator(".waiting-check,.waiting-action").all():
+        for button in row.locator(".waiting-check,.waiting-action,.msg-avatar").all():
             assert button.bounding_box()["y"] + button.bounding_box()["height"] <= text["y"] + 1
     assert tab.locator("#tabbar a").count() == 3
     tab.locator("#tabbar a[href='#view=memory']").click()
