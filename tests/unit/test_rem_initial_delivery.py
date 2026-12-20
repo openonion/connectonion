@@ -247,3 +247,11 @@ def test_receiver_can_acknowledge_with_one_host_worker(root):
         assert row["sent"]
 
     asyncio.run(submit())
+
+
+def test_personal_request_identity_survives_lost_reply(root):
+    first = create(root, lambda *_: True, "a")
+    second = create(root, lambda *_: True, "b")
+    assert first["request_key"] == "a" * 32
+    assert {row["request_key"]: row["id"] for row in work.rows(root)} == {
+        "a" * 32: first["id"], "b" * 32: second["id"]}

@@ -56,6 +56,10 @@ def _delivery(root, task):
 def _row(root, task):
     fields = dict(task["history"][0]["keys"])
     row = dict(id=task["id"], title=task["title"], done=task["status"] == "done")
+    if _personal(task):
+        request_key = task["source"][0].removeprefix(PREFIX)
+        if re.fullmatch("[0-9a-f]{32}", request_key):
+            row["request_key"] = request_key
     for key in ("planned", "notes"):
         if fields.get(key):
             row[key] = fields[key]

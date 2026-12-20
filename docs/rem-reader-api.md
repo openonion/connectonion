@@ -139,3 +139,11 @@ At 390 px the summary gets at least 280 px without reserving hover space.
 The private Settings sheet uses a single labeled Connections row linking
 to the connections view. Its translated title belongs to the same label
 column as Interface language and Theme. The source action is separate.
+
+### Reconcile pending personal tasks
+
+Owner work responses and personal rows in live To Do include `request_key`
+when the source is a valid personal create key. This random client request
+identifier is for correlation only. It grants no rights. Match it with the
+original title and target within the same Host and device scope. Never infer
+identity from title alone. Older Hosts may omit it.
