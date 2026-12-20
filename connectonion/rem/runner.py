@@ -582,6 +582,8 @@ def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", 
                  "Check that the number beside each quote resolves to the right speaker and text. "
                  "A call entry alone cannot establish that the call connected. Check later messages, "
                  "including media, before assigning any next action. "
+                 "Only say overdue when an explicit deadline in the evidence has passed. "
+                 "The message date alone is never a deadline. "
                  "For a new lead about this exchange, quote one unambiguous question or answer with its citation. "
                  "If the first message is a fragment, prefer a later complete sentence. If none is available, "
                  "state one directly supported fact or leave the page unchanged. "

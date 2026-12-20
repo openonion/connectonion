@@ -428,6 +428,7 @@ def test_short_wechat_chats_get_the_same_scope_in_writer_digest_and_audit(tmp_pa
         assert "earliest visible WeChat message" in text
         assert "ambiguous fragment" in text and "reply is owed" in text
         assert "Keep unanswered requests open" not in text
+        assert "overdue" in text and "explicit deadline" in text
         assert "one directly supported fact" in text and "leave the page unchanged" in text
     candidate = f"# Mara\n\nAsked about repairs [1]\n\n## Sources\n- [1] {source} — 2026-11-19\n"
     audit = project_claim_review.prepare(Notebook(tmp_path), candidate, record=record, items=[row])
@@ -599,3 +600,21 @@ def test_wechat_retention_failure_does_not_claim_an_audit_pass(tmp_path):
     assert summary["retention"] == summary["parked"] == 1
     assert "would remove prior claims" in wechat_review_text(summary)
     assert "private" not in str(task["run"]["wechat_review"])
+
+
+def test_wechat_repair_distinguishes_unpublished_bullets_from_prior_claims(tmp_path):
+    from connectonion.rem import native
+    from connectonion.rem.files import write_json
+
+    task = {"handler": "runner", "render_stage": "maintain", "stage": "maintain", "operation": "batch",
+            "record": "people/mara.md", "directory": str(tmp_path), "run": {"id": "run_1"},
+            "submit": "co rem submit", "render_instructions": "Add material",
+            "task": {"root": str(tmp_path), "candidate": str(tmp_path / "candidate.md"), "patch": True,
+                     "items": [{"role": "other", "source": "wechat:123456abcdef", "text": "hi"}]}}
+    error = "Superseded must name one existing line in its section with a reason and citation: private"
+    native._repair_instructions(tmp_path, task, error)
+    assert "edit the new bullet directly" in task["instructions"]
+    write_json(tmp_path / "claim-review.json", {"verdict": "pass"})
+    native._log(tmp_path, task, "parked", reason=error)
+    checks = service.wechat_reviews([task["run"]])
+    assert checks["retention"] == checks["parked"] == 1 and not checks["passed"]

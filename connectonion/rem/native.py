@@ -1060,7 +1060,8 @@ def _wechat_review(task, *, retention=False):
 def _log(root, task, outcome, **fields):
     # A rejection already switched back to the writer stage for repairs.
     reason = fields.get("reason") or ""
-    retention = "Dropped claim line the page had:" in reason
+    retention = ("Dropped claim line the page had:" in reason
+                 or "Superseded must name one existing line" in reason)
     if (outcome in ("completed", "refused", "parked") and not fields.get("pending_review")
             and (task.get("stage") == "claim-audit" or fields.get("sources_unavailable")
                  or retention or AUDIT_REFUSAL in reason)):
@@ -1210,6 +1211,11 @@ def _repair_instructions(root, task, reason):
         if task["task"].get("patch"):
             from .page_review import PATCH_NOTE
             corrections += "\n" + PATCH_NOTE
+            if runner._has_wechat_evidence(task["task"].get("items", [])):
+                corrections += (
+                    "\nFor a mistake in this unpublished patch, edit the new bullet directly or remove it. "
+                    "Do not write a Superseded entry for it. Remove any such entry already in the patch. "
+                    "Only a line present under that heading in the original page can be retired.")
         if not submits:
             corrections = corrections.replace(runner.REPAIR_SUBMITS, runner.REPAIR_DRIVEN)
         fix = directory / "repair-instructions.md"

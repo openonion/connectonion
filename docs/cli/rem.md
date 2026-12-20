@@ -746,7 +746,9 @@ whether a question appears open. They cannot substitute for citations.
 When a person page already has cited history, WeChat maintenance asks for
 additions by section. The existing page keeps its prior lines and privacy
 marks. An explicit correction can retire an old line with a cited reason.
-A draft that would remove prior claims is reported separately (`retention`).
+A draft that would remove prior claims or retire a nonexistent line is
+reported separately (`retention`). A promise without a deadline stays
+open until resolved. Its date alone does not make it overdue.
 The earlier page remains available even if the draft is parked.
 
 An empty WeChat supplement needs an explicit `NO CHANGE` report.
