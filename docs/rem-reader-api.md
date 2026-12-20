@@ -134,3 +134,8 @@ The generation includes both fields. Language detection details stay local.
 At phone widths, place the completion target, avatar, sender and actions above
 the two-line summary. Keep the completion target at least 44 px wide and tall.
 At 390 px the summary gets at least 280 px without reserving hover space.
+
+### Private Settings
+The private Settings sheet uses a single labeled Connections row linking
+to the connections view. Its translated title belongs to the same label
+column as Interface language and Theme. The source action is separate.
