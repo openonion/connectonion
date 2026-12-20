@@ -154,3 +154,24 @@ def test_bot_pages_can_prepend_and_append_without_losing_messages(tmp_path, monk
     assert 1 < len(read()["messages"]) < 10
     rows[-1]["text"] *= 10
     assert read()["messages"] == rows[-1:]
+
+
+def test_paged_reconnect_bounds_the_backlog(tmp_path, monkeypatch):
+    from connectonion.network.host import rem_http
+
+    rows = [{"role": "user", "text": "hello"}]
+    monkeypatch.setattr(rem_http, "bot_conversation",
+                        lambda routes, bot: {"bot": bot, "messages": rows.copy()})
+
+    def read(cursor=""):
+        return request(tmp_path, op="bot_session", bot="bots/code", message_cursor=cursor,
+                       message_page=True)["result"]
+
+    first = read()
+    rows.extend({"role": "assistant", "text": str(i)} for i in range(100))
+    latest = read(first["message_cursor"])
+    assert "after" not in latest and latest["messages"] == rows[-40:]
+    assert latest["message_start"] == 61
+    rows.extend({"role": "assistant", "text": "中" * 12000} for _ in range(3))
+    replaced = read(latest["message_cursor"])
+    assert "after" not in replaced and replaced["messages"] == rows[-1:]

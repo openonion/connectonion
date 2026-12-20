@@ -43,6 +43,10 @@ def _conversation(routes, bot, cursor, paged=False, before=None):
     if count.isascii() and count.isdecimal():
         offset = int(count)
         if cursor == current or (offset < len(messages) and cursor == revision(messages[:offset])):
+            if paged is True and offset < len(messages):
+                start, recent = _message_page(messages, len(messages))
+                if start > offset:
+                    return {**view, "message_start": start, "messages": recent, "message_cursor": current}
             if paged is True and type(before) is int and 0 < before <= offset:
                 view["message_start"], view["earlier"] = _message_page(messages, before)
             return {**view, "messages": messages[offset:], "after": cursor, "message_cursor": current}
