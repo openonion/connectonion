@@ -440,18 +440,30 @@ def preview(text: str, limit: int) -> str:
     return text[:limit] + "…" + (" " + label[0] if label else "")
 
 
-def owner_profile(root, bot, edit=None):
+def owner_profile(root, bot, edit=None, *, routes=None):
     """Owner-only settings. Never expose the session, credentials or arbitrary Bot fields."""
     import hashlib
     if not isinstance(bot, str) or not bot.startswith("bots/") or not SLUG.fullmatch(bot[5:]):
         raise RemError("Invalid Bot")
     slug_ = bot[5:]
 
+    def engine_lock():
+        if routes and routes.get("bot_engine_restricted"):
+            return "restricted"
+        if routes and (registry := routes.get("bot_registry")) is not None:
+            active = registry.get("bot-" + slug_)
+            if active and active.status == "running":
+                return "busy"
+        return None
+
     def view(row):
         if not row:
             raise RemError("No such Bot")
         values = {k: row.get(k) for k in ("name", "role", "shape", "instructions", "memory", "skills", "automations")}
+        values["engine"] = row.get("runtime", {}).get("harness") or "codex"
         values["revision"] = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+        if reason := engine_lock():
+            values["engine_lock"] = reason
         return values
 
     if edit is None:
@@ -459,13 +471,29 @@ def owner_profile(root, bot, edit=None):
     if not isinstance(edit, str) or len(edit.encode()) > 48000:
         raise RemError("Invalid settings")
     changes = json.loads(edit)
-    if not isinstance(changes, dict) or set(changes) - {"name", "shape", "instructions", "revision", "remember"}:
+    if not isinstance(changes, dict) or set(changes) - {"name", "shape", "instructions", "revision", "remember", "engine"}:
         raise RemError("Invalid fields")
 
     def apply(current):
         if view(current)["revision"] != changes.get("revision"):
             raise RemError("stale")
         updated = dict(current)
+        if "engine" in changes:
+            engine = changes["engine"]
+            if engine not in ("codex", "antigravity"):
+                raise RemError("Choose Codex or Antigravity.")
+            runtime = current.get("runtime", {})
+            previous = runtime.get("harness") or "codex"
+            if previous != engine:
+                # A live Codex turn accepts steering via the same session ID.
+                if reason := engine_lock():
+                    raise RemError(reason)
+                presets = dict(current.get("engine_presets", {}))
+                presets[previous] = {k: runtime.get(k, "") for k in ("provider", "model")}
+                preset = presets.get(engine, {})
+                updated["engine_presets"] = presets
+                updated["runtime"] = {**runtime, "harness": engine, "provider": preset.get("provider", ""),
+                                      "model": preset.get("model", "")}
         if current.get("role") == "context_manager" and ("name" in changes or "shape" in changes):
             raise RemError("Fixed identity")
         for key, limit in (("name", 24), ("instructions", 24000), ("remember", 500)):
