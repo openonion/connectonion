@@ -54,7 +54,7 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
     # This is the OIP successor to the 1.6.11 merge-and-restore guard.
     session = record.session
 
-    start = time.time()
+    start = time.monotonic()
     # host(agent) shares one object between requests; it runs one turn at a
     # time so two conversations cannot overwrite each other's state. A
     # factory gives each request its own Agent and no lock.
@@ -78,7 +78,7 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
         if watch_event is not None:
             input_options["_watch_event"] = watch_event
         result = agent.input(prompt, **input_options)
-        duration_ms = int((time.time() - start) * 1000)
+        duration_ms = int((time.monotonic() - start) * 1000)
 
         if watch_event is not None:
             set_mode(agent.current_session,
@@ -104,7 +104,7 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
         # The claim is already durable. Always terminate it so a factory/model
         # exception cannot leave this session busy until Host restarts.
         record.status = "failed"
-        record.duration_ms = int((time.time() - start) * 1000)
+        record.duration_ms = int((time.monotonic() - start) * 1000)
         if mode_policy is not None:
             record.session = _normalized_host_result(
                 record.session,
