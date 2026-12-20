@@ -78,15 +78,19 @@ def _go(tab, fragment, level=None):
     tab.wait_for_timeout(300)
 
 
-def test_a_narrow_todo_row_reads_its_ask_on_two_lines_with_no_room_held_for_hover(browser, reader_file):
+def test_a_narrow_todo_row_reads_its_ask_on_one_line_with_no_room_held_for_hover(browser, reader_file):
     tab = _open(browser, reader_file, width=390, height=844)
     tab.wait_for_selector(".todo-title")
     tab.wait_for_selector(".waiting-list .waiting-row .waiting-subject")
     ask = tab.evaluate("""() => { const node = document.querySelector('.waiting-list .waiting-row .waiting-subject'), style = getComputedStyle(node);
-      return { pad: style.paddingRight, clamp: style.webkitLineClamp, space: style.whiteSpace,
+      return { pad: style.paddingRight, size: style.fontSize, space: style.whiteSpace,
                room: node.clientWidth - parseFloat(style.paddingRight), over: document.documentElement.scrollWidth - innerWidth }; }""")
     assert ask["pad"] == "0px" and ask["room"] >= 280, ask      # it was 252px of padding in a 324px line
-    assert ask["clamp"] == "2" and ask["space"] == "normal", ask
+    assert ask["size"] == "18px" and ask["space"] == "nowrap", ask
+    row = tab.locator(".quiet-todo .waiting-row").first
+    assert row.locator(".waiting-name .msg-avatar").is_visible()
+    assert row.locator(".waiting-name").get_attribute("aria-label")
+    assert not row.locator(".waiting-age").is_visible()
     assert ask["over"] <= 0, ask
     # No verbs sit over the words on a narrow screen that has a pointer: the row's reserved place is given back.
     for row in tab.locator(".waiting-list .waiting-row").all():

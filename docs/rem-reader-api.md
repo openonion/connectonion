@@ -71,3 +71,7 @@ draft labels use the same mail revision as the native owner view. A private
 draft uses a generic label. Opening a covered draft keeps the original text
 hidden until the owner changes the privacy setting. Bot chat still presents
 its inline choices directly.
+
+For correspondence in To Do, render one 18px subject with ellipsis at phone
+and desktop widths. Keep the contact link on the avatar, preserve attention
+and action controls, and show the full subject after opening the item.

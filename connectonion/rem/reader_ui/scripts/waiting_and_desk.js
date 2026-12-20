@@ -175,7 +175,7 @@ function waitingRow(entry, home = false) {
       handChoices(entry, redrawKeepingScroll, el("span"), "task")) : null,
     home && !liveHere() ? null : waitingMore(entry, detail)]);
   return dressTodoRow(row, {
-    done,
+    done, contactName: home ? null : name,
     why: home ? snapshotWhy("This is an offline snapshot; open REM to mark it.") : {},
     onComplete: () => closeWaiting(entry, true, "done", home),
     onUndo: () => closeWaiting(entry, false, "done", home),
