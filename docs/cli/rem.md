@@ -742,7 +742,17 @@ The review uses the messages already supplied to the task. For a cited
 WeChat message it can also see the next supplied message from that same
 chat, up to 12 uncited follow-ups of 500 characters each. These can change
 whether a question appears open. They cannot substitute for citations.
-Direct WeChat messages get suggested citation numbers, including media,
+
+When a person page already has cited history, WeChat maintenance asks for
+additions by section. The existing page keeps its prior lines and privacy
+marks. An explicit correction can retire an old line with a cited reason.
+A draft that would remove prior claims or retire a nonexistent line is
+reported separately (`retention`). A promise without a deadline stays
+open until resolved. Its date alone does not make it overdue.
+The earlier page remains available even if the draft is parked.
+
+An empty WeChat supplement needs an explicit `NO CHANGE` report.
+Direct messages and WeChat digests get suggested citation numbers, including media,
 so a short answer can keep its own number even when it follows an image.
 A draft awaiting citation review at the daily limit (`review_waiting`) can
 resume the following catchup night. It does not count as a published page.

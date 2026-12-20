@@ -1048,6 +1048,7 @@ def wechat_reviews(logs):
     checks = [row["wechat_review"] for row in latest.values()]
     return {"reviewed": len(checks),
             "passed": sum(check["verdict"] == "pass" for check in checks),
+            "retention": sum(check["verdict"] == "retention" for check in checks),
             "missing_guidance": sum(check.get("guidance") is False for check in checks),
             "insufficient": sum(check["verdict"] == "insufficient" for check in checks),
             "unavailable": sum(check["unavailable"] for check in checks),
