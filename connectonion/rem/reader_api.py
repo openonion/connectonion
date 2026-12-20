@@ -128,8 +128,8 @@ def _snapshot(root: Path, remote: bool, expected: str, *, inbox: bool = False) -
     now = reader._now()
     if not file or reader._behind(row, version, now, build):
         reader._rebuild_stale(root, page, version, owner=True)
-        # Serve only a recent published remote generation, never local or partial data.
-        if not (file and remote and (inbox or expected) and 0 <= now - row.get("built_at", 0) < 900):
+        # Stay on the selected local or remote publication. Never mix scopes.
+        if not (file and (inbox or expected) and 0 <= now - row.get("built_at", 0) < 900):
             raise APIError(503, "preparing", "REM is preparing the reader. Try again shortly.")
     elif reader._unchecked(row, now):
         reader._rebuild_stale(root, page, version, owner=True)
