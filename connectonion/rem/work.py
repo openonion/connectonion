@@ -233,6 +233,9 @@ def retry_initial(root: Path, send: Callable | InitialSender, *, host: str = "",
 def command(root: Path, request: dict, send: Callable | InitialSender | None = None, *,
             host: str = "", requester: str = "", storage=None, registry=None) -> dict:
     action = request.get("action")
+    if action == "followup":
+        from .work_review import followup
+        return followup(root, request, send, storage, registry, host, requester)
     if action == "transcribe":
         from ..audio_asr import asr
         audio = _decode(request.get("audio"))

@@ -163,3 +163,9 @@ turns are included. The owner say transport carries a task reply as
 `REM followup <task> · <bot>` followed by a newline and `Reply: <text>`.
 This is a display association only. It cannot authorize any task transition.
 Unrelated conversation is excluded even if two tasks share an assignee.
+
+Clients send task changes as an owner-only work command with action
+`followup`, task, revision and text. The Host constructs the display marker
+after verifying the owner review, and rechecks at receiver admission before
+calling the existing Bot session. An unresolved send blocks reuse of the
+same review revision. Never retry a follow-up automatically.

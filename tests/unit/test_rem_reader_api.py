@@ -267,7 +267,7 @@ def test_live_actions_are_advertised_on_both_owner_transports(owner):
     status, _, data = get(owner, "todo")
     assert status == 200
     actions = json.loads(data)["actions"]
-    assert set(actions) == {"bot_files", "compose", "create", "finish", "reopen", "review", "transcribe"}
+    assert set(actions) == {"bot_files", "compose", "create", "finish", "followup", "reopen", "review", "transcribe"}
     assert ask(owner, "todo")["result"]["actions"] == actions
     assert get(owner, "todo", cookie="")[0] == 401
     assert not request(owner, address="visitor", op="reader", version=1, resource="todo")["ok"]

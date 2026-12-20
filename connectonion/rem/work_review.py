@@ -97,6 +97,8 @@ def inspect(root, task, storage, registry, host):
     identity = [task["id"], receipt["instance"], [event["text"] for event in task["history"]],
                 [(m["role"], m["content"]) for m in messages]]
     revision = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
+    if read_json(state_path(root, "task-followups/" + task["id"] + ".json"), {}).get("revision") == revision:
+        return _blocked("busy")
     return {"action": "reopen" if task["status"] == "done" else "finish",
             "revision": revision, "response": answer[:4000], "conversation": conversation[-6:],
             "truncated": len(answer) > 4000 or len(conversation) > 6 or
@@ -121,3 +123,51 @@ def transition(root, task, request, storage, registry, host):
     task["history"].append(task_records._history_line(
         when.strftime("%Y-%m-%dT%H:%M:%SZ"), "owner", verb, {"review": revision}))
     return True
+
+
+def followup(root, request, send, storage, registry, host, requester):
+    """Bind the message to a live reviewed handoff, including at receiver admission."""
+    from . import task_records
+    from .files import maintenance_lock, write_json
+    from .work import InitialSender
+
+    text = request.get("text")
+    revision = request.get("revision")
+    if (not isinstance(send, InitialSender) or not isinstance(text, str) or not text.strip()
+            or len(text.encode()) > 12000 or not isinstance(request.get("task"), str)):
+        raise RemError("Expected a task reply")
+
+    def valid(task):
+        view = inspect(root, task, storage, registry, host)
+        return view.get("action") == "finish" and view.get("revision") == revision
+
+    with maintenance_lock(root, wait=3.0):
+        task = task_records.read(root, request["task"])
+        if not valid(task):
+            raise RemError("Refresh this task before sending")
+    bot = task["bot"]
+    claim = state_path(root, "task-followups/" + task["id"] + ".json")
+    claimed = False
+
+    def verify(current_host, authorized):
+        nonlocal claimed
+        if current_host != host or (requester and (not authorized or not authorized(requester))):
+            return False
+        # Fail closed on lock contention. Never wait on the Host loop for a writer.
+        with maintenance_lock(root, wait=0):
+            current = task_records.read(root, task["id"])
+            if current["bot"] != bot or not valid(current):
+                return False
+            write_json(claim, {"revision": revision})
+            claimed = True
+        return True
+
+    prompt = f"REM followup {task['id']} · {bot}\nReply: {text.strip()}"
+    accepted = send.submit("bot-" + bot[5:], prompt, verify, None)
+    if not accepted or not claimed:
+        if claimed and accepted is False:
+            with maintenance_lock(root):
+                if read_json(claim, {}).get("revision") == revision:
+                    claim.unlink(missing_ok=True)
+        raise RemError("Task reply not confirmed")
+    return {"sent": True}

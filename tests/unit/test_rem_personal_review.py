@@ -142,3 +142,39 @@ def test_review_requires_owner_and_does_not_publish(case, monkeypatch):
     assert invoke("phone", action="finish", revision=review["revision"])["result"]["done"]
     assert invoke("mac", action="review")["result"]["action"] == "reopen"
     assert changes == [case.root]
+
+
+@pytest.mark.parametrize("change", ["none", "recreated", "revoked", "changed", "busy"])
+def test_followup_rechecks_at_receiver(case, change):
+    view = case.run()
+    msg = dict(action="followup", task=case.task, text="Please revise", revision=view["revision"])
+    accepted = []
+
+    def submit(sid, prompt, verify, acknowledge):
+        if change == "recreated":
+            bots.update_bot(case.root, "code", lambda bot: dict(bot, delivery_instance="replacement"))
+        if change == "changed":
+            case.messages.append(dict(role="assistant", content="New answer"))
+        if change == "busy":
+            case.registry[sid] = SimpleNamespace(status="running")
+        if not verify("",lambda address: address == "phone" and change != "revoked"):
+            return False
+        accepted.append((sid, prompt))
+        return True
+
+    def send():
+        return work.command(case.root, msg, work.InitialSender(submit), requester="phone",
+                            storage=case.storage,registry=case.registry)
+
+    if change == "none":
+        assert send()["sent"]
+        assert accepted == [("bot-code",f"REM followup {case.task} · bots/code\nReply: Please revise")]
+        with pytest.raises(RemError):
+            send()
+        with pytest.raises(RemError):
+            case.run("finish", view["revision"])
+        assert len(accepted) == 1
+    else:
+        with pytest.raises(RemError):
+            send()
+        assert not accepted
