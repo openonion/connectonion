@@ -320,8 +320,10 @@ def nameable(path: str) -> bool:
 def is_repository(folder: str | Path) -> bool:
     """An unreadable session or scan folder is not a repository (#3066)."""
     try:
-        return (Path(folder) / ".git").exists()
-    except PermissionError:
+        # Path.exists() also hides disk errors on Python 3.14.
+        (Path(folder) / ".git").stat()
+        return True
+    except (PermissionError, FileNotFoundError, NotADirectoryError):
         return False
 
 
