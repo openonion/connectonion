@@ -16,6 +16,7 @@ is not asked again in that turn. The reader's night line reads this ledger.
 import functools
 import hashlib
 import os
+import ssl
 from datetime import timedelta
 
 from . import service
@@ -50,6 +51,8 @@ def failure(error) -> str | None:
     """What a mailbox's failure was, as one word of PHRASES; None when it is not a mailbox's.
 
     A bug in REM is not a provider failure: it still stops the command, so it is seen."""
+    from requests.exceptions import SSLError as RequestsSSLError
+
     from ..provider_credentials import ProviderCredentialError
     from .mail import error_status
     if isinstance(error, ProviderCredentialError) and error.code in _CREDENTIAL:
@@ -60,6 +63,8 @@ def failure(error) -> str | None:
     name = type(error).__name__.lower()
     if isinstance(error, TimeoutError) or "timeout" in name or "timed out" in str(error).lower():
         return "timeout"
+    if isinstance(error, (ssl.SSLError, RequestsSSLError)):
+        return "network"
     if any(part in name for part in ("connecterror", "connectionerror", "networkerror", "protocolerror")):
         return "network"
     if isinstance(error, ProviderCredentialError):

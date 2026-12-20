@@ -70,3 +70,54 @@ def test_a_malformed_command_is_refused(night):
     card = _card(night, 'approval')
     frame = {**_approve_frame(card), 'idempotency_key': ''}
     assert _command(night, frame)['error'] == 'Invalid command'
+
+
+def test_edit_is_not_approval(night):
+    import json
+    card = _card(night, 'approval')
+    edit = dict(to=card['draft']['to'], cc='', bcc='', subject='Meeting', body='Tuesday', files=[])
+    frame = {**_approve_frame(card), 'type':'REM_DRAFT_EDIT', 'edit':json.dumps(edit)}
+    assert not _command(night, frame, address='peer')['ok']
+    assert _command(night, frame)['ok']
+    assert _card(night, 'approval')['draft']['body'] == 'Tuesday'
+    assert not _command(night, frame)['ok']
+    assert not _command(night, _approve_frame(card))['ok']
+    assert not read_json(state_path(night, 'approvals.json'), {})
+
+
+@pytest.mark.parametrize("body,allowed", [("See section [2]", True), ("Enter [time]", False),
+                                           ("[2] 【需要你：确认】", False), ("See [[2]]", False)])
+def test_numeric_citation_only_on_explicit_owner_review(night, body, allowed):
+    from test_rem_todo import _draft, DRAFT
+    from connectonion.rem import approvals, drafts
+
+    _draft(night, body=body, send="now")
+    assert drafts.has_slots(body)
+    assert approvals.send_direct(night, DRAFT) is None
+    card = _card(night, "approval")
+    result = _command(night, _approve_frame(card))
+    assert result["ok"] is allowed
+    if allowed:
+        assert result["result"]["status"] == "held"
+        undo = _command(night, {"type": "REM_DRAFT_UNDO", "card": card["id"],
+                                "idempotency_key": "k-2", "device": "iPhone"})
+        assert undo["ok"] and undo["result"]["status"] == "cancelled"
+
+
+def test_reviewed_reference_survives_release_once(night, monkeypatch):
+    from datetime import timedelta
+    from unittest.mock import Mock
+    from test_rem_todo import _draft
+    from connectonion.rem import approvals, drafts, service
+
+    client = Mock()
+    client.reply.return_value = "synthetic receipt"
+    monkeypatch.setattr(drafts, "mail_client", lambda *args, **kw: client)
+    _draft(night, body="See section [2]", in_reply_to="fake-thread")
+    card = _card(night, "approval")
+    assert _command(night, _approve_frame(card))["result"]["status"] == "held"
+    client.reply.assert_not_called()
+    for _ in range(2):
+        approvals.release(night, at=service.now() + timedelta(minutes=11))
+    client.reply.assert_called_once()
+    assert client.reply.call_args.args[1] == "See section [2]"

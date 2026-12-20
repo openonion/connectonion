@@ -208,3 +208,19 @@ Notification settings are round controls, not task evidence. Native-task input
 checks accept legacy config digests with or without `notify`, including old
 model/language digest variants, while still rejecting changes to task content.
 Doctor reports incomplete setup when the selected sender or target is absent.
+
+### Scheduled runner failures
+
+A failed Codex process can end before the first REM preparation event.
+Keep a fixed classification of the terminal runner failure on the turn
+receipt. Do not copy raw runner messages into it. Keep the more specific
+REM preparation, maintenance or deadline result when available. A warning
+earlier in a run cannot explain an unrelated nonzero exit.
+
+The status card links a retained turn log only while it exists. After
+cleanup use the durable turn receipt. A missing diagnostic does not imply
+that the mailbox, the account or a particular provider caused the exit.
+
+Status distinguishes the latest runner or TLS error from the total
+consecutive failure count. Repeated sign-in, connectivity or quota
+failures do not establish that a particular page needs a software fix.

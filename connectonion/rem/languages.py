@@ -164,7 +164,11 @@ def owner_language(root: Path) -> str | None:
     A detected list is ordered by how much he writes each language, so its first tag is his:
     someone who writes 88% English and the odd Chinese line reads English. None while nothing
     is set or detected."""
-    chosen = owner_languages(root)
+    return primary_language(owner_languages(root))
+
+
+def primary_language(chosen: dict) -> str | None:
+    """Use the same language selection for a Reader response and its card titles."""
     tags = chosen["languages"]
     if not chosen["from"].startswith("set"):
         return next(iter(tags), None)

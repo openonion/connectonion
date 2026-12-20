@@ -10,7 +10,8 @@ nothing twice.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from . import task_questions, task_records
 from .files import WRITE_WAIT_SECONDS, RemError, maintenance_lock, read_json, state_path, write_json
@@ -55,6 +56,20 @@ def _draft(root, fields):
     for key in ('from', 'bcc', 'private'):
         if saved.get(key):
             result[key] = saved[key]
+    # Only use exact dates in the deadline part of an owner field, never quoted mail.
+    due = []
+    for slot in drafts.slot_specs(result['body'] or '', []):
+        value = slot['slot'][:-1].rpartition(' — ')[2]
+        try:
+            day = date.fromisoformat(value)
+        except ValueError:
+            continue
+        if day.isoformat() == value:
+            due.append(day)
+    if due:
+        from .service import notebook_today
+        if min(due) < notebook_today(root):
+            result['past_due'] = min(due).isoformat()
     if saved.get('files'):
         result['files'] = [{k: f.get(k) for k in ('name', 'size')} for f in saved['files']]
     return saved, result
@@ -118,6 +133,11 @@ def _overview(card, labels, zh):
 
 def todo(root):
     """Every open question, oldest first."""
+    return live_questions(root)["cards"]
+
+
+def live_questions(root: Path) -> dict:
+    """Return task titles and UI language from one reading of owner preferences."""
     cards = [card for task in task_records.listing(root) if (card := _card(root, task))]
     from . import drafts
     from .writer_mail import attach_writer_mail
@@ -132,12 +152,15 @@ def todo(root):
             if original and saved.get('version') == envelope['version']:
                 envelope['original'] = {k: original[k] for k in ('sender','time','subject','excerpt','truncated','level')
                                         if k in original}
-    from .languages import owner_language
+    from .languages import owner_languages, primary_language
+    preferences = owner_languages(root)
+    language = primary_language(preferences)
     labels = read_json(state_path(root, 'todo-titles.json'), {})
-    zh = (owner_language(root) or '').startswith('zh')
+    zh = (language or '').startswith('zh')
     for card in cards:
         card['overview_title'] = _overview(card, labels, zh)
-    return sorted(cards, key=lambda card: card['asked_at'])
+    return {"cards": sorted(cards, key=lambda card: card["asked_at"]),
+            "owner_language": language, "your_languages": preferences["languages"]}
 
 
 def _bot(event):
@@ -374,3 +397,29 @@ def close_sent(root, saved):
         if _approved(task, saved):
             task['history'].append(task_records._history_line(_after(task), 'host', 'done', {'draft': saved['id']}))
             task_records._save(root, task)
+
+
+def edit_draft(root, data):
+    """Explicitly save a revision. Approval always requires another signed command."""
+    from . import drafts
+    raw = data.get("edit")
+    if not isinstance(raw, str) or len(raw.encode()) > 4_080_000:
+        raise RemError("Invalid edit")
+    edit = json.loads(raw)
+    if not isinstance(edit, dict) or set(edit) != {"to", "cc", "bcc", "subject", "body", "files"}:
+        raise RemError("Invalid edit")
+    files = edit["files"]
+    if not isinstance(files, list) or len(files) > 100:
+        raise RemError("Invalid attachments")
+    saved_files = read_json(drafts.path(root, data["draft_id"]), {}).get("files", [])
+    for i, f in enumerate(files):
+        if type(f) is int and 0 <= f < len(saved_files):
+            files[i] = {k: saved_files[f][k] for k in ("id", "name")}
+        elif not isinstance(f, dict) or set(f) != {"name", "data"}:
+            raise RemError("Invalid attachment")
+    def check():
+        _, _, fields = _open_draft_card(root, data["card"], data["draft_id"])
+        if fields["version"] != data["version"]:
+            raise RemError("stale")
+    saved = drafts.save_mail(root, data["draft_id"], dict(edit, revision=data["revision"]), check=check)
+    return {"card":data["card"], "status":"saved", "revision":saved["revision"]}

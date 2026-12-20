@@ -116,8 +116,19 @@ def read(root: Path, task_id: str) -> dict:
 
 
 def _listing(db):
-    rows = db.execute("SELECT id, projection FROM tasks ORDER BY id").fetchall()
-    return [_task(db, task_id, projection) for task_id, projection in rows]
+    tasks = {
+        key: {"id": key, **json.loads(projection), "context": [], "history": []}
+        for key, projection in db.execute("SELECT id, projection FROM tasks ORDER BY id")
+    }
+    if not tasks:
+        return []
+    for key, data in db.execute("SELECT task, data FROM task_contexts ORDER BY task, position"):
+        tasks[key]["context"].append(json.loads(data))
+    for key, line in db.execute("SELECT task, line FROM task_events"):
+        tasks[key]["history"].append(task_records._parse_line(line))
+    for task in tasks.values():
+        task["history"].sort(key=task_records._order)
+    return list(tasks.values())
 
 
 def listing(root: Path) -> list[dict]:
