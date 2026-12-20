@@ -185,6 +185,10 @@ class Message:
     # The text is a voice note's transcript, not typed (#1861): an agent
     # quoting it back should know the person spoke it.
     transcribed: bool = False
+    # Structured facts about a source that is not a chat (GitHub: repo,
+    # number, kind, action, url), so a consumer can route on them without
+    # parsing text. Absent on chat messages, whose line stays as it was.
+    event: Optional[dict] = None
 
     def to_dict(self, *, raw: bool = False) -> dict:
         record = {
@@ -213,6 +217,8 @@ class Message:
             record["history"] = True
         if self.transcribed:
             record["transcribed"] = True
+        if self.event is not None:
+            record["event"] = self.event
         if raw and self.raw is not None:
             record["raw"] = self.raw
         return record
@@ -246,6 +252,7 @@ class Message:
             history=record.get("history") is True,
             chat_type=record.get("chat_type"),
             transcribed=record.get("transcribed") is True,
+            event=record.get("event") if isinstance(record.get("event"), dict) else None,
         )
 
 

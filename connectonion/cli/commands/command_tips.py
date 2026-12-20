@@ -260,6 +260,20 @@ NEXT = {
     "co slack chats": HANDLER,
     "co slack log": "co slack ls",
     "co slack consume": "co slack ls",
+    "co github watch": "co github check",
+    "co github unwatch": "co github watches",
+    "co github watches": "co github check",
+    "co github issues": "co github issue <owner/repo> <number>",
+    "co github pulls": "co github watch <owner/repo>",
+    "co github issue": "co github watch <owner/repo>",
+    "co github listen": "co github receive --timeout 0",
+    "co github receive": "co github done <message-id>",
+    "co github done": "co github receive --timeout 0",
+    "co github check": HANDLER,  # every branch of _report_connection names its own
+    "co github ls": "co github receive --timeout 0",
+    "co github chats": HANDLER,
+    "co github log": "co github ls",
+    "co github consume": "co github ls",
     # The read verbs (#2051) print their own Next: after the results, naming a
     # real id from them; this table's line would print first in a pipe.
     "co slack channels": HANDLER,
