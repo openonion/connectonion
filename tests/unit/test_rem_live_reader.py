@@ -1223,3 +1223,24 @@ def test_a_bots_memory_is_edited_from_its_profile(host, monkeypatch):
     assert post(action="forget", bot="bots/research", number=1) == (200, {"memory": []})
     assert post(action="forget", bot="bots/research", number="1")[0] == 409
     reader.owner_changed.assert_not_called()
+
+
+def test_bot_delivery_requires_owner_cookie_and_published_file(host):
+    from connectonion.rem import bot_files, bots
+
+    bots.provision(host.root)
+    folder = host.root.parent / 'output'
+    folder.mkdir()
+    (folder / 'brief.txt').write_bytes(b'one')
+    files = bot_files.capture(host.root, folder)
+    message = {'role': 'assistant', 'content': 'Brief', 'rem_files': files}
+    record = SimpleNamespace(session={'messages': [message]})
+    host.routes.update(bot_storage={'bot-code': record}, bot_registry={})
+    data = json.dumps(dict(action='file', bot='bots/code', id=files[0]['id'])).encode()
+    args = host.routes, 'POST', '/rem/bots'
+    assert call(*args, body=data)[0] == 401
+    cookie = f'co_rem={host.token}'
+    status, _, body = call(*args, cookie=cookie, body=data)
+    assert status == 200 and json.loads(body) == {**files[0], 'data': 'b25l'}
+    message['internal'] = True
+    assert call(*args, cookie=cookie, body=data)[0] == 409
