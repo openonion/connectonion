@@ -919,3 +919,33 @@ def test_scheduled_turn_says_another_run_holds_the_notebook_and_exits_zero(book,
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert codex_exec.fire(book.root) == 0
     assert 'Another REM run holds this notebook' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("json_out", [True, False])
+def test_recovered_mailbox_is_tried_on_the_next_catchup_night(book, model, monkeypatch, json_out):
+    """One CLI process gets three chances to list mail while unrelated work continues."""
+    from requests.exceptions import SSLError
+    from connectonion.rem import catchup
+
+    backlog(book, 60)
+    calls = []
+
+    class Gmail:
+        def list_between(self, start, end, limit):
+            night = catchup.number(book.root)
+            calls.append(night)
+            if night == 1:
+                raise SSLError('unexpected EOF')
+            return []
+
+    monkeypatch.setattr(daily, '_clients', lambda sources: {'gmail': Gmail()})
+    result = invoke(book, '--nights', '3', json_out=json_out)
+    assert result.exit_code == 0, result.exception or result.output
+    assert calls == [1, 2, 3]
+    if json_out:
+        nights = json.loads(result.stdout)['data']['nights']
+        assert [row['written'] for row in nights] == [20, 20, 20]
+        assert [row['mailboxes_deferred'] for row in nights] == [{'gmail': 'network'}, {}, {}]
+    else:
+        lines = [line for line in result.stdout.splitlines() if line.startswith('Night ')]
+        assert ['Gmail deferred (network error)' in line for line in lines] == [True, False, False]

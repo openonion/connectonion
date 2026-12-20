@@ -205,7 +205,11 @@ def _row(root, night, deepening, calendar, before):
     if cursor.get('catchup_night') == night:
         deepening = cursor.get('depth', deepening)
         calendar = cursor.get('calendar', calendar)
+    from . import fetch_stalls
     row = {**_counts(root, night), **_depth_counts(root, deepening, before)}
+    # The deadline watcher reports from another thread, outside the caller's scope.
+    with scope(root, night):
+        row['mailboxes_deferred'] = fetch_stalls.stopped(root)
     if calendar is not None:
         row['calendar'] = calendar
         if 'day_plan' in calendar:

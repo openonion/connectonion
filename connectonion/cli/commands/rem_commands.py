@@ -2761,9 +2761,12 @@ def make_rem_app(factory):
             return f" ({left} wait for the next round: limits.tags_per_round)" if left else ''
 
         def progress(number, row):
+            from ...rem.fetch_stalls import NAMES, PHRASES
             _WRITTEN.extend(row['changed'])
             planned = parked_text(row['parked']) + plan_text(row)
             if not ctx.obj['json']:
+                for provider, reason in row.get('mailboxes_deferred', {}).items():
+                    planned += f" · {NAMES.get(provider, provider)} deferred ({PHRASES.get(reason, reason)})"
                 typer.echo(f"Night {number}: {row['mail']} mail read · {row['sessions']} sessions read · "
                            f"{written_text(row)} · "
                            f"{row['translated']} pages translated{left_text(row)} · "

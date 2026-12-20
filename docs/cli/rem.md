@@ -704,6 +704,14 @@ Codex usage floor the slot starts no page, as before.
 does not add another slot. In-session `next` / `submit` keeps handing single
 tasks to the session's model and never deepens.
 
+If a mailbox disconnects during a TLS exchange while listing correspondents,
+REM records the network failure and continues with available sources. In
+`co rem catchup --nights 3`, a mailbox put aside on night one can be tried
+again on night two. Each night lists deferred mailboxes and their reasons
+(`mailboxes_deferred` in JSON). Three nights is an upper bound. Catchup can
+stop earlier if a night produces nothing, a weekly limit applies, or the
+runner fails. Page retry times and weekly budgets still use real time.
+
 Every stage gets its share of a night, so one long queue cannot keep the
 later stages from running (owner, 2026-11-16: a queue of 333 investigations
 against a weekly budget for 60 to 90 left Abstract and Deepen at 0 after eight

@@ -584,7 +584,7 @@ def _next_task(root, *, scheduled, discard, own=False, in_round=False):
             # Taking over a manual round must keep later submit/next calls in
             # this turn without claiming a slot that did not start the round.
             cursor = read_json(state_path(root, "round.json"), {})
-            cursor['served_turn'] = _turn()
+            cursor['served_turn'] = _turn(root)
             for key in ("unnamed_stalls", "unnamed_stall_step", "unnamed_stall_at"):  # it got past: no hold
                 cursor.pop(key, None)
             if scheduled and not cursor.get("slot"):
