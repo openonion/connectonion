@@ -72,7 +72,7 @@ def _row(root, task):
 
 
 def rows(root: Path) -> list[dict]:
-    return [_row(root, t) for t in reversed(tasks.listing(root)) if _personal(t)]
+    return [_row(root, t) for t in reversed(tasks.listing(root, source_prefix=PREFIX)) if _personal(t)]
 
 
 def _details(root, request):
@@ -256,7 +256,7 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
             if details["target"] and send is None:
                 raise RemError("Bot unavailable")
             source = PREFIX + key
-            for task in tasks.listing(root):
+            for task in tasks.listing(root, source_prefix=source):
                 if task["source"] == [source]:
                     fields = dict(task["history"][0]["keys"])
                     if (task["title"] != title.strip() or task["about"] != details["about"]

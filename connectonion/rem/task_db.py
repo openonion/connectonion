@@ -115,15 +115,33 @@ def read(root: Path, task_id: str) -> dict:
     return task
 
 
-def _listing(db):
-    rows = db.execute("SELECT id, projection FROM tasks ORDER BY id").fetchall()
-    return [_task(db, task_id, projection) for task_id, projection in rows]
-
-
-def listing(root: Path) -> list[dict]:
+def listing(root: Path, *, source_prefix: str = "") -> list[dict]:
+    """Load tasks and their two independent child collections in one snapshot."""
     with _open(path(root)) as db:
         db.execute("BEGIN")
-        return _listing(db)
+        query = "SELECT id, projection FROM tasks"
+        if source_prefix:
+            query += " WHERE instr(json_extract(projection, '$.source[0]'), ?) = 1"
+        rows = db.execute(query + " ORDER BY id", (source_prefix,) if source_prefix else ())
+        tasks = {key: {"id": key, **json.loads(data), "context": [], "history": []}
+                 for key, data in rows}
+        if not tasks:
+            return []
+        # A single JSON parameter avoids the SQLite variable limit for large selections.
+        where = " WHERE task IN (SELECT value FROM json_each(?))" if source_prefix else ""
+        params = (_json(list(tasks)),) if source_prefix else ()
+        contexts = "SELECT task, data FROM task_contexts" + where + " ORDER BY task, position"
+        for key, data in db.execute(contexts, params):
+            if key not in tasks:
+                raise RemError("Orphan task context in notebook.db")
+            tasks[key]["context"].append(json.loads(data))
+        for key, line in db.execute("SELECT task, line FROM task_events" + where, params):
+            if key not in tasks:
+                raise RemError("Orphan task event in notebook.db")
+            tasks[key]["history"].append(task_records._parse_line(line))
+        for task in tasks.values():
+            task["history"].sort(key=task_records._order)
+        return list(tasks.values())
 
 
 def _ensure_task(db, task_id):
