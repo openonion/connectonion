@@ -664,7 +664,9 @@ def _next_round(root, cursor, *, scheduled, notices, driven=False):
     # Not while a page is open: new mail that edits it would restart that page's
     # investigation. It is read at the next slot after the page. A catchup night is
     # unattended like a scheduled turn: run with scheduled=False it read 0 mail (#3099).
-    elif (cursor and (scheduled or night is not None) and not continuing and not cursor.get("done") and cursor.get("phase") != "daily-translation"
+    # A spent daily cap leaves no call for another source batch.
+    elif (not reason and cursor and (scheduled or night is not None) and not continuing
+            and not cursor.get("done") and cursor.get("phase") != "daily-translation"
             and cursor["batch"]["done"] and cursor["job_index"] < len(cursor["jobs"])
             and not cursor.get("current") and not cursor.get("project_quote")):
         _read_slot_mail(root, cursor, config)

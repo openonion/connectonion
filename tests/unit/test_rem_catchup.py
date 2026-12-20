@@ -949,3 +949,97 @@ def test_recovered_mailbox_is_tried_on_the_next_catchup_night(book, model, monke
     else:
         lines = [line for line in result.stdout.splitlines() if line.startswith('Night ')]
         assert ['Gmail deferred (network error)' in line for line in lines] == [True, False, False]
+
+
+def wechat_backlog(book, monkeypatch):
+    from connectonion.rem import chat
+
+    record = 'people/mara.md'
+    book.stub_person(record, 'Mara', ['wxid_mara'])
+    rows = [{'id': str(n), 'chat': 'wxid_mara', 'sender': 'wxid_mara', 'sender_name': 'Mara',
+             'at': f'2026-09-06T0{n}:00:00Z', 'kind': 'text', 'text': f'Message {n}'} for n in (1, 2, 3)]
+    monkeypatch.setattr(chat, '_wechat_streams', lambda: (('other', rows),))
+    sources = {'wechat': {'kind': 'wechat', 'enabled': True, 'consented': True, 'chats': ['*'],
+                          'since': '2026-01-01T00:00:00Z'}}
+    monkeypatch.setattr(service, '_selected_sources', lambda *args: sources)
+    return record
+
+
+@pytest.mark.parametrize("state", ["settled", "pending", "abandoned", "empty_digest", "already_saved", "unrelated"])
+def test_new_night_only_checkpoints_a_fully_served_batch(book, monkeypatch, state):
+    from connectonion.rem import catchup
+
+    record = wechat_backlog(book, monkeypatch)
+    config = read_config(book.root)
+    config['limits']['extract_items_per_batch'] = 1
+    # Simulate an interruption after persisting the last task and before
+    # checkpointing the batch, as well as older cursors left in this state.
+    with catchup.scope(book.root, 1), monkeypatch.context() as interrupted:
+        interrupted.setattr(native_round, '_finish_batch', lambda root, cursor: False)
+        cursor = native_round.prepare(book.root, config, scheduled=False)
+        batch = cursor['batch']
+        assert batch['leads'] == [record]
+        if state == 'empty_digest':
+            batch['record']['extracted'] = True
+            native_round.advance(book.root, cursor, {'operation': 'batch', 'handler': 'extract', 'record': None},
+                                 {'notes': native_round.extract.NOTHING})
+        elif state != 'pending':
+            task = native_round.prepare_batch(book.root, cursor, config, book.root / 'task')
+            result = {'discarded': 'cancelled'} if state == 'abandoned' else {'changed': [record]}
+            native_round.advance(book.root, cursor, task, result)
+        cursor = read_json(state_path(book.root, 'round.json'), {})
+        progress = state_path(book.root, 'progress.json')
+        if state == 'already_saved':
+            write_json(progress, batch['updated'])
+            interrupted.undo()
+            assert native_round.prepare_batch(book.root, cursor, config, book.root / 'retry') is None
+        if state == 'unrelated':
+            interrupted.undo()
+            write_json(progress, {'unrelated': True})
+            with pytest.raises(native_round.RemError, match='Source progress changed'):
+                native_round.prepare_batch(book.root, cursor, config, book.root / 'retry')
+            assert read_json(progress, {}) == {'unrelated': True}
+            return
+    with catchup.scope(book.root, 2):
+        new = native_round.prepare(book.root, config, scheduled=False, carry=cursor)
+    assert new['batch']['items'][0]['text'] == ('Message 1' if state in ('pending', 'abandoned') else 'Message 2')
+
+
+@pytest.mark.parametrize('json_out', [True, False])
+def test_catchup_continues_on_new_wechat_checkpoints_only(book, monkeypatch, json_out):
+    """Count newly saved IDs even without a page rewrite. Rereads must not keep a loop alive."""
+    write_json(state_path(book.root, 'subscriptions.json'),
+               {'wechat': {'kind': 'wechat', 'enabled': True, 'consented': True, 'chats': ['*']}})
+    progress = state_path(book.root, 'progress.json')
+    seen = ['wechat:000000000001']
+    write_json(progress, {'rem_seen_source_ids': seen})
+    batches = iter([['wechat:000000000002', 'wechat:000000000003'], ['wechat:000000000004'],
+                    ['wechat:000000000004', 'gmail:other']])
+
+    def execute(root, **options):
+        seen.extend(next(batches))
+        write_json(progress, {'rem_seen_source_ids': sorted(set(seen))})
+        return {'outcome': 'done', 'reason': 'round done'}
+
+    monkeypatch.setattr(schedule, 'exec_round', execute)
+    result = invoke(book, '--nights', '5', json_out=json_out)
+    assert result.exit_code == 0, result.exception or result.output
+    if json_out:
+        data = json.loads(result.stdout)['data']
+        assert [row['wechat'] for row in data['nights']] == [2, 1, 0]
+        assert data['wechat'] == 3
+    else:
+        assert '0 new WeChat messages' in result.stdout
+        assert '2 new WeChat messages' in result.stdout
+        assert '1 new WeChat message' in result.stdout
+        assert '3 new WeChat messages' in result.stdout
+        assert 'night 3 produced nothing' in result.stdout
+
+
+def test_last_call_of_each_night_saves_its_wechat_batch(book, monkeypatch):
+    wechat_backlog(book, monkeypatch)
+    set_config(book.root, ['limits.runner_calls_per_day', '1', 'limits.extract_items_per_batch', '1'])
+    monkeypatch.setattr(runner, 'run_task', lambda *a, **kw: {'result': 'No change', 'usage': {'input_tokens': 10}})
+    result = invoke(book, '--nights', '3', json_out=True)
+    assert result.exit_code == 0, result.output
+    assert [row['wechat'] for row in json.loads(result.stdout)['data']['nights']] == [1, 1, 1]
