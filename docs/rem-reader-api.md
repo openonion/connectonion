@@ -128,3 +128,9 @@ across all its pages. Each render still applies its own privacy rules.
 For an authorized live To Do read, use the same owner_language and
 your_languages as the complete Reader, including when no cards exist.
 The generation includes both fields. Language detection details stay local.
+
+### Compact To Do previews
+
+At phone widths, place the completion target, avatar, sender and actions above
+the two-line summary. Keep the completion target at least 44 px wide and tall.
+At 390 px the summary gets at least 280 px without reserving hover space.
