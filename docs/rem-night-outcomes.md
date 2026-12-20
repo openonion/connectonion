@@ -208,3 +208,13 @@ Notification settings are round controls, not task evidence. Native-task input
 checks accept legacy config digests with or without `notify`, including old
 model/language digest variants, while still rejecting changes to task content.
 Doctor reports incomplete setup when the selected sender or target is absent.
+
+### A mailbox fails while listing correspondents
+
+Each successful mailbox contributes its results once. A recognized provider
+failure skips only that mailbox for this turn. The next turn uses the last
+successful cursor and its existing overlap. For a first listing with no
+cursor, REM stores the unread lower bound in the existing refresh state
+until a successful read replaces it with a watermark. No message bodies
+or error strings are stored in this field. Unexpected failures still stop
+the operation. The interactive listing keeps its existing error behavior.

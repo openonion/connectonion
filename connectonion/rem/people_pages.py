@@ -23,6 +23,7 @@ investigate turn searches that material as files instead of digesting it
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from contextlib import nullcontext
@@ -358,7 +359,7 @@ def _new_pages(root: Path, state: dict, listings: dict, own: set) -> None:
 
 
 def correspondents_since(root: Path, clients: dict, *, since: datetime, now: datetime | None = None,
-                         lock_held=False) -> dict:
+                         lock_held=False, defer_mailbox: Callable[[str, Exception], bool] | None = None) -> dict:
     """Admit qualifying correspondents and record activity from one listing per mailbox."""
     from .mail import _address, _addresses, _list_all
     from .merge import resolve
@@ -377,7 +378,23 @@ def correspondents_since(root: Path, clients: dict, *, since: datetime, now: dat
         # same, ever longer, window again; from 11-24 to 11-29 no round could start and nothing was read.
         for kind, client in clients.items():
             start = timestamp(cursor[kind]) - OVERLAP if cursor.get(kind) else since
-            rows = _list_all(client, start, now) if start < now else []
+            # Before the first successful read there is no watermark. Keep the
+            # original lower bound even if another round starts in the meantime.
+            pending = cursor.get("retry_since", {})
+            if not cursor.get(kind) and kind in pending:
+                start = min(start, timestamp(pending[kind]))
+            try:
+                rows = _list_all(client, start, now) if start < now else []
+            except Exception as error:
+                if defer_mailbox is None or not defer_mailbox(kind, error):
+                    raise
+                if not cursor.get(kind):
+                    cursor.setdefault("retry_since", {})[kind] = start.isoformat()
+                    write_json(folder / "refresh.json", cursor)
+                continue
+            pending.pop(kind, None)
+            if not pending:
+                cursor.pop("retry_since", None)
             listings[kind] = rows
             # Init already counted mail before its start; subsequent checks retain
             # ids in the overlap so an unanswered sender reaches three exactly once.
