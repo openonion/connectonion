@@ -301,3 +301,24 @@ def test_cli_reports_incomplete_publication_and_rebuilds_same_root(tmp_path):
     assert rebuilt.exit_code == 0, rebuilt.output
     assert "markdown_pending" not in json.loads(rebuilt.stdout)["data"]
     assert (blocked / "tasks" / f"{task_id}.md").is_file()
+
+
+def test_listing_batches_related_rows_and_matches_individual_reads(tmp_path, monkeypatch):
+    first = task_with_context(tmp_path)
+    tasks.add_context(tmp_path, first, for_="bots/reader", by="night",
+                      items=[{"page": "people/next.md", "rev": "updated", "note": "next"}], at=LATER)
+    second = tasks.create(tmp_path, "No context", at=LATER)["id"]
+    task_db.migrate(tmp_path, write=True)
+    expected = [task_db.read(tmp_path, key) for key in sorted([first, second])]
+    assert len(expected[0]["context"]) + len(expected[1]["context"]) == 2
+    selects = []
+    connect = sqlite3.connect
+
+    def traced(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        db.set_trace_callback(lambda sql: selects.append(sql) if sql.lstrip().upper().startswith("SELECT") else None)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", traced)
+    assert task_db.listing(tmp_path) == expected
+    assert 0 < len(selects) <= 3
