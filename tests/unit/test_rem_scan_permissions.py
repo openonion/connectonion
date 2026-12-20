@@ -83,9 +83,15 @@ def test_repository_probe_preserves_git_directories_and_worktree_files(tmp_path,
 
 
 def test_repository_probe_does_not_hide_other_io_errors(tmp_path, monkeypatch):
-    def broken(path):
-        raise OSError(5, "Input/output error", str(path))
+    probe = Path.stat
+
+    def broken(path, *args, **kwargs):
+        if path == tmp_path / ".git":
+            raise OSError(5, "Input/output error", str(path))
+        return probe(path, *args, **kwargs)
+
     monkeypatch.setattr(Path, "stat", broken)
+    assert tmp_path.is_dir()  # Other probes, including pytest teardown, must still work.
     with pytest.raises(OSError, match="Input/output error"):
         scan.is_repository(tmp_path)
 
