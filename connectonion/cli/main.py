@@ -3075,6 +3075,50 @@ def gmail_search(
     handle_gmail_search(query, last=last)
 
 
+# Google Contacts sit under `co gmail` the way Outlook's sit under
+# `co outlook contact`: the same three verbs and output shape, so an agent
+# that knows one knows the other (#813).
+gmail_contact_app = _typer_app(
+    help="Experimental: add, list, and search Google contacts. Not yet tested against a real account; report problems at "
+         "https://github.com/openonion/connectonion/issues. list and search are Read-only; search also finds people you wrote to.",
+    epilog="Example:  co gmail contact search sam",
+    no_args_is_help=True,
+)
+gmail_app.add_typer(gmail_contact_app, name="contact")
+
+
+@gmail_contact_app.command("add", epilog="Example:  co gmail contact add \"Sam Lee\" sam@example.com")
+def gmail_contact_add(
+    name: str = typer.Argument(..., help="Contact display name"),
+    email: str = typer.Argument(..., help="Contact email address"),
+    json_output: bool = typer.Option(False, "--json", help="Print the contact as JSON"),
+):
+    """Save a contact with a name and email address. Creates it in your Google contacts; an address already saved is left as it is."""
+    from .commands.google_contacts_commands import handle_gmail_contact_add
+    handle_gmail_contact_add(name, email, json_output=json_output)
+
+
+@gmail_contact_app.command("list", epilog="Example:  co gmail contact list -n 50  |  co gmail contact list --json")
+def gmail_contact_list(
+    last: int = typer.Option(25, "--last", "-n", min=1, help="How many contacts to show"),
+    json_output: bool = typer.Option(False, "--json", help="Print JSON with full resource names"),
+):
+    """List saved Google contacts. Read-only."""
+    from .commands.google_contacts_commands import handle_gmail_contact_list
+    handle_gmail_contact_list(last=last, json_output=json_output)
+
+
+@gmail_contact_app.command("search", epilog="Example:  co gmail contact search sam@example.com  |  co gmail contact search nadia --json")
+def gmail_contact_search(
+    query: str = typer.Argument(..., help="Name or email substring"),
+    last: int = typer.Option(25, "--last", "-n", min=1, help="How many matches to show"),
+    json_output: bool = typer.Option(False, "--json", help="Print JSON with full resource names and where each came from"),
+):
+    """Search saved contacts, then people you wrote to, by name or email. Read-only."""
+    from .commands.google_contacts_commands import handle_gmail_contact_search
+    handle_gmail_contact_search(query, last=last, json_output=json_output)
+
+
 _DRAFT_ID = "r-5419627513466803292"  # the shape Gmail gives draft IDs
 _DRIVE_ID = "1Zx9Kq3VbT7mR2pL8wN4cY6hJ0dF5sGaE"  # the shape Drive gives file IDs
 
@@ -4428,6 +4472,12 @@ def audit(
 from .commands.asr_commands import transcribe_audio
 app.command('asr', epilog='Example: co asr recording.m4a --language zh --json  |  Save provider: co env set ASR_PROVIDER connectonion')(transcribe_audio)
 
+# Experimental connectors (#2153): small, untested-on-a-real-account commands
+# whose help says so and names where to report a problem.
+from .commands.experiments.register import register as register_experiments  # noqa: E402
+
+register_experiments(app)
+
 from .typer_groups import name_the_way_back  # noqa: E402 — needs every command registered
 
 name_the_way_back(app)
@@ -4438,10 +4488,21 @@ def cli():
     from ..environment import EnvironmentError
     from ..credentials import AmbientCredentialError
     from ..provider_credentials import ProviderCredentialError
+    from .commands.experiments.api import ExperimentError
+    import httpx
     try:
         app()
     except (EnvironmentError, AmbientCredentialError, ProviderCredentialError) as error:
         console.print(str(error), markup=False)
+        raise SystemExit(1) from None
+    except ExperimentError as error:
+        Console(stderr=True, highlight=False).print(str(error), markup=False)
+        raise SystemExit(1) from None
+    except httpx.HTTPError:
+        # Uncaught httpx failures (the experimental connectors use it directly); the
+        # message carries no URL, so no token in a query string reaches a log.
+        Console(stderr=True, highlight=False).print(
+            "API connection failed. Inspect provider state before retrying a write.", markup=False)
         raise SystemExit(1) from None
 
 

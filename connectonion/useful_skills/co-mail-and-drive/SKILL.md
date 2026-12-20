@@ -1,6 +1,6 @@
 ---
 name: co-mail-and-drive
-description: Read and send mail from the user's own Gmail or Outlook account, safely stage Gmail draft attachments, send from the agent's own address, manage Outlook contacts and the Outlook calendar, and work with Google Drive files — with `co gmail`, `co outlook`, `co email`, and `co gdrive`. Use when the user asks about their inbox, an email or draft they want to prepare, an attachment, a contact, a meeting on their Outlook calendar, or a file in Drive.
+description: Read and send mail from the user's own Gmail or Outlook account, safely stage Gmail draft attachments, send from the agent's own address, manage Gmail and Outlook contacts and the Outlook calendar, and work with Google Drive files — with `co gmail`, `co outlook`, `co email`, and `co gdrive`. Use when the user asks about their inbox, an email or draft they want to prepare, an attachment, a contact, a meeting on their Outlook calendar, or a file in Drive.
 ---
 
 ## Environment selection in the 1.8.4 implementation
@@ -291,13 +291,22 @@ do not send mail or change Drive sharing.
 attachment manifest first.** Prefer `co gmail draft`; print its preview and wait
 for a yes. Sending is not undoable — scheduling is, until it goes out.
 
-## Contacts (Outlook only)
+## Contacts
+
+Gmail and Outlook take the same three verbs:
 
 ```bash
 co outlook contact add "Full Name" name@example.com
 co outlook contact list -n 50
 co outlook contact search nadia
+co gmail contact add "Full Name" name@example.com   # an address already saved is left as it is
+co gmail contact list -n 50 --json
+co gmail contact search nadia --json                 # saved contacts, then people the user wrote to
 ```
+
+`co gmail contact search` also finds Gmail's "other contacts" (people the user
+wrote to), marked `"source": "other"`; most people keep few saved contacts, so
+look there before asking the user for an address.
 
 ## Outlook calendar
 
