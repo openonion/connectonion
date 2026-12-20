@@ -178,3 +178,26 @@ def test_followup_rechecks_at_receiver(case, change):
         with pytest.raises(RemError):
             send()
         assert not accepted
+
+
+def test_loopback_review_and_finish_require_cookie(case, monkeypatch):
+    import json
+    from tests.unit.test_rem_live_reader import call, live_host
+
+    changes = []
+    monkeypatch.setattr("connectonion.rem.reader.owner_changed", lambda root, **_: changes.append(root))
+    identity = case.root / "qa-identity"
+    identity.mkdir()
+    routes = dict(rem_root=case.root, identity_dir=identity, bot_storage=case.storage,
+                  bot_registry=case.registry)
+    body = json.dumps(dict(action="review", task=case.task)).encode()
+    assert call(routes, "POST", "/rem/bots", body=body)[0] == 401
+    cookie = "co_rem=" + live_host.reader_token(identity)
+    status, _, raw = call(routes, "POST", "/rem/bots", cookie=cookie, body=body)
+    assert status == 200 and not changes
+    finish = json.dumps(dict(action="finish", task=case.task, revision=json.loads(raw)["revision"])).encode()
+    assert call(routes, "POST", "/rem/bots", body=finish)[0] == 401
+    assert not work.rows(case.root)[0]["done"]
+    status, _, raw = call(routes, "POST", "/rem/bots", cookie=cookie, body=finish)
+    assert status == 200 and json.loads(raw)["done"] and changes == [case.root]
+    assert case.turns == ["bot-code"]
