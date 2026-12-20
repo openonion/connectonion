@@ -194,3 +194,16 @@ Bot session reads include the pending cards for that session. The reader submits
 An email question can use `task_records.ask(root, task_id, "bots/correspondence", "Send this reply?", from_="bot-correspondence", draft_id=draft_id)`. The history carries the draft id and source version. The owner reads the current envelope from the local reader. Sending completes that question after delivery, provided it is still the active question for that Task.
 
 Bot settings are accessible from the gear in chat and from Settings → Bots. Only the local execution Host is selectable. A discovered machine with no execution binding stays disabled.
+
+### Two questions for one Bot
+
+An answer continues its recorded task and question, even after a restart or
+when the owner answers two cards out of order. The Host uses the committed
+answer receipt to recover the task title, question and reply. The Bot sees
+that context. The REM conversation shows the owner's reply without internal
+routing fields. A retry does not choose the most recent question in chat.
+
+The optional choice `id` and the delivered conversation message's `reply_to`
+both use the original task and question. The event projection retains a
+committed answer until its matching session message is available. Equal
+answers to different questions stay separate.

@@ -70,6 +70,7 @@ def bot_choices(root):
                 # A local question without a resumable Bot cannot take a remote reply.
                 continue
         item = {key: card[key] for key in keys}
+        item["id"] = f"{card['task']}#{card['q']}"
         if card["session"]:
             item["can_reply"] = True
         result.append(item)

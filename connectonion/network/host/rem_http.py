@@ -431,11 +431,12 @@ def bot_conversation(routes, bot: str) -> dict:
     from ...rem import todo
     view = _bot_view(routes, bot)
     root = routes["rem_root"]
-    from ...rem.work import display
-    for message in view["messages"]:
-        if message["role"] == "user":
-            message["text"] = display(message["text"])
-    return {**view, "events": todo.bot_events(root, bot), "bot": bot}
+    # A committed answer may arrive before the Bot session has persisted its turn.
+    # Keep it visible until the matching session message takes its place.
+    replies = {(m["reply_to"], m["text"]) for m in view["messages"] if "reply_to" in m}
+    events = [event for event in todo.bot_events(root, bot)
+              if event["event"] != "answer" or (event["card"], event["text"]) not in replies]
+    return {**view, "events": events, "bot": bot}
 
 
 def local_bot_sender_checked(routes, send):

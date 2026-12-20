@@ -1,4 +1,5 @@
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -6,6 +7,11 @@ import pytest
 from connectonion.network.host.ws_router import rem
 from connectonion.rem import reader, task_questions, task_records
 from connectonion.rem.config import prepare
+
+
+def decision(card, reply):
+    context = json.dumps(dict(title=card["title"], question=card["question"]), ensure_ascii=False)
+    return f"REM decision {card['task']}#q1 {context}\nReply: {reply}"
 
 
 @pytest.fixture
@@ -48,7 +54,7 @@ def test_return_to_original_bot_and_ask_again(choice):
     assert not calls
     assert send(frame)["ok"]
     assert not send(frame)["ok"]
-    assert calls == [("bot-code", "Mon", True)]
+    assert calls == [("bot-code", decision(card, "Mon"), True)]
     follow, = task_questions.bot_choices(root)
     assert follow["task"] == card["task"] and follow["revision"] != card["revision"]
     assert follow["options"] == ["AM", "PM"]
@@ -110,7 +116,7 @@ def test_loopback_choices_require_owner_cookie_and_answer_same_session(choice, w
     assert json.loads(exchange()[1])["choices"][0]["task"] == card["task"]
     assert json.loads(exchange(body)[1])["accepted"]
     assert exchange(body)[0] == 409
-    expected = f"Task {card['task']}\nQuestion: When?\nReply: {body['reply']}" if written else "Tue"
+    expected = decision(card, body['reply'] if written else "Tue")
     assert calls == [("bot-code", expected)]
 
 
@@ -193,7 +199,7 @@ def test_owner_json_round_trip_across_sqlite_cutover(choice):
     answer = dict(task=card["task"], revision=card["revision"], option="Tue")
     frame = dict(type="REM_TASK_ANSWER", request_id="r1", choice=answer)
     asyncio.run(rem.handle_rem_answer(frame, capture, conn, routes))
-    assert sent[0]["ok"] and calls == [("bot-code", "Tue")]
+    assert sent[0]["ok"] and calls == [("bot-code", decision(original, "Tue"))]
     assert read("todo")["cards"] == []
     item, = read("history")["items"]
     assert (item["card"], item["answer"]) == (card["id"], "Tue")
@@ -223,7 +229,102 @@ def test_custom_reply_targets_only_one_revision_even_with_two_open_questions(cho
     assert target["can_reply"] is True
     with pytest.raises(RemError):
         task_questions.answer_choice(root, packet, **routes)
-    assert calls == [("bot-code", f"Task {other}\nQuestion: Which week?\nReply: {packet['reply']}")]
+    assert calls == [("bot-code", decision(target, packet['reply']))]
     pending, = task_questions.bot_choices(root)
     assert pending["task"] == first["task"]
     assert pending["revision"] == first["revision"]
+
+
+def test_same_session_answers_survive_reverse_order_and_restart(choice):
+    from connectonion.rem import tasks, work
+    from connectonion.rem.files import RemError
+
+    root, first = choice
+    other = task_records.create(root, "Ship release")["id"]
+    task_records.ask(root, other, "bots/code", "When?", options=["Mon", "Tue"], from_="bot-code")
+    second = next(card for card in task_questions.pending(root) if card["task"] == other)
+    turns = []
+    for card, day in [(second, "Tue"), (first, "Mon")]:
+        packet = dict(task=card["task"], revision=card["revision"], option=day)
+        task_questions.answer_choice(root, packet, bot_turn=lambda *_: False, ensure_owner=lambda _: True)
+        with pytest.raises(RemError):
+            task_questions.answer_choice(root, packet, bot_turn=lambda *_: True, ensure_owner=lambda _: True)
+    for _ in range(2):
+        tasks.retry_bot_queue(root, lambda sid, prompt: turns.append((sid, prompt)))
+    assert len(turns) == 2
+    by_day = {work.display(prompt): prompt for sid, prompt in turns if sid == "bot-code"}
+    assert set(by_day) == {"Mon", "Tue"}
+    for card, day in [(second, "Tue"), (first, "Mon")]:
+        prompt = by_day[day]
+        assert card["task"] + "#q1" in prompt and card["title"] in prompt and "When?" in prompt
+        assert (other if day == "Mon" else first["task"]) not in prompt
+
+
+def test_queued_reply_keeps_the_earlier_question_and_session(choice):
+    from connectonion.rem import tasks, work
+    from connectonion.rem.files import RemError
+
+    root, card = choice
+    reply = "周三\nReply: after lunch"
+    task_questions.answer_choice(root, dict(task=card["task"], revision=card["revision"], reply=reply),
+                                 bot_turn=lambda *_: False, ensure_owner=lambda _: True)
+    task_records.ask(root, card["task"], "bots/code", "Where?", from_="bot-code")
+    receipt = tasks.receipt_for(root, f"answer:{card['task']}#q1")
+    with pytest.raises(RemError, match="original Bot"):
+        tasks._answer_prompt(root, {**receipt, "bot_session": "bot-research"})
+    turns = []
+    tasks.retry_bot_queue(root, lambda sid, prompt: turns.append((sid, prompt)))
+    (session, prompt), = turns
+    assert session == "bot-code" and prompt == decision(card, reply)
+    assert work.display(prompt) == reply
+    assert task_questions.chat_question(root, session)["question"] == "Where?"
+
+
+def test_mismatched_session_cannot_starve_another_answer(choice, monkeypatch):
+    from pathlib import Path
+    from connectonion.rem import tasks
+    from connectonion.rem.files import read_json, write_json
+
+    root, first = choice
+    other = task_records.create(root, "Ship release")["id"]
+    task_records.ask(root, other, "bots/code", "When?", options=["Mon", "Tue"], from_="bot-code")
+    second = next(card for card in task_questions.pending(root) if card["task"] == other)
+    paths = []
+    for card in (first, second):
+        task_questions.answer(root, card["task"], card["revision"], "Mon", bot_turn=lambda *_: False)
+        receipt = tasks.receipt_for(root, f"answer:{card['task']}#q1")
+        paths.append(Path(receipt["receipt"]))
+    write_json(paths[0], {**read_json(paths[0], {}), "bot_session": "bot-product"})
+    glob = Path.glob
+    monkeypatch.setattr(Path, "glob", lambda p, pattern: iter(paths) if pattern == "do-*/receipt.json"
+                        else glob(p, pattern))
+    calls = []
+    for _ in range(2):
+        tasks.retry_bot_queue(root, lambda *args: calls.append(args))
+    assert calls == [("bot-code", decision(second, "Mon"))]
+    assert read_json(paths[0], {})["result"] == "failed"
+
+
+def test_conversation_shows_one_answer_per_question_even_for_identical_text(choice):
+    from connectonion.rem import bots, todo
+    from connectonion.network.host.rem_http import bot_conversation
+
+    root, first = choice
+    bots.provision(root)
+    other = task_records.create(root, "Ship release")["id"]
+    task_records.ask(root, other, "bots/code", "When?", options=["Mon", "Tue"], from_="bot-code")
+    cards = task_questions.bot_choices(root)
+    assert {card.get("id") for card in cards} == {event["card"] for event in todo.bot_events(root, "bots/code")}
+    messages = []
+    for card in cards:
+        task_questions.answer(root, card["task"], card["revision"], "Tue",
+                              bot_turn=lambda sid, prompt: messages.append(dict(role="user", content=prompt)))
+    session = SimpleNamespace(session={"messages": messages[:1]})
+    routes = dict(rem_root=root, bot_storage={"bot-code": session}, bot_registry={})
+    view = bot_conversation(routes, "bots/code")
+    assert [m["text"] for m in view["messages"]] == ["Tue"]
+    assert [e["card"] for e in view["events"] if e["event"] == "answer"] == [cards[1]["id"]]
+    session.session["messages"] = messages
+    view = bot_conversation(routes, "bots/code")
+    assert [m["text"] for m in view["messages"]] == ["Tue", "Tue"]
+    assert [e["event"] for e in view["events"]] == ["ask", "ask"]
