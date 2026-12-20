@@ -493,7 +493,7 @@ async def _action(scope, receive, send, root, headers, routes):
         operation = lambda: bot_file(routes, body.get("bot"), body.get("id"))
     elif scope["path"] == "/rem/bots" and body.get("action") == "profile":
         from ...rem.bots import owner_profile
-        operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"))
+        operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"), routes=routes)
     elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "finish", "followup", "reopen", "review", "transcribe"):
         from ...rem import work
         operation = lambda: work.command(root, body, work.InitialSender(bot_turn),

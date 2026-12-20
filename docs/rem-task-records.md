@@ -213,3 +213,14 @@ reconciliation and accepted indicates a received turn. Completing a queued task
 cancels its delegation even if the task later reopens. Recheck the signed
 requester's current admin grant, the original Host and the Bot instance at
 retry. A new Bot with the same name cannot inherit a queued command.
+
+### Switching a Bot's conversation engine
+
+The same owner-controlled Bot file holds one REM session across engine changes.
+A profile edit can select Codex or Antigravity for subsequent turns. It does not
+launch a model or send a message. The next turn uses the destination's own
+local authentication, the Bot instructions and memory, and at most 32 prior
+owner/assistant messages within 24,000 characters. A switch never copies a
+provider thread, login, trace, attachment bytes or tool call to the other engine.
+Existing model settings belong to their engine. Switching back restores them.
+Active Bot turns and restricted Claude Hosts reject engine changes even if the owner opened settings before the turn started.
