@@ -92,7 +92,9 @@ def test_same_bot_same_title_distinct_tasks(case):
 
 
 def test_review_separates_followups_from_the_next_handoff(case):
-    case.messages.extend([dict(role="user", content="Tuesday"),
+    case.messages.extend([dict(role="user", content="Other subject"),
+                          dict(role="assistant", content="Unrelated private chat"),
+                          dict(role="user", content=f"REM followup {case.task} · bots/code\nReply: Tuesday"),
                           dict(role="assistant", content="Two checks passed.")])
     old = case.run()
     case.create("b")
@@ -100,6 +102,8 @@ def test_review_separates_followups_from_the_next_handoff(case):
     assert view["conversation"] == [{"role": "user", "text": "Tuesday"},
                                      {"role": "assistant", "text": "Two checks passed."}]
     assert view["response"] == "Report a"
+    assert "Unrelated" not in str(view)
+    assert work.display(case.messages[4]["content"]) == "Tuesday"
     with pytest.raises(RemError):
         case.run("finish",old["revision"])
 

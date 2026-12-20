@@ -157,3 +157,9 @@ unresolved or unverified. An eligible response has a revision and one action
 The Host rechecks eligibility under the notebook lock. This transition
 only appends owner task history. It never answers a question, approves
 external work or submits a Bot turn. Plain chat text cannot finish a task.
+
+Only the original prompt, matching structured answers and explicit follow-up
+turns are included. The owner say transport carries a task reply as
+`REM followup <task> · <bot>` followed by a newline and `Reply: <text>`.
+This is a display association only. It cannot authorize any task transition.
+Unrelated conversation is excluded even if two tasks share an assignee.

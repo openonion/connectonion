@@ -345,7 +345,16 @@ def decision_reference(text: str) -> str | None:
     return match[1] if match else None
 
 
+def followup_reference(text: str) -> tuple[str, str] | None:
+    """A task detail reply in the existing owner-only chat transport."""
+    header, sep, body = text.partition("\nReply: ")
+    match = sep and re.fullmatch(r"REM followup (t-[0-9A-Z]{26}) · (bots/[a-z0-9]+(?:-[a-z0-9]+)*)", header)
+    return (match[1], match[2]) if match and body.strip() else None
+
+
 def display(text: str) -> str:
+    if followup_reference(text):
+        text = text.partition("\nReply: ")[2]
     if decision_reference(text):
         return text.partition("\nReply: ")[2]
     body, sep, tail = text.rpartition("\nREM Task ")

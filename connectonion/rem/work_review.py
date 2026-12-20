@@ -28,7 +28,7 @@ def _pending(root, task, bot, sid):
 
 def inspect(root, task, storage, registry, host):
     """Read under the same notebook lock as the eventual owner transition."""
-    from .work import _personal, handoff_prompt, display, decision_reference
+    from .work import _personal, handoff_prompt, display, decision_reference, followup_reference
 
     bot = task["bot"]
     fields = dict(task["history"][0]["keys"])
@@ -66,19 +66,26 @@ def inspect(root, task, storage, registry, host):
     # chat with the same Bot could concern an entirely different assignment.
     answer = None
     conversation = []
+    bound = True
     for message in messages[starts[0]+1:]:
         if message.get("tool_calls"):
             continue
         text = message["content"]
         if message["role"] == "user":
+            if not answer:
+                return _blocked("unverified")
             reference = decision_reference(text)
-            if not answer or "\nREM Task " in text or (reference and not reference.startswith(task["id"] + "#")):
-                break
-            text = display(text)
-        if message["role"] == "assistant" and not conversation:
-            answer = text
-        else:
-            conversation.append({"role": message["role"], "text": text[:1200]})
+            bound = (followup_reference(text) == (task["id"], bot)
+                     or bool(reference and reference.startswith(task["id"] + "#")))
+            if bound:
+                conversation.append({"role": "user", "text": display(text)[:1200]})
+        elif bound:
+            if conversation:
+                conversation.append({"role": "assistant", "text": text[:1200]})
+            else:
+                answer = text
+    if conversation and conversation[-1]["role"] == "user":
+        return _blocked("unverified")
     if not answer:
         return _blocked("unverified")
     active = registry.get(sid)
