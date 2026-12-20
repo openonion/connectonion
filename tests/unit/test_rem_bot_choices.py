@@ -152,6 +152,13 @@ def test_profile_owner_only_and_revision_bound(choice):
     assert send(edit)['result']['name'] == 'Writer'
     assert not send(edit)['ok']
     assert send()['result']['instructions'] == 'Draft only'
+    switch = json.dumps(dict(revision=send()['result']['revision'], engine='antigravity'))
+    routes['bot_registry'] = {'bot-correspondence': SimpleNamespace(status='running')}
+    assert send()['result']['engine_lock'] == 'busy'
+    assert not send(switch)['ok']
+    assert send()['result']['engine'] == 'codex'
+    routes['bot_registry'].clear()
+    assert send(switch)['result']['engine'] == 'antigravity'
 
 
 def test_owner_json_round_trip_across_sqlite_cutover(choice):
