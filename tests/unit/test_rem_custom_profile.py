@@ -16,10 +16,14 @@ def test_create_and_reopen_specialist(tmp_path):
     assert read_bot(tmp_path, bot[5:])["session"]["messages"] == []
     with pytest.raises(RemError):
         save(**create)
-    for value in [True, -1, 6]:
+    for value in [True, -1, 16]:
         with pytest.raises(RemError):
             save(revision=view["revision"], expression=value)
-    save(revision=view["revision"], expression=0)
+    for bad in [dict(color="url(external)"), dict(shape=51), dict(color=[])]:
+        with pytest.raises(RemError):
+            save(revision=view["revision"], **bad)
+    save(revision=view["revision"], expression=0, shape=50, color="Amber")
+    assert listing(tmp_path)[0]["color"] == "Amber"
     assert owner_profile(tmp_path, bot)["expression"] == 0
     with pytest.raises(RemError):
         save(revision=view["revision"], expression=1)
@@ -33,9 +37,10 @@ def test_host_projection_keeps_identity_and_appearance(tmp_path, monkeypatch):
     monkeypatch.setattr(tools, "get_self_address", lambda _: "")
     bot = "bots/custom-" + "b" * 32
     owner_profile(tmp_path, bot, json.dumps(dict(
-        create=True, name="Studio", instructions="Plan", shape=4, expression=0)))
+        create=True, name="Studio", instructions="Plan", shape=50, expression=15, color="Teal")))
     rows = []
     _bot_data(tmp_path, rows, public=False)
     assert rows[0]["path"] == bot
-    assert rows[0]["bot"]["shape"] == 4
-    assert rows[0]["bot"]["expression"] == 0
+    assert rows[0]["bot"]["shape"] == 50
+    assert rows[0]["bot"]["expression"] == 15
+    assert rows[0]["bot"]["color"] == "Teal"

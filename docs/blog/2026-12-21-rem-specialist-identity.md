@@ -11,3 +11,8 @@ no delegated tools, no scheduled work and no inherited messages. The lead remain
 A zero expression index means curious eyes. The directory preserves zero explicitly
 so that a new device does not substitute the artwork's original expression.
 The owner can reopen the profile and make a revision-checked edit.
+
+The full catalog has 50 outlines, 16 expressions and 12 palette colors. Store
+the palette key independently so that changing a silhouette preserves a chosen
+color. Clients without a color field keep the original artwork's tint. A profile
+accepts only known palette keys, never raw CSS or SVG supplied by a client.

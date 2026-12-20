@@ -342,7 +342,7 @@ def listing(root: Path) -> list[dict]:
         bot = json.loads(path.read_text(encoding="utf-8"))
         rows.append({"record": f"bots/{bot['slug']}", "slug": bot["slug"], "name": bot["name"], "title": bot.get("title", ""),
                      "role": bot.get("role", ""), "status": bot.get("status", "active"), "icon": bot.get("avatar", "bot"),
-                     **{k: bot[k] for k in ("shape", "expression") if k in bot},
+                     **{k: bot[k] for k in ("shape", "expression", "color") if k in bot},
                      "skills": bot.get("skills", []), "automations": bot.get("automations", []),
                      "memory": bot.get("memory", []), "instructions": bot.get("instructions", ""),
                      **{key: value for key, value in bot.get("runtime", {}).items() if value}})
@@ -442,7 +442,7 @@ def owner_profile(root, bot, edit=None):
     def view(row):
         if not row:
             raise RemError("No such Bot")
-        values = {k: row.get(k) for k in ("name", "role", "shape", "expression", "instructions", "memory", "skills", "automations")}
+        values = {k: row.get(k) for k in ("name", "role", "shape", "expression", "color", "instructions", "memory", "skills", "automations")}
         values["revision"] = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
         return values
 
@@ -453,11 +453,11 @@ def owner_profile(root, bot, edit=None):
     changes = json.loads(edit)
     creating = isinstance(changes, dict) and changes.get("create") is True
     if creating:
-        if not re.fullmatch(r"custom-[0-9a-f]{32}", slug_) or set(changes) != {
+        if not re.fullmatch(r"custom-[0-9a-f]{32}", slug_) or set(changes) - {"color"} != {
             "create", "name", "instructions", "shape", "expression"
         }:
             raise RemError("Invalid specialist")
-    elif not isinstance(changes, dict) or set(changes) - {"name", "shape", "instructions", "revision", "remember", "expression"}:
+    elif not isinstance(changes, dict) or set(changes) - {"name", "shape", "instructions", "revision", "remember", "expression", "color"}:
         raise RemError("Invalid fields")
 
     def apply(current):
@@ -469,7 +469,7 @@ def owner_profile(root, bot, edit=None):
         elif view(current)["revision"] != changes.get("revision"):
             raise RemError("stale")
         updated = dict(current)
-        if current.get("role") == "context_manager" and ("name" in changes or "shape" in changes or "expression" in changes):
+        if current.get("role") == "context_manager" and ("name" in changes or "shape" in changes or "expression" in changes or "color" in changes):
             raise RemError("Fixed identity")
         for key, limit in (("name", 24), ("instructions", 24000), ("remember", 500)):
             if key not in changes:
@@ -485,14 +485,21 @@ def owner_profile(root, bot, edit=None):
                 if key == "name" and len(value.splitlines()) != 1:
                     raise RemError("Invalid name")
                 updated[key] = value.strip()
+        if "color" in changes:
+            if changes["color"] not in (
+                "Black", "Brown", "Red", "Orange", "Amber", "Yellow",
+                "Green", "Teal", "Blue", "Purple", "Pink", "Grey",
+            ):
+                raise RemError("Invalid onion color")
+            updated["color"] = changes["color"]
         if "expression" in changes:
             mood = changes["expression"]
-            if type(mood) is not int or not 0 <= mood < 6:
+            if type(mood) is not int or not 0 <= mood < 16:
                 raise RemError("Invalid expression")
             updated["expression"] = mood
         if "shape" in changes:
             shape = changes["shape"]
-            if type(shape) is not int or not 1 <= shape <= 30:
+            if type(shape) is not int or not 1 <= shape <= 50:
                 raise RemError("Invalid shape")
             updated["shape"] = shape
         return updated
