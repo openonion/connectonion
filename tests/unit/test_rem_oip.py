@@ -83,3 +83,41 @@ def test_a_notebook_past_16_mib_still_opens_remotely(tmp_path, monkeypatch):
     monkeypatch.setattr(reader, "cached_page", lambda root, name: ("y" * (65 * 1024 * 1024), False))
     refused = request(root)
     assert refused["ok"] is False and "64 MiB" in refused["error"]
+
+
+def test_owner_bot_history_cursor_only_trims_an_exact_visible_prefix(tmp_path, monkeypatch):
+    from connectonion.network.host import rem_http
+
+    messages = [{"role": "user", "text": "嗨"}]
+    events = []
+
+    def conversation(routes, bot):
+        return {"bot": bot, "messages": messages.copy(), "events": events.copy()}
+
+    monkeypatch.setattr(rem_http, "bot_conversation", conversation)
+    ask = {"op": "bot_session", "bot": "bots/research"}
+
+    def read(cursor):
+        return request(tmp_path, **ask, message_cursor=cursor)["result"]
+
+    assert request(tmp_path, **ask)["result"] == conversation(None, ask["bot"])
+    first = read("")
+    base = first["message_cursor"]
+    assert first["messages"] == messages and "after" not in first
+    events.append({"delivery": "held"})
+    idle = read(base)
+    assert idle["after"] == base and idle["messages"] == [] and idle["events"] == events
+    messages.append(messages[0].copy())
+    updated = read(base)
+    assert updated["after"] == base and updated["messages"] == messages[1:]
+    assert updated["message_cursor"] != base
+    messages.pop()
+    assert read(updated["message_cursor"]) == first | {"events": events}
+    assert read("invalid") == first | {"events": events}
+    assert read("9" * 5000) == first | {"events": events}
+    ask["bot"] = "bots/another"
+    assert "after" not in read(base)
+    ask["bot"] = "bots/research"
+    messages[0]["text"] = "changed"
+    assert "after" not in read(base)
+    assert request(tmp_path, **ask, message_cursor=base, address="visitor")["ok"] is False
