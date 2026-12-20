@@ -1136,7 +1136,13 @@ def _cache_dir(*, optional=False) -> Path | None:
 
 
 def _cached(root: Path, name: str, *, optional=False) -> Path | None:
-    digest = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:12]
+    # The Mac Host and the CLI can use different packages against one notebook.
+    # Their generation files, cleanup prefixes and build coordination must agree
+    # within each installation. Keep notebook-wide signals and the stable file URL.
+    scope = str(Path(root).resolve())
+    if name not in ("owner", "bot-host.json", "file.html"):
+        scope += "\0" + str(Path(sys.prefix).resolve())
+    digest = hashlib.sha256(scope.encode()).hexdigest()[:12]
     directory = _cache_dir(optional=True) if optional else _cache_dir()
     return directory / f"{digest}-{name}" if directory else None
 
