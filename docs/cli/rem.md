@@ -712,6 +712,11 @@ again on night two. Each night lists deferred mailboxes and their reasons
 stop earlier if a night produces nothing, a weekly limit applies, or the
 runner fails. Page retry times and weekly budgets still use real time.
 
+When a Codex worker cannot discover its workspace, REM retries the account
+check up to three times within the original timeout, before the turn starts.
+Authentication denials still stop the run. If discovery keeps failing, the
+unfinished task stays available for `co rem exec` once connectivity returns.
+
 Every stage gets its share of a night, so one long queue cannot keep the
 later stages from running (owner, 2026-11-16: a queue of 333 investigations
 against a weekly budget for 60 to 90 left Abstract and Deepen at 0 after eight

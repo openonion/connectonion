@@ -1448,3 +1448,25 @@ def test_rem_archive_timeout_cannot_replace_the_turn(monkeypatch, caplog, turn_t
         assert result["last_message"] == "Hello world"
     assert "thread/archive timed out" in caplog.text
     assert FakeServer.last.calls[-1] == "close"
+
+
+@pytest.mark.parametrize("reason", ["workspace routing discovery failed", "workspace routing discovery timed out"])
+def test_rem_retries_only_discovery_before_the_turn(monkeypatch, reason):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
+    client = codex_module.CodexAppServer(["codex"])
+    failure = RuntimeError(f"account/read failed: {{'code': -32603, 'message': '{reason}'}}")
+    with patch.object(client, 'request', side_effect=[failure, 'ready']) as request, patch.object(time, 'sleep'):
+        assert client.refresh_account(timeout=9) == 'ready'
+    assert [call.args for call in request.call_args_list] == [('account/read', {'refreshToken': True})] * 2
+    assert 0 < request.call_args.kwargs['timeout'] <= 9
+
+
+@pytest.mark.parametrize("mode", ["interactive", "denied", "budget", "cancelled", "persistent"])
+def test_rem_discovery_does_not_retry_indefinitely_or_hide_other_errors(monkeypatch, mode):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "0" if mode == "interactive" else "1")
+    client = codex_module.CodexAppServer(["codex"], cancelled=lambda: mode == "cancelled")
+    reason = "unauthorized" if mode == "denied" else "workspace routing discovery failed"
+    with patch.object(client, 'request', side_effect=RuntimeError(reason)) as request, patch.object(time, 'sleep'):
+        with pytest.raises(RuntimeError, match=reason):
+            client.refresh_account(timeout=1 if mode == "budget" else 60)
+    assert request.call_count == (4 if mode == "persistent" else 1)
