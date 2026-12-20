@@ -52,15 +52,18 @@ Rules:
   relationship`, each `History` line whose thread turned on an ask, offer,
   refusal or decision, and `How they communicate` / `How the user writes to
   them` carry the speaker's exact words, `“<words>” (YYYY-MM-DD) [n]`.
-  Retell only routine sequence and Facts. Fewer than six quotes from more
-  than three messages, or ten from more than five, means you retold.
-- **Lead: three cited sentences**; the last contact date lives in `Facts` only.
+  Retell only routine sequence and Facts. Short chats have no quote minimum.
+  For longer correspondence, check for paraphrase if more than three messages
+  yield fewer than six quotes or more than five yield fewer than ten.
+- **Lead: up to three cited sentences.** One supported fact needs only one
+  sentence. The last contact date lives in `Facts` only.
   (1) Who they are to the user: role, organisation, the work or deal between
   them and its stakes (amount, term). (2) What is live: the most consequential
   open item in the `Open threads` wording (never "owes" unagreed),
   the ask quoted with its date; else how the last thread ended. (3) The user's
   next action on that item (reply, send, decide, chase, wait until a date), not
-  how to reach them, or `Nothing open as of <date>`. Never open on a doubt.
+  how to reach them, or `Nothing open as of <date>`. Where the outcome is
+  unclear, state the condition for action. Never invent a duty to reply.
 - **One voice**: the owner is `the user` in every sentence, never their name,
   `you`, `we`, `he` or `his`: repeat `the user`. The subject is their name or
   "they"; "he"/"she" only where their own words show it.
@@ -77,7 +80,7 @@ Rules:
   (`mobile, their signature 2026-05-02`). A company's main or reception line,
   a footer number, a meeting dial-in and a number in someone else's signature
   are not theirs: leave them off.
-- **`First contact`**: the earliest dated exchange you found,
+- **`First contact`**: scope the date to the channel and available history. For mail,
   `2025-08-26 (earliest mail found) [n]`, or an earlier start a message states
   (`2024-02 (internship began, per the user) [n]`). `Unknown` only when
   nothing is dated; never `Unknown` beside cited older mail.

@@ -527,6 +527,25 @@ def _has_wechat_evidence(items: list[dict]) -> bool:
     return any(isinstance(source, str) and source.startswith("wechat:") for source in sources)
 
 
+def _wechat_citation_hints(items):
+    """Give each supplied message a stable label, including short replies and media."""
+    from .chat import WECHAT_CITATION
+    from .reader_model import CITATION, SOURCE
+
+    page = next((item.get("text") or "" for item in items if item.get("role") == "page"), "")
+    labels = {source: number for number, source in SOURCE.findall(page.partition("\n## Sources\n")[2])}
+    used = set(CITATION.findall(page))
+    free = (str(n) for n in range(1, 1000) if str(n) not in used)
+    for item in items:
+        source = item.get("source") or ""
+        if WECHAT_CITATION.fullmatch(source):
+            if source not in labels:
+                labels[source] = next(free, None)
+            if labels[source]:
+                item = {**item, "citation_hint": f"[{labels[source]}]"}
+        yield item
+
+
 def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", *, native=False) -> str:
     """Let co ai load the stage Skill once; supply only its composed additions."""
     from .chat import citable_chat_item
@@ -541,14 +560,24 @@ def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", 
         kind = ""
     one_page = stage in ONE_PAGE_STAGES or (stage == "maintain" and any(item.get("one_page") for item in items))
     owner = any(i.get("role") == "page" and i.get("owner") for i in items)
-    if stage in ONE_PAGE_STAGES and not kind and _has_wechat_evidence(items):
+    # A WeChat digest still carries its originals into the page task.
+    wechat = one_page and _has_wechat_evidence(items)
+    if wechat and not kind:
         kind = "wechat"
     text = instructions(stage, kind, page_kind=page_kind if one_page and record else "", owner=owner)
-    if stage == "maintain" and one_page and _has_wechat_evidence(items):
+    if wechat and kind != "wechat":
+        text += "\n\n---\n\n" + (useful_skills_dir() / "rem-source-wechat/SKILL.md").read_text(encoding="utf-8")
+    if stage == "maintain" and wechat:
+        items = list(_wechat_citation_hints(items))
         text += ("\nCheck each WeChat claim against the exact message beside it. Cite both sides separately. "
-                 "A call entry alone cannot establish that the call connected. Keep unanswered requests "
-                 "open as of the latest message, without assuming anyone agreed to them. "
-                 "Keep the opening sentence to one directly supported fact with its own citation.\n")
+                 "Use each citation_hint with its exact source ID in Sources when citing that message. "
+                 "Check that the number beside each quote resolves to the right speaker and text. "
+                 "A call entry alone cannot establish that the call connected. Check later messages, "
+                 "including media, before assigning any next action. "
+                 "For a new lead about this exchange, quote one unambiguous question or answer with its citation. "
+                 "If the first message is a fragment, prefer a later complete sentence. If none is available, "
+                 "state one directly supported fact or leave the page unchanged. "
+                 "Do not combine the fragment with a later noun to invent a product or service.\n")
     # co ai expands /rem-{stage} before delegating. Repeating that core in the
     # arguments sent every rule twice on every model turn (#1972).
     core = (useful_skills_dir() / f"rem-{stage}/SKILL.md").read_text(encoding="utf-8")

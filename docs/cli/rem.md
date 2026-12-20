@@ -727,6 +727,28 @@ checkpointed message IDs. A batch can advance without a page edit, so these
 messages count as progress even when no page changed. The count alone does
 not tell you how many pages cite the messages.
 
+For pages with WeChat evidence, `co rem status` shows today's review
+results. Catchup shows each night's results (`wechat_reviews` in JSON).
+Each task counts once with its latest review in that period. A missing
+WeChat instruction warning means the prepared source rules lacked the
+WeChat skill. The check reads the rules separately from chat content.
+A mixed-source page can have a missing email as well as a verified chat message. A missing
+original means the claim could not be checked. An unsupported claim means
+the reviewer disputed it. An inconclusive review is separate from a pass.
+Use `co rem logs` for individual runs. A parked draft stays out of the
+notebook until a later attempt passes review.
+
+The review uses the messages already supplied to the task. For a cited
+WeChat message it can also see the next supplied message from that same
+chat, up to 12 uncited follow-ups of 500 characters each. These can change
+whether a question appears open. They cannot substitute for citations.
+Direct WeChat messages get suggested citation numbers, including media,
+so a short answer can keep its own number even when it follows an image.
+A draft awaiting citation review at the daily limit (`review_waiting`) can
+resume the following catchup night. It does not count as a published page.
+A media placeholder records that something was sent. The contents may
+still be unknown.
+
 Every stage gets its share of a night, so one long queue cannot keep the
 later stages from running (owner, 2026-11-16: a queue of 333 investigations
 against a weekly budget for 60 to 90 left Abstract and Deepen at 0 after eight

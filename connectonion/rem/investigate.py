@@ -1708,7 +1708,7 @@ REPAIR_NOTE = ("Repair round: put each dropped quote below back word for word, w
 # A person page's editor shapes the lead and who owes whom; a project's keeps its own shape.
 PERSON_SYNTHESIS_NOTE = ("Final round: all {total} parts of the material have been read in earlier rounds; nothing new "
                   "is supplied. Edit the page whole into one account, as an editor would, starting from what the "
-                  "user sees first. The lead's three sentences say who they are to the user, what is live (who "
+                  "user sees first. In up to three sentences say who they are to the user, what is live (who "
                   "owes whom, the ask quoted, its date and any due date) and the user's next step. Open threads "
                   "keeps only what is still owed, each line starting with who owes whom, the user's debts first; "
                   "a thread moves to History only on evidence of an answer, delivery, cancellation or withdrawal "

@@ -48,6 +48,25 @@ def retain_cited_originals(notebook, candidate: str, items: list[dict]) -> None:
     retain_cited_github(notebook.root, originals, cited)
 
 
+def _wechat_followups(originals, cited):
+    """The next supplied message can change an open question, even when omitted from the page."""
+    from .chat import WECHAT_CITATION
+    from .source import timestamp
+
+    messages = [item for item in originals if WECHAT_CITATION.fullmatch(item.get("source") or "")
+                and item.get("correspondent") and item.get("timestamp") and item.get("text")]
+    previous, later = {}, []
+    for item in sorted(messages, key=lambda row: timestamp(row["timestamp"])):
+        chat = item["correspondent"]
+        after = previous.get(chat)
+        previous[chat] = item["source"]
+        if after in cited and item["source"] not in cited:
+            later.append({"after_source": after, "source": item["source"], "speaker": item.get("speaker", ""),
+                          "timestamp": item["timestamp"], "text": item["text"][:500],
+                          "truncated": len(item["text"]) > 500})
+    return later[-12:]
+
+
 def packet(notebook, candidate: str, record: str | None = None, items=(), removed=()) -> tuple[dict, list[str]]:
     """Give the reviewer the same original excerpts the reader can open, and the turn's own material.
 
@@ -89,6 +108,7 @@ def packet(notebook, candidate: str, record: str | None = None, items=(), remove
     cited = {row["source_id"] for row in sources}
     later = [{key: row[key] for key in ("source", "speaker", "timestamp", "subject", "text")}
              for row in later_in_threads(notebook.root, cited) if row["source"] not in cited]
+    later.extend(_wechat_followups(originals, cited))
     computed = [{key: row.get(key) for key in ("field", "value", "source")}
                 for item in items if item.get("role") == "facts" for row in item.get("facts") or []
                 if row.get("field") in ("First contact", "Last contact")]
@@ -388,6 +408,13 @@ def prepare(notebook, candidate, *, record=None, items=(), carried="", native=Fa
         "An unlabelled speculation still fails. Keep quotes exact. "
         "Fail if any material claim is unsupported, even if other claims are sound; name the exact correction. "
         + (PEOPLE if kind in ("people", "orgs") else PROJECTS if kind == "projects" else "")
+        + ("For WeChat, a media placeholder establishes neither an answer nor a duty to reply. "
+           "Check later_messages for the next supplied message in the same chat (after_source). "
+           "Use it to check open questions. It cannot replace a missing citation. "
+           "A scoped date such as earliest visible WeChat message describes the supplied chat only. "
+           "Require direct evidence for a relationship inferred from a fragment. "
+           "Check repeated claims in the lead, Facts and next action together. "
+           if any(row["source_id"].startswith("wechat:") for row in material["sources"]) else "")
         + (REMOVED if material["runner_removed"] else "") +
         ("Write the final decision as JSON" if native else "Return only JSON") +
         " with verdict PASS, FAIL or INSUFFICIENT and findings containing claim (the failing "

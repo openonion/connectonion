@@ -1043,3 +1043,53 @@ def test_last_call_of_each_night_saves_its_wechat_batch(book, monkeypatch):
     result = invoke(book, '--nights', '3', json_out=True)
     assert result.exit_code == 0, result.output
     assert [row['wechat'] for row in json.loads(result.stdout)['data']['nights']] == [1, 1, 1]
+
+
+@pytest.mark.parametrize("json_out", [True, False])
+def test_wechat_reviews_show_why_a_page_was_held(book, monkeypatch, json_out):
+    from connectonion.rem import catchup
+
+    def execute(root, **options):
+        review = {"verdict": "fail", "supplied": 3, "unavailable": 1, "unsupported": 2}
+        write_json(state_path(root, 'runs/run_wechat.json'),
+                   {"id": "run_wechat", "started_at": service.now().isoformat(), "phase": "sync",
+                    "catchup_night": catchup.number(root), "outcome": "refused", "wechat_review": review})
+        return {"outcome": "done", "reason": "round done"}
+
+    monkeypatch.setattr(schedule, 'exec_round', execute)
+    result = invoke(book, json_out=json_out)
+    assert result.exit_code == 0, result.output
+    if json_out:
+        summary = json.loads(result.stdout)["data"]["nights"][0]["wechat_reviews"]
+        assert summary["unavailable"] == 1 and summary["unsupported"] == 2
+    else:
+        assert "Pages with WeChat evidence 0 of 1 passed" in result.stdout
+        assert "1 missing original" in result.stdout and "2 unsupported claims" in result.stdout
+
+
+@pytest.mark.parametrize("json_out", [True, False])
+def test_next_night_takes_the_review_that_hit_the_call_cap(book, monkeypatch, json_out):
+    from connectonion.rem import catchup
+
+    calls = []
+
+    def execute(root, **options):
+        night = catchup.number(root)
+        calls.append(night)
+        if night == 1:
+            write_json(state_path(root, 'runs/run_pending.json'),
+                       {"id": "run_pending", "started_at": service.now().isoformat(), "phase": "sync",
+                        "catchup_night": night, "outcome": "pending", "pending_review": True})
+            return {"outcome": "done", "reason": "daily cap reached"}
+        return {"outcome": "done", "reason": "round done"}
+
+    monkeypatch.setattr(schedule, 'exec_round', execute)
+    result = invoke(book, '--nights', '3', json_out=json_out)
+    assert result.exit_code == 0, result.output
+    assert calls == [1, 2]
+    if json_out:
+        nights = json.loads(result.stdout)['data']['nights']
+        assert nights[0]['review_waiting'] and not nights[1].get('review_waiting')
+    else:
+        assert 'draft awaiting citation review' in result.stdout
+        assert 'night 2 produced nothing' in result.stdout

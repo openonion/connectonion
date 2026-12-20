@@ -91,6 +91,8 @@ def _counts(root, night):
     imported = sessions.get('imported', 0) + sessions.get('updated', 0)
     changed.update(sessions.get('changed', []))
     return {'mail': _mail(root, cursor.get('batch', {}).get('record', {})),
+            **({'wechat_reviews': reviews} if (reviews := service.wechat_reviews(runs)) else {}),
+            'review_waiting': any(row.get('pending_review') and row.get('outcome') == 'pending' for row in runs),
             'sessions': imported, 'written': len(changed),
             'decisions': sum(record.startswith('decisions/') for record in changed),
             'translated': cursor.get('translated', 0),
@@ -134,7 +136,8 @@ def _stop(result, row, index):
         reason = ''
     else:
         reason = reason or result.get('outcome', 'round stopped')
-    if not (row['written'] or row['translated'] or row['drafts'] or row.get('tagged') or row.get('wechat')):
+    if not (row['written'] or row['translated'] or row['drafts'] or row.get('tagged') or row.get('wechat')
+            or row.get('review_waiting')):
         reason = f'night {index} produced nothing' + (f'; {reason}' if reason else '')
     return reason, failed
 

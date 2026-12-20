@@ -965,6 +965,7 @@ def _status(root: Path, *, include_quota: bool = False, include_coverage: bool =
                 "codex-app" if worker_state(root).get("scheduler") == "codex-native"
                 else "sync" if worker_state(root).get("scheduler") else config['schedule']['runner']),
             "last_turn": read_json(state_path(root, "last-turn.json"), None),
+            **({"wechat_reviews": reviews} if (reviews := wechat_reviews(recent)) else {}),
             "round": round_state(root, config),
             "paused": paused(root),
             "nights": _nights(root),
@@ -1034,6 +1035,24 @@ def notebook_zone(config: dict):
 def notebook_today(root: Path) -> date:
     """Calendar dates on pages and in daily decisions use the notebook's zone."""
     return now().astimezone(notebook_zone(read_config(root))).date()
+
+
+def wechat_reviews(logs):
+    """Latest review per task in these newest-first logs, including repairs after a refusal."""
+    latest = {}
+    for row in logs:
+        if row.get("wechat_review") and row["outcome"] in ("completed", "parked", "refused"):
+            latest.setdefault(row.get("task_id") or row["id"], row)
+    if not latest:
+        return {}
+    checks = [row["wechat_review"] for row in latest.values()]
+    return {"reviewed": len(checks),
+            "passed": sum(check["verdict"] == "pass" for check in checks),
+            "missing_guidance": sum(check.get("guidance") is False for check in checks),
+            "insufficient": sum(check["verdict"] == "insufficient" for check in checks),
+            "unavailable": sum(check["unavailable"] for check in checks),
+            "unsupported": sum(check["unsupported"] for check in checks),
+            "parked": sum(row["outcome"] == "parked" for row in latest.values())}
 
 
 def runs_today(logs: list[dict], zone) -> tuple:
