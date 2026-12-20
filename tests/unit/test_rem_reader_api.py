@@ -230,3 +230,13 @@ def test_relay_supports_macos_socks_proxy():
 
     project = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
     assert any(dep.startswith("python-socks[asyncio]") for dep in project["project"]["dependencies"])
+
+
+def test_inbox_owner_stub_without_directory():
+    from connectonion.rem.reader_api import _inbox
+
+    me = {"path": "people/me.md", "category": "people", "title": "A Finch", "text": "Never include"}
+    data = {"records": [me, {**me, "path": "people/other.md"}], "owner": me["path"]}
+    rows = _inbox(data)["records"]
+    assert len(rows) == 1 and rows[0]["title"] == me["title"] and rows[0]["text"] == ""
+    assert _inbox(dict(data, shared=True))["records"] == []

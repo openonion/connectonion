@@ -1450,6 +1450,37 @@ def test_rem_archive_timeout_cannot_replace_the_turn(monkeypatch, caplog, turn_t
     assert FakeServer.last.calls[-1] == "close"
 
 
+def test_rem_bot_starts_ephemeral_even_with_legacy_thread(tmp_path, monkeypatch):
+    from connectonion.cli.co_ai.native_host import NativeCodexHostAgent
+    agent = NativeCodexHostAgent(tmp_path, co_dir=tmp_path / ".co")
+    agent.bot_card = ("Card", "rev", "bot-code", tmp_path)
+    agent.current_session = {"messages": [
+        {"role": "user", "content": "remember orange"},
+        {"role": "assistant", "content": "confirmed"},
+        {"role": "user", "content": "hidden", "internal": True},
+        {"role": "user", "content": "now"},
+    ]}
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
+    monkeypatch.setattr(FakeServer, "start_thread", codex_module.CodexAppServer.start_thread)
+    original = FakeServer.request
+    def request(self, method, params, timeout=60):
+        original(self, method, params)
+        return {"thread": {"id": "temp"}}
+    monkeypatch.setattr(FakeServer, "request", request)
+    turn = FakeServer.run_turn
+    prompts = []
+    def run(self, sid, prompt, **options):
+        prompts.append(prompt)
+        return turn(self, sid, prompt, **options)
+    monkeypatch.setattr(FakeServer, "run_turn", run)
+    result = _run(agent=agent, prompt="now", session_id="old")
+    assert result["exit_code"] == 0 and not result["resumed"]
+    actions = [c for c in FakeServer.last.calls if isinstance(c, tuple) and c[0].startswith("thread/")]
+    assert len(actions) == 1 and actions[0][0] == "thread/start" and actions[0][1]["ephemeral"]
+    assert "remember orange" in prompts[0] and "confirmed" in prompts[0]
+    assert "hidden" not in prompts[0] and prompts[0].count("now") == 1
+
+
 @pytest.mark.parametrize("reason", ["workspace routing discovery failed", "workspace routing discovery timed out"])
 def test_rem_retries_only_discovery_before_the_turn(monkeypatch, reason):
     monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")

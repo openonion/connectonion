@@ -104,7 +104,7 @@ async def handle_rem_read(data, send_msg, conn, routes):
     await send_msg(response)
 
 
-DRAFT_COMMANDS = ("REM_DRAFT_APPROVE", "REM_DRAFT_UNDO")
+DRAFT_COMMANDS = ("REM_DRAFT_APPROVE", "REM_DRAFT_UNDO", "REM_DRAFT_EDIT")
 
 
 def _text(value, limit):
@@ -136,12 +136,14 @@ async def handle_rem_draft(data, send_msg, conn, routes):
             return await send_msg({**reply, "error": "Signature required"})
     kind = data.get("type")
     device = data.get("device") if _text(data.get("device"), 64) else None
-    fields = ("card", "idempotency_key") + (("draft_id", "version", "revision") if kind == "REM_DRAFT_APPROVE" else ())
+    fields = ("card", "idempotency_key") + (("draft_id", "version", "revision") if kind != "REM_DRAFT_UNDO" else ())
     if (kind not in DRAFT_COMMANDS or data.get("request_id") != request
             or not all(_text(data.get(field), 256) for field in fields)):
         return await send_msg({**reply, "error": "Invalid command"})
     try:
-        if kind == "REM_DRAFT_APPROVE":
+        if kind == "REM_DRAFT_EDIT":
+            result = await asyncio.to_thread(todo.edit_draft, root, data)
+        elif kind == "REM_DRAFT_APPROVE":
             result = await asyncio.to_thread(
                 todo.approve_draft, root, data["card"], data["draft_id"], data["version"], data["revision"],
                 idempotency_key=data["idempotency_key"], device=device)
@@ -174,6 +176,28 @@ async def handle_rem_answer(data, send_msg, conn, routes):
             data, owner, conn.get("recipient_address"), replay_check_for(conn, routes))
         if error:
             return await send_msg({**reply, "error": "Signature required"})
+    if data.get("type") == "REM_WORK" and data.get("request_id") == request:
+        from ....rem import work
+        try:
+            from ..rem_http import local_bot_sender_checked
+            submit = local_bot_sender_checked(routes, local_bot_sender(routes))
+            result = await asyncio.to_thread(work.command, root, data, submit)
+        except (RemError, OSError, ValueError):
+            return await send_msg({**reply, "error": "Work command failed"})
+        await send_msg({**reply, "ok": True, "result": result})
+        if data.get("action") != "transcribe":
+            await asyncio.to_thread(reader.owner_changed, root)
+        return
+    if data.get("type") == "REM_BOT_PROFILE" and data.get("request_id") == request:
+        from ....rem.bots import owner_profile
+        try:
+            result = await asyncio.to_thread(owner_profile, root, data.get("bot"), data.get("edit"))
+        except (RemError, OSError, ValueError):
+            return await send_msg({**reply, "error": "Reload Bot settings"})
+        await send_msg({**reply, "ok": True, "result": result})
+        if "edit" in data:
+            await asyncio.to_thread(reader.owner_changed, root)
+        return
     if data.get("type") == "REM_BOT_SAY" and data.get("request_id") == request:
         from ....rem import bots
         bot, text = data.get("bot"), data.get("text")
@@ -184,7 +208,9 @@ async def handle_rem_answer(data, send_msg, conn, routes):
         try:
             if not await asyncio.to_thread(routes["ensure_bot_owner"], sid):
                 raise RemError("Unknown Bot")
-            result = await asyncio.to_thread(task_questions.say, root, sid, text.strip(), local_bot_sender(routes))
+            from ....rem.work import with_files
+            prompt = await asyncio.to_thread(with_files, root, text.strip(), data.get("files"))
+            result = await asyncio.to_thread(task_questions.say, root, sid, prompt, local_bot_sender(routes))
         except (RemError, OSError, ValueError):
             return await send_msg({**reply, "error": "Message unavailable"})
         return await send_msg({**reply, "ok": True, "result": result})

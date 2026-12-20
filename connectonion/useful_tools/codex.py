@@ -207,6 +207,11 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
     deadline = time.monotonic() + timeout
     force_close = False
     keep_open = False
+    # Host-only policy. A legacy REM thread must never be resumed, even
+    # during migration from a Bot that used to persist its native ID.
+    ephemeral = getattr(agent, "ephemeral_codex", False) is True
+    if ephemeral:
+        session_id = ""
     sid = session_id
     turn = {}
     try:
@@ -257,6 +262,7 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
                 resumed = True
             else:
                 sid = client.start_thread(
+                    **({"ephemeral": True} if ephemeral else {}),
                     sandbox=sandbox,
                     model=model,
                     approval_policy=approval_policy,
@@ -300,7 +306,9 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
                 prompt,
             )
         try:
-            turn = client.run_turn(sid, prompt, **turn_options)
+            # Expand history here so the invocation trace never stores repeated transcripts.
+            turn_prompt = agent.bot_turn_prompt(prompt) if ephemeral else prompt
+            turn = client.run_turn(sid, turn_prompt, **turn_options)
         except TimeoutError:
             # A turn past its deadline is still running in the app-server. Ask it to
             # stop while it can still answer, then kill the process group without the
@@ -310,7 +318,7 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
             force_close = True
             raise
         finally:
-            if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
+            if not ephemeral and os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
                 try:
                     client.request("thread/archive", {"threadId": sid}, timeout=10)
                 except TimeoutError:
@@ -1445,9 +1453,12 @@ class CodexAppServer:
         timeout=60,
         speed="standard",
         config=None,
+        ephemeral=False,
     ):
         params = {"cwd": self.cwd or ".", "sandbox": sandbox,
                   "approvalPolicy": approval_policy, "approvalsReviewer": "user"}
+        if ephemeral:
+            params["ephemeral"] = True
         if model:
             params["model"] = model
         if config:
