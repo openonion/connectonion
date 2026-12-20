@@ -1124,7 +1124,7 @@ def write_reader(root: Path) -> Path:
 # details, and every open did it again. Three builds, each keyed by reader_version:
 # "live" is the fast Today shell; "full" is its lazy JSON; "file" is the explicit
 # offline snapshot. A build runs once at a time, in a detached process.
-BUILDS = {"start.json": "live", "live.html": "live", "data.json": "full", "file.html": "file", SHARED_PAGE: "shared", REMOTE_PAGE: "remote"}
+BUILDS = {"continuation.json": "live", "start.json": "live", "live.html": "live", "data.json": "full", "file.html": "file", SHARED_PAGE: "shared", REMOTE_PAGE: "remote"}
 # A rebuild costs ~100 s of CPU on a real notebook under load, and a night run
 # keeps writing: at most one per interval unless the owner acted. Each interval
 # the background build walks the notebook (~17 s of stat calls, never on the

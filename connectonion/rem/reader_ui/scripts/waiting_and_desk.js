@@ -1044,8 +1044,27 @@ function taskQuestionRow(card, {compact = false, overview = false, answered} = {
       let mounted = false;
       details.ontoggle = details.fill = () => {
         if (details.open && !mounted) {
-          details.append(review());
           mounted = true;
+          if (!REM.continuation || !draft || draft.revision) {
+            details.append(review());
+            return;
+          }
+          const slot = el("div", {role:"status"});
+          details.append(slot);
+          const load = async () => {
+            slot.textContent = t("Loading…");
+            try {
+              const full = await readContinuation({draft:REM.drafts.indexOf(draft)});
+              if (!slot.isConnected || full.id !== draft.id || full.version !== draft.version) {
+                throw Object.assign(new Error(), {stale:true});
+              }
+              Object.assign(draft, full);
+              slot.replaceWith(review());
+            } catch (error) {
+              slot.replaceChildren(queueRetry(error, load));
+            }
+          };
+          load();
         }
       };
       row.append(details);

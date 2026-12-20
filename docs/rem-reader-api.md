@@ -111,3 +111,16 @@ The HTML contains no notebook JSON for the packaged live template. The
 explicit offline export remains self-contained. The startup object still
 includes grouped queue membership, citation context and drafts.
 For startup measurements count both responses plus any uncached UI assets.
+
+Large owner projections with a To Do queue retain the active threads, Bot
+profiles and draft identifiers in the overview. The browser requests
+`GET /rem/continuation.json?generation=…&draft=0` on expansion. The index
+refers to that exact publication, with the ID and version checked before
+mounting an editor. A failed read offers retry. HTTP 409 offers a refresh
+that preserves the reader position. Opening a different panel that requires
+the remaining projection omits the draft argument. Integer entries in its
+records and queue refer to the original zero-based overview arrays. Memory
+continues to use its own API. The continuation shares the owner checks and
+no-store policy. Neither the static bundle nor shared snapshots use this
+endpoint. This split reduces initial transfer, without imposing a fixed
+maximum on the number of active threads or their size.
