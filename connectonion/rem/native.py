@@ -1034,7 +1034,33 @@ def _save(root, cursor, task):
     return _display(root, task)
 
 
+def _wechat_review(task):
+    """Keep evidence gaps separate from disputed claims. Never copy the findings into the counts."""
+    if not runner._has_wechat_evidence(task.get("task", {}).get("items", [])):
+        return {}
+    report = read_json(Path(task["directory"]) / "claim-review.json", {})
+    if not report.get("verdict"):
+        return {}
+    # Inspect the composed rules separately. A chat can itself contain the skill name.
+    rules = Path(task["directory"]) / "additional-instructions.md"
+    guidance = None
+    if rules.is_file() and not rules.is_symlink():
+        guidance = "name: rem-source-wechat" in rules.read_text(encoding="utf-8")
+    return {"wechat_review": {
+        "guidance": guidance,
+        "verdict": report["verdict"],
+        "supplied": report.get("sources_supplied", 0),
+        "unavailable": len(report.get("sources_unavailable", [])),
+        "unsupported": len(report.get("findings", [])) if report["verdict"] == "fail" else 0,
+    }}
+
+
 def _log(root, task, outcome, **fields):
+    # A rejection already switched back to the writer stage for repairs.
+    if (outcome in ("completed", "refused", "parked") and not fields.get("pending_review")
+            and (task.get("stage") == "claim-audit" or fields.get("sources_unavailable")
+                 or AUDIT_REFUSAL in (fields.get("reason") or ""))):
+        fields.update(_wechat_review(task))
     if task.get("operation") == "abstract":
         fields.setdefault("refused", read_json(Path(task["directory"]) / "review.json", {}).get("refused", []))
     if outcome == "completed" and "after" not in task["run"].get("quota", {}):
@@ -1180,6 +1206,11 @@ def _repair_instructions(root, task, reason):
         if not submits:
             corrections = corrections.replace(runner.REPAIR_SUBMITS, runner.REPAIR_DRIVEN)
         fix = directory / "repair-instructions.md"
+    if AUDIT_REFUSAL in reason and runner._has_wechat_evidence(task["task"].get("items", [])):
+        corrections += (
+            " For each disputed WeChat claim, correct every occurrence including the opening and Facts. "
+            "Keep prior corrections. If the original is ambiguous, remove the inference and keep only "
+            "the supported exchange. Read any later response before proposing an action.")
     task["instructions"] = (
         "## Required corrections\n"
         "The page is already written. Fix only the named problems in the existing candidate.\n"

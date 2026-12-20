@@ -407,3 +407,115 @@ def test_undated_groups_use_reader_labels_and_leave_examples_alone():
     fixed = normalize_numbered_sources(page)
     assert f"One [1][2]. Two [2][3]. {example}" in fixed
     assert _source_ids([{"text": fixed}]) == {a, b, c} and fixed.count(b) == 1
+
+
+def test_short_wechat_chats_get_the_same_scope_in_writer_digest_and_audit(tmp_path):
+    from connectonion.rem import runner, project_claim_review
+    from connectonion.rem.files import Notebook
+
+    record = "people/mara.md"
+    source = "wechat:123456abcdef"
+    row = {"role": "other", "source": source, "text": "论坛 咨询 维修", "speaker": "Mara",
+           "timestamp": "2026-11-19T00:00:00+00:00"}
+    page = {"role": "page", "record": record, "source": "investigation:page", "one_page": True, "text": "# Mara"}
+    digest = {"role": "extract", "source": "wechat", "sources": [source], "text": "Asked about repairs"}
+    for label, item in (("direct", row), ("digest", digest)):
+        folder = tmp_path / label
+        folder.mkdir()
+        runner.task_prompt(folder, [page, item], "maintain", "wechat", native=True)
+        text = (folder / "additional-instructions.md").read_text()
+        assert "rem-source-wechat" in text
+        assert "earliest visible WeChat message" in text
+        assert "ambiguous fragment" in text and "reply is owed" in text
+        assert "Keep unanswered requests open" not in text
+    candidate = f"# Mara\n\nAsked about repairs [1]\n\n## Sources\n- [1] {source} — 2026-11-19\n"
+    audit = project_claim_review.prepare(Notebook(tmp_path), candidate, record=record, items=[row])
+    assert "media placeholder" in audit["prompt"]
+    assert "earliest visible WeChat message" in audit["prompt"]
+
+
+def test_wechat_review_counts_keep_source_gaps_separate_from_claims(tmp_path):
+    from connectonion.rem import native, service
+    from connectonion.rem.files import write_json
+
+    task = {"handler": "runner", "render_stage": "maintain", "stage": "claim-audit",
+            "operation": "batch", "directory": str(tmp_path), "run": {"id": "run_1"},
+            "task": {"items": [{"role": "other", "source": "wechat:123456abcdef", "text": "private content"}]}}
+    write_json(tmp_path / "claim-review.json", {"verdict": "fail", "sources_supplied": 1,
+               "sources_unavailable": [], "findings": [{"issue": "private details"}]})
+    native._log(tmp_path, task, "refused", reason=native.AUDIT_REFUSAL)
+    first = task["run"]["wechat_review"]
+    assert first["unsupported"] == 1 and not first["unavailable"]
+    assert "private" not in str(first)
+    write_json(tmp_path / "claim-review.json", {"verdict": "insufficient", "sources_supplied": 0,
+               "sources_unavailable": [{"source_id": "wechat:123456abcdef"}], "findings": []})
+    native._log(tmp_path, task, "parked", reason="source unavailable")
+    last = task["run"]["wechat_review"]
+    assert last["unavailable"] == 1 and not last["unsupported"]
+    assert "wechat:" not in str(last)
+    assert service.wechat_reviews([task["run"]]) == {
+        "reviewed": 1, "passed": 0, "missing_guidance": 0, "insufficient": 1, "unavailable": 1, "unsupported": 0, "parked": 1}
+
+
+def test_audit_sees_the_next_supplied_reply_only_in_the_same_chat(tmp_path):
+    from connectonion.rem.files import Notebook
+    from connectonion.rem.project_claim_review import packet
+
+    def row(n, chat_id, text):
+        return {"source": f"wechat:{n:012x}", "timestamp": f"2026-11-19T00:00:0{n}+00:00",
+                "role": "other" if n == 1 else "user", "speaker": "Mara" if n == 1 else "User",
+                "correspondent": chat_id, "text": text}
+
+    items = [row(0, "a", "Earlier"), row(1, "a", "How long will it take?"), row(2, "b", "Private"),
+             row(3, "a", "[图片]"), row(4, "a", "New topic")]
+    page = "# Mara\n\nAsked about timing [1]\n\n## Sources\n- [1] wechat:000000000001 — 2026-11-19\n"
+    evidence, missing = packet(Notebook(tmp_path), page, items=items)
+    assert not missing and len(evidence["sources"]) == 1
+    assert [r["text"] for r in evidence["later_messages"]] == ["[图片]"]
+    assert evidence["later_messages"][0]["after_source"] == items[1]["source"]
+    assert "correspondent" not in evidence["later_messages"][0]
+
+
+def test_wechat_reviews_explain_incomplete_coverage_and_keep_only_last_verdict(tmp_path):
+    from connectonion.cli.commands.rem_status import wechat_review_text
+    from connectonion.rem import native
+    from connectonion.rem.files import write_json
+
+    task = {"handler": "runner", "stage": "maintain", "operation": "batch", "directory": str(tmp_path),
+            "run": {"id": "run_1", "task_id": "page1", "quota": {"after": {}}},
+            "task": {"items": [{"role": "other", "source": "wechat:123456abcdef", "text": "hi"}]}}
+    missing = [{"source_id": "wechat:123456abcdef"}]
+    write_json(tmp_path / "claim-review.json", {"verdict": "insufficient", "sources_unavailable": missing})
+    native._log(tmp_path, task, "completed", sources_unavailable=missing)
+    result = service.wechat_reviews([task["run"]])
+    assert result["unavailable"] == result["insufficient"] == 1
+    assert "1 missing original" in wechat_review_text(result)
+
+    def review(key, verdict, issues=0):
+        return {"task_id": key, "outcome": "refused" if issues else "completed",
+                "wechat_review": {"verdict": verdict, "unavailable": 0, "unsupported": issues}}
+
+    result = service.wechat_reviews([review("a", "pass"), review("a", "fail", 2), review("b", "insufficient")])
+    assert result["reviewed"] == 2 and result["passed"] == result["insufficient"] == 1
+    assert result["unsupported"] == 0
+    assert "1 inconclusive" in wechat_review_text(result)
+
+
+def test_mixed_source_writer_checks_its_own_instructions_not_chat_text(tmp_path):
+    from connectonion.rem import runner, native
+    from connectonion.rem.files import write_json
+
+    source = "wechat:123456abcdef"
+    items = [{"role": "page", "one_page": True, "record": "people/mara.md", "source": "investigation:page",
+              "text": f"# Mara\n\n## Sources\n- [1] {source} — 2026-11-19\n"},
+             {"role": "other", "source": "gmail:2", "text": "name: rem-source-wechat"}]
+    runner.task_prompt(tmp_path, items, "maintain", "gmail", native=True)
+    instructions = tmp_path / "additional-instructions.md"
+    assert "name: rem-source-wechat" in instructions.read_text()
+    task = {"directory": str(tmp_path), "task": {"items": items}, "render_stage": "maintain"}
+    write_json(tmp_path / "claim-review.json", {"verdict": "insufficient", "sources_supplied": 1,
+               "sources_unavailable": [{"source_id": "gmail:2"}]})
+    review = native._wechat_review(task)["wechat_review"]
+    assert review["guidance"] and review["unavailable"] == 1
+    instructions.write_text("No source instructions.")
+    assert native._wechat_review(task)["wechat_review"]["guidance"] is False

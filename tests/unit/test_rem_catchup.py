@@ -1043,3 +1043,25 @@ def test_last_call_of_each_night_saves_its_wechat_batch(book, monkeypatch):
     result = invoke(book, '--nights', '3', json_out=True)
     assert result.exit_code == 0, result.output
     assert [row['wechat'] for row in json.loads(result.stdout)['data']['nights']] == [1, 1, 1]
+
+
+@pytest.mark.parametrize("json_out", [True, False])
+def test_wechat_reviews_show_why_a_page_was_held(book, monkeypatch, json_out):
+    from connectonion.rem import catchup
+
+    def execute(root, **options):
+        review = {"verdict": "fail", "supplied": 3, "unavailable": 1, "unsupported": 2}
+        write_json(state_path(root, 'runs/run_wechat.json'),
+                   {"id": "run_wechat", "started_at": service.now().isoformat(), "phase": "sync",
+                    "catchup_night": catchup.number(root), "outcome": "refused", "wechat_review": review})
+        return {"outcome": "done", "reason": "round done"}
+
+    monkeypatch.setattr(schedule, 'exec_round', execute)
+    result = invoke(book, json_out=json_out)
+    assert result.exit_code == 0, result.output
+    if json_out:
+        summary = json.loads(result.stdout)["data"]["nights"][0]["wechat_reviews"]
+        assert summary["unavailable"] == 1 and summary["unsupported"] == 2
+    else:
+        assert "Pages with WeChat evidence 0 of 1 passed" in result.stdout
+        assert "1 missing original" in result.stdout and "2 unsupported claims" in result.stdout

@@ -52,6 +52,8 @@ def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool 
                  if up['outcome'] == 'failed'
                  else f"upgraded {up.get('from', '')} -> {up.get('to', '')}" + (" · reader prewarmed" if up.get('prewarmed') else ""))
         lines += [rem_look.section('Auto-upgrade', label)]
+    if value.get("wechat_reviews"):
+        lines.append(rem_look.section("Pages with WeChat evidence today", wechat_review_text(value["wechat_reviews"])))
     if value.get('last_turn'):
         turn = value['last_turn']
         exit_code = f" · exit {turn['exit_code']}" if turn.get('exit_code') is not None else ''
@@ -219,6 +221,19 @@ def _running(run: dict, zone) -> str:
     what = " ".join(filter(None, [run.get("phase") or "sync", run.get("record")]))
     started = datetime.fromisoformat(run["started_at"]).astimezone(zone).strftime("%H:%M")
     return f"{what} running since {started}"
+
+
+def wechat_review_text(checks):
+    parts = [f"{checks['passed']} of {checks['reviewed']} passed"]
+    for key, label in (("missing_guidance", "missing WeChat instructions"),
+                       ("insufficient", "inconclusive"), ("unavailable", "missing original"),
+                       ("unsupported", "unsupported claim"), ("parked", "parked")):
+        if count := checks.get(key):
+            suffix = "s" if count != 1 and key in ("unavailable", "unsupported") else ""
+            parts.append(f"{count} {label}{suffix}")
+    if len(parts) > 1:
+        parts.append("see co rem logs")
+    return " · ".join(parts)
 
 
 def status_next(value: dict) -> list:

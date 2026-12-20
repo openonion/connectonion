@@ -91,6 +91,7 @@ def _counts(root, night):
     imported = sessions.get('imported', 0) + sessions.get('updated', 0)
     changed.update(sessions.get('changed', []))
     return {'mail': _mail(root, cursor.get('batch', {}).get('record', {})),
+            **({'wechat_reviews': reviews} if (reviews := service.wechat_reviews(runs)) else {}),
             'sessions': imported, 'written': len(changed),
             'decisions': sum(record.startswith('decisions/') for record in changed),
             'translated': cursor.get('translated', 0),

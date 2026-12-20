@@ -541,14 +541,20 @@ def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", 
         kind = ""
     one_page = stage in ONE_PAGE_STAGES or (stage == "maintain" and any(item.get("one_page") for item in items))
     owner = any(i.get("role") == "page" and i.get("owner") for i in items)
-    if stage in ONE_PAGE_STAGES and not kind and _has_wechat_evidence(items):
+    # A WeChat digest still carries its originals into the page task.
+    wechat = one_page and _has_wechat_evidence(items)
+    if wechat and not kind:
         kind = "wechat"
     text = instructions(stage, kind, page_kind=page_kind if one_page and record else "", owner=owner)
-    if stage == "maintain" and one_page and _has_wechat_evidence(items):
+    if wechat and kind != "wechat":
+        text += "\n\n---\n\n" + (useful_skills_dir() / "rem-source-wechat/SKILL.md").read_text(encoding="utf-8")
+    if stage == "maintain" and wechat:
         text += ("\nCheck each WeChat claim against the exact message beside it. Cite both sides separately. "
-                 "A call entry alone cannot establish that the call connected. Keep unanswered requests "
-                 "open as of the latest message, without assuming anyone agreed to them. "
-                 "Keep the opening sentence to one directly supported fact with its own citation.\n")
+                 "A call entry alone cannot establish that the call connected. Check later messages, "
+                 "including media, before assigning any next action. "
+                 "Open with one unambiguous question or answer, quoted exactly with its own citation. "
+                 "If the first message is a fragment, use a later complete sentence. "
+                 "Do not combine the fragment with a later noun to invent a product or service.\n")
     # co ai expands /rem-{stage} before delegating. Repeating that core in the
     # arguments sent every rule twice on every model turn (#1972).
     core = (useful_skills_dir() / f"rem-{stage}/SKILL.md").read_text(encoding="utf-8")
