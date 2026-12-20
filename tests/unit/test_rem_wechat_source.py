@@ -428,6 +428,7 @@ def test_short_wechat_chats_get_the_same_scope_in_writer_digest_and_audit(tmp_pa
         assert "earliest visible WeChat message" in text
         assert "ambiguous fragment" in text and "reply is owed" in text
         assert "Keep unanswered requests open" not in text
+        assert "one directly supported fact" in text and "leave the page unchanged" in text
     candidate = f"# Mara\n\nAsked about repairs [1]\n\n## Sources\n- [1] {source} — 2026-11-19\n"
     audit = project_claim_review.prepare(Notebook(tmp_path), candidate, record=record, items=[row])
     assert "media placeholder" in audit["prompt"]

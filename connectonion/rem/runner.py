@@ -574,8 +574,9 @@ def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", 
                  "Check that the number beside each quote resolves to the right speaker and text. "
                  "A call entry alone cannot establish that the call connected. Check later messages, "
                  "including media, before assigning any next action. "
-                 "Open with one unambiguous question or answer, quoted exactly with its own citation. "
-                 "If the first message is a fragment, use a later complete sentence. "
+                 "For a new lead about this exchange, quote one unambiguous question or answer with its citation. "
+                 "If the first message is a fragment, prefer a later complete sentence. If none is available, "
+                 "state one directly supported fact or leave the page unchanged. "
                  "Do not combine the fragment with a later noun to invent a product or service.\n")
     # co ai expands /rem-{stage} before delegating. Repeating that core in the
     # arguments sent every rule twice on every model turn (#1972).
