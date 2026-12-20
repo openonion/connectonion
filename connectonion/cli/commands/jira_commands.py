@@ -207,7 +207,10 @@ def _handle_error(exc: Exception, as_json: bool, *, scope: dict | None = None) -
     if as_json:
         print(json.dumps(result))
     else:
-        _error(f"Jira command failed (scope: {json.dumps(result['scope'])}).", markup=False)
+        # With no scope the line read `Jira command failed (scope: {}).`, which says
+        # nothing to a person; the reason on the next line already says what failed.
+        if result['scope']:
+            _error(f"Jira command failed (scope: {json.dumps(result['scope'])}).", markup=False)
         _error(style.error(msg))
     _error_next(recovery, as_json)
     sys.exit(1)
