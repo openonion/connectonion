@@ -121,3 +121,36 @@ def test_owner_bot_history_cursor_only_trims_an_exact_visible_prefix(tmp_path, m
     messages[0]["text"] = "changed"
     assert "after" not in read(base)
     assert request(tmp_path, **ask, message_cursor=base, address="visitor")["ok"] is False
+
+
+def test_bot_pages_can_prepend_and_append_without_losing_messages(tmp_path, monkeypatch):
+    from connectonion.network.host import rem_http
+
+    rows = [{"role": "user", "text": str(i)} for i in range(95)]
+    monkeypatch.setattr(rem_http, "bot_conversation",
+                        lambda routes, bot: {"bot": bot, "messages": rows.copy()})
+
+    def read(cursor="", **options):
+        return request(tmp_path, op="bot_session", bot="bots/code", message_cursor=cursor,
+                       message_page=True, **options)["result"]
+
+    first = read()
+    assert first["message_start"] == 55 and first["messages"] == rows[55:]
+    assert first["message_count"] == 95
+    rows.append({"role": "assistant", "text": "new"})
+    next_page = read(first["message_cursor"], before=55)
+    assert next_page["earlier"] == rows[15:55] and next_page["messages"] == rows[95:]
+    assert next_page["message_start"] == 15 and next_page["message_count"] == 96
+    last = read(next_page["message_cursor"], before=15)
+    assert last["message_start"] == 0 and last["messages"] == []
+    assert last["earlier"] + next_page["earlier"] + first["messages"] + next_page["messages"] == rows
+    assert read(last["message_cursor"])["messages"] == []
+    for invalid in (-1, 1000, True, "55"):
+        assert "earlier" not in read(last["message_cursor"], before=invalid)
+    rows[2]["text"] = "edited"
+    reset = read(last["message_cursor"], before=55)
+    assert "after" not in reset and reset["messages"] == rows[-40:]
+    rows[:] = [{"role": "assistant", "text": "中" * 3000} for _ in range(50)]
+    assert 1 < len(read()["messages"]) < 10
+    rows[-1]["text"] *= 10
+    assert read()["messages"] == rows[-1:]

@@ -62,3 +62,11 @@ empty string. Only when the supplied cursor identifies an exact prefix of
 the current visible messages for this Bot does the response include after
 and just the suffix. Otherwise replace the full transcript. Events, status
 and other metadata are always current. Omit the field for legacy full reads.
+
+A paged owner read sets message_page to true. The initial response or a
+replacement includes message_start, the absolute index of the first visible
+message returned, and message_count. Pages contain up to 40 messages and
+target 64 KiB of UTF-8 JSON, allowing one larger message intact. When asking
+for older messages, include before equal to the current start. With a valid
+cursor, prepend earlier to the local window and append messages in the same
+operation. An invalidated cursor replaces the window without joining rows.
