@@ -46,6 +46,9 @@ class TestGenerated:
         for name, cmd in root.commands.items():
             if cmd.hidden:
                 assert f"co {name} —" not in body
+            elif getattr(cmd, "rich_help_panel", None) == agent_index.EXPERIMENTS_PANEL:
+                shared = next(row for row in body.splitlines() if "Experimental integrations" in row)
+                assert f" {name}," in shared or f" {name} —" in shared, name
             else:
                 assert f"\nco {name} — " in body, name
 
@@ -83,9 +86,15 @@ class TestGenerated:
         rules = agent_index.generate(app).split("\n\n")[0]
         assert "memory" not in rules
 
+    def test_experimental_integrations_share_one_line(self):
+        body = agent_index.generate(app)
+        line = next(row for row in body.splitlines() if "Experimental integrations" in row)
+        assert "gdocs" in line and "hubspot" in line and "linkedin" in line
+        assert not any(row.startswith("co hubspot —") for row in body.splitlines())
+
     def test_size_stays_small(self):
         block = agent_index.block(agent_index.generate(app))
-        assert len(block.splitlines()) <= 75  # one line per top-level command; obsidian and asana made 66, onedrive and gsheet 71, imessage 73
+        assert len(block.splitlines()) <= 75  # one line per top-level command; obsidian and asana made 66, onedrive and gsheet 71, the experimental integrations' shared line 73, imessage 74
         assert len(block) <= 12_000          # ~3k tokens at 4 chars a token
 
 

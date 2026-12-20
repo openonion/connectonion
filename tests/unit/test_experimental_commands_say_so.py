@@ -61,3 +61,13 @@ def test_the_rem_overview_and_claude_run_pages_say_it_too():
     for args in (["rem"], ["rem", "--help"], ["claude", "run", "--help"]):
         page = CliRunner().invoke(cli_main.app, args, env={"COLUMNS": "200"}).output
         assert "Experimental" in re.sub(r"\x1b\[[0-9;]*m", "", page), args
+
+
+def test_every_experimental_integration_says_so_and_where_to_report():
+    from connectonion.cli.commands.experiments.register import APPS
+
+    commands = listing()
+    for name in APPS:
+        assert "Experimental:" in commands[name], name
+        page = CliRunner().invoke(cli_main.app, [name, "--help"], env={"COLUMNS": "400"}).output
+        assert "github.com/openonion/connectonion/issues" in re.sub(r"\s+", "", re.sub(r"\x1b\[[0-9;]*m", "", page).replace("│", "")), name
