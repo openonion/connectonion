@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import bots, task_records, work
-from .files import RemError, maintenance_lock
+from .files import RemError, maintenance_lock, read_json, state_path, write_json
 
 _INITIAL = re.compile(r"\nREM Task (t-[0-9A-Z]{26}) · (bots/[a-z0-9]+(?:-[a-z0-9]+)*)$")
 _INVALID = "I couldn't save this decision. Please check the task before replying."
@@ -64,6 +64,31 @@ def _validate(payload):
             and len({o.casefold() for o in options}) == len(options))
 
 
+def _early(root, task_id):
+    return state_path(root, f"early-decisions/{task_id}.json")
+
+
+def _commit(root, task, bot, instance, payload):
+    latest = datetime.fromisoformat(task["history"][-1]["at"])
+    at = max(datetime.now(timezone.utc), latest + timedelta(seconds=1))
+    task_records._ask_locked(root, task, bot, payload["question"], payload["options"],
+                             "bot-" + bot[5:], at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                             {"instance": instance})
+
+
+def commit_early(root, task, bot, receipt):
+    """Project a fast reply and its newly appended hand event in one save."""
+    path = _early(root, task["id"])
+    staged = read_json(path, {})
+    if (not staged or not receipt.get("attempt") or staged.get("attempt") != receipt["attempt"]
+            or len(task["history"]) != 2 or not _validate(staged.get("payload"))
+            or not instance_matches(root, bot, receipt["instance"])):
+        return False
+    _commit(root, task, bot, receipt["instance"], staged["payload"])
+    path.unlink(missing_ok=True)
+    return True
+
+
 @dataclass(frozen=True)
 class Decision:
     root: Path
@@ -71,6 +96,7 @@ class Decision:
     session: str
     instance: str
     history: tuple
+    attempt: str | None
     marker: str = field(default_factory=lambda: "REM_ASK_" + secrets.token_hex(12))
 
     def instructions(self):
@@ -97,16 +123,25 @@ class Decision:
             with maintenance_lock(self.root, wait=3):
                 task = task_records.read(self.root, self.task_id)
                 history = task["history"]
+                if self.attempt and len(history) == 1 and self.history == (history[0]["text"],):
+                    intent = work._intent(self.root, task)
+                    if (intent.get("attempt") != self.attempt or intent.get("instance") != self.instance
+                            or intent.get("state") not in ("uncertain", "accepted")
+                            or not instance_matches(self.root, bot, self.instance)):
+                        return _INVALID
+                    path = _early(self.root, self.task_id)
+                    if read_json(path, {}).get("attempt") == self.attempt:
+                        return _INVALID
+                    write_json(path, {"attempt": self.attempt, "payload": payload})
+                    return payload["question"]
                 if len(self.history) == 1 and history[-1]["verb"] == "hand":
+                    if self.attempt != dict(history[-1]["keys"]).get("dispatch"):
+                        return _INVALID
                     history = history[:-1]
                 if (_assignment(self.root, task, bot) != self.instance
                         or self.history != tuple(e["text"] for e in history)):
                     return _INVALID
-                latest = datetime.fromisoformat(task["history"][-1]["at"])
-                at = max(datetime.now(timezone.utc), latest + timedelta(seconds=1))
-                task_records._ask_locked(self.root, task, bot, payload["question"], payload["options"],
-                                         self.session, at.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                                         {"instance": self.instance})
+                _commit(self.root, task, bot, self.instance, payload)
             return payload["question"]
         except (ValueError, OSError, RemError, RecursionError):
             return _INVALID
@@ -128,12 +163,14 @@ def bind(root: Path, session: str, prompt: str) -> Decision | None:
         return None
     try:
         task = task_records.read(root, task_id)
+        attempt = None
         instance = _assignment(root, task, bot)
         if initial and len(task["history"]) == 1 and work._personal(task):
             intent = work._intent(root, task)
             if (intent.get("state") in ("uncertain", "accepted")
                     and instance_matches(root, bot, intent.get("instance"))):
                 instance = intent["instance"]
+                attempt = intent.get("attempt")
         if not instance:
             return None
         if initial and (task["history"][-1]["verb"] not in ("create", "hand")
@@ -145,6 +182,6 @@ def bind(root: Path, session: str, prompt: str) -> Decision | None:
             if (last["verb"] != "answer" or fields.get("q") != answer.split("#")[1]
                     or fields.get("value") != work.display(prompt)):
                 return None
-        return Decision(root, task_id, session, instance, tuple(e["text"] for e in task["history"]))
+        return Decision(root, task_id, session, instance, tuple(e["text"] for e in task["history"]), attempt)
     except (RemError, OSError):
         return None

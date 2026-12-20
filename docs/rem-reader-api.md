@@ -183,3 +183,8 @@ A turn can bind during dispatch, but only accepted handoffs can commit
 questions. Check the original Bot instance again before accepting and
 delivering a reply. Retry explicit refusal only. After an ambiguous
 submission block completion and automatic redelivery pending reconciliation.
+
+An early decision waits for the same dispatch attempt to be accepted.
+A lost reply acknowledgement can be reconciled at review against one exact
+owner reply and its completed Bot response in the assigned session. Missing
+or conflicting evidence keeps review blocked without replay.

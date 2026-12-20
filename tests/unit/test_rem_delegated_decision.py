@@ -191,3 +191,57 @@ def test_continue_only_original_assignment(root, when):
         ask(dd.bind(root, "bot-code", sent[0]))
         (other,) = questions.bot_choices(root)
         assert other["task"] == task_id and other["revision"] != card["revision"]
+
+
+@pytest.mark.parametrize("accepted", [True, False, None])
+def test_question_finished_before_ack(root, accepted):
+    from connectonion.rem import delegated_decision as dd
+
+    def send(session, prompt):
+        ask(dd.bind(root, session, prompt))
+        assert not questions.pending(root)
+        return accepted
+
+    work.command(root, dict(action="compose", key="a"*32, title="Plan", bot="bots/code"), send)
+    assert len(questions.pending(root)) == int(bool(accepted))
+
+
+def test_review_recovers_only_exact_completed_answer_without_replay(root):
+    from types import SimpleNamespace
+    from connectonion.rem import delegated_decision as dd, tasks as runs
+
+    task_id, prompt = create(root)
+    ask(dd.bind(root, "bot-code", prompt))
+    card, = questions.bot_choices(root)
+    sent = []
+    choice(root, card, lambda sid, text: sent.append(text))
+    messages = [dict(role="user", content=prompt), dict(role="assistant", content="When?")]
+    storage = {"bot-code": SimpleNamespace(status="done", session={"messages": messages})}
+
+    def review(action="review", revision=None):
+        return work.command(root, dict(action=action, task=task_id, revision=revision),
+                            storage=storage, registry={})
+
+    assert review().get("blocked")
+    messages.extend([dict(role="user", content=sent[0].replace("Tuesday", "Monday")),
+                     dict(role="assistant", content="Finished")])
+    assert review().get("blocked")
+    messages[-2]["content"] = sent[0]
+    result = review()
+    assert review("finish", result["revision"])["done"]
+    runs.retry_bot_queue(root, lambda *args: pytest.fail("replayed"))
+
+
+def test_refused_attempt_cannot_publish_late_after_retry(root):
+    from connectonion.rem import delegated_decision as dd
+    turns = []
+
+    def refuse(session, prompt):
+        turns.append(dd.bind(root, session, prompt))
+        return False
+
+    work.command(root, dict(action="compose", key="a"*32, title="Plan", bot="bots/code"), refuse)
+    work.retry_initial(root, lambda *args: True)
+    assert work.rows(root)[0]["sent"]
+    ask(turns[0])
+    assert not questions.pending(root)
