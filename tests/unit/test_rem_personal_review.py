@@ -1,0 +1,140 @@
+"""Cross-client acceptance of completed, owner-only Bot work."""
+from types import SimpleNamespace
+
+import pytest
+
+from connectonion.rem import bots, task_db, task_questions, task_records, work
+from connectonion.rem.config import prepare
+from connectonion.rem.files import RemError, state_path, write_json
+
+
+@pytest.fixture(params=["markdown", "sqlite"])
+def case(request, tmp_path):
+    prepare(tmp_path)
+    if request.param == "sqlite":
+        task_db.migrate(tmp_path, write=True)
+    bots.provision(tmp_path)
+    state = SimpleNamespace(root=tmp_path, turns=[], messages=[], registry={})
+
+    def create(key):
+        def send(sid, prompt):
+            state.turns.append(sid)
+            state.messages.extend([dict(role="user", content=prompt),
+                                   dict(role="assistant", content="Report " + key)])
+            return True
+        return work.command(tmp_path, dict(action="compose", key=key*32, title="Report",
+                                           bot="bots/code"), send)["id"]
+    state.create = create
+    state.task = create("a")
+    state.record = SimpleNamespace(status="done", session={"messages": state.messages})
+    state.storage = {"bot-code": state.record}
+
+    def run(action="review", revision=None, task=None):
+        return work.command(tmp_path, dict(action=action, task=task or state.task, revision=revision),
+                            storage=state.storage, registry=state.registry)
+    state.run = run
+    return state
+
+
+def test_complete_reopen_and_retry_do_not_submit(case):
+    read = case.run()
+    assert read["action"] == "finish" and read["response"] == "Report a"
+    assert not work.rows(case.root)[0]["done"]
+    finish = lambda: case.run("finish", read["revision"])
+    assert finish()["done"] and finish()["done"]
+    assert work.rows(case.root)[0]["done"]
+    review = case.run()
+    assert review["action"] == "reopen"
+    assert not case.run("reopen", review["revision"])["done"]
+    with pytest.raises(RemError):
+        finish()
+    assert case.turns == ["bot-code"]
+    assert [e["verb"] for e in task_records.read(case.root, case.task)["history"]] == [
+        "create", "hand", "done", "reopen"]
+
+
+@pytest.mark.parametrize("change", ["busy", "approval", "question", "external", "new_turn",
+                                     "failed", "missing", "another_bot_instance"])
+def test_old_client_cannot_skip_review(case, change):
+    revision = case.run()["revision"]
+    if change == "busy":
+        case.registry["bot-code"] = SimpleNamespace(status="running")
+    elif change == "approval":
+        case.registry["bot-code"] = SimpleNamespace(status="connected", io=SimpleNamespace(approval={"id":"p"}))
+    elif change == "question":
+        task_records._save(case.root, task_questions.new_task(
+            "When", "When?", ["Today", "Later"], who="bots/code", source=["pending"], from_="bot-code"))
+    elif change == "external":
+        write_json(state_path(case.root,"approvals.json"), {"a":dict(status="held", task=case.task)})
+    elif change == "new_turn":
+        case.messages.append(dict(role="user", content="Change the deadline"))
+    elif change == "failed":
+        case.record.status = "failed"
+    elif change == "missing":
+        case.messages.clear()
+    else:
+        bots.update_bot(case.root, "code", lambda bot: dict(bot, delivery_instance="other"))
+    with pytest.raises(RemError):
+        case.run("finish", revision)
+    assert task_records.read(case.root,case.task)["status"] == "open"
+    assert case.turns == ["bot-code"]
+
+
+def test_same_bot_same_title_distinct_tasks(case):
+    second = case.create("b")
+    first = case.run()
+    next_one = case.run(task=second)
+    assert first["response"] == "Report a" and next_one["response"] == "Report b"
+    with pytest.raises(RemError):
+        case.run("finish", first["revision"], second)
+    assert case.run("finish", first["revision"])["done"]
+    assert case.run(task=second)["action"] == "finish"
+
+
+def test_review_separates_followups_from_the_next_handoff(case):
+    case.messages.extend([dict(role="user", content="Tuesday"),
+                          dict(role="assistant", content="Two checks passed.")])
+    old = case.run()
+    case.create("b")
+    view = case.run()
+    assert view["conversation"] == [{"role": "user", "text": "Tuesday"},
+                                     {"role": "assistant", "text": "Two checks passed."}]
+    assert view["response"] == "Report a"
+    with pytest.raises(RemError):
+        case.run("finish",old["revision"])
+
+
+def test_queued_reply_is_not_completed_work(case):
+    previous = case.run()
+    path = state_path(case.root, "tasks/do-example/receipt.json")
+    write_json(path, {"result": "queued", "decision_task": case.task, "bot_session": "bot-code"})
+    assert case.run()["blocked"] == "busy"
+    with pytest.raises(RemError):
+        case.run("finish", previous["revision"])
+
+
+def test_review_requires_owner_and_does_not_publish(case, monkeypatch):
+    import asyncio
+    from connectonion.network.host.ws_router import rem
+
+    changes = []
+    monkeypatch.setattr("connectonion.rem.reader.owner_changed", lambda root: changes.append(root))
+    routes = dict(rem_root=case.root, bot_storage=case.storage, bot_registry=case.registry,
+                  trust_agent=SimpleNamespace(is_admin=lambda name: name in ("phone", "mac")))
+    replies = []
+
+    async def capture(frame):
+        replies.append(frame)
+
+    def invoke(name, **params):
+        msg = dict(type="REM_WORK", request_id="r", task=case.task, **params)
+        conn = dict(authenticated=True, signed_commands=True, agent_address=name)
+        asyncio.run(rem.handle_rem_answer(msg, capture, conn, routes))
+        return replies[-1]
+
+    assert not invoke("guest", action="review")["ok"]
+    review = invoke("mac", action="review")["result"]
+    assert changes == []
+    assert invoke("phone", action="finish", revision=review["revision"])["result"]["done"]
+    assert invoke("mac", action="review")["result"]["action"] == "reopen"
+    assert changes == [case.root]

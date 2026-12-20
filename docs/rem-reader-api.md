@@ -147,3 +147,13 @@ when the source is a valid personal create key. This random client request
 identifier is for correlation only. It grants no rights. Match it with the
 original title and target within the same Host and device scope. Never infer
 identity from title alone. Older Hosts may omit it.
+
+### Review delegated personal work (#3894)
+
+Use the owner-only work command with action `review` and `task` to read
+the response bound to that handoff. The Host returns a reason when busy,
+unresolved or unverified. An eligible response has a revision and one action
+(`finish` or `reopen`). Send that action with the exact task and revision.
+The Host rechecks eligibility under the notebook lock. This transition
+only appends owner task history. It never answers a question, approves
+external work or submits a Bot turn. Plain chat text cannot finish a task.
