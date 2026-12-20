@@ -128,7 +128,9 @@ def _project_acceptance(root, task, target):
             if current["bot"] and current["bot"] != target:
                 return
             if not current["bot"]:
-                current["history"].append(tasks._history_line(None, "owner", "hand", {"bot": target}))
+                receipt = _intent(root, current)
+                current["history"].append(tasks._history_line(None, "owner", "hand", {
+                    "bot": target, "instance": receipt["instance"], "host": receipt["host"]}))
                 tasks._save(root, current)
             _receipt(root, task["id"]).unlink(missing_ok=True)
     except (RemError, OSError):
@@ -152,6 +154,12 @@ def _eligible(root, target, intent, host, authorized):
             and bot.get("delivery_instance") == intent["instance"])
 
 
+def handoff_prompt(task):
+    fields = dict(task["history"][0]["keys"])
+    return "\n".join(filter(None, [task["title"], fields.get("notes"), fields.get("planned"),
+        *["#" + path for path in task["about"]], f"REM Task {task['id']} · {fields['target']}"]))
+
+
 def _dispatch(root, task, send, *, host="", authorized=None):
     row = _row(root, task)
     if not row.get("bot"):
@@ -167,9 +175,7 @@ def _dispatch(root, task, send, *, host="", authorized=None):
         return row
     if not _eligible(root, target, intent, host, authorized):
         return row
-    prompt = "\n".join(filter(None, [row["title"], row.get("notes"), row.get("planned"),
-        *["#" + path for path in row.get("refs", [])],
-        f"REM Task {row['id']} · {target}"]))
+    prompt = handoff_prompt(task)
     try:
         with maintenance_lock(root):
             current = tasks.read(root, task["id"])
@@ -225,8 +231,11 @@ def retry_initial(root: Path, send: Callable | InitialSender, *, host: str = "",
 
 
 def command(root: Path, request: dict, send: Callable | InitialSender | None = None, *,
-            host: str = "", requester: str = "") -> dict:
+            host: str = "", requester: str = "", storage=None, registry=None) -> dict:
     action = request.get("action")
+    if action == "followup":
+        from .work_review import followup
+        return followup(root, request, send, storage, registry, host, requester)
     if action == "transcribe":
         from ..audio_asr import asr
         audio = _decode(request.get("audio"))
@@ -259,9 +268,16 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
             if details["target"]:
                 # An intent can only be claimed with its committed creation event.
                 _queue(root, task, details["target"], host, requester)
-        elif action in ("finish", "reopen") and isinstance(request.get("task"), str):
+        elif action in ("review", "finish", "reopen") and isinstance(request.get("task"), str):
             task = tasks.read(root, request["task"])
-            if not _personal(task) or task["bot"] or _delivery(root, task) in ("uncertain", "accepted"):
+            if action == "review" or task["bot"]:
+                from . import work_review
+                if action == "review":
+                    return work_review.inspect(root, task, storage, registry, host)
+                if work_review.transition(root, task, request, storage, registry, host):
+                    tasks._save(root, task)
+                return _row(root, tasks.read(root, task["id"]))
+            if not _personal(task) or _delivery(root, task) in ("uncertain", "accepted"):
                 raise RemError("Task needs its own decision")
             if (task["status"] == "done") == (action == "finish"):
                 return _row(root, task)
@@ -332,7 +348,16 @@ def decision_reference(text: str) -> str | None:
     return match[1] if match else None
 
 
+def followup_reference(text: str) -> tuple[str, str] | None:
+    """A task detail reply in the existing owner-only chat transport."""
+    header, sep, body = text.partition("\nReply: ")
+    match = sep and re.fullmatch(r"REM followup (t-[0-9A-Z]{26}) · (bots/[a-z0-9]+(?:-[a-z0-9]+)*)", header)
+    return (match[1], match[2]) if match and body.strip() else None
+
+
 def display(text: str) -> str:
+    if followup_reference(text):
+        text = text.partition("\nReply: ")[2]
     if decision_reference(text):
         return text.partition("\nReply: ")[2]
     body, sep, tail = text.rpartition("\nREM Task ")
