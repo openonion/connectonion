@@ -1,6 +1,7 @@
 """Owner-only co rem snapshot and store queries over the existing authenticated OIP session."""
 
 import asyncio
+import hashlib
 import json
 
 from .connect import replay_check_for
@@ -9,6 +10,49 @@ from .connect import replay_check_for
 # notebooks reach: the owner's remote page was 17 MiB when 16 refused it (#3699). The
 # Host-relay budget is MAX_WEBSOCKET_MESSAGE_BYTES (256 MiB); O Chat names this number.
 MAX_WIKI_BYTES = 64 * 1024 * 1024
+
+
+def _message_page(messages, end):
+    start, remaining = end, 64 * 1024
+    while start > max(0, end - 40):
+        size = len(json.dumps(messages[start - 1], ensure_ascii=False).encode()) + 1
+        if size > remaining and start != end:
+            break
+        start -= 1
+        remaining -= size
+    return start, messages[start:end]
+
+
+def _conversation(routes, bot, cursor, paged=False, before=None):
+    from ..rem_http import bot_conversation
+
+    view = bot_conversation(routes, bot)
+    if not isinstance(cursor, str):
+        return view
+
+    messages = view["messages"]
+
+    def revision(rows):
+        visible = json.dumps([bot, rows], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return f"{len(rows)}.{hashlib.sha256(visible.encode()).hexdigest()}"
+
+    if paged is True:
+        view["message_count"] = len(messages)
+    current = revision(messages)
+    count = cursor.partition(".")[0] if len(cursor) <= 80 else ""
+    if count.isascii() and count.isdecimal():
+        offset = int(count)
+        if cursor == current or (offset < len(messages) and cursor == revision(messages[:offset])):
+            if paged is True and offset < len(messages):
+                start, recent = _message_page(messages, len(messages))
+                if start > offset:
+                    return {**view, "message_start": start, "messages": recent, "message_cursor": current}
+            if paged is True and type(before) is int and 0 < before <= offset:
+                view["message_start"], view["earlier"] = _message_page(messages, before)
+            return {**view, "messages": messages[offset:], "after": cursor, "message_cursor": current}
+    if paged is True:
+        view["message_start"], view["messages"] = _message_page(messages, len(messages))
+    return {**view, "message_cursor": current}
 
 
 async def handle_rem_read(data, send_msg, conn, routes):
@@ -39,10 +83,12 @@ async def handle_rem_read(data, send_msg, conn, routes):
         elif root is None or not root.is_dir():
             response["error"] = "co rem is not available on this Host"
         elif data.get("op") == "bot_session":
-            from ..rem_http import bot_conversation
             from ....rem.files import RemError
             try:
-                view = await asyncio.to_thread(bot_conversation, routes, data.get("bot"))
+                view = await asyncio.to_thread(
+                    _conversation, routes, data.get("bot"), data.get("message_cursor"),
+                    data.get("message_page"), data.get("before"),
+                )
                 response.update(ok=True, result=view)
             except (RemError, ValueError, OSError):
                 response["error"] = "Conversation unavailable"
