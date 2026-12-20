@@ -144,3 +144,42 @@ def test_the_lead_card_under_a_page_title_says_the_age_is_time_waited(browser, r
     # Every age that is not today, a moment to come or a deadline alone says it is time waited.
     waited = [age for age in ages if any(ch.isdigit() for ch in age.split("·")[0]) and "today" not in age.lower() and ":" not in age]
     assert waited and all(age.lower().startswith("waiting") for age in waited), ages
+
+
+@pytest.mark.parametrize("width", [320, 390, 1280])
+def test_draft_overview_and_direct_question_answers(browser, reader_file, width):
+    tab = _open(browser, reader_file, width=width, height=844)
+    tab.evaluate("""() => {
+      liveHere = () => true;
+      window.sent = [];
+      hostPost = async (path, payload) => { sent.push([path,payload]); return {ok:true}; };
+      REM.drafts = [{id:"example",version:1}];
+      editableMail = () => true;
+      mailReview = () => el("textarea", {class:"mock-editor"});
+      const task = {task:"a",revision:3,title:"邮件草稿".repeat(15),question:"检查回复".repeat(25)};
+      document.querySelector("#main").replaceChildren(taskQuestionSection([
+        {...task, draft:{id:"example",version:1}},
+        {...task, task:"other", draft:{id:"example",version:1}},
+        {...task, task:"b", options:["A","B","C","D"]}
+      ]));
+    }""")
+    assert not tab.locator(".mock-editor").count()
+    summary = tab.locator(".task-questions summary").first
+    summary.click(timeout=2500)
+    editor = tab.locator(".mock-editor")
+    tab.evaluate("""() => {
+      const state = viewState();
+      if (JSON.stringify(state).includes("检查回复")) throw Error("draft preview in reload state");
+      document.querySelector(".draft-overview").open = false;
+      restoreView(state);
+    }""")
+    assert tab.locator(".draft-overview[open]").count() == 1
+    editor.fill("retain edits")
+    summary.click()
+    assert not editor.is_visible()
+    summary.click()
+    assert editor.input_value() == "retain edits"
+    assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    tab.locator(".task-question-choices button").nth(2).click()
+    assert tab.evaluate("sent") == [["/rem/task-answer", {"task": "b", "revision": 3, "option": "C"}]]
+    tab.close()

@@ -909,7 +909,7 @@ def old_host_here(host, monkeypatch):
     while not live_host._info(port):
         assert process.poll() is None and time.monotonic() < deadline, "the stub Host did not answer"
     live_host.write_json(host.routes["identity_dir"] / "rem-live-host.json", {
-        "address": "owner", "pid": process.pid, "port": port, "command": " ".join(args[1:])})
+        "address": "owner", "install": live_host._install(), "pid": process.pid, "port": port, "command": " ".join(args[1:])})
     yield process, port
     process.kill()
     process.wait()
