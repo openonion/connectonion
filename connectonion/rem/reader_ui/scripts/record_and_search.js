@@ -1356,12 +1356,20 @@ function search(q, relatedPath = "") {
   for (const r of REM.records) {
     if ((r.privacy_tags && pageCovered(r)) || privateTopicHidden(r) || (typeof publicClosedRecord === "function" && publicClosedRecord(r)) || r.path === "skills/catalog/index.md" || skillReport(r)) continue;
     if (r.category === "sessions") {
-      if (sessionText(r).lower.includes(needle)) hits.push({ r, lines: null, sessionLazy: true });
+      const row = r.body_deferred && REM.live && webMemory.query === q ? {...r,text:webMemory.matches[r.path] || ""} : r;
+      if (sessionText(row).lower.includes(needle)) hits.push({ r:row, lines: null, sessionLazy: true });
       continue;
     }
-    if (r._searchSrc !== r.text) {
-      r._searchSrc = r.text;
-      r._searchBody = splitTrailers(r.text).body.replace(COMMENT, "");
+    const partial = r.body_deferred && REM.live && webMemory.query === q;
+    const source = partial ? (webMemory.matches[r.path] || "").split("\n").filter(line => {
+      // Legacy Hosts clipped at 2048 code points before checking labels.
+      if (privacyLevel === "all") return true;
+      if (Array.from(line).length === 2048) return false;
+      return !/[\[［]#?sensitive[\]］]/i.test(line);
+    }).join("\n") : r.text;
+    if (r._searchSrc !== source) {
+      r._searchSrc = source;
+      r._searchBody = splitTrailers(source).body.replace(COMMENT, "");
       r._searchLower = r._searchBody.toLowerCase();
       r._searchLines = r._searchBody.split("\n");
     }
@@ -1597,6 +1605,77 @@ function cacheChineseInterface() {
   }
 }
 let entranceView = "";
+// Live HTTP shares the signed reader's resource contract. Keep the owner shell
+// (including newer To Do edits) intact while opening a published generation.
+const webMemory = {
+  generation: "", directory: null, searches: new Map(), query: "", matches: {},
+  shell: null, staleRoute: null
+};
+function liveMemoryRoute(s) {
+  if (!REM.live || REM.detail_url !== "/rem/data.json" || !liveHere()) return false;
+  if (s.task || s.reviews || s.related || knowledgeShowsGraph(s)) return false;
+  if (s.query) return !/(?:connected|related)\s+to\s+|what\s+changed|memory\s+changes|learned\s+(?:last\s+night|overnight)/i.test(s.query);
+  if (s.record) return !s.record.startsWith("bots/");
+  return s.view === "memory" || ["people","orgs","sessions","decisions","principles","knowledge","works","opportunities"].includes(s.category);
+}
+async function memoryResource(name, params = {}) {
+  const generation = webMemory.generation, hash = location.hash;
+  const res = await fetch("/rem/api/v1/" + name + "?" + new URLSearchParams({...params, generation}));
+  if (res.status === 409 && generation === webMemory.generation) {
+    webMemory.generation = webMemory.query = "";
+    webMemory.matches = {};
+    const error = Error(t("The Host could not open this page."));
+    // At most one automatic restart per navigation. Never spin if the Host
+    // is continuously publishing, or take the user back to an old route.
+    error.renew = hash === location.hash && webMemory.staleRoute !== hash;
+    webMemory.staleRoute = hash;
+    throw error;
+  }
+  if (!res.ok) throw Error(t("The Host could not open this page."));
+  const data = await res.json();
+  if (!data.generation || (generation && (generation !== webMemory.generation || data.generation !== generation)))
+    throw Error(t("The Host could not open this page."));
+  if (generation && hash === location.hash) webMemory.staleRoute = null;
+  return data;
+}
+function memoryDirectory() {
+  if (webMemory.generation) return Promise.resolve();
+  if (!webMemory.directory) webMemory.directory = memoryResource("directory").then(data => {
+    if (detailReady) return;
+    const {records, generation, as_of, ...fields} = data;
+    // Keep the original Today previews separate from loaded bodies. A new
+    // publication must not inherit pages or citations loaded on the last one.
+    webMemory.shell ??= {
+      previews: new Map(REM.records.map(r => [r.path, r])),
+      sources: {...REM.source_context}
+    };
+    const rows = records.map(row => {
+      const old = webMemory.shell.previews.get(row.path);
+      if (!old) return row;
+      if (row.category === "bots") return old;
+      return {...old, ...row, text:old.text, translations:{...old.translations}};
+    });
+    Object.assign(REM, fields, {records: rows, source_context:{...webMemory.shell.sources}});
+    webMemory.generation = generation;
+    forgetDerived();
+  }).finally(() => { webMemory.directory = null; });
+  return webMemory.directory;
+}
+function loadMemory(query) {
+  return memoryDirectory().then(() => {
+    if (!query || detailReady || route().query !== query) return;
+    if (!webMemory.searches.has(query)) {
+      webMemory.searches.set(query, memoryResource("lookup", {query}).then(data => {
+        if (route().query === query) {
+          webMemory.matches = data.matches;
+          webMemory.query = query;
+        }
+      }).finally(() => webMemory.searches.delete(query)));
+    }
+    return webMemory.searches.get(query);
+  });
+}
+
 let detailLoad = null, detailReady = !REM?.deferred_details && !REM?.detail_url;
 function needsDetails(state) {
   return (state.record && !state.record.startsWith("bots/")) || state.task || (state.category && state.category !== "bots") || state.query || state.reviews || ["activity", "changes", "graph", "memory"].includes(state.view);
@@ -1620,7 +1699,10 @@ function loadDetails() {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", resolve, { once: true });
     else resolve();
   }).then(offlineDetails)).then(data => {
-    const records = new Map(REM.records.map(r => [r.path, r]));
+    // A newer full snapshot can have removed a page in the prior directory.
+    const replacing = REM.live && typeof webMemory !== "undefined" && webMemory.shell;
+    const records = new Map((replacing ? REM.records.filter(r => r.category === "bots") : REM.records)
+      .map(r => [r.path, r]));
     // The Today shell can be newer after an owner action that did not rebuild the full notebook.
     const state = {};
     for (const key of ['connections', 'drafts', 'threads', 'active_bots', 'task_questions', 'today_queue', 'thread_counts', 'public_thread_counts', 'ignored_senders', 'language', 'owner_language',
@@ -1632,10 +1714,11 @@ function loadDetails() {
       if (current) {
         Object.assign(current, r, { shown: "" });
         delete current.original;
+        if (!r.body_deferred) delete current.body_deferred;
       }
       else records.set(r.path, r);
     }
-    const source_context = { ...data.source_context, ...REM.source_context };
+    const source_context = replacing ? {...data.source_context} : { ...data.source_context, ...REM.source_context };
     Object.assign(REM, data, state, { records: [...records.values()], source_context });
     forgetDerived();
     detailReady = true;
@@ -1653,18 +1736,20 @@ function forgetDerived() {
   if (typeof threadEntries === "function") { threadEntries.cached = null; threadEntries.cachedKey = ""; }
   PEOPLE_BY_ADDRESS = null;
 }
-// One loader for a page's body (#3699). The owner's own reader embeds every body, so a page is ready
-// as it is; the remote reader in O Chat carries metadata only (body_deferred) and asks its Host for the
-// page as it opens -- body, translations, a session's turns and the sources it cites.
+// Both the local HTTP reader and signed remote reader defer individual bodies.
 const PAGE_LOADS = new Map();
 function pageBodyMissing(r) { return !!r?.body_deferred; }
 function loadPageBody(r) {
   if (!pageBodyMissing(r)) return Promise.resolve();
   if (!PAGE_LOADS.has(r.path)) {
-    PAGE_LOADS.set(r.path, askRemoteHost({ op: "page", record: r.path }).then(answer => {
+    const request = REM.live && webMemory.generation
+      ? memoryResource("page", {record:r.path})
+      : askRemoteHost({ op: "page", record: r.path });
+    PAGE_LOADS.set(r.path, request.then(answer => {
       const { record, source_context } = answer || {};
       // An answer without the page is not the page: keep asking rather than show an empty one.
       if (record?.path !== r.path) throw Error(t("The Host could not open this page."));
+      if (detailReady && REM.live) throw Error(t("The Host could not open this page."));
       Object.assign(r, record, { shown: "" });
       delete r.original;
       delete r.body_deferred;

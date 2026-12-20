@@ -42,14 +42,19 @@ function render() {
   listedRecords._c = null;
   renderLangProgress();
   threadEntries.cacheEnabled = true;
-  // An opened page with no Chinese version is asked for at once (live reader); its state is the top bar's (#3143).
-  if (state.record && byPath(state.record)) translationQueued(byPath(state.record));
-  if (!detailReady && needsDetails(state)) {
+  const memory = !detailReady && liveMemoryRoute(state);
+  const missing = memory && (!webMemory.generation || (state.query && webMemory.query !== state.query));
+  if (!detailReady && (memory ? missing : needsDetails(state))) {
     main.classList.remove("reading", "wide");
     renderRail(railActive());
     main.replaceChildren(el("p", { role: "status", text: t("Loading…") }));
-    loadDetails().then(render, error => {
-      detailLoad = null;
+    const hash = location.hash;
+    (memory ? loadMemory(state.query) : loadDetails()).then(() => {
+      if (hash === location.hash) render();
+    }, error => {
+      if (!memory) detailLoad = null;
+      if (hash !== location.hash) return;
+      if (error.renew) return render();
       if (!needsDetails(route())) return;
       const retry = el("button", { type: "button", text: t("Try again") });
       retry.onclick = render;
@@ -64,12 +69,15 @@ function render() {
     main.replaceChildren(el("p", { role: "status", text: t("Opening this page…") }));
     loadPageBody(opening).then(render, error => {
       if (route().record !== opening.path) return;
+      if (error.renew) return render();
       const retry = el("button", { type: "button", text: t("Try again") });
       retry.onclick = render;
       main.replaceChildren(el("p", { role: "alert", text: error.message }), retry);
     });
     return;
   }
+  // Only the body tells us which translations already exist.
+  if (opening) translationQueued(opening);
   if (railActive() !== "today") todayCal.expanded = false;
   const curHash = location.hash;
   beginListRender(curHash, state);
