@@ -3874,10 +3874,10 @@ def test_today_lists_to_dos_in_words_overdue_first_apart_from_events():
     assert section['label'] == 'To-dos'
     assert section['words'] == [
         'To-dos',
-        'To-do — overdue since 2026-11-12', 'Post the old invoice', 'List: Tasks', 'Delete',
-        'To-do — due today', 'Call the glazier', 'List: Workshop', 'Delete',
-        'To-do — due 2026-11-20', 'Renew the harbour permit', 'List: Tasks', 'Delete',
-        'To-do — no due date', 'Order lantern glass', 'List: Workshop', 'Delete',
+        'Post the old invoice', 'To-do — overdue since 2026-11-12', 'List: Tasks', 'Delete',
+        'Call the glazier', 'To-do — due today', 'List: Workshop', 'Delete',
+        'Renew the harbour permit', 'To-do — due 2026-11-20', 'List: Tasks', 'Delete',
+        'Order lantern glass', 'To-do — no due date', 'List: Workshop', 'Delete',
         'Google Tasks are not read: Google must be reconnected with access to tasks.']
 
 

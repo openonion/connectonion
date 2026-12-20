@@ -610,6 +610,9 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
     data['inferred_projects'] = enrich_records(root, records, contexts, local=local, states=data['threads'], owner=owner)
     from .task_questions import pending as task_questions
     data['task_questions'] = task_questions(root) if local and not public_only else []
+    if data['task_questions']:
+        from .todo import reader_titles
+        reader_titles(root, data['task_questions'], data['drafts'])
     cards = bots.active(root)
     data.update(_thread_data(root, records, strip_public, raw_texts))
     # Settings lists them so an ignored sender can be seen again; a shared page names no addresses.

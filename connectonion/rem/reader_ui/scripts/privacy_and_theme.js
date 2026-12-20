@@ -77,7 +77,9 @@ function setPrivacy(level, { save = true, redraw: again = true, started = false 
   renderDisplayMenu();
   if (!again || !REM) return;
   const botRoute = route().view === "bots" || route().record?.startsWith("bots/") || route().category === "bots";
-  const maskChanged = (prevLevel === "all") !== (privacyLevel === "all") && (REM.records || []).some(r => r.private);
+  const maskChanged = (prevLevel === "all") !== (privacyLevel === "all") &&
+    ((REM.records || []).some(r => r.private) || (REM.drafts || []).some(d => d.private) ||
+     (REM.task_questions || []).some(card => card.draft?.private));
   if ((botRoute && prevLevel !== privacyLevel) || (privacyLevel !== "public" && privacyRemoved) || maskChanged || prevLevel !== privacyLevel && isPublic || closedBefore !== publicClosing()) {
     // Passages Public only took out, or private-title masks toggled (#3387, #3436), redraw cleanly from the notebook.
     privacyRemoved = false;

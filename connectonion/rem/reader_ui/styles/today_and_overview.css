@@ -662,13 +662,16 @@
 .task-question.todo-swipe > * { grid-column: 2; min-width: 0; }
 .task-question.todo-swipe > .bau-circle { grid-column: 1; grid-row: 1; }
 .task-question.todo-swipe > .todo-delete { grid-column: 3; grid-row: 1; }
-.draft-overview summary { cursor: pointer; min-height: var(--control-size); }
 .draft-preview { display: block; color: var(--grey); margin-top: var(--u1); }
-.draft-overview:not([open]) :is(strong, .draft-preview) {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+.task-overview { min-width: 0; flex: 1; }
+.task-overview > summary {
+  display: block; cursor: pointer; list-style: none; position: relative; box-sizing: border-box;
+  min-height: 44px; padding: 9px 1.5rem 9px 0; font-size: 1.125rem; font-weight: 500; line-height: 1.45;
 }
-.draft-overview summary { list-style: none; position: relative; padding-inline-end: 1.25rem; }
-.draft-overview summary::-webkit-details-marker { display: none; }
-.draft-overview summary::after { content: "›"; position: absolute; inset-inline-end: 0; top: 0; color: var(--grey); }
-.draft-overview[open] summary::after { transform: rotate(90deg); }
+.task-overview:not([open]) > summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-overview[open] > summary { overflow-wrap: anywhere; -webkit-line-clamp: unset; }
+.task-overview summary::-webkit-details-marker { display: none; }
+.task-overview > summary::after { content: "›"; position: absolute; inset-inline-end: 0; top: 9px; color: var(--grey); }
+.task-overview[open] > summary::after { transform: rotate(90deg); }
 .task-question-choices > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.task-questions .task-question:has(> .task-overview:not([open])) {padding-block: .35rem;align-items:center}
