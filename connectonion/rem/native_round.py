@@ -119,6 +119,11 @@ def prepare(root, config, *, scheduled, carry=None):
     from .topic_map import backfill_topics
     # co rem next never calls a model: the native round reuses this week's proposal only.
     topics = _upkeep(root, "topics", lambda: backfill_topics(Notebook(root), lock_held=True))
+    if carry:
+        # A resumed task can finish its batch just before this new night
+        # replaces the cursor. Save it before selecting the next source.
+        if not carry["batch"]["done"] and _finish_batch(root, carry):
+            write_json(state_path(root, "round.json"), carry)
     progress = read_json(state_path(root, "progress.json"), {})
     set_aside = []
     preparation_stage("reading sources")
@@ -515,7 +520,7 @@ def _task(handler, task, cursor, *, stage, record="", number=0, operation=""):
 def prepare_batch(root, cursor, config, directory):
     """The round's next source-batch task, or None once the batch is done and its progress saved."""
     batch = cursor["batch"]
-    if batch["done"]:
+    if batch["done"] or _finish_batch(root, cursor):
         return None
     if read_json(state_path(root, "progress.json"), {}) != batch["progress_before"]:
         raise RemError("Source progress changed between tasks; run co rem next --discard")
@@ -523,27 +528,38 @@ def prepare_batch(root, cursor, config, directory):
         task = extract.prepare(batch["items"], config, batch["kind"], root=root, directory=directory, native=True)
         return _task("extract", task, cursor, stage="extract", operation="batch")
     leads = batch["leads"] or [None]
-    if cursor["batch_index"] < len(leads) and batch["items"]:
-        record = leads[cursor["batch_index"]]
-        items = batch["items"]
-        if record:
-            page = {"role": "page", "record": record, "source": "investigation:page", "one_page": True,
-                    "timestamp": service.now().isoformat(), "text": Notebook(root).read(record)}
-            items = [page, *(i for i in items if not i.get("feedback_revision")
-                            or record in i["feedback_pending_targets"])]
-        if batch.get("wechat_originals"):
-            from .chat import wechat_evidence
-            items = [*items, wechat_evidence(directory, batch["wechat_originals"])]
-        task = runner.prepare(Notebook(root), items, config, batch["kind"], directory=directory, native=True)
-        return _task("runner", task, cursor, stage="maintain", record=record, operation="batch")
-    batch["done"] = True
+    record = leads[cursor["batch_index"]]
+    items = batch["items"]
+    if record:
+        page = {"role": "page", "record": record, "source": "investigation:page", "one_page": True,
+                "timestamp": service.now().isoformat(), "text": Notebook(root).read(record)}
+        items = [page, *(i for i in items if not i.get("feedback_revision")
+                        or record in i["feedback_pending_targets"])]
+    if batch.get("wechat_originals"):
+        from .chat import wechat_evidence
+        items = [*items, wechat_evidence(directory, batch["wechat_originals"])]
+    task = runner.prepare(Notebook(root), items, config, batch["kind"], directory=directory, native=True)
+    return _task("runner", task, cursor, stage="maintain", record=record, operation="batch")
+
+
+def _finish_batch(root, cursor):
+    """Checkpoint a fully served batch, including a digest with nothing to write."""
+    batch = cursor["batch"]
+    if batch["record"]["extracted"] and batch["digested"] is None:
+        return False
+    if batch["items"] and cursor["batch_index"] < len(batch["leads"] or [None]):
+        return False
     if not batch.get("abandoned"):
-        if read_json(state_path(root, "progress.json"), {}) != batch["progress_before"]:
+        path = state_path(root, "progress.json")
+        current = read_json(path, {})
+        if current == batch["progress_before"]:
+            write_json(path, batch["updated"])
+        elif current != batch["updated"]:
             raise RemError("Source progress changed between tasks; run co rem next --discard")
-        write_json(state_path(root, "progress.json"), batch["updated"])
+    batch["done"] = True
     batch.pop("wechat_originals", None)
     extract.forget_digest(root)
-    return None
+    return True
 
 
 def _progress_not_saved(root, cursor, batch):
@@ -632,7 +648,7 @@ def prepare_task(root, cursor, config, directory):
     parked = [row for row in (fetch_stalls.last_night(root) or {}).get('parked', []) if not row.get('gone')]
     reasons = [row['reason'] for row in listing(root)
                if row['kind'] == 'could_not_prepare' and 'no longer exists' in row['reason']]
-    if cursor.get('served_turn') != fetch_stalls._turn() and (parked or reasons):
+    if cursor.get('served_turn') != fetch_stalls._turn(root) and (parked or reasons):
         pages = [f"{row['record']}: {row.get('error') or fetch_stalls.PHRASES[row['reason']]}" for row in parked]
         cursor['blocked_reason'] = 'All remaining candidates are parked: ' + '; '.join(pages + reasons)
     finish(root, cursor)
@@ -1549,3 +1565,7 @@ def advance(root, cursor, task, result):
             cursor["translated"] += len(result.get("translated_records", records))
     cursor["pending"] = None
     write_json(state_path(root, "round.json"), cursor)
+    # The last call may exhaust tonight's budget. Save the settled cursor
+    # first so an interruption before the checkpoint can resume safely.
+    if operation == "batch" and not cursor["batch"]["done"] and _finish_batch(root, cursor):
+        write_json(state_path(root, "round.json"), cursor)

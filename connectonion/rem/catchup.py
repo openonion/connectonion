@@ -134,7 +134,7 @@ def _stop(result, row, index):
         reason = ''
     else:
         reason = reason or result.get('outcome', 'round stopped')
-    if not (row['written'] or row['translated'] or row['drafts'] or row.get('tagged')):
+    if not (row['written'] or row['translated'] or row['drafts'] or row.get('tagged') or row.get('wechat')):
         reason = f'night {index} produced nothing' + (f'; {reason}' if reason else '')
     return reason, failed
 
@@ -182,7 +182,13 @@ def _round(root, schedule, stage, say):
         return {'outcome': 'failed', 'reason': str(error)}
 
 
-def _night(root, night, rows, progress, stage, say):
+def _wechat_ids(root):
+    """Saved IDs survive source rotation and exclude failed or replayed batches."""
+    saved = read_json(state_path(root, 'progress.json'), {})
+    return {source for source in saved.get('rem_seen_source_ids', []) if source.startswith('wechat:')}
+
+
+def _night(root, night, rows, progress, stage, say, seen):
     from . import schedule
     before = read_json(state_path(root, 'depth.json'), {})
     deepening = {'rounds': [], 'stopped': 'exec interrupted'}
@@ -191,21 +197,25 @@ def _night(root, night, rows, progress, stage, say):
         try:
             result = _round(root, schedule, stage, say)
             calendar = result.get('calendar')
-            reason, failed = _stop(result, _counts(root, night), len(rows) + 1)
-            deepening = result.get('depth', {'rounds': [], 'stopped': f'exec stopped: {reason or result.get("reason", "")}'})
+            deepening = result.get('depth', {'rounds': [], 'stopped': f'exec stopped: {result.get("reason") or result["outcome"]}'})
         finally:  # Include saved slot work even if exec's deepen slot was interrupted.
-            rows.append(_row(root, night, deepening, calendar, before))
+            rows.append(_row(root, night, deepening, calendar, before, seen))
             progress(len(rows), rows[-1])
-    return reason, failed
+    return _stop(result, rows[-1], len(rows))
 
 
-def _row(root, night, deepening, calendar, before):
+def _row(root, night, deepening, calendar, before, seen):
     """The night's line from what is saved, so a night cut short still reports the work it did."""
     cursor = read_json(state_path(root, 'round.json'), {})
     if cursor.get('catchup_night') == night:
         deepening = cursor.get('depth', deepening)
         calendar = cursor.get('calendar', calendar)
+    from . import fetch_stalls
     row = {**_counts(root, night), **_depth_counts(root, deepening, before)}
+    row['wechat'] = len(_wechat_ids(root) - seen)
+    # The deadline watcher reports from another thread, outside the caller's scope.
+    with scope(root, night):
+        row['mailboxes_deferred'] = fetch_stalls.stopped(root)
     if calendar is not None:
         row['calendar'] = calendar
         if 'day_plan' in calendar:
@@ -213,14 +223,14 @@ def _row(root, night, deepening, calendar, before):
     return row
 
 
-def _ended(root, night, rows, progress, why):
+def _ended(root, night, rows, progress, why, seen):
     """The run's result when a deadline has to end the process under this night.
 
     2026-11-16: a preparation past its deadline ended catchup with exit 75 and
     neither the night's line nor the totals. Nothing after the exit runs (no
     `finally`), so the line and the result are made here, from the watcher's
     thread, before it."""
-    row = _row(root, night, {'rounds': [], 'stopped': f'exec stopped: {why}'}, None, {})
+    row = _row(root, night, {'rounds': [], 'stopped': f'exec stopped: {why}'}, None, {}, seen)
     rows.append(row)
     progress(len(rows), row)
     reason, _ = _stop({'outcome': 'stopped', 'reason': why}, row, len(rows))
@@ -279,9 +289,10 @@ def _nights(root, nights, progress, stage, say, cut_short):
             # A night that ran has read the sources and the calendar already.
             held = None if rows else _held(root, reason, meter)
             break
+        seen = _wechat_ids(root)
         night = _begin(root)
-        with native.last_words(lambda why: cut_short(_ended(root, night, rows, progress, why))):
-            reason, failed = _night(root, night, rows, progress, stage, say)
+        with native.last_words(lambda why: cut_short(_ended(root, night, rows, progress, why, seen))):
+            reason, failed = _night(root, night, rows, progress, stage, say, seen)
         if reason:
             break
     return _result(root, rows, reason, failed, held)
@@ -291,6 +302,7 @@ def _result(root, rows, reason, failed, held):
     totals = {name: sum(row[name] for row in rows) for name in
               ('mail', 'sessions', 'written', 'decisions', 'translated', 'summarised', 'drafts', 'deepened',
                'not_deepened')}
+    totals['wechat'] = sum(row.get('wechat', 0) for row in rows)
     totals['tagged'] = sum(row.get('tagged', 0) for row in rows)
     return {'nights': rows, 'reason': reason, 'failed': failed, 'held': held,
             'parked': [page for row in rows for page in row['parked']], 'candidates': str(state_path(root, 'tasks')),

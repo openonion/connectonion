@@ -2684,6 +2684,7 @@ def make_rem_app(factory):
     @rem.command("catchup", cls=V("co rem catchup"))
     def catchup(ctx: typer.Context, nights: int = typer.Option(1, "--nights", min=1)):
         from ...rem.catchup import run
+        show_wechat = False
 
         def deepen_text(value):
             count = value['deepened']
@@ -2691,6 +2692,10 @@ def make_rem_app(factory):
             text += f" ({value['deepen_reason']})" if value['deepen_reason'] else ''
             missed = value.get('not_deepened', 0)
             return text + (f" · {missed} not deepened ({value['not_deepened_reason']}; see co rem logs)" if missed else '')
+
+        def wechat_text(value):
+            count = value.get('wechat', 0)
+            return f" · {count} new WeChat message{'s' if count != 1 else ''}" if count or show_wechat else ''
 
         def written_text(value):
             """Decision pages are among the pages written: "81 pages written · 66 decisions written" read as 147."""
@@ -2761,11 +2766,14 @@ def make_rem_app(factory):
             return f" ({left} wait for the next round: limits.tags_per_round)" if left else ''
 
         def progress(number, row):
+            from ...rem.fetch_stalls import NAMES, PHRASES
             _WRITTEN.extend(row['changed'])
             planned = parked_text(row['parked']) + plan_text(row)
             if not ctx.obj['json']:
+                for provider, reason in row.get('mailboxes_deferred', {}).items():
+                    planned += f" · {NAMES.get(provider, provider)} deferred ({PHRASES.get(reason, reason)})"
                 typer.echo(f"Night {number}: {row['mail']} mail read · {row['sessions']} sessions read · "
-                           f"{written_text(row)} · "
+                           f"{written_text(row)}{wechat_text(row)} · "
                            f"{row['translated']} pages translated{left_text(row)} · "
                            f"{row.get('tagged', 0)} pages tagged{tags_left(row)} · "
                            f"{row['drafts']} drafts prepared · {row.get('summarised', 0)} sessions summarised · "
@@ -2775,12 +2783,16 @@ def make_rem_app(factory):
             count = len(value['nights'])
             if value['held']:
                 return escape(held_text(value) + f"\nStopped: {value['reason']}")
-            text = (f"Done: {count} {'night' if count == 1 else 'nights'} · {written_text(value)} · "
+            text = (f"Done: {count} {'night' if count == 1 else 'nights'} · {written_text(value)}{wechat_text(value)} · "
                     f"{value['translated']} pages translated · "
                     + deepen_text(value) + parked_text(value['parked'], f"candidates kept under {value['candidates']}"))
             return escape(text + (f"\nStopped: {value['reason']}" if value['reason'] else ''))
 
         def operation(root):
+            nonlocal show_wechat
+            from ...rem.service import subscriptions
+            wechat = subscriptions(root).get('wechat', {})
+            show_wechat = wechat.get('enabled') and wechat.get('consented')
             value = run(root, nights=nights, progress=progress, stage=_depth_stage, say=rem_look.step,
                         cut_short=lambda value: _emit(ctx, value, ['logs'], failed=True, draw=summary))
             _WRITTEN.extend((value['held'] or {}).get('changed', []))

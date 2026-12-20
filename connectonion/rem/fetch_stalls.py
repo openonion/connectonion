@@ -16,6 +16,7 @@ is not asked again in that turn. The reader's night line reads this ledger.
 import functools
 import hashlib
 import os
+import ssl
 from datetime import timedelta
 
 from . import service
@@ -50,6 +51,8 @@ def failure(error) -> str | None:
     """What a mailbox's failure was, as one word of PHRASES; None when it is not a mailbox's.
 
     A bug in REM is not a provider failure: it still stops the command, so it is seen."""
+    from requests.exceptions import SSLError as RequestsSSLError
+
     from ..provider_credentials import ProviderCredentialError
     from .mail import error_status
     if isinstance(error, ProviderCredentialError) and error.code in _CREDENTIAL:
@@ -60,6 +63,8 @@ def failure(error) -> str | None:
     name = type(error).__name__.lower()
     if isinstance(error, TimeoutError) or "timeout" in name or "timed out" in str(error).lower():
         return "timeout"
+    if isinstance(error, (ssl.SSLError, RequestsSSLError)):
+        return "network"
     if any(part in name for part in ("connecterror", "connectionerror", "networkerror", "protocolerror")):
         return "network"
     if isinstance(error, ProviderCredentialError):
@@ -109,17 +114,19 @@ def labelled(clients: dict) -> dict:
     return {kind: Labelled(kind, client) for kind, client in clients.items()}
 
 
-def _turn() -> str:
-    # The scheduled turn's id reaches every `next` it runs (codex_exec); a
-    # `next` typed by hand is a turn of its own.
-    return os.environ.get("CO_REM_TURN_ID") or f"pid-{os.getpid()}"
+def _turn(root) -> str:
+    # One process can run several catchup nights. A mailbox stopped during
+    # one of them gets another chance when the next night begins (#3935).
+    from .catchup import key
+    return key(root, os.environ.get("CO_REM_TURN_ID") or f"pid-{os.getpid()}")
 
 
 def _ledger(root) -> dict:
     ledger = read_json(state_path(root, LEDGER), {})
+    turn = _turn(root)
     return {"items": ledger.get("items", {}), "events": ledger.get("events", []),
-            "turn": ledger.get("turn") if (ledger.get("turn") or {}).get("id") == _turn()
-            else {"id": _turn(), "failed": {}, "stopped": {}}}
+            "turn": ledger.get("turn") if (ledger.get("turn") or {}).get("id") == turn
+            else {"id": turn, "failed": {}, "stopped": {}}}
 
 
 def park(root, job: dict, error) -> str | None:
@@ -209,14 +216,14 @@ def hold(root, job: dict, providers: dict) -> None:
     provider = sorted(providers)[0]
     ledger["items"][record] = {"provider": provider, "reason": providers[provider], "job": job,
                                "attempts": entry.get("attempts", 0), "at": service.now().isoformat(),
-                               "retry_at": service.now().isoformat(), "held": _turn()}
+                               "retry_at": service.now().isoformat(), "held": ledger["turn"]["id"]}
     write_json(state_path(root, LEDGER), ledger)
 
 
 def readmit(root, queued: set) -> list:
     """Pages held in an earlier turn, back in the open round: the stop lasted only that turn."""
     ledger = _live(root)
-    earlier = [record for record, entry in ledger["items"].items() if entry.get("held") not in (None, _turn())]
+    earlier = [record for record, entry in ledger["items"].items() if entry.get("held") not in (None, ledger["turn"]["id"])]
     if not earlier:
         return []
     # The entry stays, unheld, so a page that fails again keeps its place in the back-off.
