@@ -83,3 +83,18 @@ under /rem/ui/. Assets are derived only from the installed package. Never
 cache the HTML document, owner JSON, or a response built from notebook input.
 If the saved document is from a different template, serve its self-contained
 version intact until the Host publishes a matching build.
+
+### Live browser startup
+
+The loopback Host publishes the packaged live HTML and its private
+`GET /rem/start.json` projection together in the live generation. They share
+the existing owner cookie, origin checks and no-store policy. The browser
+loads JSON and the graph library concurrently, then starts the common
+Reader with the decoded object. It offers a visible retry after a failed
+read or a 12-second stall. A slow request can still finish. This endpoint
+is browser-local and does not change the signed OIP resources.
+
+The HTML contains no notebook JSON for the packaged live template. The
+explicit offline export remains self-contained. The startup object still
+includes grouped queue membership, citation context and drafts.
+For startup measurements count both responses plus any uncached UI assets.

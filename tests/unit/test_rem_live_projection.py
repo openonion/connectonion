@@ -41,10 +41,10 @@ def test_only_packaged_assets_can_be_cached(tmp_path):
     cookie = 'co_rem=' + reader_token(tmp_path)
     status, headers, document = call(routes, 'GET', '/rem', cookie=cookie)
     assert status == 200 and 'no-store' in headers['cache-control']
-    assert 'PrivateFixtureName' in document
-    urls = re.findall(r'"/rem/ui/[^"]+"', document)
+    assert 'PrivateFixtureName' not in document
+    urls = set(re.findall(r'"/rem/ui/[^"]+"', document))
     assert len(urls) == 3
-    assert '<script id="rem-data" type="application/json">' in document
+    assert "/rem/start.json" in document
     for quoted in urls:
         url = quoted[1:-1]
         assert call(routes, 'GET', url)[0] == 401
@@ -77,7 +77,7 @@ def test_browser_reuses_code_and_rechecks_owner_document(tmp_path):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             path = urlsplit(self.path).path
-            if path not in ('/rem', '/rem/version') and not path.startswith('/rem/ui/'):
+            if path not in ('/rem', '/rem/start.json', '/rem/version') and not path.startswith('/rem/ui/'):
                 return self.send_error(404)
             requests[path] += 1
             status, headers, body = call(routes, 'GET', path, cookie=cookie)
@@ -104,8 +104,21 @@ def test_browser_reuses_code_and_rechecks_owner_document(tmp_path):
                     page.locator('.todo-title').wait_for(timeout=4000)
                     assert page.evaluate('REM.records.some(r=>r.title==="Iris")')
                     page.goto('about:blank')
-                assert requests['/rem'] == 2
+                assert requests['/rem'] == requests['/rem/start.json'] == 2
                 assert [n for path, n in requests.items() if path.startswith('/rem/ui/')] == [1, 1, 1]
+                # A transient JSON outage must leave an accessible way back in.
+                for width in (390, 1280):
+                    page.set_viewport_size({"width": width, "height": 720})
+                    page.route('**/rem/start.json', lambda route: route.fulfill(status=503), times=1)
+                    page.goto(f'http://127.0.0.1:{server.server_port}/rem')
+                    retry = page.locator('#rem-start button')
+                    retry.wait_for(timeout=4000)
+                    box = retry.bounding_box()
+                    assert 0 <= box["y"] <= 720 - box["height"] and box["height"] >= 44
+                    assert page.evaluate("scrollY === 0")
+                    retry.click(timeout=4000)
+                    page.locator('.todo-title').wait_for(timeout=4000)
+                    assert page.evaluate('REM.records.some(r=>r.title==="Iris")')
                 assert not errors
                 browser.close()
         finally:
@@ -113,12 +126,71 @@ def test_browser_reuses_code_and_rechecks_owner_document(tmp_path):
             worker.join()
 
 
-def test_different_saved_reader_stays_self_contained():
-    from connectonion.rem.reader_assets import browser_document
+def test_custom_template_is_still_self_contained(tmp_path, monkeypatch):
+    from connectonion.rem.reader_assets import publication
 
-    page = reader._page({'title': 'one </script><script>two'}, live=True)
-    current = browser_document(page)
-    assert 'one </script>' not in current
-    assert 'type="application/json">' in current
-    old = page.replace('window.REM = REM;', 'window.REM = REM; /* previous version */', 1)
-    assert browser_document(old) == old
+    template = tmp_path / "custom.html"
+    template.write_text("<script>const REM = " + reader.PLACEHOLDER + ";</script>")
+    monkeypatch.setattr(reader, "TEMPLATE", template)
+    page = publication({"title": "one </script><script>two"})
+    assert set(page) == {"live.html"}
+    assert "one </script>" not in page["live.html"]
+    assert "two" in page["live.html"]
+
+
+def test_live_bootstrap_is_private_json_and_independent_of_html(tmp_path):
+    import json
+    from test_rem_live_reader import call
+    from connectonion.rem.config import prepare
+    from connectonion.rem.live_host import reader_token
+
+    root = tmp_path / "rem"
+    prepare(root)
+    (root / "people" / "iris.md").write_text("# SecretFixture\n\n## Facts\nDo not embed.\n")
+    routes = dict(rem_root=root, identity_dir=tmp_path)
+    cookie = "co_rem=" + reader_token(tmp_path)
+    status, _, page = call(routes, "GET", "/rem", cookie=cookie)
+    assert status == 200 and "SecretFixture" not in page and "/rem/start.json" in page
+    assert call(routes, "GET", "/rem/start.json")[0] == 401
+    status, headers, body = call(routes, "GET", "/rem/start.json", cookie=cookie)
+    assert status == 200 and headers["content-type"].startswith("application/json")
+    assert "no-store" in headers["cache-control"]
+    data = json.loads(body)
+    assert data["live"] and any(r["title"] == "SecretFixture" for r in data["records"])
+    assert data["as_of"] == reader.saved(root, "live")["as_of"]
+
+
+def test_stalled_boot_has_a_visible_retry_without_scroll():
+    import pytest
+    from connectonion.rem.reader_assets import bundle
+
+    pw = pytest.importorskip("playwright.sync_api")
+    assets, shell = bundle()
+    with pw.sync_playwright() as engine:
+        browser = engine.chromium.launch(channel="chrome")
+        for width, stalled in ((390, "library"), (1280, "app")):
+            page = browser.new_page(viewport={"width": width, "height": 720})
+            page.clock.install()
+            pending = []
+
+            def serve(route):
+                path = route.request.url.split("127.0.0.1")[-1]
+                if path == "/rem":
+                    return route.fulfill(content_type="text/html", body=shell)
+                if path == "/rem/start.json":
+                    return route.fulfill(json={"live": True, "records": []})
+                kind, body = assets[path]
+                resource = "app" if "const REM = window.REM" in body else "library"
+                if kind == "text/javascript" and resource == stalled:
+                    pending.append(route)
+                    return
+                route.fulfill(content_type=kind, body=body)
+
+            page.route("**/*", serve)
+            page.goto("http://127.0.0.1/rem", wait_until="domcontentloaded")
+            page.clock.fast_forward(13000)
+            retry = page.locator("#rem-start button")
+            retry.wait_for(timeout=3000)
+            assert pending and retry.bounding_box()["y"] < 676 and page.evaluate("scrollY === 0")
+            page.close()
+        browser.close()

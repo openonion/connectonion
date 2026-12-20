@@ -67,7 +67,9 @@ def test_the_token_is_traded_for_a_strict_cookie_and_leaves_the_address_bar(host
     assert "HttpOnly" in head["set-cookie"] and "SameSite=Strict" in head["set-cookie"]
     status, head, page = call(host.routes, "GET", "/rem", cookie=f"co_rem={host.token}")
     assert status == 200 and head["x-frame-options"] == "DENY"
-    assert '"live": true' in page and "Alice Chen" in page
+    assert "Alice Chen" not in page and "/rem/start.json" in page
+    status, _, body = call(host.routes, "GET", "/rem/start.json", cookie=f"co_rem={host.token}")
+    assert status == 200 and json.loads(body)["live"] and "Alice Chen" in body
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -97,7 +99,7 @@ def test_the_session_ended_page_speaks_chinese_with_one_reopen_button(host):
 def test_another_apps_cookie_on_localhost_never_signs_the_reader_out(host, others):
     """SimpleCookie dropped every cookie when any other cookie on 127.0.0.1 (any port) was malformed, so the
     reader's own cookie went missing and the open tab answered 401."""
-    status, _, page = call(host.routes, "GET", "/rem", cookie=f"{others}; co_rem={host.token}")
+    status, _, page = call(host.routes, "GET", "/rem/start.json", cookie=f"{others}; co_rem={host.token}")
     assert status == 200 and "Alice Chen" in page
 
 
@@ -105,7 +107,7 @@ def test_the_reader_cookie_outlives_a_browser_restart_and_a_host_restart(host):
     _, head, _ = call(host.routes, "GET", "/rem", query=b"token=" + host.token.encode())
     assert "Max-Age=2592000" in head["set-cookie"]
     # A new Host on the same notebook reads the same token file, so the old tab's cookie still works.
-    status, _, page = call(dict(host.routes), "GET", "/rem", cookie=f"co_rem={host.token}")
+    status, _, page = call(dict(host.routes), "GET", "/rem/start.json", cookie=f"co_rem={host.token}")
     assert status == 200 and "Alice Chen" in page
 
 
@@ -525,10 +527,12 @@ def test_live_reader_serves_the_last_page_while_a_newer_one_builds(host, cache, 
     from connectonion.rem.files import Notebook
     cookie = f"co_rem={host.token}"
     get = lambda: call(host.routes, "GET", "/rem", cookie=cookie)[2]
+    payload = lambda: call(host.routes, "GET", "/rem/start.json", cookie=cookie)[2]
     first = get()
-    assert "Alice Chen" in first
+    original = payload()
+    assert "Alice Chen" in original
     version = call(host.routes, "GET", "/rem/version", cookie=cookie)
-    assert version[0] == 200 and json.loads(version[2])["as_of"] in first
+    assert version[0] == 200 and json.loads(version[2])["as_of"] in original
     clock[0] += reader.REBUILD_INTERVAL
     Notebook(host.root).write("people/bruno-vale.md", "# Bruno Vale\n")
     cache.clear()
@@ -536,9 +540,9 @@ def test_live_reader_serves_the_last_page_while_a_newer_one_builds(host, cache, 
     reader.refresh(host.root)
     Notebook(host.root).write("people/bruno-vale.md", "# Bruno Vale, again\n")
     cache.clear()
-    assert get() != first and cache == []            # rebuilt a moment ago: the next waits
+    assert get() == first and payload() != original and cache == []            # rebuilt a moment ago: the next waits
     reader.refresh(host.root)
-    fresh = get()
+    fresh = payload()
     assert "Bruno Vale" in fresh
     # The open page learns a newer render has landed from this tiny, owner-only answer.
     assert json.loads(call(host.routes, "GET", "/rem/version", cookie=cookie)[2])["as_of"] in fresh
@@ -1149,7 +1153,7 @@ def test_template_change_cannot_serve_previous_generation(host, cache, monkeypat
     monkeypatch.setattr(reader_template, "SCRIPT_PARTS", reader_template.SCRIPT_PARTS[::-1])
     assert reader.reader_version(host.root) != version
     fresh, _ = reader.cached_page(host.root, "live.html")
-    assert "old template" not in fresh and "const REM =" in fresh
+    assert "old template" not in fresh and "/rem/start.json" in fresh
     assert reader.saved(host.root, "live")["template"] != version[3]
 
 
