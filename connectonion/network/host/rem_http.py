@@ -35,6 +35,7 @@ import json
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, quote, urlsplit
 
 from ..asgi.http import read_body
@@ -461,7 +462,9 @@ def local_bot_sender(routes, *, retry=False):
         accepted = routes["bot_turn"](session_id, prompt, local=True)
         if accepted and acknowledge:
             # Commit at the receiving side before replying to the submitter.
-            await asyncio.to_thread(acknowledge)
+            # Default workers can all be waiting for this event loop.
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="rem-delivery-ack") as writer:
+                await loop.run_in_executor(writer, acknowledge)
         return accepted
 
     def send(session_id, prompt, verify=None, acknowledge=None):

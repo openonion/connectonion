@@ -232,3 +232,18 @@ def test_receiver_receipt_survives_lost_response(root):
     assert row["sent"] and row["delivery"] == "accepted"
     work.retry_initial(root, lambda *_: pytest.fail())
     assert work.rows(root)[0]["sent"]
+
+
+def test_receiver_can_acknowledge_with_one_host_worker(root):
+    import asyncio
+    from connectonion.network.host import rem_http
+
+    async def submit():
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        routes = dict(rem_root=root, ensure_bot_owner=lambda _: "tester", bot_turn=lambda *a, **kw: True)
+        sender = work.InitialSender(rem_http.local_bot_sender(routes))
+        row = await asyncio.wait_for(asyncio.to_thread(create, root, sender), timeout=3)
+        assert row["sent"]
+
+    asyncio.run(submit())
