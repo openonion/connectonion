@@ -821,7 +821,8 @@ function translationQueued(r) {
   if (!REM.live || uiLanguage !== "zh" || r.translations?.zh || /^zh(?:-|$)/i.test(r.written_in || "")) return false;
   if (!r.translationRequested) {
     r.translationRequested = true;
-    fetch("/rem/translation-request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ page: r.path, language: "zh" }) });
+    const request = fetch("/rem/translation-request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ page: r.path, language: "zh" }) });
+    request.catch?.(() => { r.translationRequested = false; });
   }
   return true;
 }
