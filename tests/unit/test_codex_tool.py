@@ -60,8 +60,9 @@ class FakeServer:
     def initialize(self, timeout=60):
         self.calls.append("initialize")
 
-    def refresh_account(self, timeout=60):
+    def refresh_account(self, timeout=60, *, rem_bot=False):
         self.calls.append("refresh_account")
+        self.rem_bot = rem_bot
 
     def start_thread(
         self,
@@ -1450,7 +1451,8 @@ def test_rem_archive_timeout_cannot_replace_the_turn(monkeypatch, caplog, turn_t
     assert FakeServer.last.calls[-1] == "close"
 
 
-def test_rem_bot_starts_ephemeral_even_with_legacy_thread(tmp_path, monkeypatch):
+@pytest.mark.parametrize("archive", ["0", "1"])
+def test_rem_bot_starts_ephemeral_even_with_legacy_thread(tmp_path, monkeypatch, archive):
     from connectonion.cli.co_ai.native_host import NativeCodexHostAgent
     agent = NativeCodexHostAgent(tmp_path, co_dir=tmp_path / ".co")
     agent.bot_card = ("Card", "rev", "bot-code", tmp_path)
@@ -1460,7 +1462,7 @@ def test_rem_bot_starts_ephemeral_even_with_legacy_thread(tmp_path, monkeypatch)
         {"role": "user", "content": "hidden", "internal": True},
         {"role": "user", "content": "now"},
     ]}
-    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", archive)
     monkeypatch.setattr(FakeServer, "start_thread", codex_module.CodexAppServer.start_thread)
     original = FakeServer.request
     def request(self, method, params, timeout=60):
@@ -1475,6 +1477,7 @@ def test_rem_bot_starts_ephemeral_even_with_legacy_thread(tmp_path, monkeypatch)
     monkeypatch.setattr(FakeServer, "run_turn", run)
     result = _run(agent=agent, prompt="now", session_id="old")
     assert result["exit_code"] == 0 and not result["resumed"]
+    assert FakeServer.last.rem_bot
     actions = [c for c in FakeServer.last.calls if isinstance(c, tuple) and c[0].startswith("thread/")]
     assert len(actions) == 1 and actions[0][0] == "thread/start" and actions[0][1]["ephemeral"]
     assert "remember orange" in prompts[0] and "confirmed" in prompts[0]
@@ -1482,22 +1485,25 @@ def test_rem_bot_starts_ephemeral_even_with_legacy_thread(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("reason", ["workspace routing discovery failed", "workspace routing discovery timed out"])
-def test_rem_retries_only_discovery_before_the_turn(monkeypatch, reason):
-    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
+@pytest.mark.parametrize("bot", [True, False])
+def test_rem_retries_only_discovery_before_the_turn(monkeypatch, reason, bot):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "0" if bot else "1")
     client = codex_module.CodexAppServer(["codex"])
     failure = RuntimeError(f"account/read failed: {{'code': -32603, 'message': '{reason}'}}")
     with patch.object(client, 'request', side_effect=[failure, 'ready']) as request, patch.object(time, 'sleep'):
-        assert client.refresh_account(timeout=9) == 'ready'
+        assert client.refresh_account(timeout=9, rem_bot=bot) == 'ready'
     assert [call.args for call in request.call_args_list] == [('account/read', {'refreshToken': True})] * 2
     assert 0 < request.call_args.kwargs['timeout'] <= 9
 
 
 @pytest.mark.parametrize("mode", ["interactive", "denied", "budget", "cancelled", "persistent"])
-def test_rem_discovery_does_not_retry_indefinitely_or_hide_other_errors(monkeypatch, mode):
-    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "0" if mode == "interactive" else "1")
+@pytest.mark.parametrize("bot", [True, False])
+def test_rem_discovery_does_not_retry_indefinitely_or_hide_other_errors(monkeypatch, mode, bot):
+    bot = bot and mode != "interactive"
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "0" if bot or mode == "interactive" else "1")
     client = codex_module.CodexAppServer(["codex"], cancelled=lambda: mode == "cancelled")
     reason = "unauthorized" if mode == "denied" else "workspace routing discovery failed"
     with patch.object(client, 'request', side_effect=RuntimeError(reason)) as request, patch.object(time, 'sleep'):
         with pytest.raises(RuntimeError, match=reason):
-            client.refresh_account(timeout=1 if mode == "budget" else 60)
+            client.refresh_account(timeout=1 if mode == "budget" else 60, rem_bot=bot)
     assert request.call_count == (4 if mode == "persistent" else 1)

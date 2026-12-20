@@ -245,7 +245,10 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
             client.start()
             client.initialize(timeout=_remaining(deadline))
             if has_prompt:
-                client.refresh_account(timeout=_remaining(deadline))
+                if ephemeral:
+                    client.refresh_account(timeout=_remaining(deadline), rem_bot=True)
+                else:
+                    client.refresh_account(timeout=_remaining(deadline))
         if not reused_open_thread:
             if session_id:
                 if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
@@ -1423,11 +1426,12 @@ class CodexAppServer:
         }, timeout=timeout)
         self._notify("initialized", {})
 
-    def refresh_account(self, timeout=60):
+    def refresh_account(self, timeout=60, *, rem_bot=False):
         """Let Codex refresh its managed auth without exposing credentials."""
         # A REM worker may wake before its workspace route is ready. Account
         # discovery happens before thread/start or resume, so no turn is replayed.
-        delays = iter((2, 6, 15) if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1" else ())
+        retry_discovery = rem_bot or os.environ.get("CO_REM_CODEX_ARCHIVE") == "1"
+        delays = iter((2, 6, 15) if retry_discovery else ())
         deadline = time.monotonic() + timeout
         while True:
             try:
