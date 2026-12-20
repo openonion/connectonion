@@ -29,6 +29,16 @@ Host that answers through Claude Code.
 
 ## Candidates for 1.9.9
 
+Preview **1.9.9a5** fixes what a real-account test of 1.9.9a4 found: a WhatsApp send with no text says why, Outlook
+previews drop invisible padding and `--mailbox` keeps your sign-in, and `co rem doctor`, `status`, `sync --dry-run` and
+`sources` say what is true ([#3863](https://github.com/openonion/connectonion/pull/3863),
+[#3865](https://github.com/openonion/connectonion/pull/3865), [#3866](https://github.com/openonion/connectonion/pull/3866),
+[#3867](https://github.com/openonion/connectonion/pull/3867)). [Preview notes](releases/1.9.9a5.md).
+
+```bash
+python -m pip install --upgrade 'connectonion==1.9.9a5'
+```
+
 Preview **1.9.9a4** makes `co ai --harness antigravity` and REM's Antigravity runner accept a model and an effort
 that disagree, with the explicit effort winning, and lists each agy model once
 ([#3809](https://github.com/openonion/connectonion/pull/3809)). [Preview notes](releases/1.9.9a4.md).

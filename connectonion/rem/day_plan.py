@@ -26,7 +26,7 @@ _DUE_ZH_TIME = re.compile(r'(上午|早上|早晨|中午|下午|晚上|傍晚)\s
 def _to_you(text: str) -> str:
     """A page names the owner "the user"; a line written to the owner says "you".
 
-    `co rem status` printed "Tamara asked the user to remove personal items" (#3864).
+    `co rem status` printed "Corin asked the user to tidy the desk" (#3864).
     The reader already turns page lines into the second person; this does the same
     for the two shapes a proposal takes: someone asked the user, and the user owes.
     """
