@@ -7,7 +7,7 @@ from connectonion.inbox.store import Inbox, Message
 
 def test_a_status_without_a_daemon_line_says_the_daemon_is_older():
     old = _with_older_daemon_note("status", 0, "Browser: open · headless=false\nTabs (1):")
-    assert "older than 1.9.9a1" in old and "co browser close" in old
+    assert "predates ConnectOnion 1.9.9a1" in old and "co browser close" in old
     current = "Daemon: pid 7 · co 1.9.9a5\nBrowser: open"
     assert _with_older_daemon_note("status", 0, current) == current
     assert _with_older_daemon_note("go_to https://example.com", 0, "ok") == "ok"

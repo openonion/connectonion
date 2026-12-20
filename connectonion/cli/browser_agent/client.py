@@ -1021,7 +1021,7 @@ def _with_older_daemon_note(line: str, code: int, payload):
     """
     if code != 0 or not isinstance(payload, str) or line.split()[:1] != ["status"] or "Daemon: pid" in payload:
         return payload
-    return (payload.rstrip("\n") + "\n\nThis browser daemon was started by a co older than 1.9.9a1, so this "
+    return (payload.rstrip("\n") + "\n\nThis browser daemon predates ConnectOnion 1.9.9a1, so this "
             "status leaves out its version, profile directory and PID.\n"
             "Next: co browser close when nobody is using it   (the next command starts one on the installed co; "
             "logins are kept in the profile)")
