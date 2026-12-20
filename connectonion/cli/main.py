@@ -2345,10 +2345,12 @@ _INBOX_IDS = {
     "telegram": ("-1001234567890", "-1001234567890.42"),  # "<chat>.<message_id>"
     "discord": ("1180123456789012345", "1180123987654321098"),
     "slack": ("C0123456789", "C0123456789:1727500000.123456"),  # "<channel>:<ts>"
+    "github": ("openonion/connectonion#2147",
+               "github.com:openonion/connectonion:issue:2161234567:4f1c2a9be07d35c86a10"),
 }
 
 
-# Inbox providers: feishu, lark, whatsapp, telegram, discord, slack. One directory per provider under
+# Inbox providers: feishu, lark, whatsapp, telegram, discord, slack, github. One directory per provider under
 # ~/.co/inbox/, the same nine verbs on each. The tool knows nothing about
 # agents; anything that can read a file consumes it (DD-063).
 # What `send` takes as its first argument where it is more than a chat id.
@@ -2368,7 +2370,8 @@ _SEND_EXAMPLES = {
 
 
 def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = None,
-                 with_send: bool = True, writes: bool = False, media: bool = False) -> typer.Typer:
+                 with_send: bool = True, writes: bool = False, media: bool = False,
+                 read_only: bool = False) -> typer.Typer:
     """The inbox verbs on a fresh group, or on an existing one that already has
     its own `send`: `co telegram send` shipped first, and its output is part of
     its contract, so Telegram gains the other verbs beside it.
@@ -2378,13 +2381,20 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     says they refuse, instead of promising an id they never print.
 
     `media`: the provider sends pictures and files. Elsewhere --image and
-    --file stay, and their help says they are refused."""
+    --file stay, and their help says they are refused.
+
+    `read_only`: a source nothing may be posted to (GitHub). It gets the verbs
+    that read and empty the local queue, and no send, reply, edit, delete or
+    react; its consume keeps the command's output on this machine."""
     co, chat, msg = f"co {name}", *_INBOX_IDS[name]
+    brand = {"github": "GitHub"}.get(name, name.capitalize())
+    with_send = with_send and not read_only
     not_here = "" if media else f" Not supported on {name.capitalize()} yet; commands using this option fail and nothing is sent."
     group = group if group is not None else _typer_app(
         help=help_text,
         epilog=('Example:  co discord setup  |  co discord server list  |  co discord channel list 123'
-                if name == "discord" else f'Example:  {co} check  |  {co} receive -t 60  |  {co} reply {msg} "On it"'))
+                if name == "discord" else f'Example:  {co} check  |  {co} receive -t 60  |  {co} done {msg}'
+                if read_only else f'Example:  {co} check  |  {co} receive -t 60  |  {co} reply {msg} "On it"'))
     def refuses(what: str) -> Optional[str]:
         return None if writes else (f"{what} Not implemented for {name.capitalize()} yet: it refuses, "
                                     "names the API endpoint that would do it, and sends nothing. Read-only.")
@@ -2426,6 +2436,9 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
             """Hold the connection; write every message to the inbox. Ctrl-C stops. Runs in the foreground and writes to ~/.co/inbox/."""
             from .commands.listen_commands import handle_listen
             handle_listen(name, raw=raw, restart=restart)
+        if read_only:
+            _listen.__doc__ = (f"Poll what {co} watches and write each new item to the local inbox. Ctrl-C stops. "
+                               f"Read-only on {brand}; runs in the foreground and writes ~/.co/inbox/{name}.")
 
     @group.command("receive", epilog=f"Example:  {co} receive -t 60  |  {co} receive -t 0 --no-start  |  {co} receive --context 5")
     def _receive(
@@ -2467,8 +2480,6 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     # Telegram ids start with "-" for groups and channels.
     discord_reply = ("Sends a text reply immediately as the linked personal account or, if unlinked, "
                      "the bot. Check identity with co discord check. Prints the new message ID.")
-    @group.command("reply", cls=NegativeIds, help=discord_reply if name == "discord" else None,
-                   epilog=f'Example:  {co} reply {msg} "On it"  |  {co} reply {msg} "One more thing" --again')
     def _reply(
         message_id: str = typer.Argument(..., help="Id of a received message"),
         text: Optional[str] = typer.Argument(None, help="The text; omitted means stdin"),
@@ -2485,12 +2496,16 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
         from .commands.listen_commands import handle_reply
         handle_reply(name, message_id, text, again=again, plain=plain, image=image, file=file, **({"mentions": mention} if mention else {}))
 
+    if not read_only:
+        group.command("reply", cls=NegativeIds, help=discord_reply if name == "discord" else None,
+                      epilog=f'Example:  {co} reply {msg} "On it"  |  {co} reply {msg} "One more thing" --again')(_reply)
+
     if name == "discord":
         from .commands import discord_admin, discord_local, discord_backfill
         discord_local.register(group)
         discord_backfill.register(group)
         discord_admin.register(group)
-    else:
+    elif not read_only:  # nothing is posted to a read-only source, so nothing to edit, delete or react to
         @group.command("edit", cls=NegativeIds, help=refuses("Edit a message this account sent."),
                        epilog=f'Example:  {co} edit {msg} "Fixed typo"  |  echo "Fixed typo" | {co} edit {msg}')
         def _edit(
@@ -2563,20 +2578,32 @@ def _inbox_group(name: str, help_text: str, *, group: Optional[typer.Typer] = No
     # consumer throughout, and what `lark-cli event consume` calls it too. A
     # verb an agent can guess is worth more than one it has to be told.
     @group.command("consume", context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
-                   epilog=f"Example:  {co} consume python3 bot.py  |  {co} consume --once ./answer.sh  |  "
-                          f"{co} consume --workers 4 --context 5 python3 bot.py")
+                   epilog=(f"Example:  {co} consume --once cat  |  {co} consume ./route-event.sh  |  "
+                           f"{co} consume --workers 4 python3 triage.py" if read_only else
+                           f"Example:  {co} consume python3 bot.py  |  {co} consume --once ./answer.sh  |  "
+                           f"{co} consume --workers 4 --context 5 python3 bot.py"))
     def _consume(
-        command: List[str] = typer.Argument(..., help="Command run per message: message on stdin, reply on stdout"),
+        command: List[str] = typer.Argument(..., help=(
+            "Command run per message: the message's JSON on stdin; its stdout is printed here" if read_only
+            else "Command run per message: message on stdin, reply on stdout")),
         once: bool = typer.Option(False, "--once", help="Handle one message and exit"),
+        no_reply: bool = typer.Option(False, "--no-reply", help=(
+            "Always on here: nothing is ever posted back" if read_only else
+            "Print the command's stdout here instead of sending it as the reply; the chat sees nothing")),
         workers: int = typer.Option(1, "--workers", min=1,
                                     help="Conversations to answer at once (default 1, one after another)"),
         context: int = typer.Option(0, "--context", min=0, max=200, metavar="N",
                                     help="Also give the command the N turns before each message"),
     ):
-        """Answer incoming messages with your own program: for each one, run COMMAND with the message on stdin and send its stdout as the reply. Runs until Ctrl-C, or for one message with --once."""
+        """Answer incoming messages with your own program: for each one, run COMMAND with the message on stdin and send its stdout as the reply (with --no-reply, print it here). Runs until Ctrl-C, or for one message with --once."""
         from .commands.listen_commands import handle_consume
-        handle_consume(name, command, once=once, workers=workers, context=context)
+        handle_consume(name, command, once=once, workers=workers, context=context, no_reply=no_reply)
 
+    if read_only:
+        _consume.__doc__ = (f"Hand each queued {brand} record to your own program: JSON on stdin, "
+                            "its stdout printed here, never posted back. Changes the local queue only; "
+                            "a non-zero exit leaves the record to come back in an hour. Runs until Ctrl-C, "
+                            "or for one record with --once.")
     return group
 
 
@@ -2825,6 +2852,91 @@ app.add_typer(_whatsapp_app, name="whatsapp")
 # Telegram keeps the `send` it shipped with and gains every other inbox verb on
 # the same group, with the same TELEGRAM_BOT_TOKEN.
 _inbox_group("telegram", "", group=telegram_app, with_send=False)
+
+
+# GitHub (#2147, #2153). Experimental: tested against fakes only. An inbox
+# that only reads: the listener polls the repositories named with `watch`
+# through gh's own login, and nothing in this group writes to GitHub.
+_GITHUB_REPO = "openonion/connectonion"
+github_app = _typer_app(
+    help="Experimental: GitHub issues, pull requests, comments and reviews as a local inbox, plus quick reads, "
+         "all through the gh CLI's own login. Read-only on GitHub: it never writes there, and Writes only "
+         "~/.co/inbox/github. Not yet tested against a real account; report problems at "
+         "https://github.com/openonion/connectonion/issues. Setup: gh auth login, then co github watch OWNER/REPO.",
+    epilog=f"Example:  co github issues {_GITHUB_REPO}  |  co github watch {_GITHUB_REPO}  |  co github receive -t 60",
+)
+_inbox_group("github", "", group=github_app, read_only=True)
+app.add_typer(github_app, name="github")
+
+_STATES = {"issues": ("open", "closed", "all"), "pulls": ("open", "closed", "merged", "all")}
+
+
+def _github_state(kind: str, state: str) -> str:
+    if state not in _STATES[kind]:
+        raise typer.BadParameter(f"{state!r} is not one of: {', '.join(_STATES[kind])}", param_hint="--state")
+    return state
+
+
+@github_app.command("watch", rich_help_panel="Watch",
+                    epilog=f"Example:  co github watch {_GITHUB_REPO}  |  co github watch {_GITHUB_REPO} --interval 300  |  "
+                           f"co github watch {_GITHUB_REPO} --since 2026-12-01T00:00:00Z")
+def github_watch(
+    repo: str = typer.Argument(..., metavar="OWNER/REPO", help="The repository to follow; only named ones are read"),
+    host: Optional[str] = typer.Option(None, "--host", help="GitHub Enterprise hostname (default github.com); log in there first with gh auth login --hostname"),
+    interval: Optional[int] = typer.Option(None, "--interval", min=60, help="Seconds between scans, for every watched repository; at least 60 (default 60)"),
+    since: Optional[str] = typer.Option(None, "--since", metavar="ISO-TIME", help="Also collect what happened since this time, with its timezone; default is from now on"),
+):
+    """Add a repository to the list the listener polls; a running listener picks it up at its next scan. Writes ~/.co/inbox/github/config.json only; reads nothing from GitHub. Prints the saved list as JSON."""
+    from .commands.github_commands import handle_watch
+    handle_watch(repo, host=host, interval=interval, since=since)
+
+
+@github_app.command("unwatch", rich_help_panel="Watch", epilog=f"Example:  co github unwatch {_GITHUB_REPO}")
+def github_unwatch(repo: str = typer.Argument(..., metavar="OWNER/REPO", help="A watched repository, from co github watches")):
+    """Stop polling a repository. Writes ~/.co/inbox/github/config.json only; what it already queued stays. Prints the saved list as JSON."""
+    from .commands.github_commands import handle_watch
+    handle_watch(repo, remove=True)
+
+
+@github_app.command("watches", rich_help_panel="Watch", epilog="Example:  co github watches")
+def github_watches():
+    """Print the watch list as JSON: host, repositories, interval, backfills, and how far each repository has been read. Read-only."""
+    from .commands.github_commands import handle_watches
+    handle_watches()
+
+
+@github_app.command("issues", rich_help_panel="Read",
+                    epilog=f"Example:  co github issues {_GITHUB_REPO}  |  co github issues {_GITHUB_REPO} --state all --limit 50")
+def github_issues(
+    repo: str = typer.Argument(..., metavar="OWNER/REPO", help="The repository"),
+    limit: int = typer.Option(20, "--limit", "-n", min=1, max=100, help="How many issues, newest first (default 20)"),
+    state: str = typer.Option("open", "--state", help="open, closed or all (default open)"),
+):
+    """List a repository's issues as gh prints them with --json (number, title, url, state, author, labels, updatedAt). Read-only; uses gh's login."""
+    from .commands.github_commands import handle_issues
+    handle_issues(repo, limit=limit, state=_github_state("issues", state))
+
+
+@github_app.command("pulls", rich_help_panel="Read",
+                    epilog=f"Example:  co github pulls {_GITHUB_REPO}  |  co github pulls {_GITHUB_REPO} --state merged -n 10")
+def github_pulls(
+    repo: str = typer.Argument(..., metavar="OWNER/REPO", help="The repository"),
+    limit: int = typer.Option(20, "--limit", "-n", min=1, max=100, help="How many pull requests, newest first (default 20)"),
+    state: str = typer.Option("open", "--state", help="open, closed, merged or all (default open)"),
+):
+    """List a repository's pull requests as gh prints them with --json (number, title, url, state, author, labels, updatedAt). Read-only; uses gh's login."""
+    from .commands.github_commands import handle_pulls
+    handle_pulls(repo, limit=limit, state=_github_state("pulls", state))
+
+
+@github_app.command("issue", rich_help_panel="Read", epilog=f"Example:  co github issue {_GITHUB_REPO} 2147")
+def github_issue(
+    repo: str = typer.Argument(..., metavar="OWNER/REPO", help="The repository"),
+    number: int = typer.Argument(..., min=1, help="The issue number"),
+):
+    """Show one issue with its body and comments, as gh prints it with --json. Read-only; uses gh's login."""
+    from .commands.github_commands import handle_issue
+    handle_issue(repo, number)
 
 
 # Gmail command group. `co gmail` (no args) shows the Gmail inbox.

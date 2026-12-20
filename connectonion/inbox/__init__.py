@@ -71,6 +71,10 @@ PROVIDERS = {
     # Only listen, receive, ls, log, done and check: co outlook keeps its own
     # send and reply, and its reply marks a listened message done.
     "outlook": ("connectonion.inbox.outlook", "Outlook", {}),
+    # Experimental, tested against fakes only: polls the repositories named
+    # with `co github watch` through gh's own login. Read-only on GitHub, so
+    # consume and the Host never post a reply there.
+    "github": ("connectonion.inbox.github", "GitHub", {}),
 }
 
 
