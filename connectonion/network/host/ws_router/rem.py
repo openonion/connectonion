@@ -181,11 +181,12 @@ async def handle_rem_answer(data, send_msg, conn, routes):
         try:
             submit = work.InitialSender(local_bot_sender(routes))
             result = await asyncio.to_thread(work.command, root, data, submit, requester=owner,
+                                             storage=routes.get("bot_storage"), registry=routes.get("bot_registry"),
                                              host=routes.get("initial_delivery_host", ""))
         except (RemError, OSError, ValueError):
             return await send_msg({**reply, "error": "Work command failed"})
         await send_msg({**reply, "ok": True, "result": result})
-        if data.get("action") != "transcribe":
+        if data.get("action") not in ("review", "transcribe"):
             await asyncio.to_thread(reader.owner_changed, root)
         return
     if data.get("type") == "REM_BOT_PROFILE" and data.get("request_id") == request:
