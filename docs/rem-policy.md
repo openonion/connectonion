@@ -191,3 +191,10 @@ owner choice and which point to observed history or unbound evidence. It also
 counts never terms carried only in the current compiled index, which a migration
 must preserve or resolve before rebuilding the index. The command changes no
 live decisions.
+
+### Background expiry
+
+The Host checks pending questions against their 24-hour deadline even when
+Today is closed. This check reads policy questions and approval status without
+loading Today or prepared drafts. An expired unanswered question still records
+a denial and cancels its visible card. It never sends the held reply.
