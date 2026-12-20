@@ -69,6 +69,10 @@ against that directory. Keep the original copy when trying the preview.
 
 [SQLite Task migration design](https://github.com/openonion/connectonion/issues/3662)
 
+The SQLite list reads projections, contexts and events in a single snapshot
+with at most three SELECTs, regardless of task count. Each result matches a
+single task read, including context position and history order.
+
 ## The file
 
 ```markdown
