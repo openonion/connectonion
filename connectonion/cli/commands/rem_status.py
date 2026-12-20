@@ -267,7 +267,10 @@ def _sources_mapped(root) -> list[str]:
             continue
         done = summary(root, name)
         made = ", ".join(f"{n} {kind}" for kind, n in done["created"].items() if n) or "no new pages"
-        when = {"never": "never mapped", "earlier": f"mapped earlier · {done.get('pages', 0)} pages"}.get(
+        # Session sources are read by the daily round; "never mapped" beside
+        # "Agent sessions 542 of 542" read as a contradiction (#3864).
+        never = "never mapped" if "people" in yields(sub) else "read daily, not mapped for pages"
+        when = {"never": never, "earlier": f"mapped earlier · {done.get('pages', 0)} pages"}.get(
             done["mapped_at"], done["mapped_at"][:10])
         text = f"{when} · {made} · {done['to_investigate']} to investigate" + (
             f" · {done['coverage']}" if done.get("coverage") else "")
