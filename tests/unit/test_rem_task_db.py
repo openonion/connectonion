@@ -301,3 +301,48 @@ def test_cli_reports_incomplete_publication_and_rebuilds_same_root(tmp_path):
     assert rebuilt.exit_code == 0, rebuilt.output
     assert "markdown_pending" not in json.loads(rebuilt.stdout)["data"]
     assert (blocked / "tasks" / f"{task_id}.md").is_file()
+
+
+def test_batched_reads_preserve_history_contexts_and_personal_order(tmp_path, monkeypatch):
+    from connectonion.rem import work
+
+    task_with_context(tmp_path)
+    for i in range(12):
+        tasks.create(tmp_path, f"Imported {i}", source=[f"mail:{i}"], at=AT)
+    tasks.create(tmp_path, "Other source", source=["other", work.PREFIX + "x"], at=AT)
+    for key in ["a", "b"]:
+        work.command(tmp_path, dict(action="compose", title="Weekly", key=key * 32))
+    personal = work.rows(tmp_path)
+    assert len(personal) == 2
+    legacy = tasks.listing(tmp_path)
+    task_db.migrate(tmp_path, write=True)
+    expected = [task_db.read(tmp_path, t["id"]) for t in legacy]
+    assert expected == legacy
+    queries = []
+    connect = sqlite3.connect
+
+    def traced(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        db.set_trace_callback(lambda sql: queries.append(sql) if sql.startswith("SELECT") else None)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", traced)
+    assert tasks.listing(tmp_path) == expected
+    assert len(queries) <= 3
+    queries.clear()
+    decoded = []
+    parse_line = tasks._parse_line
+
+    def track(line):
+        decoded.append(line)
+        return parse_line(line)
+
+    monkeypatch.setattr(tasks, "_parse_line", track)
+    assert work.rows(tmp_path) == personal
+    assert len(decoded) == 2
+    assert len(queries) <= 3
+    queries.clear()
+    decoded.clear()
+    assert work.command(tmp_path, dict(action="compose", title="Weekly", key="a" * 32)) in personal
+    assert len(decoded) == 1
+    assert len(queries) <= 3
