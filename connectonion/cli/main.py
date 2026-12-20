@@ -4360,6 +4360,12 @@ def audit(
 from .commands.asr_commands import transcribe_audio
 app.command('asr', epilog='Example: co asr recording.m4a --language zh --json  |  Save provider: co env set ASR_PROVIDER connectonion')(transcribe_audio)
 
+# Experimental connectors (#2153): small, untested-on-a-real-account commands
+# whose help says so and names where to report a problem.
+from .commands.experiments.register import register as register_experiments  # noqa: E402
+
+register_experiments(app)
+
 from .typer_groups import name_the_way_back  # noqa: E402 — needs every command registered
 
 name_the_way_back(app)
@@ -4370,10 +4376,21 @@ def cli():
     from ..environment import EnvironmentError
     from ..credentials import AmbientCredentialError
     from ..provider_credentials import ProviderCredentialError
+    from .commands.experiments.api import ExperimentError
+    import httpx
     try:
         app()
     except (EnvironmentError, AmbientCredentialError, ProviderCredentialError) as error:
         console.print(str(error), markup=False)
+        raise SystemExit(1) from None
+    except ExperimentError as error:
+        Console(stderr=True, highlight=False).print(str(error), markup=False)
+        raise SystemExit(1) from None
+    except httpx.HTTPError:
+        # Uncaught httpx failures (the experimental connectors use it directly); the
+        # message carries no URL, so no token in a query string reaches a log.
+        Console(stderr=True, highlight=False).print(
+            "API connection failed. Inspect provider state before retrying a write.", markup=False)
         raise SystemExit(1) from None
 
 

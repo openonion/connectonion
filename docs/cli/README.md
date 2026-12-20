@@ -43,6 +43,18 @@ The CLI automatically:
 
 ## All Commands
 
+### Experimental integrations
+
+Small connectors that have not been run against a real account yet. Each one's `--help` starts with "Experimental:" and says where to report a problem; please open a [GitHub issue](https://github.com/openonion/connectonion/issues) if one doesn't work for you.
+
+- **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps`
+- **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
+- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`
+- **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
+- **Posting:** `co bluesky`, `co mastodon`, `co reddit`, `co linkedin`
+
+Setup and every command: [experimental-integrations.md](experimental-integrations.md).
+
 ### Jira Cloud
 
 Read your Jira issues and their comments with `co jira`: `co jira changes` lists the issues you
