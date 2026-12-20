@@ -75,3 +75,39 @@ its inline choices directly.
 For correspondence in To Do, render one 18px subject with ellipsis at phone
 and desktop widths. Keep the contact link on the avatar, preserve attention
 and action controls, and show the full subject after opening the item.
+
+### Live browser Memory
+
+Opening Memory in the local reader loads directory metadata once. Select a page
+to read its body and citations. Search asks for matching excerpts. Follow-up
+reads carry the directory generation. If the publication changes, renew the
+directory before displaying the new page. An API outage does not authorize a
+full snapshot fallback. Offline exports keep their embedded detail payload.
+
+### Initial live projection
+
+The local browser starts with the information needed to render To Do. Preserve
+records referenced by grouped queue keys, draft citations and Bot previews.
+Keep directory labels available without inlining unrelated notebook text.
+The complete offline export and the signed API have separate projections.
+
+Authenticated HTTP responses can reuse content-addressed styles and scripts
+under /rem/ui/. Assets are derived only from the installed package. Never
+cache the HTML document, owner JSON, or a response built from notebook input.
+If the saved document is from a different template, serve its self-contained
+version intact until the Host publishes a matching build.
+
+### Live browser startup
+
+The loopback Host publishes the packaged live HTML and its private
+`GET /rem/start.json` projection together in the live generation. They share
+the existing owner cookie, origin checks and no-store policy. The browser
+loads JSON and the graph library concurrently, then starts the common
+Reader with the decoded object. It offers a visible retry after a failed
+read or a 12-second stall. A slow request can still finish. This endpoint
+is browser-local and does not change the signed OIP resources.
+
+The HTML contains no notebook JSON for the packaged live template. The
+explicit offline export remains self-contained. The startup object still
+includes grouped queue membership, citation context and drafts.
+For startup measurements count both responses plus any uncached UI assets.

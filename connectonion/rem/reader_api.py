@@ -190,7 +190,7 @@ def _pick(data: dict, fields: str) -> dict:
 def _stub(row: dict) -> dict:
     fields = ("path category title updated written last_activity service agent bot needs_review "
               "catalog_parent private_project private privacy_tags masked_number written_in speaks tags "
-              "session_title_hidden")
+              "session_title_hidden unnamed")
     return dict(_pick(row, fields), text="", translations={}, body_deferred=True)
 
 
@@ -206,22 +206,61 @@ def _inbox(full: dict) -> dict:
                 source_context={}, drafts=[], threads=[], logs=[], active_bots=[], tags=[], status={})
 
 
+def _lookup_excerpt(row: dict, needle: str) -> str:
+    """Keep privacy labels on clipped lines and preserve session speakers."""
+    from .tags import PRIVATE
+
+    def excerpt(line: str) -> str:
+        at = line.casefold().find(needle)
+        if at < 0:
+            return ""
+        start = max(0, at - 120) if len(line) > 2048 else 0
+        snippet = line[start:start + 2048]
+        # A clipped label must never turn a private line into a public hit.
+        if len(line) > 2048 and PRIVATE.search(line):
+            snippet += " [#sensitive]"
+        return snippet
+
+    if row.get("category") != "sessions":
+        snippets = []
+        for line in row["text"].splitlines():
+            if hit := excerpt(line):
+                snippets.append(hit)
+                if len(snippets) == 3:
+                    break
+        return "\n".join(snippets)
+
+    # sessionText reads named sections. Never send a labelled turn as an
+    # isolated matching line without the heading that protects the turn.
+    from .sessions import _section as section
+    turns = row.get("session_messages")
+    if turns is None:
+        from .reader_model import session_detail
+        turns = session_detail(row["text"])["session_messages"]
+    groups = {"What you typed": [], "Final reply": [], "Artifacts": []}
+    for turn in turns:
+        if turn.get("level") or PRIVATE.search(turn.get("time", "")) or PRIVATE.search(turn["text"]):
+            continue
+        key = "Final reply" if turn.get("role") == "assistant" else "What you typed"
+        groups[key].append(turn["text"])
+    groups["Artifacts"].extend([row.get("session_summary", ""), " ".join(row.get("session_tags", [])),
+                                section(row["text"], "Artifacts")])
+    parts = []
+    for heading, texts in groups.items():
+        for text in texts:
+            if not PRIVATE.search(text) and (hit := excerpt(" ".join(text.split()))):
+                parts.append(f"## {heading}\n> {hit}")
+                break
+    return "\n".join(parts)
+
+
 def _section(full: dict, name: str, params: View) -> dict:
     if name == "inbox":
         return _inbox(full)
     if name == "lookup":
         needle = params.query.casefold()
-        matches = {}
-        for row in full["records"]:
-            lines = []
-            for line in row["text"].splitlines():
-                if needle in line.casefold():
-                    lines.append(line[:2048])
-                    if len(lines) == 3:
-                        break
-            if lines:
-                matches[row["path"]] = "\n".join(lines)
-        return {"matches": matches}
+        return {"matches": {row["path"]: text for row in full["records"]
+                            if (text := _lookup_excerpt(row, needle))}}
     if name == "questions":
         return _pick(full, "reviews contact_candidates contact_coverage")
     if name == "brief":

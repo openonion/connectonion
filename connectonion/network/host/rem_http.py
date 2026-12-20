@@ -1,6 +1,6 @@
 """The owner's live co rem on this computer: GET /rem and POST /rem/translate.
 
-`co rem open` opens http://127.0.0.1:<port>/rem?token=<t>. /rem and
+`co rem open` opens http://127.0.0.1:<port>/rem?token=<t>. /rem, /rem/start.json and
 /rem/data.json answer from the pages saved outside the notebook (reader.py,
 `cached_page`); /rem/version tells the open page when a newer one has landed.
 The token is the secret in the Host's identity directory (`rem-reader-token`, mode 600), so
@@ -51,16 +51,20 @@ TASKS: dict[tuple, asyncio.Task] = {}
 ACTIVE_READER_SEEN: dict[str, float] = {}
 
 
-async def _reply(send, status: int, body: str, kind: str = "text/plain", headers=(), *, accept_encoding=""):
+async def _reply(send, status: int, body: str, kind: str = "text/plain", headers=(), *, accept_encoding="", static_asset=False):
     content = body.encode("utf-8")
     extra = list(headers)
+    security = SECURITY_HEADERS
+    if static_asset:
+        security = [pair for pair in security if pair[0] != b"cache-control"]
+        extra.append([b"cache-control", b"private, max-age=31536000, immutable"])
     if len(content) >= 1024 and accept_encoding:
         extra.append([b"vary", b"Accept-Encoding"])
         if _accepts_gzip(accept_encoding):
             content = gzip.compress(content)
             extra.append([b"content-encoding", b"gzip"])
     await send({"type": "http.response.start", "status": status,
-                "headers": [[b"content-type", f"{kind}; charset=utf-8".encode()], *SECURITY_HEADERS, *extra]})
+                "headers": [[b"content-type", f"{kind}; charset=utf-8".encode()], *security, *extra]})
     await send({"type": "http.response.body", "body": content})
 
 
@@ -181,15 +185,24 @@ async def handle_rem_http(scope, receive, send, routes):
         from ...rem.task_questions import bot_choices
         cards = await asyncio.to_thread(bot_choices, root)
         await _reply(send, 200, json.dumps({"choices": cards}), "application/json")
-    elif scope["method"] == "GET" and scope["path"] in ("/rem", "/rem/data.json"):
+    elif scope["method"] == "GET" and scope["path"] in ("/rem", "/rem/data.json", "/rem/start.json"):
         from ...rem.reader import cached_page
         # The saved page at once; a stale one is rebuilt by a detached process
         # and the open page reloads when /rem/version names a newer render.
         ACTIVE_READER_SEEN[str(root)] = time.monotonic()
-        name = "live.html" if scope["path"] == "/rem" else "data.json"
+        name = "live.html" if scope["path"] == "/rem" else scope["path"].split("/")[-1]
         page, _ = await asyncio.to_thread(cached_page, root, name)
         await _reply(send, 200, page, "text/html" if name == "live.html" else "application/json",
                      accept_encoding=headers.get("accept-encoding", ""))
+    elif scope["method"] == "GET" and scope["path"].startswith("/rem/ui/"):
+        from ...rem.reader_assets import bundle
+        assets, _ = await asyncio.to_thread(bundle)
+        asset = assets.get(scope["path"])
+        if asset is None:
+            await _reply(send, 404, "Unknown reader asset")
+            return
+        kind, content = asset
+        await _reply(send, 200, content, kind, accept_encoding=headers.get("accept-encoding", ""), static_asset=True)
     elif scope["method"] == "GET" and scope["path"] == _graph_3d_url():
         # The 3D graph's engine (#3309), pinned and vendored: only the live reader asks for it, the first time
         # the knowledge graph opens in 3D. Signed in like every other reader path.

@@ -4262,7 +4262,7 @@ def test_a_refused_cache_folder_renders_now_and_says_why(tmp_path, monkeypatch):
     result = reader.open_snapshot(root, launch=False)
     assert "Alice Example" in open(result["page"], encoding="utf-8").read()
     assert "rendered now" in result["note"] and str(folder) in result["note"]
-    text, _ = reader.cached_page(root, "live.html")
+    text, _ = reader.cached_page(root, "start.json")
     assert "Alice Example" in text
 
 
@@ -4367,7 +4367,7 @@ def test_a_crash_at_any_write_of_a_publish_leaves_a_consistent_set(tmp_path, mon
         monkeypatch.setattr(reader, "_replace", real)
         page, _ = reader.cached_page(root, "live.html")
         details, _ = reader.cached_page(root, "data.json")
-        served = re.search(r'"as_of": "([^"]+)"', page).group(1)
+        served = _json.loads(reader.cached_page(root, "start.json")[0])["as_of"]
         assert served == reader.latest(root)["as_of"] == _json.loads(details)["as_of"], crash_at
         if not crashed:
             break
@@ -4397,7 +4397,7 @@ def test_one_refresh_gives_the_page_and_its_details_one_time(tmp_path, monkeypat
     reader.refresh(root)
     page, _ = reader.cached_page(root, "live.html")
     details, _ = reader.cached_page(root, "data.json")
-    served = re.search(r'"as_of": "([^"]+)"', page).group(1)
+    served = _json.loads(reader.cached_page(root, "start.json")[0])["as_of"]
     assert served == reader.latest(root)["as_of"] == _json.loads(details)["as_of"]
 
 
@@ -4430,7 +4430,7 @@ def test_a_build_rendered_after_its_partner_still_names_the_same_time(tmp_path, 
     reader.refresh(root)                                          # live shell and JSON, no offline HTML
     page, _ = reader.cached_page(root, "live.html")
     details, _ = reader.cached_page(root, "data.json")
-    served = re.search(r'"as_of": "([^"]+)"', page).group(1)
+    served = _json.loads(reader.cached_page(root, "start.json")[0])["as_of"]
     assert served == reader.latest(root)["as_of"] == _json.loads(details)["as_of"]
     assert reader.page_path(root, "file.html") is None
 
@@ -4592,6 +4592,9 @@ def test_upgrade_serves_the_new_release(tmp_path, monkeypatch, name):
     monkeypatch.setattr(reader, "_release", lambda: "1.9.9")
     monkeypatch.setattr(connectonion, "__version__", "1.9.9")
     page, _ = reader.cached_page(root, name)
+    if name == "live.html":
+        assert "/rem/start.json" in page
+        page, _ = reader.cached_page(root, "start.json")
     assert "1.9.9" in page
     assert reader.saved(root, reader.BUILDS[name])["release"] == "1.9.9"
 
