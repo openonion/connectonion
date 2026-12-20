@@ -59,16 +59,26 @@ def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool 
         if turn.get('started_codex_after_s') is not None:
             lines += [rem_look.follow(style.muted(f"Codex startup: {turn['started_codex_after_s']:g}s"), glyph='')]
         handled = ((value.get('schedule_failure') or {}).get('stuck') or {}).get('handled')
-        if turn.get('reason') and handled:
+        runner = (value.get('schedule_failure') or {}).get('runner_failure')
+        if runner:
+            from ...rem.codex_exec import RUNNER_REASONS
+            reason = RUNNER_REASONS.get(runner, 'TLS error during preparation')
+            lines += [rem_look.follow(highlight(reason), glyph='')]
+        elif turn.get('reason') and handled:
             # The installed build already sets this failure aside (#3413): its old advice (map-skills, start)
             # cannot fix it and nothing needs restarting.
             lines += [rem_look.follow(style.muted(_handled_said(value)), glyph='')]
         elif turn.get('reason'):
             lines += [rem_look.follow(highlight(seen(turn['reason'])), glyph='')]
-            if turn['result'] == 'failed' and not turn.get('produced_nothing'):
+            if turn['result'] == 'failed' and not turn.get('produced_nothing') and not turn.get('runner_failure'):
                 lines += [rem_look.follow(style.command(spell(['start'])) + style.muted(' after fixing the cause'), glyph='')]
         if turn['result'] in ('failed', 'timed-out') and turn.get('log'):
-            lines += [rem_look.follow(highlight(f"Read turn log: {turn['log']}"), glyph='')]
+            log = Path(turn['log'])
+            receipt = log.with_suffix('.json')
+            if log.is_file():
+                lines += [rem_look.follow(highlight(f"Read turn log: {log}"), glyph='')]
+            elif receipt.is_file():
+                lines += [rem_look.follow(highlight(f"Turn receipt: {receipt}"), glyph='')]
     lines += [*_round(value), *_tonight(value), *_nights(value), *_budget(root, value, verbose), *_last_runs(root), *_parked(root)]
     if verbose:
         from .rem_output import _lines
@@ -442,7 +452,10 @@ def _today(root, value: dict) -> list[str]:
     if warning and warning.get('failures'):
         count = warning['failures']
         since = _local(root, warning['since'])
-        if (warning.get('stuck') or {}).get('handled'):
+        if warning.get('runner_failure'):
+            failure = [highlight(f"Background: the last {count} {_turns_said(count, warning.get('empty', 0))}, "
+                                 f"since {since}. {warning['evidence']}.")]
+        elif (warning.get('stuck') or {}).get('handled'):
             failure = [highlight(f"Background: the last {count} {_turns_said(count, warning.get('empty', 0))}, "
                                  f"since {since}, on one page. {_handled_said(value)}")]
         else:

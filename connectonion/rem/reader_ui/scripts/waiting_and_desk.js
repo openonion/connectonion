@@ -761,6 +761,16 @@ function turnTrouble(failure) {
       { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone }) : "";
     // `empty`: turns that exited cleanly with no task served and nothing submitted (1.9.6rc18).
     const empty = failure.empty || 0, all = empty === failure.failures;
+    const advice = {
+      authentication: "登录验证失败，请检查 Codex 登录状态",
+      usage_limit: "Codex 已达用量上限，请检查可用额度",
+      connection: "Codex 连接中断，请检查网络连接",
+      tls: "准备任务时 TLS 连接失败，请检查连接",
+      unknown: "原因未确定，请查看运行回执"
+    }[failure.runner_failure];
+    if (advice) return uiLanguage === "zh"
+      ? `自 ${since} 起，后台任务连续失败 ${failure.failures} 次。${advice}。`
+      : `Since ${since}, ${failure.failures} background ${failure.failures === 1 ? "turn has" : "turns have"} failed. Latest: ${evidence}.`;
     // The same code error again and again is a bug a retry cannot fix: say so, and never "nothing to do"
     // (rc36 hunt: six turns on one AttributeError under "REM 会自动重试，不需要你做什么").
     if (failure.code_error) return uiLanguage === "zh"

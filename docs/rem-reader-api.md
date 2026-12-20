@@ -2,6 +2,24 @@
 
 The Host serves owner data over the existing loopback HTTP and signed OIP transports. The OO relay forwards messages by session. It needs no REM endpoints, local files or browser cookies. A relay sees the forwarded JSON. A signature authenticates the command and does not encrypt its contents.
 
+## Live action support
+
+The owner-only todo view includes actions shared by signed OIP and loopback.
+bot_files means REM_BOT_SAY understands files as well as text. compose, create,
+finish, reopen and transcribe identify REM_WORK operations. These indicate
+protocol support, never permission or provider health. An explicit empty list
+disables all listed actions. A reader version alone is insufficient. Earlier
+work-aware builds returned personal alongside cards but omitted actions.
+Do not transmit a caption alone to a text-only Host.
+
+
+## Owner deadline context
+
+A To Do draft may include past_due, the earliest elapsed YYYY-MM-DD deadline
+inside a structured owner slot, based on the notebook calendar. This field
+is advisory. It never changes a revision or authorizes sending. A client
+should hide it during body edits until refreshed.
+
 ## Connect
 
 For a local owner session, use `GET /rem/api/v1/openapi.json` for the OpenAPI 3.1 contract and `GET /rem/api/v1/{resource}` for reads. The existing local Host and origin checks and HttpOnly co_rem cookie apply. Do not send a loopback cookie to a phone. Replies use no-store.
@@ -36,6 +54,16 @@ Listings accept limit 1–200 (default 50), offset, query and tag. Responses inc
 
 The local session reads data.json. Remote reads only use the Host's remote-data.json and retain its redaction rules. Treat both as private owner data. Requests cannot select a more privileged projection. Edits made outside REM are detected on the scheduled reader tree check. A corrupt generation schedules a rebuild. Sending, approving, changing credentials and running Bots remain outside the reader API.
 
+## Reply to an ordinary Bot decision
+
+An owner may send a signed REM_TASK_ANSWER with a choice containing task,
+revision and exactly one of option or reply. Use reply only for plain questions
+advertising can_reply in the current task_choices list. Text is limited to
+4096 UTF-8 bytes. A listed option must still match exactly. The Host derives
+the destination from the current question and rejects a stale revision,
+duplicate answer, tool request or mail draft. Refresh after a lost acknowledgement.
+Never resend the text as a generic chat message.
+
 ## Approve a night draft
 
 Approving is the owner's act, not a device's: any device he paired, Mac or phone, may send these two signed frames over the same owner session. A Bot or any other peer is not the owner and is refused with `Owner required`.
@@ -61,4 +89,42 @@ Cross-repository coverage lives in rem-apple/tests/test_reader_relay.py. It uses
 
 The signed inbox resource returns at most 24 active Waiting on you rows, their record identities and display metadata, counts and language preferences. It carries no page body, graph, project index, source context, or HTML. Supply the last inbox generation as known to validate a protected disk cache. A matching generation returns unchanged without the rows. Other screens request their own generation-pinned projection on navigation. Owners on a stale generation must refresh.
 
+During a rebuild, inbox and pinned follow-ups may use the most recent published generation for less than 15 minutes from publication. Authenticated loopback reads stay on the local generation. Remote reads use only the separate remote generation. Unpinned detail requests wait for the rebuild. A new publication invalidates prior pins. The directory is metadata only. Use lookup with query for up to three matching lines per record, queue for task context, bot_list and project_list for their respective indexes, brief for Today, questions for reviews, and page for an individual body. Remote sections above 64 KiB use a gzip+base64 data envelope. Inbox and conditional responses stay plain JSON.
+
+### Bot attachment batches
+
+The owner may include up to five nonempty files totaling at most 3,000,000
+decoded bytes. Names must be unique after Unicode canonical normalization
+and case-insensitive comparison. For example, a Mac may treat Report.txt
+and report.txt as the same file. The Host rejects the entire invalid batch
+before dispatch. It does not rename or omit a file.
+
+
+### Inbox revalidation during a rebuild
+
+A recent authorized publication served while its version is behind carries
+`refresh_pending: true` on the inbox, including an `unchanged` reply. The
+generation still identifies the data on screen. Keep that page and retry
+the small inbox read with `known` in the foreground. An absent flag means
+no pending replacement was signalled. Do not repeat a write. This hint
+does not permit a cross-scope read or extend the 900-second fallback.
+
+An API read schedules only the selected data projection. Local reads need
+the full publication and signed OIP reads need the remote publication.
+Polling is not an owner edit. The legacy HTML dependency graph is separate.
+An inbox awaiting a scheduled tree check also signals pending until the check confirms the generation or publishes an external edit.
+
 During a rebuild, inbox and pinned follow-ups may use the published remote generation for up to 15 minutes from publication. Local data is never substituted. A new publication invalidates prior pins. The directory is metadata only. Use lookup with query for up to three matching lines per record, queue for task context, bot_list and project_list for their respective indexes, brief for Today, questions for reviews, and page for an individual body. Remote sections above 64 KiB use a gzip+base64 data envelope. Inbox and conditional responses stay plain JSON.
+
+### Building a reader generation
+
+The reader merges topic aliases from the entire notebook before collecting
+evidence for filed topics. Unfiled proposals still participate in alias
+merges. Discovery outside the reader continues to evaluate all candidates.
+One investigation status pass shares a single owner lookup and run history
+across all its pages. Each render still applies its own privacy rules.
+
+
+For an authorized live To Do read, use the same owner_language and
+your_languages as the complete Reader, including when no cards exist.
+The generation includes both fields. Language detection details stay local.

@@ -73,7 +73,8 @@ def test_local_question_without_bot_route_is_not_a_reply_target(choice):
     assert [c["task"] for c in task_questions.bot_choices(root)] == [original["task"]]
 
 
-def test_loopback_choices_require_owner_cookie_and_answer_same_session(choice):
+@pytest.mark.parametrize("written", [False, True])
+def test_loopback_choices_require_owner_cookie_and_answer_same_session(choice, written):
     import json
 
     from connectonion.network.host.rem_http import handle_rem_http
@@ -102,11 +103,15 @@ def test_loopback_choices_require_owner_cookie_and_answer_same_session(choice):
         return replies[0]["status"], replies[1]["body"]
 
     body = dict(task=card["task"], revision=card["revision"], option="Tue")
+    if written:
+        body.pop("option")
+        body["reply"] = "界" * 1365 + "!"
     assert exchange(owner=False)[0] == exchange(body, owner=False)[0] == 401
     assert json.loads(exchange()[1])["choices"][0]["task"] == card["task"]
     assert json.loads(exchange(body)[1])["accepted"]
     assert exchange(body)[0] == 409
-    assert calls == [("bot-code", "Tue")]
+    expected = f"Task {card['task']}\nQuestion: When?\nReply: {body['reply']}" if written else "Tue"
+    assert calls == [("bot-code", expected)]
 
 
 def test_signed_conversation_post_requires_admin_and_valid_bot(choice):
@@ -129,6 +134,29 @@ def test_signed_conversation_post_requires_admin_and_valid_bot(choice):
     assert not send('bots/missing')['ok']
     assert send('bots/code')['result']['sent']
     assert calls == [('bot-code', 'Follow up')]
+
+
+def test_profile_owner_only_and_revision_bound(choice):
+    from connectonion.rem import bots
+    import json
+    root, _ = choice
+    bots.provision(root)
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda who: who == 'owner'))
+    def send(edit=None, owner='owner'):
+        replies = []
+        async def capture(msg):
+            replies.append(msg)
+        cmd = dict(type='REM_BOT_PROFILE', request_id='p1', bot='bots/correspondence', edit=edit)
+        conn = dict(authenticated=True, signed_commands=True, agent_address=owner)
+        asyncio.run(rem.handle_rem_answer(cmd, capture, conn, routes))
+        return replies[0]
+    assert not send(owner='other')['ok']
+    view = send()['result']
+    assert 'session' not in view
+    edit = json.dumps(dict(revision=view['revision'], name='Writer', instructions='Draft only', shape=3))
+    assert send(edit)['result']['name'] == 'Writer'
+    assert not send(edit)['ok']
+    assert send()['result']['instructions'] == 'Draft only'
 
 
 def test_owner_json_round_trip_across_sqlite_cutover(choice):
@@ -171,3 +199,31 @@ def test_owner_json_round_trip_across_sqlite_cutover(choice):
     assert (item["card"], item["answer"]) == (card["id"], "Tue")
     copy = root / "markdown" / "tasks" / (card["task"] + ".md")
     assert task_records.parse(copy.read_text(encoding="utf-8"))["asking"] is None
+
+
+def test_custom_reply_targets_only_one_revision_even_with_two_open_questions(choice):
+    from connectonion.rem.files import RemError
+
+    root, first = choice
+    other = task_records.create(root, "Another date")["id"]
+    task_records.ask(root, other, "bots/code", "Which week?", options=["Now", "Next"], from_="bot-code")
+    cards = {card["task"]: card for card in task_questions.bot_choices(root)}
+    target = cards[other]
+    calls = []
+    routes = dict(bot_turn=lambda sid, text, **kw: calls.append((sid, text)), ensure_owner=lambda sid: sid == "bot-code")
+    packet = dict(task=other, revision=target["revision"], reply="下个月，等我确认。")
+    for change in ({"revision": "stale"}, {"bot": "bots/research"}, {"reply": " "}, {"reply": "界" * 1400},
+                   {"option": "Now"}):
+        with pytest.raises(RemError):
+            task_questions.answer_choice(root, {**packet, **change}, **routes)
+    with pytest.raises(RemError):
+        task_questions.answer_choice(root, packet, bot_turn=routes["bot_turn"], ensure_owner=lambda sid: None)
+    assert calls == []
+    assert task_questions.answer_choice(root, packet, **routes)["accepted"]
+    assert target["can_reply"] is True
+    with pytest.raises(RemError):
+        task_questions.answer_choice(root, packet, **routes)
+    assert calls == [("bot-code", f"Task {other}\nQuestion: Which week?\nReply: {packet['reply']}")]
+    pending, = task_questions.bot_choices(root)
+    assert pending["task"] == first["task"]
+    assert pending["revision"] == first["revision"]

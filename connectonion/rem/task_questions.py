@@ -69,15 +69,20 @@ def bot_choices(root):
             except RemError:
                 # A local question without a resumable Bot cannot take a remote reply.
                 continue
-        result.append({key: card[key] for key in keys})
+        item = {key: card[key] for key in keys}
+        if card["session"]:
+            item["can_reply"] = True
+        result.append(item)
     return result
 
 
 def answer_choice(root, choice, *, bot_turn, ensure_owner):
-    if (not isinstance(choice, dict) or set(choice) != {"task", "revision", "option"}
+    custom = isinstance(choice, dict) and "reply" in choice
+    field = "reply" if custom else "option"
+    if (not isinstance(choice, dict) or set(choice) != {"task", "revision", field}
             or not all(isinstance(v, str) and 0 < len(v.encode("utf-8")) <= 4096 for v in choice.values())):
-        raise RemError("Expected task, revision and option.")
-    result = answer(root, choice["task"], choice["revision"], choice["option"],
+        raise RemError("Expected task, revision and exactly one option or reply.")
+    result = answer(root, choice["task"], choice["revision"], choice[field], custom=custom,
                     bot_turn=bot_turn, ensure_owner=ensure_owner, choice_only=True)
     return {"accepted": True, "task": result["task"], "revision": choice["revision"]}
 
@@ -169,7 +174,7 @@ def runtime_ask(root, session_id, event):
         return _card(task_records.read(root, task["id"]))
 
 
-def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, device=None, choice_only=False, wait=WRITE_WAIT_SECONDS):
+def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, device=None, choice_only=False, custom=False, wait=WRITE_WAIT_SECONDS):
     """Save one answer. A Bot keeps its Task while it continues working."""
     with maintenance_lock(root, wait=wait):
         task = task_records.read(root, task_id)
@@ -180,11 +185,13 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
             raise RemError("This question has changed or already been answered. Refresh Today.")
         if choice_only and (not is_bot_choice(card) or (card["session"] and not ensure_owner)):
             raise RemError("Open this question on the Host.")
+        if custom and (not choice_only or not card["session"] or chat):
+            raise RemError("This question cannot take a written reply.")
         if choice_only and not card["session"]:
             _asking_receipt(root, {"bot": card["bot"], "answer_q": card["q"]}, task["history"])
         if card.get("draft"):
             raise RemError("Review and send this email from the draft.")
-        if not option.strip() or not chat and card["options"] and option not in card["options"]:
+        if not option.strip() or (not chat and not custom and card["options"] and option not in card["options"]):
             raise RemError("Choose one of the options shown on this question.")
         latest = datetime.fromisoformat(task["history"][-1]["at"])
         at = max(datetime.now(timezone.utc), latest + timedelta(seconds=1))
@@ -204,7 +211,9 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
                     "task": {"prompt": f"{card['question']}\n{option}"},
                     "continuation": {"decision_task": task_id, "answer_q": card["q"], "answered_at": at}}
             if card["session"]:
-                work["task"]["prompt"] = option
+                work["task"]["prompt"] = (
+                    f"Task {task_id}\nQuestion: {card['question']}\nReply: {option}" if custom else option
+                )
                 work["continuation"]["bot_session"] = card["session"]
             run = tasks.reserve(root, work, bot=card["bot"])
             fields["receipt"] = run["id"]

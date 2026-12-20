@@ -354,10 +354,11 @@ def states(root, records: list[str], *, mail_days=None) -> dict[str, dict]:
     # Your own page has its own pass (investigate me), not this button.
     from . import tag_nodes
     topics = tag_nodes.states(root, [record for record in records if record.startswith("knowledge/")])
-    for record in topics:
-        topics[record].update(_run_state(root, record, run_logs(root)))
-    records = [record for record in records if record.startswith(KINDS[:3]) and book.exists(record) and record != _owner(root)]
     logs = run_logs(root)
+    owner = _owner(root)
+    for record in topics:
+        topics[record].update(_run_state(root, record, logs))
+    records = [record for record in records if record.startswith(KINDS[:3]) and book.exists(record) and record != owner]
     mail_days = _mail_days(root, records, book) if mail_days is None else mail_days
     found = {}
     for record in records:

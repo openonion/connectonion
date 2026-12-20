@@ -237,7 +237,7 @@ def _candidate(group, pages, extracts, source_records, page_index, archived=()):
             'qualified': bool(requested or (len(sources) >= 3 and span >= 14 and len(records) >= 2))}
 
 
-def scan_topics(notebook: Notebook, *, backfill=False, coverage=None, proposed=()) -> list[dict]:
+def scan_topics(notebook: Notebook, *, backfill=False, coverage=None, proposed=(), existing_only: bool = False) -> list[dict]:
     """Return candidates with aliases and evidence; never write, merge or call a model."""
     records = [r for r in notebook.list() if not r.startswith(('logs/', 'notes/')) and r != 'skills/catalog/index.md']
     coverage = coverage if coverage is not None else {}
@@ -281,7 +281,10 @@ def scan_topics(notebook: Notebook, *, backfill=False, coverage=None, proposed=(
         discovered, archived = _backfill_seeds(notebook, pages, excluded, coverage, proposed)
         known = {a.casefold() for seed in seeds for a in seed['aliases']}
         seeds += [seed for seed in discovered if seed['name'].casefold() not in known]
-    rows = [_candidate(group, pages, notes, source_records, page_index, archived) for group in _merge_groups(seeds)]
+    # Reader pages use only filed topics. New seeds may still connect two
+    # existing aliases, so keep them until all groups have been merged.
+    rows = [_candidate(group, pages, notes, source_records, page_index, archived)
+            for group in _merge_groups(seeds) if not existing_only or group['existing']]
     used = set(pages)
     for row in rows:
         if not row['existing'] and row['record'] in used:

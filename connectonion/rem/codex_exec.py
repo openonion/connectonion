@@ -318,6 +318,11 @@ def _run_locked(root, run, lock_fd):
         receipt['blocked'] = busy or bool(preparation_error) or (result is None and not skipped)
         if busy and not preparation_error:
             receipt['reason'] = message
+        if outcome == 'failed' and code and not receipt.get('reason'):
+            category, reason = _runner_failure(log)
+            receipt['runner_failure'] = category
+            if reason:
+                receipt['reason'] = reason
         receipt.update(result=outcome, exit_code=code, killed_descendants=getattr(result, 'killed_descendants', 0),
                        finished_at=datetime.now(timezone.utc).isoformat())
         from .night_stats import codex_turn_usage
@@ -327,6 +332,49 @@ def _run_locked(root, run, lock_fd):
         write_json(state_path(root, 'last-turn.json'), receipt)
 
     return outcome
+
+
+RUNNER_REASONS = {
+    'usage_limit': 'Codex reported a usage limit',
+    'authentication': 'Codex reported an authentication failure',
+    'connection': 'Codex could not maintain its connection',
+    'unknown': 'Codex reported a failed turn without a recognized cause',
+}
+
+
+def _runner_failure(log: Path) -> tuple[str, str]:
+    """Only a terminal runner event can classify an exit. Never retain its raw text."""
+    failure = None
+    try:
+        with log.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                if '"turn.' not in line[:100]:
+                    continue
+                try:
+                    event = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if event.get('type') == 'turn.failed':
+                    failure = event.get('error') or {}
+                elif event.get('type') in ('turn.started', 'turn.completed'):
+                    failure = None
+    except OSError:
+        return 'unknown', ''
+    if failure is None:
+        return 'unknown', ''
+    if isinstance(failure, dict):
+        failure = failure.get('message', '')
+    message = failure.casefold() if isinstance(failure, str) else ''
+    if any(text in message for text in ('usage limit', 'insufficient_quota', 'quota exceeded')):
+        return 'usage_limit', RUNNER_REASONS['usage_limit']
+    if any(text in message for text in ('authentication failed', 'invalid_api_key', 'token has expired')):
+        return 'authentication', RUNNER_REASONS['authentication']
+    if any(text in message for text in ('stream disconnected', 'error sending request', 'connection reset',
+                                        'connection refused', 'connection timed out')):
+        return 'connection', RUNNER_REASONS['connection']
+    return 'unknown', RUNNER_REASONS['unknown']
 
 
 def _quota_reading():
