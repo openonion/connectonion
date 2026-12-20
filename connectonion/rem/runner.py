@@ -536,13 +536,21 @@ def _wechat_citation_hints(items):
     labels = {source: number for number, source in SOURCE.findall(page.partition("\n## Sources\n")[2])}
     used = set(CITATION.findall(page))
     free = (str(n) for n in range(1, 1000) if str(n) not in used)
+
+    def hint(source):
+        if not isinstance(source, str) or not WECHAT_CITATION.fullmatch(source):
+            return None
+        if source not in labels:
+            labels[source] = next(free, None)
+        return f"[{labels[source]}]" if labels[source] else None
+
     for item in items:
-        source = item.get("source") or ""
-        if WECHAT_CITATION.fullmatch(source):
-            if source not in labels:
-                labels[source] = next(free, None)
-            if labels[source]:
-                item = {**item, "citation_hint": f"[{labels[source]}]"}
+        if label := hint(item.get("source")):
+            item = {**item, "citation_hint": label}
+        elif item.get("role") == "extract":
+            hints = {key: label for key in item.get("sources", []) if (label := hint(key))}
+            if hints:
+                item = {**item, "citation_hints": hints}
         yield item
 
 
@@ -1798,6 +1806,16 @@ def _with_additions(items: list[dict], additions: list[dict], budget: int) -> li
     return [*items, *kept]
 
 
+def _wechat_supplement(stage, record, original, items):
+    """An existing person keeps their cited history when new chat material arrives."""
+    from .reader_model import SOURCE
+
+    if stage != "maintain" or not record.startswith("people/"):
+        return False
+    messages = [item for item in items if item.get("role") in ("user", "other", "extract")]
+    return _has_wechat_evidence(messages) and bool(SOURCE.search(original.partition("\n## Sources\n")[2]))
+
+
 def prepare(notebook, items, config, kind="", *, stage="maintain", directory, native=False, search=None):
     from .config import read_config
     from .reflections import POLICY
@@ -1857,12 +1875,24 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
         raise RunFailed("Page changed before feedback processing; preserve current page and pending feedback")
     from .page_review import PATCH_NOTE
     rewrite = any(item.get("rewrite") for item in items if item.get("role") == "page")
+    chat_patch = bool(candidate) and not rewrite and _wechat_supplement(stage, record, before[record], items)
     patch = bool(candidate) and bool(before[record]) and not rewrite and (
-        appending(items) or record.startswith(SUPPLEMENT_KINDS)
-        and not re.search(r"(?m)^Investigation:.*not investigated yet", before[record])
+        appending(items) or chat_patch
+        or (record.startswith(SUPPLEMENT_KINDS)
+            and not re.search(r"(?m)^Investigation:.*not investigated yet", before[record]))
     )
     if candidate and not patch:
         prompt += history_note(before[record])
+    if chat_patch:
+        prompt += ("\nThis WeChat update is a section patch even if the page template describes a whole page. "
+                   "Leave the existing lead and prior claims intact. Add a dated line where the new evidence "
+                   "belongs. Retire an old line only if a cited correction replaces it. "
+                   "A name in a chat alone does not establish that the person took part. "
+                   "Use only section headings and cited bullets, without HTML comments or metadata. "
+                   "Include a line '- [n] wechat:<exact ID>' under ## Sources for each new number. "
+                   "Check the originals file when a digest is supplied. "
+                   "If this batch adds nothing about the page subject, leave the patch empty "
+                   "and start a line of the report with NO CHANGE followed by the reason.\n")
     task_root = notebook.root
     if candidate:
         task_root = directory / "notebook"
@@ -1880,7 +1910,7 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                       "When retiring a cited line, leave a cited Superseded entry naming its original words and the reason. "
                       "Do not rewrite the page from scratch. ")
                    + "If the evidence changes nothing on the page, leave the file as it is"
-                   + ("" if stage in ("enrich", "muse") else " and end your reply with NO CHANGE") + ". "
+                   + ("" if chat_patch or stage in ("enrich", "muse") else " and end your reply with NO CHANGE") + ". "
                    "Edit only that candidate page using an available local file tool. "
                    + (f"Use read-only research beyond the supplied material; save captures under {directory / 'web'} "
                       "and register them in web/sources.json as the Skill describes. " if stage == "investigate" else
@@ -1984,7 +2014,9 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
     if summary:
         prompt = summary_prompt(directory, patch=patch) + POLICY
 
-    if stage in PAGE_WRITING_STAGES and (not candidate or record.startswith(('people/', 'orgs/', 'projects/'))):
+    # The patch parser accepts cited bullets only. Headlines can be generated after merge.
+    if not chat_patch and stage in PAGE_WRITING_STAGES and (
+            not candidate or record.startswith(('people/', 'orgs/', 'projects/'))):
         from .headlines import page_note
         prompt += page_note(notebook.root)
 
@@ -2048,7 +2080,13 @@ def check(task, result, *, maintenance_lock_held=False, run_turn=None, stage_pro
         return sorted(r for r in before.keys() | after.keys() if before.get(r) != after.get(r))
 
     # An untouched copy the model says needs no change is no change, not a page to review.
-    untouched = candidate and candidate.is_file() and candidate.read_text(encoding="utf-8") == ("" if task.get("patch") else before[record])
+    written = candidate.read_text(encoding="utf-8") if candidate and candidate.is_file() else None
+    untouched = written is not None and (not written.strip() if task.get("patch") else written == before[record])
+    if (untouched and task.get("patch") and not task.get("audit_draft")
+            and _wechat_supplement(stage, record, before[record], items)
+            and not re.search(r"(?m)^NO CHANGE\b", str(result.get("result") or "").strip())):
+        raise RunFailed("Empty WeChat supplement. Write the update or report NO CHANGE with a reason.",
+                        result.get("usage"))
     no_change = untouched and not task.get("audit_draft") and (
         task.get("patch") or stage in ("enrich", "muse") or "NO CHANGE" in str(result.get("result") or ""))
 
@@ -2162,7 +2200,8 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
             result["usage"] = _thread_usage(selected_config, prior_turn_usage, result.get("usage"))
             prior_turn_usage = None
             resuming = False
-        untouched = candidate and candidate.is_file() and candidate.read_text(encoding="utf-8") == ("" if task.get("patch") else before[record])
+        written = candidate.read_text(encoding="utf-8") if candidate and candidate.is_file() else None
+    untouched = written is not None and (not written.strip() if task.get("patch") else written == before[record])
         if candidate and not summary and (not candidate.is_file()
                                           or untouched and not task.get("patch") and stage not in ("enrich", "muse")
                                           and "NO CHANGE" not in str(result.get("result") or "")):

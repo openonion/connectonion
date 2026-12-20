@@ -1034,11 +1034,13 @@ def _save(root, cursor, task):
     return _display(root, task)
 
 
-def _wechat_review(task):
+def _wechat_review(task, *, retention=False):
     """Keep evidence gaps separate from disputed claims. Never copy the findings into the counts."""
     if not runner._has_wechat_evidence(task.get("task", {}).get("items", [])):
         return {}
-    report = read_json(Path(task["directory"]) / "claim-review.json", {})
+    # Loss of earlier claims blocks promotion before a new citation audit can run.
+    report = ({"verdict": "retention"} if retention else
+              read_json(Path(task["directory"]) / "claim-review.json", {}))
     if not report.get("verdict"):
         return {}
     # Inspect the composed rules separately. A chat can itself contain the skill name.
@@ -1057,10 +1059,12 @@ def _wechat_review(task):
 
 def _log(root, task, outcome, **fields):
     # A rejection already switched back to the writer stage for repairs.
+    reason = fields.get("reason") or ""
+    retention = "Dropped claim line the page had:" in reason
     if (outcome in ("completed", "refused", "parked") and not fields.get("pending_review")
             and (task.get("stage") == "claim-audit" or fields.get("sources_unavailable")
-                 or AUDIT_REFUSAL in (fields.get("reason") or ""))):
-        fields.update(_wechat_review(task))
+                 or retention or AUDIT_REFUSAL in reason)):
+        fields.update(_wechat_review(task, retention=retention))
     if task.get("operation") == "abstract":
         fields.setdefault("refused", read_json(Path(task["directory"]) / "review.json", {}).get("refused", []))
     if outcome == "completed" and "after" not in task["run"].get("quota", {}):

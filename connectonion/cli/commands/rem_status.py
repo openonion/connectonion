@@ -225,7 +225,7 @@ def _running(run: dict, zone) -> str:
 
 def wechat_review_text(checks):
     parts = [f"{checks['passed']} of {checks['reviewed']} passed"]
-    for key, label in (("missing_guidance", "missing WeChat instructions"),
+    for key, label in (("retention", "would remove prior claims"), ("missing_guidance", "missing WeChat instructions"),
                        ("insufficient", "inconclusive"), ("unavailable", "missing original"),
                        ("unsupported", "unsupported claim"), ("parked", "parked")):
         if count := checks.get(key):
