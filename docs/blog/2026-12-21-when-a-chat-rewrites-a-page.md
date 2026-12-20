@@ -11,3 +11,5 @@ REM already knows how to merge a few new bullets into a section. On a person pag
 The first replay caught a conflict in our own instructions. We asked for a hidden headline under each open thread. The patch reader accepts only cited bullets. It rejected the headline twice. The writer now leaves those headlines to the later pass. An empty supplement also needs an explicit `NO CHANGE` in the report, so a missing answer can be retried.
 
 The report also names a draft that would remove an earlier claim. This check runs before a new citation audit. Showing a previous audit result here could suggest the new draft was ready when it had never reached that step.
+
+With a two-call limit the next replay saved the page and its citations on the second night. Then catchup exited with a budget error. The resumed review had consumed the last call, and rollover tried to open another source batch. A spent budget now leaves that read for the next night while the translation queue can still run.

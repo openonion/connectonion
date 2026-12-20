@@ -650,7 +650,9 @@ def _next_round(root, cursor, *, scheduled, notices, driven=False):
     quota.record_pause(root, meter, config["limits"])
     if reason and reason != 'daily cap reached' and night is not None:
         return {"outcome": "done", "reason": reason, "notices": notices}
-    if continuing:
+    # A resumed audit can spend this night's last call before the cursor rolls over.
+    # Keep the translation tail below, but defer the next source read to a fresh budget.
+    if continuing and reason != "daily cap reached":
         cursor = native_round.prepare(root, config, scheduled=scheduled, carry=cursor)
         if cursor.get('reason'):
             return {'outcome': 'done', 'reason': cursor['reason'], 'notices': notices}

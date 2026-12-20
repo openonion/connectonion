@@ -1093,3 +1093,28 @@ def test_next_night_takes_the_review_that_hit_the_call_cap(book, monkeypatch, js
     else:
         assert 'draft awaiting citation review' in result.stdout
         assert 'night 2 produced nothing' in result.stdout
+
+
+def test_resumed_review_spends_last_call_before_next_source_batch(book, monkeypatch):
+    from connectonion.rem import catchup
+
+    set_config(book.root, ['limits.runner_calls_per_day', '2'])
+    write_json(state_path(book.root, 'runs/run_review.json'),
+               {'id': 'run_review', 'started_at': service.now().isoformat(), 'phase': 'sync',
+                'catchup_night': 2, 'outcome': 'completed', 'runner_attempts': 2})
+    cursor = {'catchup_night': 1, 'batch': {'done': True}, 'phase': 'daily-update'}
+    reads = []
+
+    def prepare(root, config, **kwargs):
+        reads.append(catchup.number(root))
+        return {'reason': 'round done'}
+
+    monkeypatch.setattr(native_round, 'prepare', prepare)
+    monkeypatch.setattr(native_round, 'cheap_waiting', lambda root: False)
+    with catchup.scope(book.root, 2):
+        result = native._next_round(book.root, cursor, scheduled=False, notices=[])
+        assert result['reason'] == 'daily cap reached'
+        assert not reads
+    with catchup.scope(book.root, 3):
+        native._next_round(book.root, cursor, scheduled=False, notices=[])
+        assert reads == [3]
