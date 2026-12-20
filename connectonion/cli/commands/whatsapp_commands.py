@@ -72,6 +72,23 @@ def handle_contacts_rm(which: str) -> None:
     print(f"{removed['jid']}\t{removed['name']}")
 
 
+GROUP_NAMES = "group-names.json"
+
+
+def _remember_group_names(groups: list) -> None:
+    """Keep the names `group ls` just read, so `chats` can show them offline (#2971)."""
+    from ...inbox.store import Inbox
+    path = Inbox("whatsapp").root / GROUP_NAMES
+    path.write_text(json.dumps({g["chat"]: g["name"] for g in groups}, ensure_ascii=False), encoding="utf-8")
+
+
+def group_names() -> dict:
+    """Group id → name as `group ls` last saw them; empty until it has run."""
+    from ...inbox.store import Inbox
+    path = Inbox("whatsapp").root / GROUP_NAMES
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
 def handle_group_ls(search: str = "", as_json: bool = False) -> None:
     """The groups this account is in, one per line: chat id, member count, name (#3419)."""
     p = _configured("whatsapp", sends=True)
@@ -79,6 +96,7 @@ def handle_group_ls(search: str = "", as_json: bool = False) -> None:
         groups = p.groups()
     except RuntimeError as exc:
         _refused("whatsapp", exc)
+    _remember_group_names(groups)
     want = search.strip().casefold()
     shown = [g for g in groups if want in g["name"].casefold()]
     for group in shown:
