@@ -1277,7 +1277,7 @@ function saidWords(text) {
     if (line && !/^>/.test(line) && !/^(?:hi|hello|hey|dear)\b[^.!?。]{0,40}[,，!！]?$/i.test(line)) lines.push(line);
   }
   const words = lines.join(" ").replace(/\s+/g, " ").replace(/^(?:hi|hello|hey|dear)\s+[\p{L}'’-]+(?:\s+[\p{L}'’-]+)?\s*[,，!！]\s*/iu, "");
-  // A sign-off inside a line ("…card.Kind Regards, Tamara …") cuts there, and the cut says so.
+  // A sign-off inside a line ("…card.Kind Regards, Corin …") cuts there, and the cut says so.
   const cut = words.search(/\s*\b(?:kind|best|warm)\s+regards\b/i);
   return cut > 0 ? words.slice(0, cut).trim() + "…" : words.trim();
 }

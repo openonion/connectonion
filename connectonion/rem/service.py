@@ -1583,7 +1583,10 @@ def run_sync(root: Path, *, source: str = "", with_person: str = "", dry_run: bo
                             if sub.get("kind") == "wechat" else {})}
                    if sub.get("kind") in CHAT_KINDS else {"candidate_files": None, "message_count": None, "body_reads": False,
                          "source_available": mail_available(sub["kind"]),
-                         "cursor": progress.get(name, {}).get("cursor") or sub.get("since")})
+                         # With no saved cursor this is where the window starts, not how far reading got:
+                         # shown as "Cursor" it read as "mail stopped in August" (#3864).
+                         **({"cursor": progress[name]["cursor"]} if progress.get(name, {}).get("cursor")
+                            else {"window_start": sub.get("since")})})
             for name, sub in _selected_sources(root, source).items()},
             # `status` said 30/30 while the dry run said nothing of it (#1957).
             "daily_cap": daily_cap(root)}

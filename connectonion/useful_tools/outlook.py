@@ -60,6 +60,9 @@ from ..project import project_root
 from ._attachment_files import path_of_open_file
 from .outlook_folders import IMMUTABLE, METADATA, Mailbox, segment
 
+# Zero-width and combining-grapheme padding: shows as nothing, prints as garbage.
+_INVISIBLE = re.compile("[\u034f\u00ad\u180e\u200b-\u200f\u2060-\u2064\ufeff]")
+
 OUTLOOK_ATTACHMENT_LIMIT = 3_000_000
 
 
@@ -239,6 +242,13 @@ class Outlook:
             return {}
         return response.json()
 
+    @staticmethod
+    def _visible(text: str) -> str:
+        """The preview a person can read. Marketing mail pads its preheader with
+        invisible characters so a client shows only the subject; printed as-is
+        they make a preview line of nothing (#3860)."""
+        return " ".join(_INVISIBLE.sub("", text or "").split())
+
     def _email_dicts(self, messages: list) -> list:
         """Convert raw Graph messages into plain email dicts."""
         return [{
@@ -248,7 +258,7 @@ class Outlook:
             'from_name': msg.get('from', {}).get('emailAddress', {}).get('name', ''),
             'subject': msg.get('subject', 'No Subject'),
             'date': msg.get('receivedDateTime', 'Unknown'),
-            'snippet': msg.get('bodyPreview', '')[:100],
+            'snippet': self._visible(msg.get('bodyPreview', ''))[:100],
             'unread': not msg.get('isRead', True)
         } for msg in messages]
 
@@ -264,7 +274,8 @@ class Outlook:
             output.append(f"{i}. {status} From: {from_display}")
             output.append(f"   Subject: {email['subject']}")
             output.append(f"   Date: {email['date']}")
-            output.append(f"   Preview: {email['snippet']}...")
+            if email['snippet']:
+                output.append(f"   Preview: {email['snippet']}...")
             output.append(f"   ID: {email['id']}\n")
 
         return "\n".join(output)

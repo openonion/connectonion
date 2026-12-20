@@ -935,8 +935,16 @@ def handle_chats(name: str) -> None:
         print_tip(f"Next: co {name} listen")
         return
     saved = _saved_names(name)
+    # A group row showed only its id (#2971); the name comes from the last `group ls`.
+    if name == "whatsapp":
+        from .whatsapp_commands import group_names
+        titles = group_names()
+    else:
+        titles = {}
     for row in rows:
         who = saved(row["last_sender"]) or row["last_sender_name"] or row["last_sender"]
+        if titles.get(row["chat"]):
+            who = f"{titles[row['chat']]}: {who}"
         text = " ".join(str(row["last_text"]).split())[:60]
         # Plain print, not Rich: Rich expands \t into spaces, and `cut -f1` has
         # to give the chat id — the one thing every other verb needs and nothing
@@ -944,6 +952,8 @@ def handle_chats(name: str) -> None:
         kind = row.get("chat_type") or ("group" if row["group"] else "direct")
         print(f"{row['chat']}\t{kind}\t"
               f"{row['messages']}\t{row['mentioned']}\t{row['last_at']}\t{who}\t{text}")
+    if name == "whatsapp" and not titles and any(row["group"] for row in rows):
+        print_tip("Groups show as ids until co whatsapp group ls has named them once.")
     print_tip(f"Next: co {name} log --chat <id>")
 
 
