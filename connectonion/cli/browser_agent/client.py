@@ -983,7 +983,7 @@ def _request_with_identity(
                 "Browser closed, but its daemon did not stop within 15 seconds — "
                 "try again"
             )
-        return 0, payload
+        return 0, _with_older_daemon_note(line, 0, payload)
     # A warm daemon reached the launcher and found no browser. The cold-start
     # provisioning above was skipped because the connect succeeded, so without
     # this every page command on this box fails identically forever. The daemon's
@@ -1010,6 +1010,21 @@ def _request_with_identity(
             )
 
     return code, payload
+
+
+def _with_older_daemon_note(line: str, code: int, payload):
+    """Say so when `status` came from a daemon older than its own staleness check.
+
+    A daemon started before 1.9.9a1 prints no `Daemon:` line, no profile
+    directory and no PID, and cannot say it is out of date; `status` then
+    looked like #3622 was never fixed, from a daemon that had run for five days.
+    """
+    if code != 0 or not isinstance(payload, str) or line.split()[:1] != ["status"] or "Daemon: pid" in payload:
+        return payload
+    return (payload.rstrip("\n") + "\n\nThis browser daemon predates ConnectOnion 1.9.9a1, so this "
+            "status leaves out its version, profile directory and PID.\n"
+            "Next: co browser close when nobody is using it   (the next command starts one on the installed co; "
+            "logins are kept in the profile)")
 
 
 def _answer_while_alive(receive, conn, deadline: float, *, alive):

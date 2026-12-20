@@ -1425,7 +1425,25 @@ class CodexAppServer:
 
     def refresh_account(self, timeout=60):
         """Let Codex refresh its managed auth without exposing credentials."""
-        return self.request("account/read", {"refreshToken": True}, timeout=timeout)
+        # A REM worker may wake before its workspace route is ready. Account
+        # discovery happens before thread/start or resume, so no turn is replayed.
+        delays = iter((2, 6, 15) if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1" else ())
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                return self.request("account/read", {"refreshToken": True}, timeout=timeout)
+            except RuntimeError as error:
+                delay = next(delays, None)
+                if delay is None or not any(message in str(error).lower() for message in (
+                    "workspace routing discovery failed", "workspace routing discovery timed out"
+                )):
+                    raise
+                if self.cancelled() or deadline - time.monotonic() <= delay:
+                    raise
+                time.sleep(delay)
+                if self.cancelled():
+                    raise
+                timeout = _remaining(deadline)
 
     def start_thread(
         self,

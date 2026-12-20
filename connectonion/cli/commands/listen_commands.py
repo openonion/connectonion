@@ -935,8 +935,16 @@ def handle_chats(name: str) -> None:
         print_tip(f"Next: co {name} listen")
         return
     saved = _saved_names(name)
+    # A group row showed only its id (#2971); the name comes from the last `group ls`.
+    if name == "whatsapp":
+        from .whatsapp_commands import group_names
+        titles = group_names()
+    else:
+        titles = {}
     for row in rows:
         who = saved(row["last_sender"]) or row["last_sender_name"] or row["last_sender"]
+        if titles.get(row["chat"]):
+            who = f"{titles[row['chat']]}: {who}"
         text = " ".join(str(row["last_text"]).split())[:60]
         # Plain print, not Rich: Rich expands \t into spaces, and `cut -f1` has
         # to give the chat id — the one thing every other verb needs and nothing
@@ -944,6 +952,8 @@ def handle_chats(name: str) -> None:
         kind = row.get("chat_type") or ("group" if row["group"] else "direct")
         print(f"{row['chat']}\t{kind}\t"
               f"{row['messages']}\t{row['mentioned']}\t{row['last_at']}\t{who}\t{text}")
+    if name == "whatsapp" and not titles and any(row["group"] for row in rows):
+        print_tip("Groups show as ids until co whatsapp group ls has named them once.")
     print_tip(f"Next: co {name} log --chat <id>")
 
 
@@ -1020,10 +1030,15 @@ def _caller_gate(p, name: str):
 
 
 def handle_consume(name: str, command: List[str], once: bool = False, workers: int = 1,
-                   context: int = 0) -> None:
+                   context: int = 0, no_reply: bool = False) -> None:
     """For each message: run COMMAND with the message on stdin, send its
-    stdout back as the reply. Empty stdout or a non-zero exit sends nothing."""
+    stdout back as the reply. Empty stdout or a non-zero exit sends nothing.
+
+    `no_reply`: the command's stdout is printed here instead of sent, and the
+    message is not marked in the chat. Always so for a read-only provider
+    (GitHub), which has nowhere it may post an answer."""
     p = _configured(name)
+    no_reply = no_reply or bool(getattr(p, "read_only", False))
     inbox = Inbox(name)
     if not command or shutil.which(command[0]) is None:
         # Found out now, before a message is taken. A typo used to claim the
@@ -1074,7 +1089,8 @@ def handle_consume(name: str, command: List[str], once: bool = False, workers: i
         # one the chat cannot currently distinguish from the bot being down.
         # Marking after it would light up for the millisecond before the reply
         # lands, which is the same as not marking at all.
-        _mark_answering(p, inbox, message)
+        if not no_reply:
+            _mark_answering(p, inbox, message)
         run = subprocess.run(command, input=_with_context(inbox, message, context) + "\n",
                              capture_output=True, text=True, env=env,
                              # UTF-8 both ways, not the locale: on Windows that is
@@ -1087,6 +1103,14 @@ def handle_consume(name: str, command: List[str], once: bool = False, workers: i
         # 0 with nothing to say returns, because silence is an answer.
         if run.returncode != 0:
             failed(message, f"command exited {run.returncode}: {run.stderr.strip()[:500]}")
+        if no_reply:
+            # Local: what the command said stays on this terminal, and the
+            # message is finished by the exit code alone.
+            sys.stdout.write(run.stdout)
+            sys.stdout.flush()
+            sys.stderr.write(run.stderr)
+            inbox.log(f"consume: {message.id} handled locally; no reply sent")
+            return
         if not run.stdout.strip():
             inbox.log(f"consume: nothing to say for {message.id}")
             return

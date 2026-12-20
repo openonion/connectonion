@@ -704,6 +704,29 @@ Codex usage floor the slot starts no page, as before.
 does not add another slot. In-session `next` / `submit` keeps handing single
 tasks to the session's model and never deepens.
 
+If a mailbox disconnects during a TLS exchange while listing correspondents,
+REM records the network failure and continues with available sources. In
+`co rem catchup --nights 3`, a mailbox put aside on night one can be tried
+again on night two. Each night lists deferred mailboxes and their reasons
+(`mailboxes_deferred` in JSON). Three nights is an upper bound. Catchup can
+stop earlier if a night produces nothing, a weekly limit applies, or the
+runner fails. Page retry times and weekly budgets still use real time.
+
+When a Codex worker cannot discover its workspace, REM retries the account
+check up to three times within the original timeout, before the turn starts.
+Authentication denials still stop the run. If discovery keeps failing, the
+unfinished task stays available for `co rem exec` once connectivity returns.
+
+After the final task of a source batch, REM saves its progress even if
+the task used the night's last call. A new night can also finish saving
+a completed batch from an interrupted run. Unfinished or abandoned batches
+stay eligible for another read.
+
+The WeChat count (`wechat` per night and in the JSON totals) counts newly
+checkpointed message IDs. A batch can advance without a page edit, so these
+messages count as progress even when no page changed. The count alone does
+not tell you how many pages cite the messages.
+
 Every stage gets its share of a night, so one long queue cannot keep the
 later stages from running (owner, 2026-11-16: a queue of 333 investigations
 against a weekly budget for 60 to 90 left Abstract and Deepen at 0 after eight

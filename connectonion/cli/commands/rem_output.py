@@ -589,14 +589,21 @@ def doctor_board(checks: list) -> str:
     home = str(Path.home())
     names = [DOCTOR_NAMES.get(row['check'], row['check']) for row in checks]
     width = min(26, 4 + max((len(name) for name in names), default=0) + 2)
-    failed = [row for row in checks if not row['ok']]
-    verdict = (style.ok('every check passes') if not failed else
-               style.warn(f"{len(failed)} of {len(checks)} checks need a fix"))
+    # Page findings are the notebook's content, not its setup: 32 of them read as
+    # "32 of 48 checks need a fix" on a machine whose setup was fine (#3864).
+    setup = [row for row in checks if not row.get('page')]
+    failed = [row for row in setup if row['ok'] is False]
+    pages = sum(1 for row in checks if row.get('page'))
+    verdict = (style.ok('setup: every check passes') if not failed else
+               style.warn(f"setup: {len(failed)} of {len(setup)} checks need a fix"))
+    if pages:
+        verdict += ' · ' + style.warn(f"{pages} notebook pages to review")
     lines = [style.heading('co rem doctor') + ' · ' + verdict, '']
     for name, row in zip(names, checks):
-        mark = style.ok(rem_look.FINE) if row['ok'] else style.warn(rem_look.BROKEN)
+        mark = (style.muted('·') if row['ok'] is None else
+                style.ok(rem_look.FINE) if row['ok'] else style.warn(rem_look.BROKEN))
         detail = printable(str(row['detail'])).replace(home, '~')
         lines.append(f"  {mark} {name}" + ' ' * max(1, width - 4 - len(name)) + highlight(detail))
-        if not row['ok'] and row.get('fix'):
+        if row['ok'] is False and row.get('fix'):
             lines.append(' ' * width + style.muted(rem_look.FIX) + ' ' + style.command(row['fix']))
     return '\n'.join([*lines, ''])

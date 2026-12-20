@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "connectonion"
-version = "1.9.9a4"
+version = "1.9.9a5"
 description = "Connect your AI agent to Gmail, a real browser and your files, one command each. The agent CLI harness."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -113,6 +113,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+asr = ["sherpa-onnx>=2.0.4,<3", "numpy>=1.26"]
 # The paid browser's driver. An extra rather than a dependency: most people run
 # the free engine, and installing a commercial client for all of them to serve
 # the few would be the wrong default. `co browser --engine wtf` installs it on
