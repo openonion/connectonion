@@ -688,7 +688,7 @@ def merge_duplicate_definitions(text: str) -> str:
     for line, shown in zip(lines, section[1].splitlines(keepends=True)):
         match = re.match(r'^[ \t]*(?:- )?\[(W?\d+)\][ \t]*:?[ \t]+(.+)', shown)
         if match:
-            source = re.split(r'\s+[—–]\s+', match[2].strip(), 1)[0].strip('`')
+            source = re.split(r'\s+[—–]\s+', match[2].strip(), maxsplit=1)[0].strip('`')
             key = match[1], source
             if key in seen:
                 continue
@@ -1104,7 +1104,7 @@ def archived(root: Path, source: str) -> bool:
 def _archived_sources(root: Path | None, definitions) -> set[str]:
     if root is None:
         return set()
-    ids = {re.split(r'\s+[—–]\s+', value.strip(), 1)[0] for _, value in definitions}
+    ids = {re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0] for _, value in definitions}
     return {source for source in ids if archived(root, source)}
 
 
@@ -1157,7 +1157,7 @@ def _identifiable(value: str, *, known, record, original, old_sources, items, pa
         return False
     if record.startswith('projects/') and value.strip().startswith(('file:', 'git:')):
         from .project_pages import live_source_snapshot
-        source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+        source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
         return value.strip() in old_sources or live_source_snapshot(original, source) is not None
     if _pinned_file(value):
         return True
@@ -1182,7 +1182,7 @@ def _material(value: str, *, known, record, original, old_sources, items) -> boo
     """Does this Sources entry name something about the subject, not the run's own context?"""
     if record.startswith('projects/') and value.strip().startswith(('file:', 'git:')):
         from .project_pages import live_source_snapshot
-        source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+        source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
         return value.strip() in old_sources or live_source_snapshot(original, source) is not None
     if '.state/map.json' in value or 'Enumeration metadata' in value:
         return False
@@ -1607,7 +1607,7 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
         from .project_pages import live_source_snapshot
         carried = original.partition('\n## Sources\n')[2]
         for _, value in definitions:
-            source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+            source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
             if source.startswith(('file:', 'git:')) and value.strip() not in carried:
                 if live_source_snapshot(original, source):
                     known.add(source)
