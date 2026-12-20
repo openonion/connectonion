@@ -1222,3 +1222,37 @@ def test_a_bots_memory_is_edited_from_its_profile(host, monkeypatch):
     assert post(action="forget", bot="bots/research", number=1) == (200, {"memory": []})
     assert post(action="forget", bot="bots/research", number="1")[0] == 409
     reader.owner_changed.assert_not_called()
+
+
+def test_separate_runtime_prewarm_keeps_running_host_snapshot_and_work(host, cache, monkeypatch, tmp_path):
+    root = host.root
+    saved = reader._reader_install()
+    version = [0, 0, *saved]
+
+    def publish(label):
+        reader._publish(root, {"full": ({"data.json": label}, "", 0)}, version)
+
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "host"))
+    publish("host")
+    own = reader.page_path(root, "data.json")
+    signals = [reader._cached(root, name) for name in ("owner", "bot-host.json", "file.html")]
+    pending = reader._cached(root, "pending-full")
+    pending.write_text("requested")
+    reader._cached(root, "failed.json").write_text("{}")
+    with monkeypatch.context() as cli:
+        cli.setattr(sys, "prefix", str(tmp_path / "cli"))
+        assert not reader.page_path(root, "data.json")
+        assert not reader._cached(root, "pending-full").exists()
+        assert not reader._cached(root, "failed.json").exists()
+        assert signals == [reader._cached(root, name) for name in ("owner", "bot-host.json", "file.html")]
+        for i in range(3):
+            publish(f"cli-{i}")
+        other = reader.page_path(root, "data.json")
+        assert other.read_text() == "cli-2"
+    assert reader.page_path(root, "data.json") == own
+    assert own.read_text() == "host"
+    assert pending.is_file()
+    for i in range(3):
+        publish(f"host-{i}")
+    assert other.read_text() == "cli-2"
+    assert not own.exists()
