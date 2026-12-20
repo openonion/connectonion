@@ -54,3 +54,11 @@ Approval is the owner's action, not a device's. The owner can approve on any dev
 ## Review
 
 Look at every card in To Do. Does it need the owner's approval, decision or collaboration right now? If the Bot could finish it alone, it belongs in the Bot's conversation.
+
+### Signed conversation reads
+
+An owner may pass message_cursor on WIKI_READ bot_session. Start with an
+empty string. Only when the supplied cursor identifies an exact prefix of
+the current visible messages for this Bot does the response include after
+and just the suffix. Otherwise replace the full transcript. Events, status
+and other metadata are always current. Omit the field for legacy full reads.
