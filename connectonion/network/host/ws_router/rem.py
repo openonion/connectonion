@@ -245,7 +245,7 @@ async def handle_rem_answer(data, send_msg, conn, routes):
     if data.get("type") == "REM_BOT_PROFILE" and data.get("request_id") == request:
         from ....rem.bots import owner_profile
         try:
-            result = await asyncio.to_thread(owner_profile, root, data.get("bot"), data.get("edit"))
+            result = await asyncio.to_thread(owner_profile, root, data.get("bot"), data.get("edit"), routes=routes)
         except (RemError, OSError, ValueError):
             return await send_msg({**reply, "error": "Reload Bot settings"})
         await send_msg({**reply, "ok": True, "result": result})
