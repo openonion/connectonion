@@ -177,6 +177,12 @@ def with_files(root: Path, text: str, raw: str | None) -> str:
 
 
 def display(text: str) -> str:
+    header, sep, reply = text.partition("\nReply: ")
+    if sep and re.fullmatch(r'REM decision t-[0-9A-Z]{26}#q[0-9]+ \{.*\}', header):
+        return reply
+    body, sep, tail = text.rpartition("\nREM Task ")
+    if body and sep and re.fullmatch(r"t-[0-9A-Z]{26} · bots/[a-z0-9]+(?:-[a-z0-9]+)*", tail):
+        return body
     body, sep, tail = text.rpartition(MARK)
     if sep:
         try:

@@ -263,10 +263,14 @@ def session_view(record, running=False) -> dict:
     each run's steps beside the reply they led to; the system prompt and internal reminders stay out."""
     session = (record.session if record else None) or {}
     from .bot_files import visible
+    from .work import display
     messages = [{"role": m["role"], "text": m["content"], **({"files": files} if (files := visible(m)) else {})}
                 for m in session.get("messages", [])
                 if m.get("role") in ("user", "assistant") and not m.get("internal")
                 and isinstance(m.get("content"), str) and m["content"].strip()]
+    for message in messages:
+        if message["role"] == "user":
+            message["text"] = display(message["text"])
     steps = {}
     for event in session.get("trace", []):
         if event.get("type") == "provider_invocation" and event.get("invocationId"):

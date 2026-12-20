@@ -132,3 +132,14 @@ def test_interrupted_batch_is_removed(tmp_path, monkeypatch):
         work.with_files(tmp_path, "Review", json.dumps([
             dict(name=name, data="YQ==") for name in ("one", "two")]))
     assert not list(next(tmp_path.rglob("chat-files")).iterdir())
+
+
+def test_bot_session_hides_routing_but_keeps_owner_text():
+    from types import SimpleNamespace
+    from connectonion.rem import bots
+    task = "t-" + "A" * 26
+    header = f'REM decision {task}#q1 {{"title": "Ship", "question": "Day?"}}'
+    raw = [f"Review\nREM Task {task} · bots/code", header + "\nReply: Tue", "REM Task notes"]
+    record = SimpleNamespace(session={"messages": [{"role": "user", "content": s} for s in raw]})
+    assert [m["text"] for m in bots.session_view(record)["messages"]] == ["Review", "Tue", "REM Task notes"]
+    assert record.session["messages"][1]["content"] == raw[1]

@@ -431,10 +431,6 @@ def bot_conversation(routes, bot: str) -> dict:
     from ...rem import todo
     view = _bot_view(routes, bot)
     root = routes["rem_root"]
-    from ...rem.work import display
-    for message in view["messages"]:
-        if message["role"] == "user":
-            message["text"] = display(message["text"])
     return {**view, "events": todo.bot_events(root, bot), "bot": bot}
 
 
