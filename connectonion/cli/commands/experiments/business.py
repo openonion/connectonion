@@ -180,5 +180,5 @@ def ticket_reply(
 ):
     """Creates an internal ticket note, or Sends a public reply with --public, only with --yes."""
     body = {"ticket": {"comment": {"body": text_file(input_file), "public": public}}}
-    if mutation(yes, "Reply to Zendesk ticket", body):
+    if mutation(yes, "Reply to Zendesk ticket", body, {"ticket": ticket, "public": public}):
         emit(zendesk(f"tickets/{segment(ticket)}.json", method="PUT", body=body))

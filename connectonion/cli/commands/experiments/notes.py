@@ -67,7 +67,7 @@ def create_records(
 ):
     """Creates records using Airtable's request body only with --yes (up to 10 records)."""
     body = json_file(input_file)
-    if mutation(yes, "Create Airtable records", body):
+    if mutation(yes, "Create Airtable records", body, {"base": base, "table": table}):
         emit(airtable(f"{segment(base)}/{segment(table)}", method="POST", body=body))
 
 
@@ -82,5 +82,5 @@ def update_records(
 ):
     """Changes record fields using Airtable's request body only with --yes (up to 10 records)."""
     body = json_file(input_file)
-    if mutation(yes, "Update Airtable records", body):
+    if mutation(yes, "Update Airtable records", body, {"base": base, "table": table}):
         emit(airtable(f"{segment(base)}/{segment(table)}", method="PATCH", body=body))

@@ -67,7 +67,7 @@ def todoist_complete(
     yes: bool = typer.Option(False, help="Close the task; otherwise preview"),
 ):
     """Changes a task to completed only with --yes."""
-    if mutation(yes, "Complete Todoist task", {"id": task}):
+    if mutation(yes, "Complete Todoist task", {}, {"task": task}):
         emit(todoist(f"tasks/{segment(task)}/close", method="POST"))
 
 
@@ -109,7 +109,7 @@ def card_move(
 ):
     """Changes a card's list only with --yes."""
     body = {"idList": list_id}
-    if mutation(yes, "Move Trello card", body):
+    if mutation(yes, "Move Trello card", body, {"card": card}):
         emit(trello(f"cards/{segment(card)}", method="PUT", body=body))
 
 

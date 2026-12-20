@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 import httpx
 import typer
 
-from .api import ExperimentError, cached_token, emit, group, key, mutation, request, segment
+from .api import ExperimentError, cache_name, emit, group, key, mutation, request, segment, with_cached_token
 
 bluesky_app = group(
     "bluesky",
@@ -113,12 +113,15 @@ def mastodon_post(
 
 
 def _reddit(path: str, **kwargs):
-    token = cached_token("reddit", lambda: request(
+    username = key("REDDIT_USERNAME")
+    fetch = lambda: request(  # noqa: E731
         "https://www.reddit.com/api/v1/access_token", method="POST",
-        form={"grant_type": "password", "username": key("REDDIT_USERNAME"), "password": key("REDDIT_PASSWORD")},
+        form={"grant_type": "password", "username": username, "password": key("REDDIT_PASSWORD")},
         auth=httpx.BasicAuth(key("REDDIT_CLIENT_ID"), key("REDDIT_CLIENT_SECRET")),
-        headers={"User-Agent": USER_AGENT}))
-    return request(f"https://oauth.reddit.com/{path}", token=token, headers={"User-Agent": USER_AGENT}, **kwargs)
+        headers={"User-Agent": USER_AGENT})
+    reads = kwargs.get("method", "GET") == "GET"
+    return with_cached_token(cache_name("reddit", username), fetch, lambda token: request(
+        f"https://oauth.reddit.com/{path}", token=token, headers={"User-Agent": USER_AGENT}, **kwargs), retry=reads)
 
 
 @reddit_app.command("whoami", epilog="Example: co reddit whoami")
@@ -141,7 +144,13 @@ def reddit_post(
     form = {"sr": subreddit.removeprefix("r/"), "title": title, "kind": "self" if text else "link",
             "api_type": "json", **({"text": text} if text else {"url": url})}
     if mutation(yes, "Submit Reddit post", form):
-        emit(_reddit("api/submit", method="POST", form=form))
+        answer = _reddit("api/submit", method="POST", form=form)
+        # Reddit answers a refused post with HTTP 200 and the reasons in json.errors.
+        refused = ((answer.get("json") or {}).get("errors") or []) if isinstance(answer, dict) else []
+        if refused:
+            reasons = "; ".join(" ".join(str(part) for part in error if part) for error in refused)[:300]
+            raise ExperimentError(f"Reddit did not post it: {reasons}. Nothing was published.")
+        emit(answer)
 
 
 LINKEDIN_VERSION = "202511"

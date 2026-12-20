@@ -16,6 +16,23 @@ ISSUES = "https://github.com/openonion/connectonion/issues"
 class ExperimentError(ValueError):
     """A provider failure without response bodies, URLs or credentials."""
 
+    def __init__(self, message: str, status: int = None):
+        super().__init__(message)
+        self.status = status
+
+
+# What each HTTP status usually means for a person holding their own account,
+# and what to try. The provider's own one-line reason follows when it sent one.
+STATUS_HINTS = {
+    400: "The provider rejected the request; check the IDs and input you gave.",
+    401: "The saved credential was refused: it is wrong, expired or revoked.",
+    403: "The account or credential lacks permission for this, or the API is not enabled for it.",
+    404: "Not found: check the ID, or whether this account can see it.",
+    409: "The provider reported a conflict with the item's current state.",
+    422: "The provider rejected the input; check the fields you sent.",
+    429: "The provider is rate limiting this account; wait a minute and run it again.",
+}
+
 
 def key(name: str) -> str:
     from ....environment import load_environment, setting
@@ -25,6 +42,62 @@ def key(name: str) -> str:
     if not value:
         raise ExperimentError(f"{name} is missing. Next: co env set {name} <value> --secret")
     return value
+
+
+def _group_help() -> str:
+    """'co <group> --help' for the command being run, so an error names where the setup line is."""
+    try:
+        import click
+
+        words = click.get_current_context().command_path.split()
+    except RuntimeError:
+        return "co --help"
+    return " ".join(words[:2]) + " --help"
+
+
+def provider_reason(response, secrets) -> str:
+    """The provider's own short error message, never its whole body, with known secrets removed."""
+    try:
+        data = response.json()
+    except ValueError:
+        return ""
+    candidates = []
+    if isinstance(data, dict):
+        error = data.get("error")
+        if isinstance(error, dict):
+            candidates += [error.get("message"), error.get("code")]
+        candidates += [data.get("message"), data.get("error_description"), data.get("err"), data.get("detail"),
+                       data.get("description"), error if isinstance(error, str) else None]
+        errors = data.get("errors")
+        if isinstance(errors, list) and errors and isinstance(errors[0], dict):
+            candidates += [errors[0].get("message"), errors[0].get("detail"), errors[0].get("title")]
+    reason = next((str(value) for value in candidates if value), "")
+    reason = " ".join(reason.split())[:300]
+    for secret in secrets:
+        if secret and len(secret) >= 4:
+            reason = reason.replace(secret, "[redacted]")
+    return reason
+
+
+def _secrets(url, token, params, headers, auth, form) -> list:
+    """Every credential-shaped value this request carried, to keep it out of an error line."""
+    from urllib.parse import parse_qsl
+
+    values = [token] + [value for _, value in parse_qsl(urlparse(url).query)]
+    values += [str(value) for value in (params or {}).values() if value is not None]
+    values += [str(value) for value in (headers or {}).values()]
+    values += [str(value) for value in (form or {}).values()] if isinstance(form, dict) else []
+    if auth is not None:
+        values += [getattr(auth, "_auth_header", "")]
+        raw = getattr(auth, "_auth_header", "")
+        if raw.startswith("Basic "):
+            import base64
+
+            try:
+                values += base64.b64decode(raw[6:]).decode("utf-8", "replace").split(":", 1)
+            except ValueError:
+                pass
+    return [value for value in values if value]
 
 
 def segment(value: str) -> str:
@@ -75,14 +148,64 @@ def request(url: str, *, token: str = None, method: str = "GET", body=None, para
     extra = {"data": form} if form is not None else {"json": body}
     response = httpx.request(method, url, headers=headers, params=params, auth=auth, timeout=30, **extra)
     if not response.is_success:
+        status = response.status_code
+        hint = STATUS_HINTS.get(status, "Check account access, granted permissions and API enablement.")
+        reason = provider_reason(response, _secrets(url, token, params, headers, auth, form))
+        said = f" The provider said: {reason}" if reason else ""
+        retry = "" if method == "GET" else " Inspect provider state before retrying a write."
         raise ExperimentError(
-            f"Experimental API request failed (HTTP {response.status_code}). "
-            "Check account access, granted permissions and API enablement. "
-            "Inspect provider state before retrying a write."
+            f"Experimental API request failed (HTTP {status}). {hint}{said}{retry}\nNext: {_group_help()}",
+            status=status,
         )
     if raw:
         return response.text
     return response.json() if response.content else {"status": response.status_code}
+
+
+def _token_cache():
+    from ....environment import global_config_dir
+
+    path = global_config_dir() / "experimental-tokens.json"
+    try:
+        return path, json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return path, {}
+
+
+def _save_token_cache(path, saved) -> None:
+    import os
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(saved, handle)
+    os.chmod(path, 0o600)  # an older file keeps its mode through O_CREAT
+
+
+def cache_name(provider: str, client_id: str) -> str:
+    """One cache entry per credential, so switching accounts never reuses the old account's token."""
+    import hashlib
+
+    return f"{provider}:{hashlib.sha256(client_id.encode()).hexdigest()[:12]}"
+
+
+def forget_token(name: str) -> None:
+    path, saved = _token_cache()
+    if saved.pop(name, None) is not None:
+        _save_token_cache(path, saved)
+
+
+def with_cached_token(name: str, fetch, call, retry: bool):
+    """call(token); on 401 the cached token is dropped, and a read runs once more with a new one."""
+    try:
+        return call(cached_token(name, fetch))
+    except ExperimentError as error:
+        if error.status != 401:
+            raise
+        forget_token(name)
+        if not retry:
+            raise
+        return call(cached_token(name, fetch))
 
 
 def cached_token(name: str, fetch) -> str:
@@ -93,16 +216,9 @@ def cached_token(name: str, fetch) -> str:
     out. fetch() returns the provider's token JSON with access_token and
     expires_in. The cache is one 0600 file in co's global folder.
     """
-    import os
     import time
 
-    from ....environment import global_config_dir
-
-    path = global_config_dir() / "experimental-tokens.json"
-    try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        saved = {}
+    path, saved = _token_cache()
     entry = saved.get(name) or {}
     if entry.get("access_token") and entry.get("expires_at", 0) > time.time() + 300:
         return entry["access_token"]
@@ -111,18 +227,32 @@ def cached_token(name: str, fetch) -> str:
         raise ExperimentError(f"{name}: the token endpoint returned no access_token. Check the client ID and secret.")
     saved[name] = {"access_token": answer["access_token"],
                    "expires_at": time.time() + float(answer.get("expires_in") or 3600)}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        json.dump(saved, handle)
+    _save_token_cache(path, saved)
     return answer["access_token"]
 
 
-def google(url: str, **kwargs):
+def require_scopes(provider: str, any_of: tuple, missing: str) -> None:
+    """Stop before the request when the saved sign-in lists its permissions and none of these is there.
+
+    A record with no saved scope list (older sign-ins) is let through; the
+    provider then answers for itself.
+    """
+    from ....provider_credentials import resolve_provider_credentials
+
+    scopes = resolve_provider_credentials(provider).scopes
+    if scopes and not scopes.intersection(any_of):
+        raise ExperimentError(f"{missing} Report it if you need this: {ISSUES}")
+
+
+def google(url: str, *, need: tuple = None, missing: str = "", **kwargs):
+    if need:
+        require_scopes("google", need, missing)
     return request(url, token=oauth_token("google"), **kwargs)
 
 
-def graph(path: str, **kwargs):
+def graph(path: str, *, need: tuple = None, missing: str = "", **kwargs):
+    if need:
+        require_scopes("microsoft", need, missing)
     return request("https://graph.microsoft.com/v1.0/" + path, token=oauth_token("microsoft"), **kwargs)
 
 
@@ -138,20 +268,35 @@ def hosted(name: str, suffix: str) -> str:
 
 
 def text_file(path: str) -> str:
-    return sys.stdin.read() if path == "-" else Path(path).expanduser().read_text(encoding="utf-8")
+    if path == "-":
+        return sys.stdin.read()
+    try:
+        return Path(path).expanduser().read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ExperimentError(f"--input-file {path}: no such file. Next: check the path, or use - to read stdin")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ExperimentError(f"--input-file {path}: cannot read it as UTF-8 text ({type(error).__name__}).")
 
 
 def json_file(path: str):
-    return json.loads(text_file(path))
+    text = text_file(path)
+    try:
+        return json.loads(text)
+    except ValueError as error:
+        raise ExperimentError(f"--input-file {path} is not valid JSON: {error}. Next: {_group_help()}")
 
 
 def emit(data) -> None:
     print(json.dumps(data, ensure_ascii=False))
 
 
-def mutation(yes: bool, operation: str, body) -> bool:
+def mutation(yes: bool, operation: str, body, target: dict = None) -> bool:
+    """Print what --yes would do, naming the item it acts on, and return whether to do it."""
     if not yes:
-        emit({"preview": operation, "body": body, "next": "Repeat the same command with --yes to apply."})
+        preview = {"preview": operation}
+        if target:
+            preview["target"] = target
+        emit({**preview, "body": body, "next": "Repeat the same command with --yes to apply."})
     return yes
 
 

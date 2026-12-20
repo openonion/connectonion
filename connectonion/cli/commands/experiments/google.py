@@ -14,6 +14,14 @@ DOCS = "https://docs.googleapis.com/v1/documents"
 SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
 SLIDES = "https://slides.googleapis.com/v1/presentations"
 FORMS = "https://forms.googleapis.com/v1/forms"
+# Writes need full Drive access; an older read-only grant reads but cannot write.
+WRITE = {"need": ("drive", "documents", "presentations", "forms.body"),
+         "missing": "Your Google sign-in has read-only Drive access, so it cannot create or change files. "
+                    "Next: co auth google."}
+TASKS_SCOPE = {"need": ("tasks", "tasks.readonly"),
+               "missing": "Your Google sign-in does not include Google Tasks (the tasks permission), "
+                          "and co auth google does not ask for it yet."}
+TASKS_WRITE = {"need": ("tasks",), "missing": TASKS_SCOPE["missing"]}
 
 
 def register_listing(app: typer.Typer, name: str, mime: str):
@@ -64,7 +72,7 @@ def docs_create(
     """Creates an empty document only with --yes; returns its documentId."""
     body = {"title": title}
     if mutation(yes, "Create Google Doc", body):
-        emit(google(DOCS, method="POST", body=body))
+        emit(google(DOCS, method="POST", body=body, **WRITE))
 
 
 @gdocs_app.command("append", epilog="Example: co gdocs append <document-id> --input-file report.txt --yes")
@@ -75,8 +83,8 @@ def docs_append(
 ):
     """Changes a document by appending plain text to its first tab, only with --yes."""
     body = {"requests": [{"insertText": {"endOfSegmentLocation": {}, "text": text_file(input_file)}}]}
-    if mutation(yes, "Append to Google Doc", body):
-        emit(google(f"{DOCS}/{document_id(document)}:batchUpdate", method="POST", body=body))
+    if mutation(yes, "Append to Google Doc", body, {"document": document}):
+        emit(google(f"{DOCS}/{document_id(document)}:batchUpdate", method="POST", body=body, **WRITE))
 
 
 def values_body(input_file: str) -> dict:
@@ -100,7 +108,7 @@ def slides_create(
     """Creates an empty presentation only with --yes."""
     body = {"title": title}
     if mutation(yes, "Create Google Slides", body):
-        emit(google(SLIDES, method="POST", body=body))
+        emit(google(SLIDES, method="POST", body=body, **WRITE))
 
 
 @gslides_app.command("replace", epilog='Example: co gslides replace <presentation-id> "{{NAME}}" "Alice" --yes')
@@ -112,8 +120,8 @@ def slides_replace(
 ):
     """Changes matching text in every slide, case-sensitively, only with --yes."""
     body = {"requests": [{"replaceAllText": {"containsText": {"text": old, "matchCase": True}, "replaceText": new}}]}
-    if mutation(yes, "Replace Google Slides text", body):
-        emit(google(f"{SLIDES}/{document_id(document)}:batchUpdate", method="POST", body=body))
+    if mutation(yes, "Replace Google Slides text", body, {"presentation": document}):
+        emit(google(f"{SLIDES}/{document_id(document)}:batchUpdate", method="POST", body=body, **WRITE))
 
 
 @gforms_app.command("read", epilog="Example: co gforms read <form-id-or-url>")
@@ -139,7 +147,7 @@ def forms_create(
     """Creates an unpublished empty form only with --yes; add questions with update."""
     body = {"info": {"title": title}}
     if mutation(yes, "Create Google Form", body):
-        emit(google(FORMS, method="POST", params={"unpublished": "true"}, body=body))
+        emit(google(FORMS, method="POST", params={"unpublished": "true"}, body=body, **WRITE))
 
 
 @gforms_app.command("update", epilog="Example: co gforms update <form-id> --input-file questions.json --yes")
@@ -150,15 +158,15 @@ def forms_update(
 ):
     """Changes form questions/settings using the official batchUpdate body, only with --yes."""
     body = json_file(input_file)
-    if mutation(yes, "Update Google Form", body):
-        emit(google(f"{FORMS}/{document_id(document)}:batchUpdate", method="POST", body=body))
+    if mutation(yes, "Update Google Form", body, {"form": document}):
+        emit(google(f"{FORMS}/{document_id(document)}:batchUpdate", method="POST", body=body, **WRITE))
 
 
 TASKS = "https://tasks.googleapis.com/tasks/v1"
 gtasks_app = group(
     "gtasks",
     "Google Tasks: task lists, tasks, create and complete.",
-    "co auth google; the Google sign-in must grant the tasks permission (an older sign-in has only calendar)",
+    "co auth google, but its sign-in does not ask for the tasks permission yet, so this cannot work until it does",
     "lists",
 )
 
@@ -166,7 +174,7 @@ gtasks_app = group(
 @gtasks_app.command("lists", epilog="Example: co gtasks lists")
 def tasks_lists(page_token: Optional[str] = typer.Option(None, help="nextPageToken from the previous JSON response")):
     """Read your Google Tasks lists with full IDs. Read-only."""
-    emit(google(f"{TASKS}/users/@me/lists", params={"maxResults": 100, "pageToken": page_token}))
+    emit(google(f"{TASKS}/users/@me/lists", params={"maxResults": 100, "pageToken": page_token}, **TASKS_SCOPE))
 
 
 @gtasks_app.command("tasks", epilog="Example: co gtasks tasks <list-id>  |  co gtasks tasks @default --completed")
@@ -178,7 +186,7 @@ def tasks_tasks(
     """Read one page of tasks in a list. Read-only."""
     params = {"maxResults": 100, "pageToken": page_token, "showCompleted": str(completed).lower(),
               "showHidden": str(completed).lower()}
-    emit(google(f"{TASKS}/lists/{segment(task_list)}/tasks", params=params))
+    emit(google(f"{TASKS}/lists/{segment(task_list)}/tasks", params=params, **TASKS_SCOPE))
 
 
 @gtasks_app.command("create", epilog='Example: co gtasks create "Call the plumber" --due 2027-01-05 --yes')
@@ -195,8 +203,8 @@ def tasks_create(
         body["due"] = f"{due}T00:00:00.000Z"
     if notes:
         body["notes"] = notes
-    if mutation(yes, "Create Google task", body):
-        emit(google(f"{TASKS}/lists/{segment(task_list)}/tasks", method="POST", body=body))
+    if mutation(yes, "Create Google task", body, {"list": task_list}):
+        emit(google(f"{TASKS}/lists/{segment(task_list)}/tasks", method="POST", body=body, **TASKS_WRITE))
 
 
 @gtasks_app.command("complete", epilog="Example: co gtasks complete <task-id> --list <list-id> --yes")
@@ -207,5 +215,6 @@ def tasks_complete(
 ):
     """Changes a task to completed only with --yes."""
     body = {"status": "completed"}
-    if mutation(yes, "Complete Google task", {"id": task, **body}):
-        emit(google(f"{TASKS}/lists/{segment(task_list)}/tasks/{segment(task)}", method="PATCH", body=body))
+    if mutation(yes, "Complete Google task", body, {"list": task_list, "task": task}):
+        emit(google(f"{TASKS}/lists/{segment(task_list)}/tasks/{segment(task)}", method="PATCH", body=body,
+                    **TASKS_WRITE))
