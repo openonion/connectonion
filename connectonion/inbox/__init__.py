@@ -71,6 +71,10 @@ PROVIDERS = {
     # Only listen, receive, ls, log, done and check: co outlook keeps its own
     # send and reply, and its reply marks a listened message done.
     "outlook": ("connectonion.inbox.outlook", "Outlook", {}),
+    # macOS only: polls the local Messages database read-only and sends through
+    # the Messages app with osascript. Experimental, tested against a fake
+    # chat.db and a fake osascript, never a real Apple ID (#1919).
+    "imessage": ("connectonion.inbox.imessage", "IMessage", {}),
 }
 
 
