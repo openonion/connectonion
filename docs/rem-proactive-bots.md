@@ -70,3 +70,6 @@ target 64 KiB of UTF-8 JSON, allowing one larger message intact. When asking
 for older messages, include before equal to the current start. With a valid
 cursor, prepend earlier to the local window and append messages in the same
 operation. An invalidated cursor replaces the window without joining rows.
+
+After a long disconnect, if new messages exceed a page, send a replacement
+recent window. Earlier messages remain available by paging backwards.
