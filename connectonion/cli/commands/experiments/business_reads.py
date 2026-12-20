@@ -10,7 +10,7 @@ from typing import Optional
 
 import typer
 
-from .api import cached_token, emit, group, key, request, segment
+from .api import cache_name, emit, group, key, request, segment, with_cached_token
 
 hostaway_app = group(
     "hostaway",
@@ -37,28 +37,35 @@ XERO = "https://api.xero.com/api.xro/2.0"
 
 
 def _hostaway(path: str, **kwargs):
-    token = cached_token("hostaway", lambda: request(f"{HOSTAWAY}/accessTokens", method="POST", form={
-        "grant_type": "client_credentials", "client_id": key("HOSTAWAY_ACCOUNT_ID"),
-        "client_secret": key("HOSTAWAY_API_KEY"), "scope": "general"}))
-    return request(f"{HOSTAWAY}/{path}", token=token, **kwargs)
+    account = key("HOSTAWAY_ACCOUNT_ID")
+    fetch = lambda: request(f"{HOSTAWAY}/accessTokens", method="POST", form={  # noqa: E731
+        "grant_type": "client_credentials", "client_id": account,
+        "client_secret": key("HOSTAWAY_API_KEY"), "scope": "general"})
+    return with_cached_token(cache_name("hostaway", account), fetch,
+                             lambda token: request(f"{HOSTAWAY}/{path}", token=token, **kwargs), retry=True)
 
 
 def _guesty(path: str, **kwargs):
-    token = cached_token("guesty", lambda: request("https://open-api.guesty.com/oauth2/token", method="POST", form={
-        "grant_type": "client_credentials", "scope": "open-api", "client_id": key("GUESTY_CLIENT_ID"),
-        "client_secret": key("GUESTY_CLIENT_SECRET")}))
-    return request(f"{GUESTY}/{path}", token=token, **kwargs)
+    client = key("GUESTY_CLIENT_ID")
+    fetch = lambda: request("https://open-api.guesty.com/oauth2/token", method="POST", form={  # noqa: E731
+        "grant_type": "client_credentials", "scope": "open-api", "client_id": client,
+        "client_secret": key("GUESTY_CLIENT_SECRET")})
+    # No automatic second token on a 401: Guesty allows only a few token requests a day.
+    return with_cached_token(cache_name("guesty", client), fetch,
+                             lambda token: request(f"{GUESTY}/{path}", token=token, **kwargs), retry=False)
 
 
 def _xero(path: str, **kwargs):
     import httpx
 
-    token = cached_token("xero", lambda: request(
+    client = key("XERO_CLIENT_ID")
+    fetch = lambda: request(  # noqa: E731
         "https://identity.xero.com/connect/token", method="POST",
         form={"grant_type": "client_credentials",
               "scope": "accounting.invoices.read accounting.contacts.read accounting.reports.read"},
-        auth=httpx.BasicAuth(key("XERO_CLIENT_ID"), key("XERO_CLIENT_SECRET"))))
-    return request(f"{XERO}/{path}", token=token, headers={"Accept": "application/json"}, **kwargs)
+        auth=httpx.BasicAuth(client, key("XERO_CLIENT_SECRET")))
+    return with_cached_token(cache_name("xero", client), fetch, lambda token: request(
+        f"{XERO}/{path}", token=token, headers={"Accept": "application/json"}, **kwargs), retry=True)
 
 
 @hostaway_app.command("listings", epilog="Example: co hostaway listings -n 50")

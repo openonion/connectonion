@@ -18,16 +18,29 @@ MEET = "https://meet.googleapis.com/v2"
 meet_app = group(
     "meet",
     "Google Meet: conference records, their transcripts, and transcript text.",
-    "co auth google; the Google sign-in must grant meetings.space.readonly, and transcription must have been on",
+    "co auth google, but its sign-in does not ask for meetings.space.readonly yet, so this cannot work until it "
+    "does; transcription must also have been on",
     "records",
 )
 teams_meeting_app = group(
     "teams-meeting",
     "Microsoft Teams meetings: find a meeting, list its transcripts, print transcript text.",
-    "co auth microsoft with OnlineMeetings.Read and OnlineMeetingTranscript.Read.All (a work or school account; "
-    "tenant admin consent is often required), and transcription must have been on",
+    "co auth microsoft on a work or school account. find works with that sign-in; recent, transcripts and text "
+    "need OnlineMeetingTranscript.Read.All, which co auth microsoft leaves out because it needs an administrator's "
+    "consent, so they cannot work yet; transcription must also have been on",
     "recent",
 )
+
+
+MEET_SCOPE = {"need": ("meetings.space.readonly", "meetings.space.created"),
+              "missing": "Your Google sign-in does not include Google Meet records (meetings.space.readonly), "
+                         "and co auth google does not ask for it yet."}
+TRANSCRIPTS = {"need": ("OnlineMeetingTranscript.Read.All",),
+               "missing": "Reading Teams transcripts needs OnlineMeetingTranscript.Read.All, which co auth microsoft "
+                          "leaves out because it needs an administrator's consent."}
+MEETINGS = {"need": ("OnlineMeetings.Read", "OnlineMeetings.ReadWrite"),
+            "missing": "Your Microsoft sign-in does not include Teams meetings (OnlineMeetings.Read); the core "
+                       "sign-in leaves it out. Next: co auth microsoft"}
 
 
 def _record_name(value: str, kind: str) -> str:
@@ -45,19 +58,20 @@ def meet_records(
     page_token: Optional[str] = typer.Option(None, help="nextPageToken from the previous JSON response"),
 ):
     """Read your recent Meet conference records, newest first. Read-only."""
-    emit(google(f"{MEET}/conferenceRecords", params={"filter": filter_, "pageSize": limit, "pageToken": page_token}))
+    emit(google(f"{MEET}/conferenceRecords", params={"filter": filter_, "pageSize": limit, "pageToken": page_token},
+                **MEET_SCOPE))
 
 
 @meet_app.command("transcripts", epilog="Example: co meet transcripts conferenceRecords/<record-id>")
 def meet_transcripts(record: str = typer.Argument(..., help="Conference record name or ID from records")):
     """Read the transcripts of one conference record, including their Google Docs copy. Read-only."""
-    emit(google(f"{MEET}/{_record_name(record, 'conferenceRecords')}/transcripts"))
+    emit(google(f"{MEET}/{_record_name(record, 'conferenceRecords')}/transcripts", **MEET_SCOPE))
 
 
 def _meet_entries(transcript: str) -> list:
     entries, token = [], None
     while True:
-        page = google(f"{MEET}/{transcript}/entries", params={"pageSize": 100, "pageToken": token})
+        page = google(f"{MEET}/{transcript}/entries", params={"pageSize": 100, "pageToken": token}, **MEET_SCOPE)
         entries += page.get("transcriptEntries", [])
         token = page.get("nextPageToken")
         if not token:
@@ -67,7 +81,8 @@ def _meet_entries(transcript: str) -> list:
 def _meet_speakers(record: str) -> dict:
     names, token = {}, None
     while True:
-        page = google(f"{MEET}/{record}/participants", params={"pageSize": 100, "pageToken": token})
+        page = google(f"{MEET}/{record}/participants", params={"pageSize": 100, "pageToken": token},
+                      **MEET_SCOPE)
         for person in page.get("participants", []):
             who = person.get("signedinUser") or person.get("anonymousUser") or person.get("phoneUser") or {}
             names[person.get("name", "")] = who.get("displayName") or "Unknown speaker"
@@ -97,8 +112,8 @@ def meet_text(
 @teams_meeting_app.command("recent", epilog="Example: co teams-meeting recent")
 def teams_recent():
     """Read transcripts of meetings you organized, across meetings, newest available first. Read-only."""
-    me = graph("me", params={"$select": "id"})["id"]
-    emit(graph(f"me/onlineMeetings/getAllTranscripts(meetingOrganizerUserId='{segment(me)}')"))
+    me = graph("me", params={"$select": "id"}, **TRANSCRIPTS)["id"]
+    emit(graph(f"me/onlineMeetings/getAllTranscripts(meetingOrganizerUserId='{segment(me)}')", **TRANSCRIPTS))
 
 
 @teams_meeting_app.command("find", epilog="Example: co teams-meeting find 'https://teams.microsoft.com/l/meetup-join/...'")
@@ -107,13 +122,13 @@ def teams_find(join_url: str = typer.Argument(..., help="The meeting's join link
     if not join_url.startswith("https://teams.microsoft.com/"):
         raise typer.BadParameter("use the https://teams.microsoft.com/... join link from the invite")
     quoted = join_url.replace("'", "''")
-    emit(graph("me/onlineMeetings", params={"$filter": f"JoinWebUrl eq '{quoted}'"}))
+    emit(graph("me/onlineMeetings", params={"$filter": f"JoinWebUrl eq '{quoted}'"}, **MEETINGS))
 
 
 @teams_meeting_app.command("transcripts", epilog="Example: co teams-meeting transcripts <meeting-id>")
 def teams_transcripts(meeting: str = typer.Argument(..., help="Online meeting ID from find")):
     """Read the transcripts kept for one online meeting. Read-only."""
-    emit(graph(f"me/onlineMeetings/{segment(meeting)}/transcripts"))
+    emit(graph(f"me/onlineMeetings/{segment(meeting)}/transcripts", **TRANSCRIPTS))
 
 
 _VOICE = re.compile(r"<v ([^>]+)>(.*?)(?:</v>|$)", re.S)
@@ -142,7 +157,7 @@ def teams_text(
 ):
     """Print a Teams transcript as time, speaker and words, one line per cue. Read-only."""
     content = graph(f"me/onlineMeetings/{segment(meeting)}/transcripts/{segment(transcript)}/content",
-                    params={"$format": "text/vtt"}, raw=True)
+                    params={"$format": "text/vtt"}, raw=True, **TRANSCRIPTS)
     if vtt:
         print(content)
         return

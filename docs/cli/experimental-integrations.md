@@ -39,19 +39,19 @@ Run `co auth google` (the same sign-in as `co gdrive`). The Docs, Slides and For
 
 ### gtasks
 
-`co gtasks lists`, `tasks [LIST_ID]` (default list `@default`; `--completed` includes done ones), `create TITLE [--list ID] [--due YYYY-MM-DD]`, `complete TASK_ID [--list ID]`. Needs the Google sign-in to grant the `tasks` permission; an older sign-in that has only calendar is refused with HTTP 403.
+`co gtasks lists`, `tasks [LIST_ID]` (default list `@default`; `--completed` includes done ones), `create TITLE [--list ID] [--due YYYY-MM-DD]`, `complete TASK_ID [--list ID]`. Needs the Google sign-in to grant the `tasks` permission, which `co auth google` does not ask for yet, so this cannot work until it does. When the saved sign-in lists its permissions and `tasks` is not among them, the command says so before sending anything.
 
 [Google Tasks API](https://developers.google.com/workspace/tasks/reference/rest).
 
 ### meet
 
-Meeting transcripts from Google Meet. `co meet records [--filter ...]` lists recent conference records, `transcripts RECORD` lists a record's transcripts (each also saved as a Google Doc), and `text conferenceRecords/<id>/transcripts/<id>` prints the transcript as `time  speaker: words` lines (`--json` keeps the provider's entries). Needs `meetings.space.readonly`, and someone must have turned transcription on in the meeting.
+Meeting transcripts from Google Meet. `co meet records [--filter ...]` lists recent conference records, `transcripts RECORD` lists a record's transcripts (each also saved as a Google Doc), and `text conferenceRecords/<id>/transcripts/<id>` prints the transcript as `time  speaker: words` lines (`--json` keeps the provider's entries). Needs `meetings.space.readonly`, which `co auth google` does not ask for yet, so this cannot work until it does; the command says so before sending anything. Someone must also have turned transcription on in the meeting.
 
 [Meet REST API](https://developers.google.com/workspace/meet/api/guides/overview).
 
 ## Microsoft setup
 
-Run `co auth microsoft` with full consent, rather than `--core`. Existing users must consent again after the broker adds `Files.ReadWrite`; refreshing an existing token does not grant new permissions. SharePoint needs site access and To Do needs `Tasks.ReadWrite`. Tenant policy may require an administrator's approval. Excel's range API needs **Files.ReadWrite even for reads**.
+Run `co auth microsoft` with full consent, rather than `--core`. Existing users must consent again after the broker adds `Files.ReadWrite`; refreshing an existing token does not grant new permissions. SharePoint needs site access and To Do needs `Tasks.ReadWrite`. Tenant policy may require an administrator's approval. Excel's range API needs **Files.ReadWrite even for reads**, and `co auth microsoft` grants files read-only (`Files.Read.All`) today, so `co excel` cannot work yet; it says so before sending anything.
 
 
 ### sharepoint
@@ -74,7 +74,7 @@ Run `co auth microsoft` with full consent, rather than `--core`. Existing users 
 
 ### teams-meeting
 
-Meeting transcripts from Microsoft Teams (work or school accounts). `co teams-meeting recent` lists transcripts of meetings you organized, `find JOIN_URL` turns an invite's join link into a meeting ID, `transcripts MEETING_ID` lists that meeting's transcripts, and `text MEETING_ID TRANSCRIPT_ID` prints `time  speaker: words` lines (`--vtt` prints Teams' WebVTT unchanged). Needs `OnlineMeetings.Read` and `OnlineMeetingTranscript.Read.All`, which most tenants require an administrator to approve.
+Meeting transcripts from Microsoft Teams (work or school accounts). `co teams-meeting recent` lists transcripts of meetings you organized, `find JOIN_URL` turns an invite's join link into a meeting ID, `transcripts MEETING_ID` lists that meeting's transcripts, and `text MEETING_ID TRANSCRIPT_ID` prints `time  speaker: words` lines (`--vtt` prints Teams' WebVTT unchanged). `find` needs `OnlineMeetings.Read`, which `co auth microsoft` grants. `recent`, `transcripts` and `text` need `OnlineMeetingTranscript.Read.All`, which `co auth microsoft` leaves out on purpose because it needs an administrator's consent (see [Microsoft permissions](../integrations/microsoft.md)), so they cannot work yet and say so before sending anything.
 
 [Graph call transcripts](https://learn.microsoft.com/en-us/graph/api/resources/calltranscript?view=graph-rest-1.0).
 
@@ -182,3 +182,9 @@ Install and sign in to the official `dws` CLI. `co dingtalk whoami`, `people NAM
 ## Feedback
 
 Report problems as a [GitHub issue](https://github.com/openonion/connectonion/issues). Offline tests cover one request from each connector, every write's preview/confirmation boundary, pagination, host restrictions and URL/range encoding. They are not a claim that any API was tested with a live account.
+
+## When something fails
+
+A failed request prints one line: the HTTP status, what that status usually means for your own account, the provider's own short reason when it sent one (with any credential it echoed replaced by `[redacted]`), and `Next: co <name> --help`, where the setup line is. The provider's full response body is never printed. A missing or malformed `--input-file` is one line too. Previews name the item a write would change under `target`.
+
+Client-credential tokens (Hostaway, Guesty, Xero, Reddit) are cached per credential, so changing the client ID or username uses the new account at once. A token the provider refuses with 401 is dropped; a read asks for a new one and runs once more. Guesty is the exception, because it allows only a few token requests a day: its next run asks afresh. A Reddit post Reddit refuses (it answers HTTP 200 with reasons in `json.errors`) is reported as an error, not printed as a success.
