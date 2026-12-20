@@ -70,3 +70,26 @@ returns that same value as `request_key` in its work response and the personal
 rows of the authenticated To Do view. Compare the original key, title and
 assigned Bot before removing the local copy. Never match by title alone.
 Older Hosts can omit this field. The key grants no permission to act.
+
+
+### Review delegated personal work (#3894)
+
+Use the owner-only work command with action `review` and `task` to read
+the response bound to that handoff. The Host returns a reason when busy,
+unresolved or unverified. An eligible response has a revision and one action
+(`finish` or `reopen`). Send that action with the exact task and revision.
+The Host rechecks eligibility under the notebook lock. This transition
+only appends owner task history. It never answers a question, approves
+external work or submits a Bot turn. Plain chat text cannot finish a task.
+
+Only the original prompt, matching structured answers and explicit follow-up
+turns are included. The owner say transport carries a task reply as
+`REM followup <task> · <bot>` followed by a newline and `Reply: <text>`.
+This is a display association only. It cannot authorize any task transition.
+Unrelated conversation is excluded even if two tasks share an assignee.
+
+Clients send task changes as an owner-only work command with action
+`followup`, task, revision and text. The Host constructs the display marker
+after verifying the owner review, and rechecks at receiver admission before
+calling the existing Bot session. An unresolved send blocks reuse of the
+same review revision. Never retry a follow-up automatically.

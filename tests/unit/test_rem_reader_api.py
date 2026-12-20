@@ -240,3 +240,13 @@ def test_inbox_owner_stub_without_directory():
     rows = _inbox(data)["records"]
     assert len(rows) == 1 and rows[0]["title"] == me["title"] and rows[0]["text"] == ""
     assert _inbox(dict(data, shared=True))["records"] == []
+
+
+def test_live_actions_are_advertised_on_both_owner_transports(owner):
+    status, _, data = get(owner, "todo")
+    assert status == 200
+    actions = json.loads(data)["actions"]
+    assert set(actions) == {"compose", "create", "finish", "followup", "reopen", "review", "transcribe"}
+    assert ask(owner, "todo")["result"]["actions"] == actions
+    assert get(owner, "todo", cookie="")[0] == 401
+    assert not request(owner, address="visitor", op="reader", version=1, resource="todo")["ok"]
