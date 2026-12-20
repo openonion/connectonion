@@ -69,16 +69,23 @@ def bot_choices(root):
             except RemError:
                 # A local question without a resumable Bot cannot take a remote reply.
                 continue
-        result.append({key: card[key] for key in keys})
+        result.append({"can_reply": bool(card["session"]), "id": f"{card['task']}#{card['q']}", **{key: card[key] for key in keys}})
     return result
 
 
 def answer_choice(root, choice, *, bot_turn, ensure_owner):
-    if (not isinstance(choice, dict) or set(choice) != {"task", "revision", "option"}
-            or not all(isinstance(v, str) and 0 < len(v.encode("utf-8")) <= 4096 for v in choice.values())):
-        raise RemError("Expected task, revision and option.")
-    result = answer(root, choice["task"], choice["revision"], choice["option"],
-                    bot_turn=bot_turn, ensure_owner=ensure_owner, choice_only=True)
+    allowed = ({"task", "revision", "option"}, {"task", "revision", "reply"},
+               {"task", "revision", "reply", "files"})
+    if not isinstance(choice, dict) or set(choice) not in allowed:
+        raise RemError("Expected one reply to one task revision.")
+    for key, value in choice.items():
+        limit = 4_020_000 if key == "files" else 4096
+        if not isinstance(value, str) or not 0 < len(value.encode()) <= limit:
+            raise RemError("Invalid answer.")
+    custom = "reply" in choice
+    result = answer(root, choice["task"], choice["revision"], choice["reply" if custom else "option"],
+                    bot_turn=bot_turn, ensure_owner=ensure_owner, choice_only=True,
+                    custom=custom, files=choice.get("files"))
     return {"accepted": True, "task": result["task"], "revision": choice["revision"]}
 
 
@@ -169,7 +176,7 @@ def runtime_ask(root, session_id, event):
         return _card(task_records.read(root, task["id"]))
 
 
-def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, device=None, choice_only=False, wait=WRITE_WAIT_SECONDS):
+def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure_owner=None, approval_io=None, device=None, choice_only=False, custom=False, files=None, wait=WRITE_WAIT_SECONDS):
     """Save one answer. A Bot keeps its Task while it continues working."""
     with maintenance_lock(root, wait=wait):
         task = task_records.read(root, task_id)
@@ -180,11 +187,13 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
             raise RemError("This question has changed or already been answered. Refresh Today.")
         if choice_only and (not is_bot_choice(card) or (card["session"] and not ensure_owner)):
             raise RemError("Open this question on the Host.")
+        if custom and (not choice_only or not card["session"]):
+            raise RemError("This question requires an offered option.")
         if choice_only and not card["session"]:
             _asking_receipt(root, {"bot": card["bot"], "answer_q": card["q"]}, task["history"])
         if card.get("draft"):
             raise RemError("Review and send this email from the draft.")
-        if not option.strip() or not chat and card["options"] and option not in card["options"]:
+        if not option.strip() or not chat and not custom and card["options"] and option not in card["options"]:
             raise RemError("Choose one of the options shown on this question.")
         latest = datetime.fromisoformat(task["history"][-1]["at"])
         at = max(datetime.now(timezone.utc), latest + timedelta(seconds=1))
@@ -199,12 +208,19 @@ def answer(root, task_id, revision, option, *, bot_turn=None, chat=False, ensure
             raise RemError("Open this question on the Host to deliver the answer.")
         if card["bot"] and not chat and not runtime:
             from . import tasks
+            if custom:
+                from .work import MARK, display, with_files
+                if MARK in option:
+                    raise RemError("Invalid attachment marker.")
+                if files is not None:
+                    delivery = with_files(root, option, files)
+                    fields["value"] = option = display(delivery)
             key = f"answer:{task_id}#{card['q']}"
             work = {"key": key, "keys": [key], "text": option, "title": task["title"],
                     "task": {"prompt": f"{card['question']}\n{option}"},
                     "continuation": {"decision_task": task_id, "answer_q": card["q"], "answered_at": at}}
             if card["session"]:
-                work["task"]["prompt"] = option
+                work["task"]["prompt"] = delivery if custom and files is not None else option
                 work["continuation"]["bot_session"] = card["session"]
             run = tasks.reserve(root, work, bot=card["bot"])
             fields["receipt"] = run["id"]

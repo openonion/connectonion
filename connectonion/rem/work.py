@@ -340,7 +340,7 @@ def display(text: str) -> str:
     if followup_reference(text):
         text = text.partition("\nReply: ")[2]
     if decision_reference(text):
-        return text.partition("\nReply: ")[2]
+        text = text.partition("\nReply: ")[2]
     body, sep, tail = text.rpartition("\nREM Task ")
     if body and sep and re.fullmatch(r"t-[0-9A-Z]{26} · bots/[a-z0-9]+(?:-[a-z0-9]+)*", tail):
         return body

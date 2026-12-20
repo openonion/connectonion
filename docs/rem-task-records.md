@@ -224,3 +224,14 @@ owner/assistant messages within 24,000 characters. A switch never copies a
 provider thread, login, trace, attachment bytes or tool call to the other engine.
 Existing model settings belong to their engine. Switching back restores them.
 Active Bot turns and restricted Claude Hosts reject engine changes even if the owner opened settings before the turn started.
+
+The optional choice `id` and the delivered conversation message's `reply_to`
+both use the original task and question. The event projection retains a
+committed answer until its matching session message is available. Equal
+answers to different questions stay separate.
+
+A session-backed ordinary choice can advertise can_reply. An owner may
+submit reply and optional files in place of option. Validate revision,
+owner and question before staging files. Only the delivery receipt needs
+the file references. The history shows the reply and filenames. Reject
+mixed fields, old revisions, permissions, mail and non-session targets.

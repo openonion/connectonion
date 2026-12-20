@@ -268,7 +268,7 @@ def host_owner(directory):
     return None
 
 
-def session_view(record, running=False) -> dict:
+def session_view(record, running=False, *, root=None, session_id=None) -> dict:
     """What a Bot's page shows: its one session as a chat (#3726 D8, D9). The owner's and the Bot's own words in order,
     each run's steps beside the reply they led to; the system prompt and internal reminders stay out."""
     session = (record.session if record else None) or {}
@@ -277,6 +277,23 @@ def session_view(record, running=False) -> dict:
                 for m in session.get("messages", [])
                 if m.get("role") in ("user", "assistant") and not m.get("internal")
                 and isinstance(m.get("content"), str) and m["content"].strip()]
+    from . import tasks
+    from .work import decision_reference, display
+    matched = set()
+    for message in messages:
+        if message["role"] == "user":
+            if reference := decision_reference(message["text"]):
+                # A pasted decision envelope is plain chat unless this session
+                # actually received the recorded answer.
+                if root is None or not session_id or reference in matched:
+                    continue
+                receipt = tasks.answer_receipt(root, reference)
+                if (receipt.get("bot_session") != session_id
+                        or receipt.get("prompt") != message["text"].partition("\nReply: ")[2]):
+                    continue
+                matched.add(reference)
+                message["reply_to"] = reference
+            message["text"] = display(message["text"])
     steps = {}
     for event in session.get("trace", []):
         if event.get("type") == "provider_invocation" and event.get("invocationId"):
