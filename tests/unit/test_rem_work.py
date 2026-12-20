@@ -99,3 +99,28 @@ def test_short_maintenance_does_not_lose_task(tmp_path):
             assert started.wait(2)
             assert not result.done()
         assert result.result(timeout=5)["title"] == "Check"
+
+
+def test_same_title_receipts_preserve_distinct_creation_keys(tmp_path):
+    from connectonion.rem import bots, reader_api
+
+    prepare(tmp_path)
+    bots.provision(tmp_path)
+    sent = []
+
+    def deliver(session, prompt):
+        sent.append(session)
+        return True
+
+    first = dict(action="compose", key="a"*32, title="Weekly report", bot="bots/research")
+    second = dict(first, key="b"*32)
+    work.command(tmp_path, first, deliver)  # The response never reaches this phone.
+    work.command(tmp_path, second, deliver)
+    rows = reader_api.read(tmp_path, "todo", {}, remote=True)["personal"]
+    assert len(rows) == 2
+    by_key = {row["request_key"]: row["id"] for row in rows}
+    assert by_key[first["key"]] != by_key[second["key"]]
+    replay = work.command(tmp_path, first, deliver)
+    assert replay["request_key"] == first["key"]
+    assert replay["id"] == by_key[first["key"]]
+    assert sent == ["bot-research", "bot-research"]
