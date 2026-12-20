@@ -207,3 +207,26 @@ The optional choice `id` and the delivered conversation message's `reply_to`
 both use the original task and question. The event projection retains a
 committed answer until its matching session message is available. Equal
 answers to different questions stay separate.
+
+### Initial personal task delivery (#3924)
+
+For a new personal task assigned to a Bot, the creating Host stores a local
+delivery receipt before committing the task. Its ID is the task ID. Delivery
+requires the matching committed creation event and the original Bot. A peer
+that only imported the Task has no right to start another turn.
+
+A task can be saved while delivery is queued. The existing Host retry clock
+can submit a queued task after checking ownership. An explicit rejection leaves
+it queued. Once the Host crosses the call boundary, an interrupted or ambiguous
+attempt remains uncertain and must never be automatically replayed. Acceptance
+is recorded before projecting the hand event. If maintenance prevents that
+event, the next tick repairs the projection without contacting the Bot again.
+Acceptance does not mean the Bot finished. Legacy tasks without a receipt must
+not start running after upgrade.
+
+The response retains sent for older clients and adds delivery for delegated
+tasks. queued is eligible for retry on the originating Host, uncertain requires
+reconciliation and accepted indicates a received turn. Completing a queued task
+cancels its delegation even if the task later reopens. Recheck the signed
+requester's current admin grant, the original Host and the Bot instance at
+retry. A new Bot with the same name cannot inherit a queued command.

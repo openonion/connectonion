@@ -233,9 +233,9 @@ async def handle_rem_answer(data, send_msg, conn, routes):
     if data.get("type") == "REM_WORK" and data.get("request_id") == request:
         from ....rem import work
         try:
-            from ..rem_http import local_bot_sender_checked
-            submit = local_bot_sender_checked(routes, local_bot_sender(routes))
-            result = await asyncio.to_thread(work.command, root, data, submit)
+            submit = work.InitialSender(local_bot_sender(routes))
+            result = await asyncio.to_thread(work.command, root, data, submit, requester=owner,
+                                             host=routes.get("initial_delivery_host", ""))
         except (RemError, OSError, ValueError):
             return await send_msg({**reply, "error": "Work command failed"})
         await send_msg({**reply, "ok": True, "result": result})

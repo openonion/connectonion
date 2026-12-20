@@ -397,6 +397,7 @@ def configure_bot_sessions(routes, storage, registry, directory, address):
         return session_owner(storage.atomic_update(session_id, held))
 
     routes.update(bot_turn=partial(bot_turn, routes, storage, registry), ensure_bot_owner=ensure_owner,
+                  initial_delivery_host=address,
                   claim_bot_session=claim,
                   bot_storage=storage, bot_registry=registry, bot_trust_dir=trust._co_dir)
     if not root.is_dir():
@@ -439,29 +440,33 @@ def bot_conversation(routes, bot: str) -> dict:
     return {**view, "events": events, "bot": bot}
 
 
-def local_bot_sender_checked(routes, send):
-    def submit(sid, prompt):
-        ensure = routes.get("ensure_bot_owner")
-        return bool(ensure and ensure(sid) and send(sid, prompt) is not False)
-    return submit
-
-
 def local_bot_sender(routes, *, retry=False):
     loop = asyncio.get_running_loop()
 
-    async def submit(session_id, prompt):
+    async def submit(session_id, prompt, verify, acknowledge):
         if not routes.get("bot_turn"):
             from ...rem.files import RemError
             raise RemError("Bot sessions require a configured Host admin.")
-        if retry and (ensure := routes.get("ensure_bot_owner")) and not ensure(session_id):
+        ensure = routes.get("ensure_bot_owner")
+        if verify and not ensure:
+            return False
+        if (retry or verify) and ensure and not ensure(session_id):
             return False
         registry = routes.get("bot_registry")
         if retry and registry and (active := registry.get(session_id)) and active.status != "connected":
             return False
-        return routes["bot_turn"](session_id, prompt, local=True)
+        if verify and not verify(routes.get("initial_delivery_host", ""),
+                                 getattr(routes.get("trust_agent"), "is_admin", None)):
+            return False
+        accepted = routes["bot_turn"](session_id, prompt, local=True)
+        if accepted and acknowledge:
+            # Commit at the receiving side before replying to the submitter.
+            await asyncio.to_thread(acknowledge)
+        return accepted
 
-    def send(session_id, prompt):
-        return asyncio.run_coroutine_threadsafe(submit(session_id, prompt), loop).result()
+    def send(session_id, prompt, verify=None, acknowledge=None):
+        operation = submit(session_id, prompt, verify, acknowledge)
+        return asyncio.run_coroutine_threadsafe(operation, loop).result()
     return send
 
 
@@ -489,7 +494,8 @@ async def _action(scope, receive, send, root, headers, routes):
         operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"))
     elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "finish", "reopen", "transcribe"):
         from ...rem import work
-        operation = lambda: work.command(root, body, local_bot_sender_checked(routes, bot_turn))
+        operation = lambda: work.command(root, body, work.InitialSender(bot_turn),
+                                         host=routes.get("initial_delivery_host", ""))
     elif scope["path"] == "/rem/task-draft":
         from ...rem import todo
         action = body.get("action")
@@ -908,11 +914,17 @@ def approval_tick(root, create_agent, storage, result_ttl, extra_tick=None, *, r
             if routes and routes.get("bot_turn"):
                 from ...rem.task_questions import expire_runtime_asks, retry_chat_answers
                 from ...rem.tasks import retry_bot_queue
+                from ...rem.work import InitialSender, retry_initial
                 try:
                     await asyncio.to_thread(retry_chat_answers, root)
                     if registry := routes.get("bot_registry"):
                         await asyncio.to_thread(expire_runtime_asks, root, registry)
-                    await asyncio.to_thread(retry_bot_queue, root, local_bot_sender(routes, retry=True))
+                    sender = local_bot_sender(routes, retry=True)
+                    await asyncio.to_thread(retry_bot_queue, root, sender)
+                    if routes.get("ensure_bot_owner"):
+                        await asyncio.to_thread(retry_initial, root, InitialSender(sender),
+                                                host=routes.get("initial_delivery_host", ""),
+                                                authorized=getattr(routes.get("trust_agent"), "is_admin", None))
                 except Exception:
                     logging.getLogger(__name__).exception("Bot queue retry failed")
         if extra_tick is not None:

@@ -1,16 +1,20 @@
 """Owner-only REM actions shared by the loopback and signed transports."""
 import base64
+import hashlib
+import logging
 import json
 import re
+import secrets
 import shutil
 import tempfile
 import unicodedata
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
 from . import task_records as tasks
-from .files import Notebook, RemError, maintenance_lock, state_path
+from .files import Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 
 PREFIX = "rem-personal:"
 MARK = "\n\n[REM attached files] "
@@ -21,7 +25,35 @@ def _personal(task):
             and not task["asking"] and task["status"] in ("open", "done"))
 
 
-def _row(task):
+def _receipt(root, task_id):
+    return state_path(root, f"initial-delivery/{task_id}.json")
+
+
+def _binding(task):
+    return hashlib.sha256(task["history"][0]["text"].encode()).hexdigest()
+
+
+def _intent(root, task):
+    try:
+        receipt = read_json(_receipt(root, task["id"]), {})
+    except (RemError, OSError):
+        return {}
+    if (isinstance(receipt, dict) and receipt.get("creation") == _binding(task)
+            and receipt.get("state") in ("queued", "accepted", "uncertain")
+            and all(isinstance(receipt.get(k), str) for k in ("host", "requester", "instance"))
+            and receipt["instance"]):
+        return receipt
+    return {}
+
+
+def _delivery(root, task):
+    state = _intent(root, task).get("state")
+    if state == "queued" and any(e["verb"] in ("done", "ignore") for e in task["history"]):
+        return "cancelled"
+    return state
+
+
+def _row(root, task):
     fields = dict(task["history"][0]["keys"])
     row = dict(id=task["id"], title=task["title"], done=task["status"] == "done")
     for key in ("planned", "notes"):
@@ -30,12 +62,13 @@ def _row(task):
     if task["about"]:
         row["refs"] = task["about"]
     if fields.get("target"):
-        row.update(bot=fields["target"], sent=task["bot"] == fields["target"])
+        delivery = "accepted" if task["bot"] == fields["target"] else _delivery(root, task)
+        row.update(bot=fields["target"], sent=delivery == "accepted", delivery=delivery or "uncertain")
     return row
 
 
 def rows(root: Path) -> list[dict]:
-    return [_row(t) for t in reversed(tasks.listing(root)) if _personal(t)]
+    return [_row(root, t) for t in reversed(tasks.listing(root)) if _personal(t)]
 
 
 def _details(root, request):
@@ -62,25 +95,133 @@ def _details(root, request):
     return dict(target=target, notes=" ".join(notes.split()), planned=planned, about=list(dict.fromkeys(refs)))
 
 
-def _dispatch(root, task, send):
-    row = _row(task)
+def _queue(root, task, target, host, requester):
+    from . import bots
+
+    # Bot IDs are derived from names and survive deletion and recreation.
+    def identify(bot):
+        if not bot or bot.get("status", "active") != "active":
+            raise RemError("Bot unavailable")
+        return bot if bot.get("delivery_instance") else dict(bot, delivery_instance=secrets.token_hex(16))
+
+    bot = bots.update_bot(root, target[5:], identify)
+    write_json(_receipt(root, task["id"]), dict(creation=_binding(task), state="queued",
+               instance=bot["delivery_instance"], host=host, requester=requester))
+
+
+def _record(root, task, intent, state):
+    write_json(_receipt(root, task["id"]), dict(intent, state=state))
+
+
+def _project_acceptance(root, task, target):
+    # The receiver already accepted this task. A busy notebook can delay the
+    # history entry, but must never cause a second delivery.
+    try:
+        with maintenance_lock(root):
+            current = tasks.read(root, task["id"])
+            if _binding(current) != _binding(task) or _delivery(root, current) != "accepted":
+                return
+            if current["bot"] and current["bot"] != target:
+                return
+            if not current["bot"]:
+                current["history"].append(tasks._history_line(None, "owner", "hand", {"bot": target}))
+                tasks._save(root, current)
+            _receipt(root, task["id"]).unlink(missing_ok=True)
+    except (RemError, OSError):
+        logging.getLogger(__name__).debug("Initial Bot handoff projection pending")
+
+
+@dataclass(frozen=True)
+class InitialSender:
+    """Host bridge that rechecks delivery on its event loop before enqueuing."""
+    submit: Callable
+
+
+def _eligible(root, target, intent, host, authorized):
+    from . import bots
+    if intent["host"] != host:
+        return False
+    if intent["requester"] and (not authorized or not authorized(intent["requester"])):
+        return False
+    bot = bots.read_bot(root, target[5:])
+    return (bot and bot.get("status", "active") == "active"
+            and bot.get("delivery_instance") == intent["instance"])
+
+
+def _dispatch(root, task, send, *, host="", authorized=None):
+    row = _row(root, task)
     if not row.get("bot"):
         return row
     target = row["bot"]
+    intent = _intent(root, task)
+    if intent.get("host") != host:
+        return row
+    if row["delivery"] == "accepted":
+        _project_acceptance(root, task, target)
+        return row
+    if row["delivery"] != "queued" or intent["state"] != "queued":
+        return row
+    if not _eligible(root, target, intent, host, authorized):
+        return row
     prompt = "\n".join(filter(None, [row["title"], row.get("notes"), row.get("planned"),
         *["#" + path for path in row.get("refs", [])],
         f"REM Task {row['id']} · {target}"]))
     try:
-        accepted = send("bot-" + target[5:], prompt)
-    except (RemError, OSError, RuntimeError):
+        with maintenance_lock(root):
+            current = tasks.read(root, task["id"])
+            if (_binding(current) != _binding(task) or _intent(root, current) != intent
+                    or current["bot"] or current["status"] != "open" or current["asking"]
+                    or len(current["history"]) != 1):
+                return _row(root, current)
+            # Claim locally before crossing the process boundary. A crash
+            # during submit has an unknown outcome, even after a restart.
+            _record(root, current, intent, "uncertain")
+    except RemError:
         return row
-    if accepted:
-        tasks.append(root, row["id"], "owner", "hand", bot=target)
-        row["sent"] = True
-    return row
+    sid = "bot-" + target[5:]
+
+    def verify(current_host, check):
+        return _eligible(root, target, intent, current_host, check)
+
+    acknowledged = False
+
+    def acknowledge():
+        nonlocal acknowledged
+        _record(root, task, intent, "accepted")
+        acknowledged = True
+
+    try:
+        if isinstance(send, InitialSender):
+            accepted = send.submit(sid, prompt, verify, acknowledge)
+        else:
+            accepted = send(sid, prompt)
+            if accepted:
+                acknowledge()
+    except (RemError, OSError, RuntimeError):
+        accepted = None
+    if acknowledged:
+        _project_acceptance(root, task, target)
+        return dict(row, sent=True, delivery="accepted")
+    if accepted is False:
+        _record(root, task, intent, "queued")
+        return row
+    return dict(row, delivery="uncertain")
 
 
-def command(root: Path, request: dict, send: Callable | None = None) -> dict:
+def retry_initial(root: Path, send: Callable | InitialSender, *, host: str = "", authorized: Callable | None = None) -> None:
+    """Only the originating Host has these private receipts."""
+    for path in state_path(root, "initial-delivery").glob("t-*.json"):
+        try:
+            task = tasks.read(root, path.stem)
+            if (task["id"] == path.stem and len(task["source"]) == 1
+                    and task["source"][0].startswith(PREFIX)):
+                _dispatch(root, task, send, host=host, authorized=authorized)
+        except (RemError, OSError, ValueError):
+            logging.getLogger(__name__).warning("Could not reconcile a personal task")
+
+
+def command(root: Path, request: dict, send: Callable | InitialSender | None = None, *,
+            host: str = "", requester: str = "") -> dict:
     action = request.get("action")
     if action == "transcribe":
         from ..audio_asr import asr
@@ -108,21 +249,26 @@ def command(root: Path, request: dict, send: Callable | None = None) -> dict:
                     if (task["title"] != title.strip() or task["about"] != details["about"]
                             or any(fields.get(k, "") != details[k] for k in ("target", "planned", "notes"))):
                         raise RemError("Task already exists")
-                    return _row(task)
+                    return _row(root, task)
             line = tasks._history_line(None, "owner", "create", {"title": title.strip(), "source": [source], **details})
             task = dict(id=tasks._new_id(), history=[line], context=[])
+            if details["target"]:
+                # An intent can only be claimed with its committed creation event.
+                _queue(root, task, details["target"], host, requester)
         elif action in ("finish", "reopen") and isinstance(request.get("task"), str):
             task = tasks.read(root, request["task"])
-            if not _personal(task) or task["bot"]:
+            if not _personal(task) or task["bot"] or _delivery(root, task) in ("uncertain", "accepted"):
                 raise RemError("Task needs its own decision")
             if (task["status"] == "done") == (action == "finish"):
-                return _row(task)
+                return _row(root, task)
             task["history"].append(tasks._history_line(None, "owner", "done" if action == "finish" else "reopen", {}))
         else:
             raise RemError("Invalid action")
         tasks._save(root, task)
         saved = tasks.read(root, task["id"])
-    return _dispatch(root, saved, send) if action in ("create", "compose") else _row(saved)
+    if action in ("create", "compose"):
+        return _dispatch(root, saved, send, host=host, authorized=lambda owner: owner == requester)
+    return _row(root, saved)
 
 
 def _decode(raw):
