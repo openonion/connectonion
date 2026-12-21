@@ -213,10 +213,8 @@ function personChip(text) {
     [avatar(name), el("span", { text: name })]);
 }
 function messageMeta(context) {
-  const to = context.participants?.to || [];
-  const people = (Array.isArray(to) ? to : [to]).filter(Boolean).map(text => sourceSender({ sender: text }));
   const sent = context.time ? fmtTime(context.time) : t("Sent date unknown");
-  return [people.length ? t("to") + " " + people.join(", ") : "", sent, sourceChannel(context.source)].filter(Boolean).join(", ");
+  return [sent, sourceChannel(context.source)].filter(Boolean).join(" · ");
 }
 function mailMessage(context, quote) {
   const subject = context.subject || REM.conversations?.[context.thread]?.subject;
@@ -377,6 +375,45 @@ function attachmentPreview(context) {
   }
   return null;
 }
+// Only neighbouring citations already authorised for this page. Subject or sender alone
+// cannot identify a conversation, especially in old notebooks with no chat identifier.
+function citedMessages(record, context, quote) {
+  const chat = context.source === "wechat";
+  const mail = ["gmail", "outlook"].includes(context.source);
+  if (!chat && !mail) return evidenceOriginal(context, quote);
+  const verified = chat ? /^wechat:[a-f0-9]{64}$/.test(context.thread)
+    : context.thread?.startsWith("mail:" + context.source + ":");
+  const messages = new Set([context]);
+  if (verified && Number.isFinite(Date.parse(context.time))) {
+    for (const item of sourceList(record)) {
+      const other = REM.source_context?.[sourceId(item.text, item.plain)];
+      if (other?.source === context.source && other.thread === context.thread &&
+          Number.isFinite(Date.parse(other.time))) messages.add(other);
+    }
+  }
+  const ordered = [...messages].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  const index = ordered.indexOf(context);
+  const rows = ordered.slice(Math.max(0, index - 2), index + 3).map(message => {
+    const current = message === context;
+    const body = current ? quote : el("blockquote", { text: (message.excerpt || "") + (message.truncated ? "…" : "") });
+    const card = evidenceOriginal(message, body);
+    if (current) card.setAttribute("aria-current", "true");
+    if (chat) {
+      card.classList.add("source-chat");
+      if (ordered.length > 1) card.querySelector(".evidence-meta").textContent =
+        [current && (uiLanguage === "zh" ? "当前引用" : "Cited here"), sourceSender(message), fmtTime(message.time)].filter(Boolean).join(" · ");
+      if (message.direction === "outgoing") card.classList.add("outgoing");
+    } else if (!current) {
+      return el("details", { class: "private source-neighbour" }, [
+        el("summary", { text: [current && (uiLanguage === "zh" ? "当前引用" : "Cited here"), sourceSender(message), fmtTime(message.time)].filter(Boolean).join(" · ") }), card]);
+    }
+    return card;
+  });
+  if (rows.length === 1) return rows[0];
+  const label = sourceChannel(context.source) + " · " + (uiLanguage === "zh" ? "本页引用的消息" : "Messages cited on this page");
+  return el("section", { class: "source-thread private" }, [el("p", { class: "evidence-meta", text: label }), ...rows]);
+}
+
 function evidenceOriginal(context, quote) {
   const mail = /^(gmail|outlook)$/.test(context.source), attachment = context.source === "attachment";
   const structured = attachment && (/\.(xlsx|csv|docx|pptx)$/i.test(context.filename || "")
@@ -423,7 +460,8 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   const sourceKey = sourceId(source.text, source.plain), web = isWebSource(sourceKey) ? webSource(sourceKey, context) : null;
   // A web source says which page, on which site, read when (rc35 hunt: its card said nothing at all).
   const webDay = web && (context?.captured_at || /\b\d{4}-\d{2}-\d{2}\b/.exec(source.text.slice(sourceKey.length))?.[0] || "");
-  panel.appendChild(el("div", { class: "evidence-identity" }, web ? [
+  if (!["wechat", "gmail", "outlook"].includes(context?.source))
+    panel.appendChild(el("div", { class: "evidence-identity" }, web ? [
     el("p", { class: "evidence-meta", text: [t("Web"), web.site, webDay && fmtDate(webDay)].filter(Boolean).join(" · ") }),
     el("p", { class: "evidence-subject", text: web.title })] : [
     el("p", { class: "evidence-meta", text: context
@@ -453,7 +491,7 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
     // `co fetch`'s own URL:/Title: lines repeat what the card's head already says.
     const shown = web ? excerpt.replace(/^(?:(?:URL|Title|Status):[^\n]*\n)+\s*/, "") : excerpt;
     const text = shown + (context.truncated ? "…" : ""), quote = el("blockquote", { html: markedSpan(text, span?.source) });
-    panel.appendChild(evidenceOriginal(web ? { ...context, source: "", captured_at: "" } : context, quote));
+    panel.appendChild(citedMessages(r, web ? { ...context, source: "", captured_at: "" } : context, quote));
     if (web) panel.appendChild(webLink(sourceKey));
   } else if (source.text && !sourceId(source.text, source.plain)) {
     panel.appendChild(el("p", { class: "evidence-description", text: source.text }));
@@ -466,6 +504,8 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   evidenceLayout();
   panel.scrollTop = 0;
   close.focus({ preventScroll: true });
+  const anchor = context && panel.querySelector(".source-thread [aria-current=true]");
+  if (anchor && anchor.offsetTop > panel.clientHeight / 2) panel.scrollTop = anchor.offsetTop - 96;
   scrollEvidenceSpan(panel);
   return true;
 }

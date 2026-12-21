@@ -314,7 +314,11 @@ def retain_wechat_originals(root: Path, items: list[dict], cited: set[str]) -> N
             continue
         path = state_path(root, f"chat-sources/{source.split(':', 1)[1]}.json")
         if not path.is_file():
-            write_json(path, {"source": source, "excerpt": KEY_SHAPES.sub(REDACTED, body),
+            room = item.get("correspondent")
+            thread = "wechat:" + hashlib.sha256(room.encode()).hexdigest() if room else source
+            direction = {"user": "outgoing", "other": "incoming"}.get(item.get("role"), "unknown")
+            write_json(path, {"source": source, "thread": thread, "direction": direction,
+                              "excerpt": KEY_SHAPES.sub(REDACTED, body),
                               "time": item.get("timestamp", ""), "sender": item.get("speaker", ""),
                               "truncated": False})
 
