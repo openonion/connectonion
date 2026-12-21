@@ -101,6 +101,16 @@ def _choices(card, runtime):
             add("reply", card["question"], options)
             options = []
         add("task", card["question"], options + close)
+    if mail:
+        running = bool(card.get("running_revision"))
+        recover = bool(card.get("failed_revision") and card.get("revision_answers"))
+        for group in groups:
+            group["active"] = not (running or recover)
+        if recover and not running:
+            # Keep the original questions for changing an answer. A retry is
+            # a revision request, never a reply index or approval to send.
+            add("recovery", "What next?", [("Retry revision", "retry_revision")] + close)
+            groups[-1].update(active=True, attempt=card["failed_revision"])
     card["choices"] = groups
     # Legacy clients need the original literal Bot answers. Only fill empty projections.
     if not card["options"]:
@@ -125,7 +135,7 @@ def _card(root, task):
         from .mail_decisions import bot_binding
         if binding := bot_binding(root, card['bot']):
             result['bot_binding'] = binding
-        from .mail_decisions import revision_status
+        from .mail_decisions import revision_status, rewrite_plan
         revision = result["draft"]["revision"]
         progress = revision_status(root, revision)
         if progress.get("status") in ("failed", "running"):
@@ -134,11 +144,15 @@ def _card(root, task):
                 result["revision_tracking"] = True
             elif progress.get("connection_failed") is True:
                 result["revision_connection_failed"] = True
+        plan = result["draft"].get("decision") or rewrite_plan()
+        answers = progress.get("answers")
         if (progress.get("status") in ("failed", "running") and progress.get("card") == result["id"]
                 and progress.get("revision") == revision and binding and progress.get("bot_binding") == binding
-                and progress.get("decision") == result["draft"].get("decision", {}).get("revision", "rewrite-v1")
-                and isinstance(progress.get("answers"), list)):
-            result["revision_answers"] = progress["answers"]
+                and progress.get("decision") == plan["revision"]
+                and isinstance(answers, list) and len(answers) == len(plan["groups"])
+                and all(type(answer) is int and 0 <= answer < len(group["options"])
+                        for answer, group in zip(answers, plan["groups"]))):
+            result["revision_answers"] = answers
         returned = saved.get("revision_result") or {}
         if returned.get("result") == revision:
             result["revised_by"] = returned["attempt"]

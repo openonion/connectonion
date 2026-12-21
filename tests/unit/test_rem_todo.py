@@ -358,11 +358,19 @@ def test_draft_revision_is_text_only_and_bound_to_the_original_owner(notebook):
     same, = todo.todo(notebook)
     assert same['failed_revision'] == receipt['attempt'] and same['revision_connection_failed']
     assert same['revision_answers'] == [0]
+    recovery_group, = [g for g in same["choices"] if g["active"]]
+    assert recovery_group["id"] == "recovery"
+    assert recovery_group["attempt"] == receipt["attempt"]
+    assert [o["action"] for o in recovery_group["options"]] == ["retry_revision", "complete", "ignore"]
+    assert same["options"] == card["options"]
+    assert same["choices"] == todo.todo(notebook)[0]["choices"]
     assert same['draft'] == card['draft']
     second = send()["attempt"]
     assert second != receipt["attempt"]
     first.failed()
-    assert todo.todo(notebook)[0]["running_revision"] == second
+    running = todo.todo(notebook)[0]
+    assert running["running_revision"] == second
+    assert not any(g["active"] for g in running["choices"])
     turns[-1].save(reply)
     revised, = todo.todo(notebook)
     assert revised['id'] == card['id'] and revised['draft']['body'] == 'Tuesday works.'
@@ -428,6 +436,9 @@ def test_revision_resume_is_bound_to_owner_choices(notebook, voice):
         assert todo.todo(notebook)[0]["revision_answers"] == [1]
     turns[0].failed()
     progress = state_path(notebook, f"mail-revisions/{revision}.json")
+    def recovery():
+        return any(g["id"] == "recovery" for g in todo.todo(notebook)[0]["choices"])
+    assert recovery() == (not voice)
     if voice:
         assert voice not in progress.read_text()
         assert "revision_answers" not in todo.todo(notebook)[0]
@@ -437,7 +448,13 @@ def test_revision_resume_is_bound_to_owner_choices(notebook, voice):
             original = read_json(progress, {})
             write_json(progress, dict(original, **{field: "changed"}))
             assert "revision_answers" not in todo.todo(notebook)[0]
+            assert not recovery()
             write_json(progress, original)
+        for invalid in [[True], [-1], [4], [0, 1], []]:
+            write_json(progress, dict(original, answers=invalid))
+            assert not recovery()
+            assert "revision_answers" not in todo.todo(notebook)[0]
+        write_json(progress, original)
 
 
 @pytest.mark.parametrize("success", [True, False])

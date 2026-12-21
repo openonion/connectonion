@@ -53,6 +53,15 @@ def _questions(spec, expired, due):
         yield "团队通知怎么处理？", ["另拟转发稿供我审阅", "由我自行通知", "暂不转发"]
 
 
+def rewrite_plan() -> dict:
+    """Use the same answer bounds when reading a saved revision and submitting it."""
+    return {"revision": "rewrite-v1", "groups": [{
+        "prompt": "How should the draft change?",
+        "options": ["Make it shorter", "Make it more courteous", "State the next step first",
+                    "Acknowledge receipt without commitments"],
+    }]}
+
+
 def decisions(saved: dict, today) -> dict | None:
     body = saved.get("body") or ""
     slots = drafts.slot_specs(body, saved.get("needs_owner"))
@@ -148,11 +157,7 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
         saved = read_json(drafts.path(root, fields["draft_id"]), {})
         plan = decisions(saved, notebook_today(root))
         if not plan:
-            plan = {"revision": "rewrite-v1", "groups": [{
-                "prompt": "How should the draft change?",
-                "options": ["Make it shorter", "Make it more courteous", "State the next step first",
-                            "Acknowledge receipt without commitments"],
-            }]}
+            plan = rewrite_plan()
         if (plan["revision"] != request["decision"] or saved.get("status") != "prepared"
                 or saved.get("version") != fields["version"] or drafts.mail_revision(saved) != request["revision"]
                 or not card["bot"] or not bots.SLUG.fullmatch(card["bot"].removeprefix("bots/"))):
