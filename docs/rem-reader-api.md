@@ -146,3 +146,12 @@ An owner email draft has type email and action reply, with provider, thread, in_
 ### Current mail options
 
 Use the existing choices array. A group with active=false retains context for editing previous answers or viewing the original draft. Only active groups are current questions. Treat a missing active flag on older hosts as true unless a revision is running. Running revisions expose no active action. A failed revision with a complete validated selection exposes one active recovery group with retry_revision, complete and ignore. Retry means a deliberate revise_mail request with the same card, draft revision, Bot binding, decision revision and original answers. It never means approve. Recheck the current attempt before offering recovery. A failed voice-only or stale request has no reusable answers. The legacy options array is never an authorization source.
+
+### Paired device names
+
+After authentication, signature and owner checks, OIP reader v1 `settings` adds
+`devices` with a `primary` display name and an `others` array of names backed
+by verified owner edges. Names are labels, never stable identities or evidence
+of reachability. SSH discovery does not establish ownership. An absent field
+(older Host) or null (metadata unavailable) should preserve cached pairing.
+The field is omitted from the general reader and shared snapshots.

@@ -123,6 +123,13 @@ async def handle_rem_read(data, send_msg, conn, routes):
                     except (OSError, ValueError, RuntimeError):
                         inventory = None
                     result = {**result, "connections": inventory}
+
+                    from ....rem.files import RemError
+                    from ....rem.policy_own import owner_devices
+                    try:
+                        result = {**result, "devices": await asyncio.to_thread(owner_devices, root)}
+                    except (OSError, ValueError, RemError):
+                        result = {**result, "devices": None}
                 if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_WIKI_BYTES:
                     raise APIError(413, "size", "Reader result exceeds the frame limit.")
                 response.update(ok=True, result=result)
