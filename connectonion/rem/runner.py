@@ -336,6 +336,8 @@ WECHAT_RETRY = contextvars.ContextVar("rem_wechat_retry", default=None)
 RETRY_HISTORY = (
     "\nThis task recovers historical messages only. Write a section patch containing only ## History "
     "and ## Sources. Summarize the main exchanges as dated, individually cited bullets in History. "
+    "Select a few clear exchanges that explain what was asked and what was agreed. "
+    "Skip generic greetings, name introductions and media placeholders. Do not infer deadlines. "
     "Use exact quotes with their own message IDs. Do not update Facts, Last contact, the lead or open "
     "threads. Never retire an old line. A later date on the saved page can be outside this batch. "
     "Follow this narrower scope even if the general page instructions describe other sections.\n"
@@ -355,6 +357,15 @@ NO_DISCOVERY_NOTE = ("This task packet contains everything the task needs, inclu
 
 
 ARGV_PROMPT_LIMIT = 30000  # characters; Windows refuses a whole command line over 32,767
+
+
+def _history_patch(patch):
+    """Trim only unused definitions from the new patch, never the saved page."""
+    from .page_review import drop_uncited_sources
+    for line in map(str.strip, patch.splitlines()):
+        if line.startswith("- Superseded:") or line.startswith("#") and line not in ("## History", "## Sources"):
+            raise RemError(RETRY_HISTORY.strip())
+    return drop_uncited_sources(patch)
 
 
 def run_task(workspace: Path, prompt: str, config: dict, stage: str, session: str = "") -> dict:
@@ -1001,7 +1012,9 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
                 repair = run(workdir, f"Edit the existing page at {candidate}. "
                              + repair_instruction(record, errors, directory, workdir)
                              + ("\n" + PATCH_NOTE if patch_base is not None else "")
-                             + (RETRY_HISTORY if WECHAT_RETRY.get() else ""), config, stage)
+                             + (RETRY_HISTORY + " Preserve all supported bullets already in the patch. "
+                                "Read the current candidate file before editing it."
+                                if WECHAT_RETRY.get() else ""), config, stage)
             except WorkspaceUnavailable:
                 raise
             except RunFailed as error:
@@ -1168,10 +1181,8 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     preserve = patch_base is not None
     if preserve:
         try:
-            if WECHAT_RETRY.get() and any(
-                    line.startswith("- Superseded:") or line.startswith("#") and line not in ("## History", "## Sources")
-                    for line in map(str.strip, proposed.splitlines())):
-                raise RemError(RETRY_HISTORY.strip())
+            if WECHAT_RETRY.get():
+                proposed = _history_patch(proposed)
             proposed = merge_patch(patch_base, proposed)
         except RemError as error:
             write_json(directory / "review.json", {"accepted": False, "errors": [str(error)]})
