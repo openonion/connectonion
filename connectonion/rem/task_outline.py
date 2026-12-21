@@ -24,8 +24,10 @@ def _suggest(text: str) -> dict:
 
 def outline(text: str) -> dict[str, str]:
     text = " ".join(text.split())
-    points = re.split(r"(?<=[。！？；!?;])\s*|(?<=\.)\s+|(?<=，)(?=然后|接着|最后|再)", text)
-    points = [p for p in points if p]
+    points = re.split(r"(?<=[。！？；!?;])\s*|(?<=\.)\s+|(?<=[，,])\s*(?=再)|(?<=\S)(?=然后|接着|最后(?!一|的))", text)
+    points = [p.strip() for p in points if p.strip()]
+    if not points:
+        return {}
     title = points[0][:40].rstrip("，,。") or points[0][:40]
     try:
         proposal = _suggest(text)
@@ -40,4 +42,4 @@ def outline(text: str) -> dict[str, str]:
         # An optional formatter failure must never repeat the ASR upload.
         pass
     return {"outlineTitle": title, "outlineNotes": "\n".join(
-        f"{i}. {p.strip().rstrip('，') or p.strip()}" for i, p in enumerate(points, 1))}
+        f"{i}. {p.strip().rstrip('，,') or p.strip()}" for i, p in enumerate(points, 1))}

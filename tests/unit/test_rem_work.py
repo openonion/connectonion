@@ -174,3 +174,17 @@ def test_task_outline_is_opt_in_and_cannot_change_actions(tmp_path, monkeypatch)
     assert result == dict(text=speech, outlineTitle="处理邮件", outlineNotes="1. 看看邮件。\n2. 不要发送。")
     monkeypatch.setattr(task_outline, "_suggest", lambda text: dict(title="发送", points=["发送"]))
     assert work.command(tmp_path, request)["outlineNotes"] == result["outlineNotes"]
+
+
+@pytest.mark.parametrize("separator", ["",",","，","。"])
+def test_offline_outline_splits_spoken_transitions(monkeypatch, separator):
+    from connectonion.rem import task_outline
+
+    def offline(text):
+        raise TimeoutError()
+
+    monkeypatch.setattr(task_outline, "_suggest", offline)
+    points = ["今天需要整理会议记录", "然后核对下周的日期", "最后列出需要跟进的三件事。"]
+    result = task_outline.outline(separator.join(points))
+    assert result["outlineTitle"] == points[0]
+    assert len(result["outlineNotes"].splitlines()) == 3
