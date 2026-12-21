@@ -338,6 +338,7 @@ RETRY_HISTORY = (
     "and ## Sources. Summarize the main exchanges as dated, individually cited bullets in History. "
     "Select a few clear exchanges that explain what was asked and what was agreed. "
     "Skip generic greetings, name introductions and media placeholders. Do not infer deadlines. "
+    "Outside direct quotes, name the speaker instead of writing he or she after mentioning the user. "
     "Use exact quotes with their own message IDs. Do not update Facts, Last contact, the lead or open "
     "threads. Never retire an old line. A later date on the saved page can be outside this batch. "
     "Follow this narrower scope even if the general page instructions describe other sections.\n"
@@ -361,7 +362,10 @@ ARGV_PROMPT_LIMIT = 30000  # characters; Windows refuses a whole command line ov
 
 def _history_patch(patch):
     """Trim only unused definitions from the new patch, never the saved page."""
-    from .page_review import drop_uncited_sources
+    from .page_review import drop_uncited_sources, owner_pronouns
+    if owner_pronouns(patch)[1]:
+        raise RemError("Ambiguous pronoun after the user. Outside quotes, name the speaker explicitly "
+                       "so the action stays with the right person. Keep the cited exchange.")
     for line in map(str.strip, patch.splitlines()):
         if line.startswith("- Superseded:") or line.startswith("#") and line not in ("## History", "## Sources"):
             raise RemError(RETRY_HISTORY.strip())

@@ -2207,3 +2207,11 @@ def test_history_retry_trims_only_unused_definitions_and_cannot_change_last_cont
     assert runner._history_patch(patch + '- [6] wechat:123456aaaaaa\n' + used) == patch + used
     with pytest.raises(runner.RemError, match='Last contact'):
         runner._history_patch('## Facts\n- Last contact: 2026-09-30 [6]')
+
+
+def test_history_repair_names_ambiguous_actor_instead_of_reassigning_actions():
+    patch = "## History\n- Theo said the user's note arrived and he read it [7].\n"
+    with pytest.raises(runner.RemError, match="name the speaker"):
+        runner._history_patch(patch)
+    clear = patch.replace("and he", "and Theo")
+    assert runner._history_patch(clear) == clear
