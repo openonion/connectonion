@@ -313,14 +313,18 @@ def retain_wechat_originals(root: Path, items: list[dict], cited: set[str]) -> N
         if source not in cited or not WECHAT_CITATION.fullmatch(source) or not isinstance(body, str):
             continue
         path = state_path(root, f"chat-sources/{source.split(':', 1)[1]}.json")
-        if not path.is_file():
-            room = item.get("correspondent")
-            thread = "wechat:" + hashlib.sha256(room.encode()).hexdigest() if room else source
-            direction = {"user": "outgoing", "other": "incoming"}.get(item.get("role"), "unknown")
-            write_json(path, {"source": source, "thread": thread, "direction": direction,
-                              "excerpt": KEY_SHAPES.sub(REDACTED, body),
-                              "time": item.get("timestamp", ""), "sender": item.get("speaker", ""),
-                              "truncated": False})
+        room = item.get("correspondent")
+        thread = "wechat:" + hashlib.sha256(room.encode()).hexdigest() if room else source
+        direction = {"user": "outgoing", "other": "incoming"}.get(item.get("role"), "unknown")
+        original = {"source": source, "excerpt": KEY_SHAPES.sub(REDACTED, body),
+                    "time": item.get("timestamp", ""), "sender": item.get("speaker", ""), "truncated": False}
+        if path.is_file():
+            # Legacy IDs can recur across databases. Never replace an existing quote or infer its room.
+            saved = read_json(path, {})
+            if not room or saved.get("thread") or any(saved.get(k) != v for k, v in original.items()):
+                continue
+            original = saved
+        write_json(path, {**original, "thread": thread, "direction": direction})
 
 
 def wechat_context(root: Path, source: str, private: bool) -> dict | None:

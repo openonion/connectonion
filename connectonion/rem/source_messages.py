@@ -111,3 +111,54 @@ def retained(db: sqlite3.Connection | None, root: Path, key: str, *, private: bo
             data, source="wechat", thread=row["thread"], time=row["time"], sender=row["sender"], excerpt=row["body"]
         )
     return dict(data, **json.loads(row["recipients"]), subject=row["subject"], body=row["body"])
+
+
+def wechat_history(
+    root: Path, anchor: str, *, private: bool, cursor: str = "", side: str = "", limit: int = 12
+) -> dict | None:
+    """Read a window of retained originals from the owner's local reader only."""
+    import re
+    from contextlib import closing
+
+    from .chat import WECHAT_CITATION
+
+    if not private or not WECHAT_CITATION.fullmatch(anchor):
+        return None
+    if side not in ("", "before", "after") or bool(side) != bool(cursor):
+        return None
+    path = state_path(root, "rem.db")
+    if not path.is_file():
+        return None
+    with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
+        current = retained(db, root, anchor, private=True)
+        if not current or not re.fullmatch(r"wechat:[a-f0-9]{64}", current.get("thread", "")):
+            return None
+        room = current["thread"]
+        pivot = retained(db, root, cursor, private=True) if cursor else current
+        if not pivot or pivot.get("thread") != room:
+            return None
+        limit = max(1, min(limit, 24))
+
+        def neighbours(earlier):
+            comparison, order = ("<", "DESC") if earlier else (">", "ASC")
+            keys = db.execute(
+                f"""SELECT id FROM source_messages
+                    WHERE provider='wechat' AND thread=? AND (time,id) {comparison} (?,?)
+                    ORDER BY time {order}, id {order}""",
+                (room, pivot["time"], cursor or anchor),
+            )
+            rows = []
+            for (key,) in keys:
+                message = retained(db, root, key, private=True)
+                if message:
+                    if len(rows) == limit:
+                        return rows, True
+                    rows.append(dict(message, id=key))
+            return rows, False
+
+        previous, before = neighbours(True) if side != "after" else ([], False)
+        following, after = neighbours(False) if side != "before" else ([], False)
+        middle = [] if side else [dict(current, id=anchor)]
+        return {"messages": previous[::-1] + middle + following, "before": before, "after": after}

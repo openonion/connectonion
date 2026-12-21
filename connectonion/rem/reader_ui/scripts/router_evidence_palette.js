@@ -347,6 +347,8 @@ function closeEvidence() {
   const layer = document.getElementById("evidence-layer");
   if (!layer || layer.hidden) return;
   layer.hidden = true;
+  const openPanel = document.getElementById("evidence-panel");
+  if (openPanel) openPanel.onscroll = null;
   document.querySelectorAll(".tl-e.on").forEach(row => row.classList.remove("on"));
   document.body.classList.remove("evidence-open");
   evidenceLayout();
@@ -375,14 +377,105 @@ function attachmentPreview(context) {
   }
   return null;
 }
+// The local Host returns only retained originals. Snapshots use the citations already
+// available to the reader, and never stitch together legacy quotes by sender.
+function wechatTimeline(record, context, anchor, quote) {
+  const verified = /^wechat:[a-f0-9]{64}$/.test(context.thread);
+  const cached = new Map([[anchor, context]]);
+  for (const item of verified ? sourceList(record) : []) {
+    const id = sourceId(item.text, item.plain), other = REM.source_context?.[id];
+    if (other?.source === "wechat" && other.thread === context.thread) cached.set(id, other);
+  }
+  // A private offline file already carries the owner's other visible citations.
+  if (verified && !REM.live && REM.shared === false) {
+    for (const [id, other] of Object.entries(REM.source_context || {})) {
+      if (other?.source === "wechat" && other.thread === context.thread) cached.set(id, other);
+    }
+  }
+  const zh = uiLanguage === "zh";
+  const timeline = el("section", { class: "wechat-history private", role: "region",
+    "aria-label": zh ? "微信原消息" : "Retained WeChat messages" });
+  function bubble(id, message) {
+    const mine = message.direction === "outgoing", current = id === anchor;
+    const name = sourceSender(message) || (zh ? "微信" : "WeChat");
+    const body = current && message.excerpt === context.excerpt && !context.truncated ? quote
+      : el("blockquote", { text: message.excerpt + (message.truncated ? "…" : "") });
+    const row = el("article", { class: "source-chat" + (mine ? " outgoing" : ""), "data-message": id }, [
+      el("span", { class: "wechat-avatar", "aria-hidden": "true", text: Array.from(name)[0] }),
+      el("div", { class: "wechat-content" }, [
+        el("div", { class: "evidence-meta", text: [current && (zh ? "当前引用" : "Cited here"),
+          name, message.time && fmtTime(message.time)].filter(Boolean).join(" · ") }), body])]);
+    if (current) row.setAttribute("aria-current", "true");
+    return row;
+  }
+  const initial = [...cached].sort((a,b) => Date.parse(a[1].time) - Date.parse(b[1].time) || a[0].localeCompare(b[0]));
+  timeline.append(...initial.map(([id, m]) => bubble(id, m)));
+  const panel = evidencePanel();
+  const visible = () => timeline.isConnected && timeline.getClientRects().length && !panel.parentElement.hidden;
+  function center() {
+    const selected = timeline.querySelector("[aria-current]");
+    if (!visible() || !selected) return;
+    const top = selected.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    panel.scrollTop += top - Math.max(76, (panel.clientHeight - selected.offsetHeight) / 2);
+  }
+  let started = false, pending = false, before = false, after = false;
+  async function load(side = "") {
+    if (!visible() || pending || !verified || !REM.live) return;
+    pending = true;
+    const query = new URLSearchParams({ id: anchor, view: "wechat" });
+    const initialScroll = panel.scrollTop;
+    const first = timeline.firstElementChild;
+    if (side) {
+      query.set("side", side);
+      query.set("cursor", (side === "before" ? first : timeline.lastElementChild).dataset.message);
+    }
+    try {
+      const response = await fetch("/rem/source?" + query, { cache: "no-store" });
+      if (!response.ok) return;
+      const page = await response.json();
+      if (!visible() || !page.messages?.length || page.messages.some(m => m.thread !== context.thread)) return;
+      if (!side && !page.messages.some(m => m.id === anchor)) return;
+      const rows = page.messages.map(m => bubble(m.id, m));
+      if (side !== "after") before = page.before;
+      if (side !== "before") after = page.after;
+      if (side === "before") {
+        const offset = first.getBoundingClientRect().top;
+        timeline.prepend(...rows);
+        panel.scrollTop += first.getBoundingClientRect().top - offset;
+      } else if (side) timeline.append(...rows);
+      else {
+        const reading = Math.abs(panel.scrollTop - initialScroll) > 8 &&
+          [...timeline.children].find(row => row.getBoundingClientRect().bottom > panel.getBoundingClientRect().top + 56);
+        const same = reading && rows.find(row => row.dataset.message === reading.dataset.message);
+        const offset = same && reading.getBoundingClientRect().top;
+        timeline.replaceChildren(...rows);
+        if (same) panel.scrollTop += same.getBoundingClientRect().top - offset;
+        else center();
+      }
+    } catch {
+      // The cached citation stays readable if the Host goes away.
+    } finally { pending = false; }
+  }
+  timeline.activate = () => {
+    center();
+    if (!visible() || started) return;
+    started = true;
+    panel.onscroll = () => {
+      if (before && panel.scrollTop < 140) load("before");
+      else if (after && panel.scrollHeight - panel.clientHeight - panel.scrollTop < 140) load("after");
+    };
+    load();
+  };
+  return timeline;
+}
+
 // Only neighbouring citations already authorised for this page. Subject or sender alone
 // cannot identify a conversation, especially in old notebooks with no chat identifier.
-function citedMessages(record, context, quote) {
-  const chat = context.source === "wechat";
+function citedMessages(record, context, quote, anchor) {
+  if (context.source === "wechat") return wechatTimeline(record, context, anchor, quote);
   const mail = ["gmail", "outlook"].includes(context.source);
-  if (!chat && !mail) return evidenceOriginal(context, quote);
-  const verified = chat ? /^wechat:[a-f0-9]{64}$/.test(context.thread)
-    : context.thread?.startsWith("mail:" + context.source + ":");
+  if (!mail) return evidenceOriginal(context, quote);
+  const verified = context.thread?.startsWith("mail:" + context.source + ":");
   const messages = new Set([context]);
   if (verified && Number.isFinite(Date.parse(context.time))) {
     for (const item of sourceList(record)) {
@@ -398,14 +491,9 @@ function citedMessages(record, context, quote) {
     const body = current ? quote : el("blockquote", { text: (message.excerpt || "") + (message.truncated ? "…" : "") });
     const card = evidenceOriginal(message, body);
     if (current) card.setAttribute("aria-current", "true");
-    if (chat) {
-      card.classList.add("source-chat");
-      if (ordered.length > 1) card.querySelector(".evidence-meta").textContent =
-        [current && (uiLanguage === "zh" ? "当前引用" : "Cited here"), sourceSender(message), fmtTime(message.time)].filter(Boolean).join(" · ");
-      if (message.direction === "outgoing") card.classList.add("outgoing");
-    } else if (!current) {
+    if (!current) {
       return el("details", { class: "private source-neighbour" }, [
-        el("summary", { text: [current && (uiLanguage === "zh" ? "当前引用" : "Cited here"), sourceSender(message), fmtTime(message.time)].filter(Boolean).join(" · ") }), card]);
+        el("summary", { text: [sourceSender(message), fmtTime(message.time)].filter(Boolean).join(" · ") }), card]);
     }
     return card;
   });
@@ -447,9 +535,10 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   const numbers = line.numbers.length ? line.numbers : [source.n];
   const excerpt = context?.excerpt || "", span = supportingSpan(line.text, excerpt);
   const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
+  panel.onscroll = null;
   close.onclick = closeEvidence;
   panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
-    el("div", { class: "evidence-top" }, [el("span", { text: fromList ? t("Source {n}", { n: source.n }) : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length }) }), close]),
+    el("div", { class: "evidence-top" }, [el("span", { text: context?.source === "wechat" ? (uiLanguage === "zh" ? "微信 · 已保存的消息" : "WeChat · Saved messages") : fromList ? t("Source {n}", { n: source.n }) : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length }) }), close]),
     ...(fromList || !line.text.trim() ? [] : [el("div", { class: "evidence-claim" }, [el("small", { text: t("On this page") }), el("div", { html: markedSpan(line.text, span?.claim) })])]));
   if (numbers.length > 1) {
     const select = el("select", { class: "evidence-source-select", "aria-label": t("Source for this line") }, numbers.map(n => el("option", { value: n, text: chipLabel(r, n) })));
@@ -470,7 +559,7 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
     context && !/^(gmail|outlook)$/.test(context.source) ? el("p", { class: "evidence-subject", text: context.subject || REM.conversations?.[context.thread]?.subject || "" }) : null]));
   // From a line to its row in the page's source list, and back with the row's "Cited N×" (#3104).
   const band = trigger?.closest?.(".deep-sources") ? null : document.getElementById?.("sources")?.closest?.(".deep-sources");
-  if (band?.reveal && r.path === CITES.from && numbers.some(n => document.getElementById("src-" + String(n).toLowerCase()))) {
+  if (context?.source !== "wechat" && band?.reveal && r.path === CITES.from && numbers.some(n => document.getElementById("src-" + String(n).toLowerCase()))) {
     const show = el("button", { type: "button", class: "btn-action evidence-in-sources", text: t("Show in sources") });
     show.onclick = () => { closeEvidence(); band.closest("details")?.setAttribute("open", ""); band.reveal(numbers); };
     panel.appendChild(show);
@@ -485,13 +574,13 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   }
   if (context) {
     const reveal = el("button", { class: "btn-action", type: "button", text: t("Show labelled passages") });
-    reveal.onclick = () => { revealLabelled(); close.focus({ preventScroll: true }); scrollEvidenceSpan(panel); };
+    reveal.onclick = () => { revealLabelled(); close.focus({ preventScroll: true }); panel.querySelector(".wechat-history")?.activate(); scrollEvidenceSpan(panel); };
     panel.appendChild(el("div", { class: "private-hidden-notice" }, [
       el("p", { text: t("Original excerpts are hidden until you show labelled passages.") }), reveal]));
     // `co fetch`'s own URL:/Title: lines repeat what the card's head already says.
     const shown = web ? excerpt.replace(/^(?:(?:URL|Title|Status):[^\n]*\n)+\s*/, "") : excerpt;
     const text = shown + (context.truncated ? "…" : ""), quote = el("blockquote", { html: markedSpan(text, span?.source) });
-    panel.appendChild(citedMessages(r, web ? { ...context, source: "", captured_at: "" } : context, quote));
+    panel.appendChild(citedMessages(r, web ? { ...context, source: "", captured_at: "" } : context, quote, sessionSource));
     if (web) panel.appendChild(webLink(sourceKey));
   } else if (source.text && !sourceId(source.text, source.plain)) {
     panel.appendChild(el("p", { class: "evidence-description", text: source.text }));
@@ -504,6 +593,10 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   evidenceLayout();
   panel.scrollTop = 0;
   close.focus({ preventScroll: true });
+  if (context?.source === "wechat") {
+    panel.querySelector(".wechat-history")?.activate();
+    return true;
+  }
   const anchor = context && panel.querySelector(".source-thread [aria-current=true]");
   if (anchor && anchor.offsetTop > panel.clientHeight / 2) panel.scrollTop = anchor.offsetTop - 96;
   scrollEvidenceSpan(panel);
@@ -606,6 +699,7 @@ document.addEventListener("click", e => {
 // The source card for a chip whose page is not in this snapshot (a private or unlisted page): it says so, no jump.
 function openMissingSource(number, trigger) {
   const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
+  panel.onscroll = null;
   close.onclick = closeEvidence;
   panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
     el("div", { class: "evidence-top" }, [el("span", { text: t("Source {n}", { n: number.toUpperCase() }) }), close]),

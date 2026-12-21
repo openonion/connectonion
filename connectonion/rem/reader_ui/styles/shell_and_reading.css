@@ -2076,10 +2076,20 @@
   .evidence-image-preview { max-width: 100%; max-height: 480px; object-fit: contain; border: 1px solid var(--rule); border-radius: var(--r-cell); display: block; margin-bottom: 12px; box-sizing: border-box; }
   .evidence-structured { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; overflow-x: auto; font: var(--s-ui)/var(--lh-body) var(--mono); }
 
-  .source-chat { width: fit-content; max-width: 88%; }
-  .source-chat.outgoing { margin-inline-start: auto; text-align: end; }
-  .source-chat blockquote { border: 0; border-radius: var(--r-inner); background: var(--rule); text-align: start; }
-  .source-chat.outgoing blockquote { background: var(--viridian-wash); }
-  .source-thread .source-chat[aria-current] blockquote { outline: 2px solid var(--ink); }
+  .deep-sources .wechat-preview .src-title { display: block; grid-column: 2 / -1; min-height: 52px; white-space: normal; }
+  .wechat-preview .src-title small { display: block; color: var(--grey); font: var(--s-meta) var(--font); }
+  .wechat-preview .src-title .private > span { display: block; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+  .evidence-panel:has(.wechat-history) { background: var(--rule); overflow-anchor: none; padding-top: 0; }
+  .evidence-panel:has(.wechat-history) .evidence-top { background: var(--paper); padding: 4px 14px; margin-inline: -18px; }
+  .evidence-panel:has(.wechat-history) .evidence-handle { display: none; }
+  .wechat-history { padding-block: 14px; }
+  .source-chat { display: flex; align-items: start; gap: 8px; margin-block: 18px; }
+  .source-chat.outgoing { flex-direction: row-reverse; text-align: end; }
+  .wechat-avatar { flex: 0 0 32px; line-height: 32px; text-align: center; border-radius: var(--r-inner); background: var(--paper); }
+  .wechat-content { min-width: 0; max-width: 82%; }
+  .source-chat .evidence-meta { margin: 0 0 4px; }
+  .source-chat blockquote { width: fit-content; margin: 0; padding: 10px 14px; border: 0; border-radius: var(--r-inner); background: var(--paper); text-align: start; }
+  .source-chat.outgoing blockquote { margin-inline-start: auto; background: var(--viridian-wash); }
+  .source-chat[aria-current] blockquote { outline: 2px solid var(--viridian); }
   .source-neighbour summary { cursor: pointer; padding-block: 14px; overflow-wrap: anywhere; }
   .evidence-panel .msg-label { min-width: 3em; white-space: nowrap; }
