@@ -530,7 +530,8 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
                 continue
             message = dict(row)
             projected = (retained(db, root, message["id"], private=private)
-                         if message["source"] in ("gmail", "outlook") else None)
+                         if message.get("id") and message.get("body_path")
+                         and message.get("source") in ("gmail", "outlook") else None)
             saved = projected or archived_message(root, message) or {}
             raw = saved.get("text" if message.get("body_line") else "body")
             mail = message.get("source") in ("gmail", "outlook") and not message.get("body_line")
