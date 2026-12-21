@@ -460,3 +460,25 @@ def test_a_running_task_whose_host_keeps_exiting_is_not_running(tmp_path, monkey
     with pytest.raises(api.HostServiceError, match='Port 8000 is already in use'):
         service.start()
     assert service.status()['running'] is False
+
+
+def test_host_keeps_codex_launcher_when_standalone_version_changes(service, tmp_path, monkeypatch):
+    instance, control = service
+    command = tmp_path / 'bin' / 'codex'
+    command.parent.mkdir(exist_ok=True)
+    old = tmp_path / 'old-codex'
+    new = tmp_path / 'new-codex'
+    for path in (old, new):
+        path.write_text('# synthetic CLI')
+        path.chmod(0o700)
+    command.symlink_to(old)
+    monkeypatch.setenv('CODEX_CMD', str(command))
+    selected = module().HostService(instance.project, home=instance.home, runner=control, uid=501, native_codex=True)
+    selected._native_healthy = lambda pid: True
+    selected.start()
+    saved = plistlib.loads(selected.plist.read_bytes())['EnvironmentVariables']['CODEX_CMD']
+    old.unlink()
+    command.unlink()
+    command.symlink_to(new)
+    assert saved == str(command)
+    assert Path(saved).samefile(new)
