@@ -155,3 +155,9 @@ by verified owner edges. Names are labels, never stable identities or evidence
 of reachability. SSH discovery does not establish ownership. An absent field
 (older Host) or null (metadata unavailable) should preserve cached pairing.
 The field is omitted from the general reader and shared snapshots.
+
+On the first non-shared inbox read (no known generation), the optional
+`initial_agenda` contains the complete `calendar` and `todos` fields from
+the same local or remote publication when their compact UTF-8 JSON fits in
+12 KiB. If absent, request `agenda` using the returned generation. Subsequent
+conditional reads retain their existing response shape.

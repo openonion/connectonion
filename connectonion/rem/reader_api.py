@@ -212,7 +212,14 @@ def _inbox(full: dict) -> dict:
 
 def _section(full: dict, name: str, params: View) -> dict:
     if name == "inbox":
-        return _inbox(full)
+        data = _inbox(full)
+        # A fresh install has no saved calendar. Avoid a second relay round trip
+        # without putting large schedules on the critical path for every poll.
+        if not params.known and not full.get("shared") and isinstance(full.get("calendar"), dict):
+            agenda = _project(full, "agenda", View())
+            if len(json.dumps(agenda, ensure_ascii=False, separators=(",", ":")).encode()) <= 12 * 1024:
+                data["initial_agenda"] = agenda
+        return data
     if name == "lookup":
         needle = params.query.casefold()
         matches = {}
@@ -327,6 +334,7 @@ def _response_schema(name: str) -> dict:
             _object(generation=text, as_of=text, mobile_inbox={"const": True},
                     records=items, today_queue=items, queue_more={"type": "boolean"}),
         ]
+        variants[1]["properties"]["initial_agenda"] = _object(calendar=obj, todos={"type": ["object", "null"]})
         for variant in variants:
             variant["properties"]["refresh_pending"] = {"const": True}
         return {"oneOf": variants}
