@@ -75,7 +75,11 @@ After a long disconnect, if new messages exceed a page, send a replacement
 recent window. Earlier messages remain available by paging backwards.
 
 A running background Bot may include `progress` in the owner's bot_session response.
-Its `phase` is one of connecting, working, tool, stopping or approval. `elapsed_seconds`
+Its `phase` is one of connecting, reconnecting, working, tool, stopping or approval.
+The first read after registration shows connecting while the Host prepares
+the engine. Only an explicit provider connection failure may classify a failed
+turn as disconnected. Codex reports working when it starts the turn. Engines
+without phase notifications report working when the Host enters agent input. `elapsed_seconds`
 is measured from the Host's monotonic clock for this turn. The value is volatile,
 separate from message cursors, and absent for finished sessions. A consumer must
 not infer delivery from progress or replay a write. Raw provider events, tool

@@ -90,6 +90,9 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
         input_options = {"session": session, "images": images, "files": files}
         if watch_event is not None:
             input_options["_watch_event"] = watch_event
+        start_bot = getattr(connection, "start_bot_input", None)
+        if callable(start_bot):
+            start_bot(codex=getattr(agent, "ephemeral_codex", False) is True)
         result = agent.input(prompt, **input_options)
         duration_ms = int((time.monotonic() - start) * 1000)
 
