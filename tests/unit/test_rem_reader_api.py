@@ -299,3 +299,16 @@ def test_pending_inbox_revalidates_after_publish(owner, monkeypatch, remote):
     variants = response["content"]["application/json"]["schema"]["oneOf"]
     assert all("refresh_pending" in item["properties"] and "refresh_pending" not in item["required"]
                for item in variants)
+
+
+def test_owner_settings_are_live_and_private(owner, monkeypatch):
+    from connectonion.rem import connections, reader_api
+    rows = [{"id": "gmail", "name": "Gmail", "state": "Read failed", "credential": "oauth"}]
+    monkeypatch.setattr(connections, "owner_inventory", lambda root: rows)
+    first = ask(owner, "settings")["result"]
+    assert first["connections"] == rows
+    assert not reader_api.read(owner, "settings", {}, remote=True)["connections"]
+    assert not request(owner, address="visitor", op="reader", version=1, resource="settings")["ok"]
+    assert not request(owner, authenticated=False, op="reader", version=1, resource="settings")["ok"]
+    rows.clear()
+    assert ask(owner, "settings", generation=first["generation"])["result"]["connections"] == []

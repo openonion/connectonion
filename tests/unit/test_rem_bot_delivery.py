@@ -274,3 +274,18 @@ def test_consumed_bot_stop_is_distinct_from_failure(run, consume):
     view = bot_conversation(routes, "bots/code")
     assert view["failed"] and not view["running"]
     assert bool(view.get("interrupted")) == consume
+
+
+def test_settings_inventory_owner_only(tmp_path, monkeypatch):
+    from connectonion.rem import connections, reader_api
+    routes = dict(rem_root=tmp_path, trust_agent=Trust())
+    monkeypatch.setattr(reader_api, "read", lambda *a, **k: {"connections": None})
+    monkeypatch.setattr(connections, "account_rows", lambda *a, **k: [
+        dict(id="gmail", name="Gmail", state="Read failed", credential="oauth", command="PRIVATE", token="PRIVATE")])
+    monkeypatch.setattr(connections, "local_rows", lambda *a: [])
+    monkeypatch.setattr(connections, "other_services", lambda: [])
+    monkeypatch.setattr(connections.service, "subscriptions", lambda root: {})
+    args = dict(op="reader", version=1, resource="settings")
+    assert not read(routes, "guest", **args)["ok"]
+    result = read(routes, **args)["result"]
+    assert result["connections"] == [dict(id="gmail", name="Gmail", state="Read failed", credential="oauth")]
