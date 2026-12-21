@@ -125,3 +125,9 @@ a newly retained original.
 
 The file reader and Apple private URL scheme rely on the excerpts supplied in
 the payload. This change adds no paired-device permissions or new endpoints.
+
+On the first non-shared inbox read (no known generation), the optional
+`initial_agenda` contains the complete `calendar` and `todos` fields from
+the same local or remote publication when their compact UTF-8 JSON fits in
+12 KiB. If absent, request `agenda` using the returned generation. Subsequent
+conditional reads retain their existing response shape.

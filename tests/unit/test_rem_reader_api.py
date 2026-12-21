@@ -299,3 +299,46 @@ def test_pending_inbox_revalidates_after_publish(owner, monkeypatch, remote):
     variants = response["content"]["application/json"]["schema"]["oneOf"]
     assert all("refresh_pending" in item["properties"] and "refresh_pending" not in item["required"]
                for item in variants)
+
+
+def test_first_inbox_includes_only_complete_small_calendar():
+    from connectonion.rem import reader_api as api
+
+    full = {"records": [], "today_queue": [], "calendar": {"events": [{"title": "Review"}]}, "todos": None}
+    initial = api._section(full, "inbox", api.Inbox())
+    assert initial["initial_agenda"] == api._project(full, "agenda", api.View())
+    assert "initial_agenda" not in api._section(full, "inbox", api.Inbox(known="previous"))
+    assert "initial_agenda" not in api._section(dict(full, shared=True), "inbox", api.Inbox())
+    full["calendar"]["events"][0]["title"] = "会" * 5000
+    assert "initial_agenda" not in api._section(full, "inbox", api.Inbox())
+
+
+def test_first_agenda_matches_the_authorized_publication(owner, monkeypatch):
+    from connectonion.rem import reader_api as api
+
+    def snapshot(root, remote, expected, *, inbox=False):
+        event = {"title": "Remote" if remote else "Only on this Mac"}
+        data = {"records": [], "today_queue": [], "as_of": "today",
+                "calendar": {"events": [event]}, "todos": {"items": []}}
+        return data, "current", False
+
+    monkeypatch.setattr(api, "_snapshot", snapshot)
+    first = ask(owner, "inbox")["result"]
+    agenda = ask(owner, "agenda", generation=first["generation"])["result"]
+    assert first["initial_agenda"] == {key: agenda[key] for key in ("calendar", "todos")}
+    assert "Only on this Mac" not in json.dumps(first)
+    assert "initial_agenda" not in ask(owner, "inbox", known="previous")["result"]
+    assert "initial_agenda" not in ask(owner, "inbox", known="current")["result"]
+    assert not request(owner, address="visitor", op="reader", version=1, resource="inbox")["ok"]
+
+
+def test_first_agenda_budget_counts_both_fields_in_utf8_bytes():
+    from connectonion.rem import reader_api as api
+
+    full = {"records": [], "calendar": {"events": []}, "todos": {"note": "会"}}
+    agenda = api._project(full, "agenda", api.View())
+    used = len(json.dumps(agenda, ensure_ascii=False, separators=(",", ":")).encode())
+    full["todos"]["note"] += "x" * (12 * 1024 - used)
+    assert "initial_agenda" in api._section(full, "inbox", api.Inbox())
+    full["todos"]["note"] += "x"
+    assert "initial_agenda" not in api._section(full, "inbox", api.Inbox())
