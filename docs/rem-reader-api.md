@@ -126,3 +126,11 @@ The owner Host binds a revision attempt to the current task, draft content and B
 An owner may resume a failed option-only revision on a different client. Return revision_answers as option indices only for the same card, Bot binding, decision plan and draft revision. Never include a voice transcript in the recovery marker or substitute an incomplete set of answers for a request containing a voice note.
 
 A tracked revision acknowledges with tracking=true. Authenticated owners may read mail_status with the exact draft revision and attempt through REM_WORK or /rem/bots. A matching running attempt returns running. Otherwise return refresh for an authoritative card read. This call returns no content and never starts a Bot or forces a snapshot rebuild.
+
+While a matching live Bot revision runs, mail_status may include progress with phase and elapsed_seconds only. Never return a turn ID, approval data, inputs or provider output. Check the notebook, session and attempt before attributing progress. Do not infer completion or issue a second write from a phase.
+
+An owner email draft has type email and action reply, with provider, thread, in_reply_to, from, to, cc, bcc, subject, body, attachments and revision. In_reply_to identifies a provider message, not an address. The server owns reply threading, identity, and attachment bytes. Files remains a legacy metadata projection. Completion and dismissal are actions in the current choice group, never provider instructions.
+
+### Current mail options
+
+Use the existing choices array. A group with active=false retains context for editing previous answers or viewing the original draft. Only active groups are current questions. Treat a missing active flag on older hosts as true unless a revision is running. Running revisions expose no active action. A failed revision with a complete validated selection exposes one active recovery group with retry_revision, complete and ignore. Retry means a deliberate revise_mail request with the same card, draft revision, Bot binding, decision revision and original answers. It never means approve. Recheck the current attempt before offering recovery. A failed voice-only or stale request has no reusable answers. The legacy options array is never an authorization source.

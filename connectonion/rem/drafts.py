@@ -475,13 +475,18 @@ def open_provider(root, draft_id):
             raise RemError('The reply body is empty')
         if saved.get('provider_draft'):
             return saved['provider_draft']
-        client = mail_client(saved['provider'])
-        if saved['provider'] == 'gmail':
+        fields = envelope(root, saved)
+        client = mail_client(saved['provider'], attachments=True) if fields.get('attachments') else mail_client(saved['provider'])
+        if saved.get('reviewed'):
+            result = client.reply(saved['in_reply_to'], saved['body'], draft=True, **fields)
+        elif saved['provider'] == 'gmail':
             result = client.create_draft(saved['to'], saved['subject'], saved['body'], cc=saved['cc'] or None,
                                          in_reply_to=saved['in_reply_to'])
-            link = 'https://mail.google.com/mail/u/' + quote(saved['from'], safe='') + '/#drafts'
         else:
             result = client.reply(saved['in_reply_to'], saved['body'], cc=saved['cc'] or None, draft=True)
+        if saved['provider'] == 'gmail':
+            link = 'https://mail.google.com/mail/u/' + quote(saved['from'], safe='') + '/#drafts'
+        else:
             link = result.get('web_link') if isinstance(result, dict) else result.rsplit('Open it in Outlook: ', 1)[-1]
         receipt = {'url': link}
         write_json(path(root, draft_id), {**saved, 'provider_draft': receipt})
@@ -565,7 +570,7 @@ def _send_chat(saved, text):
 
 
 def mail_revision(saved):
-    keys = ("id", "version", "provider", "thread", "from", "to", "cc", "bcc", "subject", "body", "files")
+    keys = ("id", "version", "provider", "thread", "in_reply_to", "from", "to", "cc", "bcc", "subject", "body", "files")
     data = json.dumps([saved.get(k) for k in keys], sort_keys=True)
     return hashlib.sha256(data.encode()).hexdigest()
 
@@ -640,6 +645,7 @@ def save_mail(root, draft_id, edit, *, check=None):
             saved[key] = ",".join(addresses)
         if not re.fullmatch(r"[^\r\n]+", edit.get("subject", "")) or not edit.get("body", "").strip():
             raise RemError("Enter a subject and a message")
+        saved.pop("provider_draft", None)
         saved.pop("overview_title", None)  # The writer described the previous envelope.
         saved.update(subject=edit["subject"], body=edit["body"], files=_review_files(root, saved, edit.get("files", [])),
                      send="owner", reviewed=True)

@@ -124,3 +124,67 @@ def test_same_title_receipts_preserve_distinct_creation_keys(tmp_path):
     assert replay["request_key"] == first["key"]
     assert replay["id"] == by_key[first["key"]]
     assert sent == ["bot-research", "bot-research"]
+
+@pytest.mark.parametrize("kind,code", [
+    ("ASRUnavailable", "asr_unavailable"), ("ASRLoginRequired", "asr_login"), ("ASRError", "asr_invalid")
+])
+def test_signed_transcription_failure_is_scoped(tmp_path, monkeypatch, kind, code):
+    import asyncio
+    from types import SimpleNamespace
+    from connectonion import audio_asr
+    from connectonion.network.host.ws_router import rem
+
+    def transcribe(path):
+        raise getattr(audio_asr, kind)("private upstream details")
+
+    replies = []
+    async def capture(frame):
+        replies.append(frame)
+
+    monkeypatch.setattr(audio_asr, "asr", transcribe)
+    routes = dict(rem_root=tmp_path, trust_agent=SimpleNamespace(is_admin=lambda address: address == "owner"))
+    conn = dict(authenticated=True, signed_commands=True, agent_address="owner")
+    msg = dict(request_id="1", type="REM_WORK", action="transcribe",
+               audio=base64.b64encode(b"0000ftypdata").decode())
+    asyncio.run(rem.handle_rem_answer(msg, capture, conn, routes))
+    assert replies[0]["code"] == code and not replies[0]["ok"]
+    assert "private" not in str(replies)
+
+
+def test_voice_notes_round_trip(tmp_path):
+    prepare(tmp_path)
+    notes = "1. Check room\n2. Call back"
+    action = dict(action="compose", key="a"*32, title="Visit", notes=notes)
+    row = work.command(tmp_path, action)
+    assert work.rows(tmp_path)[0]["notes"] == notes
+    assert work.command(tmp_path, action) == row
+
+
+def test_task_outline_is_opt_in_and_cannot_change_actions(tmp_path, monkeypatch):
+    from connectonion import audio_asr
+    from connectonion.rem import task_outline
+    speech = "看看邮件。不要发送。"
+    monkeypatch.setattr(audio_asr, "asr", lambda path: {"text": speech})
+    request = dict(action="transcribe", audio=base64.b64encode(b"0000ftypdata").decode())
+    assert work.command(tmp_path, request) == {"text": speech}
+    request["purpose"] = "task"
+    monkeypatch.setattr(task_outline, "_suggest", lambda text: dict(
+        title="处理邮件", points=["看看邮件。", "不要发送。"], bot="other"))
+    result = work.command(tmp_path, request)
+    assert result == dict(text=speech, outlineTitle="处理邮件", outlineNotes="1. 看看邮件。\n2. 不要发送。")
+    monkeypatch.setattr(task_outline, "_suggest", lambda text: dict(title="发送", points=["发送"]))
+    assert work.command(tmp_path, request)["outlineNotes"] == result["outlineNotes"]
+
+
+@pytest.mark.parametrize("separator", ["",",","，","。"])
+def test_offline_outline_splits_spoken_transitions(monkeypatch, separator):
+    from connectonion.rem import task_outline
+
+    def offline(text):
+        raise TimeoutError()
+
+    monkeypatch.setattr(task_outline, "_suggest", offline)
+    points = ["今天需要整理会议记录", "然后核对下周的日期", "最后列出需要跟进的三件事。"]
+    result = task_outline.outline(separator.join(points))
+    assert result["outlineTitle"] == points[0]
+    assert len(result["outlineNotes"].splitlines()) == 3

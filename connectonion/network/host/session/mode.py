@@ -291,6 +291,7 @@ def claim_host_prompt(
     is_admin: bool,
     force_read_only: bool = False,
     owner: str | None = None,
+    visible_bot_message: str | None = None,
 ) -> tuple[Session, bool]:
     """Atomically claim an idle session and return its prepared prompt state.
 
@@ -322,6 +323,8 @@ def claim_host_prompt(
         session = session_with_durable_policy(session, durable)
         session["session_id"] = session_id
         session.setdefault("messages", [])
+        if visible_bot_message is not None:
+            session["messages"].append({"role": "user", "content": visible_bot_message})
         session.setdefault("trace", [])
         session.setdefault("turn", 0)
         if requester is not None:

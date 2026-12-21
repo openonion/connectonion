@@ -75,7 +75,11 @@ After a long disconnect, if new messages exceed a page, send a replacement
 recent window. Earlier messages remain available by paging backwards.
 
 A running background Bot may include `progress` in the owner's bot_session response.
-Its `phase` is one of connecting, working, tool, stopping or approval. `elapsed_seconds`
+Its `phase` is one of connecting, reconnecting, working, tool, stopping or approval.
+The first read after registration shows connecting while the Host prepares
+the engine. Only an explicit provider connection failure may classify a failed
+turn as disconnected. Codex reports working when it starts the turn. Engines
+without phase notifications report working when the Host enters agent input. `elapsed_seconds`
 is measured from the Host's monotonic clock for this turn. The value is volatile,
 separate from message cursors, and absent for finished sessions. A consumer must
 not infer delivery from progress or replay a write. Raw provider events, tool
@@ -93,3 +97,28 @@ turn_id from live progress. Match the active IO instance, session and REM
 root. An outdated stop must never affect a new turn. The acknowledgement
 only confirms the interrupt request. Wait for live history to confirm the
 turn ended. Do not erase history, replay input or reverse external effects.
+
+If an ephemeral Bot fails during connection, expose only connection_failed=true on the failed conversation and revision_connection_failed=true on the matching failed draft. Do not carry it into a later turn, label an interruption as a connection error, or disclose the underlying error. Retries remain explicit.
+
+## Background connection for owner Bots
+
+The two-probe rule above remains per process. A live owner Bot may continue discovery on fresh processes with capped backoff before thread/start, as long as the owner, Bot, turn and any associated draft remain current. A cancellation, authorization refusal or changed revision stops recovery. Never replay a thread or model input. A draft choice enters the Bot's durable visible conversation at claim time, without the model instruction or original mail body.
+
+## Distinct reply titles in the live task overview
+
+Retain the short revision-bound action when available. When multiple
+non-private replies have identical labels, distinguish them with the
+original message date in Host local time. Include the incoming mail label and time for same-day replies. Use a short sequence for missing
+or equal dates. Keep the same order and task identifiers. Never copy a
+subject, body, address or token to disambiguate a row. Private envelopes
+keep their generic label, even when repeated. Do not edit draft storage.
+
+## Task dictation
+
+Only explicit task creation uses `purpose=task` on the transcription request.
+The Host asks ephemeral Codex for a short title and verbatim point boundaries.
+If formatting fails or changes words, the Host splits the transcript locally.
+Plain chat and review recordings retain their existing transcription response.
+The client submits a regular compose command with the recording UUID, recipient,
+schedule and references. The formatter has no authority to choose a Bot or send
+a message. Numbered notes retain their line breaks through storage and retries.

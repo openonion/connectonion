@@ -62,7 +62,8 @@ def test_todo_is_the_draft_and_the_decision_each_with_a_reason(night):
     assert approval['bot'] == todo.CORRESPONDENCE
     assert approval['reason'] == 'Sarah asked when you can talk next week.'
     saved = read_json(drafts.path(night, DRAFT), {})
-    assert approval['draft'] == {'id': DRAFT, 'version': 'v1', 'revision': drafts.mail_revision(saved), 'cc': '',
+    assert approval['draft'] == {'type':'email','action':'reply','provider':'gmail','thread':'thread-sarah',
+                                 'in_reply_to':'','from':'','bcc':'','attachments':[], 'id': DRAFT, 'version': 'v1', 'revision': drafts.mail_revision(saved), 'cc': '',
                                  'to': 'sarah@fernhill.example', 'subject': 'Re: Next week',
                                  'body': 'Hi Sarah, Tuesday online works for me.'}
     assert set(approval) >= {'id', 'kind', 'title', 'reason', 'bot', 'task', 'revision', 'asked_at', 'message'}
@@ -352,16 +353,24 @@ def test_draft_revision_is_text_only_and_bound_to_the_original_owner(notebook):
     for invalid in ('', '{}', 'null', '{"body":"Hi", "to":"other"}', '{"body":"[任意] 中文"}'):
         with pytest.raises(RemError):
             first.save(invalid)
-    first.failed()
+    first.failed(connection_failed=True)
     assert work.command(notebook, query) == {"status": "refresh"}
     same, = todo.todo(notebook)
-    assert same['failed_revision'] == receipt['attempt']
+    assert same['failed_revision'] == receipt['attempt'] and same['revision_connection_failed']
     assert same['revision_answers'] == [0]
+    recovery_group, = [g for g in same["choices"] if g["active"]]
+    assert recovery_group["id"] == "recovery"
+    assert recovery_group["attempt"] == receipt["attempt"]
+    assert [o["action"] for o in recovery_group["options"]] == ["retry_revision", "complete", "ignore"]
+    assert same["options"] == card["options"]
+    assert same["choices"] == todo.todo(notebook)[0]["choices"]
     assert same['draft'] == card['draft']
     second = send()["attempt"]
     assert second != receipt["attempt"]
     first.failed()
-    assert todo.todo(notebook)[0]["running_revision"] == second
+    running = todo.todo(notebook)[0]
+    assert running["running_revision"] == second
+    assert not any(g["active"] for g in running["choices"])
     turns[-1].save(reply)
     revised, = todo.todo(notebook)
     assert revised['id'] == card['id'] and revised['draft']['body'] == 'Tuesday works.'
@@ -423,8 +432,13 @@ def test_revision_resume_is_bound_to_owner_choices(notebook, voice):
                   decision="rewrite-v1", answers="[1]", bot_binding=card["bot_binding"], voice=voice)
     turns = []
     work.command(notebook, packet, work.InitialSender(lambda sid, turn, verify: turns.append(turn) or True))
+    if not voice:
+        assert todo.todo(notebook)[0]["revision_answers"] == [1]
     turns[0].failed()
     progress = state_path(notebook, f"mail-revisions/{revision}.json")
+    def recovery():
+        return any(g["id"] == "recovery" for g in todo.todo(notebook)[0]["choices"])
+    assert recovery() == (not voice)
     if voice:
         assert voice not in progress.read_text()
         assert "revision_answers" not in todo.todo(notebook)[0]
@@ -434,7 +448,13 @@ def test_revision_resume_is_bound_to_owner_choices(notebook, voice):
             original = read_json(progress, {})
             write_json(progress, dict(original, **{field: "changed"}))
             assert "revision_answers" not in todo.todo(notebook)[0]
+            assert not recovery()
             write_json(progress, original)
+        for invalid in [[True], [-1], [4], [0, 1], []]:
+            write_json(progress, dict(original, answers=invalid))
+            assert not recovery()
+            assert "revision_answers" not in todo.todo(notebook)[0]
+        write_json(progress, original)
 
 
 @pytest.mark.parametrize("success", [True, False])
@@ -492,3 +512,100 @@ def test_expired_attempt_cannot_acknowledge_another_retry(notebook):
     assert retry["attempt"] != first["attempt"] and len(turns) == 3
     turns[0].failed()
     assert todo.todo(notebook)[0]["running_revision"] == retry["attempt"]
+
+
+def test_revision_progress_requires_exact_running_bot_and_root(notebook):
+    from types import SimpleNamespace
+    from dataclasses import replace
+    from connectonion.rem import bots, work
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    bots.provision(notebook)
+    _draft(notebook)
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    revision = card["draft"]["revision"]
+    request = dict(action="revise_mail", card=card["id"], draft_id=DRAFT, revision=revision,
+                   decision="rewrite-v1", answers="[0]", bot_binding=card["bot_binding"])
+    registry = {}
+    sid = 'bot-correspondence'
+    io = BotApprovalIO(notebook, sid)
+
+    def submit(session, turn, verify):
+        assert session == sid
+        io.draft_revision = turn
+        registry[sid] = SimpleNamespace(status='running', io=io)
+        return True
+
+    receipt = work.command(notebook, request, work.InitialSender(submit))
+    query = dict(action='mail_status', revision=revision, attempt=receipt['attempt'])
+
+    def read():
+        return work.command(notebook, query, registry=registry)
+
+    for phase in ("connecting", "working", "tool"):
+        io.set_bot_phase(phase)
+        response = read()
+        assert response["status"] == "running"
+        progress = response["progress"]
+        assert set(progress) == {"phase", "elapsed_seconds"}
+        assert progress["phase"] == phase and progress["elapsed_seconds"] >= 0
+    io.root = notebook / 'other'
+    assert "progress" not in read()
+    io.root = notebook
+    io.session_id = "bot-other"
+    assert "progress" not in read()
+    io.session_id = sid
+    io.draft_revision = replace(io.draft_revision, attempt="other")
+    assert "progress" not in read()
+
+
+def test_email_contract_and_inline_close_actions(notebook):
+    from connectonion.rem import bots
+    bots.provision(notebook)
+    _draft(notebook, in_reply_to="m-one", cc="copy@example.org", bcc="blind@example.org",
+           body="Hello 【需要你：确认是否同意 — 2027-01-21】", **{"from":"me@example.org"})
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    mail = card["draft"]
+    assert mail["type"] == "email" and mail["action"] == "reply"
+    assert (mail["provider"], mail["thread"], mail["in_reply_to"]) == ("gmail","thread-sarah","m-one")
+    assert mail["cc"] == "copy@example.org" and mail["bcc"] == "blind@example.org"
+    assert mail["attachments"] == []
+    assert mail["decision"]["groups"]
+    for group in card["choices"]:
+        assert [o["action"] for o in group["options"]][-2:] == ["complete","ignore"]
+    saved = read_json(drafts.path(notebook,DRAFT),{})
+    assert drafts.mail_revision(dict(saved,in_reply_to="m-two")) != mail["revision"]
+
+
+@pytest.mark.parametrize("zh", [True, False])
+def test_live_reply_titles_do_not_collide_or_disclose_content(zh):
+    import copy
+    cards = []
+    for n, stamp in enumerate(["2026-12-01T12:00:00+00:00", "2026-12-05T12:00:00+00:00",
+                               None, None, "invalid", "invalid", None, None]):
+        cards.append({"id": str(n), "draft": {
+            "revision": str(n), "to": "sarah@example.org" if n < 2 else "support@example.org",
+            "private": n >= 6, "original": {"time": stamp, "subject": "Secret"},
+            "subject": "Secret", "body": "Private"}})
+    original = copy.deepcopy(cards)
+    todo._label_overview(cards, {"4": "Review invoice", "5": "Review invoice"}, zh)
+    titles = [card.pop("overview_title") for card in cards]
+    assert cards == original
+    assert len(set(titles[:6])) == 6
+    assert all("Sarah" in title and "12" in title for title in titles[:2])
+    assert all("Review invoice" in title for title in titles[4:6])
+    assert titles[6:] == ["确认回信草稿" if zh else "Review reply"] * 2
+    assert all(todo._short_title(title) == title for title in titles)
+    assert not any(x in title for title in titles for x in ("Secret", "Private", "@", "support", "invalid"))
+
+
+@pytest.mark.parametrize(("zh","marker"), [(True, "来信"), (False, "Received")])
+def test_overview_distinguishes_incoming_mail_from_deadlines(zh, marker):
+    cards = [{"draft": {"revision": str(i), "to": "sarah@example.org",
+                        "original": {"time": f"2026-12-01T{hour}:00:00"}}}
+             for i, hour in enumerate(("10", "11"))]
+    todo._label_overview(cards, {}, zh)
+    titles = [c["overview_title"] for c in cards]
+    assert titles[0] != titles[1]
+    assert all(marker in title and ":" in title and "Sarah" in title for title in titles)

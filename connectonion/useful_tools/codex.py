@@ -247,7 +247,9 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
             sid = session_id
             resumed = True
         else:
-            for attempt in range(2):
+            reconnect = getattr(agent, "allow_bot_reconnect", None) if ephemeral else None
+            attempt = 0
+            while True:
                 client = CodexAppServer(
                     command=command, cwd=working_directory, on_event=on_event,
                     on_approval=on_approval, cancelled=cancellation_check,
@@ -261,17 +263,30 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
                         client.refresh_account(timeout=_remaining(deadline), rem_bot=True)
                     else:
                         client.refresh_account(timeout=_remaining(deadline))
+                    if attempt and callable(reconnect) and not reconnect():
+                        raise _ProviderCancelled("Bot no longer current")
                     break
-                except RuntimeError as error:
-                    if not _rem_route_failure(error, rem_bot=ephemeral) or (client.cancelled and client.cancelled()):
+                except (RuntimeError, TimeoutError) as error:
+                    background = callable(reconnect)
+                    transient = _rem_route_failure(error, rem_bot=ephemeral) or (
+                        background and isinstance(error, TimeoutError) and str(error).startswith("account/read timed out"))
+                    if not transient or (client.cancelled and client.cancelled()):
                         raise
                     delay = 1 if ephemeral else 30
-                    if attempt or deadline - time.monotonic() <= delay:
+                    if background:
+                        if not reconnect():
+                            raise _ProviderCancelled("Bot no longer current")
+                        if progress:
+                            progress("reconnecting")
+                        delay = min(30, 2 ** min(attempt, 5))
+                        deadline = time.monotonic() + timeout + delay
+                    elif attempt or deadline - time.monotonic() <= delay:
                         raise RuntimeError("REM workspace unavailable before thread start") from error
                     # A stuck route may outlive every account/read on the same server.
                     client.close()
                     client = None
                     _wait_for_route(cancellation_check, deadline, delay)
+                    attempt += 1
         if not reused_open_thread:
             if session_id:
                 if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":

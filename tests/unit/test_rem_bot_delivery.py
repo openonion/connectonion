@@ -181,8 +181,11 @@ def test_progress_is_live_private_and_independent_of_message_cursor(run):
     io = BotApprovalIO(routes["rem_root"], "bot-code")
     active = SimpleNamespace(status="running", io=io)
     routes["bot_registry"]["bot-code"] = active
-    assert io.bot_progress()["phase"] == "working"
+    initial = read(routes, op="bot_session", bot=bot, message_cursor="")["result"]
+    assert initial["progress"]["phase"] == "connecting"
+    assert not io.connecting_to_engine
     io.set_bot_phase("connecting")
+    assert io.connecting_to_engine
     first = read(routes, op="bot_session", bot=bot, message_cursor="")["result"]
     assert first["progress"]["phase"] == "connecting"
     assert set(first["progress"]) == {"phase", "elapsed_seconds", "turn_id"}
@@ -296,3 +299,45 @@ def test_ordinary_bot_input_cannot_trigger_a_draft_save(run, monkeypatch):
     monkeypatch.setattr(mail_decisions, '_revised_body', lambda text: pytest.fail('No draft authority'))
     routes = run(lambda folder: None, text='{"body":"Arbitrary reply"}')
     assert bot_conversation(routes, 'bots/code')['messages'][-1]['text'] == '{"body":"Arbitrary reply"}'
+
+
+def test_bot_connection_failure_is_scoped_to_one_attempt(run):
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    routes = run(lambda folder: None)
+    for phase in ("connecting", "working"):
+        io = BotApprovalIO(routes["rem_root"], "bot-code")
+        io.set_bot_phase(phase)
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("PRIVATE")
+
+        with pytest.raises(RuntimeError):
+            input_handler(lambda: SimpleNamespace(input=fail), routes["bot_storage"], "Hi", 300,
+                          {"session_id": "bot-code"}, connection=io,
+                          requester={"address": "owner", "level": "admin"}, is_admin=True)
+        view = bot_conversation(routes, "bots/code")
+        assert view.get("connection_failed", False) is (phase == "connecting")
+        assert "PRIVATE" not in str(view)
+
+@pytest.mark.parametrize("codex", [True, False])
+def test_bot_preparation_does_not_claim_connection_failure(run, codex):
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+
+    routes = run(lambda folder: None)
+    io = BotApprovalIO(routes["rem_root"], "bot-code")
+    seen = []
+
+    def fail(*args, **kwargs):
+        seen.append(io.bot_progress()["phase"])
+        raise RuntimeError("invalid input")
+
+    agent = SimpleNamespace(input=fail, ephemeral_codex=codex)
+    with pytest.raises(RuntimeError, match="invalid input"):
+        input_handler(lambda: agent, routes["bot_storage"], "Hi", 300,
+                      {"session_id": "bot-code"}, connection=io,
+                      requester={"address": "owner", "level": "admin"}, is_admin=True)
+    assert seen == ["connecting" if codex else "working"]
+    view = bot_conversation(routes, "bots/code")
+    assert view["failed"] and not view.get("connection_failed")

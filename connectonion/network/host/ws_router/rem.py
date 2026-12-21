@@ -244,7 +244,16 @@ async def handle_rem_answer(data, send_msg, conn, routes):
             result = await asyncio.to_thread(work.command, root, data, submit, requester=owner,
                                              storage=routes.get("bot_storage"), registry=routes.get("bot_registry"),
                                              host=routes.get("initial_delivery_host", ""))
-        except (RemError, OSError, ValueError):
+        except (RemError, OSError, ValueError) as exc:
+            if data.get("action") == "transcribe":
+                from ....audio_asr import ASRLoginRequired, ASRUnavailable
+                # Send only the recovery class, never provider details or recording data.
+                code = "asr_invalid"
+                if isinstance(exc, ASRUnavailable):
+                    code = "asr_unavailable"
+                elif isinstance(exc, ASRLoginRequired):
+                    code = "asr_login"
+                return await send_msg({**reply, "code": code, "error": "Transcription failed"})
             return await send_msg({**reply, "error": "Work command failed"})
         await send_msg({**reply, "ok": True, "result": result})
         if data.get("action") not in ("review", "mail_status", "transcribe"):

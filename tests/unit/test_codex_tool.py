@@ -1590,3 +1590,37 @@ def test_ephemeral_bot_discovery_has_one_budget_before_start(monkeypatch, failur
     assert len(starts)==len(turns)==int(failure in ("recover","after_start"))
     assert all("close" in c.calls for c in probes)
     assert (result["exit_code"]==0)==(failure=="recover")
+
+
+@pytest.mark.parametrize("outcome", ["recover", "revoked", "denied", "after_start"])
+def test_owner_bot_reconnects_before_submission_only(monkeypatch, outcome):
+    from types import SimpleNamespace
+    probes, starts, turns, phases = [], [], [], []
+    agent = SimpleNamespace(ephemeral_codex=True, bot_turn_prompt=lambda p:p,
+                            io=SimpleNamespace(set_bot_phase=phases.append),
+                            allow_bot_reconnect=lambda: outcome!="revoked")
+    error = RuntimeError("account/read failed: workspace routing discovery timed out")
+    def refresh(self, **kw):
+        probes.append(self)
+        if outcome == "denied":
+            raise RuntimeError("account/read failed: unauthorized")
+        if outcome != "after_start" and len(probes)<4:
+            raise error
+    def start(self, **kw):
+        assert kw["ephemeral"]
+        starts.append(self)
+        return "private"
+    def run(self,*a,**kw):
+        turns.append(self)
+        if outcome=="after_start":
+            raise error
+        return {"status":"completed"}
+    monkeypatch.setattr(FakeServer,"refresh_account",refresh)
+    monkeypatch.setattr(FakeServer,"start_thread",start)
+    monkeypatch.setattr(FakeServer,"run_turn",run)
+    with patch.object(time,"sleep"):
+        _run(agent=agent,prompt="Hello",timeout=60)
+    assert len(starts)==len(turns)==int(outcome in ("recover","after_start"))
+    assert len(probes)==(4 if outcome=="recover" else 1)
+    if outcome=="recover":
+        assert "reconnecting" in phases

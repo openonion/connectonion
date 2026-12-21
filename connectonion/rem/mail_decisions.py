@@ -53,6 +53,15 @@ def _questions(spec, expired, due):
         yield "团队通知怎么处理？", ["另拟转发稿供我审阅", "由我自行通知", "暂不转发"]
 
 
+def rewrite_plan() -> dict:
+    """Use the same answer bounds when reading a saved revision and submitting it."""
+    return {"revision": "rewrite-v1", "groups": [{
+        "prompt": "How should the draft change?",
+        "options": ["Make it shorter", "Make it more courteous", "State the next step first",
+                    "Acknowledge receipt without commitments"],
+    }]}
+
+
 def decisions(saved: dict, today) -> dict | None:
     body = saved.get("body") or ""
     slots = drafts.slot_specs(body, saved.get("needs_owner"))
@@ -93,7 +102,26 @@ class RevisionTurn:
     message: str
     instruction: str
     save: Callable[[str], None]
-    failed: Callable[[], None]
+    failed: Callable[..., None]
+    attempt: str
+    renew: Callable[[], bool]
+
+
+def live_progress(root, registry, marker):
+    """A persisted receipt alone cannot tell whether this Bot is still running."""
+    from ..network.host.ws_router.agent_io import BotApprovalIO
+    sid = marker.get("session_id")
+    if not registry or not isinstance(sid, str):
+        return None
+    session = registry.get(sid)
+    io = getattr(session, "io", None)
+    turn = getattr(io, "draft_revision", None)
+    if (not isinstance(io, BotApprovalIO) or not isinstance(turn, RevisionTurn)
+            or io.root != root or io.session_id != sid or session.status != "running"
+            or turn.attempt != marker["attempt"]):
+        return None
+    progress = io.bot_progress()
+    return {key: progress[key] for key in ("phase", "elapsed_seconds")}
 
 
 def _revised_body(text):
@@ -129,11 +157,7 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
         saved = read_json(drafts.path(root, fields["draft_id"]), {})
         plan = decisions(saved, notebook_today(root))
         if not plan:
-            plan = {"revision": "rewrite-v1", "groups": [{
-                "prompt": "How should the draft change?",
-                "options": ["Make it shorter", "Make it more courteous", "State the next step first",
-                            "Acknowledge receipt without commitments"],
-            }]}
+            plan = rewrite_plan()
         if (plan["revision"] != request["decision"] or saved.get("status") != "prepared"
                 or saved.get("version") != fields["version"] or drafts.mail_revision(saved) != request["revision"]
                 or not card["bot"] or not bots.SLUG.fullmatch(card["bot"].removeprefix("bots/"))):
@@ -180,7 +204,7 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
         marker = {"attempt": attempt, "revision": request["revision"]}
         source = read_json(drafts.path(root, request["draft_id"]), {})
         if native:
-            recovery = dict(marker, card=request["card"], bot_binding=request.get("bot_binding"),
+            recovery = dict(marker, session_id="bot-" + bot[5:], card=request["card"], bot_binding=request.get("bot_binding"),
                             decision=plan["revision"])
             if not voice.strip():
                 recovery["answers"] = answers
@@ -214,6 +238,15 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
             + json.dumps({"draft": source.get("body"), "answers": lines, "note": voice}, ensure_ascii=False)
         )
 
+        def renew():
+            with maintenance_lock(root, wait=3):
+                active = revision_status(root, request["revision"])
+                if (active.get("attempt") != attempt or active.get("status") != "running"
+                        or not verify(host, still_owner)):
+                    return False
+                write_json(progress, dict(active, until=time.time()+300))
+                return True
+
         def save(text):
             from . import reader
             body = _revised_body(text)
@@ -232,22 +265,23 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
                     raise RemError("Draft unchanged")
                 saved.setdefault("prepared_body", saved["body"])
                 # reviewed selects the owner-edited envelope, not permission to send.
+                saved.pop("provider_draft", None)
                 saved.update(body=body, send="owner")
                 saved["revision_result"] = dict(marker, result=drafts.mail_revision(saved))
                 write_json(drafts.path(root, request["draft_id"]), saved)
                 write_json(progress, dict(marker, status="done"))
             reader.owner_changed(root)
 
-        def failed():
+        def failed(*, connection_failed=False):
             with maintenance_lock(root, wait=3):
                 active = read_json(progress, {})
                 if active.get("attempt") != attempt or active.get("status") != "running":
                     return
-                write_json(progress, dict(recovery, status="failed"))
+                write_json(progress, dict(recovery, status="failed", connection_failed=connection_failed))
                 write_json(receipt, {"failed": True})
 
         try:
-            accepted = send.submit(sid, RevisionTurn(message, instruction, save, failed), verify)
+            accepted = send.submit(sid, RevisionTurn(message, instruction, save, failed, attempt, renew), verify)
         except Exception:
             failed()
             raise
