@@ -3267,6 +3267,7 @@ def gmail_draft_send(
 register_mailbox_commands(gmail_app, _OneSuggestion)
 
 
+from .commands.agent_index import EXPERIMENTS_PANEL
 from .commands.gsc_commands import register as register_gsc
 
 gsc_app = _typer_app(
@@ -3277,7 +3278,7 @@ gsc_app = _typer_app(
     epilog="Example: co gsc performance sc-domain:example.com --start 2026-01-01 --end 2026-01-31",
 )
 register_gsc(gsc_app)
-app.add_typer(gsc_app, name="gsc")
+app.add_typer(gsc_app, name="gsc", rich_help_panel=EXPERIMENTS_PANEL)
 
 
 # Google Drive command group. `co gdrive` (no args) lists recent files.
