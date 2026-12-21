@@ -74,7 +74,9 @@ class HostService:
         if command:
             expanded = Path(command).expanduser()
             if expanded.is_file():
-                command = str(expanded.resolve())
+                # CLI upgrades retarget the launcher and remove old releases.
+                # launchd needs the absolute launcher, not its current target.
+                command = str(expanded.absolute())
             elif len(command.split()) != 1 or command.startswith('-'):
                 raise HostServiceError('Background CODEX_CMD must name one executable, not arguments or credentials. Next: co host --help')
             else:
