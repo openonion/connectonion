@@ -99,3 +99,36 @@ def test_short_maintenance_does_not_lose_task(tmp_path):
             assert started.wait(2)
             assert not result.done()
         assert result.result(timeout=5)["title"] == "Check"
+
+
+@pytest.mark.parametrize("names", [("Plan.txt", "plan.txt"), ("café", "cafe\u0301")])
+def test_mac_attachment_collisions(tmp_path, names):
+    files = [dict(name=name, data="YQ==") for name in names]
+    with pytest.raises(RemError):
+        work.with_files(tmp_path, "Review", json.dumps(files))
+    assert not list(tmp_path.rglob("chat-files"))
+
+
+def test_attachment_budget(tmp_path):
+    files = [dict(name="one", data=base64.b64encode(b"x" * 2999999).decode()),
+             dict(name="two", data="YWI=")]
+    with pytest.raises(RemError):
+        work.with_files(tmp_path, "Review", json.dumps(files))
+    assert not list(tmp_path.rglob("chat-files"))
+    files[-1]["data"] = "YQ=="
+    prompt = work.with_files(tmp_path, "Review", json.dumps(files))
+    assert work.display(prompt) == "Review\n📎 one\n📎 two"
+
+
+def test_interrupted_batch_is_removed(tmp_path, monkeypatch):
+    from pathlib import Path
+    original = Path.open
+    def write(path, mode="r", *args, **kwargs):
+        if path.name == "two" and mode == "xb":
+            raise OSError("no space")
+        return original(path, mode, *args, **kwargs)
+    monkeypatch.setattr(Path, "open", write)
+    with pytest.raises(OSError, match="no space"):
+        work.with_files(tmp_path, "Review", json.dumps([
+            dict(name=name, data="YQ==") for name in ("one", "two")]))
+    assert not list(next(tmp_path.rglob("chat-files")).iterdir())
