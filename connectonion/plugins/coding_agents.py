@@ -234,6 +234,8 @@ class CodexPlugin(_CodingAgentPlugin):
         if error:
             return json.dumps({"provider": "codex", "session_id": session_id, "error": error})
         sandbox, approval, effective_mode = self._policy(agent)
+        if getattr(agent, "drafting_reply", False) is True:
+            sandbox, approval, effective_mode = "read-only", "manual", PermissionMode.READ_ONLY
         return self._invoke(
             agent,
             prompt,
@@ -416,6 +418,8 @@ class AntigravityPlugin(_CodingAgentPlugin):
         if error:
             return json.dumps({"provider": "antigravity", "session_id": session_id, "error": error})
         effective_mode = self._policy(agent)
+        if getattr(agent, "drafting_reply", False) is True:
+            effective_mode = PermissionMode.READ_ONLY
         mode = "plan" if effective_mode == PermissionMode.READ_ONLY else "auto"
         stop = _stop_check(agent, "antigravity")
         return self._invoke(

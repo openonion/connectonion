@@ -666,7 +666,9 @@ def send(root, draft_id, body=None, *, revision=None):
 
 def _send_locked(root, draft_id, body=None, *, held=False, revision=None):
     saved = _current(root, draft_id)
-    if not held and (revision or saved.get("reviewed")) and revision != mail_revision(saved):
+    from .mail_decisions import check_sendable
+    check_sendable(root, saved)
+    if not held and (revision or saved.get("reviewed") or saved.get("revision_result")) and revision != mail_revision(saved):
         raise RemError("The draft changed. Reload before sending.")
     if saved.get('status') == 'held' and not held:
         raise RemError('This reply is held; Undo it before sending again')

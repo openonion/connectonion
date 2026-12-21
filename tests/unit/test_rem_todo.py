@@ -306,3 +306,97 @@ def test_recreated_bot_cannot_receive_previous_draft(notebook):
     bots.update_bot(notebook, 'correspondence', lambda current: dict(current, delivery_instance='replacement'))
     with pytest.raises(RemError, match='Bot changed'):
         work.command(notebook, request, lambda *_: pytest.fail('Wrong Bot'))
+
+
+def test_draft_revision_is_text_only_and_bound_to_the_original_owner(notebook):
+    import json
+    from connectonion.rem import bots, work, task_db
+    task_db.migrate(notebook, write=True)
+    bots.provision(notebook)
+    _draft(notebook)
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    packet = dict(action='revise_mail', card=card['id'], draft_id=DRAFT, revision=card['draft']['revision'],
+                  decision='rewrite-v1', answers='[0]', bot_binding=card['bot_binding'])
+    active = ['owner']
+    turns = []
+
+    def submit(sid, turn, verify):
+        assert sid == 'bot-correspondence' and verify('host', active.__contains__)
+        turns.append(turn)
+        return True
+
+    def send():
+        return work.command(notebook, packet, work.InitialSender(submit), host='host', requester='owner')
+
+    receipt = send()
+    assert receipt == send()
+    assert todo.todo(notebook)[0]["running_revision"] == receipt["attempt"]
+    with pytest.raises(RemError, match="revision is in progress"):
+        todo.approve_draft(notebook, card["id"], DRAFT, card["draft"]["version"], packet["revision"],
+                           idempotency_key="blocked-while-revising")
+    first, = turns
+    assert 'Tuesday online' in first.instruction and 'Tuesday online' not in first.message
+    bots.update_bot(notebook, 'correspondence', lambda data: dict(data, session={'messages': []}))
+    reply = json.dumps({'body': 'Tuesday works.'})
+    active.clear()
+    with pytest.raises(RemError):
+        first.save(reply)
+    active.append('owner')
+    for invalid in ('', '{}', 'null', '{"body":"Hi", "to":"other"}', '{"body":"[任意] 中文"}'):
+        with pytest.raises(RemError):
+            first.save(invalid)
+    first.failed()
+    same, = todo.todo(notebook)
+    assert same['failed_revision'] == receipt['attempt']
+    assert same['draft'] == card['draft']
+    second = send()["attempt"]
+    assert second != receipt["attempt"]
+    first.failed()
+    assert todo.todo(notebook)[0]["running_revision"] == second
+    turns[-1].save(reply)
+    revised, = todo.todo(notebook)
+    assert revised['id'] == card['id'] and revised['draft']['body'] == 'Tuesday works.'
+    assert revised['draft']['revision'] != card['draft']['revision']
+    assert revised['revised_by'] == second and 'failed_revision' not in revised
+    saved = read_json(drafts.path(notebook, DRAFT), {})
+    assert saved['status'] == 'prepared' and saved['send'] == 'owner' and not saved.get('reviewed')
+    assert saved['to'] == card['draft']['to']
+    with pytest.raises(RemError):
+        turns[-1].save('{"body":"Stale"}')
+
+
+def test_remote_draft_edit_wins_over_running_revision(notebook):
+    from connectonion.rem import bots, work
+    bots.provision(notebook)
+    _draft(notebook)
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    packet = dict(action='revise_mail', card=card['id'], draft_id=DRAFT, revision=card['draft']['revision'],
+                  decision='rewrite-v1', answers='[0]', bot_binding=card['bot_binding'])
+    turns = []
+
+    def submit(sid, turn, verify):
+        turns.append(turn)
+        return True
+
+    work.command(notebook, packet, work.InitialSender(submit))
+    _draft(notebook, body='Edited on another device')
+    with pytest.raises(RemError):
+        turns[0].save('{"body":"Late result"}')
+    assert todo.todo(notebook)[0]['draft']['body'] == 'Edited on another device'
+
+
+def test_bot_preserves_owner_edited_envelope(notebook):
+    from connectonion.rem import bots, work
+    bots.provision(notebook)
+    _draft(notebook, reviewed=True, cc="copy@example.org")
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    packet = dict(action='revise_mail', card=card['id'], draft_id=DRAFT, revision=card['draft']['revision'],
+                  decision='rewrite-v1', answers='[0]', bot_binding=card['bot_binding'])
+    turns = []
+    before = drafts.envelope(notebook, read_json(drafts.path(notebook, DRAFT), {}))
+    work.command(notebook, packet, work.InitialSender(lambda sid, turn, verify: turns.append(turn) or True))
+    turns[0].save('{"body":"Tuesday works."}')
+    assert drafts.envelope(notebook, read_json(drafts.path(notebook, DRAFT), {})) == before

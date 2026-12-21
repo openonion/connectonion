@@ -101,6 +101,12 @@ def _agent_thread_body(route_handlers, storage, prompt, io, session, images, fil
         # unexpected exception to one fixed -32603 response.
         result_holder[0] = exc
     finally:
+        revision = getattr(io, "draft_revision", None)
+        if revision and not (isinstance(result_holder[0], dict) and result_holder[0].get("status") == "done"):
+            try:
+                revision.failed()
+            except Exception:
+                logger.exception("Failed to record draft status")
         # A failed run is finished too. Leaving it marked "running" routes the
         # next INPUT into a dead IO queue and creates another false ACK.
         registry.mark_session_connected(session_id)
@@ -376,6 +382,12 @@ def launch_session_turn(route_handlers, storage, registry, session, prompt, agen
     existing = registry.get(session_id)
     io = (BotApprovalIO(route_handlers["rem_root"], session_id)
           if origin is None and session_id.startswith("bot-") and route_handlers.get("rem_root") else WebSocketIO())
+    from ....rem.mail_decisions import RevisionTurn
+    if isinstance(prompt, RevisionTurn):
+        if not isinstance(io, BotApprovalIO):
+            raise ValueError("Draft revisions require a Bot session")
+        io.draft_revision = prompt
+        prompt = prompt.message
     result_holder = [None]
 
     agent_thread = threading.Thread(
@@ -413,6 +425,9 @@ def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, l
         raise RemError("Bot turns require the Host admin who owns the session.")
     running = registry.get(session_id)
     if running and running.status == "running":
+        from ....rem.mail_decisions import RevisionTurn
+        if isinstance(prompt, RevisionTurn) or isinstance(getattr(running.io, "draft_revision", None), RevisionTurn):
+            return False
         if running.owner != owner:
             raise RemError("Bot session owner changed.")
         if isinstance(running.io, BotApprovalIO) and running.io.approval:

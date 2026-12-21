@@ -117,6 +117,14 @@ def _card(root, task):
         from .mail_decisions import bot_binding
         if binding := bot_binding(root, card['bot']):
             result['bot_binding'] = binding
+        from .mail_decisions import revision_status
+        revision = result["draft"]["revision"]
+        progress = revision_status(root, revision)
+        if progress.get("status") in ("failed", "running"):
+            result[progress["status"] + "_revision"] = progress["attempt"]
+        returned = saved.get("revision_result") or {}
+        if returned.get("result") == revision:
+            result["revised_by"] = returned["attempt"]
         result['overview_title'] = saved.get('overview_title')
         if saved.get('status') != 'prepared' or saved.get('version') != fields['version']:
             return None   # held for sending, or gone: approved on another page, or the night will ask again
