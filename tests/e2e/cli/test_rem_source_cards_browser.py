@@ -22,7 +22,7 @@ def project_page(tmp_path, monkeypatch):
     prepare(root)
     Notebook(root).write("projects/harbour.md", "# Harbour\n\n## What it is\nHarbour reads mail into a notebook [1]. "
                          "Its release was cut on the web [2].\n\n## Sources\n- [1] " + REPO + " — 2026-10-26\n"
-                         "- [2] https://github.com/example/harbour/releases/tag/v1 — 2026-10-27\n")
+                         "- [2] https://github.com/example/harbour/releases/tag/v1 — 2026-10-27\n- [3] wechat:000000000003\n")
     html = rem_reader.render(root, local=True)
     asked = []
 
@@ -110,3 +110,120 @@ def test_a_profile_cards_sources_can_be_opened_by_touch(tmp_path, monkeypatch):
         cite.tap()
         page.locator("#evidence-panel").wait_for(state="visible")
         browser.close()
+
+
+def _live_chat(page, width=390):
+    page.set_viewport_size({"width": width, "height": 844})
+    page.evaluate("() => { REM.live = true; setPrivacy('cover', {save:false}); }", isolated_context=False)
+    return page.locator(".deep-sources li#src-3 .src-title")
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_interrupted_chat_recovers_without_another_tap(project_page, width):
+    page, _ = project_page
+    title = _live_chat(page, width)
+    reads = []
+
+    def reply(route):
+        reads.append(route.request.url)
+        if len(reads) == 1:
+            return route.fulfill(status=503, body="")
+        route.fulfill(json={"source": "wechat", "sender": "Ada", "excerpt": "See you at three."})
+
+    page.route("**/rem/source?**", reply)
+    title.click()
+    panel = page.locator("#evidence-panel")
+    if os.environ.get("REM_PR_SHOTS"):
+        page.wait_for_timeout(300)
+        page.screenshot(path=os.path.join(os.environ["REM_PR_SHOTS"], f"interrupt-{width}.png"))
+    panel.locator(".wechat-history [aria-current]").wait_for(timeout=4000)
+    assert "See you at three." in panel.inner_text()
+    if os.environ.get("REM_PR_SHOTS"):
+        page.screenshot(path=os.path.join(os.environ["REM_PR_SHOTS"], f"restored-{width}.png"))
+    page.keyboard.press("Escape")
+    title.click()
+    assert "See you at three." in panel.inner_text()
+    assert len(reads) == 2
+
+
+def test_denied_source_does_not_claim_data_loss_or_retry(project_page):
+    page, _ = project_page
+    title = _live_chat(page)
+    reads = []
+
+    def deny(route):
+        reads.append(route.request.url)
+        route.fulfill(status=403, body="")
+
+    page.route("**/rem/source?**", deny)
+    title.click()
+    page.locator("#evidence-panel").get_by_text("Access to this original is restricted.").wait_for(timeout=2000)
+    page.wait_for_timeout(1000)
+    assert len(reads) == 1
+
+
+def test_closed_source_stops_recovery_and_can_be_reopened(project_page):
+    page, _ = project_page
+    title = _live_chat(page)
+    reads = []
+
+    def reply(route):
+        reads.append(route.request.url)
+        if len(reads) == 1:
+            return route.abort()
+        route.fulfill(json={"source": "wechat", "sender": "Ada", "excerpt": "Ready again."})
+
+    page.route("**/rem/source?**", reply)
+    title.click()
+    panel = page.locator("#evidence-panel")
+    panel.locator("[role=status]").filter(has_text="Reconnecting").wait_for(timeout=3000)
+    panel.locator(".evidence-close").click()
+    page.wait_for_timeout(1000)
+    assert len(reads) == 1 and not panel.is_visible()
+    title.click()
+    panel.get_by_text("Ready again.").wait_for(timeout=3000)
+    assert len(reads) == 2
+
+
+def test_missing_original_is_terminal_for_this_open_only(project_page):
+    page, _ = project_page
+    title = _live_chat(page)
+    reads = []
+
+    def reply(route):
+        reads.append(route.request.url)
+        if len(reads) == 1:
+            return route.fulfill(status=404, body="")
+        route.fulfill(json={"source": "wechat", "sender": "Ada", "excerpt": "Newly available."})
+
+    page.route("**/rem/source?**", reply)
+    title.click()
+    panel = page.locator("#evidence-panel")
+    panel.get_by_text("REM did not keep a copy of this source.").wait_for(timeout=3000)
+    page.wait_for_timeout(1000)
+    assert len(reads) == 1
+    page.keyboard.press("Escape")
+    title.click()
+    panel.get_by_text("Newly available.").wait_for(timeout=3000)
+    assert len(reads) == 2
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_release_close_as_chat_arrives(project_page, width):
+    page, _ = project_page
+    title = _live_chat(page, width)
+    inflight = []
+    page.route("**/rem/source?**", lambda route: inflight.append(route))
+    title.click()
+    panel = page.locator("#evidence-panel")
+    close = panel.locator(".evidence-close")
+    box = close.bounding_box()
+    page.mouse.move(box["x"] + 8, box["y"] + box["height"] - 8)
+    page.mouse.down()
+    assert len(inflight) == 1
+    inflight[0].fulfill(json={"source": "wechat", "sender": "Ada", "excerpt": "See you at three."})
+    panel.locator(".wechat-history [aria-current]").wait_for(timeout=3000)
+    restored = close.bounding_box()
+    page.mouse.up()
+    assert abs(restored["y"] - box["y"]) <= 1
+    assert not panel.is_visible()

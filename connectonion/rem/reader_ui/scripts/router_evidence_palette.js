@@ -348,6 +348,7 @@ function closeEvidence() {
   if (!layer || layer.hidden) return;
   layer.hidden = true;
   const openPanel = document.getElementById("evidence-panel");
+  openPanel?.cancelSourceRead?.();
   if (openPanel) openPanel.onscroll = null;
   document.querySelectorAll(".tl-e.on").forEach(row => row.classList.remove("on"));
   document.body.classList.remove("evidence-open");
@@ -534,30 +535,45 @@ function sourceIdentity(context) {
   const sender = (Array.isArray(from) ? from[0] : from) || context.sender || "";
   return byPath(sender)?.title || sourceSender(context);
 }
-function openEvidence(r, number, trigger, { fromList = false } = {}) {
+function openEvidence(r, number, trigger, { fromList = false, missing = false, refresh = false } = {}) {
   const source = sourceList(r).find(item => item.n.toLowerCase() === number.toLowerCase()) || { n: number.toUpperCase(), text: "" };
   // From the Sources list there is no line of the page to quote: the card is the source alone (#3134).
   const context = (REM.source_context || {})[sourceId(source.text, source.plain)], line = fromList ? { text: "", numbers: [] } : evidenceLine(trigger);
   const numbers = line.numbers.length ? line.numbers : [source.n];
   const excerpt = context?.excerpt || "", span = supportingSpan(line.text, excerpt);
-  const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
-  panel.wechatOrigin = context?.source === "wechat" && trigger?.isConnected
-    ? { trigger, top: trigger.getBoundingClientRect().top } : null;
+  const panel = evidencePanel(), sourceKey = sourceId(source.text, source.plain);
+  const chat = sourceKey?.startsWith("wechat:") || context?.source === "wechat";
+  const heading = chat ? (context ? (uiLanguage === "zh" ? "微信 · 已保存的消息" : "WeChat · Saved messages") : t("WeChat"))
+    : fromList ? t("Source {n}", { n: source.n })
+    : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length });
+  // Preserve both the hit target and the original scroll anchor across a late reply.
+  panel.cancelSourceRead?.();
+  let close;
+  if (!refresh) {
+    panel.wechatOrigin = chat && trigger?.isConnected ? { trigger, top: trigger.getBoundingClientRect().top } : null;
+    close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
+    close.onclick = closeEvidence;
+    panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
+      el("div", { class: chat ? "evidence-top wechat-top" : "evidence-top" }, [el("span", { text: heading }), close]));
+  } else {
+    const top = panel.querySelector(".evidence-top");
+    close = top.querySelector(".evidence-close");
+    top.firstElementChild.textContent = heading;
+    while (top.nextSibling) top.nextSibling.remove();
+  }
   panel.onscroll = null;
-  close.onclick = closeEvidence;
-  panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
-    el("div", { class: "evidence-top" }, [el("span", { text: context?.source === "wechat" ? (uiLanguage === "zh" ? "微信 · 已保存的消息" : "WeChat · Saved messages") : fromList ? t("Source {n}", { n: source.n }) : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length }) }), close]),
-    ...(fromList || !line.text.trim() ? [] : [el("div", { class: "evidence-claim" }, [el("small", { text: t("On this page") }), el("div", { html: markedSpan(line.text, span?.claim) })])]));
+  if (!fromList && line.text.trim()) panel.appendChild(el("div", { class: "evidence-claim" }, [
+    el("small", { text: t("On this page") }), el("div", { html: markedSpan(line.text, span?.claim) })]));
   if (numbers.length > 1) {
     const select = el("select", { class: "evidence-source-select", "aria-label": t("Source for this line") }, numbers.map(n => el("option", { value: n, text: chipLabel(r, n) })));
     select.value = source.n;
     select.onchange = () => openEvidence(r, select.value, trigger);
     panel.insertBefore(select, panel.querySelector(".evidence-claim"));
   }
-  const sourceKey = sourceId(source.text, source.plain), web = isWebSource(sourceKey) ? webSource(sourceKey, context) : null;
+  const web = isWebSource(sourceKey) ? webSource(sourceKey, context) : null;
   // A web source says which page, on which site, read when (rc35 hunt: its card said nothing at all).
   const webDay = web && (context?.captured_at || /\b\d{4}-\d{2}-\d{2}\b/.exec(source.text.slice(sourceKey.length))?.[0] || "");
-  if (!["wechat", "gmail", "outlook"].includes(context?.source))
+  if (!chat && !["gmail", "outlook"].includes(context?.source))
     panel.appendChild(el("div", { class: "evidence-identity" }, web ? [
     el("p", { class: "evidence-meta", text: [t("Web"), web.site, webDay && fmtDate(webDay)].filter(Boolean).join(" · ") }),
     el("p", { class: "evidence-subject", text: web.title })] : [
@@ -592,7 +608,7 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
     if (web) panel.appendChild(webLink(sourceKey));
   } else if (source.text && !sourceId(source.text, source.plain)) {
     panel.appendChild(el("p", { class: "evidence-description", text: source.text }));
-  } else panel.append(...missingOriginal(r, number, trigger, { fromList }, sourceId(source.text, source.plain)));
+  } else panel.append(...missingOriginal(r, number, trigger, { fromList, missing }, sourceId(source.text, source.plain)));
   // The card's own words (who, when, what the source is) in the reader's form; the quoted original stays as written.
   panel.querySelectorAll(".evidence-identity, .evidence-description").forEach(tidyText);
   evidenceTrigger = trigger;
@@ -610,24 +626,68 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   scrollEvidenceSpan(panel);
   return true;
 }
-// A card never opens empty (#3165: 29/40, 32/40 and 40/40 source titles on three real project pages did). The
-// snapshot's excerpts share one budget across the notebook, mail first, so the live reader asks its Host for the one
-// source it is opening, once, and redraws the card when it comes. Without a Host, or when REM kept nothing, the card
-// says so in words and still offers what it can: the web page for a link.
-const SOURCE_ASKED = new Set();
+// A saved copy and a failed attempt mean different things. Keep recovery scoped
+// to the visible card, even when several citations share one trigger (#3987).
+function readOriginal(status, id, show) {
+  const card = new AbortController(), reader = REM;
+  let timer, attempts = 0;
+  const current = () => !card.signal.aborted && reader === REM && status.isConnected &&
+    !status.closest("[hidden]") && liveHere();
+  const panel = evidencePanel();
+  panel.cancelSourceRead = () => {
+    clearTimeout(timer);
+    card.abort();
+    delete panel.cancelSourceRead;
+  };
+  function recover(retryAfter) {
+    if (!current()) return;
+    status.textContent = t("Connection interrupted. Reconnecting…");
+    const delay = [750, 2500, 10000, 30000][Math.min(attempts++, 3)];
+    const wait = Number(retryAfter) * 1000 || Date.parse(retryAfter) - Date.now();
+    timer = setTimeout(load, Math.max(delay, wait || 0));
+    if (wait > 0) return;
+    window.addEventListener("online", load, { once: true, signal: card.signal });
+  }
+  async function load() {
+    clearTimeout(timer);
+    window.removeEventListener("online", load);
+    if (!current()) return;
+    let reply, data;
+    const request = new AbortController(), abort = () => request.abort();
+    const timeout = setTimeout(abort, 10000);
+    card.signal.addEventListener("abort", abort);
+    try {
+      reply = await fetch("/rem/source?id=" + encodeURIComponent(id), { signal: request.signal, cache: "no-store" });
+      if (reply.ok && !reply.redirected && reply.headers.get("Content-Type")?.includes("application/json")) data = await reply.json();
+    } catch {
+      return recover();
+    } finally {
+      clearTimeout(timeout);
+      card.signal.removeEventListener("abort", abort);
+    }
+    if (!current()) return;
+    if (reply.status >= 500 || [408, 429].includes(reply.status)) return recover(reply.headers.get("Retry-After"));
+    if (reply.status === 404) return show(null);
+    if (reply.ok && typeof data?.excerpt === "string" && data.excerpt) return show(data);
+    status.textContent = t([401, 403].includes(reply.status)
+      ? "Access to this original is restricted." : "This original is unavailable.");
+  }
+  queueMicrotask(load);
+}
 function missingOriginal(r, number, trigger, options, id) {
   const parts = [];
-  if (id && liveHere() && !SOURCE_ASKED.has(id)) {
-    SOURCE_ASKED.add(id);
-    fetch("/rem/source?id=" + encodeURIComponent(id)).then(reply => reply.ok ? reply.json() : null).catch(() => null).then(context => {
-      const open = document.getElementById("evidence-layer")?.hidden === false && evidenceTrigger === trigger;
+  // WKWebView uses a private URL scheme with no HTTP source endpoint.
+  const onlineReader = liveHere() && ["http:", "https:"].includes(location.protocol);
+  if (id && onlineReader && !options.missing) {
+    const status = el("p", { class: "evidence-unavailable", role: "status", text: t("Getting the original…") });
+    readOriginal(status, id, context => {
       if (context) (REM.source_context = REM.source_context || {})[id] = context;
-      if (open) openEvidence(r, number, trigger, options);
+      openEvidence(r, number, trigger, { ...options, missing: !context, refresh: true });
     });
-    return [el("p", { class: "evidence-unavailable", role: "status", text: t("Getting the original…") })];
+    return [status];
   }
   const web = /^https?:\/\//.test(id || "");
-  parts.push(el("p", { class: "evidence-unavailable", text: t(web ? "REM kept this link, not a copy of the page." : liveHere()
+  parts.push(el("p", { class: "evidence-unavailable", text: t(web ? "REM kept this link, not a copy of the page." : onlineReader
     ? "REM did not keep a copy of this source." : "The original isn't in this snapshot.") }));
   if (web) parts.push(webLink(id));
   return parts;

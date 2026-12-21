@@ -113,3 +113,15 @@ cache during a rolling upgrade. Release and template checks still apply in
 each environment. The stable file URL, Bot Host discovery and owner edit
 signal remain shared per notebook. This does not duplicate the database or
 change device trust. Each installation builds its own first snapshot.
+
+## Reading a citation during a connection interruption
+
+The live HTTP reader can ask its existing local Host for a retained excerpt with
+`GET /rem/source?id=…`. It reuses a successful answer in the current reader.
+Temporary failures back off while the card is open. Closing the panel or selecting
+a different source cancels the outstanding read. A denied read does not trigger a
+retry. A missing copy remains unavailable for that opening. Reopening can pick up
+a newly retained original.
+
+The file reader and Apple private URL scheme rely on the excerpts supplied in
+the payload. This change adds no paired-device permissions or new endpoints.
