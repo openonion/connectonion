@@ -1194,3 +1194,24 @@ def test_retry_keeps_original_and_ledger_without_new_wechat_history(book, monkey
     assert result.exit_code == 1 and isinstance(result.exception, SystemExit), result.output
     assert book.read(record) == before
     assert refusals.refused_pages(book.root)[record]['material'] == rows
+
+
+def test_wechat_history_audit_is_scoped_like_scheduled_supplements(book, monkeypatch):
+    from connectonion.rem import project_claim_review as review
+
+    original = '# Mara\n\n## History\n- Old invitation [1]\n\n## Sources\n- [1] gmail:old\n'
+    updated = original.replace('- Old', '- Asked about a pilot [2]\n- Old') + '- [2] wechat:123456abcdef\n'
+    packets = []
+    def packet(notebook, candidate, *args):
+        packets.append(candidate)
+        return {'sources': [], 'unretained_citations': [], 'unavailable_originals': []}, []
+    monkeypatch.setattr(review, 'packet', packet)
+    token = runner.WECHAT_RETRY.set(runner.WeChatRetry({'wechat:123456abcdef'}, lambda: None))
+    try:
+        review.prepare(book, updated, carried=original)
+    finally:
+        runner.WECHAT_RETRY.reset(token)
+    review.prepare(book, updated, carried=original, native=True)
+    assert packets[0] == packets[1]
+    assert "Old invitation" not in packets[0] and "gmail:old" not in packets[0]
+    assert "Asked about a pilot [2]" in packets[0] and "wechat:123456abcdef" in packets[0]
