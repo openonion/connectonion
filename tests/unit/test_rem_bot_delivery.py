@@ -289,3 +289,10 @@ def test_settings_inventory_owner_only(tmp_path, monkeypatch):
     assert not read(routes, "guest", **args)["ok"]
     result = read(routes, **args)["result"]
     assert result["connections"] == [dict(id="gmail", name="Gmail", state="Read failed", credential="oauth")]
+
+
+def test_ordinary_bot_input_cannot_trigger_a_draft_save(run, monkeypatch):
+    from connectonion.rem import mail_decisions
+    monkeypatch.setattr(mail_decisions, '_revised_body', lambda text: pytest.fail('No draft authority'))
+    routes = run(lambda folder: None, text='{"body":"Arbitrary reply"}')
+    assert bot_conversation(routes, 'bots/code')['messages'][-1]['text'] == '{"body":"Arbitrary reply"}'

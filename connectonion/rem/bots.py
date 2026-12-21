@@ -89,12 +89,19 @@ def _bot_lock(root, slug_, *, shared=False):
         yield path
 
 
+def legacy_instance(info):
+    """Freeze a legacy file identity before the first atomic session rewrite."""
+    return hashlib.sha256(json.dumps([info.st_dev, info.st_ino, info.st_ctime_ns]).encode()).hexdigest()
+
+
 def update_bot(root, slug_: str, change) -> dict:
     """Read, change and write one Bot file under its own lock; `change` gets the current dict (or None)."""
     with _bot_lock(root, slug_) as path:
         current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
         data = change(current)
         if data is not current or not path.is_file():
+            if current and not data.get("delivery_instance"):
+                data = dict(data, delivery_instance=current.get("delivery_instance") or legacy_instance(path.stat()))
             temp = path.with_name(f".{slug_}.json.tmp")
             temp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
             temp.replace(path)

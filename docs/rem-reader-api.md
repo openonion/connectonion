@@ -118,3 +118,11 @@ change device trust. Each installation builds its own first snapshot.
 Owner To Do cards project single-select choices from the current ask and the exact prepared draft. Each group has id, prompt, mode, min, max and options with id, label, action. Older clients retain literal Bot replies. Runtime approval requests stay in the original session. A task mark closes the task without approving or delivering anything.
 
 The revise_mail work operation checks the original card, Bot instance, draft and decision revisions. The client sends answers as zero-based indices and selected_ids for structured fields. Repeating the same set returns the delivery receipt. Ambiguous delivery stays pending. This requests drafting only. Sending mail requires the separate owner approval path. Legacy history is never rewritten to refresh choices.
+
+### Returning a revised reply
+
+The owner Host binds a revision attempt to the current task, draft content and Bot instance. Acknowledgement means accepted for drafting only. An active attempt blocks approval of that version for up to five minutes. A late result cannot replace an intervening edit. Only body text may change. Preserve the owner-selected envelope and require a new explicit approval matching the returned revision. The current card exposes running_revision, failed_revision or revised_by with the opaque attempt ID when applicable. Never infer authorship from changed text alone.
+
+An owner may resume a failed option-only revision on a different client. Return revision_answers as option indices only for the same card, Bot binding, decision plan and draft revision. Never include a voice transcript in the recovery marker or substitute an incomplete set of answers for a request containing a voice note.
+
+A tracked revision acknowledges with tracking=true. Authenticated owners may read mail_status with the exact draft revision and attempt through REM_WORK or /rem/bots. A matching running attempt returns running. Otherwise return refresh for an authoritative card read. This call returns no content and never starts a Bot or forces a snapshot rebuild.
