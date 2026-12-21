@@ -1,11 +1,9 @@
-# Why did my inbox ask for YouTube?
+# How many times should I choose?
 
-I wanted to read an email. I ran `co auth google` in an isolated terminal, chose an account, and Google warned me that the app was unverified. I went back to safety.
+I ran `co auth google` in a test environment to read an email. Google warned me that the app was unverified. On the way to the inbox I had also been asking for access to Drive, YouTube and my contacts.
 
-The application was already in production. The more revealing evidence was the list sent to Google. The request included ten permissions, among them access to YouTube, Drive and contacts. The CLI had left the permissions field out. The server understood that omission as a request for every default tool.
+Our first fix was a checklist. I picked two read permissions in the terminal and checked the address returned by the live service. It contained exactly those two permissions plus account identity. Then I realized what the next person would have to do. Learn how to navigate a terminal checklist, switch to the browser and consider the permissions again.
 
-That same server already accepted a short list. We put a checklist in front of it and started with every box empty. Trying the opposite case exposed another assumption. A person who picked only Send could still be stopped at the Gmail command because it expected to read the inbox. A direct send now checks for permission to send. A reply still needs the original message.
+We removed the first checklist. Google handles the choices on its own page. People who already know the precise scope names can still use `--scopes` to narrow what gets requested. That matters because Google controls the grouping and can still show a warning.
 
-I picked Gmail read access and Calendar read access in a terminal and inspected the URL the live service returned. It contained those two choices, the account email and basic profile. The setting that combines previous grants was off. I stopped before opening that URL.
-
-Google can still show a warning for a selected permission pending review. Now a user can see what they are about to request and leave the rest unchecked.
+The interesting test came after the browser returned. We simulated a user granting only permission to send mail. The saved connection contained just that permission, but our send command still tried to check for inbox access. We fixed that check and tried again. In the test, the direct send reached the mocked sender and the inbox stayed closed.

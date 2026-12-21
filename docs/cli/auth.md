@@ -37,14 +37,19 @@ co auth logout    # asks, then removes OPENONION_API_KEY; the keypair stays
 - Any other word (`co auth foo`) exits 2 and lists the valid ones. It used to
   fall through to sign-in.
 
-What `co auth google` does:
-- Starts with every optional permission unchecked. Move with the arrow keys, toggle with Space and continue with Enter. An empty selection exits without connecting.
-- Requests email and basic profile for identification when you connect.
-- Opens browser for OAuth authorization
-- Saves credentials locally, in `~/.co/keys.env` (or the file `--env-file` selects)
-- Requires explicit `--scopes` in scripts, for example `co auth google --scopes gmail.readonly,calendar.readonly`.
-- A successful connection replaces the Google grant in the selected environment. Choose every permission you want to keep. Cancelling preserves the existing connection.
-- See [Google Integration](../integrations/google.md) for details
+### Google consent
+
+Run `co auth google` to open Google's official consent page directly. Choose
+access in the browser. No terminal selection is required. Google controls
+how permissions are grouped and may show an unverified-app warning.
+
+The CLI checks the permissions Google actually grants. Cancelling or granting
+only identity details leaves the current connection unchanged. A successful
+tool grant replaces the local Google login in the selected environment.
+
+Optionally narrow the request before opening the browser with
+`co auth google --scopes gmail.readonly,calendar.readonly`.
+See [Google Integration](../integrations/google.md) for all supported scopes.
 
 ## Use Managed Models (co/ prefix)
 

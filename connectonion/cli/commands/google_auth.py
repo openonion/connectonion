@@ -1,6 +1,5 @@
 """Google consent with an encrypted one-time handoff to the local CLI."""
 
-import sys
 from time import monotonic
 from urllib.parse import parse_qs, urlparse
 import webbrowser
@@ -12,51 +11,24 @@ from nacl.public import PrivateKey
 from ...backend import backend_url
 from .project_cmd_lib import load_api_key
 
-PERMISSIONS = {
-    "gmail.readonly": "Gmail · Read messages and settings",
-    "gmail.send": "Gmail · Send email",
-    "gmail.modify": "Gmail · Read, send, label, archive and trash messages",
-    "calendar.readonly": "Calendar · Read calendars and events",
-    "calendar": "Calendar · Read, edit, share and delete calendars",
-    "drive.readonly": "Drive · View and download all files",
-    "drive": "Drive · Read, edit and delete all files",
-    "youtube.readonly": "YouTube · View your account",
-    "youtube.upload": "YouTube · Manage your videos, including uploads",
-    "youtube": "YouTube · Manage your account",
-    "contacts.readonly": "Contacts · View your contacts",
-    "contacts": "Contacts · Read, edit and delete contacts",
-    "contacts.other.readonly": "Contacts · View automatically saved contacts",
-}
+# Keep the existing broker menu, but use an explicit list so Google does not
+# combine prior grants. Narrower alternatives are available through --scopes.
+DEFAULT_SCOPES = (
+    "gmail.send", "gmail.readonly", "gmail.modify", "calendar", "drive",
+    "youtube", "contacts", "contacts.other.readonly",
+)
+ALLOWED_SCOPES = DEFAULT_SCOPES + (
+    "calendar.readonly", "drive.readonly", "youtube.readonly", "youtube.upload", "contacts.readonly",
+)
 PREFIX = "https://www.googleapis.com/auth/"
-
-
-def _pick_scopes() -> list[str]:
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
-        print("Choose permissions in a terminal or pass --scopes, e.g. co auth google --scopes gmail.readonly")
-        raise typer.Exit(2)
-    import questionary
-
-    print("Google shares your email and basic profile for identification.")
-    print("Select everything you want to keep. A successful login replaces the current Google connection.")
-    print("Choose nothing to exit. Google may warn about unverified permissions.")
-    choices = [questionary.Choice(label, value=name) for name, label in PERMISSIONS.items()]
-    return questionary.checkbox(
-        "Choose optional Google permissions",
-        choices=choices,
-        instruction="Arrows move, Space toggles, Enter continues, Ctrl-C cancels.",
-    ).ask() or []
 
 
 def _selection(scopes: str | None) -> list[str]:
     if scopes is None:
-        selected = _pick_scopes()
-        if not selected:
-            print("No Google permissions selected. Existing connection unchanged.")
-            raise typer.Exit(0)
-    else:
-        selected = [scope.strip() for scope in scopes.split(",")]
-    if any(scope not in PERMISSIONS for scope in selected):
-        print("Unsupported Google scopes. Choose from: " + ", ".join(PERMISSIONS))
+        return list(DEFAULT_SCOPES)
+    selected = [scope.strip() for scope in scopes.split(",")]
+    if any(scope not in ALLOWED_SCOPES for scope in selected):
+        print("Unsupported Google scopes. Choose from: " + ", ".join(ALLOWED_SCOPES))
         raise typer.Exit(2)
     return list(dict.fromkeys(selected))
 
@@ -92,8 +64,8 @@ def handle_google_auth(scopes: str | None = None):
             raise ValueError("Google authorization service needs the current CLI handoff support")
         auth_url = response.json()["auth_url"]
         expected["value"] = _check_consent(auth_url, selected)
-        print("Requested Google permissions: " + ", ".join(selected))
-        print("Opening Google consent. Credentials will be saved only on this computer.")
+        print("Choose which permissions to grant on Google’s consent page.")
+        print("A successful connection replaces the local Google login for this environment.")
         _print_oauth_url(auth_url)
         webbrowser.open(auth_url)
         deadline = monotonic() + 300
@@ -103,9 +75,12 @@ def handle_google_auth(scopes: str | None = None):
         if "ciphertext" not in result:
             raise ValueError("Google authorization cancelled or timed out")
         credentials = _decrypt_microsoft_handoff(private_key, result["ciphertext"], provider="google")
+        if not credentials["scopes"]:
+            print("No Google tool permissions granted. Existing connection unchanged.")
+            raise typer.Exit(1)
         granted = set(credentials["scopes"].split(","))
         if not granted.issubset(selected):
-            print("Google returned permissions outside your selection. Existing connection unchanged.")
+            print("Google returned permissions outside the request. Existing connection unchanged.")
             raise typer.Exit(1)
         from ...environment import selected_env_file
         path = selected_env_file()

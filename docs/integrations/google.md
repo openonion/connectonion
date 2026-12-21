@@ -1,14 +1,14 @@
 # One local Google login
 
-Run `co auth google` in a terminal. All optional permissions start unchecked.
-Use the arrow keys and Space to select permissions and Enter to continue.
-Choose only what you need. For example, select Gmail read access to run
-`co gmail inbox`. Submit an empty selection or press Ctrl-C to leave the
-current connection untouched. You can use `co auth` without connecting Google.
+Run `co auth google`. The CLI opens Google's official page without asking
+questions in the terminal. Choose an account and review the requested access
+there. If the browser does not open, use the printed URL on the same computer.
 
-Google will also request your email and basic profile to identify the account.
-Google may show a warning for permissions pending verification. Review the
-Google consent screen before granting access.
+Google requests email and basic profile to identify the account. The default
+request also offers Gmail read, send and modify, Calendar, Drive, YouTube,
+Contacts and automatically saved contacts. Google controls the grouping and
+may display an unverified-app warning before the choices. See
+[Google's granular permissions guide](https://developers.google.com/identity/protocols/oauth2/resources/granular-permissions).
 
 ## Optional permissions
 
@@ -24,10 +24,10 @@ Some Google permissions bundle several capabilities. For example, `gmail.modify`
 includes reading and sending messages. For direct sends without inbox access,
 choose `gmail.send`. Replies require reading the original message.
 
-Scripts must pass an explicit selection. Each successful login replaces the
+Use `--scopes` to limit the request before the browser opens. Each successful login replaces the
 previous local Google connection in the selected environment. Include every
-permission you want to keep, even if you granted it before. The CLI requests
-no automatic union of previous grants. It reports the permissions actually
+permission you want to keep, even if you granted it before. The CLI disables automatic merging of previous grants.
+If you cancel or grant only identity access, the prior local login stays in place. It reports the permissions actually
 granted, including any omissions. A wider grant is rejected before saving.
 To revoke older access at Google, use [Google Account permissions](https://myaccount.google.com/permissions).
 [Search Console](../cli/gsc.md) uses separate credentials.

@@ -38,11 +38,10 @@ def flow(tmp_path, monkeypatch):
     return tmp_path, server, result, response, get, payload
 
 
-@pytest.mark.parametrize("scopes", [None, "youtube.readonly", "youtube.readonly, youtube.readonly"])
-def test_handoff_saves_only_locally_and_keeps_actual_grant(flow, scopes, monkeypatch):
-    monkeypatch.setattr(google_auth, "_pick_scopes", lambda: ["youtube.readonly"])
+@pytest.mark.parametrize("scopes", ["youtube.readonly", "youtube.readonly, youtube.readonly"])
+def test_handoff_saves_only_locally_and_keeps_actual_grant(flow, scopes):
     path, server, _, _, get, _ = flow
-    args = ["auth", "google"] + (["--scopes", scopes] if scopes else [])
+    args = ["auth", "google", "--scopes", scopes]
     result = CliRunner().invoke(app, args)
     assert result.exit_code == 0, result.output
     saved = (path / "config/keys.env").read_text()
@@ -100,17 +99,22 @@ def test_backend_error_does_not_print_body(flow):
     assert "private-provider-body" not in result.output
 
 
-def test_empty_picker_does_not_start_authorization(flow, monkeypatch):
-    monkeypatch.setattr(google_auth, "_pick_scopes", lambda: [])
+def test_default_goes_straight_to_google_and_saves_only_checked_scopes(flow, monkeypatch):
+    path, _, _, response, get, payload = flow
+    expected = ("gmail.send", "gmail.readonly", "gmail.modify", "calendar",
+                "drive", "youtube", "contacts", "contacts.other.readonly")
+    response.json.return_value = consent_url(*expected)
+    payload["scopes"] = "gmail.send"
+    browser = Mock(wraps=google_auth.webbrowser.open)
+    monkeypatch.setattr(google_auth.webbrowser, "open", browser)
+    monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("unexpected terminal prompt"))
     result = CliRunner().invoke(app, ["auth", "google"])
-    assert result.exit_code == 0 and "unchanged" in result.output
-    flow[4].assert_not_called()
-
-
-def test_automation_requires_explicit_selection(flow):
-    result = CliRunner().invoke(app, ["auth", "google"])
-    assert result.exit_code == 2 and "--scopes" in result.output
-    flow[4].assert_not_called()
+    assert result.exit_code == 0, result.output
+    browser.assert_called_once_with(response.json.return_value["auth_url"])
+    assert get.call_args.kwargs["params"]["scopes"] == ",".join(expected)
+    assert "Granted: gmail.send" in result.output
+    saved = (path / "config/keys.env").read_text()
+    assert "GOOGLE_SCOPES=gmail.send" in saved and "drive" not in saved
 
 
 @pytest.mark.parametrize("request_url", [
@@ -126,10 +130,9 @@ def test_broker_cannot_add_permissions(flow, monkeypatch, request_url):
     browser.assert_not_called()
 
 
-def test_multiple_choices_and_partial_grant(flow, monkeypatch):
-    monkeypatch.setattr(google_auth, "_pick_scopes", lambda: ["gmail.send", "youtube.readonly"])
+def test_multiple_choices_and_partial_grant(flow):
     flow[3].json.return_value = consent_url("gmail.send", "youtube.readonly")
-    result = CliRunner().invoke(app, ["auth", "google"])
+    result = CliRunner().invoke(app, ["auth", "google", "--scopes", "gmail.send,youtube.readonly"])
     assert result.exit_code == 0 and "Not granted: gmail.send" in result.output
     assert flow[4].call_args.kwargs["params"]["scopes"] == "gmail.send,youtube.readonly"
     saved = (flow[0] / "config/keys.env").read_text()
@@ -139,7 +142,7 @@ def test_multiple_choices_and_partial_grant(flow, monkeypatch):
 def test_broader_grant_does_not_replace_connection(flow):
     flow[5]["scopes"] = "youtube.readonly,drive"
     result = CliRunner().invoke(app, ["auth", "google", "--scopes", "youtube.readonly"])
-    assert result.exit_code == 1 and "outside your selection" in result.output
+    assert result.exit_code == 1 and "outside the request" in result.output
     assert not (flow[0] / "config/keys.env").exists()
 
 
@@ -157,16 +160,14 @@ def test_send_only_account_can_send_but_not_read(flow, monkeypatch):
     assert runner.invoke(app, ["gmail", "inbox"]).exit_code == 1
 
 
-def test_picker_starts_empty_and_returns_only_checked_values(monkeypatch):
-    import questionary
-    import sys
-
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    picker = Mock()
-    picker.return_value.ask.return_value = ["calendar.readonly"]
-    monkeypatch.setattr(questionary, "checkbox", picker)
-    assert google_auth._selection(None) == ["calendar.readonly"]
-    choices = picker.call_args.kwargs["choices"]
-    assert all(not item.checked for item in choices)
-    assert {item.value for item in choices} == set(google_auth.PERMISSIONS)
+def test_identity_only_response_preserves_previous_grant(flow):
+    config = flow[0] / "config"
+    config.mkdir()
+    old = config / "keys.env"
+    old.write_text("GOOGLE_REFRESH_TOKEN=previous\n")
+    flow[5]["scopes"] = ""
+    result = CliRunner().invoke(app, ["auth", "google", "--scopes", "youtube.readonly"])
+    assert result.exit_code == 1 and "No Google tool permissions granted" in result.output
+    assert "previous" not in result.output
+    assert "Google connected" not in result.output
+    assert old.read_text() == "GOOGLE_REFRESH_TOKEN=previous\n"

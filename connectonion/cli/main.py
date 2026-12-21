@@ -496,7 +496,7 @@ def deploy(
 
 @app.command(epilog="Example:  co auth  |  co auth status  |  co auth google  |  co auth microsoft --add  |  co auth notion  |  co auth asana")
 def auth(service: Optional[str] = typer.Argument(None, help="login, status, logout, or a service: google, microsoft, notion, feishu, lark, slack, asana"),
-         scopes: Optional[str] = typer.Option(None, "--scopes", help="Google: select optional permissions interactively or pass comma-separated scopes, e.g. gmail.readonly,calendar.readonly."),
+         scopes: Optional[str] = typer.Option(None, "--scopes", help="Google: choose permissions in the browser. Optionally limit the request, e.g. --scopes gmail.readonly,calendar.readonly."),
          app_id: Optional[str] = typer.Option(None, "--app-id", metavar="APP_ID",
                                               help="Feishu/Lark application, or your Microsoft public client ID with --read-only."),
          tenant: Optional[str] = typer.Option(None, "--tenant", help="Microsoft directory ID for --read-only --app-id."),
