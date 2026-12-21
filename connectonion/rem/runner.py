@@ -631,6 +631,8 @@ def task_prompt(directory: Path, items: list[dict], stage: str, kind: str = "", 
     if stage == "maintain" and wechat:
         items = list(_wechat_citation_hints(items))
         text += ("\nCheck each WeChat claim against the exact message beside it. Cite both sides separately. "
+                 "For direct contacts, match the conversation to Handles before attributing an event or date. "
+                 "A friend acceptance in a different chat says nothing about this contact. "
                  "Use each citation_hint with its exact source ID in Sources when citing that message. "
                  "Check that the number beside each quote resolves to the right speaker and text. "
                  "A call entry alone cannot establish that the call connected. Check later messages, "

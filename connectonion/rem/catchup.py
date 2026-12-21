@@ -337,6 +337,13 @@ def _wechat_retry_items(root, record):
     items = [m for m in rows if m["source"] in wanted]
     if len(items) != len(wanted) or {m["source"] for m in items} != wanted:
         raise RemError("Cannot reopen all held WeChat originals. The retry remains pending.")
+    from .leads import _own_ids, direct_wechat_ids
+    page = Notebook(root).read(record)
+    if _own_ids(page, handles_only=True):
+        own = direct_wechat_ids(record, page, items)
+        if not own:
+            raise RemError("No held WeChat conversation matches this page's Handles. The retry remains pending.")
+        return [item for item in items if item["source"] in own]
     return items
 
 

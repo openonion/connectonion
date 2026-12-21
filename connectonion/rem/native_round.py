@@ -533,9 +533,12 @@ def prepare_batch(root, cursor, config, directory):
     if record:
         page = {"role": "page", "record": record, "source": "investigation:page", "one_page": True,
                 "timestamp": service.now().isoformat(), "text": Notebook(root).read(record)}
+        if batch["kind"] == "wechat":
+            from .leads import wechat_page_material
+            items = wechat_page_material(record, page["text"], items, batch.get("wechat_originals"))
         items = [page, *(i for i in items if not i.get("feedback_revision")
                         or record in i["feedback_pending_targets"])]
-    if batch.get("wechat_originals"):
+    if batch.get("wechat_originals") and any(i.get("role") == "extract" for i in items):
         from .chat import wechat_evidence
         items = [*items, wechat_evidence(directory, batch["wechat_originals"])]
     task = runner.prepare(Notebook(root), items, config, batch["kind"], directory=directory, native=True)
@@ -1460,7 +1463,7 @@ def _advance_retry(root, cursor, task, result):
         retry = task["task"]["retry"]
         if retry["managed"]:
             _finish_feedback(root, retry["progress"], retry["progress_before"], retry["material"], task, result)
-        forget_refusal(root, task["record"])
+        forget_refusal(root, task["record"], retry.get("accepted_sources"))
     cursor["job_index"] += 1
 
 

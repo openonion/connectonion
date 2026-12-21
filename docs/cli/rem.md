@@ -729,6 +729,13 @@ nightly queue and other sources in place. If the originals are missing or
 no new claim cites them, the messages stay available for retry.
 The count of cited messages may be smaller than the number read.
 
+When several direct chats arrive together, REM matches each contact by
+their saved WeChat handles. The writer and reviewer for that contact get
+both sides of the matching conversations. A new WeChat citation must belong
+to those conversations. A targeted retry on a page with saved handles
+leaves messages for other chats pending. If no conversation matches, check
+the page’s Handles before retrying.
+
 After the final task of a source batch, REM saves its progress even if
 the task used the night's last call. A new night can also finish saving
 a completed batch from an interrupted run. Unfinished or abandoned batches

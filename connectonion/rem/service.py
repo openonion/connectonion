@@ -1488,11 +1488,14 @@ PAGES_PER_BATCH = 5
 
 def _hold_for_refused(root: Path, result: dict, items: list[dict]) -> None:
     from .refusals import forget_refusal, material_sources, remember_refusal
-    sources = material_sources(items)
+    from .leads import held_wechat_material
+    book = Notebook(root)
     for row in result.get("refusals", []):
-        remember_refusal(root, row["record"], sources, "; ".join(row["errors"]), stage="maintain", material=items)
+        material = held_wechat_material(book, row["record"], items)
+        remember_refusal(root, row["record"], material_sources(material), "; ".join(row["errors"]),
+                         stage="maintain", material=material)
     for page in result.get("changed", []):
-        forget_refusal(root, page, sources)
+        forget_refusal(root, page, material_sources(held_wechat_material(book, page, items)))
 
 
 def _rotated(selected: dict, last: str) -> dict:
@@ -1530,6 +1533,9 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
         material = [item for item in items if item.get("role") != "page" and
                     (not item.get("feedback_revision") or record in item.get("feedback_pending_targets", []))]
         before = notebook.read(record)
+        if kind == "wechat":
+            from .leads import wechat_page_material
+            material = wechat_page_material(record, before, material)
         page_items = [{"role": "page", "record": record, "source": "investigation:page", "one_page": True,
                        "timestamp": now().isoformat(),
                        "text": f"The page as it stands, at {record}. Add what the material says about its "
