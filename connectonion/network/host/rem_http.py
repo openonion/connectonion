@@ -289,7 +289,17 @@ async def _source(scope, send, root):
     Only what REM itself retained is read (the same readers as the snapshot), by a source id
     of a known kind; never a path the request names."""
     from ...rem.reader_model import SOURCE, cited_context
-    value = parse_qs(scope.get('query_string', b'').decode('utf-8')).get('id', [''])[0]
+    query = parse_qs(scope.get("query_string", b"").decode("utf-8"))
+    value = query.get("id", [""])[0]
+    if query.get("view") == ["wechat"]:
+        from ...rem.source_messages import wechat_history
+        window = await asyncio.to_thread(wechat_history, root, value, private=True,
+                                         cursor=query.get("cursor", [""])[0], side=query.get("side", [""])[0])
+        if window is None:
+            await _reply(send, 404, 'not found')
+            return
+        await _reply(send, 200, json.dumps(window, ensure_ascii=False), 'application/json')
+        return
     match = SOURCE.search(f"- [1] {value}") if value and len(value) <= 512 and "\n" not in value else None
     if not match or match[2] != value:
         await _reply(send, 404, 'not found')

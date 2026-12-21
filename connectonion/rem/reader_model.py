@@ -507,7 +507,21 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
     try:
         from .source_messages import retained
 
-        for source in _budget_order(records, ids):
+        # Keep short chat previews usable even if the mailbox alone fills the snapshot.
+        # Charge only complete quotes against the existing total, leaving long ones in normal order.
+        if private:
+            from .chat import wechat_context
+            allowance = min(128_000, budget // 10)
+            for source in sorted(key for key in ids if key.startswith("wechat:")):
+                if allowance <= 0:
+                    break
+                quote = retained(db, root, source, private=True) or wechat_context(root, source, True)
+                if quote and 0 < len(quote["excerpt"]) <= allowance:
+                    output[source] = quote
+                    allowance -= len(quote["excerpt"])
+                    budget -= len(quote["excerpt"])
+
+        for source in _budget_order(records, ids - output.keys()):
             if budget <= 0:
                 break
             row = _cited_row(db, source) if db is not None else None

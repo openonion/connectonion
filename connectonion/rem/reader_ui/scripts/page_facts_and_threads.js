@@ -1332,6 +1332,15 @@ function sourceRow(r, s) {
   title.onclick = () => openEvidence(r, s.n, title, { fromList: true });
   const li = el("li", { id: "src-" + s.n.toLowerCase(), class: "src-row", "data-kind": s.kind, title: s.id || "" }, [chip,
     title, el("span", { class: "src-meta", text: meta }), cited]);
+  const message = REM.source_context?.[s.id];
+  if (message?.source === "wechat" && message.excerpt) {
+    li.classList.add("wechat-preview");
+    title.replaceChildren(el("span", { class: "private-hidden-notice", text: t("WeChat") }),
+      el("span", { class: "private" }, [
+        el("small", { text: [sourceChannel("wechat"), sourceSender(message), message.time && fmtTime(message.time)].filter(Boolean).join(" · ") }),
+        el("span", { text: message.excerpt.slice(0, 200) })]));
+    li.querySelector(".src-meta").remove();
+  }
   li.search = [s.title, s.who, s.channel, s.id, meta].join(" ").toLowerCase();
   return li;
 }
@@ -1377,7 +1386,7 @@ function sourcesBlock(r) {
     for (const s of sortSources(summaries, tally)) {
       const li = rows.get(s.n), button = li.querySelector(".src-cited");
       list.appendChild(li);
-      if (!tally[s.n]) continue;
+      if (!tally[s.n] || li.classList.contains("wechat-preview")) continue;
       button.hidden = false;
       button.textContent = t("Cited {n}×", { n: tally[s.n] });
       button.title = t("Jump to the lines that cite it");

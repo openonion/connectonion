@@ -115,3 +115,63 @@ def test_equal_provider_ids_do_not_collide_or_outlive_archive(tmp_path, monkeypa
     store.refresh(tmp_path)
     with sqlite3.connect(store.db_path(tmp_path)) as db:
         assert db.execute("select id from source_messages").fetchall() == [(ids[0],)]
+
+
+def test_wechat_history_pages_from_middle_and_never_crosses_rooms(tmp_path):
+    from connectonion.rem.source_messages import wechat_history
+
+    items = [_wechat(i) for i in range(1, 9)]
+    for item in items:
+        item["timestamp"] = items[0]["timestamp"]
+    items.append(_wechat(9, chat_id="other"))
+    ids = [m["source"] for m in items]
+    chat.retain_wechat_originals(tmp_path, items, set(ids))
+    store.refresh(tmp_path)
+    anchor = ids[4]
+    assert wechat_history(tmp_path, anchor, private=False) is None
+    assert wechat_history(tmp_path, anchor, private=True, cursor=ids[-1], side="before") is None
+    result = wechat_history(tmp_path, anchor, private=True, limit=2)
+    assert [row["id"] for row in result["messages"]] == ids[2:7]
+    assert result["before"] and result["after"]
+    for side, cursor, keys in (("before", ids[2], ids[:2]), ("after", ids[6], [ids[7]])):
+        part = wechat_history(tmp_path, anchor, private=True, cursor=cursor, side=side, limit=2)
+        assert [row["id"] for row in part["messages"]] == keys
+        assert not part[side]
+    state_path(tmp_path, "chat-sources/000000000004.json").unlink()
+    assert ids[3] not in [m["id"] for m in wechat_history(tmp_path, anchor, private=True)["messages"]]
+
+
+def test_restore_chat_requires_exact_retained_original(tmp_path):
+    items = [_wechat(1), _wechat(2), _wechat(3)]
+    for item in items:
+        original = dict(
+            source=item["source"], sender=item["speaker"], time=item["timestamp"], excerpt=item["text"], truncated=False
+        )
+        path = state_path(tmp_path, "chat-sources/" + item["source"][7:] + ".json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_json(path, original)
+    items[1]["text"] = "Different"
+    items[2]["timestamp"] = "2024-05-05"
+    chat.retain_wechat_originals(tmp_path, items, {m["source"] for m in items})
+    contexts = [chat.wechat_context(tmp_path, m["source"], True) for m in items]
+    assert contexts[0]["direction"] == "incoming"
+    assert all("thread" not in c for c in contexts[1:])
+    assert contexts[1]["excerpt"] == "Line 2"
+
+
+def test_small_wechat_quotes_survive_a_full_mail_budget(tmp_path):
+    from connectonion.rem.mail_archive import message_path
+
+    item = _wechat(1)
+    chat.retain_wechat_originals(tmp_path, [item], {item["source"]})
+    path = message_path(tmp_path, "gmail", "large")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    state_path(tmp_path, "source-inventory.jsonl").write_text(
+        json.dumps(dict(type="mail", source="gmail", id="large", thread="t")) + "\n"
+    )
+    write_json(path, dict(provider="gmail", id="large", body="x" * 300))
+    store.refresh(tmp_path)
+    records = [_page(["gmail:large", item["source"]])]
+    result = cited_context(tmp_path, records, budget=100, private=True)
+    assert result[item["source"]]["excerpt"] == "Line 1"
+    assert len(result["gmail:large"]["excerpt"]) == 94
