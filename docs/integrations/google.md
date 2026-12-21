@@ -1,41 +1,41 @@
 # One local Google login
 
-The 1.8.3 candidate connects Gmail, Drive, Calendar and YouTube with one consent
-flow. This describes the candidate, not an already-published package.
+Run `co auth google` in a terminal. All optional permissions start unchecked.
+Use the arrow keys and Space to select permissions and Enter to continue.
+Choose only what you need. For example, select Gmail read access to run
+`co gmail inbox`. Submit an empty selection or press Ctrl-C to leave the
+current connection untouched. You can use `co auth` without connecting Google.
 
-```bash
-co auth
-co auth google
-co gmail inbox
-co gdrive list
-co gcalendar list
-co youtube channel
-```
+Google will also request your email and basic profile to identify the account.
+Google may show a warning for permissions pending verification. Review the
+Google consent screen before granting access.
 
-## Names and permissions
+## Optional permissions
 
-| CLI | Python tool | Default scopes |
-|---|---|---|
-| `co gmail` | `Gmail` | `gmail.readonly`, `gmail.send`, `gmail.modify` |
-| `co gdrive` | `GDrive` | `drive` |
-| `co gcalendar` | `GoogleCalendar` | `calendar` |
-| `co youtube` | `YouTube` | `youtube` |
+| Service | Choices for `--scopes` |
+|---|---|
+| Gmail | `gmail.readonly`, `gmail.send`, `gmail.modify` |
+| Drive | `drive.readonly`, `drive` |
+| Calendar | `calendar.readonly`, `calendar` |
+| YouTube | `youtube.readonly`, `youtube.upload`, `youtube` |
+| Contacts | `contacts.readonly`, `contacts`, `contacts.other.readonly` |
 
-Identity also requests `userinfo.email` and `userinfo.profile`. These are broad
-permissions on supported services, not all Google APIs. Google controls consent;
-we save the actual grant, never assume every requested capability succeeded.
+Some Google permissions bundle several capabilities. For example, `gmail.modify`
+includes reading and sending messages. For direct sends without inbox access,
+choose `gmail.send`. Replies require reading the original message.
 
-Limit a login explicitly:
+Scripts must pass an explicit selection. Each successful login replaces the
+previous local Google connection in the selected environment. Include every
+permission you want to keep, even if you granted it before. The CLI requests
+no automatic union of previous grants. It reports the permissions actually
+granted, including any omissions. A wider grant is rejected before saving.
+To revoke older access at Google, use [Google Account permissions](https://myaccount.google.com/permissions).
+[Search Console](../cli/gsc.md) uses separate credentials.
 
 ```bash
 co auth google --scopes youtube.readonly
 co auth google --scopes gmail.readonly,gmail.send,drive.readonly,calendar.readonly
 ```
-
-The allowed short names are the default scopes plus `drive.readonly`,
-`calendar.readonly`, `youtube.readonly` and `youtube.upload`.
-Restricted requests do not ask Google to combine earlier grants. They do not
-revoke earlier grants elsewhere; use Google Account permissions to revoke.
 
 ## Where credentials live
 
@@ -48,8 +48,7 @@ schema/data migration is required.
 The CLI saves `GOOGLE_ACCESS_TOKEN`, `GOOGLE_REFRESH_TOKEN`,
 `GOOGLE_TOKEN_EXPIRES_AT`, `GOOGLE_SCOPES` and `GOOGLE_EMAIL` in
 `~/.co/keys.env` (or `AGENT_CONFIG_PATH/keys.env`) with owner-only permissions.
-An existing project `.env` is updated too; no new project credential file is
-created. Cancellation preserves the old login. Inspect with `co status`, never
+Use `co --env-file PATH auth google` to choose a different destination. Cancellation preserves the old login. Inspect with `co status`, never
 by printing credential files.
 
 Refresh sends the locally held refresh token over TLS to the stateless oo-api

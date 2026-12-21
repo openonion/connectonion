@@ -38,11 +38,12 @@ co auth logout    # asks, then removes OPENONION_API_KEY; the keypair stays
   fall through to sign-in.
 
 What `co auth google` does:
-- Requests the supported Gmail, Drive, Calendar and YouTube permissions by default
+- Starts with every optional permission unchecked. Move with the arrow keys, toggle with Space and continue with Enter. An empty selection exits without connecting.
+- Requests email and basic profile for identification when you connect.
 - Opens browser for OAuth authorization
 - Saves credentials locally, in `~/.co/keys.env` (or the file `--env-file` selects)
-- Accepts `--scopes youtube.readonly` (or a comma-separated subset) for restricted consent
-- Running again will switch to a different Google account
+- Requires explicit `--scopes` in scripts, for example `co auth google --scopes gmail.readonly,calendar.readonly`.
+- A successful connection replaces the Google grant in the selected environment. Choose every permission you want to keep. Cancelling preserves the existing connection.
 - See [Google Integration](../integrations/google.md) for details
 
 ## Use Managed Models (co/ prefix)
