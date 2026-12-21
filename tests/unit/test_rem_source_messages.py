@@ -157,3 +157,21 @@ def test_restore_chat_requires_exact_retained_original(tmp_path):
     assert contexts[0]["direction"] == "incoming"
     assert all("thread" not in c for c in contexts[1:])
     assert contexts[1]["excerpt"] == "Line 2"
+
+
+def test_small_wechat_quotes_survive_a_full_mail_budget(tmp_path):
+    from connectonion.rem.mail_archive import message_path
+
+    item = _wechat(1)
+    chat.retain_wechat_originals(tmp_path, [item], {item["source"]})
+    path = message_path(tmp_path, "gmail", "large")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    state_path(tmp_path, "source-inventory.jsonl").write_text(
+        json.dumps(dict(type="mail", source="gmail", id="large", thread="t")) + "\n"
+    )
+    write_json(path, dict(provider="gmail", id="large", body="x" * 300))
+    store.refresh(tmp_path)
+    records = [_page(["gmail:large", item["source"]])]
+    result = cited_context(tmp_path, records, budget=100, private=True)
+    assert result[item["source"]]["excerpt"] == "Line 1"
+    assert len(result["gmail:large"]["excerpt"]) == 94
