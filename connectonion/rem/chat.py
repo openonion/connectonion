@@ -141,7 +141,8 @@ def collect_chat(subscription: dict, progress: dict, max_items: int, max_chars: 
     order = sorted(pending, key=lambda chat: min(entry[0] for entry in pending[chat]))
     for chat in order[:max_chats]:
         rows = sorted(pending[chat], key=lambda entry: (entry[0], entry[1]))
-        if items and len(items) + len(rows) > max_items:
+        # WeChat can checkpoint a prefix independently for each contact.
+        if kind != "wechat" and items and len(items) + len(rows) > max_items:
             break   # the next chat waits whole for the next batch
         for when, message_id, role, row, text in rows:
             item = _item(kind, chat, row, role, when, text)

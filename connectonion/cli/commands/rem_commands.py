@@ -2647,9 +2647,10 @@ def make_rem_app(factory):
     from rich.markup import escape
 
     def native_text(value):
+        outputs = "\n".join(value.get("candidates") or [value.get("candidate") or ""])
         # 1200: an audit refusal carries up to three findings under its first line (#3083).
         repair = (f"Refused: {value['reason'][:1200]}\nFix: {value['fix']} — \"Required corrections\" first"
-                  + f"\nEdit: {value['candidate']}\nSubmit: {value['submit']}") if value.get("fix") else ""
+                  + f"\nEdit: {outputs}\nSubmit: {value['submit']}") if value.get("fix") else ""
         if value.get("outcome") == "refused":
             if value.get("stage") == "claim-audit":
                 return (f"Stage: claim-audit\n{value['audit_progress']}\n{value['reason']}"
@@ -2664,7 +2665,7 @@ def make_rem_app(factory):
             reason = "\n" + value['reason'] if value.get('reason') else ""
             return (f"Task: {value['id']}\nStage: {value['stage']}\nWorkspace: {value['material']}"
                     + progress + reason
-                    + f"\nWrite: {value['candidate']}\nSubmit: {value['submit']}"
+                    + f"\nWrite: {outputs}\nSubmit: {value['submit']}"
                     + f"\nInstructions: {Path(value['material']) / 'instructions.md'} ({lines} lines)" + notices)
         parked = [f"Parked {row['record'] or 'a task'}: {row['reason'].removeprefix('parked: ')}"
                   + (f" (candidate kept at {row['candidate']})"
@@ -2766,6 +2767,8 @@ def make_rem_app(factory):
 
         def left_text(row):
             left = row.get('translations_waiting')
+            if left and row.get('translation_limit_reached') is False:
+                return f" ({left} still waiting)"
             return f" ({left} wait for the next round: limits.translations_per_round)" if left else ''
 
         def tags_left(row):

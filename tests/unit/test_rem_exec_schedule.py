@@ -584,3 +584,15 @@ def test_turn_publishes_readable_remote_generation_without_a_local_open(tmp_path
     # Reading the remote shell requests any missing details through the normal cache path.
     reader.cached_page(tmp_path, reader.REMOTE_PAGE)
     assert 'You owe Fern a review' in reader.page_record(tmp_path, 'people/fern.md')['record']['text']
+
+
+def test_prepared_but_unsubmitted_pending_task_is_partial(tmp_path, monkeypatch):
+    from connectonion.rem.config import prepare
+    from connectonion.rem.files import write_json
+    prepare(tmp_path)
+    task_id = 'native-' + '0' * 32
+    write_json(state_path(tmp_path, 'round.json'), {'pending': task_id})
+    next_task = _cli(tmp_path, monkeypatch, ['next', '--scheduled'], {'outcome': 'task', 'id': task_id})
+    receipt = _turn_of(tmp_path, monkeypatch, [next_task])
+    assert receipt['result'] == 'partial' and receipt['accepted'] == 0
+    assert 'pending' in receipt['reason']
