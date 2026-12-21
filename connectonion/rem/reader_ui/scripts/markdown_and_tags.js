@@ -374,6 +374,7 @@ function webSource(id, context) {
   return { site, title: site + (decoded === "/" ? "" : decoded.replace(/\/$/, "")) };
 }
 function sourceSender(context) {
+  if (context.source === "wechat" && context.direction === "outgoing") return uiLanguage === "zh" ? "我" : "Me";
   const from = context.participants?.from;
   const sender = (Array.isArray(from) ? from[0] : from) || context.sender || "";
   const page = byPath(sender);

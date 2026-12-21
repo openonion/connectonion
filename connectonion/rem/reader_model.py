@@ -505,6 +505,8 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
     if db is not None:
         db.row_factory = sqlite3.Row
     try:
+        from .source_messages import retained
+
         for source in _budget_order(records, ids):
             if budget <= 0:
                 break
@@ -519,6 +521,7 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
                 context = (local_file_context(root, source, private) or instruction_context(root, source) or skill_record_context(root, source)
                            or repository_context(root, source, private) or retained_session_context(root, source, private)
                            or github_context(root, source) or attachment_context(root, source)
+                           or (source.startswith("wechat:") and retained(db, root, source, private=private))
                            or wechat_context(root, source, private) or research.get(source))
                 if context:
                     output[source] = {**context, 'excerpt': context['excerpt'][:budget],
@@ -526,7 +529,9 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
                     budget -= len(output[source]['excerpt'])
                 continue
             message = dict(row)
-            saved = archived_message(root, message) or {}
+            projected = (retained(db, root, message["id"], private=private)
+                         if message["source"] in ("gmail", "outlook") else None)
+            saved = projected or archived_message(root, message) or {}
             raw = saved.get("text" if message.get("body_line") else "body")
             mail = message.get("source") in ("gmail", "outlook") and not message.get("body_line")
             if not isinstance(raw, str) and mail and private:
@@ -550,7 +555,7 @@ def cited_context(root: Path, records: list[dict], *, budget: int = 1_500_000,
                               "thread": message.get("thread") or "", "source": message.get("source") or "",
                               "input_scope": input_scope(saved, message)}
             if mail:
-                output[source].update({"body_empty": not excerpt, "subject": saved.get("subject") or "",
+                output[source].update({"direction": saved.get("direction", "unknown"), "body_empty": not excerpt, "subject": saved.get("subject") or "",
                     "participants": {key: saved.get(key) or ([] if key in ("to", "cc") else "")
                                                         for key in ("from", "to", "cc")},
                     "captured_at": saved.get("fetched_at") or "", "retained_at": saved.get("retained_at") or "",
