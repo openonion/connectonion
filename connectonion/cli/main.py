@@ -3267,6 +3267,20 @@ def gmail_draft_send(
 register_mailbox_commands(gmail_app, _OneSuggestion)
 
 
+from .commands.agent_index import EXPERIMENTS_PANEL
+from .commands.gsc_commands import register as register_gsc
+
+gsc_app = _typer_app(
+    help="Manage Google Search Console and print JSON. Read-only except submit --yes. Uses Google Application Default Credentials "
+         "independently of Gmail. Set GOOGLE_APPLICATION_CREDENTIALS to a trusted Google credential "
+         "file with property access. See docs/cli/gsc.md.",
+    no_args_is_help=True,
+    epilog="Example: co gsc performance sc-domain:example.com --start 2026-01-01 --end 2026-01-31",
+)
+register_gsc(gsc_app)
+app.add_typer(gsc_app, name="gsc", rich_help_panel=EXPERIMENTS_PANEL)
+
+
 # Google Drive command group. `co gdrive` (no args) lists recent files.
 # Uses the GOOGLE_* OAuth tokens saved to .env by `co auth google`.
 gdrive_app = _typer_app(

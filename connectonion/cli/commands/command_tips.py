@@ -356,6 +356,7 @@ NEXT = {
     "co teams channels": HANDLER,
     "co outlook calendar *": HANDLER,
     "co gcalendar *": HANDLER,
+    "co gsc *": HANDLER,  # JSON is the result. Errors include recovery guidance.
     "co gdrive *": HANDLER,
     "co gsheet list": HANDLER,       # names the first sheet's id
     "co gsheet read": "co gsheet update <sheet> --row <n> --set COLUMN=VALUE",

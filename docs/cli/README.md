@@ -486,6 +486,11 @@ co gmail read 3                                     # read #3, preserve unread s
 co gmail read 3 --mark-read                         # explicitly mark it read
 co gmail send bob@example.com "Hi" "Body text"      # send now
 co gmail search "from:alice@example.com is:unread"  # full Gmail query syntax
+#### [`co gsc` — Google Search Console](gsc.md)
+
+List properties with `co gsc sites`, report search traffic, inspect an indexed URL,
+and manage sitemaps. This group uses separate Google Application Default Credentials.
+
 #### `co gdrive` - Google Drive Files
 
 Your Drive from the terminal. Requires `co auth google` once (Drive scope;
