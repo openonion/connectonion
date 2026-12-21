@@ -1395,7 +1395,7 @@ function search(q, relatedPath = "") {
   hits.sort((a, b) => (((!b.r.private || privacyLevel === "all") && b.r.title.toLowerCase().includes(needle)) ? 1 : 0)
     - (((!a.r.private || privacyLevel === "all") && a.r.title.toLowerCase().includes(needle)) ? 1 : 0));
   main.appendChild(el("div", { class: "eyebrow" }, [el("span", { text: t("Search") })]));
-  const heading = el("h1", { text: "“" + q + "”" });
+  const heading = el("h1", { class: "query-heading", text: "“" + q + "”" });
   main.appendChild(heading);
   const asTag = tagResolve(q);
   if (asTag) main.appendChild(el("p", { class: "tag-hit" }, [el("a", { class: "chip reader-tag", href: tagHref(asTag) },
@@ -1446,7 +1446,7 @@ function search(q, relatedPath = "") {
       const { r } = hit;
       let lines = hit.lines;
       if (hit.sessionLazy) lines = [sessionExcerpt(r, [needle]).text.slice(0, 240)];
-      else if (!lines && hit.sources) {
+      else if (!lines?.length && hit.sources && !r.title.toLowerCase().includes(needle)) {
         lines = [];
         for (const sr of hit.sources) {
           for (const rawLine of (sr._searchLines || [])) {

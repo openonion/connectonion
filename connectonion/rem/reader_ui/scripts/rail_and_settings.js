@@ -144,11 +144,9 @@ function hubPage(title, groups, top = [], tail = []) {
     ...sections.map(links => el("nav", { class: "hub-section", "aria-label": title }, links))]));
 }
 function memoryHub() {
-  const find = el("input", { type: "search", class: "hub-find control-field", placeholder: t("Search the notebook"), "aria-label": t("Search the notebook") });
-  find.onkeydown = event => { if (event.key === "Enter" && find.value.trim()) location.hash = "q=" + encodeURIComponent(find.value.trim()); };
   const graph = el("a", { href: "#view=graph", class: "hub-graph" }, [icon("activity"), el("span", { text: t("Knowledge graph") })]);
   const changes = el("a", { href: "#view=changes", class: "hub-link" }, [icon("activity"), el("span", { class: "hub-name", text: t("Memory changes") })]);
-  const top = [el("div", {class:"hub-top"}, [find])];
+  const top = [];
   if (!REM.shared && !REM.records.length)
     top.push(el("a", {class:"btn-line", href:"#view=connections", text:t("Connect a source to start building memory") + " →"}));
   hubPage(t("Memory"), MEMORY_SECTIONS, top);
