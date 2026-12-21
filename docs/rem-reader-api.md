@@ -126,3 +126,5 @@ The owner Host binds a revision attempt to the current task, draft content and B
 An owner may resume a failed option-only revision on a different client. Return revision_answers as option indices only for the same card, Bot binding, decision plan and draft revision. Never include a voice transcript in the recovery marker or substitute an incomplete set of answers for a request containing a voice note.
 
 A tracked revision acknowledges with tracking=true. Authenticated owners may read mail_status with the exact draft revision and attempt through REM_WORK or /rem/bots. A matching running attempt returns running. Otherwise return refresh for an authoritative card read. This call returns no content and never starts a Bot or forces a snapshot rebuild.
+
+While a matching live Bot revision runs, mail_status may include progress with phase and elapsed_seconds only. Never return a turn ID, approval data, inputs or provider output. Check the notebook, session and attempt before attributing progress. Do not infer completion or issue a second write from a phase.

@@ -53,6 +53,9 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
     # every SERVER_OWNED_SESSION_KEYS value with the durable server snapshot.
     # This is the OIP successor to the 1.6.11 merge-and-restore guard.
     session = record.session
+    # SessionStorage merges metadata keys. Explicitly clear this turn-local flag.
+    if "bot_connection_failed" in record.metadata:
+        record.metadata["bot_connection_failed"] = False
 
     start = time.monotonic()
     # host(agent) shares one object between requests; it runs one turn at a
@@ -106,6 +109,8 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
         # An unconsumed stop may have raced an unrelated failure.
         interrupted = getattr(connection, "bot_interrupt_consumed", False) is True
         record.status = "interrupted" if interrupted else "failed"
+        if not interrupted and getattr(connection, "connecting_to_engine", False) is True:
+            record.metadata["bot_connection_failed"] = True
         record.duration_ms = int((time.monotonic() - start) * 1000)
         if mode_policy is not None:
             record.session = _normalized_host_result(

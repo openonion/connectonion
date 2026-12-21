@@ -352,10 +352,10 @@ def test_draft_revision_is_text_only_and_bound_to_the_original_owner(notebook):
     for invalid in ('', '{}', 'null', '{"body":"Hi", "to":"other"}', '{"body":"[任意] 中文"}'):
         with pytest.raises(RemError):
             first.save(invalid)
-    first.failed()
+    first.failed(connection_failed=True)
     assert work.command(notebook, query) == {"status": "refresh"}
     same, = todo.todo(notebook)
-    assert same['failed_revision'] == receipt['attempt']
+    assert same['failed_revision'] == receipt['attempt'] and same['revision_connection_failed']
     assert same['revision_answers'] == [0]
     assert same['draft'] == card['draft']
     second = send()["attempt"]
@@ -492,3 +492,48 @@ def test_expired_attempt_cannot_acknowledge_another_retry(notebook):
     assert retry["attempt"] != first["attempt"] and len(turns) == 3
     turns[0].failed()
     assert todo.todo(notebook)[0]["running_revision"] == retry["attempt"]
+
+
+def test_revision_progress_requires_exact_running_bot_and_root(notebook):
+    from types import SimpleNamespace
+    from dataclasses import replace
+    from connectonion.rem import bots, work
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    bots.provision(notebook)
+    _draft(notebook)
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    revision = card["draft"]["revision"]
+    request = dict(action="revise_mail", card=card["id"], draft_id=DRAFT, revision=revision,
+                   decision="rewrite-v1", answers="[0]", bot_binding=card["bot_binding"])
+    registry = {}
+    sid = 'bot-correspondence'
+    io = BotApprovalIO(notebook, sid)
+
+    def submit(session, turn, verify):
+        assert session == sid
+        io.draft_revision = turn
+        registry[sid] = SimpleNamespace(status='running', io=io)
+        return True
+
+    receipt = work.command(notebook, request, work.InitialSender(submit))
+    query = dict(action='mail_status', revision=revision, attempt=receipt['attempt'])
+
+    def read():
+        return work.command(notebook, query, registry=registry)
+
+    for phase in ("connecting", "working", "tool"):
+        io.set_bot_phase(phase)
+        response = read()
+        assert response["status"] == "running"
+        progress = response["progress"]
+        assert set(progress) == {"phase", "elapsed_seconds"}
+        assert progress["phase"] == phase and progress["elapsed_seconds"] >= 0
+    io.root = notebook / 'other'
+    assert "progress" not in read()
+    io.root = notebook
+    io.session_id = "bot-other"
+    assert "progress" not in read()
+    io.session_id = sid
+    io.draft_revision = replace(io.draft_revision, attempt="other")
+    assert "progress" not in read()

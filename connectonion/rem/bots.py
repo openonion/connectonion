@@ -311,6 +311,8 @@ def session_view(record, running=False, *, root=None, session_id=None) -> dict:
         view["failed"] = True
         if record.status == "interrupted":
             view["interrupted"] = True
+        elif (getattr(record, "metadata", None) or {}).get("bot_connection_failed") is True:
+            view["connection_failed"] = True
     return view
 
 

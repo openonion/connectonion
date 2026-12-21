@@ -104,7 +104,7 @@ def _agent_thread_body(route_handlers, storage, prompt, io, session, images, fil
         revision = getattr(io, "draft_revision", None)
         if revision and not (isinstance(result_holder[0], dict) and result_holder[0].get("status") == "done"):
             try:
-                revision.failed()
+                revision.failed(connection_failed=io.connecting_to_engine is True)
             except Exception:
                 logger.exception("Failed to record draft status")
         # A failed run is finished too. Leaving it marked "running" routes the
@@ -341,6 +341,10 @@ class BotApprovalIO(WebSocketIO):
     def set_bot_phase(self, phase: str) -> None:
         if phase in ("connecting", "working", "tool"):
             self._phase = phase
+
+    @property
+    def connecting_to_engine(self) -> bool:
+        return self._phase == "connecting" and not self._interrupt_requested and not self.approval
 
     def bot_progress(self) -> dict:
         # The roster needs a stage, never a command, provider text or approval body.

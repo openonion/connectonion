@@ -93,3 +93,5 @@ turn_id from live progress. Match the active IO instance, session and REM
 root. An outdated stop must never affect a new turn. The acknowledgement
 only confirms the interrupt request. Wait for live history to confirm the
 turn ended. Do not erase history, replay input or reverse external effects.
+
+If an ephemeral Bot fails during connection, expose only connection_failed=true on the failed conversation and revision_connection_failed=true on the matching failed draft. Do not carry it into a later turn, label an interruption as a connection error, or disclose the underlying error. Retries remain explicit.

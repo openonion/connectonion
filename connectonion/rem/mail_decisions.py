@@ -93,7 +93,25 @@ class RevisionTurn:
     message: str
     instruction: str
     save: Callable[[str], None]
-    failed: Callable[[], None]
+    failed: Callable[..., None]
+    attempt: str
+
+
+def live_progress(root, registry, marker):
+    """A persisted receipt alone cannot tell whether this Bot is still running."""
+    from ..network.host.ws_router.agent_io import BotApprovalIO
+    sid = marker.get("session_id")
+    if not registry or not isinstance(sid, str):
+        return None
+    session = registry.get(sid)
+    io = getattr(session, "io", None)
+    turn = getattr(io, "draft_revision", None)
+    if (not isinstance(io, BotApprovalIO) or not isinstance(turn, RevisionTurn)
+            or io.root != root or io.session_id != sid or session.status != "running"
+            or turn.attempt != marker["attempt"]):
+        return None
+    progress = io.bot_progress()
+    return {key: progress[key] for key in ("phase", "elapsed_seconds")}
 
 
 def _revised_body(text):
@@ -180,7 +198,7 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
         marker = {"attempt": attempt, "revision": request["revision"]}
         source = read_json(drafts.path(root, request["draft_id"]), {})
         if native:
-            recovery = dict(marker, card=request["card"], bot_binding=request.get("bot_binding"),
+            recovery = dict(marker, session_id="bot-" + bot[5:], card=request["card"], bot_binding=request.get("bot_binding"),
                             decision=plan["revision"])
             if not voice.strip():
                 recovery["answers"] = answers
@@ -238,16 +256,16 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
                 write_json(progress, dict(marker, status="done"))
             reader.owner_changed(root)
 
-        def failed():
+        def failed(*, connection_failed=False):
             with maintenance_lock(root, wait=3):
                 active = read_json(progress, {})
                 if active.get("attempt") != attempt or active.get("status") != "running":
                     return
-                write_json(progress, dict(recovery, status="failed"))
+                write_json(progress, dict(recovery, status="failed", connection_failed=connection_failed))
                 write_json(receipt, {"failed": True})
 
         try:
-            accepted = send.submit(sid, RevisionTurn(message, instruction, save, failed), verify)
+            accepted = send.submit(sid, RevisionTurn(message, instruction, save, failed, attempt), verify)
         except Exception:
             failed()
             raise

@@ -296,3 +296,23 @@ def test_ordinary_bot_input_cannot_trigger_a_draft_save(run, monkeypatch):
     monkeypatch.setattr(mail_decisions, '_revised_body', lambda text: pytest.fail('No draft authority'))
     routes = run(lambda folder: None, text='{"body":"Arbitrary reply"}')
     assert bot_conversation(routes, 'bots/code')['messages'][-1]['text'] == '{"body":"Arbitrary reply"}'
+
+
+def test_bot_connection_failure_is_scoped_to_one_attempt(run):
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router.agent_io import BotApprovalIO
+    routes = run(lambda folder: None)
+    for phase in ("connecting", "working"):
+        io = BotApprovalIO(routes["rem_root"], "bot-code")
+        io.set_bot_phase(phase)
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("PRIVATE")
+
+        with pytest.raises(RuntimeError):
+            input_handler(lambda: SimpleNamespace(input=fail), routes["bot_storage"], "Hi", 300,
+                          {"session_id": "bot-code"}, connection=io,
+                          requester={"address": "owner", "level": "admin"}, is_admin=True)
+        view = bot_conversation(routes, "bots/code")
+        assert view.get("connection_failed", False) is (phase == "connecting")
+        assert "PRIVATE" not in str(view)

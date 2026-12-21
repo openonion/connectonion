@@ -234,14 +234,19 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
             host: str = "", requester: str = "", storage=None, registry=None) -> dict:
     action = request.get("action")
     if action == "mail_status":
-        from .mail_decisions import revision_status
+        from .mail_decisions import live_progress, revision_status
         revision, attempt = request.get("revision"), request.get("attempt")
         if (not isinstance(revision, str) or not re.fullmatch("[a-f0-9]{64}", revision)
                 or not isinstance(attempt, str) or not re.fullmatch("[a-f0-9]{32}", attempt)):
             raise RemError("Invalid revision receipt")
         active = revision_status(root, revision)
         running = active.get("attempt") == attempt and active.get("status") == "running"
-        return {"status": "running" if running else "refresh"}
+        if not running:
+            return {"status": "refresh"}
+        result = {"status": "running"}
+        if progress := live_progress(root, registry, active):
+            result["progress"] = progress
+        return result
     if action == "revise_mail":
         from .mail_decisions import request_revision
         return request_revision(root, request, send, requester, host)

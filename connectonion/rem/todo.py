@@ -124,6 +124,8 @@ def _card(root, task):
             result[progress["status"] + "_revision"] = progress["attempt"]
             if progress["status"] == "running":
                 result["revision_tracking"] = True
+            elif progress.get("connection_failed") is True:
+                result["revision_connection_failed"] = True
         if (progress.get("status") == "failed" and progress.get("card") == result["id"]
                 and progress.get("revision") == revision and binding and progress.get("bot_binding") == binding
                 and progress.get("decision") == result["draft"].get("decision", {}).get("revision", "rewrite-v1")
