@@ -559,3 +559,36 @@ def test_email_contract_and_inline_close_actions(notebook):
         assert [o["action"] for o in group["options"]][-2:] == ["complete","ignore"]
     saved = read_json(drafts.path(notebook,DRAFT),{})
     assert drafts.mail_revision(dict(saved,in_reply_to="m-two")) != mail["revision"]
+
+
+@pytest.mark.parametrize("zh", [True, False])
+def test_live_reply_titles_do_not_collide_or_disclose_content(zh):
+    import copy
+    cards = []
+    for n, stamp in enumerate(["2026-12-01T12:00:00+00:00", "2026-12-05T12:00:00+00:00",
+                               None, None, "invalid", "invalid", None, None]):
+        cards.append({"id": str(n), "draft": {
+            "revision": str(n), "to": "sarah@example.org" if n < 2 else "support@example.org",
+            "private": n >= 6, "original": {"time": stamp, "subject": "Secret"},
+            "subject": "Secret", "body": "Private"}})
+    original = copy.deepcopy(cards)
+    todo._label_overview(cards, {"4": "Review invoice", "5": "Review invoice"}, zh)
+    titles = [card.pop("overview_title") for card in cards]
+    assert cards == original
+    assert len(set(titles[:6])) == 6
+    assert all("Sarah" in title and "12" in title for title in titles[:2])
+    assert all("Review invoice" in title for title in titles[4:6])
+    assert titles[6:] == ["确认回信草稿" if zh else "Review reply"] * 2
+    assert all(todo._short_title(title) == title for title in titles)
+    assert not any(x in title for title in titles for x in ("Secret", "Private", "@", "support", "invalid"))
+
+
+@pytest.mark.parametrize(("zh","marker"), [(True, "来信"), (False, "Received")])
+def test_overview_distinguishes_incoming_mail_from_deadlines(zh, marker):
+    cards = [{"draft": {"revision": str(i), "to": "sarah@example.org",
+                        "original": {"time": f"2026-12-01T{hour}:00:00"}}}
+             for i, hour in enumerate(("10", "11"))]
+    todo._label_overview(cards, {}, zh)
+    titles = [c["overview_title"] for c in cards]
+    assert titles[0] != titles[1]
+    assert all(marker in title and ":" in title and "Sarah" in title for title in titles)

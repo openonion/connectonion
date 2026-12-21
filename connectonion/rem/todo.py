@@ -10,6 +10,7 @@ nothing twice.
 """
 
 import json
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from . import task_questions, task_records
@@ -185,6 +186,59 @@ def _overview(card, labels, zh):
     return generic
 
 
+def _reply_time(draft, zh):
+    original = draft.get("original")
+    try:
+        stamp = datetime.fromisoformat(original["time"]).astimezone()
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return "", ""
+    day = f"{stamp.month}月{stamp.day}日" if zh else stamp.strftime("%m/%d")
+    return day, f"{day} {stamp:%H:%M}"
+
+
+def _distinct_reply(title, stamp, number, used, zh):
+    if stamp:
+        action = title
+        if zh and title.startswith("确认给 ") and title.endswith(" 的回信"):
+            action = "回复 " + title.removeprefix("确认给 ").removesuffix(" 的回信")
+        if zh and title == "确认回信草稿":
+            action = "确认回信"
+        prefix = f"{stamp}来信" if zh else f"Received {stamp}"
+        label = _short_title(f"{prefix} · {action}")
+        if label and label.casefold() not in used:
+            return label
+    while True:
+        label = f"{number} · {title}"
+        if not _short_title(label):
+            title = title[:-1].rstrip()
+        elif label.casefold() in used:
+            number += 1
+        else:
+            return label
+
+
+def _label_overview(cards, labels, zh):
+    groups = {}
+    for card in cards:
+        title = card["overview_title"] = _overview(card, labels, zh)
+        draft = card.get("draft")
+        if draft and not draft.get("private"):
+            groups.setdefault(title.casefold(), []).append(card)
+
+    used = {card["overview_title"].casefold() for card in cards}
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        times = [_reply_time(card["draft"], zh) for card in group]
+        days = Counter(day for day, _ in times)
+        minutes = Counter(minute for _, minute in times)
+        for number, (card, (day, minute)) in enumerate(zip(group, times), 1):
+            stamp = day if days[day] == 1 else minute if minutes[minute] == 1 else ""
+            label = _distinct_reply(card["overview_title"], stamp, number, used, zh)
+            card["overview_title"] = label
+            used.add(label.casefold())
+
+
 def todo(root):
     """Every open question, oldest first."""
     cards = [card for task in task_records.listing(root) if (card := _card(root, task))]
@@ -204,9 +258,9 @@ def todo(root):
     from .languages import owner_language
     labels = read_json(state_path(root, 'todo-titles.json'), {})
     zh = (owner_language(root) or '').startswith('zh')
-    for card in cards:
-        card['overview_title'] = _overview(card, labels, zh)
-    return sorted(cards, key=lambda card: card['asked_at'])
+    cards.sort(key=lambda card: card['asked_at'])
+    _label_overview(cards, labels, zh)
+    return cards
 
 
 def _bot(event):
