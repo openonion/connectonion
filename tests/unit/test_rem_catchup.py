@@ -1215,3 +1215,43 @@ def test_wechat_history_audit_is_scoped_like_scheduled_supplements(book, monkeyp
     assert packets[0] == packets[1]
     assert "Old invitation" not in packets[0] and "gmail:old" not in packets[0]
     assert "Asked about a pilot [2]" in packets[0] and "wechat:123456abcdef" in packets[0]
+
+
+def test_retry_scopes_legacy_mixed_wechat_before_counting_and_clearing(book, monkeypatch):
+    from connectonion.rem import chat, daily, refusals
+    from connectonion.rem.config import default_config
+    record = 'people/mara.md'
+    book.stub_person(record, 'Mara', ['wxid_mara'])
+    own = {'source': 'wechat:123456abcdef', 'correspondent': 'wxid_mara', 'role': 'other', 'text': 'Hi'}
+    other = {**own, 'source': 'wechat:abcdef123456', 'correspondent': 'wxid_ren'}
+    mail = {'source': 'gmail:old', 'text': 'Earlier mail'}
+    material = [mail, other, own]
+    refusals.remember_refusal(book.root, record, refusals.material_sources(material), 'held',
+                              stage='maintain', material=material)
+    entry = refusals.refused_for(book.root, record)
+    retry = daily.prepare_retry(book.root, record, entry, default_config())
+    assert retry['material'] == [mail, own]
+    assert other['source'] not in retry['accepted_sources']
+    monkeypatch.setattr(service, 'subscriptions', lambda root: {'wechat': {'enabled': True, 'consented': True}})
+    monkeypatch.setattr(chat, 'wechat_window', lambda *a: [other, own])
+
+    def update(root, items, config, kind, leads):
+        assert items == [own]
+        book.write(record, book.read(record).replace('## Sources', 'New [1]\n\n## Sources\n- [1] wechat:123456abcdef'))
+        return {'changed': leads, 'refused': 0, 'usage': {}}
+
+    monkeypatch.setattr(service, '_maintain_pages', update)
+    result = invoke(book, '--retry-wechat', record, json_out=True)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)['data']['messages'] == 1
+    assert refusals.refused_for(book.root, record)['material'] == [mail, other]
+    again = invoke(book, '--retry-wechat', record)
+    assert again.exit_code == 1 and 'matches' in again.output
+    assert refusals.refused_for(book.root, record)['material'] == [mail, other]
+    remaining = refusals.refused_for(book.root, record)
+    retry = daily.prepare_retry(book.root, record, remaining, default_config())
+    assert retry['material'] == [mail] and retry['accepted_sources'] == ['gmail:old']
+    refusals.forget_refusal(book.root, record, retry['accepted_sources'])
+    remaining = refusals.refused_for(book.root, record)
+    assert daily.prepare_retry(book.root, record, remaining, default_config()) is None
+    assert refusals.refused_for(book.root, record)['material'] == [other]

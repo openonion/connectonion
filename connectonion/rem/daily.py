@@ -746,7 +746,7 @@ def _maintain_again(root, record, entry, config) -> dict:
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         task = prepare_retry(root, record, entry, config)
         if task is None:
-            return {'changed': [], 'refused': 0, 'report': 'Feedback targets already processed or unavailable'}
+            return {'changed': [], 'refused': 0, 'report': 'No material available for this page on this retry'}
         from . import feedback
         material, managed, progress, kind = (task[key] for key in ("material", "managed", "progress", "kind"))
         def finished(page, result):
@@ -756,7 +756,7 @@ def _maintain_again(root, record, entry, config) -> dict:
         _hold_for_refused(root, result, material)
         if result['refused']:
             raise RunFailed(result['refusals'][0]['errors'][0], result.get('usage'))
-        forget_refusal(root, record)
+        forget_refusal(root, record, task.get("accepted_sources"))
     return result
 
 
@@ -793,4 +793,15 @@ def prepare_retry(root, record, entry, config):
         if not material:
             forget_refusal(root, record, [item['source'] for item in managed])
             return None
-    return {"material": material, "managed": managed, "progress": progress, "kind": kind}
+    from .leads import held_wechat_material
+    from .refusals import material_sources
+    retry = {"material": material, "managed": managed, "progress": progress, "kind": kind}
+    scoped = held_wechat_material(Notebook(root), record, material, retry=True)
+    if not scoped:
+        return None
+    if scoped != material:
+        sources = material_sources(scoped)
+        if any(source.startswith("wechat:") for source in sources):
+            sources.append("wechat")
+        retry.update(material=scoped, kind=scoped[0].get("source", "").split(":", 1)[0], accepted_sources=sources)
+    return retry

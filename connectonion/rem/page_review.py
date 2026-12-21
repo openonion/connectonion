@@ -1603,6 +1603,14 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
                       '- [1] source-id — originating page: `sessions/example.md`; '
                       'copy the supplied original source ID. Do not add [n]: Markdown link definitions.')
     known = _known_sources(items) | _archived_sources(root, definitions)
+    if record.startswith('people/') and 'wechat:' in sources and any(i.get('one_page') for i in items):
+        from .chat import WECHAT_CITATION, retry_material
+        from .leads import direct_wechat_ids
+        allowed = direct_wechat_ids(record, original, retry_material(items))
+        if allowed:
+            prior = original.partition('\n## Sources\n')[2]
+            new = set(WECHAT_CITATION.findall(sources)) - set(WECHAT_CITATION.findall(prior))
+            errors += [f'Citation outside this WeChat conversation: {source}' for source in sorted(new - allowed)]
     if record.startswith('projects/'):
         from .project_pages import live_source_snapshot
         carried = original.partition('\n## Sources\n')[2]
