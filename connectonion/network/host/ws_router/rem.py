@@ -116,6 +116,13 @@ async def handle_rem_read(data, send_msg, conn, routes):
                 if type(data.get("version")) is not int or data["version"] != 1:
                     raise APIError(400, "version", "Expected REM API version 1.")
                 result = await asyncio.to_thread(read, root, data.get("resource"), data.get("params", {}), remote=True)
+                if data.get("resource") == "settings":
+                    from ....rem.connections import owner_inventory
+                    try:
+                        inventory = await asyncio.to_thread(owner_inventory, root)
+                    except (OSError, ValueError, RuntimeError):
+                        inventory = None
+                    result = {**result, "connections": inventory}
                 if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_WIKI_BYTES:
                     raise APIError(413, "size", "Reader result exceeds the frame limit.")
                 response.update(ok=True, result=result)
@@ -237,10 +244,19 @@ async def handle_rem_answer(data, send_msg, conn, routes):
             result = await asyncio.to_thread(work.command, root, data, submit, requester=owner,
                                              storage=routes.get("bot_storage"), registry=routes.get("bot_registry"),
                                              host=routes.get("initial_delivery_host", ""))
-        except (RemError, OSError, ValueError):
+        except (RemError, OSError, ValueError) as exc:
+            if data.get("action") == "transcribe":
+                from ....audio_asr import ASRLoginRequired, ASRUnavailable
+                # Send only the recovery class, never provider details or recording data.
+                code = "asr_invalid"
+                if isinstance(exc, ASRUnavailable):
+                    code = "asr_unavailable"
+                elif isinstance(exc, ASRLoginRequired):
+                    code = "asr_login"
+                return await send_msg({**reply, "code": code, "error": "Transcription failed"})
             return await send_msg({**reply, "error": "Work command failed"})
         await send_msg({**reply, "ok": True, "result": result})
-        if data.get("action") not in ("review", "transcribe"):
+        if data.get("action") not in ("review", "mail_status", "transcribe"):
             await asyncio.to_thread(reader.owner_changed, root)
         return
     if data.get("type") == "REM_BOT_PROFILE" and data.get("request_id") == request:
@@ -253,6 +269,13 @@ async def handle_rem_answer(data, send_msg, conn, routes):
         if "edit" in data:
             await asyncio.to_thread(reader.owner_changed, root)
         return
+    if data.get("type") == "REM_BOT_STOP" and data.get("request_id") == request:
+        from ..rem_http import stop_bot
+        try:
+            result = stop_bot(routes, data.get("bot"), data.get("turn_id"))
+        except RemError:
+            return await send_msg({**reply, "error": "Turn unavailable"})
+        return await send_msg({**reply, "ok": True, "result": result})
     if data.get("type") == "REM_BOT_SAY" and data.get("request_id") == request:
         from ....rem import bots
         bot, text = data.get("bot"), data.get("text")

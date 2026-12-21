@@ -84,6 +84,8 @@ def test_codex_errors_no_redirect_retry_fallback_or_leak(audio, monkeypatch, sta
     with pytest.raises(module().ASRError) as error:
         module().asr(audio)
     assert len(calls) == 1
+    assert isinstance(error.value, module().ASRUnavailable) == (status in (429, 500))
+    assert isinstance(error.value, module().ASRLoginRequired) == (status in (401, 403))
     assert 'sensitive-body' not in str(error.value) and 'synthetic-token' not in str(error.value)
 
 

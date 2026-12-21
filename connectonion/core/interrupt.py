@@ -134,6 +134,17 @@ class InterruptibleIO:
             if not self._cancelled.is_set():
                 self._deferred.append((True, copy.deepcopy(event)))
 
+    def may_reconnect(self) -> bool:
+        check = getattr(self.__io, "may_reconnect", None)
+        return not self._cancelled.is_set() and callable(check) and check() is True
+
+    def set_bot_phase(self, phase: str) -> None:
+        """Forward a transient Bot stage only while this tool still owns its IO."""
+        with self._gate:
+            report = getattr(type(self.__io), "set_bot_phase", None)
+            if report and not self._cancelled.is_set():
+                report(self.__io, phase)
+
     def send_live_trace(self, event: dict[str, Any]) -> bool:
         """Show one provider event now without committing its copied trace.
 

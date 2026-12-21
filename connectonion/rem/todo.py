@@ -10,6 +10,7 @@ nothing twice.
 """
 
 import json
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from . import task_questions, task_records
@@ -51,13 +52,69 @@ def _draft(root, fields):
     saved = read_json(drafts.path(root, fields['draft_id']), {})
     # What he says yes to travels with the card, so any device shows the words that will go out.
     result = {'id': fields['draft_id'], 'version': fields['version'], 'revision': drafts.mail_revision(saved),
-                   **{key: saved.get(key, '') for key in ('to', 'cc', 'subject', 'body')}}
-    for key in ('from', 'bcc', 'private'):
+                   'type': 'email', 'action': 'reply',
+              **{key: saved.get(key) or '' for key in ('provider', 'thread', 'in_reply_to', 'from',
+                                                       'to', 'cc', 'bcc', 'subject', 'body')},
+              'attachments': [{k: f[k] for k in ('name', 'size', 'type') if k in f}
+                              for f in saved.get('files') or []]}
+    for key in ('private',):
         if saved.get(key):
             result[key] = saved[key]
+    from .mail_decisions import decisions
+    from .service import notebook_today
+    if plan := decisions(saved, notebook_today(root)):
+        result['decision'] = plan
     if saved.get('files'):
         result['files'] = [{k: f.get(k) for k in ('name', 'size')} for f in saved['files']]
     return saved, result
+
+
+def _choices(card, runtime):
+    """Build owner actions at read time. Stored asks and Bot reply strings never change."""
+    from . import drafts
+
+    groups = []
+    def add(key, prompt, options, prefix=None):
+        groups.append(dict(id=key, prompt=prompt, mode="single", min=1, max=1,
+                           options=[dict(id=f"{prefix or key}-{i}", label=label, action=action)
+                                    for i, (label, action) in enumerate(options)]))
+
+    mail = card.get("draft")
+    close = [("Complete", "complete"), ("Ignore", "ignore")]
+    if runtime:
+        # Approval is restricted to the original session. Never reinterpret it as a Bot reply.
+        return
+    if mail and mail.get("decision"):
+        for index, group in enumerate(mail["decision"]["groups"]):
+            # Older readers treat every field-* group member as a reply.
+            add(f"decision-{index}", group["prompt"], [(label, "reply") for label in group["options"]] + close,
+                prefix=f"field-{index}")
+    else:
+        options = [(label, "reply") for label in card["options"]]
+        if mail:
+            options = []
+            body = (mail.get("body") or "").strip()
+            if mail.get("from") and mail.get("to") and body and not drafts.has_slots(body):
+                options.append(("Confirm send", "review_draft"))
+            options.append(("Request changes", "request_changes"))
+        if len(options) > 4:
+            add("reply", card["question"], options)
+            options = []
+        add("task", card["question"], options + close)
+    if mail:
+        running = bool(card.get("running_revision"))
+        recover = bool(card.get("failed_revision") and card.get("revision_answers"))
+        for group in groups:
+            group["active"] = not (running or recover)
+        if recover and not running:
+            # Keep the original questions for changing an answer. A retry is
+            # a revision request, never a reply index or approval to send.
+            add("recovery", "What next?", [("Retry revision", "retry_revision")] + close)
+            groups[-1].update(active=True, attempt=card["failed_revision"])
+    card["choices"] = groups
+    # Legacy clients need the original literal Bot answers. Only fill empty projections.
+    if not card["options"]:
+        card["options"] = [option["label"] for option in groups[0]["options"]]
 
 
 def _card(root, task):
@@ -73,9 +130,36 @@ def _card(root, task):
               'message': fields.get('message') or f"{task['id']}#{card['q']}"}
     if fields.get('draft_id'):
         saved, result['draft'] = _draft(root, fields)
+        if saved.get('channel', 'mail') != 'mail':
+            return None
+        from .mail_decisions import bot_binding
+        if binding := bot_binding(root, card['bot']):
+            result['bot_binding'] = binding
+        from .mail_decisions import revision_status, rewrite_plan
+        revision = result["draft"]["revision"]
+        progress = revision_status(root, revision)
+        if progress.get("status") in ("failed", "running"):
+            result[progress["status"] + "_revision"] = progress["attempt"]
+            if progress["status"] == "running":
+                result["revision_tracking"] = True
+            elif progress.get("connection_failed") is True:
+                result["revision_connection_failed"] = True
+        plan = result["draft"].get("decision") or rewrite_plan()
+        answers = progress.get("answers")
+        if (progress.get("status") in ("failed", "running") and progress.get("card") == result["id"]
+                and progress.get("revision") == revision and binding and progress.get("bot_binding") == binding
+                and progress.get("decision") == plan["revision"]
+                and isinstance(answers, list) and len(answers) == len(plan["groups"])
+                and all(type(answer) is int and 0 <= answer < len(group["options"])
+                        for answer, group in zip(answers, plan["groups"]))):
+            result["revision_answers"] = answers
+        returned = saved.get("revision_result") or {}
+        if returned.get("result") == revision:
+            result["revised_by"] = returned["attempt"]
         result['overview_title'] = saved.get('overview_title')
         if saved.get('status') != 'prepared' or saved.get('version') != fields['version']:
             return None   # held for sending, or gone: approved on another page, or the night will ask again
+    _choices(result, fields.get("request"))
     return result
 
 
@@ -116,6 +200,59 @@ def _overview(card, labels, zh):
     return generic
 
 
+def _reply_time(draft, zh):
+    original = draft.get("original")
+    try:
+        stamp = datetime.fromisoformat(original["time"]).astimezone()
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return "", ""
+    day = f"{stamp.month}月{stamp.day}日" if zh else stamp.strftime("%m/%d")
+    return day, f"{day} {stamp:%H:%M}"
+
+
+def _distinct_reply(title, stamp, number, used, zh):
+    if stamp:
+        action = title
+        if zh and title.startswith("确认给 ") and title.endswith(" 的回信"):
+            action = "回复 " + title.removeprefix("确认给 ").removesuffix(" 的回信")
+        if zh and title == "确认回信草稿":
+            action = "确认回信"
+        prefix = f"{stamp}来信" if zh else f"Received {stamp}"
+        label = _short_title(f"{prefix} · {action}")
+        if label and label.casefold() not in used:
+            return label
+    while True:
+        label = f"{number} · {title}"
+        if not _short_title(label):
+            title = title[:-1].rstrip()
+        elif label.casefold() in used:
+            number += 1
+        else:
+            return label
+
+
+def _label_overview(cards, labels, zh):
+    groups = {}
+    for card in cards:
+        title = card["overview_title"] = _overview(card, labels, zh)
+        draft = card.get("draft")
+        if draft and not draft.get("private"):
+            groups.setdefault(title.casefold(), []).append(card)
+
+    used = {card["overview_title"].casefold() for card in cards}
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        times = [_reply_time(card["draft"], zh) for card in group]
+        days = Counter(day for day, _ in times)
+        minutes = Counter(minute for _, minute in times)
+        for number, (card, (day, minute)) in enumerate(zip(group, times), 1):
+            stamp = day if days[day] == 1 else minute if minutes[minute] == 1 else ""
+            label = _distinct_reply(card["overview_title"], stamp, number, used, zh)
+            card["overview_title"] = label
+            used.add(label.casefold())
+
+
 def todo(root):
     """Every open question, oldest first."""
     cards = [card for task in task_records.listing(root) if (card := _card(root, task))]
@@ -135,9 +272,9 @@ def todo(root):
     from .languages import owner_language
     labels = read_json(state_path(root, 'todo-titles.json'), {})
     zh = (owner_language(root) or '').startswith('zh')
-    for card in cards:
-        card['overview_title'] = _overview(card, labels, zh)
-    return sorted(cards, key=lambda card: card['asked_at'])
+    cards.sort(key=lambda card: card['asked_at'])
+    _label_overview(cards, labels, zh)
+    return cards
 
 
 def _bot(event):
@@ -322,6 +459,8 @@ def approve_draft(root, card_id, draft_id, version, revision, *, idempotency_key
         if (fields.get('version') != version or saved.get('version') != version
                 or saved.get('status') != 'prepared' or drafts.mail_revision(saved) != revision):
             raise RemError('stale')
+        if drafts.has_slots(saved.get("body") or ""):
+            raise RemError("Resolve draft fields before approving mail.")
         outcome = approvals._id('reply', draft_id + version)
         [item] = approvals._approve(root, [outcome], revisions={outcome: revision})['results']
         if item['status'] == 'error':

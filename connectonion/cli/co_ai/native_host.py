@@ -101,6 +101,12 @@ class _NativeHostAgent(Agent):
                             'runtime_input': True, 'turn': self.current_session['turn']})
 
     def _run_native(self, prompt, thread):
+        if revision := getattr(self.io, 'draft_revision', None):
+            self.drafting_reply = True
+            try:
+                return self._finish_native(revision.instruction, '', None)
+            finally:
+                self.drafting_reply = False
         from ...rem.bot_files import output_folder
         with output_folder(hasattr(self, 'bot_card')) as folder:
             if folder:
@@ -131,6 +137,11 @@ class _NativeHostAgent(Agent):
                     files = capture(self.bot_card[3], folder)
                 except (RemError, OSError):
                     text += '\n\nREM could not attach these files. Retry with up to 5 regular files (3 MB total).'
+        if revision := getattr(self.io, 'draft_revision', None):
+            if getattr(self.io, "bot_interrupt_consumed", False) or self.io._interrupt_requested:
+                raise RuntimeError("Draft revision interrupted")
+            revision.save(text)
+            text = json.loads(text)["body"].strip()
         if not text:
             if not files:
                 raise RuntimeError(f'{self.name} did not return a completed text answer')
@@ -166,6 +177,8 @@ class _NativeHostAgent(Agent):
         # prior messages, never tool traces or hidden system reminders.
         from ...rem.work import MARK, display
 
+        if getattr(self, 'drafting_reply', False):
+            return prompt
         history = []
         remaining = 24000
         messages = self.current_session.get('messages', [])
@@ -223,6 +236,14 @@ class NativeCodexHostAgent(_NativeHostAgent):
     @property
     def ephemeral_codex(self) -> bool:
         return hasattr(self, 'bot_card')
+
+    def allow_bot_reconnect(self):
+        from ...rem import bots
+        check = getattr(self.io, 'may_reconnect', None)
+        if not self.ephemeral_codex or not callable(check) or check() is not True:
+            return False
+        _, revision, sid, root = self.bot_card
+        return bots.session_card(root, sid)[2] == revision
 
     def _native_thread(self):
         return '' if self.ephemeral_codex else super()._native_thread()

@@ -11,6 +11,7 @@ LLM-Note:
 import asyncio
 import logging
 import threading
+import time
 import uuid
 
 from rich.console import Console
@@ -100,6 +101,12 @@ def _agent_thread_body(route_handlers, storage, prompt, io, session, images, fil
         # unexpected exception to one fixed -32603 response.
         result_holder[0] = exc
     finally:
+        revision = getattr(io, "draft_revision", None)
+        if revision and not (isinstance(result_holder[0], dict) and result_holder[0].get("status") == "done"):
+            try:
+                revision.failed(connection_failed=io.connecting_to_engine is True)
+            except Exception:
+                logger.exception("Failed to record draft status")
         # A failed run is finished too. Leaving it marked "running" routes the
         # next INPUT into a dead IO queue and creates another false ACK.
         registry.mark_session_connected(session_id)
@@ -321,6 +328,36 @@ class BotApprovalIO(WebSocketIO):
         self.root, self.session_id = root, session_id
         self.approval = None
         self.last_approval_id = None
+        self._started = time.monotonic()
+        self.turn_id = uuid.uuid4().hex
+        # Registration precedes agent creation. Only the provider can attribute
+        # a failure to connecting, even though the UI already shows setup.
+        self._phase = None
+
+    def take_interrupt(self, on_interrupt=None) -> bool:
+        if not super().take_interrupt(on_interrupt):
+            return False
+        self.bot_interrupt_consumed = True
+        return True
+
+    def start_bot_input(self, *, codex: bool) -> None:
+        # Codex publishes working after discovery. Never replace a provider phase.
+        if self._phase is None and not codex:
+            self._phase = "working"
+
+    def set_bot_phase(self, phase: str) -> None:
+        if phase in ("connecting", "reconnecting", "working", "tool"):
+            self._phase = phase
+
+    @property
+    def connecting_to_engine(self) -> bool:
+        return self._phase in ("connecting", "reconnecting") and not self._interrupt_requested and not self.approval
+
+    def bot_progress(self) -> dict:
+        # The roster needs a stage, never a command, provider text or approval body.
+        phase = "approval" if self.approval else (self._phase or "connecting")
+        return {"turn_id": self.turn_id, "phase": "stopping" if self._interrupt_requested else phase,
+                "elapsed_seconds": int(time.monotonic() - self._started)}
 
     def send(self, event):
         if event.get("type") == "approval_needed":
@@ -356,6 +393,24 @@ def launch_session_turn(route_handlers, storage, registry, session, prompt, agen
     existing = registry.get(session_id)
     io = (BotApprovalIO(route_handlers["rem_root"], session_id)
           if origin is None and session_id.startswith("bot-") and route_handlers.get("rem_root") else WebSocketIO())
+    from ....rem.mail_decisions import RevisionTurn
+    if isinstance(prompt, RevisionTurn):
+        if not isinstance(io, BotApprovalIO):
+            raise ValueError("Draft revisions require a Bot session")
+        io.draft_revision = prompt
+        prompt = prompt.message
+    if isinstance(io, BotApprovalIO):
+        def may_reconnect():
+            from ..session.storage import session_owner
+            trust = route_handlers.get("trust_agent")
+            active = registry.get(session_id)
+            if (not active or active.io is not io or active.status != "running"
+                    or io._interrupt_requested or not trust or not trust.is_admin(agent_address)
+                    or session_owner(storage.get(session_id)) != agent_address):
+                return False
+            draft = getattr(io, "draft_revision", None)
+            return draft is None or draft.renew()
+        io.may_reconnect = may_reconnect
     result_holder = [None]
 
     agent_thread = threading.Thread(
@@ -393,6 +448,9 @@ def bot_turn(routes, storage, registry, session_id, prompt, *, requester=None, l
         raise RemError("Bot turns require the Host admin who owns the session.")
     running = registry.get(session_id)
     if running and running.status == "running":
+        from ....rem.mail_decisions import RevisionTurn
+        if isinstance(prompt, RevisionTurn) or isinstance(getattr(running.io, "draft_revision", None), RevisionTurn):
+            return False
         if running.owner != owner:
             raise RemError("Bot session owner changed.")
         if isinstance(running.io, BotApprovalIO) and running.io.approval:
