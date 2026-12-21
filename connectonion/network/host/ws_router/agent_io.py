@@ -339,12 +339,12 @@ class BotApprovalIO(WebSocketIO):
         return True
 
     def set_bot_phase(self, phase: str) -> None:
-        if phase in ("connecting", "working", "tool"):
+        if phase in ("connecting", "reconnecting", "working", "tool"):
             self._phase = phase
 
     @property
     def connecting_to_engine(self) -> bool:
-        return self._phase == "connecting" and not self._interrupt_requested and not self.approval
+        return self._phase in ("connecting", "reconnecting") and not self._interrupt_requested and not self.approval
 
     def bot_progress(self) -> dict:
         # The roster needs a stage, never a command, provider text or approval body.
@@ -392,6 +392,18 @@ def launch_session_turn(route_handlers, storage, registry, session, prompt, agen
             raise ValueError("Draft revisions require a Bot session")
         io.draft_revision = prompt
         prompt = prompt.message
+    if isinstance(io, BotApprovalIO):
+        def may_reconnect():
+            from ..session.storage import session_owner
+            trust = route_handlers.get("trust_agent")
+            active = registry.get(session_id)
+            if (not active or active.io is not io or active.status != "running"
+                    or io._interrupt_requested or not trust or not trust.is_admin(agent_address)
+                    or session_owner(storage.get(session_id)) != agent_address):
+                return False
+            draft = getattr(io, "draft_revision", None)
+            return draft is None or draft.renew()
+        io.may_reconnect = may_reconnect
     result_holder = [None]
 
     agent_thread = threading.Thread(

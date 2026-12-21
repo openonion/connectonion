@@ -95,6 +95,7 @@ class RevisionTurn:
     save: Callable[[str], None]
     failed: Callable[..., None]
     attempt: str
+    renew: Callable[[], bool]
 
 
 def live_progress(root, registry, marker):
@@ -232,6 +233,15 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
             + json.dumps({"draft": source.get("body"), "answers": lines, "note": voice}, ensure_ascii=False)
         )
 
+        def renew():
+            with maintenance_lock(root, wait=3):
+                active = revision_status(root, request["revision"])
+                if (active.get("attempt") != attempt or active.get("status") != "running"
+                        or not verify(host, still_owner)):
+                    return False
+                write_json(progress, dict(active, until=time.time()+300))
+                return True
+
         def save(text):
             from . import reader
             body = _revised_body(text)
@@ -250,6 +260,7 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
                     raise RemError("Draft unchanged")
                 saved.setdefault("prepared_body", saved["body"])
                 # reviewed selects the owner-edited envelope, not permission to send.
+                saved.pop("provider_draft", None)
                 saved.update(body=body, send="owner")
                 saved["revision_result"] = dict(marker, result=drafts.mail_revision(saved))
                 write_json(drafts.path(root, request["draft_id"]), saved)
@@ -265,7 +276,7 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
                 write_json(receipt, {"failed": True})
 
         try:
-            accepted = send.submit(sid, RevisionTurn(message, instruction, save, failed, attempt), verify)
+            accepted = send.submit(sid, RevisionTurn(message, instruction, save, failed, attempt, renew), verify)
         except Exception:
             failed()
             raise

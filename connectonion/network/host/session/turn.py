@@ -37,6 +37,11 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
     # play. Network routes always pass a policy and must claim before factory
     # side effects; standalone callers historically construct first.
     agent = session_agent(create_agent, session_id) if mode_policy is None else None
+    # Publish a structured task answer at claim time, before provider discovery.
+    # Only the Host's typed turn can supply the visible text.
+    from ....rem.mail_decisions import RevisionTurn
+    revision = getattr(connection, "draft_revision", None)
+    visible = revision.message if isinstance(revision, RevisionTurn) else None
     record, server_newer = claim_host_prompt(
         storage,
         session_id,
@@ -47,12 +52,17 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
         policy=mode_policy,
         is_admin=is_admin,
         force_read_only=watch_event is not None,
-        owner=owner,
+        owner=owner, visible_bot_message=visible,
     )
     # claim_host_prompt() atomically rechecks the verified owner and replaces
     # every SERVER_OWNED_SESSION_KEYS value with the durable server snapshot.
     # This is the OIP successor to the 1.6.11 merge-and-restore guard.
     session = record.session
+    if visible is not None:
+        # Agent.input appends the current prompt itself. Keep the durable copy
+        # intact so a failed provider still leaves the owner's answer visible.
+        session = copy.deepcopy(session)
+        session["messages"].pop()
     # SessionStorage merges metadata keys. Explicitly clear this turn-local flag.
     if "bot_connection_failed" in record.metadata:
         record.metadata["bot_connection_failed"] = False

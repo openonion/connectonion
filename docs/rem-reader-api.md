@@ -128,3 +128,5 @@ An owner may resume a failed option-only revision on a different client. Return 
 A tracked revision acknowledges with tracking=true. Authenticated owners may read mail_status with the exact draft revision and attempt through REM_WORK or /rem/bots. A matching running attempt returns running. Otherwise return refresh for an authoritative card read. This call returns no content and never starts a Bot or forces a snapshot rebuild.
 
 While a matching live Bot revision runs, mail_status may include progress with phase and elapsed_seconds only. Never return a turn ID, approval data, inputs or provider output. Check the notebook, session and attempt before attributing progress. Do not infer completion or issue a second write from a phase.
+
+An owner email draft has type email and action reply, with provider, thread, in_reply_to, from, to, cc, bcc, subject, body, attachments and revision. In_reply_to identifies a provider message, not an address. The server owns reply threading, identity, and attachment bytes. Files remains a legacy metadata projection. Completion and dismissal are actions in the current choice group, never provider instructions.

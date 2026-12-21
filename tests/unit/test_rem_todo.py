@@ -62,7 +62,8 @@ def test_todo_is_the_draft_and_the_decision_each_with_a_reason(night):
     assert approval['bot'] == todo.CORRESPONDENCE
     assert approval['reason'] == 'Sarah asked when you can talk next week.'
     saved = read_json(drafts.path(night, DRAFT), {})
-    assert approval['draft'] == {'id': DRAFT, 'version': 'v1', 'revision': drafts.mail_revision(saved), 'cc': '',
+    assert approval['draft'] == {'type':'email','action':'reply','provider':'gmail','thread':'thread-sarah',
+                                 'in_reply_to':'','from':'','bcc':'','attachments':[], 'id': DRAFT, 'version': 'v1', 'revision': drafts.mail_revision(saved), 'cc': '',
                                  'to': 'sarah@fernhill.example', 'subject': 'Re: Next week',
                                  'body': 'Hi Sarah, Tuesday online works for me.'}
     assert set(approval) >= {'id', 'kind', 'title', 'reason', 'bot', 'task', 'revision', 'asked_at', 'message'}
@@ -423,6 +424,8 @@ def test_revision_resume_is_bound_to_owner_choices(notebook, voice):
                   decision="rewrite-v1", answers="[1]", bot_binding=card["bot_binding"], voice=voice)
     turns = []
     work.command(notebook, packet, work.InitialSender(lambda sid, turn, verify: turns.append(turn) or True))
+    if not voice:
+        assert todo.todo(notebook)[0]["revision_answers"] == [1]
     turns[0].failed()
     progress = state_path(notebook, f"mail-revisions/{revision}.json")
     if voice:
@@ -537,3 +540,22 @@ def test_revision_progress_requires_exact_running_bot_and_root(notebook):
     io.session_id = sid
     io.draft_revision = replace(io.draft_revision, attempt="other")
     assert "progress" not in read()
+
+
+def test_email_contract_and_inline_close_actions(notebook):
+    from connectonion.rem import bots
+    bots.provision(notebook)
+    _draft(notebook, in_reply_to="m-one", cc="copy@example.org", bcc="blind@example.org",
+           body="Hello 【需要你：确认是否同意 — 2027-01-21】", **{"from":"me@example.org"})
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    mail = card["draft"]
+    assert mail["type"] == "email" and mail["action"] == "reply"
+    assert (mail["provider"], mail["thread"], mail["in_reply_to"]) == ("gmail","thread-sarah","m-one")
+    assert mail["cc"] == "copy@example.org" and mail["bcc"] == "blind@example.org"
+    assert mail["attachments"] == []
+    assert mail["decision"]["groups"]
+    for group in card["choices"]:
+        assert [o["action"] for o in group["options"]][-2:] == ["complete","ignore"]
+    saved = read_json(drafts.path(notebook,DRAFT),{})
+    assert drafts.mail_revision(dict(saved,in_reply_to="m-two")) != mail["revision"]

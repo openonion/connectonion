@@ -51,8 +51,12 @@ def _draft(root, fields):
     saved = read_json(drafts.path(root, fields['draft_id']), {})
     # What he says yes to travels with the card, so any device shows the words that will go out.
     result = {'id': fields['draft_id'], 'version': fields['version'], 'revision': drafts.mail_revision(saved),
-                   **{key: saved.get(key, '') for key in ('to', 'cc', 'subject', 'body')}}
-    for key in ('from', 'bcc', 'private'):
+                   'type': 'email', 'action': 'reply',
+              **{key: saved.get(key) or '' for key in ('provider', 'thread', 'in_reply_to', 'from',
+                                                       'to', 'cc', 'bcc', 'subject', 'body')},
+              'attachments': [{k: f[k] for k in ('name', 'size', 'type') if k in f}
+                              for f in saved.get('files') or []]}
+    for key in ('private',):
         if saved.get(key):
             result[key] = saved[key]
     from .mail_decisions import decisions
@@ -69,9 +73,9 @@ def _choices(card, runtime):
     from . import drafts
 
     groups = []
-    def add(key, prompt, options):
+    def add(key, prompt, options, prefix=None):
         groups.append(dict(id=key, prompt=prompt, mode="single", min=1, max=1,
-                           options=[dict(id=f"{key}-{i}", label=label, action=action)
+                           options=[dict(id=f"{prefix or key}-{i}", label=label, action=action)
                                     for i, (label, action) in enumerate(options)]))
 
     mail = card.get("draft")
@@ -81,8 +85,9 @@ def _choices(card, runtime):
         return
     if mail and mail.get("decision"):
         for index, group in enumerate(mail["decision"]["groups"]):
-            add(f"field-{index}", group["prompt"], [(label, "reply") for label in group["options"]])
-        add("close", "Close without sending", close)
+            # Older readers treat every field-* group member as a reply.
+            add(f"decision-{index}", group["prompt"], [(label, "reply") for label in group["options"]] + close,
+                prefix=f"field-{index}")
     else:
         options = [(label, "reply") for label in card["options"]]
         if mail:
@@ -98,7 +103,7 @@ def _choices(card, runtime):
     card["choices"] = groups
     # Legacy clients need the original literal Bot answers. Only fill empty projections.
     if not card["options"]:
-        card["options"] = [option["label"] for group in groups if group is groups[0] or group["id"] == "close" for option in group["options"]]
+        card["options"] = [option["label"] for option in groups[0]["options"]]
 
 
 def _card(root, task):
@@ -114,6 +119,8 @@ def _card(root, task):
               'message': fields.get('message') or f"{task['id']}#{card['q']}"}
     if fields.get('draft_id'):
         saved, result['draft'] = _draft(root, fields)
+        if saved.get('channel', 'mail') != 'mail':
+            return None
         from .mail_decisions import bot_binding
         if binding := bot_binding(root, card['bot']):
             result['bot_binding'] = binding
@@ -126,7 +133,7 @@ def _card(root, task):
                 result["revision_tracking"] = True
             elif progress.get("connection_failed") is True:
                 result["revision_connection_failed"] = True
-        if (progress.get("status") == "failed" and progress.get("card") == result["id"]
+        if (progress.get("status") in ("failed", "running") and progress.get("card") == result["id"]
                 and progress.get("revision") == revision and binding and progress.get("bot_binding") == binding
                 and progress.get("decision") == result["draft"].get("decision", {}).get("revision", "rewrite-v1")
                 and isinstance(progress.get("answers"), list)):

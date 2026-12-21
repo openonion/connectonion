@@ -95,3 +95,7 @@ only confirms the interrupt request. Wait for live history to confirm the
 turn ended. Do not erase history, replay input or reverse external effects.
 
 If an ephemeral Bot fails during connection, expose only connection_failed=true on the failed conversation and revision_connection_failed=true on the matching failed draft. Do not carry it into a later turn, label an interruption as a connection error, or disclose the underlying error. Retries remain explicit.
+
+## Background connection for owner Bots
+
+The two-probe rule above remains per process. A live owner Bot may continue discovery on fresh processes with capped backoff before thread/start, as long as the owner, Bot, turn and any associated draft remain current. A cancellation, authorization refusal or changed revision stops recovery. Never replay a thread or model input. A draft choice enters the Bot's durable visible conversation at claim time, without the model instruction or original mail body.

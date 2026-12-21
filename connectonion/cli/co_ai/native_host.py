@@ -237,6 +237,14 @@ class NativeCodexHostAgent(_NativeHostAgent):
     def ephemeral_codex(self) -> bool:
         return hasattr(self, 'bot_card')
 
+    def allow_bot_reconnect(self):
+        from ...rem import bots
+        check = getattr(self.io, 'may_reconnect', None)
+        if not self.ephemeral_codex or not callable(check) or check() is not True:
+            return False
+        _, revision, sid, root = self.bot_card
+        return bots.session_card(root, sid)[2] == revision
+
     def _native_thread(self):
         return '' if self.ephemeral_codex else super()._native_thread()
 
