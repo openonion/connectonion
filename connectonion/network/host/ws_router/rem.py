@@ -247,7 +247,7 @@ async def handle_rem_answer(data, send_msg, conn, routes):
         except (RemError, OSError, ValueError):
             return await send_msg({**reply, "error": "Work command failed"})
         await send_msg({**reply, "ok": True, "result": result})
-        if data.get("action") not in ("review", "transcribe"):
+        if data.get("action") not in ("review", "mail_status", "transcribe"):
             await asyncio.to_thread(reader.owner_changed, root)
         return
     if data.get("type") == "REM_BOT_PROFILE" and data.get("request_id") == request:

@@ -143,7 +143,7 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
             raise RemError("Draft Bot changed")
         return task["id"], card["bot"], plan
 
-    with maintenance_lock(root):
+    with maintenance_lock(root, wait=3):
         task, bot, plan = current()
         groups = plan["groups"]
         if len(answers) != len(groups) and not (voice.strip() and len(answers) < len(groups)):
@@ -163,7 +163,7 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
         prior = read_json(receipt, {})
         native = isinstance(send, InitialSender)
         active = revision_status(root, request["revision"])
-        expired = active.get("status") == "failed" and active.get("attempt") == prior.get("attempt")
+        expired = native and (active.get("status") == "failed" or active.get("attempt") != prior.get("attempt"))
         if prior.get("sent") and not expired:
             return prior
         if active.get("status") == "running":
@@ -180,7 +180,11 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
         marker = {"attempt": attempt, "revision": request["revision"]}
         source = read_json(drafts.path(root, request["draft_id"]), {})
         if native:
-            write_json(progress, dict(marker, status="running", until=time.time() + 300))
+            recovery = dict(marker, card=request["card"], bot_binding=request.get("bot_binding"),
+                            decision=plan["revision"])
+            if not voice.strip():
+                recovery["answers"] = answers
+            write_json(progress, dict(recovery, status="running", until=time.time() + 300))
         write_json(receipt, {"pending": True, "attempt": attempt})
 
 
@@ -215,7 +219,7 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
             body = _revised_body(text)
             if script == "en" and not re.search(r"[一-鿿]", prose) and re.search(r"[一-鿿]", drafts.BRACKETED.sub("", body)):
                 raise RemError("Unexpected language change")
-            with maintenance_lock(root):
+            with maintenance_lock(root, wait=3):
                 if requester and not (still_owner and still_owner(requester)):
                     raise RemError("Owner changed")
                 active = revision_status(root, request["revision"])
@@ -235,11 +239,11 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
             reader.owner_changed(root)
 
         def failed():
-            with maintenance_lock(root):
+            with maintenance_lock(root, wait=3):
                 active = read_json(progress, {})
                 if active.get("attempt") != attempt or active.get("status") != "running":
                     return
-                write_json(progress, dict(marker, status="failed"))
+                write_json(progress, dict(recovery, status="failed"))
                 write_json(receipt, {"failed": True})
 
         try:
@@ -259,8 +263,8 @@ def request_revision(root: Path, request: dict, send, requester: str, host: str)
         raise RemError("Delivery unconfirmed")
     result = {"sent": True, "task": task}
     if isinstance(send, InitialSender):
-        result["attempt"] = attempt
-    with maintenance_lock(root):
+        result.update(attempt=attempt, tracking=True)
+    with maintenance_lock(root, wait=3):
         if read_json(receipt, {}).get("attempt") != attempt:
             raise RemError("Bot did not return a draft")
         write_json(receipt, result)

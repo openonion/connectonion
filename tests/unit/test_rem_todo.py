@@ -331,6 +331,12 @@ def test_draft_revision_is_text_only_and_bound_to_the_original_owner(notebook):
 
     receipt = send()
     assert receipt == send()
+    assert receipt["tracking"]
+    query = dict(action="mail_status", revision=packet["revision"], attempt=receipt["attempt"])
+    assert work.command(notebook, query) == {"status": "running"}
+    assert work.command(notebook, dict(query, attempt="b"*32)) == {"status": "refresh"}
+    with pytest.raises(RemError):
+        work.command(notebook, dict(query, revision="../bad"))
     assert todo.todo(notebook)[0]["running_revision"] == receipt["attempt"]
     with pytest.raises(RemError, match="revision is in progress"):
         todo.approve_draft(notebook, card["id"], DRAFT, card["draft"]["version"], packet["revision"],
@@ -347,8 +353,10 @@ def test_draft_revision_is_text_only_and_bound_to_the_original_owner(notebook):
         with pytest.raises(RemError):
             first.save(invalid)
     first.failed()
+    assert work.command(notebook, query) == {"status": "refresh"}
     same, = todo.todo(notebook)
     assert same['failed_revision'] == receipt['attempt']
+    assert same['revision_answers'] == [0]
     assert same['draft'] == card['draft']
     second = send()["attempt"]
     assert second != receipt["attempt"]
@@ -400,3 +408,87 @@ def test_bot_preserves_owner_edited_envelope(notebook):
     work.command(notebook, packet, work.InitialSender(lambda sid, turn, verify: turns.append(turn) or True))
     turns[0].save('{"body":"Tuesday works."}')
     assert drafts.envelope(notebook, read_json(drafts.path(notebook, DRAFT), {})) == before
+
+
+@pytest.mark.parametrize("voice", ["", "keep this voice note private"])
+def test_revision_resume_is_bound_to_owner_choices(notebook, voice):
+    from connectonion.rem import bots, work
+    from connectonion.rem.files import state_path
+    bots.provision(notebook)
+    _draft(notebook)
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    revision = card["draft"]["revision"]
+    packet = dict(action="revise_mail", card=card["id"], draft_id=DRAFT, revision=revision,
+                  decision="rewrite-v1", answers="[1]", bot_binding=card["bot_binding"], voice=voice)
+    turns = []
+    work.command(notebook, packet, work.InitialSender(lambda sid, turn, verify: turns.append(turn) or True))
+    turns[0].failed()
+    progress = state_path(notebook, f"mail-revisions/{revision}.json")
+    if voice:
+        assert voice not in progress.read_text()
+        assert "revision_answers" not in todo.todo(notebook)[0]
+    else:
+        assert todo.todo(notebook)[0]["revision_answers"] == [1]
+        for field in ["card", "decision", "bot_binding"]:
+            original = read_json(progress, {})
+            write_json(progress, dict(original, **{field: "changed"}))
+            assert "revision_answers" not in todo.todo(notebook)[0]
+            write_json(progress, original)
+
+
+@pytest.mark.parametrize("success", [True, False])
+def test_fast_revision_result_waits_for_receipt_writer(notebook, success):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from connectonion.rem import bots, work
+    from connectonion.rem.files import maintenance_lock
+    bots.provision(notebook)
+    _draft(notebook)
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    packet = dict(action="revise_mail", card=card["id"], draft_id=DRAFT, revision=card["draft"]["revision"],
+                  decision="rewrite-v1", answers="[1]", bot_binding=card["bot_binding"])
+    turns = []
+    receipt = work.command(notebook, packet, work.InitialSender(lambda sid, turn, verify: turns.append(turn) or True))
+    ready = Event()
+
+    def complete():
+        ready.set()
+        if success:
+            turns[0].save('{"body":"Thanks for your message."}')
+        else:
+            turns[0].failed()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with maintenance_lock(notebook):
+            future = pool.submit(complete)
+            assert ready.wait(1)
+            with pytest.raises(TimeoutError):
+                future.result(timeout=0.08)
+        future.result(timeout=2)
+    updated, = todo.todo(notebook)
+    assert updated["revised_by" if success else "failed_revision"] == receipt["attempt"]
+
+
+def test_expired_attempt_cannot_acknowledge_another_retry(notebook):
+    from connectonion.rem import bots, work
+    from connectonion.rem.files import state_path
+    bots.provision(notebook)
+    _draft(notebook)
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    revision = card["draft"]["revision"]
+    packet = dict(action="revise_mail", card=card["id"], draft_id=DRAFT, revision=revision,
+                  decision="rewrite-v1", answers="[0]", bot_binding=card["bot_binding"])
+    turns = []
+    sender = work.InitialSender(lambda sid, turn, verify: turns.append(turn) or True)
+    first = work.command(notebook, packet, sender)
+    progress = state_path(notebook, f"mail-revisions/{revision}.json")
+    write_json(progress, dict(read_json(progress, {}), until=0))
+    work.command(notebook, dict(packet, answers="[1]"), sender)
+    turns[-1].failed()
+    retry = work.command(notebook, packet, sender)
+    assert retry["attempt"] != first["attempt"] and len(turns) == 3
+    turns[0].failed()
+    assert todo.todo(notebook)[0]["running_revision"] == retry["attempt"]
