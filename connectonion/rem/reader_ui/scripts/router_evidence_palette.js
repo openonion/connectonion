@@ -356,6 +356,12 @@ function closeEvidence() {
   const trigger = evidenceTrigger?.isConnected ? evidenceTrigger
     : (href ? document.querySelector(`a.cite[href="${CSS.escape(href)}"]`) : null);
   trigger?.focus({ preventScroll: true });
+  // The desktop side panel reflows the note. Return to the line the reader tapped.
+  const origin = openPanel?.wechatOrigin;
+  if (origin && origin.trigger === trigger && trigger.isConnected && trigger.getClientRects().length) {
+    window.scrollBy({ top: trigger.getBoundingClientRect().top - origin.top, behavior: "instant" });
+  }
+  if (openPanel) openPanel.wechatOrigin = null;
 }
 function evidencePanel() {
   let panel = document.getElementById("evidence-panel");
@@ -535,6 +541,8 @@ function openEvidence(r, number, trigger, { fromList = false } = {}) {
   const numbers = line.numbers.length ? line.numbers : [source.n];
   const excerpt = context?.excerpt || "", span = supportingSpan(line.text, excerpt);
   const panel = evidencePanel(), close = dismissControl("evidence-close", { label: t("Close source context"), legacyText: t("Close ×") });
+  panel.wechatOrigin = context?.source === "wechat" && trigger?.isConnected
+    ? { trigger, top: trigger.getBoundingClientRect().top } : null;
   panel.onscroll = null;
   close.onclick = closeEvidence;
   panel.replaceChildren(el("div", { class: "evidence-handle", "aria-hidden": "true" }),
