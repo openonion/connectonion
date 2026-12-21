@@ -381,7 +381,7 @@ def _mark_receipt(task):
     return hashlib.sha256((task["id"] + ":" + task["history"][-1]["text"]).encode()).hexdigest()
 
 
-def mark(root, task_id, revision, state, *, device=None, with_receipt=False):
+def mark(root, task_id, revision, state, *, device=None, with_receipt=False, draft_revision=None):
     """Owner complete or delete on a To Do question, without answering or sending."""
     if (state not in ("done", "ignored", "deleted", "open")
             or not all(isinstance(value, str) and value for value in (task_id, revision, state))):
@@ -401,7 +401,8 @@ def mark(root, task_id, revision, state, *, device=None, with_receipt=False):
         if with_receipt and card.get("draft"):
             from . import drafts
             saved = read_json(drafts.path(root, card["draft"]["id"]), {})
-            if saved.get("status") != "prepared" or saved.get("version") != card["draft"]["version"]:
+            if (saved.get("status") != "prepared" or saved.get("version") != card["draft"]["version"]
+                    or drafts.mail_revision(saved) != draft_revision):
                 raise RemError("The reply draft has changed.")
         _skip_draft(root, _draft_id(task, card), state)
         verb = "done" if state == "done" else "ignore"

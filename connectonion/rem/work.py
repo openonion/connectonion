@@ -239,7 +239,7 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
         if state not in ("done", "ignored", "open"):
             raise RemError("Expected done, ignored or open")
         return mark(root, request.get("task"), request.get("revision"), state,
-                    device="REM", with_receipt=True)
+                    device="REM", with_receipt=True, draft_revision=request.get("draft_revision"))
     if action == "followup":
         from .work_review import followup
         return followup(root, request, send, storage, registry, host, requester)
