@@ -1507,3 +1507,37 @@ def test_rem_discovery_does_not_retry_indefinitely_or_hide_other_errors(monkeypa
         with pytest.raises(RuntimeError, match=reason):
             client.refresh_account(timeout=1 if mode == "budget" else 60, rem_bot=bot)
     assert request.call_count == (4 if mode == "persistent" else 1)
+
+
+@pytest.mark.parametrize("persistent", [True, False])
+def test_rem_discovery_restarts_only_before_thread_start(monkeypatch, persistent):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
+    clients = []
+    def refresh(self, timeout):
+        clients.append(self)
+        if persistent or len(clients) == 1:
+            raise RuntimeError("account/read failed: {'code': -32603, 'message': 'workspace routing discovery failed'}")
+    monkeypatch.setattr(FakeServer, "refresh_account", refresh)
+    with patch.object(time, "sleep"):
+        result = _run(prompt="Maintain a page")
+    assert len(clients) == 2 and clients[0] is not clients[1]
+    assert all("close" in c.calls for c in clients)
+    starts = [c for client in clients for c in client.calls if c[0] == "run_turn"]
+    assert len(starts) == (0 if persistent else 1)
+    if persistent:
+        assert "workspace unavailable before thread start" in result["error"]
+    else:
+        assert result["exit_code"] == 0
+
+
+@pytest.mark.parametrize("failure", ["denied", "interactive", "after_start", "short_budget"])
+def test_no_worker_replay_outside_rem_discovery(monkeypatch, failure):
+    monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "0" if failure == "interactive" else "1")
+    error = RuntimeError("account/read failed: " + ("unauthorized" if failure == "denied"
+                                                   else "workspace routing discovery failed"))
+    method = "run_turn" if failure == "after_start" else "refresh_account"
+    with patch.object(FakeServer, method, side_effect=error) as action, patch.object(time, "sleep") as sleep:
+        result = _run(prompt="one turn", timeout=8 if failure == "short_budget" else 120)
+    assert result["exit_code"] != 0
+    assert action.call_count == 1
+    sleep.assert_not_called()

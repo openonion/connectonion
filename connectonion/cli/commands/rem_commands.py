@@ -2682,8 +2682,15 @@ def make_rem_app(factory):
                 draw=lambda value: escape(native_text(value)))
 
     @rem.command("catchup", cls=V("co rem catchup"))
-    def catchup(ctx: typer.Context, nights: int = typer.Option(1, "--nights", min=1)):
-        from ...rem.catchup import run
+    def catchup(ctx: typer.Context, nights: int = typer.Option(1, "--nights", min=1),
+                retry_wechat: str = typer.Option("", "--retry-wechat")):
+        from ...rem.catchup import retry_wechat as retry_page, run
+        if retry_wechat:
+            if nights != 1:
+                raise typer.BadParameter("Use --retry-wechat for one page without multiple nights.")
+            return _handle(ctx, lambda root: (retry_page(root, retry_wechat), ["show", retry_wechat]),
+                           ["catchup", "--retry-wechat", retry_wechat],
+                           draw=lambda row: f"WeChat retry · {row['messages']} messages · {row['cited']} cited")
         show_wechat = False
 
         def deepen_text(value):

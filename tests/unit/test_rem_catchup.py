@@ -1118,3 +1118,79 @@ def test_resumed_review_spends_last_call_before_next_source_batch(book, monkeypa
     with catchup.scope(book.root, 3):
         native._next_round(book.root, cursor, scheduled=False, notices=[])
         assert reads == [3]
+
+
+def test_retry_one_wechat_page_preserves_pending_round_and_other_sources(book, monkeypatch):
+    from connectonion.rem import chat, refusals
+    record = 'people/mara.md'
+    book.write(record, '# Mara\n')
+    item = {'role': 'other', 'source': 'wechat:123456abcdef', 'text': 'new',
+            'timestamp': '2026-09-01T12:00:00+00:00'}
+    mail = {'role': 'other', 'source': 'gmail:old', 'text': 'keep'}
+    refusals.remember_refusal(book.root, record, [item['source'], mail['source']], 'held',
+                              stage='maintain', material=[mail, item], parked=True)
+    cursor = {'pending': 'unrelated'}
+    write_json(state_path(book.root, 'round.json'), cursor)
+    monkeypatch.setattr(service, 'subscriptions', lambda root: {'wechat': {'enabled': True, 'consented': True}})
+    monkeypatch.setattr(chat, 'wechat_window', lambda *a: [])
+    assert invoke(book, '--retry-wechat', record).exit_code == 1
+    assert len(refusals.refused_pages(book.root)[record]['material']) == 2
+    monkeypatch.setattr(chat, 'wechat_window', lambda *a: [item])
+    def update(root, items, config, kind, leads):
+        assert items == [item] and kind == 'wechat' and leads == [record]
+        book.write(record, '# Mara\n\nNew [1]\n\n## Sources\n- [1] wechat:123456abcdef\n')
+        return {'changed': leads, 'refused': 0, 'usage': {}}
+    monkeypatch.setattr(service, '_maintain_pages', update)
+    result = invoke(book, '--retry-wechat', record, json_out=True)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)['data']['cited'] == 1
+    assert refusals.refused_pages(book.root)[record]['material'] == [mail]
+    assert read_json(state_path(book.root, 'round.json'), {}) == cursor
+
+
+def test_wechat_retry_requires_new_evidence_before_promotion():
+    from connectonion.rem.catchup import _new_wechat_citations
+    old = '# A\n\n## History\n- Prior [1]\n\n## Sources\n- [1] wechat:123456abcdef\n'
+    extra = '- [2] wechat:123456aaaaaa\n'
+    wanted = {'wechat:123456abcdef', 'wechat:123456aaaaaa'}
+    assert not _new_wechat_citations(old, old + extra, wanted)
+    assert _new_wechat_citations(old, old.replace('- Prior', '- Update [2]\n- Prior') + extra, wanted) == {'wechat:123456aaaaaa'}
+
+
+def test_wechat_retry_stops_before_audit_at_daily_cap(book):
+    from connectonion.rem.catchup import _retry_budget
+    from connectonion.rem.files import RemError
+    path = book.root / "attempts.json"
+    log = {"runner_attempts": 0}
+    charge = _retry_budget(1, log, path)
+    charge()
+    with pytest.raises(RemError, match="daily limit"):
+        charge()
+    assert read_json(path, {})["runner_attempts"] == 1
+
+
+@pytest.mark.parametrize("draft", [
+    "",
+    "## Facts\n- Last contact: 2025-01-01 [2]\n## Sources\n- [2] wechat:123456aaaaaa\n",
+    "## History\n- 2026-09-01 More old news [1]\n",
+])
+def test_retry_keeps_original_and_ledger_without_new_wechat_history(book, monkeypatch, draft):
+    from connectonion.rem import chat, refusals
+    record = 'people/mara.md'
+    before = '# Mara\n\n## History\n- Prior [1]\n\n## Sources\n- [1] wechat:123456abcdef\n'
+    book.write(record, before)
+    rows = [{'role': 'other', 'source': 'wechat:' + key, 'text': 'hi',
+             'timestamp': '2026-09-01T12:00:00+00:00'} for key in ('123456abcdef', '123456aaaaaa')]
+    refusals.remember_refusal(book.root, record, [m['source'] for m in rows], 'held',
+                              stage='maintain', material=rows, parked=True)
+    monkeypatch.setattr(service, 'subscriptions', lambda root: {'wechat': {'enabled': True, 'consented': True}})
+    monkeypatch.setattr(chat, 'wechat_window', lambda *a: rows)
+    def write(workdir, *args, **kwargs):
+        next(workdir.glob('maintain-*/candidate.md')).write_text(draft)
+        return {'result': 'NO CHANGE' if not draft else 'done', 'usage': {}}
+    monkeypatch.setattr(runner, 'run_task', write)
+    monkeypatch.setattr(runner, 'run_claim_task', lambda *a: pytest.fail("Unexpected audit"))
+    result = invoke(book, '--retry-wechat', record)
+    assert result.exit_code == 1 and isinstance(result.exception, SystemExit), result.output
+    assert book.read(record) == before
+    assert refusals.refused_pages(book.root)[record]['material'] == rows

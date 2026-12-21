@@ -2190,3 +2190,12 @@ def test_person_append_accepts_existing_duplicate_history(notebook, tmp_path):
     saved = notebook.read(record)
     assert saved.count('## History\n') == 2
     assert saved.index('Avery approved lunch') < saved.rindex('## History\n')
+
+
+def test_rem_workspace_unavailable_names_stage_and_preserves_task(tmp_path, monkeypatch):
+    error = "codex app-server: REM workspace unavailable before thread start"
+    failed = SimpleNamespace(stdout=json.dumps({"error": error, "outcome": "error"}), stderr="", returncode=1)
+    monkeypatch.setattr(runner, 'preflight', lambda: ['co'])
+    monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: failed)
+    with pytest.raises(runner.WorkspaceUnavailable, match="before translate started.*Retry after"):
+        runner.run_task(tmp_path, 'hello', {**default_config(), 'runner': 'codex'}, 'translate')
