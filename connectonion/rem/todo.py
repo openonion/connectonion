@@ -11,6 +11,7 @@ nothing twice.
 
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import task_questions, task_records
 from .files import WRITE_WAIT_SECONDS, RemError, maintenance_lock, read_json, state_path, write_json
@@ -118,6 +119,11 @@ def _overview(card, labels, zh):
 
 def todo(root):
     """Every open question, oldest first."""
+    return live_questions(root)["cards"]
+
+
+def live_questions(root: Path) -> dict:
+    """Return task titles and UI language from one reading of owner preferences."""
     cards = [card for task in task_records.listing(root) if (card := _card(root, task))]
     from . import drafts
     from .writer_mail import attach_writer_mail
@@ -132,12 +138,15 @@ def todo(root):
             if original and saved.get('version') == envelope['version']:
                 envelope['original'] = {k: original[k] for k in ('sender','time','subject','excerpt','truncated','level')
                                         if k in original}
-    from .languages import owner_language
+    from .languages import owner_languages, primary_language
+    preferences = owner_languages(root)
+    language = primary_language(preferences)
     labels = read_json(state_path(root, 'todo-titles.json'), {})
-    zh = (owner_language(root) or '').startswith('zh')
+    zh = (language or '').startswith('zh')
     for card in cards:
         card['overview_title'] = _overview(card, labels, zh)
-    return sorted(cards, key=lambda card: card['asked_at'])
+    return {"cards": sorted(cards, key=lambda card: card["asked_at"]),
+            "owner_language": language, "your_languages": preferences["languages"]}
 
 
 def _bot(event):

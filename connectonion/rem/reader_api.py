@@ -282,7 +282,7 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         from . import todo, work
         from .service import now
         # Protocol support only. The command still verifies owner access and provider availability.
-        result = ({"cards": todo.todo(root), "personal": work.rows(root),
+        result = ({**todo.live_questions(root), "personal": work.rows(root),
                    "actions": ["bot_files", "compose", "create", "finish", "reopen", "transcribe"]} if name == "todo"
                   else {"items": todo.history(root, validated.before or None, validated.limit)})
         # A token of these answers, so a client can tell an unchanged list from a new one.
@@ -348,6 +348,8 @@ def _response_schema(name: str) -> dict:
     }
     if name == "todo":
         return _object(generation=text, as_of=text, cards=items, personal=items,
+                       owner_language={"type": ["string", "null"]},
+                       your_languages={"type": "array", "items": text},
                        actions={"type": "array", "items": text})
     if name == "history":
         return _object(generation=text, as_of=text, items=items)
