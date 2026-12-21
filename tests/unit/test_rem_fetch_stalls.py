@@ -368,3 +368,52 @@ def test_a_held_page_that_fails_after_it_returns_keeps_its_back_off(notebook, mo
     fetch_stalls.park(notebook, job, late)
     entry = read_json(state_path(notebook, fetch_stalls.LEDGER), {})["items"]["people/ivy.md"]
     assert entry["attempts"] == 2 and entry["retry_at"] == (service.now() + timedelta(hours=6)).isoformat()
+
+
+@pytest.mark.parametrize("failed_first", [False, True])
+def test_mailbox_failure_keeps_healthy_results_and_retries_next_turn(notebook, monkeypatch, failed_first):
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=5)
+    record = "people/ivy.md"
+    Notebook(notebook).stub_person(record, "Ivy")
+    write_json(state_path(notebook, "map.json"), {
+        "people": [{"record": record, "addresses": ["ivy@example.org"]}]})
+    calls = []
+
+    class Outlook:
+        def list_between(self, start, end, limit):
+            calls.append("outlook")
+            when = now - timedelta(days=3)
+            if datetime.fromisoformat(start) > when:
+                return []
+            return [{"id": "first", "date": when.isoformat(), "from": "ivy@example.org"}]
+
+    class Gmail:
+        def list_between(self, start, end, limit):
+            pytest.fail("must use the REM listing")
+
+        def list_between_for_rem(self, start, end, limit):
+            calls.append("gmail")
+            if calls.count("gmail") == 1:
+                raise requests.exceptions.SSLError("unexpected EOF")
+            assert datetime.fromisoformat(start) == since
+            return [{"id": "missed", "date": (now - timedelta(days=2)).isoformat(), "from": "ivy@example.org"}]
+
+    clients = {"outlook": Outlook(), "gmail": Gmail()}
+    if failed_first:
+        clients = dict(reversed(clients.items()))
+    monkeypatch.setattr(daily, "_clients", lambda sources: clients)
+    notices = []
+    result = native_round._admit_correspondents(notebook, {}, since, notices)
+    assert calls == list(clients)
+    assert result == {"records": [record], "listed": {"outlook": 1}}
+    cursor = read_json(state_path(notebook, "people/refresh.json"), {})
+    assert "outlook" in cursor and "gmail" not in cursor
+    assert len(notices) == 1 and fetch_stalls.stopped(notebook) == {"gmail": "network"}
+    native_round._admit_correspondents(notebook, {}, since, notices)
+    assert calls.count("gmail") == 1
+    monkeypatch.setenv("CO_REM_TURN_ID", "next-night")
+    recovered = native_round._admit_correspondents(notebook, {}, now - timedelta(hours=1), notices)
+    assert "retry_since" not in read_json(state_path(notebook, "people/refresh.json"), {})
+    assert recovered == {"records": [record], "listed": {"outlook": 0, "gmail": 1}}
+    assert calls.count("gmail") == 2 and not fetch_stalls.stopped(notebook)

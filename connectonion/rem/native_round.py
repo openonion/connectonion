@@ -243,15 +243,16 @@ def _admit_correspondents(root, sources, since, set_aside):
     from .people_pages import correspondents_since
     clients = {kind: client for kind, client in daily._clients(sources).items()
                if kind not in fetch_stalls.stopped(root)}
-    while True:
-        try:
-            return correspondents_since(root, fetch_stalls.labelled(clients), since=since, lock_held=True)
-        except Exception as error:  # noqa: BLE001 -- anything not a known mailbox's failure is re-raised
-            reason, kind = fetch_stalls.failure(error), getattr(error, "rem_provider", None)
-            if reason is None or kind not in clients:
-                raise
-            set_aside.append(fetch_stalls.mailbox_down(root, kind, reason, "listing new correspondents"))
-            clients.pop(kind)
+
+    def defer_mailbox(kind: str, error: Exception) -> bool:
+        reason = fetch_stalls.failure(error)
+        if reason is None or getattr(error, "rem_provider", None) != kind:
+            return False
+        set_aside.append(fetch_stalls.mailbox_down(root, kind, reason, "listing new correspondents"))
+        return True
+
+    return correspondents_since(root, fetch_stalls.labelled(clients), since=since, lock_held=True,
+                                defer_mailbox=defer_mailbox)
 
 
 def prepare_translation_round(root, config, *, scheduled):
