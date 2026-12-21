@@ -1521,7 +1521,7 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
     from .daily import outcome_line
     from .leads import remember_no_change
     from .page_review import shrinkage
-    from .runner import RunFailed, run_stage
+    from .runner import RunFailed, WorkspaceUnavailable, run_stage
     execute = runner or run_stage
     notebook = Notebook(root)
     usage, changed, refusals, reviews, sizes, growth = {}, [], [], [], [], {}
@@ -1543,6 +1543,8 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
             supplied = page_items if execute is run_stage else [*material, page_items[0]]
             options = {"stage": "maintain", "maintenance_lock_held": True} if execute is run_stage else {}
             result = execute(notebook, supplied, config, kind=kind, **options)
+        except WorkspaceUnavailable:
+            raise
         except RunFailed as error:
             result = {"usage": error.usage, "refused": str(error)}
         shrunk = shrinkage(before, notebook.read(record)) if record in result.get("changed", []) else ""

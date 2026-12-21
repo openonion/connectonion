@@ -314,3 +314,86 @@ def _result(root, rows, reason, failed, held):
                 or (f'not started: {reason}' if not rows else ''),
             'not_deepened_reason': next((row['not_deepened_reason'] for row in rows if row['not_deepened_reason']), ''),
             **totals}
+
+
+def _wechat_retry_items(root, record):
+    from . import chat, service
+    from .files import Notebook
+    from .refusals import refused_pages
+
+    if not state_path(root, "consent.json").is_file():
+        raise RemError("Source access is not authorized. Run co rem start.")
+    held = refused_pages(root).get(record, {})
+    wanted = {m["source"] for m in held.get("material", [])
+              if chat.WECHAT_CITATION.fullmatch(m.get("source", ""))}
+    if not wanted or not record.startswith("people/") or not Notebook(root).exists(record):
+        raise RemError("No retained WeChat messages for this person page. Check co rem status.")
+    pending = read_json(state_path(root, "round.json"), {}).get("pending")
+    if pending and read_json(state_path(root, f"tasks/{pending}/task.json"), {}).get("record") == record:
+        raise RemError("This page already has a pending task. Resume it with `co rem exec`.")
+    from datetime import datetime, timezone
+    source = service.subscriptions(root).get("wechat", {})
+    rows = chat.wechat_window(source, datetime.min.replace(tzinfo=timezone.utc))
+    items = [m for m in rows if m["source"] in wanted]
+    if len(items) != len(wanted) or {m["source"] for m in items} != wanted:
+        raise RemError("Cannot reopen all held WeChat originals. The retry remains pending.")
+    return items
+
+
+def _new_wechat_citations(before, after, wanted):
+    from .page_review import _cited_sources
+    from .project_claim_review import _changed_candidate
+    new = _changed_candidate(after, before)
+    return set(_cited_sources(new).values()) & wanted
+
+
+def _retry_budget(remaining, log, path):
+    # The maintenance lock excludes other reservations for the duration of this retry.
+    def charge():
+        if log["runner_attempts"] >= remaining:
+            raise RemError("WeChat retry reached the daily limit. Messages remain pending.")
+        log["runner_attempts"] += 1
+        write_json(path, log)
+    return charge
+
+
+@publish_after_round
+def retry_wechat(root, record):
+    """Retry one retained page without replacing the nightly cursor or re-reading other sources."""
+    from . import daily, native, service
+    from .codex_exec import round_lock
+    from .config import read_config
+    from .files import Notebook, WRITE_WAIT_SECONDS
+    from .runner import WECHAT_RETRY, WeChatRetry
+    from .refusals import forget_refusal
+
+    with round_lock(root), maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
+        config = read_config(root)
+        items = _wechat_retry_items(root, record)
+        reason, meter = native._stop(root, config)
+        if reason:
+            raise RemError(reason)
+        sources = {item["source"] for item in items}
+        before = Notebook(root).read(record)
+        remaining = service.daily_cap(root)["remaining"]
+        log, path = daily._reserve(root, "maintain", 0, meter)
+        log.update(items=len(items), sources=["wechat"], stage="maintain")
+        token = WECHAT_RETRY.set(WeChatRetry(sources, _retry_budget(remaining, log, path)))
+        try:
+            result = service._maintain_pages(root, items, config, "wechat", [record])
+            log.update(usage=result["usage"], changed=result["changed"])
+            if result["refused"]:
+                raise RemError(result["refusals"][0]["errors"][0])
+            cited = _new_wechat_citations(before, Notebook(root).read(record), sources)
+            if not cited:
+                raise RemError("No retained message cited. The retry remains pending.")
+            forget_refusal(root, record, [*sources, "wechat"])
+            log.update(outcome="completed")
+        except (RemError, OSError, KeyboardInterrupt) as error:
+            log.update(outcome="failed", reason=str(error) or "Interrupted")
+            raise
+        finally:
+            WECHAT_RETRY.reset(token)
+            log.update(finished_at=service.now().isoformat())
+            write_json(path, log)
+        return {"outcome": "completed", "changed": result["changed"], "messages": len(items), "cited": len(cited)}

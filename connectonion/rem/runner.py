@@ -14,6 +14,7 @@ import time
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 from ..codex_cli import INSTALL_COMMAND
 from ..skills_catalog import useful_skills_dir
@@ -28,6 +29,10 @@ class RunFailed(RemError):
         self.changed = sorted(changed)
         self.refusals = list(refusals)
         self.report = report
+
+
+class WorkspaceUnavailable(RunFailed):
+    """No Codex turn began. Keep the current task and its sources pending."""
 
 
 class TimedOut(RunFailed):
@@ -320,6 +325,24 @@ _THREADS = contextvars.ContextVar("rem_turn_threads", default=None)
 # The tier check fills a fixture page to see what a model can do; auditing its
 # made-up claims would cost a model call and measure nothing (tier.attempt).
 AUDIT = contextvars.ContextVar("rem_claim_audit", default=True)
+
+
+class WeChatRetry(NamedTuple):
+    sources: set[str]
+    charge: Callable[[], None]
+
+
+WECHAT_RETRY = contextvars.ContextVar("rem_wechat_retry", default=None)
+RETRY_HISTORY = (
+    "\nThis task recovers historical messages only. Write a section patch containing only ## History "
+    "and ## Sources. Summarize the main exchanges as dated, individually cited bullets in History. "
+    "Select a few clear exchanges that explain what was asked and what was agreed. "
+    "Skip generic greetings, name introductions and media placeholders. Do not infer deadlines. "
+    "Outside direct quotes, name the speaker instead of writing he or she after mentioning the user. "
+    "Use exact quotes with their own message IDs. Do not update Facts, Last contact, the lead or open "
+    "threads. Never retire an old line. A later date on the saved page can be outside this batch. "
+    "Follow this narrower scope even if the general page instructions describe other sections.\n"
+)
 # Seconds the co ai child has after its own deadline to stop its delegate and answer.
 ADAPTER_CLEANUP_S = 30
 
@@ -337,12 +360,35 @@ NO_DISCOVERY_NOTE = ("This task packet contains everything the task needs, inclu
 ARGV_PROMPT_LIMIT = 30000  # characters; Windows refuses a whole command line over 32,767
 
 
+def _patch_note():
+    from .page_review import PATCH_NOTE
+    if WECHAT_RETRY.get():
+        return (RETRY_HISTORY + "Read the existing candidate. To correct a mistake, edit the unpublished bullet directly. "
+                "Remove any Superseded entry. Keep other supported bullets. Use '- [n] wechat:<exact ID>' "
+                "for each new citation. If the evidence adds nothing, report NO CHANGE with a reason. ")
+    return PATCH_NOTE
+
+
+def _history_patch(patch):
+    """Trim only unused definitions from the new patch, never the saved page."""
+    from .page_review import drop_uncited_sources, owner_pronouns
+    if owner_pronouns(patch)[1]:
+        raise RemError("Ambiguous pronoun after the user. Outside quotes, name the speaker explicitly "
+                       "so the action stays with the right person. Keep the cited exchange.")
+    for line in map(str.strip, patch.splitlines()):
+        if line.startswith("- Superseded:") or line.startswith("#") and line not in ("## History", "## Sources"):
+            raise RemError(RETRY_HISTORY.strip())
+    return drop_uncited_sources(patch)
+
+
 def run_task(workspace: Path, prompt: str, config: dict, stage: str, session: str = "") -> dict:
     """Run every co rem model turn from its stable task workspace."""
     # Model/page text carried NULs into argv, which cannot hold them (2026-10-16 trial).
     prompt = prompt.replace("\0", "")
     if NO_DISCOVERY_NOTE not in prompt:
         prompt = prompt.rstrip("\n") + "\n\n" + NO_DISCOVERY_NOTE
+    if retry := WECHAT_RETRY.get():
+        retry.charge()
     timeout = config["limits"]["timeout_seconds"]
     # Let the shared native adapter time out and close its subprocesses first.
     # Killing the co parent before its own deadline bypasses that cleanup: the Codex
@@ -386,6 +432,11 @@ def run_task(workspace: Path, prompt: str, config: dict, stage: str, session: st
             for value in usage.values())):
         raise RunFailed("co ai returned invalid usage")
     detail = str(envelope.get('error') or completed.stderr[-300:])
+    if config["runner"] == "codex" and detail == "codex app-server: REM workspace unavailable before thread start":
+        from datetime import timedelta
+        retry = datetime.now().astimezone() + timedelta(minutes=5)
+        raise WorkspaceUnavailable(f"Codex workspace unavailable before {stage} started. "
+                                   f"Task pending. Retry after {retry.isoformat(timespec='minutes')}.")
     if "not supported when using Codex with a ChatGPT account" in detail:
         # Codex accepts the name and refuses it at the first turn. Say which model and
         # what to run, rather than relaying the provider's JSON.
@@ -443,6 +494,8 @@ def run_claim_task(workspace: Path, prompt: str, config: dict, stage: str) -> di
     answer = workspace / f"{prefix}-answer.json"
     schema.write_text(json.dumps({"insight-critic": CRITIC_SCHEMA, "same-person": SAME_PERSON_SCHEMA}.get(stage, SCHEMA)),
                       encoding="utf-8")
+    if retry := WECHAT_RETRY.get():
+        retry.charge()
     command = [*binary[:-1], "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
                "--json", "--output-schema", str(schema), "-o", str(answer),
                "-c", f"model_reasoning_effort={worker_effort(config)}"]
@@ -926,7 +979,6 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
     section or one citation was lost whole: callum-reid and two skill
     pages stayed unwritten after 1.9.2b3's first run.
     """
-    from .page_review import PATCH_NOTE
     run = run or run_task
     result.update(repairs=0, repair_usage={})
     # 2026-10-20 depth trial: 11 of 12 runs paid two repairs for lines they had
@@ -951,6 +1003,8 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
                 return usage
             result["usage"] = _add_usage(result.get("usage"), usage)
             return
+        except WorkspaceUnavailable:
+            raise
         except RunFailed as rejected:
             refused = rejected
             result["usage"] = rejected.usage or result.get("usage")
@@ -969,7 +1023,9 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
                     stage_progress(f"repair {result['repairs']}")
                 repair = run(workdir, f"Edit the existing page at {candidate}. "
                              + repair_instruction(record, errors, directory, workdir)
-                             + ("\n" + PATCH_NOTE if patch_base is not None else ""), config, stage)
+                             + ("\n" + _patch_note() if patch_base is not None else ""), config, stage)
+            except WorkspaceUnavailable:
+                raise
             except RunFailed as error:
                 # A repair turn that fails is still paid for.
                 result["repair_usage"] = _add_usage(result["repair_usage"], error.usage) or {}
@@ -1134,6 +1190,8 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     preserve = patch_base is not None
     if preserve:
         try:
+            if WECHAT_RETRY.get():
+                proposed = _history_patch(proposed)
             proposed = merge_patch(patch_base, proposed)
         except RemError as error:
             write_json(directory / "review.json", {"accepted": False, "errors": [str(error)]})
@@ -1317,6 +1375,10 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     # rewrote it. Refusing the page for it cost 10 of 28 pages and 29M tokens
     # on the v193q1 trial (2026-10-15); it is recorded instead.
     errors += misquoted(notebook.root, record, text, items)
+    if retry := WECHAT_RETRY.get():
+        from .catchup import _new_wechat_citations
+        if not _new_wechat_citations(original, text, retry.sources):
+            errors.append("Cite a held message beside new History content or report NO CHANGE.")
     from .page_review import _cited_sources, cited_texts
     carried_urls = set(_cited_sources(original).values())
     readable = cited_texts(notebook.root, text, items)
@@ -1387,7 +1449,7 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
             audit_status += f"; {len(report['carried_findings'])} unchanged findings deferred"
         # Insufficient source coverage and deferred old findings stay explicit;
         # the existing policy does not refuse unrefuted new content on that basis.
-        if report["verdict"] == "fail":
+        if report["verdict"] == "fail" or (WECHAT_RETRY.get() and report["verdict"] != "pass"):
             errors.append("Cited-claim audit did not pass; see claim-review.json")
     total_usage = {key: (usage or {}).get(key, 0) + audit_usage.get(key, 0)
                    for key in (usage or {}).keys() | audit_usage.keys()} or None
@@ -1883,9 +1945,11 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
         or (record.startswith(SUPPLEMENT_KINDS)
             and not re.search(r"(?m)^Investigation:.*not investigated yet", before[record]))
     )
+    if WECHAT_RETRY.get() and not chat_patch:
+        raise RunFailed("WeChat history retry needs an existing cited person page.")
     if candidate and not patch:
         prompt += history_note(before[record])
-    if chat_patch:
+    if chat_patch and not WECHAT_RETRY.get():
         prompt += ("\nThis WeChat update is a section patch even if the page template describes a whole page. "
                    "Leave the existing lead and prior claims intact. Add a dated line where the new evidence "
                    "belongs. Retire an old line only if a cited correction replaces it. "
@@ -1905,7 +1969,7 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
         candidate.write_text("" if patch else before[record], encoding="utf-8")
         prompt += ((f"\n\n## Output\nThe canonical page at {notebook.root / record} is read-only evidence. " if native else
                     f"\n\n## Output\nThe working notebook copy is {task_root}, with this page at {task_root / record}. ")
-                   + (f"Write only the supplement to {candidate}. " + PATCH_NOTE if patch else
+                   + (f"Write only the supplement to {candidate}. " + _patch_note() if patch else
                       f"Your working copy of the page is the file {candidate}; it starts as the page as it stands. "
                       "Edit it in place the way you edit code: add what the evidence adds, change what it corrects, and delete "
                       "what it supersedes, what the page now says twice and doubts it settles. Leave correct lines as they are. "
@@ -2241,6 +2305,8 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
         write_json(directory / "result.json", {**metrics, "status": "failed", "error": str(error),
                    "usage": usage, "duration_seconds": time.monotonic() - started, "changed": changed(),
                    "report": result.get('result', '')})
+        if isinstance(error, WorkspaceUnavailable):
+            raise
         raise RunFailed(str(error), usage, changed(), read_json(directory / "review.json", {}).get("refused", []),
                         report=str(result.get('result') or '')) from error
     metrics.update(repairs=result.get("repairs", 0), repair_usage=result.get("repair_usage", {}))

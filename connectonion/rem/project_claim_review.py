@@ -362,7 +362,10 @@ def review(notebook, candidate: str, config: dict, workspace: Path, run,
 
 
 def prepare(notebook, candidate, *, record=None, items=(), carried="", native=False, directory=None, removed=()):
-    audited = _changed_candidate(candidate, carried) if native and carried else candidate
+    from .runner import WECHAT_RETRY
+    # A history-only retry cannot repair an old email claim. Audit every added
+    # or changed claim against its originals, as in a scheduled supplement.
+    audited = _changed_candidate(candidate, carried) if (native or WECHAT_RETRY.get()) and carried else candidate
     material, missing = packet(notebook, audited, record, items, removed)
     unretained = {key: material[key] for key in ("unretained_citations", "unverified_lines")
                   if material["unretained_citations"]}

@@ -235,20 +235,30 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
             sid = session_id
             resumed = True
         else:
-            client = CodexAppServer(
-                command=command,
-                cwd=working_directory,
-                on_event=on_event,
-                on_approval=on_approval,
-                cancelled=cancellation_check,
-            )
-            client.start()
-            client.initialize(timeout=_remaining(deadline))
-            if has_prompt:
-                if ephemeral:
-                    client.refresh_account(timeout=_remaining(deadline), rem_bot=True)
-                else:
-                    client.refresh_account(timeout=_remaining(deadline))
+            for attempt in range(2):
+                client = CodexAppServer(
+                    command=command, cwd=working_directory, on_event=on_event,
+                    on_approval=on_approval, cancelled=cancellation_check,
+                )
+                client.start()
+                client.initialize(timeout=_remaining(deadline))
+                if not has_prompt:
+                    break
+                try:
+                    if ephemeral:
+                        client.refresh_account(timeout=_remaining(deadline), rem_bot=True)
+                    else:
+                        client.refresh_account(timeout=_remaining(deadline))
+                    break
+                except RuntimeError as error:
+                    if not _rem_route_failure(error) or ephemeral:
+                        raise
+                    if attempt or deadline - time.monotonic() <= 30:
+                        raise RuntimeError("REM workspace unavailable before thread start") from error
+                    # A stuck route may outlive every account/read on the same server.
+                    client.close()
+                    client = None
+                    _wait_for_route(cancellation_check, deadline)
         if not reused_open_thread:
             if session_id:
                 if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
@@ -496,6 +506,23 @@ def _turn_error(turn):
     if isinstance(err, dict):
         return err.get("message", "") or json.dumps(err)[:300]
     return str(err) if err else "no details"
+
+
+def _rem_route_failure(error):
+    message = str(error)
+    return (os.environ.get("CO_REM_CODEX_ARCHIVE") == "1"
+            and message.startswith("account/read failed:")
+            and any(reason in message for reason in
+                    ("workspace routing discovery failed", "workspace routing discovery timed out")))
+
+
+def _wait_for_route(cancelled, deadline):
+    for _ in range(30):
+        if cancelled and cancelled():
+            raise _ProviderCancelled("cancelled before workspace discovery")
+        if deadline - time.monotonic() <= 1:
+            raise RuntimeError("REM workspace unavailable before thread start")
+        time.sleep(1)
 
 
 def _remaining(deadline):

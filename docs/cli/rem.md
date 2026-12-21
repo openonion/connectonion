@@ -714,8 +714,20 @@ runner fails. Page retry times and weekly budgets still use real time.
 
 When a Codex worker cannot discover its workspace, REM retries the account
 check up to three times within the original timeout, before the turn starts.
-Authentication denials still stop the run. If discovery keeps failing, the
-unfinished task stays available for `co rem exec` once connectivity returns.
+If that fails and there is time left, a new REM worker closes the stalled
+Codex process, waits 30 seconds and tries one fresh connection. This happens
+before a thread starts or resumes. Authentication denials still stop the run.
+If the workspace remains unavailable, the error names the stage and suggests
+a time to retry. Resume the pending task with `co rem exec`.
+
+To recover one held conversation immediately, run
+`co rem catchup --retry-wechat people/mara.md` with the person's page path.
+This reopens the held message IDs under current WeChat access, uses the
+existing daily budget for writing, repairs and citation checks, and limits
+additions to History and Sources on a page with cited history. It leaves the
+nightly queue and other sources in place. If the originals are missing or
+no new claim cites them, the messages stay available for retry.
+The count of cited messages may be smaller than the number read.
 
 After the final task of a source batch, REM saves its progress even if
 the task used the night's last call. A new night can also finish saving

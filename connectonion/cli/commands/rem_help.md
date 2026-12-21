@@ -88,7 +88,11 @@ Compatibility: sync — Collect, then investigate what is unfinished; use co rem
 
 ```
 Do the night's work, including its one deepen slot.
-Usage:    co rem catchup [--nights N]
+Usage:    co rem catchup [--nights N] | co rem catchup --retry-wechat people/NAME.md
+Options:  --retry-wechat PAGE   Retry only this person's held WeChat messages now.
+          Reopen authorized originals and check citations without advancing the nightly queue.
+          Add only cited History entries to an existing cited page. Uses today's limits.
+          Missing originals or no new citations leave the retry pending.
 Example:  co rem catchup  |  co rem catchup --nights 5
 Each night is one co rem exec round: Collect, then Investigate in portions of 2 turns. Between portions come one session summary, one Abstract round, one Tag turn and Translate's share. After the queue the round finishes the cheap stages: up to limits.summaries_per_round session summaries, default 40, every page waiting for translation up to limits.translations_per_round, default 400, eight pages a turn with each page checked and kept on its own, then every page waiting for tags up to limits.tags_per_round, default 400. The night's one deepen slot runs after the first portion. A night that is cut short has still abstracted, deepened and translated.
 A night investigates up to limits.investigations_per_night pages (default 12) and limits.skill_pages_per_night skill pages (default 3), then finishes the other stages. The pages that did not fit wait for later nights; none are dropped.
