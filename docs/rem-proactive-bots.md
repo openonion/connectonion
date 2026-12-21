@@ -112,3 +112,13 @@ original message date in Host local time. Include the incoming mail label and ti
 or equal dates. Keep the same order and task identifiers. Never copy a
 subject, body, address or token to disambiguate a row. Private envelopes
 keep their generic label, even when repeated. Do not edit draft storage.
+
+## Task dictation
+
+Only explicit task creation uses `purpose=task` on the transcription request.
+The Host asks ephemeral Codex for a short title and verbatim point boundaries.
+If formatting fails or changes words, the Host splits the transcript locally.
+Plain chat and review recordings retain their existing transcription response.
+The client submits a regular compose command with the recording UUID, recipient,
+schedule and references. The formatter has no authority to choose a Bot or send
+a message. Numbered notes retain their line breaks through storage and retries.

@@ -149,3 +149,28 @@ def test_signed_transcription_failure_is_scoped(tmp_path, monkeypatch, kind, cod
     asyncio.run(rem.handle_rem_answer(msg, capture, conn, routes))
     assert replies[0]["code"] == code and not replies[0]["ok"]
     assert "private" not in str(replies)
+
+
+def test_voice_notes_round_trip(tmp_path):
+    prepare(tmp_path)
+    notes = "1. Check room\n2. Call back"
+    action = dict(action="compose", key="a"*32, title="Visit", notes=notes)
+    row = work.command(tmp_path, action)
+    assert work.rows(tmp_path)[0]["notes"] == notes
+    assert work.command(tmp_path, action) == row
+
+
+def test_task_outline_is_opt_in_and_cannot_change_actions(tmp_path, monkeypatch):
+    from connectonion import audio_asr
+    from connectonion.rem import task_outline
+    speech = "看看邮件。不要发送。"
+    monkeypatch.setattr(audio_asr, "asr", lambda path: {"text": speech})
+    request = dict(action="transcribe", audio=base64.b64encode(b"0000ftypdata").decode())
+    assert work.command(tmp_path, request) == {"text": speech}
+    request["purpose"] = "task"
+    monkeypatch.setattr(task_outline, "_suggest", lambda text: dict(
+        title="处理邮件", points=["看看邮件。", "不要发送。"], bot="other"))
+    result = work.command(tmp_path, request)
+    assert result == dict(text=speech, outlineTitle="处理邮件", outlineNotes="1. 看看邮件。\n2. 不要发送。")
+    monkeypatch.setattr(task_outline, "_suggest", lambda text: dict(title="发送", points=["发送"]))
+    assert work.command(tmp_path, request)["outlineNotes"] == result["outlineNotes"]

@@ -96,7 +96,7 @@ def _details(root, request):
         if (not isinstance(path, str) or not path.isprintable() or not path.endswith(".md")
                 or not book.exists(path)):
             raise RemError("Missing memory")
-    return dict(target=target, notes=" ".join(notes.split()), planned=planned, about=list(dict.fromkeys(refs)))
+    return dict(target=target, notes="\n".join(" ".join(line.split()) for line in notes.splitlines() if line.strip()), planned=planned, about=list(dict.fromkeys(refs)))
 
 
 def _queue(root, task, target, host, requester):
@@ -268,7 +268,11 @@ def command(root: Path, request: dict, send: Callable | InitialSender | None = N
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "voice.m4a"
             path.write_bytes(audio)
-            return asr(path)
+            result = asr(path)
+        if request.get("purpose") == "task" and result.get("text", "").strip():
+            from .task_outline import outline
+            return {**result, **outline(result["text"])}
+        return result
     # Wait out a short write without replaying a Bot dispatch.
     with maintenance_lock(root, wait=3.0):
         if action in ("create", "compose"):
