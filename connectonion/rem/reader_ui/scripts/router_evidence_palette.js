@@ -31,6 +31,9 @@ function render() {
   if (!REM) return;
   const state = route();
   const main = document.getElementById("main");
+  const header = document.querySelector(".top");
+  header.classList.toggle("memory-find", state.view === "memory" || !!state.query);
+  header.classList.toggle("work-view", ["open", "bots"].includes(railPlace(railActive())));
   document.getElementById("record-list")?.remove();
   if (revealedPage !== state.record) revealedPage = "";
   const closed = publicClosedPlace(state);
@@ -722,15 +725,17 @@ function openMissingSource(number, trigger) {
 
 const qInput = document.getElementById("q");
 const qClear = document.getElementById("q-clear");
-let qTimer = null, preSearchHash = "";
+let qTimer = null, preSearchHash = "#view=memory";
 qInput.addEventListener("focus", () => {
   const cur = location.hash;
   if (!/^#?q=/.test(cur)) preSearchHash = cur;
 });
 qInput.addEventListener("input", e => {
-  if (e.isComposing) return;
   clearTimeout(qTimer);
+  if (e.isComposing) return;
+  const origin = location.hash;
   qTimer = setTimeout(() => {
+    if (location.hash !== origin) return;
     const q = e.target.value.trim();
     const next = q ? "#q=" + encodeURIComponent(q) : (preSearchHash || "#");
     if (location.hash !== next) {
@@ -740,7 +745,7 @@ qInput.addEventListener("input", e => {
   }, 90);
 });
 qInput.addEventListener("keydown", e => {
-  if (e.key === "Enter") {
+  if (e.key === "Enter" && !e.isComposing) {
     clearTimeout(qTimer);
     const q = qInput.value.trim();
     if (q) { history.replaceState(null, "", "#q=" + encodeURIComponent(q)); render(); }
@@ -785,6 +790,7 @@ document.addEventListener("keydown", e => {
     }
   }
   if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
+    document.body.classList.add("searching");
     e.preventDefault(); qInput.focus();
   }
 });
