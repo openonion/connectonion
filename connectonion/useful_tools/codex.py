@@ -165,7 +165,16 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
     if writable_roots:
         thread_config["sandbox_workspace_write"] = {"writable_roots": [str(root) for root in writable_roots]}
 
+    active_tools = set()
+
     def on_event(event):
+        if progress and event.get("kind") in ("tool_start", "tool_end"):
+            tool_id = event.get("id")
+            if event["kind"] == "tool_start":
+                active_tools.add(tool_id)
+            else:
+                active_tools.discard(tool_id)
+            progress("tool" if active_tools else "working")
         # Each completed agentMessage is a whole message; the last one is the
         # answer, the earlier ones are commentary ("I'll add a line...").
         if event.get("kind") == "agent_message" and event.get("text"):
@@ -210,7 +219,10 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
     # Host-only policy. A legacy REM thread must never be resumed, even
     # during migration from a Bot that used to persist its native ID.
     ephemeral = getattr(agent, "ephemeral_codex", False) is True
+    progress = getattr(getattr(agent, "io", None), "set_bot_phase", None) if ephemeral else None
     if ephemeral:
+        if progress:
+            progress("connecting")
         session_id = ""
     sid = session_id
     turn = {}
@@ -251,14 +263,15 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
                         client.refresh_account(timeout=_remaining(deadline))
                     break
                 except RuntimeError as error:
-                    if not _rem_route_failure(error) or ephemeral:
+                    if not _rem_route_failure(error, rem_bot=ephemeral) or (client.cancelled and client.cancelled()):
                         raise
-                    if attempt or deadline - time.monotonic() <= 30:
+                    delay = 1 if ephemeral else 30
+                    if attempt or deadline - time.monotonic() <= delay:
                         raise RuntimeError("REM workspace unavailable before thread start") from error
                     # A stuck route may outlive every account/read on the same server.
                     client.close()
                     client = None
-                    _wait_for_route(cancellation_check, deadline)
+                    _wait_for_route(cancellation_check, deadline, delay)
         if not reused_open_thread:
             if session_id:
                 if os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
@@ -321,6 +334,8 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
         try:
             # Expand history here so the invocation trace never stores repeated transcripts.
             turn_prompt = agent.bot_turn_prompt(prompt) if ephemeral else prompt
+            if progress:
+                progress("working")
             turn = client.run_turn(sid, turn_prompt, **turn_options)
         except TimeoutError:
             # A turn past its deadline is still running in the app-server. Ask it to
@@ -508,16 +523,16 @@ def _turn_error(turn):
     return str(err) if err else "no details"
 
 
-def _rem_route_failure(error):
+def _rem_route_failure(error, *, rem_bot=False):
     message = str(error)
-    return (os.environ.get("CO_REM_CODEX_ARCHIVE") == "1"
+    return ((rem_bot or os.environ.get("CO_REM_CODEX_ARCHIVE") == "1")
             and message.startswith("account/read failed:")
             and any(reason in message for reason in
                     ("workspace routing discovery failed", "workspace routing discovery timed out")))
 
 
-def _wait_for_route(cancelled, deadline):
-    for _ in range(30):
+def _wait_for_route(cancelled, deadline, delay):
+    for _ in range(delay):
         if cancelled and cancelled():
             raise _ProviderCancelled("cancelled before workspace discovery")
         if deadline - time.monotonic() <= 1:
@@ -1458,7 +1473,9 @@ class CodexAppServer:
         # A REM worker may wake before its workspace route is ready. Account
         # discovery happens before thread/start or resume, so no turn is replayed.
         retry_discovery = rem_bot or os.environ.get("CO_REM_CODEX_ARCHIVE") == "1"
-        delays = iter((2, 6, 15) if retry_discovery else ())
+        # A foreground Bot has two probes per process, four overall. A fresh
+        # process can recover a stuck discovery route before any prompt exists.
+        delays = iter((2,) if rem_bot else (2, 6, 15) if retry_discovery else ())
         deadline = time.monotonic() + timeout
         while True:
             try:

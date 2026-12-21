@@ -421,8 +421,13 @@ def _bot_view(routes, bot: str) -> dict:
     if not routes.get("bot_storage") or not bots.read_bot(root, bot[5:]):
         raise RemError("No such Bot")
     active = routes["bot_registry"].get(session_id)
-    return bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"),
+    from .ws_router.agent_io import BotApprovalIO
+    view = bots.session_view(routes["bot_storage"].get(session_id), bool(active and active.status == "running"),
                              root=root, session_id=session_id)
+    io = getattr(active, "io", None)
+    if view["running"] and isinstance(io, BotApprovalIO) and io.session_id == session_id:
+        view["progress"] = io.bot_progress()
+    return view
 
 
 def bot_file(routes, bot: str, key: str) -> dict:
