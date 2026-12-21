@@ -1,9 +1,13 @@
 """Google Search Console operations with separate Application Default Credentials."""
 import json
+from typing import Annotated
 from datetime import date
 from urllib.parse import urlsplit
 
 import typer
+
+
+Site = Annotated[str, typer.Argument(help="Property from co gsc sites, including the URL prefix or sc-domain: name.")]
 
 
 def _url(value: str) -> str:
@@ -49,19 +53,19 @@ def _run(operation, *, write: bool = False) -> None:
 
 
 def sites() -> None:
-    """List properties and permission levels for the active Google identity."""
+    """Read-only. List properties and permission levels for the active Google identity."""
     _run(lambda api: api.sites().list())
 
 
 def performance(
-    site: str,
+    site: Site,
     start: str = typer.Option(..., "--start", help="First day, YYYY-MM-DD, Pacific time."),
     end: str = typer.Option(..., "--end", help="Last day inclusive, YYYY-MM-DD, Pacific time."),
     by: str = typer.Option("query", "--by", help="Comma-separated query,page,date,country,device."),
     limit: int = typer.Option(25, "--limit", min=1, max=25000),
     offset: int = typer.Option(0, "--offset", min=0),
 ) -> None:
-    """Report clicks, impressions, CTR and average position for web search."""
+    """Read-only. Report clicks, impressions, CTR and average position for web search."""
     _property(site)
     try:
         first, last = date.fromisoformat(start), date.fromisoformat(end)
@@ -78,20 +82,24 @@ def performance(
     _run(lambda api: api.searchanalytics().query(siteUrl=site, body=body))
 
 
-def inspect_url(site: str, url: str) -> None:
-    """Read Google's indexed version of one URL. This does not request indexing."""
+def inspect_url(site: Site, url: Annotated[str, typer.Argument(help="Absolute URL to inspect.")]) -> None:
+    """Read-only. Read Google's indexed version of one URL. This does not request indexing."""
     body = {"siteUrl": _property(site), "inspectionUrl": _url(url)}
     _run(lambda api: api.urlInspection().index().inspect(body=body))
 
 
-def sitemaps(site: str) -> None:
-    """List submitted sitemaps, warnings and errors."""
+def sitemaps(site: Site) -> None:
+    """Read-only. List submitted sitemaps, warnings and errors."""
     _property(site)
     _run(lambda api: api.sitemaps().list(siteUrl=site))
 
 
-def submit(site: str, sitemap: str, yes: bool = typer.Option(False, "--yes", help="Confirm submission.")) -> None:
-    """Submit a sitemap to Google with write access and explicit confirmation."""
+def submit(
+    site: Site,
+    sitemap: Annotated[str, typer.Argument(help="Absolute URL of the sitemap to submit.")],
+    yes: bool = typer.Option(False, "--yes", help="Confirm submission."),
+) -> None:
+    """Writes a sitemap submission to Google with explicit confirmation."""
     _property(site)
     _url(sitemap)
     if not yes:
@@ -100,8 +108,8 @@ def submit(site: str, sitemap: str, yes: bool = typer.Option(False, "--yes", hel
 
 
 def register(group: typer.Typer) -> None:
-    group.command("sites")(sites)
-    group.command("performance")(performance)
-    group.command("inspect")(inspect_url)
-    group.command("sitemaps")(sitemaps)
-    group.command("submit")(submit)
+    group.command("sites", epilog="Example: co gsc sites")(sites)
+    group.command("performance", epilog="Example: co gsc performance sc-domain:example.com --start 2026-01-01 --end 2026-01-31")(performance)
+    group.command("inspect", epilog="Example: co gsc inspect sc-domain:example.com https://example.com/guide")(inspect_url)
+    group.command("sitemaps", epilog="Example: co gsc sitemaps sc-domain:example.com")(sitemaps)
+    group.command("submit", epilog="Example: co gsc submit sc-domain:example.com https://example.com/sitemap.xml --yes")(submit)

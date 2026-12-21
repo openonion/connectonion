@@ -3271,7 +3271,7 @@ from .commands.agent_index import EXPERIMENTS_PANEL
 from .commands.gsc_commands import register as register_gsc
 
 gsc_app = _typer_app(
-    help="Manage Google Search Console and print JSON. Uses Google Application Default Credentials "
+    help="Manage Google Search Console and print JSON. Read-only except submit --yes. Uses Google Application Default Credentials "
          "independently of Gmail. Set GOOGLE_APPLICATION_CREDENTIALS to a trusted Google credential "
          "file with property access. See docs/cli/gsc.md.",
     no_args_is_help=True,
