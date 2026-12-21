@@ -362,11 +362,14 @@ def _skip_draft(root, draft_id, state):
                "status_before_skip": saved["status"], "skipped_by_todo_mark": state})
 
 
-def _restore_draft(root, draft_id):
+def _restore_draft(root, draft_id, version=None):
     from . import drafts
     if not draft_id:
         return
     saved = read_json(drafts.path(root, draft_id), {})
+    if version is not None and (saved.get("version") != version or saved.get("status") != "skipped"
+                                or not saved.get("skipped_by_todo_mark")):
+        raise RemError("The skipped draft has changed.")
     if saved.get("status") != "skipped" or not saved.get("skipped_by_todo_mark"):
         return
     status = saved.pop("status_before_skip", None) or drafts.prepared_status(saved)
@@ -374,7 +377,11 @@ def _restore_draft(root, draft_id):
     write_json(drafts.path(root, draft_id), {**saved, "status": status})
 
 
-def mark(root, task_id, revision, state, *, device=None):
+def _mark_receipt(task):
+    return hashlib.sha256((task["id"] + ":" + task["history"][-1]["text"]).encode()).hexdigest()
+
+
+def mark(root, task_id, revision, state, *, device=None, with_receipt=False, draft_revision=None):
     """Owner complete or delete on a To Do question, without answering or sending."""
     if (state not in ("done", "ignored", "deleted", "open")
             or not all(isinstance(value, str) and value for value in (task_id, revision, state))):
@@ -382,10 +389,21 @@ def mark(root, task_id, revision, state, *, device=None):
     with maintenance_lock(root, wait=WRITE_WAIT_SECONDS):
         task = task_records.read(root, task_id)
         if state == "open":
+            if with_receipt:
+                last = task["history"][-1]
+                if (last["verb"] not in ("done", "ignore") or last["who"] != "owner"
+                        or not dict(last["keys"]).get("mark") or revision != _mark_receipt(task)):
+                    raise RemError("The task has changed since it was marked.")
             return _reopen_mark(root, task, device)
         card = _card(task)
         if card is None or card["revision"] != revision:
             raise RemError("This question has changed or already been answered. Refresh Today.")
+        if with_receipt and card.get("draft"):
+            from . import drafts
+            saved = read_json(drafts.path(root, card["draft"]["id"]), {})
+            if (saved.get("status") != "prepared" or saved.get("version") != card["draft"]["version"]
+                    or drafts.mail_revision(saved) != draft_revision):
+                raise RemError("The reply draft has changed.")
         _skip_draft(root, _draft_id(task, card), state)
         verb = "done" if state == "done" else "ignore"
         task["history"].append(task_records._history_line(_later(task), "owner", verb,
@@ -394,7 +412,10 @@ def mark(root, task_id, revision, state, *, device=None):
         from .owner_today import record
         record(root, "task-mark", task=task_id, state=state, title=card["title"])
         updated = task_records.read(root, task_id)
-        return {"task": task_id, "state": state, "status": updated["status"], "question": None}
+        result = {"task": task_id, "state": state, "status": updated["status"], "question": None}
+        if with_receipt:
+            result.update(accepted=True, revision=revision, receipt=_mark_receipt(updated))
+        return result
 
 
 def _reopen_mark(root, task, device):
@@ -404,7 +425,11 @@ def _reopen_mark(root, task, device):
                  if event["verb"] in ("done", "ignore") and event["who"] == "owner"), None)
     if not last:
         raise RemError("This question cannot be reopened.")
-    _restore_draft(root, _draft_id(task))
+    # A Bot can attach a draft to an existing task with no draft source.
+    card = _card({**task, "status": "open"})
+    if card and card["q"] != dict(last["keys"]).get("q"):
+        raise RemError("The question has changed.")
+    _restore_draft(root, _draft_id(task, card), (card or {}).get("draft", {}).get("version"))
     task["history"].append(task_records._history_line(_later(task), "owner", "reopen",
                            {"device": device, "mark": "open"}))
     task_records._save(root, task)
