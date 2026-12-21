@@ -224,3 +224,85 @@ def test_writer_title_and_private_fallback(night):
     assert _card(night, 'approval')['overview_title'] == 'Confirm Tuesday with Sarah'
     _draft(night, private=True, overview_title='Confirm Tuesday with Sarah')
     assert _card(night, 'approval')['overview_title'] == 'Review reply'
+
+
+def test_compound_mail_choices_are_revision_bound_and_never_approve(notebook):
+    import json
+    from connectonion.rem import work
+    body = '【需要你：确认是否承诺完成清理、另行安排工作地点，并把通知转给团队 — 2001-12-16】'
+    _draft(notebook, body=body)
+    todo.ensure_draft_asks(notebook)
+    card = todo.todo(notebook)[0]
+    mail = card['draft']
+    plan = mail['decision']
+    assert [len(g['options']) for g in plan['groups']] == [3, 3, 3]
+    assert plan['groups'][0]['expired']
+    sent = []
+    def send(sid, message):
+        sent.append((sid, message))
+        return True
+    req = dict(action='revise_mail', card=card['id'], draft_id=mail['id'], revision=mail['revision'],
+               decision=plan['revision'], answers=json.dumps([0, 1, 2]), bot='bots/other')
+    for change in [dict(answers='[0]'), dict(answers='[0,1,4]'), dict(decision='old'), dict(revision='old')]:
+        with pytest.raises(RemError):
+            work.command(notebook, req | change, send)
+    assert not sent
+    for _ in range(2):
+        assert work.command(notebook, req, send)['sent']
+    assert len(sent) == 1
+    assert sent[0][0] == 'bot-correspondence'
+    assert '暂不转发' in sent[0][1] and '另行安排地点' in sent[0][1]
+    assert todo.todo(notebook)[0]['draft']['body'] == body
+    assert work.command(notebook, req | dict(answers='[]', voice='只确认收到'), send)['sent']
+    assert '只确认收到' in sent[-1][1]
+    _draft(notebook, body='New draft')
+    with pytest.raises(RemError):
+        work.command(notebook, req, send)
+    assert len(sent) == 2
+
+
+def test_rewrite_completed_draft_is_bound_to_current_content(notebook):
+    from connectonion.rem import work
+    _draft(notebook)
+    todo.ensure_draft_asks(notebook)
+    card = todo.todo(notebook)[0]
+    messages = []
+    def submit(sid, prompt):
+        messages.append(prompt)
+        return True
+    packet = dict(action='revise_mail', card=card['id'], draft_id=DRAFT, revision=card['draft']['revision'],
+                  decision='rewrite-v1', answers='[0]')
+    assert work.command(notebook, packet, submit)['sent']
+    assert 'Make it shorter' in messages[0]
+    _draft(notebook, body='Replacement')
+    with pytest.raises(RemError):
+        work.command(notebook, packet, submit)
+    packet['revision'] = todo.todo(notebook)[0]['draft']['revision']
+    assert work.command(notebook, packet, submit)['sent']
+    assert len(messages) == 2
+
+
+def test_legacy_mail_choices_preserve_original_ask(notebook):
+    from connectonion.rem import task_records
+    _draft(notebook, **{'from': 'sender@example.test'})
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    before = task_records.read(notebook, card['task'])
+    again, = todo.todo(notebook)
+    assert again['choices'] == card['choices']
+    assert [o['action'] for o in card['choices'][0]['options']] == [
+        'review_draft', 'request_changes', 'complete', 'ignore']
+    assert task_records.read(notebook, card['task']) == before
+
+
+def test_recreated_bot_cannot_receive_previous_draft(notebook):
+    from connectonion.rem import bots, work
+    _draft(notebook)
+    bots.provision(notebook)
+    todo.ensure_draft_asks(notebook)
+    card, = todo.todo(notebook)
+    request = dict(action='revise_mail', card=card['id'], draft_id=DRAFT, revision=card['draft']['revision'],
+                   decision='rewrite-v1', answers='[1]', bot_binding=card['bot_binding'])
+    bots.update_bot(notebook, 'correspondence', lambda current: dict(current, delivery_instance='replacement'))
+    with pytest.raises(RemError, match='Bot changed'):
+        work.command(notebook, request, lambda *_: pytest.fail('Wrong Bot'))

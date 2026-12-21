@@ -55,9 +55,50 @@ def _draft(root, fields):
     for key in ('from', 'bcc', 'private'):
         if saved.get(key):
             result[key] = saved[key]
+    from .mail_decisions import decisions
+    from .service import notebook_today
+    if plan := decisions(saved, notebook_today(root)):
+        result['decision'] = plan
     if saved.get('files'):
         result['files'] = [{k: f.get(k) for k in ('name', 'size')} for f in saved['files']]
     return saved, result
+
+
+def _choices(card, runtime):
+    """Build owner actions at read time. Stored asks and Bot reply strings never change."""
+    from . import drafts
+
+    groups = []
+    def add(key, prompt, options):
+        groups.append(dict(id=key, prompt=prompt, mode="single", min=1, max=1,
+                           options=[dict(id=f"{key}-{i}", label=label, action=action)
+                                    for i, (label, action) in enumerate(options)]))
+
+    mail = card.get("draft")
+    close = [("Complete", "complete"), ("Ignore", "ignore")]
+    if runtime:
+        # Approval is restricted to the original session. Never reinterpret it as a Bot reply.
+        return
+    if mail and mail.get("decision"):
+        for index, group in enumerate(mail["decision"]["groups"]):
+            add(f"field-{index}", group["prompt"], [(label, "reply") for label in group["options"]])
+        add("close", "Close without sending", close)
+    else:
+        options = [(label, "reply") for label in card["options"]]
+        if mail:
+            options = []
+            body = (mail.get("body") or "").strip()
+            if mail.get("from") and mail.get("to") and body and not drafts.has_slots(body):
+                options.append(("Confirm send", "review_draft"))
+            options.append(("Request changes", "request_changes"))
+        if len(options) > 4:
+            add("reply", card["question"], options)
+            options = []
+        add("task", card["question"], options + close)
+    card["choices"] = groups
+    # Legacy clients need the original literal Bot answers. Only fill empty projections.
+    if not card["options"]:
+        card["options"] = [option["label"] for group in groups if group is groups[0] or group["id"] == "close" for option in group["options"]]
 
 
 def _card(root, task):
@@ -73,9 +114,13 @@ def _card(root, task):
               'message': fields.get('message') or f"{task['id']}#{card['q']}"}
     if fields.get('draft_id'):
         saved, result['draft'] = _draft(root, fields)
+        from .mail_decisions import bot_binding
+        if binding := bot_binding(root, card['bot']):
+            result['bot_binding'] = binding
         result['overview_title'] = saved.get('overview_title')
         if saved.get('status') != 'prepared' or saved.get('version') != fields['version']:
             return None   # held for sending, or gone: approved on another page, or the night will ask again
+    _choices(result, fields.get("request"))
     return result
 
 
@@ -322,6 +367,8 @@ def approve_draft(root, card_id, draft_id, version, revision, *, idempotency_key
         if (fields.get('version') != version or saved.get('version') != version
                 or saved.get('status') != 'prepared' or drafts.mail_revision(saved) != revision):
             raise RemError('stale')
+        if drafts.has_slots(saved.get("body") or ""):
+            raise RemError("Resolve draft fields before approving mail.")
         outcome = approvals._id('reply', draft_id + version)
         [item] = approvals._approve(root, [outcome], revisions={outcome: revision})['results']
         if item['status'] == 'error':

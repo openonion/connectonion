@@ -21,7 +21,7 @@ def oauth_state(record, scopes):
     return "Connected"
 
 
-def account_rows(root):
+def account_rows(root, *, inventory=False):
     reads = read_json(state_path(root, "source_reads.json"), {})
     calendar = read_json(state_path(root, "calendar.json"), {})
     google = resolve_provider_credentials("google")
@@ -35,6 +35,7 @@ def account_rows(root):
         ("teams", "Teams", "", microsoft, {"Chat.Read", "Chat.ReadWrite", "ChannelMessage.Read.All"}, "outlook_auth"),
     ):
         state = oauth_state(record, scopes)
+        has_grant = state != "Not connected"
         failure = reads.get(key, {})
         calendar_error = calendar.get("errors", {}).get(record.provider, {}) if group == "calendar" else {}
         if failure.get("code") == "reauth_required" or calendar_error.get("reason") == "auth" or expired_read(failure):
@@ -43,6 +44,7 @@ def account_rows(root):
             state = "Read failed"
         last = failure.get("ok_at") or (failure.get("at") if not failure.get("error") else None)
         rows.append(dict(id=key, name=name, state=state, group=group, fix=fix, command=fix_command(fix),
+                         **({"credential": "oauth"} if inventory and has_grant else {}),
                          **({"last_read": last} if last else {})))
     return rows
 
@@ -146,3 +148,16 @@ def live_services(listed):
                         **({"next": row["command"]} if row["state"] == "Not connected" else {})}
             for row in [onenote, *other_services()]
             if row["id"] in ("onenote", "notion", "jira") and row["id"] not in listed}
+
+def owner_inventory(root: Path) -> list[dict]:
+    """Only display metadata may leave the Host via authenticated owner settings."""
+    rows = account_rows(root, inventory=True) + local_rows(root, service.subscriptions(root)) + other_services()
+    result = []
+    for row in rows:
+        item = {key: row[key] for key in ("id", "name", "state")}
+        if row.get("credential") == "oauth":
+            item["credential"] = "oauth"
+        elif row["state"] == "Credentials saved":
+            item["credential"] = "service"
+        result.append(item)
+    return result

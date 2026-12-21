@@ -283,7 +283,7 @@ def read(root: Path, name: str, params: dict, *, remote: bool) -> dict:
         from . import todo, work
         from .service import now
         result = ({"cards": todo.todo(root), "personal": work.rows(root),
-                   "actions": ["compose", "create", "finish", "followup", "reopen", "review", "transcribe"]} if name == "todo"
+                   "actions": ["compose", "create", "finish", "followup", "reopen", "review", "revise_mail", "transcribe"]} if name == "todo"
                   else {"items": todo.history(root, validated.before or None, validated.limit)})
         # A token of these answers, so a client can tell an unchanged list from a new one.
         token = hashlib.sha256(json.dumps(result, sort_keys=True, default=str).encode()).hexdigest()[:24]

@@ -113,3 +113,8 @@ cache during a rolling upgrade. Release and template checks still apply in
 each environment. The stable file URL, Bot Host discovery and owner edit
 signal remain shared per notebook. This does not duplicate the database or
 change device trust. Each installation builds its own first snapshot.
+
+### Owner To Do offers (#3636)
+Owner To Do cards project single-select choices from the current ask and the exact prepared draft. Each group has id, prompt, mode, min, max and options with id, label, action. Older clients retain literal Bot replies. Runtime approval requests stay in the original session. A task mark closes the task without approving or delivering anything.
+
+The revise_mail work operation checks the original card, Bot instance, draft and decision revisions. The client sends answers as zero-based indices and selected_ids for structured fields. Repeating the same set returns the delivery receipt. Ambiguous delivery stays pending. This requests drafting only. Sending mail requires the separate owner approval path. Legacy history is never rewritten to refresh choices.

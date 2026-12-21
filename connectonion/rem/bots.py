@@ -302,6 +302,8 @@ def session_view(record, running=False, *, root=None, session_id=None) -> dict:
     view = {"messages": messages, "steps": list(steps.values()), "running": bool(running)}
     if not running and getattr(record, "status", None) in ("failed", "interrupted"):
         view["failed"] = True
+        if record.status == "interrupted":
+            view["interrupted"] = True
     return view
 
 

@@ -233,6 +233,9 @@ def retry_initial(root: Path, send: Callable | InitialSender, *, host: str = "",
 def command(root: Path, request: dict, send: Callable | InitialSender | None = None, *,
             host: str = "", requester: str = "", storage=None, registry=None) -> dict:
     action = request.get("action")
+    if action == "revise_mail":
+        from .mail_decisions import request_revision
+        return request_revision(root, request, send, requester, host)
     if action == "mark":
         from .task_questions import mark
         state = request.get("state")

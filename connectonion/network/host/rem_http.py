@@ -411,6 +411,26 @@ def configure_bot_sessions(routes, storage, registry, directory, address):
     bots.provision(root, defaults=False, storage=storage, owner=owner)
 
 
+def stop_bot(routes, bot: str, turn_id: str) -> dict:
+    """An authenticated owner can interrupt only the exact live Bot IO."""
+    from ...rem import bots
+    from ...rem.files import RemError
+    from .ws_router.agent_io import BotApprovalIO
+
+    if not isinstance(bot, str) or len(bot) > 128 or not bot.startswith("bots/") or not bots.SLUG.fullmatch(bot[5:]):
+        raise RemError("Invalid Bot")
+    sid = "bot-" + bot[5:]
+    registry = routes.get("bot_registry")
+    active = registry.get(sid) if registry is not None else None
+    # Snapshot one IO. Even if the registry advances, never stop the next turn.
+    io = getattr(active, "io", None)
+    if (not isinstance(io, BotApprovalIO) or active.status != "running"
+            or io.root != routes["rem_root"] or io.session_id != sid or io.turn_id != turn_id):
+        raise RemError("Turn unavailable")
+    io.request_interrupt()
+    return {"requested": True}
+
+
 def _bot_view(routes, bot: str) -> dict:
     from ...rem import bots
     from ...rem.files import RemError
@@ -495,12 +515,14 @@ async def _action(scope, receive, send, root, headers, routes):
     bot_turn = local_bot_sender(routes)
     if scope["path"] == "/rem/bots" and body.get("action") == "conversation" and routes.get("bot_storage") is not None:
         operation = lambda: bot_conversation(routes, body.get("bot"))
+    elif scope["path"] == "/rem/bots" and body.get("action") == "stop":
+        operation = lambda: stop_bot(routes, body.get("bot"), body.get("turn_id"))
     elif scope["path"] == "/rem/bots" and body.get("action") == "file":
         operation = lambda: bot_file(routes, body.get("bot"), body.get("id"))
     elif scope["path"] == "/rem/bots" and body.get("action") == "profile":
         from ...rem.bots import owner_profile
         operation = lambda: owner_profile(root, body.get("bot"), body.get("edit"), routes=routes)
-    elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "finish", "followup", "reopen", "review", "transcribe"):
+    elif scope["path"] == "/rem/bots" and body.get("action") in ("compose", "create", "finish", "followup", "reopen", "review", "revise_mail", "transcribe"):
         from ...rem import work
         operation = lambda: work.command(root, body, work.InitialSender(bot_turn),
                                          storage=routes.get("bot_storage"), registry=routes.get("bot_registry"),
