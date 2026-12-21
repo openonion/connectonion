@@ -116,6 +116,13 @@ async def handle_rem_read(data, send_msg, conn, routes):
                 if type(data.get("version")) is not int or data["version"] != 1:
                     raise APIError(400, "version", "Expected REM API version 1.")
                 result = await asyncio.to_thread(read, root, data.get("resource"), data.get("params", {}), remote=True)
+                if data.get("resource") == "settings":
+                    from ....rem.files import RemError
+                    from ....rem.policy_own import owner_devices
+                    try:
+                        result = {**result, "devices": await asyncio.to_thread(owner_devices, root)}
+                    except (OSError, ValueError, RemError):
+                        result = {**result, "devices": None}
                 if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_WIKI_BYTES:
                     raise APIError(413, "size", "Reader result exceeds the frame limit.")
                 response.update(ok=True, result=result)
