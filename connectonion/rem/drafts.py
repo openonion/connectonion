@@ -536,14 +536,41 @@ def _phone(person):
     return re.sub(r'\D', '', match.group(1)) if match else ''
 
 
-def _lark_open_id(found):
+def _lark_users(found):
+    """Every user record in a lark-cli search result: the dicts that carry an open_id."""
     if isinstance(found, dict):
-        if isinstance(found.get('open_id'), str):
-            return found['open_id']
-        return next((hit for value in found.values() if (hit := _lark_open_id(value))), '')
+        if isinstance(found.get('open_id'), str) and found['open_id']:
+            return [found]
+        return [user for value in found.values() for user in _lark_users(value)]
     if isinstance(found, list):
-        return next((hit for value in found if (hit := _lark_open_id(value))), '')
-    return ''
+        return [user for value in found for user in _lark_users(value)]
+    return []
+
+
+def _lark_emails(user):
+    return {str(user.get(key, '')).strip().casefold() for key in ('email', 'enterprise_email')} - {''}
+
+
+def _lark_open_id(found, to):
+    """The one Lark user this reply is for, or a RemError saying why there is none (#3566).
+
+    The search used to send to its first hit, so a keyword that matched a
+    colleague first, or two people with one name, sent the reply to the wrong
+    person. One hit is the person searched for; several are narrowed to the
+    one whose email is the draft's address, and are refused when that does
+    not leave exactly one.
+    """
+    users = list({user['open_id']: user for user in _lark_users(found)}.values())
+    if not users:
+        raise RemError(f'{to} was not found in Lark')
+    if len(users) == 1:
+        return users[0]['open_id']
+    matching = [user for user in users if to.strip().casefold() in _lark_emails(user)]
+    if len(matching) == 1:
+        return matching[0]['open_id']
+    raise RemError(f'Lark has {len(users)} people matching {to} and none of them, or more than one, '
+                   f'has that email, so the reply was not sent to any of them. Send it from Lark yourself, '
+                   f'or as mail')
 
 
 def _cli(command):
@@ -555,9 +582,8 @@ def _cli(command):
 
 def _send_chat(saved, text):
     if saved['channel'] == 'lark':
-        open_id = _lark_open_id(_cli(['lark-cli', 'contact', '+search-user', '--as', 'user', '--keyword', saved['to'], '--json']))
-        if not open_id:
-            raise RemError(f'{saved["to"]} was not found in Lark')
+        found = _cli(['lark-cli', 'contact', '+search-user', '--as', 'user', '--keyword', saved['to'], '--json'])
+        open_id = _lark_open_id(found, saved['to'])
         return _cli(['lark-cli', 'im', '+messages-send', '--as', 'user', '--user-id', open_id, '--text', text, '--json'])
     if not saved.get('phone'):
         raise RemError('The notebook has no phone number for this person, so there is no WhatsApp chat to send to')
