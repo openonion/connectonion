@@ -2215,3 +2215,14 @@ def test_history_repair_names_ambiguous_actor_instead_of_reassigning_actions():
         runner._history_patch(patch)
     clear = patch.replace("and he", "and Theo")
     assert runner._history_patch(clear) == clear
+
+
+def test_history_retry_does_not_instruct_worker_to_retire_claims():
+    from connectonion.rem.page_review import PATCH_NOTE
+    assert runner._patch_note() == PATCH_NOTE
+    token = runner.WECHAT_RETRY.set(runner.WeChatRetry(set(), lambda: None))
+    try:
+        assert "- Superseded:" not in runner._patch_note()
+        assert "edit the unpublished bullet directly" in runner._patch_note()
+    finally:
+        runner.WECHAT_RETRY.reset(token)

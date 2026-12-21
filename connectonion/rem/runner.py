@@ -360,6 +360,15 @@ NO_DISCOVERY_NOTE = ("This task packet contains everything the task needs, inclu
 ARGV_PROMPT_LIMIT = 30000  # characters; Windows refuses a whole command line over 32,767
 
 
+def _patch_note():
+    from .page_review import PATCH_NOTE
+    if WECHAT_RETRY.get():
+        return (RETRY_HISTORY + "Read the existing candidate. To correct a mistake, edit the unpublished bullet directly. "
+                "Remove any Superseded entry. Keep other supported bullets. Use '- [n] wechat:<exact ID>' "
+                "for each new citation. If the evidence adds nothing, report NO CHANGE with a reason. ")
+    return PATCH_NOTE
+
+
 def _history_patch(patch):
     """Trim only unused definitions from the new patch, never the saved page."""
     from .page_review import drop_uncited_sources, owner_pronouns
@@ -970,7 +979,6 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
     section or one citation was lost whole: callum-reid and two skill
     pages stayed unwritten after 1.9.2b3's first run.
     """
-    from .page_review import PATCH_NOTE
     run = run or run_task
     result.update(repairs=0, repair_usage={})
     # 2026-10-20 depth trial: 11 of 12 runs paid two repairs for lines they had
@@ -1015,10 +1023,7 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
                     stage_progress(f"repair {result['repairs']}")
                 repair = run(workdir, f"Edit the existing page at {candidate}. "
                              + repair_instruction(record, errors, directory, workdir)
-                             + ("\n" + PATCH_NOTE if patch_base is not None else "")
-                             + (RETRY_HISTORY + " Preserve all supported bullets already in the patch. "
-                                "Read the current candidate file before editing it."
-                                if WECHAT_RETRY.get() else ""), config, stage)
+                             + ("\n" + _patch_note() if patch_base is not None else ""), config, stage)
             except WorkspaceUnavailable:
                 raise
             except RunFailed as error:
@@ -1944,7 +1949,7 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
         raise RunFailed("WeChat history retry needs an existing cited person page.")
     if candidate and not patch:
         prompt += history_note(before[record])
-    if chat_patch:
+    if chat_patch and not WECHAT_RETRY.get():
         prompt += ("\nThis WeChat update is a section patch even if the page template describes a whole page. "
                    "Leave the existing lead and prior claims intact. Add a dated line where the new evidence "
                    "belongs. Retire an old line only if a cited correction replaces it. "
@@ -1964,7 +1969,7 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
         candidate.write_text("" if patch else before[record], encoding="utf-8")
         prompt += ((f"\n\n## Output\nThe canonical page at {notebook.root / record} is read-only evidence. " if native else
                     f"\n\n## Output\nThe working notebook copy is {task_root}, with this page at {task_root / record}. ")
-                   + (f"Write only the supplement to {candidate}. " + PATCH_NOTE if patch else
+                   + (f"Write only the supplement to {candidate}. " + _patch_note() if patch else
                       f"Your working copy of the page is the file {candidate}; it starts as the page as it stands. "
                       "Edit it in place the way you edit code: add what the evidence adds, change what it corrects, and delete "
                       "what it supersedes, what the page now says twice and doubts it settles. Leave correct lines as they are. "
@@ -2080,9 +2085,6 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
             not candidate or record.startswith(('people/', 'orgs/', 'projects/'))):
         from .headlines import page_note
         prompt += page_note(notebook.root)
-
-    if WECHAT_RETRY.get():
-        prompt += RETRY_HISTORY
 
     metrics = {"stage": stage, "harness": config["runner"], "model": config["model"], "timeouts_retried": 0,
                "speed": config["speed"], "effort": worker_effort(config),
