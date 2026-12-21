@@ -103,7 +103,9 @@ def input_handler(create_agent: Callable, storage: SessionStorage, prompt: str, 
     except Exception:
         # The claim is already durable. Always terminate it so a factory/model
         # exception cannot leave this session busy until Host restarts.
-        record.status = "failed"
+        # An unconsumed stop may have raced an unrelated failure.
+        interrupted = getattr(connection, "bot_interrupt_consumed", False) is True
+        record.status = "interrupted" if interrupted else "failed"
         record.duration_ms = int((time.monotonic() - start) * 1000)
         if mode_policy is not None:
             record.session = _normalized_host_result(

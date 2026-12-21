@@ -75,7 +75,7 @@ After a long disconnect, if new messages exceed a page, send a replacement
 recent window. Earlier messages remain available by paging backwards.
 
 A running background Bot may include `progress` in the owner's bot_session response.
-Its `phase` is one of connecting, working, tool or approval. `elapsed_seconds`
+Its `phase` is one of connecting, working, tool, stopping or approval. `elapsed_seconds`
 is measured from the Host's monotonic clock for this turn. The value is volatile,
 separate from message cursors, and absent for finished sessions. A consumer must
 not infer delivery from progress or replay a write. Raw provider events, tool
@@ -86,3 +86,10 @@ failure can be retried once on the same process, then once on a fresh process
 with the same two-probe limit and remaining deadline. Every probe uses the
 managed account refresh. Stop on cancellation, authentication refusal, or
 insufficient time. Never retry a prompt or a thread operation.
+
+## Stop a running Bot
+Only a signed owner can send REM_BOT_STOP with the Bot path and the opaque
+turn_id from live progress. Match the active IO instance, session and REM
+root. An outdated stop must never affect a new turn. The acknowledgement
+only confirms the interrupt request. Wait for live history to confirm the
+turn ended. Do not erase history, replay input or reverse external effects.

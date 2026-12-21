@@ -253,6 +253,13 @@ async def handle_rem_answer(data, send_msg, conn, routes):
         if "edit" in data:
             await asyncio.to_thread(reader.owner_changed, root)
         return
+    if data.get("type") == "REM_BOT_STOP" and data.get("request_id") == request:
+        from ..rem_http import stop_bot
+        try:
+            result = stop_bot(routes, data.get("bot"), data.get("turn_id"))
+        except RemError:
+            return await send_msg({**reply, "error": "Turn unavailable"})
+        return await send_msg({**reply, "ok": True, "result": result})
     if data.get("type") == "REM_BOT_SAY" and data.get("request_id") == request:
         from ....rem import bots
         bot, text = data.get("bot"), data.get("text")

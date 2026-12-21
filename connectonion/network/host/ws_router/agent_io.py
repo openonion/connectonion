@@ -323,7 +323,14 @@ class BotApprovalIO(WebSocketIO):
         self.approval = None
         self.last_approval_id = None
         self._started = time.monotonic()
+        self.turn_id = uuid.uuid4().hex
         self._phase = "working"
+
+    def take_interrupt(self, on_interrupt=None) -> bool:
+        if not super().take_interrupt(on_interrupt):
+            return False
+        self.bot_interrupt_consumed = True
+        return True
 
     def set_bot_phase(self, phase: str) -> None:
         if phase in ("connecting", "working", "tool"):
@@ -331,7 +338,8 @@ class BotApprovalIO(WebSocketIO):
 
     def bot_progress(self) -> dict:
         # The roster needs a stage, never a command, provider text or approval body.
-        return {"phase": "approval" if self.approval else self._phase,
+        phase = "approval" if self.approval else self._phase
+        return {"turn_id": self.turn_id, "phase": "stopping" if self._interrupt_requested else phase,
                 "elapsed_seconds": int(time.monotonic() - self._started)}
 
     def send(self, event):
