@@ -919,9 +919,9 @@ def test_init_uses_the_notebooks_workers_for_the_page_queue(people, monkeypatch)
     parallel = rem_commands._in_parallel
     seen = []
 
-    def run(jobs, *, workers, gate, done):
+    def run(jobs, *, workers, **kw):
         seen.append(workers)
-        return parallel(jobs, workers=workers, gate=gate, done=done)
+        return parallel(jobs, workers=workers, **kw)
 
     monkeypatch.setattr(rem_commands, "_in_parallel", run)
     result = init("--no-start")
