@@ -698,7 +698,10 @@ function missingOriginal(r, number, trigger, options, id) {
   if (id && onlineReader && !options.missing) {
     const status = el("p", { class: "evidence-unavailable", role: "status", text: t("Getting the original…") });
     readOriginal(status, id, context => {
-      if (context) (REM.source_context = REM.source_context || {})[id] = context;
+      if (context) {
+        (REM.source_context = REM.source_context || {})[id] = context;
+        document.getElementById("src-" + number.toLowerCase())?.showWechat?.(id, context);
+      }
       openEvidence(r, number, trigger, { ...options, missing: !context, refresh: true });
     });
     return [status];

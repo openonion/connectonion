@@ -72,6 +72,8 @@ function setPrivacy(level, { save = true, redraw: again = true, started = false 
   privacyStarted = scope === "passages" || started;
   applyPrivacyClasses();
   const isPublic = privacyLevel === "public";
+  // The source panel lives outside the page redraw. Cancel its private read too.
+  if (isPublic && !wasPublic && typeof closeEvidence === "function") closeEvidence();
   if (save) readerStorage("co-rem-privacy", privacyScope());
   renderPrivacyControl();
   renderDisplayMenu();
@@ -179,8 +181,7 @@ function revealLabelled() { setPrivacy("all"); }
 function renderPrivacyControl() {
   const button = document.getElementById("privacy-level");
   if (!button) return;
-  const [word] = PRIVACY_WORDS[privacyLevel];
-  const [, description] = PRIVACY_WORDS[privacyScope()];
+  const [word, description] = PRIVACY_WORDS[privacyScope()];
   button.replaceChildren(el("span", { class: "pl-short", text: t(word) }));
   button.title = t(description);
   button.setAttribute("aria-label", t("Privacy") + ": " + t(word));
