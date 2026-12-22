@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from connectonion import approvals
 from connectonion.cli.main import app
 from connectonion.handoff import bundle as bundles
 from connectonion.handoff import opener, private, replies, sessions, transport
@@ -1145,7 +1146,9 @@ def test_the_filter_is_read_by_the_senders_own_agent_and_asks_for_recall(project
 
     def fake_codex(prompt, **kw):
         asked.append((prompt, kw))
-        return json.dumps({"last_message": "Here you go:\n" + _fake_filter(prompt).model_dump_json(), "error": None})
+        said = model_report(prompt) if "matching this schema" in prompt else _fake_filter(prompt)
+        return json.dumps({"last_message": "Here you go:\n" + said.model_dump_json(), "error": None})
+    model_report = lambda prompt: sys.modules["connectonion.llm_do"].llm_do(prompt, output=bundles.Top)
     monkeypatch.setattr(_module("connectonion.useful_tools.codex"), "codex", fake_codex)
     monkeypatch.setattr(private, "reader", lambda agent="": "codex" if agent == "codex" else "co")
     write_codex_session(project, extra=" My visa was refused again.")
@@ -1154,6 +1157,8 @@ def test_the_filter_is_read_by_the_senders_own_agent_and_asks_for_recall(project
     assert asked and all(kw["sandbox"] == "read-only" and kw["approval"] == "deny" for _, kw in asked)
     assert "when unsure" in asked[0][0].lower() and "Codex is reading" in result.output
     assert "visa" not in _draft_and_copy(result.output)[1]
+    # The report too: with ConnectOnion's models down or out of credits, no handoff could be sent (2026-12-22).
+    assert sum("matching this schema" in prompt for prompt, _ in asked) == 1
 
 
 def _module(name: str):
@@ -1369,3 +1374,166 @@ def test_a_non_utf8_code_patch_applies_the_original_bytes(tmp_path, monkeypatch)
     monkeypatch.chdir(work)
     hc._unpack_code([entry], [opened], tmp_path / "accepted")
     assert (work / "legacy" / "note.txt").read_bytes() == original
+
+
+# ---- a real send-to-pickup run between two test identities, 2026-12-22 ----
+
+def _session_of_calls(tmp_path, calls) -> Path:
+    """A Claude Code session of (cwd, tool, input) calls after one message."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()
+    rows = [{"type": "user", "timestamp": now, "cwd": str(calls[0][0]), "message": {"role": "user", "content": "do it"}}]
+    rows += [{"type": "assistant", "timestamp": now, "cwd": str(cwd), "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "t", "name": name, "input": args}]}} for cwd, name, args in calls]
+    path = tmp_path / "session.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    return path
+
+
+def test_a_repository_the_session_only_read_last_does_not_replace_the_one_it_changed(tmp_path):
+    """#2524: the patch came from whichever repository was looked at last, with another session's changes in it."""
+    ours, theirs = tmp_path / "ours", tmp_path / "theirs"
+    _unpushed_repo(ours), _unpushed_repo(theirs)
+    path = _session_of_calls(tmp_path, [(ours, "Edit", {"file_path": str(ours / "slug.py")}),
+                                    (theirs, "Bash", {"command": "git log --oneline 2>/dev/null | head -3 && cat slug.py"})])
+    assert [folder for _, folder in sessions.code_with_folders("claude", path)] == [ours]
+
+
+def test_a_session_that_only_read_names_the_repository_and_sends_nothing_from_it(project, model, mailbox, tmp_path):
+    repo = tmp_path / "theirs"
+    _unpushed_repo(repo)
+    path = _session_of_calls(tmp_path, [(repo, "Bash", {"command": "git fetch && git grep slug"})])
+    result = _invoke("handoff", "send", SELF, "review it", "--session", str(path))
+    assert result.exit_code == 0, result.output
+    draft = json.loads((Path.home() / ".co/handoff/drafts" / f"{_draft_id(result.output)}.json").read_text())
+    assert draft["code"][0]["read_only"] and "patch" not in draft["code"][0] and draft["code"][0]["uncommitted"] == 0
+    assert "only read" in result.output and "The code goes with it" not in result.output
+
+
+@pytest.mark.parametrize("command, wrote", [
+    ("git status && rg slug", False), ("awk '$1 > 3' data | sort 2>/dev/null", False), ("git diff > /dev/null", False),
+    ("git commit -qam x", True), ("sed -i s/a/b/ slug.py", True), ("echo x >> notes.md", True),
+    ("python - <<'E'\nPath('a').write_text('x')\nE", True)])
+def test_a_shell_command_counts_as_a_change_only_when_it_writes(tmp_path, command, wrote):
+    assert any(changed for _, changed in sessions._shell(command, tmp_path)) == wrote
+
+
+def test_a_change_made_through_cd_or_a_subagent_counts_for_its_own_repository(tmp_path):
+    here, there, third = (tmp_path / n for n in ("here", "there", "third"))
+    for repo in (here, there, third):
+        _unpushed_repo(repo)
+        _git(repo, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", repo.name)
+    path = _session_of_calls(tmp_path, [(here, "Bash", {"command": f"cd {there} && git commit -qam x"}),
+                                    (here, "Bash", {"command": "cat slug.py"}), (third, "Bash", {"command": "ls"})])
+    assert [f for _, f in sessions.code_with_folders("claude", path)] == [there]
+    sub = path.with_suffix("") / "subagents"
+    sub.mkdir(parents=True)
+    _session_of_calls(sub, [(third, "Write", {"file_path": str(third / "new.py")})]).rename(sub / "agent-1.jsonl")
+    assert {f for _, f in sessions.code_with_folders("claude", path)} == {there, third}
+
+
+def test_a_new_file_with_a_chinese_or_spaced_name_travels_and_is_listed(project, model, mailbox, tmp_path):
+    """git quotes such a name, so the diff found no file and the handoff went without it, saying nothing."""
+    repo = tmp_path / "slugs"
+    _unpushed_repo(repo)
+    (repo / "数据 说明.txt").write_text("第一行\n", encoding="utf-8")
+    _session_in(project, repo)
+    result = _invoke("handoff", "send", SELF, "task")
+    code = json.loads((Path.home() / ".co/handoff/drafts" / f"{_draft_id(result.output)}.code.json").read_text())
+    assert "+第一行" in code[0]["changes"] and "数据 说明.txt" in " ".join(result.output.split())
+
+
+def test_a_branch_only_this_machine_has_is_not_named_as_pushed(tmp_path):
+    remote, repo = tmp_path / "remote.git", tmp_path / "app"
+    _unpushed_repo(repo)
+    _git(repo, "init", "-q", "--bare", str(remote))
+    _git(repo, "remote", "add", "origin", str(remote))
+    _git(repo, "push", "-q", "origin", "main")
+    _git(repo, "checkout", "-q", "-b", "chore/local-only")
+    code = sessions.code_at(repo, "chore/local-only")
+    assert code["pushed"] and code["branch"] == "main"
+
+
+def test_no_code_leaves_no_word_of_any_repository_and_the_mail_promises_none(project, model, mailbox, tmp_path):
+    repo = tmp_path / "slugs"
+    _unpushed_repo(repo)
+    _session_in(project, repo)
+    with_code = json.loads((Path.home() / ".co/handoff/drafts" / f"{_draft_id(_invoke('handoff', 'send', SELF, 'task').output)}.json").read_text())
+    assert "with the code" in bundles.notice(with_code, "p")["text"]
+    without = json.loads((Path.home() / ".co/handoff/drafts" / f"{_draft_id(_invoke('handoff', 'send', SELF, 'task', '--no-code').output)}.json").read_text())
+    assert without["code"] == [] and "with the code" not in bundles.notice(without, "p")["text"]
+
+
+def test_an_ip_that_ends_a_sentence_todays_code_and_a_links_key_are_caught():
+    assert bundles.mask("Staging is 203.0.113.9. Port 203.0.113.9:80") == "Staging is [ip removed]. Port [ip removed]:80"
+    assert bundles.mask("see https://o.openonion.ai/h/" + "a" * 32 + "#k=" + "b" * 43 + " now") == "see [handoff link] now"
+    assert bundles.find_credentials({"x": "co handoff accept coh4." + "aB3_" * 40}) == ["x: ConnectOnion handoff code"]
+
+
+def test_no_model_to_read_it_says_what_to_do_instead_of_a_traceback(project, model, mailbox, monkeypatch):
+    def signed_out(prompt, by):
+        raise RuntimeError(f"{private.READERS[by]} could not read the handoff: not signed in")
+    monkeypatch.setattr(private, "reader", lambda agent="": "claude-code")
+    monkeypatch.setattr(private, "_installed", lambda: ["codex", "claude-code"])
+    monkeypatch.setattr(private, "_agent_answer", signed_out)
+    write_codex_session(project)
+    result = _invoke("handoff", "send", SELF, "task")
+    said = " ".join(result.output.split())
+    assert result.exit_code == 1 and "Nothing was drafted or sent: Claude Code could not" in said and "Codex could not" in said
+    assert "sign in" in said and not (Path.home() / ".co/handoff/drafts").exists()
+
+
+def test_a_send_is_in_the_record(project, model, mailbox):
+    """#2375: accepting was recorded and sending was not, so a digest never showed what left."""
+    write_codex_session(project)
+    handoff_id = _draft_id(_invoke("handoff", "send", SELF, "task").output)
+    assert not [e for e in approvals.read(Path.home() / ".co") if e["path"] == "handoff"]      # a preview sends nothing
+    _invoke("handoff", "send", SELF, "--draft", handoff_id, "--yes")
+    sent = [e for e in approvals.read(Path.home() / ".co") if e["path"] == "handoff"]
+    assert [e["subject"] for e in sent] == [f"email:{SELF}"] and handoff_id in sent[0]["reason"]
+
+
+def test_a_long_chinese_session_fits_one_argument_on_linux(monkeypatch):
+    """Claude Code gets its prompt as one argument, at most 128 KB on Linux: "Argument list too long" (2026-12-22)."""
+    asked = []
+    monkeypatch.setattr(private, "_agent_answer", lambda prompt, by: asked.append(len(prompt.encode())) or (
+        bundles.Top(title="t", task="t", where_it_stands="w").model_dump_json() if "matching this schema" in prompt
+        else '{"private": [], "names": []}'))
+    monkeypatch.setattr(private, "reader", lambda agent="": "claude-code")
+    talk = [{"at": "", "user": f"第{n}条，" + "这是一条很长的中文消息。" * 12, "ai": "好的，处理完成了。" * 20} for n in range(400)]
+    private.find({(n, f): e[f] for n, e in enumerate(talk) for f in ("user", "ai")}, agent="claude")
+    bundles.draft(talk, "接着做", agent="claude")
+    assert len(asked) > 2 and max(asked) < 120_000
+
+
+def test_a_codex_patch_counts_as_a_change_and_a_malformed_call_does_not_stop_the_send(tmp_path):
+    ours, theirs = tmp_path / "ours", tmp_path / "theirs"
+    for repo in (ours, theirs):
+        _unpushed_repo(repo)
+        _git(repo, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", repo.name)
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()
+    call = lambda kind, name, args: {"timestamp": now, "type": "response_item", "payload": {"type": kind, "name": name, "arguments": args}}
+    rows = [{"timestamp": now, "type": "session_meta", "payload": {"cwd": str(ours)}},
+            call("custom_tool_call", "apply_patch", "*** Begin Patch\n*** Update File: slug.py\n"),
+            call("function_call", "exec_command", '{"cmd": "ls'),
+            call("function_call", "exec_command", json.dumps({"cmd": "git log -3", "workdir": str(theirs)}))]
+    path = tmp_path / "rollout.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    assert [folder for _, folder in sessions.code_with_folders("codex", path)] == [ours]
+
+
+def test_a_codex_session_that_falls_back_to_claude_code_still_fits_one_argument(monkeypatch):
+    """Codex signed out hands the report to Claude Code, which takes it as one argument: cut it for Claude Code."""
+    asked = []
+
+    def answer(prompt, by):
+        if by == "codex":
+            raise RuntimeError("Codex could not read the handoff: not signed in")
+        asked.append(len(prompt.encode()))
+        return bundles.Top(title="t", task="t", where_it_stands="w").model_dump_json()
+    monkeypatch.setattr(private, "_agent_answer", answer)
+    monkeypatch.setattr(private, "_installed", lambda: ["codex", "claude-code"])
+    talk = [{"at": "", "user": f"第{n}条，" + "这是一条很长的中文消息。" * 12, "ai": "好的，处理完成了。" * 20} for n in range(400)]
+    bundles.draft(talk, "接着做", agent="codex")
+    assert asked and max(asked) < 120_000
