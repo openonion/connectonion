@@ -9,7 +9,6 @@ menu offers these first, so a Chinese-and-English owner switches between 中文
 and English, not a list of eight.
 """
 
-import json
 import re
 import sqlite3
 from collections import Counter

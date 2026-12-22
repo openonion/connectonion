@@ -3738,6 +3738,9 @@ where they are, and REM no longer reads or writes them. If the copy is
 interrupted, nothing is kept and the next command starts it again. A file that
 cannot be read is named in a warning and skipped.
 
+If you keep the notebook folder in Git or a shared drive and leave out `.state/`,
+leave out `notebook.db` too: it now holds these mail bodies.
+
 `co rem search TEXT --mail` finds words in saved mail, and `co rem show
 gmail:0f9be4c12a55`, with the ID a page cites, prints one.
 
