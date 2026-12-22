@@ -5,7 +5,9 @@ import logging
 import json
 import re
 import secrets
+import shutil
 import tempfile
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -325,29 +327,48 @@ def _decode(raw):
     return base64.b64decode(raw, validate=True)
 
 
-def with_files(root: Path, text: str, raw: str | None) -> str:
-    if raw is None:
-        return text
+def _attachments(raw: str) -> dict[str, bytes]:
     if not isinstance(raw, str) or len(raw.encode()) > 4_020_000:
         raise RemError("Invalid files")
     files = json.loads(raw)
     if not isinstance(files, list) or not 1 <= len(files) <= 5:
         raise RemError("Invalid files")
     blobs = {}
+    names = set()
+    remaining = 3_000_000
     for item in files:
         name = item.get("name") if isinstance(item, dict) else None
         if (not isinstance(name, str) or not name.isprintable() or not 1 <= len(name.encode()) <= 180
-                or name.startswith(".") or "/" in name or "\\" in name or name in blobs):
+                or name.startswith(".") or "/" in name or "\\" in name):
             raise RemError("Invalid file name")
-        blobs[name] = _decode(item.get("data"))
+        canonical = unicodedata.normalize("NFC", name).lower()
+        if canonical in names:
+            raise RemError("Duplicate file name")
+        names.add(canonical)
+        data = _decode(item.get("data"))
+        remaining -= len(data)
+        if remaining < 0:
+            raise RemError("Files exceed 3 MB")
+        blobs[name] = data
+    return blobs
+
+
+def with_files(root: Path, text: str, raw: str | None) -> str:
+    if raw is None:
+        return text
+    blobs = _attachments(raw)
     folder = state_path(root, "chat-files")
     if folder.is_symlink():
         raise RemError("Invalid file store")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     dest = Path(tempfile.mkdtemp(dir=folder))
-    for name, data in blobs.items():
-        with (dest / name).open("xb") as out:
-            out.write(data)
+    try:
+        for name, data in blobs.items():
+            with (dest / name).open("xb") as out:
+                out.write(data)
+    except OSError:
+        shutil.rmtree(dest)
+        raise
     return text + MARK + json.dumps([str(dest / name) for name in blobs], ensure_ascii=False)
 
 
