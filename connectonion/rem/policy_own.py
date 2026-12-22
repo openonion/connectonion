@@ -152,3 +152,38 @@ def suggest_public_projects(root: Path, check=None) -> dict:
             suggested.append(node_id)
     write_json(state_path(root, REPOS), cache)
     return {'suggested': suggested, 'unchecked': unchecked}
+
+
+def owner_devices(root: Path) -> dict | None:
+    """Names only for the signed owner settings view. SSH discovery is not ownership."""
+    directory = root / "devices"
+    if directory.is_symlink():
+        return None
+    try:
+        paths = sorted(p for p in directory.iterdir() if p.name.endswith(nodes.SUFFIX))
+    except FileNotFoundError:
+        paths = []
+    here = _local_node(root)
+    primary = _host()[:120]
+    others = []
+    for path in paths:
+        # Never replace a cached directory with an incomplete scan.
+        if path.is_symlink() or not path.is_file():
+            return None
+        key = "devices/" + path.name[:-len(nodes.SUFFIX)]
+        try:
+            node = nodes._read(path, key, "device")
+        except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError):
+            return None
+        if node.kind != "device" or not isinstance(node.edges, list) or not any(
+            isinstance(edge, dict) and all(edge.get(k) == v for k, v in OWNED.items()) for edge in node.edges
+        ):
+            continue
+        name = node.extra.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        if key == here:
+            primary = name.strip()[:120]
+        elif not node.extra.get("this_machine"):
+            others.append(name.strip()[:120])
+    return {"primary": primary, "others": others}

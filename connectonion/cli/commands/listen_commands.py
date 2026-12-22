@@ -259,9 +259,37 @@ def version_line(name: str, inbox: Inbox, pid, *, installed: Optional[str]) -> s
         return (f"listener {pid} started before version tracking, so it may be running code from an "
                 f"older release. Replace it: co {name} listen --restart")
     if installed and version != installed:
-        return (f"listener {pid} runs {version}; {installed} is installed. It restarts itself within a "
-                f"minute; to do it now: co {name} listen --restart")
+        prefix = inbox.listener_prefix(pid)
+        if prefix == sys.prefix:
+            return (f"listener {pid} runs {version}; {installed} is installed. It restarts itself within a "
+                    f"minute; to do it now: co {name} listen --restart")
+        # Started from another install (or one that did not record where):
+        # its self-update check compares against that install, never sees
+        # this one, and never restarts (#3897). Say so instead of promising.
+        where = f"from another install ({prefix})" if prefix else "from an install this co cannot see"
+        return (f"listener {pid} runs {version} {where}; {installed} is installed here, and that "
+                f"listener will not restart itself for it. Replace it: co {name} listen --restart")
     return ""
+
+
+# A listener that has run this long with nothing arriving may be connected
+# without delivering (#2681). Advice, not a failure: a quiet account is quiet.
+QUIET_HOURS = 12
+
+
+def quiet_line(name: str, inbox: Inbox, pid, *, now: Optional[float] = None) -> str:
+    """What `check` adds when a connected listener has delivered nothing for a long time."""
+    now = time.time() if now is None else now
+    started = inbox.listener_started_at(pid)
+    if started is None or now - started < QUIET_HOURS * 3600:
+        return ""
+    last = inbox.last_received_at()
+    since = max(started, last) if last else started
+    hours = int((now - since) // 3600)
+    if hours < QUIET_HOURS:
+        return ""
+    return (f"nothing has arrived for {hours} hours. If messages should be coming in, the connection "
+            f"may have stopped delivering. Next: co {name} listen --restart")
 
 
 def _lock_holder_pid(inbox: Inbox) -> Optional[int]:
@@ -851,6 +879,12 @@ def _report_connection(name: str, inbox: Inbox, pid) -> None:
     if state.get("state") == "connected":
         account = state.get("account") or "unknown"
         console.print(f"{style.ok('✓')} connected as {escape(account)} since {escape(str(state.get('at', '?')))}")
+        quiet = quiet_line(name, inbox, pid)
+        if quiet:
+            said, _, then = quiet.partition(" Next: ")
+            errors.print(said, style="yellow")
+            print_tip(f"Next: {then}")
+            return
         print_tip(f"Next: co {name} receive")
         return
     errors.print(f"listener {pid} is running but {state.get('state', 'not connected')} "
