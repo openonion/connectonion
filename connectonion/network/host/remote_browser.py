@@ -106,9 +106,22 @@ def _host_time_zone() -> str:
         if "zoneinfo/" in link:
             name = link.split("zoneinfo/", 1)[1]
     now = time.localtime()
-    if not name:
+    offset = None
+    if name:
+        # The offset comes from the named zone itself. On Windows TZ does not
+        # move time.localtime(), so reading the clock there gave Sydney +00:00.
+        try:
+            from datetime import datetime
+            from zoneinfo import ZoneInfo
+
+            delta = datetime.now(ZoneInfo(name)).utcoffset()
+            offset = int(delta.total_seconds()) if delta is not None else None
+        except Exception:
+            offset = None
+    else:
         name = now.tm_zone or "unknown"
-    offset = now.tm_gmtoff or 0
+    if offset is None:
+        offset = now.tm_gmtoff or 0
     sign = "-" if offset < 0 else "+"
     hours, minutes = divmod(abs(offset) // 60, 60)
     return f"{name} ({sign}{hours:02d}:{minutes:02d})"
