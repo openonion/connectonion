@@ -2714,7 +2714,8 @@ pinned to that edge: it comes into view with the draft.
   says "you" ("you have not signed it", "How you write to them") at render
   time only, so the Markdown and Copy Markdown keep the words as written.
 - **Memory markers**: a dawn dot means **updated last night**, for pages
-  rewritten in the latest pass. A faint underline marks a recorded field
+  a run in the latest pass recorded as rewritten. A newer date on the page
+  alone does not count. A faint underline marks a recorded field
   change, with before/after values on hover. A hollow circle beside a citation
   means the sentence explicitly says its claim is unconfirmed; uncited prose
   gets no marker. On entering a page, these update markers fade in once and the
@@ -3815,7 +3816,9 @@ reader and `co rem status` both ask it:
   description or paths is not written.
 - **Last activity**: the page's own date — the last contact of a person, the
   last session of a project, the date of its last investigation — never the
-  file's modification time, which is when the last map rewrote it. "Recently
+  file's modification time, which is when the last map rewrote it. A person or
+  organisation with no contact date reads **Unknown**, not the day REM worked on
+  the page. "Recently
   active" in the reader lists written pages by it and shows it.
 
 ## Facts and Insight on every page (#2068)
