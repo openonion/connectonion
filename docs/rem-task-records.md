@@ -61,7 +61,10 @@ updates the history, summary and change journal in one transaction.
 Retrying an identical event keeps the original event. Task event input
 changes the local record. Flow execution and delivery use separate entry points.
 
-`co rem task backup /tmp/notebook-snapshot.db` takes a SQLite snapshot.
+`co rem task backup /tmp/notebook-snapshot.db` takes a SQLite task snapshot.
+Before publishing the file, backup checks the snapshot and replays its
+change journal. If the task data disagrees with the journal, backup leaves
+the destination absent. Keep the original notebook for investigation.
 Use `co rem task export /tmp/rem-tasks-export` to create a fresh Markdown
 tree with `tasks/<id>.md`. To verify the backup, place a copy named
 `notebook.db` in a separate notebook directory and run `co rem task verify`
