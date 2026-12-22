@@ -944,6 +944,8 @@ async def run_ws_session(send_msg, recv_msg, *, route_handlers, storage, registr
                     "message": f"unknown message type: {msg_type!r}",
                 })
     finally:
+        if batch := conn.pop("rem_upload", None):
+            batch[1].cancel()
         if viewer is not None:
             if watching:
                 viewers.discard(watching, viewer)
