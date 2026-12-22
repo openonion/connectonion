@@ -461,9 +461,13 @@ def _today(root, value: dict) -> list[str]:
             failure = [highlight(f"Background: the last {count} {_turns_said(count, warning.get('empty', 0))}, "
                                  f"since {since}, on one page. {_handled_said(value)}")]
         else:
+            next_step = ("Check that Codex can connect to this workspace."
+                         if warning.get("failure_code") == "workspace_routing" else "co rem logs")
             failure = [highlight(f"Background: the last {count} {_turns_said(count, warning.get('empty', 0))}, "
-                                 f"since {since}. Last error: {warning['evidence']}. Next: co rem logs")]
+                                 f"since {since}. Last error: {warning['evidence']}. Next: {next_step}")]
     if not runs:
+        if warning and warning.get("failure_code") == "workspace_routing":
+            return [*failure, rem_look.section("Today", style.muted("No completed batches yet."))]
         return [*failure, rem_look.section("Today", style.muted(f"nothing ran yet ({value.get('date', '')})"))]
     usage = value.get("usage_today") or {}
     spent = ("tokens unknown" if usage.get("input_tokens") is None else
