@@ -1,5 +1,11 @@
 # Sub-Agent Definition Format
 
+> **Design note, not the current layout.** The `subagents/` folder this page
+> describes was a prototype and has been removed. Subagents are implemented in
+> `connectonion/useful_plugins/subagents.py`; definitions are `AGENT.md` files
+> in `.co/agents/<name>/`, `~/.co/agents/<name>/`, or the built-ins under
+> `connectonion/useful_plugins/builtin_agents/`.
+
 ## Design Goals
 
 1. **Single file definition** - Config + prompt in one place
@@ -591,7 +597,7 @@ class SubAgentSchema(BaseModel):
 
     name: str = Field(..., description="Unique agent identifier")
     description: str = Field(..., description="One-line description")
-    model: str = Field(default="co/gemini-3.8-flash", description="LLM model")
+    model: str = Field(default="co/gemini-4-hydrogen", description="LLM model")
     max_iterations: int = Field(default=15, ge=1, le=100)
     tools: List[str] = Field(default_factory=list)
     plugins: List[str] = Field(default_factory=list)

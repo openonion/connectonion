@@ -185,7 +185,9 @@ def _profile_dir() -> Path:
 
 def _paid_profile_dir():
     """Where the paid engine keeps its profile: inside CO_BROWSER_PROFILE_DIR
-    when that is set, or True for onionwright's own per-address default.
+    when that is set, or True for onionwright's own default. Since onionwright
+    0.0.15 that default on macOS is WTF Browser.app's own profile, so co and a
+    double-click share one login (openonion/onionwright#74).
 
     1.8.8b11 always passed True, so an isolated run's paid browser wrote
     ~/.onionwright/profiles/<addr> under the real HOME. A subdirectory, not the
@@ -217,9 +219,8 @@ def _lock_dir_for(policy, resolved: str) -> Optional[Path]:
 
 def has_display() -> bool:
     """Whether a headed browser can open a window here."""
-    if platform.system() != "Linux":
-        return True
-    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    from .chrome_finder import has_a_display
+    return has_a_display()
 
 
 def _headless_without_display(headless: bool) -> bool:
@@ -451,6 +452,14 @@ def _write_page_context_files(
     return out_dir
 
 
+# How the text went in, so a caller sees a fallback instead of guessing from the time it took.
+_ENTERED = {
+    "pasted": "Entered by paste.",
+    "inserted": "Entered by CDP insertText: the field did not take the paste.",
+    "typed": "Entered key by key.",
+}
+
+
 class AsyncBrowserCore:
     """Internal async browser runtime with one persistent context and one tab per session."""
 
@@ -498,6 +507,9 @@ class AsyncBrowserCore:
         self._engine_mode = engine_mode
         self._engine_resolver = engine_resolver
         self._engine_resolution = None
+        # True while the engine is being prepared off the event loop. For the
+        # paid engine that includes the one-time browser download (#3183).
+        self._preparing_engine = False
         self._paid_run = None
         self.current_url = ""
         self.screenshots_dir = str(Path.cwd() / ".tmp")
@@ -609,7 +621,16 @@ class AsyncBrowserCore:
             if page is None or page.is_closed():
                 claimed = {id(candidate) for candidate in self._pages.values()}
                 page = None
-                for candidate in list(getattr(self.browser, "pages", [])):
+                # Attached to a WTF Browser the person already has open: its
+                # other tabs are theirs. The main tab is the page Onionwright
+                # attached to; a named tab gets a new page instead of taking
+                # over (and navigating away) one of theirs (#3689).
+                if self._paid_run is not None and self._paid_run.closable is not self.browser:
+                    attached_page = getattr(self._paid_run, "page", None)
+                    candidates = [attached_page] if key is None and attached_page is not None else []
+                else:
+                    candidates = list(getattr(self.browser, "pages", []))
+                for candidate in candidates:
                     try:
                         usable = not candidate.is_closed()
                     except Exception:
@@ -756,16 +777,19 @@ class AsyncBrowserCore:
                     await self._teardown_unlocked()
 
             policy = self._launch_policy
+            self._preparing_engine = True
             try:
                 resolution = await asyncio.to_thread(
                     self._engine_resolver, self._engine_mode
                 )
             except BaseException as exc:
+                self._preparing_engine = False
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                     raise
                 if policy is not None:
                     raise native_egress_failure() from None
                 raise
+            self._preparing_engine = False
             self._engine_resolution = resolution
 
             if policy is not None and resolution.resolved != browser_engine.ONION:
@@ -830,7 +854,9 @@ class AsyncBrowserCore:
                         **launch_options,
                     )
                     self.playwright = playwright
-                    self.browser = paid_run.closable
+                    self.browser = paid_run.page.context
+                    if policy is not None and paid_run.closable is not self.browser:
+                        raise native_egress_failure()
                     self._paid_run = paid_run
                     if policy is not None and policy.native_preflight is not None:
                         # The paid path gets the same positive control as the
@@ -872,6 +898,8 @@ class AsyncBrowserCore:
                     if policy is not None:
                         raise native_egress_failure() from None
                     raise
+                if paid_run.closable is not self.browser:
+                    return "Attached to the existing WTF Browser session."
                 status = resolution.public_status()
                 price = status.get("interval_usd")
                 cost = (
@@ -972,6 +1000,38 @@ class AsyncBrowserCore:
             if had_previous_state:
                 return f"Previous stale browser state closed. Browser opened with persistent profile: {profile_dir}"
             return f"Browser opened with persistent profile: {profile_dir}"
+
+    def _profile_status(self) -> str:
+        """Describe the local Chromium user-data directory without opening a page."""
+        if self.browser is None or self._engine_resolution is None:
+            return "Browser profile: no active browser"
+        directory = _lock_dir_for(self._launch_policy, self._engine_resolution.resolved)
+        session = self._paid_run.session if self._paid_run else None
+        owner_pid = getattr(session, "owner_pid", None)
+        if getattr(session, "browser_owned", False):
+            # Onionwright can attach to an existing app before applying launch
+            # options. Only attribute a directory to it when the lock agrees.
+            candidates = [directory] if directory else []
+            if sys.platform == "darwin":
+                from onionwright.browser_owned import product_profile
+                candidates.append(product_profile())
+            directory = next((path for path in candidates
+                              if owner_pid and _profile_lock_holder(path) == owner_pid), None)
+        elif directory is None and session is not None:
+            directory = session.client.home / "profiles" / session.licence.license_address
+        if directory is not None and owner_pid is None:
+            owner_pid = _profile_lock_holder(directory)
+        pid = f" · PID {owner_pid}" if owner_pid and _pid_alive(owner_pid) else ""
+        lines = [f"Browser user-data directory: {directory or 'unknown'}{pid}"]
+        if directory and directory.is_dir():
+            for folder in sorted(directory.iterdir()):
+                # New profiles exist before Chromium flushes Preferences.
+                standard = folder.name == "Default" or (
+                    folder.name.startswith("Profile ") and folder.name[8:].isdigit()
+                )
+                if folder.is_dir() and (standard or (folder / "Preferences").is_file()):
+                    lines.append(f"Profile on disk: {folder}")
+        return "\n".join(lines)
 
     async def engine_status(self) -> dict:
         """Return the immutable engine decision without secrets or local paths."""
@@ -1565,13 +1625,14 @@ class AsyncBrowserCore:
             await self.page.keyboard.press(key)
             return f"Pressed: '{key}'"
 
-    async def keyboard_type(self, text: str) -> str:
-        """Type into the focused element without blocking the event loop."""
+    async def keyboard_type(self, text: str, human: bool = False) -> str:
+        """Paste into the focused element; human=True types it key by key, as a person would."""
         async with self._tab_operation():
             if self.page is None:
                 return "Browser not open"
-            await humanize.type_text(self.page, text, self._clipboard_lock)
+            how = await humanize.type_text(self.page, text, self._clipboard_lock, human)
             return f"""Typed: '{text}'
+{_ENTERED[how]}
 
 SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into the correct input box. If the text is NOT visible in the expected location, you may need to click the element first to focus it, then type again."""
 
@@ -1661,9 +1722,9 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
             return f"Clicked element {index + 1}/{count} matching selector: {selector}{where}"
 
     async def type_text_by_selector(
-        self, selector: str, text: str, index: int = 0
+        self, selector: str, text: str, index: int = 0, human: bool = False
     ) -> str:
-        """Focus a stable selector and type through async humanized input."""
+        """Focus a stable selector and paste the text; human=True types it key by key."""
         async with self._tab_operation():
             if self.page is None:
                 return "Browser not open"
@@ -1676,9 +1737,10 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
                     f"Selector matched {count} elements; index {index} is out of range"
                 )
             await locator.nth(index).click(force=True)
-            await humanize.type_text(self.page, text, self._clipboard_lock)
+            how = await humanize.type_text(self.page, text, self._clipboard_lock, human)
             await self.page.wait_for_timeout(1000)
-            return f"Typed text into element {index + 1}/{count} matching selector: {selector}"
+            return (f"Typed text into element {index + 1}/{count} matching selector: {selector}\n"
+                    f"{_ENTERED[how]}")
 
     async def mouse_click(self, x: int, y: int) -> str:
         """Humanize an exact coordinate click without blocking the event loop."""
@@ -2244,6 +2306,7 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
           co browser -t shop cookies save                   # default ~/.co/browser/cookies/shop.json
           co browser -t shop cookies load ~/.co/browser/cookies/shop.json
           co browser cookies --all
+          co browser cookies ls --all --domain linkedin.com --json
 
         Cookies belong to the whole browser, not to one tab; the tab only says
         which site you mean, so its current page decides the default scope.
@@ -2260,6 +2323,12 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
             site = "" if all else self._tab_site(key, tab)
             if action == "ls":
                 found = await self.browser.cookies([site] if site else [])
+                if domain:
+                    # Filter here so subdomains and every path survive, but the
+                    # whole jar never has to fit in one OIP reply (#2887).
+                    scope = domain.lstrip(".")
+                    found = [c for c in found if c["domain"].lstrip(".") == scope
+                             or c["domain"].endswith("." + scope)]
                 return network_log.render_cookies(found, raw=raw, as_json=json)
             if action == "set":
                 if not name:
@@ -2487,6 +2556,7 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
         try:
             await self._operations_idle.wait()
             async with self._lifecycle_lock:
+                attached = self._paid_run is not None and self._paid_run.closable is not self.browser
                 warnings = await self._teardown_unlocked()
         finally:
             async with self._operation_state_lock:
@@ -2494,6 +2564,8 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
                 self._close_complete.set()
         if warnings:
             return "Browser closed with cleanup warnings: " + "; ".join(warnings)
+        if attached:
+            return "Detached from WTF Browser. The app is still open."
         if not was_open:
             # Same words as a client that finds no daemon at all: one state, one sentence.
             return "No browser is open — nothing to close."

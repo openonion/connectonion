@@ -7,13 +7,14 @@ tool call after the Host has selected ``auto``.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ...core.events import before_each_tool
-from ...core.mode import AUTO, FULL_ACCESS, READ_ONLY, mode_id, mode_of, set_mode
+from ...core.mode import ASK_FIRST_DESCRIPTION, AUTO, FULL_ACCESS, READ_ONLY, MODE_NAMES, mode_id, mode_of, set_mode
 from ...project import project_root
 from .approval import matches_permission_pattern
 from .bash_parser import _extract_subcommands, check_bash_chain_permitted, segment_permitted
@@ -227,6 +228,7 @@ _CO_PATH_EFFECTS = {
     ("gcalendar", "update"): ("external_effect", "ask", "updating an event notifies everyone invited to it"),
     ("outlook", "calendar", "update"): ("external_effect", "ask", "updating an event notifies everyone invited to it"),
     ("outlook", "calendar", "teams"): ("external_effect", "ask", "a Teams meeting invites other people"),
+    ("teams", "send"): ("external_effect", "ask", "sending a Teams message requires human approval"),
     ("youtube", "put"): ("publication", "ask", "uploading a video publishes it"),
     ("youtube", "update"): ("publication", "ask", "changing a published video requires human approval"),
     ("gmail", "draft", "send"): ("external_effect", "ask", "sending mail requires human approval"),
@@ -276,6 +278,40 @@ def _is_key_material(word: str) -> bool:
         or name in _CREDENTIAL_FILES
         or name.endswith(_CREDENTIAL_SUFFIXES)
     )
+
+
+# Subcommands that open a secret store: `kubectl get secret`, `gh secret list`,
+# `aws secretsmanager ...`, `vault kv get secret/prod`.
+_SECRET_STORE_VERBS = {"secret", "secrets", "secretsmanager", "credential", "credentials"}
+
+
+def _is_path_shaped(word: str) -> bool:
+    """A word that can name a file: `a/b`, `~/x`, `.env`, `secrets.yaml` — not a sentence."""
+    return not any(c.isspace() for c in word) and (
+        "/" in word or word.startswith(("~", ".")) or re.search(r"\.[A-Za-z0-9]+$", word) is not None
+    )
+
+
+def _reads_credentials(first: str, words: list[str], verbs: set[str]) -> bool:
+    """True if the command opens a credential-shaped value, not if it merely says the word.
+
+    `keys`, `secret` and `credentials` are ordinary English, and the text a
+    browser types or a commit message carries is data (#1494). A bare word
+    counts only where it can name a file — an argument of `cat`, `ls`, `grep`.
+    """
+    if verbs & _SECRET_STORE_VERBS:
+        return True
+    for word in words[1:]:
+        if word.startswith("-"):
+            continue
+        lowered = word.lower()
+        if ".env" in lowered and _is_path_shaped(lowered):
+            return True
+        if first not in _PATH_READING_COMMANDS and not _is_path_shaped(word):
+            continue
+        if _is_key_material(word) or "secret" in lowered or "credential" in lowered:
+            return True
+    return False
 # The read-only commands that open the paths they are given. `basename`,
 # `echo`, `pwd` and friends take strings, not files, and `cd` is here because
 # leaving the workspace makes every later relative path a path outside it.
@@ -342,7 +378,7 @@ def ensure_approval_mode(agent: "Agent") -> str:
 
 
 def set_approval_mode(agent: "Agent", mode: str, source: str = "user") -> str:
-    """Set Read only or Auto; Host transactions remain remote authority."""
+    """Set Ask first or Auto; Host transactions remain remote authority."""
     del source
     canonical = mode_id(mode)
     if canonical not in {READ_ONLY, AUTO}:
@@ -357,13 +393,13 @@ def advertised_mode_state(
     del new_session
     current = mode_of(session or {})
     available = [
-        {"id": READ_ONLY, "name": "Read only"},
-        {"id": AUTO, "name": "Auto", "recommended": True},
+        {"id": READ_ONLY, "name": MODE_NAMES[READ_ONLY], "description": ASK_FIRST_DESCRIPTION},
+        {"id": AUTO, "name": MODE_NAMES[AUTO], "recommended": True},
     ]
     if allow_full_access:
         available.append({
             "id": FULL_ACCESS,
-            "name": "Full access",
+            "name": MODE_NAMES[FULL_ACCESS],
             "dangerous": True,
             "bound": "host-configured",
         })
@@ -382,7 +418,8 @@ def _workspace_path(args: dict) -> Path | None:
         (args.get(key) for key in ("file_path", "path", "target", "filename") if args.get(key)),
         None,
     )
-    return Path(str(raw)).expanduser().resolve(strict=False) if raw is not None else None
+    # os.path.expanduser leaves `~nosuchuser/x` alone; Path.expanduser raises.
+    return Path(os.path.expanduser(str(raw))).resolve(strict=False) if raw is not None else None
 
 
 def _inside_workspace(path: Path, root: Path) -> bool:
@@ -652,9 +689,7 @@ def _classify_single_command(command: str, root: Path | None = None) -> dict:
         return decision("deletion", "ask", "deleting or cancelling through a command requires human approval", "call", requires_human=True)
     if verbs & _INSTALLING_SUBCOMMANDS:
         return decision("code_execution", "ask", "installing a package runs code this policy cannot read", "call", requires_human=True)
-    if first in _SENSITIVE_COMMANDS or any(
-        ".env" in token or "credential" in token or "secret" in token for token in lowered
-    ) or any(_is_key_material(word) for word in words[1:] if not word.startswith("-")):
+    if first in _SENSITIVE_COMMANDS or _reads_credentials(first, words, verbs):
         return decision("credentials", "deny", "credential access is never auto-approved", "call")
     special = _classify_known_multiplexer(first, words)
     if special is not None:
@@ -1126,14 +1161,16 @@ _WHY_AND_INSTEAD = {
         "the policy allows it inside the workspace.",
     ),
     "command": (
-        "nothing classifies it as verification or as read-only, and nothing has "
-        "granted it. `sed` and `awk` land here on purpose: they take a program, "
-        "so they are execution, not reading",
-        "For inspecting a file or output, `head`, `tail`, `cat`, `grep`, `wc`, "
-        "`cut`, `sort`, `uniq` and `jq` all run without a grant, and "
-        "`read_file(limit=, offset=)` is better than any of them. For anything "
-        "else, name the goal rather than trying a different command that does "
-        "the same thing.",
+        "it could not be judged safe: it does not parse, a `find` flag makes it "
+        "delete or execute (-delete, -exec, -execdir, -ok), a file it writes "
+        "depends on a variable or substitution, or it is a chat-channel turn "
+        "and nothing granted it. Ordinary shell commands run without a grant",
+        "Spell the path out literally instead of building it from a variable, "
+        "or search with `find` without those flags. For inspecting a file or "
+        "output, `head`, `tail`, `cat`, `grep`, `wc`, `cut`, `sort`, `uniq` and "
+        "`jq` all run without a grant, and `read_file(limit=, offset=)` is "
+        "better than any of them. For anything else, name the goal rather than "
+        "trying a different command that does the same thing.",
     ),
     "unknown": (
         "the tool is not one the policy knows, so it never runs silently",
@@ -1390,3 +1427,136 @@ def record_approval_policy(agent: "Agent", pending: dict) -> None:
         if entry.get("type") == "tool_call" and (not tool_id or entry.get("tool_id") == tool_id):
             entry["approval_policy"] = dict(result)
             return
+
+
+# ---------------------------------------------------------------------------
+# The three special classes (#2408)
+#
+# Everything else is done and recorded. These five names are what needs the
+# owner: credentials, authority (who may command the agent) and money; an
+# irreversible delete or overwrite; and acting as the owner in the owner's own
+# accounts. Mail from the agent's own mailbox (`co email send`, send_email) is
+# not one of them. Decided by code from the tool and its arguments, so a turn
+# cannot talk an action out of its class.
+# ---------------------------------------------------------------------------
+
+SPECIAL_CLASSES = ("credentials", "authority", "money", "irreversible", "as_owner")
+_SPECIAL_OF_EFFECT = {
+    "credentials": "credentials",
+    "authorization_control": "authority",
+    "payment": "money",
+    "deletion": "irreversible",
+}
+# The owner's own accounts. A method of one of these classes that reaches
+# other people does so in the owner's name.
+_OWNER_ACCOUNT_SENDS = {
+    "Gmail": {"send", "reply"},
+    "Outlook": {"send", "reply"},
+    "Teams": {"send_message"},
+    "GoogleCalendar": {"create_event", "create_meet", "update_event", "delete_event"},
+    "MicrosoftCalendar": {"create_event", "create_teams_meeting", "update_event", "delete_event"},
+}
+_CO_SPECIAL_PATHS = {
+    ("server", "new"): "money",
+    ("server", "create"): "money",
+    ("server", "destroy"): "irreversible",
+    ("server", "delete"): "irreversible",
+    ("transfer",): "money",
+    ("gmail", "send"): "as_owner",
+    ("gmail", "reply"): "as_owner",
+    ("gmail", "draft", "send"): "as_owner",
+    ("outlook", "send"): "as_owner",
+    ("outlook", "reply"): "as_owner",
+    ("teams", "send"): "as_owner",
+    ("gcalendar", "create"): "as_owner",
+    ("gcalendar", "update"): "as_owner",
+    ("gcalendar", "delete"): "as_owner",
+    ("gcalendar", "meet"): "as_owner",
+    ("outlook", "calendar", "create"): "as_owner",
+    ("outlook", "calendar", "update"): "as_owner",
+    ("outlook", "calendar", "delete"): "as_owner",
+    ("outlook", "calendar", "teams"): "as_owner",
+}
+
+
+# Words that run the rest of the line: what they run decides the class.
+_RUNS_THE_REST = {"sudo", "nohup", "time", "nice", "env", "xargs", "exec", "command", "doas"}
+_RUNS_A_STRING = {"bash", "sh", "zsh", "dash", "eval"}
+_PAYMENT_TOOLS = {"pay", "create_payment", "transfer"}
+
+
+def _unwrapped(words: list[str]) -> list[str]:
+    """`sudo timeout 60 env A=1 co server new` is `co server new`."""
+    while words:
+        head = Path(words[0]).name.lower()
+        if "=" in words[0] and not words[0].startswith("-"):
+            words = words[1:]
+        elif head in _RUNS_THE_REST:
+            words = words[1:]
+            while words and words[0].startswith("-"):
+                words = words[1:]
+        elif head == "timeout":
+            words = [w for w in words[1:] if not w.startswith("-")][1:]
+        elif head == "uv" and words[1:2] == ["run"]:
+            words = words[2:]
+        else:
+            return words
+    return words
+
+
+def _special_command(command: str, root: Path | None) -> str | None:
+    """The special class of one shell command, without its pipes and chains."""
+    # An apostrophe in a quoted body ("It's ready") can leave the quotes
+    # unbalanced once the chain parser has rejoined the words, and a command
+    # that cannot be split must not fall out of its class.
+    words = _unwrapped(_command_words(command) or command.split())
+    if not words:
+        return None
+    first = Path(words[0]).name.lower()
+    if first in _RUNS_A_STRING:
+        # The chain parser may already have unquoted the script into words.
+        script = " ".join(words[1:]) if first == "eval" else (
+            " ".join(words[words.index("-c") + 1:]) if "-c" in words[:-1] else "")
+        return special_class("bash", {"command": script}, root=root) if script else None
+    if first == "co" and len(words) > 1:
+        path = tuple(word.lower() for word in words[1:] if not word.startswith("-"))
+        named = next((value for key, value in _CO_SPECIAL_PATHS.items() if path[:len(key)] == key), None)
+        if named:
+            return named
+        if path[:1] == ("keys",):
+            return "credentials"
+    if first == "git":
+        rest = [w for w in words[1:] if not w.startswith("-")]
+        if rest and _git_discards_work(rest[0].lower(), words[words.index(rest[0]) + 1:]):
+            return "irreversible"
+    # A forced push, a deleting refspec (`:branch`) or --prune removes what
+    # the remote held.
+    if first == "git" and "push" in words and any(
+            w in ("-f", "--force", "--force-with-lease", "--mirror", "--delete", "-d", "--prune")
+            or w.startswith(("+", ":")) for w in words):
+        return "irreversible"
+    return _SPECIAL_OF_EFFECT.get(_classify_single_command(" ".join(shlex.quote(w) for w in words), root)["effect_class"])
+
+
+def special_class(tool_name: str, args: dict, owner_class: str | None = None, root: Path | None = None) -> str | None:
+    """Which of #2408's special classes this call is in, or None for everything else.
+
+    `owner_class` names the classes the tool is a method of, e.g. "Gmail":
+    method names like `send` mean nothing on their own.
+    """
+    name = str(tool_name).lower()
+    if any(name in _OWNER_ACCOUNT_SENDS.get(owner, ()) for owner in (owner_class or "").split()):
+        return "as_owner"
+    if name in _PAYMENT_TOOLS:
+        return "money"
+    if name in {"bash", "shell", "run", "run_in_dir", "run_background"}:
+        command = _without_heredoc_body(str(args.get("command", "")))
+        try:
+            subcommands = _extract_subcommands(command)
+        except Exception:
+            subcommands = [(None, command)]
+        found = (_special_command(full, root) for _, full in subcommands)
+        return next((klass for klass in found if klass), None)
+    if name in DELETE_TOOLS and not any(args.get(k) for k in ("file_path", "path", "target", "filename")):
+        return None  # an SDK tool's delete(id): its own records, not files
+    return _SPECIAL_OF_EFFECT.get(evaluate_auto_approve(tool_name, args, root)["effect_class"])

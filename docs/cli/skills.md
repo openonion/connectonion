@@ -1,3 +1,5 @@
+> **Preview 1.9.3rc26.** Shared initialization and repair behavior described below ships in this opt-in preview; stable remains 1.9.2. See [release notes](https://github.com/openonion/connectonion/releases/tag/v1.9.3rc26).
+
 # co skills - Discover & Import Skills
 
 Scan skill files across your AI coding agents (Claude Code, Codex, Cursor, Kiro) and import the ones you want into `~/.co/skills/` so ConnectOnion can use them.
@@ -17,9 +19,18 @@ co skills copy ship-feature --to-project
 # See what's already imported
 co skills list
 
-# Publish ConnectOnion's own skills into Claude Code and Codex
+# Link ConnectOnion's own skills into Claude Code and Codex
 co skills link
+
+# Tell Claude Code and Codex that co exists (co init does this for you)
+co skills index
 ```
+
+The four initialization entry points (`co init`, `co init ./`, `co create`,
+`co setup`) already link bundled skills and refresh the command index. Use the
+standalone commands to repair just one part. The user library defaults to
+`~/.co/skills/`; an explicit process `AGENT_CONFIG_PATH` selects a different
+global directory for discovery, imports, manifests and runtime loading.
 
 ## Why
 
@@ -42,10 +53,13 @@ Skills you've written for one tool (for example Claude Code) are usually stored 
                                                       (now visible to co ai, skills plugin, publishing)
 ```
 
+Publishing is a separate explicit action: `co announce` lists profile skill metadata;
+`publish: true` also includes the skill body and companion files.
+
 ## Which tier travels
 
 `~/.co/skills/` is your library — every project on this machine can use what is in it,
-and none of it leaves the machine. A deploy carries the **project's** `.co/skills/` and
+and the user library is outside the project deployment. A deploy carries the **project's** `.co/skills/` and
 nothing else. That is what the `Deploys` column means:
 
 ```
@@ -133,30 +147,75 @@ The other direction. `discover`/`copy` pull skills **in** from your agent tools;
 
 ```bash
 co skills link
+co skills link --only co-discord
+co skills discover --no-save
 ```
 
+The Discord skill also ships with `co ai`. Use `co copy co-discord` for
+a project copy. For example, a partial listing might look like this.
+
 ```
-                     Linking 5 bundled skill(s)
+                     Linking bundled skills
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┓
 ┃ Skill                          ┃ claude         ┃ codex          ┃
 ┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━┩
 │ browser-workflow-skill-builder │ linked         │ linked         │
 │ co-browser                     │ linked         │ already linked │
+│ co-discord                     │ linked         │ linked         │
 │ co-mail-and-drive              │ linked         │ linked         │
 │ install-connectonion           │ linked         │ linked         │
 │ ship-feature                   │ already linked │ already linked │
 └────────────────────────────────┴────────────────┴────────────────┘
 ```
 
-Targets `~/.claude/skills/` and `~/.codex/skills/`. Safe to re-run — it's how you pick up skills added by a ConnectOnion upgrade.
+Targets `~/.claude/skills/` and `~/.codex/skills/`, but only for a tool that is installed: if `~/.codex` does not exist, Codex is reported as `no .codex, skipped` and nothing is created. Safe to re-run — it's how you pick up skills added by a ConnectOnion upgrade.
 
-**It will not overwrite a directory you own.** If `~/.claude/skills/co-browser/` is a real directory rather than a link, that's your own skill of the same name and it's left alone (reported as `exists, not ours — skipped`). Pass `--force` to replace it.
+**It keeps your own directories and healthy links to another source.** If `~/.claude/skills/co-browser/` is a real directory rather than a link, that's your own skill of the same name and it's left alone (reported as `exists, not ours — skipped`). Dangling links from a removed installation are repaired automatically. Pass `--force` to explicitly replace an existing directory or healthy link.
 
-On macOS and Linux these are symlinks, so a ConnectOnion upgrade updates the skills in place. On Windows, where symlinks need Developer Mode or elevation, the files are copied instead — re-run `co skills link` after upgrading.
+On macOS and Linux these are symlinks, so a ConnectOnion upgrade updates the skills in place. On Windows, where symlinks need Developer Mode or elevation, the files are copied instead. Existing copies are kept on rerun; inspect them before using `co skills link --force`, which also replaces your own same-name directories.
 
 | Option | Description |
 |--------|-------------|
+| `--only NAME` | Link a single bundled skill by exact name. Other links stay unchanged. |
 | `--force` | Replace directories you own (destructive) |
+
+### `co skills index`
+
+A skill is only loaded when the agent already suspects it needs one. Nothing told Codex or Claude Code that `co` exists at all, so "what's open on my Linear board?" went to a browser. `co skills index` writes a short, generated list of every top-level `co` command into the file each tool reads in every session:
+
+| Tool | File | Written when |
+|------|------|--------------|
+| Codex | `~/.codex/AGENTS.md` | `~/.codex` exists |
+| Claude Code | `~/.claude/CLAUDE.md` | `~/.claude` exists |
+
+```bash
+co skills index            # write or refresh the block
+co skills index --remove   # take it out again
+```
+
+The block sits between markers that carry the installed version, and nothing outside them is ever changed:
+
+```markdown
+<!-- co:begin 1.9.2 -->
+## ConnectOnion (`co`) — generated by `co init`; refresh: `co skills index`; remove: `co skills index --remove`
+- You have `co`, the ConnectOnion CLI. Below is every top-level command.
+- For outside services (...), handing work to someone or another machine, or memory: run `co commands` and read `co <cmd> --help` before using a browser or writing a script.
+- Don't look for credentials yourself: run the command; if a key is missing, it says how to add it.
+
+co linear — Linear issues from the terminal, with your personal API key: list, read, search, create, update, comment.
+...
+<!-- co:end -->
+```
+
+It is generated from the CLI itself — one line per visible top-level command, hidden and deprecated ones left out, experimental ones labelled — so it cannot drift from what `co` really has. Subcommands stay in `co <cmd> --help`. About 56 lines, about 1,100 tokens.
+
+Three things keep it current, all through the same function:
+
+- `co init`, `co init ./`, `co create` and `co setup` write it and run `co skills link`; re-running repairs omissions without replacing your own skill directories.
+- Every agent start (`host()`, so `co ai` too) refreshes it when the version stamp differs from the installed version, printing one line per file it changed. When the block is current it only reads the stamp. A server with neither `~/.codex` nor `~/.claude` — `co deploy --to` hosts, Docker, CI — is never touched.
+- `co doctor` reports a missing or stale block under **Skills → Command index**, with `Next: co skills index`.
+
+A file the command created and that holds nothing else is deleted by `--remove`; otherwise only the block goes.
 
 ### `co skills manifest`
 
@@ -187,7 +246,7 @@ co skills manifest --stdout
 - `index.json` — where skills come *from* (source paths across all agent dirs); written by `discover`
 - `agent.json.skills` — what's *in your library*, in the shape publishing needs
 
-When merging into `agent.json`, any prior `signature` / `signer` fields are removed because the content changed and must be re-signed. Each generated skill entry has `publish: false` by default; existing `publish` values are preserved on refresh.
+When merging into `agent.json`, any prior `signature` / `signer` fields are removed because the content changed and must be re-signed. New entries use `publish: false`; refresh preserves existing publish choices, extra per-skill metadata and manually maintained listings whose bodies are outside this library.
 
 **Output shape:**
 ```json
@@ -263,5 +322,12 @@ After `co skills copy`, the `co_ai` skill loader (`cli/co_ai/skills/loader.py::d
 ## See Also
 
 - [co copy](copy.md) — Copy built-in tools/plugins/skills/prompts (different command, similar idea)
-- [Built-in Skills](../useful_skills/) — Skills that ship with ConnectOnion
+- [Skills overview](../features/skills.md) — How skills extend an agent
 - [Skills plugin](../useful_plugins/skills.md) — Runtime auto-discovery
+
+
+In preview 1.9.3rc26, rerunning initialization also refreshes a bundled skill
+symlink into an older installed ConnectOnion package. Personal skill directories
+and links outside installed package layouts are preserved. Missing local profile
+fields receive defaults; invalid skill metadata is kept and reports how to repair
+it. All four entry points share this preparation.

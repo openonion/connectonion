@@ -98,8 +98,26 @@ co auth microsoft --core   # mail, calendar, contacts and people only
 
 Each tool checks its own scope. `OneNote()` or `co onenote` without a
 OneNote scope says so and names `co auth microsoft`, never a bare
-Graph 403. At a university, "blocked by your organisation" usually means IT
-has to approve the OpenOnion app once.
+Graph 403.
+
+### When your organisation needs an administrator to approve
+
+Most companies and universities block employees from approving apps.
+Microsoft then shows "Need admin approval", and `co auth microsoft` prints
+the one link to send to IT:
+
+```
+https://oo.openonion.ai/api/v1/oauth/microsoft/admin-consent
+```
+
+A Global Administrator opens it once and clicks Accept. It approves every
+scope above for the whole organisation, and the page then says "Approved"
+(or Microsoft's reason if not). After that, each person's
+`co auth microsoft` works without asking anyone again. Add
+`?tenant=contoso.com` to send the admin straight to their organisation.
+
+Two organisations (two work accounts) are two sign-ins, one settings file
+each: `co --env-file ~/.co/other.env auth microsoft`.
 
 ---
 
@@ -165,9 +183,9 @@ outlook.reply(email_id, body="Signed copy attached.",
               attachments=["signed.pdf"])              # threaded, same limit as send
 
 # Contacts
-outlook.add_contact("Zhou Yifei", "zhou@example.com")
+outlook.add_contact("Nadia Marsh", "marsh@example.com")
 outlook.list_contacts(max_results=25)
-outlook.search_contacts("yifei")
+outlook.search_contacts("nadia")
 
 # Actions
 outlook.mark_read(email_id)     # Mark email as read

@@ -26,8 +26,8 @@ co outlook read 3 --listing <listing-id> --mark-read
 co outlook send alice@example.com "Hello" "Thanks for the meeting today!"
 
 # Save and find contacts
-co outlook contact add "Zhou Yifei" zhou@example.com
-co outlook contact search yifei
+co outlook contact add "Nadia Marsh" marsh@example.com
+co outlook contact search nadia
 
 # Your calendar
 co outlook calendar today
@@ -37,6 +37,102 @@ co outlook calendar teams "Design review" 2026-09-10T10:00:00Z 2026-09-10T11:00:
 That's the whole surface. Everything below is detail. Every command ends by
 naming the next one — including when its output is piped — so an agent driving
 `co outlook` never has to guess a command name.
+
+## Poll a shared mailbox without writing to it
+
+First have the mailbox owner grant the signed-in user read access in Exchange.
+Use a separate env file if you also use a full account for sending.
+
+```bash
+co auth microsoft --read-only
+co outlook folders --mailbox quotes@example.com --json
+co outlook inbox --mailbox quotes@example.com --folder "Inbox/Quotes" --since 2026-12-10T10:00:00Z --until 2026-12-10T10:10:00Z --json
+co outlook read MESSAGE_ID --mailbox quotes@example.com --json
+co outlook download MESSAGE_ID --mailbox quotes@example.com --dir ./samples
+```
+
+The read-only profile requests `User.Read Mail.Read Mail.Read.Shared offline_access`.
+It declines broader consent. The OpenOnion sign-in service must support the
+`read-only` profile. For a tenant-owned Microsoft Entra public client, enable
+public client flows, grant the same delegated permissions and use the following
+command instead. Sign-in and token refresh go directly to Microsoft.
+
+```bash
+co auth microsoft --read-only --app-id APPLICATION_UUID --tenant DIRECTORY_UUID
+```
+
+Only enter the displayed code for a sign-in you initiated. No client secret is needed.
+Use `co auth microsoft` to replace the reader with full access. The existing
+`--core` option includes write and send permissions.
+
+Use `--folder` alone for your own account. A folder or mailbox selection with
+`--since` follows all pages unless `-n` limits the newest messages. The interval
+includes the start and excludes the end. After processing the complete JSON array
+successfully, use the previous end time as your next start. Overlap a small interval
+and deduplicate by mailbox and immutable `id` to tolerate delayed arrivals.
+The JSON listing includes `folderPath`, `internetMessageId`, `parentFolderId`,
+`webLink` and `hasAttachments` when available. Pass the same mailbox with
+every read and download. Attached messages are saved as MIME `.eml` files.
+Neither shared reads nor JSON reads allow `--mark-read`.
+
+See Microsoft's [delegated mail guide](https://learn.microsoft.com/en-us/graph/outlook-share-messages-folders),
+[immutable IDs](https://learn.microsoft.com/en-us/graph/outlook-immutable-id)
+and [device code sign-in](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code).
+
+## Listen for new mail
+
+`co outlook listen` treats a mailbox like a chat inbox, the same way `co telegram listen` does. It follows
+Microsoft Graph's delta query and writes each new email to `~/.co/inbox/outlook`, where `co outlook receive`
+hands it out as one JSON line. It only reads: it never marks, moves or deletes mail, so a `--read-only`
+sign-in is enough.
+
+```bash
+co outlook listen                         # runs in the background; one listener per computer
+co outlook receive -t 60                  # the next email as JSON; exit 124 if none came
+co outlook reply ID "Thanks, quote attached"   # replies and marks the listened email done
+co outlook done ID                        # handled without a reply
+co outlook ls                             # queued, not yet taken
+co outlook log --since 7d                 # everything the listener has seen
+co outlook check                          # sign-in, mailbox, folders and queue
+```
+
+Each email arrives with the subject and plain-text body in `text`, the sender's address in `sender`, and the
+conversation in `chat`. Ids are immutable ids, so `co outlook read ID` and `co outlook reply ID` keep working
+after a rule moves the email. An email with files names the `co outlook download` command for them.
+
+Settings are environment variables, for example in the project's `.env`:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `CO_OUTLOOK_MAILBOX` | your own mailbox | A shared mailbox, such as `quotes@example.com`. Needs `Mail.Read.Shared`, which `co auth microsoft --read-only` asks for |
+| `CO_OUTLOOK_FOLDERS` | `Inbox` | Comma-separated folder paths, as `co outlook folders` prints them |
+| `CO_OUTLOOK_FROM` | everyone | Only these senders, comma-separated. With it set, Junk Email is read too |
+| `CO_OUTLOOK_EVERY` | `60s` | How often to look: `90`, `90s`, `5m`. Never less than 15 seconds |
+| `CO_OUTLOOK_SINCE` | now | How far back the first listen starts: `7d`, `12h` or a date |
+
+Junk Email is read only with `CO_OUTLOOK_FROM`. A quote request from a new customer often lands there, but
+without a sender list the listener would queue every spam message for your agent to answer.
+
+The listener does not reply on its own. A `host.yaml` handler that answers mail replies in the thread from
+your own mailbox only; a reply as a shared mailbox is yours to send with `co outlook reply`.
+
+## More than one Microsoft account
+
+Connect a second account, for example a mailbox a partner company gave you in its own Microsoft 365 tenant, without signing out of your own:
+
+```bash
+co auth microsoft --add                         # sign in to the second account; your default stays
+co outlook accounts                             # list them; * marks the default
+co outlook --account sam@partner.example inbox  # one command as the second account
+co outlook accounts default sam@partner.example # make it the default from now on
+co outlook accounts remove sam@partner.example  # forget it on this computer
+```
+
+`--account` goes before the command and works for every `co outlook` command, the calendar and contacts included. Without it, commands use the default account.
+
+The default account is the `MICROSOFT_*` record in `~/.co/keys.env`, as before, so nothing changes for one account. Each extra account is a file of its own in `~/.co/microsoft-accounts/`, holding only that account's sign-in, so refreshing one account never touches another. `co outlook accounts default` swaps the two files' records; neither sign-in is lost. The default can't be removed until another account is the default.
+
+For an account that belongs to a separate project, `co --env-file PATH auth microsoft` and `co --env-file PATH outlook inbox` keep it in that project's env file instead.
 
 ## Setup
 
@@ -75,14 +171,14 @@ Contacts start deliberately small: a display name and one email address.
 
 ```bash
 # Create
-co outlook contact add "Zhou Yifei" zhou@example.com
+co outlook contact add "Nadia Marsh" marsh@example.com
 
 # List (25 by default)
 co outlook contact list
 co outlook contact list -n 50
 
 # Find by a case-insensitive name or email substring
-co outlook contact search yifei
+co outlook contact search nadia
 co outlook contact search gmail.com -n 10
 ```
 
@@ -242,6 +338,25 @@ are most likely to want to take back (#1314):
 Next: co outlook scheduled
 ```
 
+**Save as a draft** — `--draft` puts the message in your Outlook Drafts instead
+of sending it, for you to finish and send yourself. It takes `--cc`, `--bcc` and
+`--attach`, needs the same `Mail.ReadWrite` scope, and prints a link that opens
+the draft. `reply --draft` keeps the reply in its thread with To and Cc filled
+in. A draft is never sent, so `--draft` with `--at` is refused (#2729):
+
+```bash
+co outlook send bob@example.com "Intro" "Draft for me to edit" --draft
+co outlook reply 3 "Draft reply" --listing <listing-id> --draft
+co outlook drafts          # unsent drafts, newest first, numbered, with links; scheduled sends are left out
+co outlook send-draft 1               # send draft 1 as it now reads in Outlook
+co outlook send-draft 1 --at +2h      # or schedule it: it moves to co outlook scheduled
+co outlook delete-draft 2             # delete draft 2
+```
+
+`send-draft` and `delete-draft` take numbers only from the last `co outlook
+drafts` listing, and read the message first: anything that is not a draft (a
+received or sent email) is refused rather than sent or deleted.
+
 **Long bodies** — pass `-` as the message to read the body from stdin:
 
 ```bash
@@ -279,7 +394,7 @@ numbered for cancel, with recipient, subject, and local send time:
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┓
 ┃ To                          ┃ Subject                ┃ Sends at     ┃
 ┡━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━┩
-│ tamara.berryman@unsw.edu.au │ RE: Access to the MCIC │ Jul 07 08:00 │
+│ greta.holloway@unsw.edu.au │ RE: Access to the MCIC │ Jul 07 08:00 │
 └─────────────────────────────┴────────────────────────┴──────────────┘
 ```
 
@@ -348,9 +463,9 @@ Or call it directly:
 ```python
 outlook = Outlook()
 outlook.list_inbox(last=10, unread=True)
-outlook.add_contact("Zhou Yifei", "zhou@example.com")
+outlook.add_contact("Nadia Marsh", "marsh@example.com")
 outlook.list_contacts(max_results=25)
-outlook.search_contacts("yifei")
+outlook.search_contacts("nadia")
 outlook.send(
     "alice@example.com", "Report", "See attached.",
     attachments=["report.pdf"],

@@ -59,6 +59,8 @@ def handle_global_init(key: Optional[str] = None) -> None:
     console.print(f"[green]✓ Global configuration: {global_dir / 'keys.env'}[/green]")
     if not authenticated:
         console.print("[yellow]Managed-key setup is incomplete. Run co auth when ready.[/yellow]")
+    from .setup_commands import complete_local_setup
+    complete_local_setup()
     console.print("[dim]For a project, pass its directory explicitly: co init ./[/dim]")
 
 
@@ -344,6 +346,9 @@ def handle_init(ai: Optional[bool], key: Optional[str], template: Optional[str],
     if gi_result:
         files_created.append(gi_result)
 
+    from .setup_commands import complete_local_setup
+    complete_local_setup()
+
     # Success message with Rich formatting
     console.print()
     console.print(f"[bold green]✅ Initialized ConnectOnion in {project_name}[/bold green]")
@@ -352,7 +357,7 @@ def handle_init(ai: Optional[bool], key: Optional[str], template: Optional[str],
     # Show different message based on whether agent.py exists
     if template != 'none' and (Path(current_dir) / "agent.py").exists():
         # Command with syntax highlighting - compact design
-        command = "python agent.py"
+        command = "co host"
         syntax = Syntax(
             command,
             "bash",

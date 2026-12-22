@@ -97,6 +97,13 @@ async def _admin_signature(method, path, scope, receive, route_handlers, *, read
     if err or not sig_valid:
         return False, 401, err or "unauthorized: invalid signature", data
 
+    # A request signed for another agent is refused here, before its
+    # signature is spent: this host's ledger cannot know it was used there (#3565).
+    from .ws_admin import wrong_recipient
+
+    if wrong_recipient(data, route_handlers):
+        return False, 401, "unauthorized: wrong recipient", data
+
     # One signature, one call. Measured before this: a single signature over
     # {timestamp} read /admin/logs, then /admin/sessions, then /admin/logs again
     # — all 200. For its five-minute window a captured admin signature was a

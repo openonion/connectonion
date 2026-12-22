@@ -20,12 +20,12 @@ Left out on purpose:
 """
 
 import re
-from datetime import date, datetime, timezone
+from datetime import date
 
 from .files import Notebook, read_json, state_path
 from .map import needs_review
 
-CATEGORIES = {"people": "people/", "projects": "projects/", "orgs": "orgs/", "skills": "skills/catalog/"}
+CATEGORIES = {"people": "people/", "projects": "projects/", "orgs": "orgs/", "skills": "skills/catalog/", "topics": "knowledge/"}
 RECENT_DAYS = 7
 
 
@@ -51,6 +51,7 @@ def weights(state: dict, excluded: frozenset | set = frozenset()) -> dict:
     weight.update({row.get("record"): row.get("sessions") or 0 for row in state.get("projects", [])})
     weight.update({row.get("record"): len([p for p in row.get("people") or [] if p not in excluded])
                    for row in state.get("orgs", [])})
+    weight.update({row.get('record'): row.get('source_count', 0) for row in state.get('topics', [])})
     return weight
 
 
@@ -109,14 +110,21 @@ def hollow_investigations(root) -> set:
     session, URL or file -- only the coverage note, the page, or the map. That
     is the founders@ page on the owner's notebook.
     """
+    from .tags import once
+    # `co rem status` asked for this three times, each reading every person page and
+    # every run record: 8 s of its 48 on a 1,352-person notebook (#3514).
+    return set(once(root, "hollow_investigations", lambda: _hollow_investigations(root)))
+
+
+def _hollow_investigations(root) -> set:
+    from .service import run_logs
     notebook = Notebook(root)
     hollow = {record for category in ("people", "orgs") for record in notebook.list(category)
               if _stamped_from_nothing(notebook.read(record))}
     from .merge import resolve
     latest = {}
-    for path in state_path(root, "runs").glob("run_*.json"):
-        run = read_json(path, {})
-        if not isinstance(run, dict) or run.get("phase") not in ("investigate", "investigate me"):
+    for run in run_logs(root):
+        if run.get("phase") not in ("investigate", "investigate me"):
             continue
         # A record merged since (#1976) is judged as the page it now lives in.
         record = resolve(root, run.get("record") or "")
@@ -141,19 +149,30 @@ def _stamped_from_nothing(page: str) -> bool:
 def order(root, category: str, today: date | None = None) -> list[dict]:
     if category not in CATEGORIES:
         raise ValueError(category)
-    today = today or datetime.now(timezone.utc).date()
+    from .service import notebook_today
+    from .tags import once
+    today = today or notebook_today(root)
+    # Status and the page build ask for each queue several times; inside one
+    # `tags.held` they get the same answer, each caller its own copy (#3514).
+    rows = once(root, f"queue_order:{category}:{today.isoformat()}", lambda: _order(root, category, today))
+    return [dict(row) for row in rows]
+
+
+def _order(root, category: str, today: date) -> list[dict]:
     prefix = CATEGORIES[category]
     state = read_json(state_path(root, "map.json"), {})
     from .merge import resolve
     # The map may name a record a later merge aliased (#1976): exclude the page it lives in.
     excluded = {resolve(root, record) for record in excluded_people(state) if record} | needs_review(root)
     weight = weights(state, excluded)
+    notebook = Notebook(root)
+    companies = own_orgs(notebook, state.get("owner")) if category == "orgs" else set()
     # An org whose every mapped person is left out is a sender, not an
     # organisation the owner deals with: nothing about it is worth a turn (#2046).
     excluded |= {row.get("record") for row in state.get("orgs", [])
-                 if row.get("people") and not weight.get(row.get("record"))}
+                 if row.get("people") and not weight.get(row.get("record"))
+                 and row.get("record") not in companies}  # our company is written from the owner's work
     hollow = hollow_investigations(root) if category in ("people", "orgs") else set()
-    notebook = Notebook(root)
     entries = notebook.unfinished(prefix.split("/")[0])
     listed = {entry["path"] for entry in entries}
     # A hollow page may have had its Unknowns written over with nothing; it is
@@ -178,7 +197,19 @@ def order(root, category: str, today: date | None = None) -> list[dict]:
     return rows
 
 
-ALL = ("people", "projects", "orgs", "skills")
+def own_orgs(notebook: Notebook, owner: dict | None) -> set:
+    """Own-company pages still need investigation when all their contacts were excluded."""
+    from .investigate import org_domains
+    from .org_map import own_company
+    record = (owner or {}).get("record")
+    page = notebook.read(record) if record and notebook.path(record).is_file() else ""
+    projects = [notebook.read(p) for p in notebook.list("projects")]
+    return {record for record in notebook.list("orgs")
+            if any(own_company(domain, page, projects, (owner or {}).get("addresses", []))
+                   for domain in org_domains(notebook.read(record)))}
+
+
+ALL = ("people", "projects", "orgs", "skills", "topics")
 
 
 def order_all(root) -> list[dict]:
@@ -190,3 +221,41 @@ def order_all(root) -> list[dict]:
     rows = [row for category in ALL for row in order(root, category)]
     rows.sort(key=lambda row: (row["recent"], -row["weight"], -row.get("unknown", 0), row["path"]))
     return rows
+
+
+THROUGHPUT_NIGHTS = 7
+
+
+def nightly_throughput(logs: list[dict], zone) -> int | None:
+    """Investigations the night really completes, as the median of the last nights that ran (#3420).
+
+    A night is the run's local start moved back 12 hours, so 23:00 and 03:00 count as one night. Only
+    nights with any run count: a night the computer slept says nothing about the pace. None when no
+    night has run, so the reader promises nothing rather than a number it made up.
+    """
+    from datetime import datetime, timedelta
+    from statistics import median
+    nights: dict = {}
+    for run in logs:
+        try:
+            started = datetime.fromisoformat(run["started_at"]).astimezone(zone) - timedelta(hours=12)
+        except (KeyError, TypeError, ValueError):
+            continue
+        done = run.get("phase") == "investigate" and run.get("outcome") == "completed"
+        nights[started.date()] = nights.get(started.date(), 0) + done
+    recent = [nights[day] for day in sorted(nights, reverse=True)[:THROUGHPUT_NIGHTS]]
+    return int(median(recent)) if recent else None
+
+
+def positions(root) -> dict[str, int]:
+    """Each queued page's place in the one queue the scheduled round takes from (`order_all`), from 1."""
+    return {row["path"]: place for place, row in enumerate(order_all(root), 1)}
+
+
+def night_pace(root, logs: list[dict]) -> int | None:
+    """The pace the reader and `co rem status` promise by: measured, else the cap the night is set to spend."""
+    from .config import read_config
+    from .service import notebook_zone
+    config = read_config(root)
+    measured = nightly_throughput(logs, notebook_zone(config))
+    return measured if measured is not None else config["limits"].get("investigations_per_night")

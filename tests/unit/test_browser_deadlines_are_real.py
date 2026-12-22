@@ -89,15 +89,28 @@ def quick(monkeypatch):
     monkeypatch.setattr(daemon_module, "DISCONNECT_POLL", 0.02, raising=False)
 
 
+def wait_until_serving(server, seconds=5.0):
+    """Until the daemon takes commands, which is later than its socket file.
+
+    _bind_posix creates the path at bind(), then writes the pid file, then
+    listens; a read verb sent in between is answered "the browser is not open"
+    by the client itself, which reads the pid file before it connects. That was
+    the first of forty commands on a loaded CI runner (run 43309838543). The
+    asyncio server serving is after all three.
+    """
+    deadline = time.monotonic() + seconds
+    while not getattr(server._srv, "is_serving", lambda: False)():
+        assert time.monotonic() < deadline, "the browser daemon never started serving"
+        time.sleep(0.02)
+
+
 def serve(sock: str, monkeypatch) -> tuple:
     monkeypatch.setenv("CO_BROWSER_SOCK", sock)
     server = BrowserDaemon(sock, headless=True)
     server.browser = stalled_core()
     thread = threading.Thread(target=server.serve, daemon=True)
     thread.start()
-    deadline = time.monotonic() + 5
-    while not os.path.exists(sock) and time.monotonic() < deadline:
-        time.sleep(0.02)
+    wait_until_serving(server)
     return server, thread
 
 
@@ -170,6 +183,16 @@ async def test_a_stalled_cookie_store_is_a_timeout_that_names_it(line, quick, mo
     assert "active_requests" not in server.browser._tab_meta.get(None, {})
     ok, url = await asyncio.wait_for(server.dispatch_async(envelope("get_current_url")), 5)
     assert (ok, url) == (True, "https://example.com/")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("verb", ["open_browser", "go_to https://example.com"])
+async def test_timeout_before_wtf_context_exists_names_attachment(verb):
+    server = BrowserDaemon("/tmp/unused.sock", headless=True, engine_mode="onion")
+    code, message = await server._deadline_report(envelope(verb), "test", 120)
+    assert code == 1
+    assert "before WTF Browser opened or attached" in message
+    assert "approval prompt" in message
 
 
 @pytest.mark.asyncio
@@ -541,3 +564,32 @@ def test_a_closed_page_future_is_not_logged_as_never_retrieved():
     daemon_module._quiet_closed_targets(Loop(), other)
 
     assert logged == [other]
+
+
+@pytest.mark.asyncio
+async def test_a_first_run_download_is_named_not_the_page(monkeypatch, quick):
+    # #3183: the first `--engine wtf go_to` spent its 120 s on the one-time
+    # browser download and was reported as "waiting on the page to load".
+    import threading
+
+    monkeypatch.setattr(daemon_module, "OPERATION_TIMEOUT", 0.3, raising=False)
+    release = threading.Event()
+
+    def downloading(mode):
+        release.wait(10)
+        raise RuntimeError("released")
+
+    server = BrowserDaemon("/tmp/unused.sock", headless=True, engine_mode="onion")
+    server.browser = AsyncBrowserCore(headless=True, engine_mode="onion", engine_resolver=downloading)
+    try:
+        code, message = await asyncio.wait_for(
+            server.dispatch_async(json.dumps({"v": 1, "caller": "t", "account": "", "tab": None,
+                                              "line": "go_to https://example.com",
+                                              "engine": "onion"})), 10
+        )
+    finally:
+        release.set()
+
+    assert code == 1
+    assert "still being prepared" in message and "one-time browser download" in message
+    assert "page to load" not in message

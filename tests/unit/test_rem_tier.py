@@ -31,13 +31,15 @@ def model(monkeypatch):
 
     def agent(workspace, prompt, config, stage):   # drives tools: writes the file it is told to
         calls.append(prompt)
-        candidate = re.search(r"NEW file (\S+candidate\.md)", prompt)
+        candidate = re.search(r"page is the file (\S+candidate\.md)", prompt)
         if candidate:
             Path(candidate[1]).write_text(_filled(prompt), encoding="utf-8")
         return _envelope("Wrote the page.")
 
     def plain(workspace, prompt, config, stage):   # no tool loop: all it can do is reply
         calls.append(prompt)
+        if "# Ada Fixture" not in prompt:   # a repair names the file; it cannot edit one
+            return _envelope("I cannot edit files.")
         return _envelope("Here is the page:\n\n```markdown\n" + _filled(prompt) + "\n```")
 
     def broken(workspace, prompt, config, stage):   # neither writes nor replies with a page
@@ -49,6 +51,22 @@ def model(monkeypatch):
                                                                  "broken": broken}[kind])
         return calls
     return use
+
+
+def test_a_model_that_asks_for_a_mail_search_is_still_graded(monkeypatch):
+    # gpt-6-luna on `co rem config set model`, 1.9.2b3: the fixture prompt offers
+    # mail searches, the model wrote one, and the check crashed with
+    # "'FixtureMail' object has no attribute 'list_search'".
+    def searching(workspace, prompt, config, stage):
+        requests = re.search(r"to (\S+search-requests\.json)", prompt)
+        if requests:
+            Path(requests[1]).write_text('["from:ada@lovelace.example", "pilot agreement"]', encoding="utf-8")
+        candidate = re.search(r"page is the file (\S+candidate\.md)", prompt)
+        if candidate:
+            Path(candidate[1]).write_text(_filled(prompt), encoding="utf-8")
+        return _envelope("Wrote the page.")
+    monkeypatch.setattr("connectonion.rem.runner.run_task", searching)
+    assert tier.attempt(default_config(), "agent") == []
 
 
 def test_a_model_that_drives_tools_is_the_agent_tier(model):
@@ -136,3 +154,18 @@ def test_a_reply_wrapped_in_prose_and_a_fence_is_still_the_page():
     page = "# Ada\n\n## Contact\n- Email: a@b.c\n"
     assert tier.page_from_reply(f"Sure.\n\n```markdown\n{page}```") == page
     assert tier.page_from_reply(page) == page
+
+
+def test_capability_fixture_checks_the_requested_model_not_investigation_default(model, monkeypatch):
+    model("agent")
+    from connectonion.rem import runner
+    original = runner.run_task
+    seen = []
+    def capture(workspace, prompt, config, stage):
+        seen.append(config["model"])
+        return original(workspace, prompt, config, stage)
+    monkeypatch.setattr(runner, "run_task", capture)
+    config = default_config()
+    config["model"] = "gpt-fixture-chosen"
+    assert tier.attempt(config, "agent") == []
+    assert seen and set(seen) == {"gpt-fixture-chosen"}

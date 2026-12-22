@@ -7,6 +7,7 @@ from datetime import datetime
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
 from .. import style
@@ -111,6 +112,39 @@ class StageProgress:
     def close(self):
         self._finish()
         self.stage = None
+        if self.bar is not None:
+            self.bar.stop()
+            self.bar = None
+
+
+class FirstRunProgress:
+    """One live counter for the selected page queue; page workers never write to it."""
+
+    LABELS = {"me": "You", "people": "People", "projects": "Projects",
+              "orgs": "Organisations", "skills": "Skills"}
+
+    def __init__(self, totals: dict, stream=None, quiet=False):
+        self.totals = totals
+        self.completed = {kind: 0 for kind in totals}
+        self.total = sum(totals.values())
+        stream = stream or sys.stderr
+        self.bar = (style.progress(_terminal(stream))
+                    if self.total and not quiet and getattr(stream, "isatty", lambda: False)() else None)
+        if self.bar is not None:
+            self.bar.start()
+            self.task = self.bar.add_task("Investigating pages", total=self.total)
+
+    def finish(self, kind: str) -> str:
+        self.completed[kind] += 1
+        done = sum(self.completed.values())
+        parts = [f"{self.LABELS[key]} {self.completed[key]}/{total}"
+                 for key, total in self.totals.items() if total]
+        summary = " · ".join(parts)
+        if self.bar is not None:
+            self.bar.update(self.task, description=summary, completed=done, refresh=True)
+        return f"[{done}/{self.total}] {summary} ·"
+
+    def close(self):
         if self.bar is not None:
             self.bar.stop()
             self.bar = None
@@ -222,7 +256,7 @@ def _init_text(value: dict, failed: bool) -> str:
                    if isinstance(skills, dict) else skill_count)
     skills_created = len(skills.get('created') or []) if isinstance(skills, dict) else 0
     counts = [('People', len(value.get('people') or []), ''),
-              ('Organizations', len(value.get('orgs') or []), ''),
+              ('Organisations', len(value.get('orgs') or []), ''),
               ('Projects', len(value.get('projects') or []), ''),
               ('Skills', skill_names, f" names · {skill_count:,} installed copies"),
               ('New pages', len(value.get('created') or []) + skills_created, '')]
@@ -230,10 +264,14 @@ def _init_text(value: dict, failed: bool) -> str:
 
     def labelled(label, text):
         return label + ' ' * (COLUMN - len(label)) + text
+    scope = ('all available history' if value.get('all_history') else f"{value.get('days', '?')} days")
     title = 'co rem init' + (' — needs attention' if failed else
-                             f" · {value.get('phase', 'unknown')} · {value.get('days', '?')} days")
+                             f" · {value.get('phase', 'unknown')} · {scope}")
     lines = [title, '', *(labelled(label, f"{number:,}".rjust(wide) + tail) for label, number, tail in counts),
              labelled('Detailed map', '.state/map.json in this notebook, or rerun with --json')]
+    if value.get('sessions'):
+        from ...rem.sessions import summary
+        lines.append(summary(value['sessions']))
     for error in value.get('errors') or []:
         source = str(error.get('source', 'source'))
         lines.append(f"  {BROKEN} {source}" + ' ' * max(1, COLUMN - 4 - len(source)) + str(error.get('error', 'unavailable')))
@@ -269,16 +307,63 @@ def _investigation_text(value: dict, failed: bool) -> str:
     return '\n'.join(lines)
 
 
+def _consent_source(name: str, source: dict) -> str:
+    """Describe source access without paths, timestamps or source bodies."""
+    from ...rem.source import KINDS, source_files
+    state = source['state']
+    label = name + ' sessions' if name in KINDS else name
+    if state == 'unsubscribed':
+        state = 'not subscribed'
+    elif state.startswith('connected; read from now on if you approve'):
+        state = 'connected; will be read if approved (automated senders skipped)'
+    elif name in KINDS and state == 'will be read':
+        count = len(source_files({'kind': name, 'root': source['root']}))
+        state = f'{count} found, will be read'
+    scope = f" (project: {source['project']})" if source.get('project') else ''
+    return f'  {label}: {state}{scope}'
+
+
+def _consent_text(value: dict) -> str:
+    """Keep the approval decision on screen; config and JSON retain the details."""
+    if 'changes' in value:
+        return '\n'.join(['Consent changes:', *('  ' + line for line in value['changes'])])
+    route = value['model_receives'].partition(', through ')[2]
+    route = route.replace('(no API key, no OpenOnion server)', '(no API key)')
+    permissions = value['model_permissions'].replace('Investigation and init use ', 'Init/research: ')
+    permissions = permissions.replace(' for local repository and mail archive research; other stages use ',
+                                      '; other stages: ')
+    schedule, limits = value['schedule'], value['limits']
+    background = value['background']
+    if sys.platform == 'darwin':
+        # The full macOS sentence lives in config and JSON; one line keeps the question on screen.
+        background = ('Codex Scheduled/launchd' if value['runner'] == 'codex' else 'launchd on macOS')
+        background += '; keep computer awake. Stop: co rem stop'
+    lines = ['co rem start — source access and schedule', '', 'Sources:',
+             *(_consent_source(name, source) for name, source in value['sources'].items()),
+             f"Model: {value['runner']} · {value['model']} · through {route}",
+             f'Permissions: {permissions}',
+             f"Schedule: {', '.join(schedule['times'])} ({schedule['timezone']})",
+             f"Daily cap: {limits['runner_calls_per_day']} runner calls/day; "
+             f"stop at {limits['quota_floor_percent']}% weekly quota used",
+             f"Background: {background}",
+             'Details: co rem config']
+    return '\n'.join(lines)
+
+
 def render(value, command: str, *, failed: bool = False) -> str:
     """Render readable results without interpreting source text as terminal markup."""
     if isinstance(value, str):
         text = ('Error: ' if failed else '') + value
+    elif command == 'start — source access and schedule' and isinstance(value, dict):
+        text = _consent_text(value)
     elif command == 'init' and isinstance(value, dict):
         text = _init_text(value, failed)
     elif command == 'investigate' and isinstance(value, dict) and 'pages' in value and 'category' in value:
         text = _investigation_text(value, failed)
     else:
         title = 'co rem ' + ('status' if command == 'rem' else command.replace('-', ' '))
+        if command == 'collect' and isinstance(value, dict) and value.get('dry_run') and 'collection' in value:
+            value = {('listed_mail' if k == 'collection' else k): v for k, v in value.items()}
         if command in ('status', 'rem') and isinstance(value, dict):
             value = dict(value)
             if str(value.get('state', '')).startswith('Not started'):
@@ -306,7 +391,7 @@ def guide(next_command) -> str:
     paragraphs = [
         "co rem — map first, investigate next",
         "First run: " + next_command(["init"]) +
-        ". A script (no model) creates People, Organizations, Projects and Skills from templates and "
+        ". A script (no model) creates People, Organisations, Projects and Skills from templates and "
         "source metadata and prints your own page; then, in a terminal, it writes your own page with one "
         "model turn, after saying what it will spend (--no-investigate skips that). It starts no background "
         "work. Then read it with " + next_command(["open"]) + " and keep it current with " +
@@ -332,7 +417,10 @@ def guide(next_command) -> str:
 
 # Why a daily round started no page, in words (the record keeps the code).
 NO_PAGE = {'nothing_unfinished': 'every page is written', 'nothing_new': 'nothing new since the last run',
-           'no_page_fits_budget': 'no page fit what was left of the day\'s calls'}
+           'no_page_fits_budget': 'no page fit what was left of the day\'s calls',
+           'nothing_found': 'no page tried had anything to write from',
+           'refused': 'every page tried was refused; each is tried again within a day',
+           'failed': 'every page tried failed'}
 
 
 def _tokens(*usages) -> str:
@@ -375,6 +463,28 @@ def _pages_line(pages: list, left) -> str:
     return " · ".join(words) + (f" · {left} left" if left is not None else "")
 
 
+def depth_summary(value):
+    """Keep a deepening round's gains and losses visible beside its cost."""
+    columns = ("record", "round", "chars", "quotes", "sources", "insights", "lost quotes", "outcomes", "points")
+    rows = []
+    for row in value["picked"]:
+        rows.append(f"picked {row['record']}: value {row['value']}, recent ×{row['recent']}, "
+                    f"{row['quotes']} quotes, {row['sources']} sources, round {row['rounds'] + 1}")
+    rows.append(" | ".join(columns))
+    for row in value["rounds"]:
+        cells = [row["record"], str(row["round"])]
+        cells += [f"{row[key][0]} -> {row[key][1]}" for key in ("chars", "quotes", "sources")]
+        cells += [str(row["insights"]), str(row["lost_quotes"]),
+                  f"{row['enrich']} / {row['muse']}", f"{row['points']:g}"]
+        rows.append(" | ".join(cells))
+    if not value["rounds"]:
+        rows.append("No pages deepened.")
+    if value["stopped"]:
+        rows.append(f"Stopped: {value['stopped']}")
+    rows.append(f"Left: {value['left']}")
+    return escape("\n".join(rows))
+
+
 def sync_summary(value, spell=lambda arguments: 'co rem ' + ' '.join(arguments)):
     """What `co rem sync` ends on (#2044): a few lines, not the run record.
 
@@ -401,7 +511,25 @@ def sync_summary(value, spell=lambda arguments: 'co rem ' + ' '.join(arguments))
     material = f"{batch.get('items', 0)} items · {changed} page{'' if changed == 1 else 's'} changed"
     if batch.get('outcome') not in ('completed', None):
         material += f" · {str(batch.get('outcome')).replace('_', ' ')}"
+    if batch.get('outcome') in ('completed', 'no_change'):
+        for source, left in batch.get('material_remaining', {}).items():
+            material += f" · {left} left in {source} for next time"
     lines = [rem_look.section('New material', said(material))]
+    if 'collection' in value:
+        backlog = value['collection']
+        waiting = f"{backlog['waiting']} listed mail waiting; unlisted mail and sessions are not counted"
+        if backlog['held']:
+            waiting += f" · {backlog['held']} held (source disabled or unapproved)"
+        lines.append(rem_look.section('Still waiting', said(waiting)))
+    if batch.get('sessions'):
+        from ...rem.sessions import summary
+        lines.append(rem_look.section('Agent sessions', said(summary(batch['sessions']).removeprefix('Agent sessions: '))))
+    failures = batch.get('source_failures') or ([{'source': batch['failed_source'],
+                 'error': batch.get('error') or 'source could not be read'}] if batch.get('failed_source') else [])
+    for name, count in batch.get("dropped_missing", {}).items():
+        lines.append(rem_look.section("Missing mail", said(f"{name}: {count} queued messages dropped as missing")))
+    for failure in failures:
+        lines.append(rem_look.section('Source failed', said(failure['error'])))
     lines += [rem_look.row('Refused', said(f"{row.get('record')}: {(row.get('errors') or ['rejected'])[0]}"[:160]),
                            style.warn(rem_look.BROKEN))
               for row in batch.get('refusals') or [] if isinstance(row, dict)]
@@ -415,15 +543,25 @@ def sync_summary(value, spell=lambda arguments: 'co rem ' + ' '.join(arguments))
             why = value.get('reason') or run.get('reason') or ''
             pages = f"none started; {NO_PAGE.get(why, why or 'see the log')}"
         lines.append(rem_look.section('Pages', said(pages)))
+    if 'depth' in value:
+        depth = value['depth']
+        detail = f"Deepened {len(depth['rounds'])} pages"
+        if depth.get('stopped'):
+            detail += f"; stopped: {depth['stopped']}"
+        lines.append(rem_look.section('Deepening', said(detail)))
     archive = _archive_line(batch.get('mail_archive'))
     if archive:
         lines.append(rem_look.section('Mail archive', said(archive) + ' ' + style.muted(rem_look.RESUMES)))
     lines += _store_lines(batch.get('store'), said, spell)
-    tokens = _tokens(batch.get('usage'), run.get('usage'))
+    tokens = _tokens(batch.get('usage'), run.get('usage'),
+                     (batch.get('sessions_summary') or {}).get('usage'),
+                     (batch.get('translations') or {}).get('usage'),
+                     *(row.get('usage') for row in value.get('same_person') or []),
+                     *(row.get('usage') for row in (value.get('depth') or {}).get('rounds', [])))
     if tokens:
         lines.append(rem_look.section('Tokens', said(tokens)))
     record = run.get('id') or batch.get('id')
-    if record:
+    if record and value.get('record_kept', True):
         lines.append(rem_look.section('Full record', style.command(spell(['logs', record]))))
     outcome = str(value.get('outcome') or batch.get('outcome') or 'unknown').replace('_', ' ')
     title = style.heading('co rem sync') + (' — ' + style.error('needs attention')
@@ -451,14 +589,21 @@ def doctor_board(checks: list) -> str:
     home = str(Path.home())
     names = [DOCTOR_NAMES.get(row['check'], row['check']) for row in checks]
     width = min(26, 4 + max((len(name) for name in names), default=0) + 2)
-    failed = [row for row in checks if not row['ok']]
-    verdict = (style.ok('every check passes') if not failed else
-               style.warn(f"{len(failed)} of {len(checks)} checks need a fix"))
+    # Page findings are the notebook's content, not its setup: 32 of them read as
+    # "32 of 48 checks need a fix" on a machine whose setup was fine (#3864).
+    setup = [row for row in checks if not row.get('page')]
+    failed = [row for row in setup if row['ok'] is False]
+    pages = sum(1 for row in checks if row.get('page'))
+    verdict = (style.ok('setup: every check passes') if not failed else
+               style.warn(f"setup: {len(failed)} of {len(setup)} checks need a fix"))
+    if pages:
+        verdict += ' · ' + style.warn(f"{pages} notebook pages to review")
     lines = [style.heading('co rem doctor') + ' · ' + verdict, '']
     for name, row in zip(names, checks):
-        mark = style.ok(rem_look.FINE) if row['ok'] else style.warn(rem_look.BROKEN)
+        mark = (style.muted('·') if row['ok'] is None else
+                style.ok(rem_look.FINE) if row['ok'] else style.warn(rem_look.BROKEN))
         detail = printable(str(row['detail'])).replace(home, '~')
         lines.append(f"  {mark} {name}" + ' ' * max(1, width - 4 - len(name)) + highlight(detail))
-        if not row['ok'] and row.get('fix'):
+        if row['ok'] is False and row.get('fix'):
             lines.append(' ' * width + style.muted(rem_look.FIX) + ' ' + style.command(row['fix']))
     return '\n'.join([*lines, ''])

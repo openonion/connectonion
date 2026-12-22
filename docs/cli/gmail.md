@@ -90,6 +90,24 @@ cat reply.txt | co gmail reply 18f2c9d0a1b2c3d4 -
 Threaded — the reply goes back on the original conversation. A message of `-`
 reads the body from stdin.
 
+```bash
+co gmail reply 18f2c9d0a1b2c3d4 "Signed copy attached." --cc sam@example.com --attach signed.pdf
+co gmail reply 18f2c9d0a1b2c3d4 "Thanks both" --all
+co gmail reply 18f2c9d0a1b2c3d4 "Draft for review" --draft --attach signed.pdf
+```
+
+- `--cc`, `--bcc` and `--attach/-a` (repeatable) work as on `co gmail send`, and
+  the reply stays in its thread. A missing file exits `1` before anything is sent.
+- `--all` also keeps the original To and Cc. Your own addresses are dropped, and
+  so is anyone listed twice.
+- `--draft` saves the reply unsent, in the same thread (threadId, `In-Reply-To`,
+  `References`), and prints its draft id. Gmail saves the reply with all its
+  attachments in one draft. If a local attachment fails validation, the command
+  exits before creating the draft. `co gmail draft attach`, `review` and
+  `send` then work on it, and it stays in the thread.
+- There is no `--at`. Gmail's API has no scheduled send, so until the
+  server-side hold (#934) exists, `--draft` is how you hold a reply before it goes.
+
 ### `co gmail draft` — Build and review an unsent message
 
 The draft workflow is the safe path when attachments or Drive files are
@@ -216,6 +234,56 @@ co gmail search "subject:meeting after:2026/07/01" -n 25
 ```
 
 Search results use the same full-ID and `--listing` rules as the inbox.
+
+### `co gmail contact` — Google contacts (experimental)
+
+Experimental: not yet tested against a real Google account. Please report
+problems as a [GitHub issue](https://github.com/openonion/connectonion/issues).
+The same three verbs as `co outlook contact`:
+
+```bash
+co gmail contact list -n 50              # saved contacts
+co gmail contact search nadia            # saved contacts, then people you wrote to
+co gmail contact add "Nadia Marsh" marsh@example.com
+```
+
+Most people keep few saved contacts, but Gmail remembers everyone they wrote to
+as an "other contact". `search` looks in both and shows which one each row
+came from (`"source": "saved"` or `"other"` with `--json`). `add` leaves an
+address that is already a saved contact as it is, so running it twice never
+makes a duplicate.
+
+`list` and `search` need the `contacts` or `contacts.readonly` permission,
+`search` reads other contacts only when `contacts.other.readonly` was granted,
+and `add` needs `contacts`. A login without them says so and names
+`co auth google` to grant them.
+
+## Scheduled send
+
+```bash
+co gmail send alice@example.com "Quote" "Attached." --attach quote.pdf --at +12h
+co gmail send alice@example.com "Morning" "See you at 10." --at 2026-12-23T22:00:00Z
+co gmail scheduled              # what is waiting, with its id and state
+co gmail cancel <id>            # take one back before it goes
+```
+
+Gmail's API has no scheduled send, so `--at` does not hand the message to
+Gmail. co builds the message at once (attachments are read and checked then)
+and keeps it in `~/.co/gmail-scheduled/`, readable only by you. A background
+sender on this computer sends it when it is due and exits when nothing is left.
+
+- **The computer is asleep or off at that time:** the email goes out the next
+  time the sender runs, late. After a restart nothing runs until you use
+  `co gmail scheduled` (or schedule another), which starts the sender again.
+- **Gmail is signed in as another account by then:** it is not sent, and
+  `co gmail scheduled` says so.
+- **A send fails** (network, quota, expired token): it is retried, up to five
+  tries, then shown as not sent with the reason.
+- **The sender stopped in the middle of a send:** the email is shown as "may
+  have been sent" and is never sent a second time. Check `co gmail sent`.
+
+`--at` takes `+30m`, `+2h`, or a UTC ISO time with a zone, like Outlook's.
+Replies have no `--at`; `co gmail reply --draft` is the way to hold one.
 
 ## Piping
 

@@ -130,6 +130,8 @@ def start_server(
     full_access_turns: int = 100,
     agent_factory=None,
     invite_code: str = None,
+    launch: bool = True,
+    listen: list | None = None,
 ):
     """Start AI coding agent web server.
 
@@ -185,7 +187,7 @@ def start_server(
         create = agent
 
     # Open chat URL after agent successfully starts (2 second delay)
-    if addr_data:
+    if addr_data and launch:
 
         def open_chat_delayed():
             time.sleep(2)
@@ -194,13 +196,18 @@ def start_server(
 
     # The first-party browser speaks OIP over /ws. Native Codex and Claude Code
     # delegation stay inside the Agent as provider adapters.
-    trust = "careful"
+    # The level is the one .co/host.yaml names, as for `co host`; careful only
+    # when the file says nothing (#3564). Passing "careful" here outranked the
+    # file, so a host.yaml that said `trust: strict` was ignored by `co ai`.
+    # An invite code still needs a TrustAgent to carry it, built at that level.
+    trust = None
     if invite_code is not None:
         from ...network.trust import TrustAgent
 
-        trust = TrustAgent("careful", invite_code=invite_code, co_dir=co_dir)
+        level = config.get("trust") or "careful"
+        trust = TrustAgent(level, invite_code=invite_code, co_dir=co_dir)
     if agent_factory is None:
-        host(create, port=port, trust=trust, co_dir=co_dir, rem_root=Path.home() / ".co/rem")
+        host(create, port=port, trust=trust, co_dir=co_dir, listen=listen)
         return
 
     from ...network.host.session import SessionStorage
@@ -212,13 +219,24 @@ def start_server(
     storage = SessionStorage(co_dir / "session_results.jsonl")
     storage.reconcile_interrupted()
 
-    def session_agent():
+    from . import native_host
+    from ...environment import global_config_dir
+
+    def session_agent(session_id=None):
         # Every hosted conversation still gets its own Agent (#1874); the
         # watch store is the one thing they share, so a watch registered in
         # one turn is visible to the runtime that calls the session back.
-        created = create()
+        if session_id and session_id.startswith("bot-"):
+            factory = native_host.host_agent_factory(Path.cwd(), co_dir, rem_root=session_agent.rem_root)
+            created = configured(factory(session_id))
+        else:
+            created = create()
         created._watch_store = store
         return created
+
+    session_agent.bot_engine_restricted = lambda: native_host.configured_restriction(co_dir) is not None
+    session_agent.per_session = True
+    session_agent.rem_root = global_config_dir() / 'rem'
 
     def run_watch_turn(event):
         record = storage.get(event["session_id"])
@@ -244,11 +262,10 @@ def start_server(
     runtime = SessionWatchRuntime(store, storage, run_watch_turn)
 
     async def start_watches():
-        runtime.start()
+        runtime.start()   # handoffs we sent are watched by host() itself (#2453)
 
     async def stop_watches():
         runtime.stop()
 
-    host(session_agent, port=port, trust=trust, co_dir=co_dir,
-         rem_root=Path.home() / ".co/rem",
+    host(session_agent, port=port, trust=trust, co_dir=co_dir, listen=listen,
          on_agent_startup=start_watches, on_agent_shutdown=stop_watches)

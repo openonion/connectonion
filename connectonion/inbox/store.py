@@ -3,7 +3,7 @@ Purpose: One directory per chat platform where every inbound message becomes a f
 LLM-Note:
   Dependencies: imports from [dataclasses, json, os, re, subprocess, sys, time, pathlib, environment.py, cli/browser_agent/transport.py (the singleton lock)] | imported by [inbox/feishu.py, inbox/consumer.py, cli/commands/listen_commands.py] | tested by [tests/unit/test_inbox_store.py]
   Data flow: provider → Inbox.deliver(Message) → one line appended to received.jsonl + one file in new/ | consumer → Inbox.receive() → rename new/X → cur/X → Message | reply → Inbox.record_sent() → one line in sent.jsonl, cur/X removed
-  State/Effects: creates ~/.co/inbox/<provider>/ (or $CO_INBOX_HOME/<provider>) mode 0700 with received.jsonl, sent.jsonl, done.jsonl, tmp/, new/, cur/, bad/, log, listen.lock | every write is an append or an atomic rename | received.jsonl is never rewritten or truncated
+  State/Effects: creates ~/.co/inbox/<provider>/ (or $CO_INBOX_HOME/<provider>) mode 0700 with received.jsonl, sent.jsonl, done.jsonl, tmp/, new/, cur/, bad/, log, listen.lock, listen.pid | every write is an append or an atomic rename | received.jsonl is never rewritten or truncated
   Integration: exposes Message, Inbox | the directory is the interface: `ls new/` is the unread count, `tail -f received.jsonl` is a live view, `mv new/X cur/X` is a claim | receive() starts a listener when none is running, the gpg-agent convention
   Performance: deliver() is two small writes; receive() polls new/ four times a second; lookup() and already_replied() scan a JSONL file linearly, which is fine for the sizes one bot sees
   Errors: a torn last line in received.jsonl is skipped, never raised | a rename lost to another consumer moves on to the next file | a queue file that is not a message is set aside in bad/ with a log line | the listener lock is held by the kernel, so a dead listener holds nothing
@@ -106,6 +106,30 @@ def _sync_directory(path: Path) -> None:
             os.close(fd)
 
 
+REPLY_PREVIEW = 120
+
+
+VERBS = {"reaction": "reacting to", "edit": "editing"}
+
+
+def reply_line(quoted, kind: str = "text") -> str:
+    """What a reply answers, in one line next to its text (#3226).
+
+    "Yes please" and "the first one" mean nothing without the message they
+    quote. The reference was always in `quoted`, but an agent reads `text`, so
+    it guessed: on 2026-11-17 a reply about one video was taken for another.
+    Empty for a message that quotes nothing, so its line is unchanged.
+    """
+    if not isinstance(quoted, dict) or not quoted.get("id"):
+        return ""
+    who = "you" if quoted.get("from_me") else (str(quoted.get("sender") or "").split("@")[0] or "someone")
+    text = " ".join(str(quoted.get("text") or "").split())
+    if len(text) > REPLY_PREVIEW:
+        text = text[:REPLY_PREVIEW - 1] + "…"
+    shown = f'"{text}"' if text else f'({quoted.get("kind") or "message"})'
+    return f"↩ {VERBS.get(kind, 'replying to')} {who}: {shown} (id {quoted['id']})"
+
+
 @dataclass
 class Message:
     """One inbound message. Identical fields on every provider.
@@ -149,6 +173,22 @@ class Message:
     # and no media knows the difference between "a photo arrived" and "a photo
     # arrived and here it is" -- and, when there is an error, why.
     media: Optional[dict] = None
+    # Provider references to original attachments; no downloads or raw payload.
+    attachments: Optional[list] = None
+    # Explicit provider ID types, when available, alongside canonical sender.
+    sender_ids: Optional[dict] = None
+    # Arrived as group history shared when the account joined, not live
+    # (#2853): recorded, never queued, never answered.
+    history: bool = False
+    # Discord snowflakes alone never tell a DM from a group or server.
+    chat_type: Optional[str] = None
+    # The text is a voice note's transcript, not typed (#1861): an agent
+    # quoting it back should know the person spoke it.
+    transcribed: bool = False
+    # Structured facts about a source that is not a chat (GitHub: repo,
+    # number, kind, action, url), so a consumer can route on them without
+    # parsing text. Absent on chat messages, whose line stays as it was.
+    event: Optional[dict] = None
 
     def to_dict(self, *, raw: bool = False) -> dict:
         record = {
@@ -158,13 +198,27 @@ class Message:
             "sender": self.sender,
             "sender_name": self.sender_name,
             "text": self.text,
+            # Right after the text it explains; absent when nothing is quoted (#3226).
+            **({"reply_to": line} if (line := reply_line(self.quoted, self.kind)) else {}),
             "kind": self.kind,
             "quoted": self.quoted,
             "mentioned": self.mentioned,
             "at": self.at,
         }
+        if self.chat_type:
+            record["chat_type"] = self.chat_type
         if self.media is not None:
             record["media"] = self.media
+        if self.attachments:
+            record["attachments"] = self.attachments
+        if self.sender_ids:
+            record["sender_ids"] = self.sender_ids
+        if self.history:
+            record["history"] = True
+        if self.transcribed:
+            record["transcribed"] = True
+        if self.event is not None:
+            record["event"] = self.event
         if raw and self.raw is not None:
             record["raw"] = self.raw
         return record
@@ -193,6 +247,12 @@ class Message:
             quoted=record.get("quoted") if isinstance(record.get("quoted"), dict) else None,
             sender_name=str(record.get("sender_name") or ""),
             media=record.get("media") if isinstance(record.get("media"), dict) else None,
+            attachments=record.get("attachments") if isinstance(record.get("attachments"), list) else None,
+            sender_ids=record.get("sender_ids") if isinstance(record.get("sender_ids"), dict) else None,
+            history=record.get("history") is True,
+            chat_type=record.get("chat_type"),
+            transcribed=record.get("transcribed") is True,
+            event=record.get("event") if isinstance(record.get("event"), dict) else None,
         )
 
 
@@ -234,6 +294,7 @@ class Inbox:
         self.bad = self.root / "bad"
         self.logfile = self.root / "log"
         self.lock = self.root / "listen.lock"
+        self.pidfile = self.root / "listen.pid"
         for directory in (self.root, self.tmp, self.new, self.cur, self.bad):
             directory.mkdir(parents=True, exist_ok=True)
         # Messages are private. Whoever can read the home directory can read
@@ -270,6 +331,8 @@ class Inbox:
             if self._queued(message.id) or self.already_replied(message.id):
                 return False
             original = self.lookup(message.id)
+            if original is not None and original.history:
+                return False  # Archived messages intentionally have no queue file.
             if original is not None:
                 message = original
             self.log(f"re-queued {message.id}: logged earlier but never queued")
@@ -463,6 +526,55 @@ class Inbox:
             record["media"] = media  # {kind, path, size}: what went with the caption (#1856)
         self._append(self.sent, json.dumps(record, ensure_ascii=False, separators=(",", ":")))
 
+    @_serialized
+    def record_conversation_history(self, incoming: list, outgoing: list) -> tuple[int, int]:
+        """Archive both directions under the same lock as live delivery, leaving the queue alone."""
+        if not incoming and not outgoing:
+            return 0, 0
+        known = self._history_ids(incoming)
+        return self._archive(self.received, incoming, known), self._archive(self.own, outgoing, known)
+
+    def _history_ids(self, incoming: list) -> set:
+        # Preserve the append-only log. Only a matching provider ID and chat
+        # can confirm a legacy row whose original delivery had no chat type.
+        candidates = {(m.id, m.chat) for m in incoming if m.chat_type == "direct"}
+        legacy = set()
+        known = self._ids_in(self.own)
+        for row in self._records(self.received):
+            known.add(str(row.get("id")))
+            key = str(row.get("id")), str(row.get("chat"))
+            if row.get("chat_type") in (None, "", "unknown") and key in candidates:
+                legacy.add(key)
+        if legacy:
+            path = self.root / "confirmed-direct.jsonl"
+            legacy.difference_update(self.confirmed_direct(self.root))
+            if legacy:
+                self._append(path, "\n".join(json.dumps({"id": mid, "chat": chat}) for mid, chat in sorted(legacy)))
+        # sent.jsonl holds receipts, not searchable messages. _ours deduplicates them.
+        return known
+
+    def _archive(self, path: Path, rows: list, known: set) -> int:
+        lines = []
+        for message in rows:
+            if message.id in known:
+                continue
+            message.history = True
+            lines.append(message.to_json())
+            known.add(message.id)
+        if lines:
+            self._append(path, "\n".join(lines))
+        return len(lines)
+
+    def record_history(self, messages: list) -> int:
+        """Lines in received.jsonl and nothing in the queue: what happened
+        before we were here is read, never answered. Ids the log already has
+        are skipped; returns how many were new."""
+        known = {record.get("id") for record in self._records(self.received)}
+        fresh = [m for m in messages if m.id not in known]
+        for message in fresh:
+            self._append(self.received, message.to_json())
+        return len(fresh)
+
     def record_own(self, message: Message) -> None:
         """One line in own.jsonl: a message the account owner sent themselves."""
         self._append(self.own, message.to_json())
@@ -552,6 +664,11 @@ class Inbox:
         turns.sort(key=lambda turn: str(turn.get("at", "")))
         return turns[max(0, len(turns) - count):]
 
+    @staticmethod
+    def confirmed_direct(root: Path) -> set:
+        return {(r["id"], r["chat"]) for r in Inbox._records(root / "confirmed-direct.jsonl")
+                if isinstance(r.get("id"), str) and isinstance(r.get("chat"), str)}
+
     def chats(self) -> list[dict]:
         """Every conversation this inbox has seen, busiest last.
 
@@ -563,6 +680,7 @@ class Inbox:
         was last heard from, and when.
         """
         seen = {}
+        confirmed = self.confirmed_direct(self.root) if self.provider == "discord" else set()
         for record in self._records(self.received):
             chat = record.get("chat")
             if not chat:
@@ -570,8 +688,17 @@ class Inbox:
             row = seen.setdefault(chat, {
                 "chat": chat, "messages": 0, "mentioned": 0,
                 "last_sender": "", "last_sender_name": "", "last_text": "", "last_at": "",
-                "group": str(chat).endswith("@g.us") or str(chat).startswith("oc_"),
+                # iMessage says so itself: chat_type, and ";+;" in a group's chat.guid.
+                "group": str(chat).endswith("@g.us") or str(chat).startswith("oc_")
+                or ";+;" in str(chat) or record.get("chat_type") == "group",
             })
+            if self.provider == "discord":
+                kind = record.get("chat_type")
+                if not kind or kind == "unknown":
+                    key = (str(record.get("id")), chat)
+                    kind = "direct" if key in confirmed else row.get("chat_type", "unknown")
+                row["chat_type"] = kind
+                row["group"] = kind in ("group-dm", "server")
             row["messages"] += 1
             if record.get("mentioned"):
                 row["mentioned"] += 1
@@ -584,7 +711,8 @@ class Inbox:
         return sorted(seen.values(), key=lambda row: row["last_at"])
 
     def history(self, chat: Optional[str] = None, sender: Optional[str] = None,
-                since: Optional[str] = None, last: Optional[int] = None) -> list[dict]:
+                since: Optional[str] = None, last: Optional[int] = None,
+                ours: bool = False) -> list[dict]:
         """Received records, narrowed. Oldest first; `last` keeps the recent end.
 
         Which end a cap keeps is not a detail — a conversation is read backwards
@@ -601,9 +729,22 @@ class Inbox:
             if since and str(record.get("at", "")) < since:
                 continue
             rows.append(record)
+        if ours and not sender:
+            rows = sorted(rows + self._ours(chat, since), key=lambda r: str(r.get("at", "")))
         if last is not None and last >= 0:
             rows = rows[max(0, len(rows) - last):]
         return rows
+
+    def _ours(self, chat: Optional[str], since: Optional[str]) -> list[dict]:
+        """What this account said, marked `from_me` (#3001): own.jsonl, then
+        sends from sent.jsonl that own.jsonl does not already echo. A failed
+        send was never said."""
+        rows = [{**r, "from_me": True} for r in self._records(self.own)]
+        echoed = {r.get("id") for r in rows}
+        rows += [{**r, "from_me": True} for r in self._records(self.sent)
+                 if r.get("ok", True) and r.get("id") not in echoed]
+        return [r for r in rows if (not chat or r.get("chat") == chat)
+                and not (since and str(r.get("at", "")) < since)]
 
     def recent_records(self, path: Path, count: int = 5) -> list[dict]:
         """The last `count` well-formed records from a JSONL file. A missing
@@ -617,8 +758,11 @@ class Inbox:
     # The kernel holds the lock, not the file. flock(2) (msvcrt.locking on
     # Windows) is released when the holder exits, SIGKILL and reboot
     # included, so a listener that died holds nothing and a pid the OS has
-    # since reused is not a phantom. The pid inside the file is for people
-    # (`check` prints it) and is never what decides whether a listener runs.
+    # since reused is not a phantom. The pid lives in listen.pid, for people
+    # (`check` prints it), and is never what decides whether a listener runs.
+    # It is not written inside listen.lock: on Windows the locked byte makes
+    # that file unreadable to every other process, so `check` and `consume`
+    # crashed with PermissionError while a listener ran.
     # The bare-pid scheme this replaced failed in both directions: the file
     # existed empty for an instant before the pid was written, so a second
     # starter read "" and unlinked the winner's lock (two listeners, every
@@ -632,14 +776,27 @@ class Inbox:
 
     # The listen flags a replacement listener carries over (#1882). Only these:
     # the record is a file, and nothing else in it may become argv.
-    LISTEN_FLAGS = ("--raw",)
+    LISTEN_FLAGS = ("--raw", "--transcribe")
 
     def record_listener(self, version: str, flags=()) -> None:
+        # `prefix` is the environment this listener imports co from. A
+        # listener started from another install (a separate venv) never sees
+        # an upgrade here, so `check` may promise a self-restart only when the
+        # prefixes match (#3897). sys.prefix, not the interpreter path: two
+        # venvs on one Python share the interpreter a symlink resolves to.
         payload = {"pid": os.getpid(), "version": version, "started_at": _now_iso(),
+                   "prefix": sys.prefix,
                    "flags": [f for f in flags if f in self.LISTEN_FLAGS]}
         staged = self.listener_file.with_suffix(".json.partial")
         staged.write_text(json.dumps(payload), encoding="utf-8")
         staged.replace(self.listener_file)
+
+    def _listener_record(self) -> dict:
+        try:
+            record = json.loads(self.listener_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return record if isinstance(record, dict) else {}
 
     def listener_flags(self) -> list:
         """The flags the last listener was started with, whatever became of it."""
@@ -658,6 +815,32 @@ class Inbox:
         except (OSError, ValueError):
             return None
         return record.get("version") if isinstance(record, dict) and record.get("pid") == pid else None
+
+    def listener_prefix(self, pid) -> Optional[str]:
+        """The environment `pid` imports co from, or None when it did not say (#3897)."""
+        record = self._listener_record()
+        prefix = record.get("prefix") if record.get("pid") == pid else None
+        return prefix if isinstance(prefix, str) and prefix else None
+
+    def listener_started_at(self, pid) -> Optional[float]:
+        """When `pid` started listening, as a timestamp, or None if unknown."""
+        record = self._listener_record()
+        if record.get("pid") != pid:
+            return None
+        try:
+            return datetime.fromisoformat(str(record.get("started_at"))).timestamp()
+        except ValueError:
+            return None
+
+    def last_received_at(self) -> Optional[float]:
+        """When the last message reached received.jsonl, or None if none ever did.
+
+        received.jsonl is append-only, so its mtime is the last delivery.
+        """
+        try:
+            return self.received.stat().st_mtime
+        except OSError:
+            return None
 
     @property
     def connection(self) -> Path:
@@ -691,17 +874,17 @@ class Inbox:
         return state if isinstance(state, dict) else {}
 
     def listener_pid(self) -> Optional[int]:
-        """The pid in listen.lock if a process holds the lock, else None."""
-        try:
-            text = self.lock.read_text(encoding="utf-8").strip()
-        except FileNotFoundError:
-            return None
-        if not _held(self.lock):
+        """The listener's pid if a process holds listen.lock, else None."""
+        if not self.lock.exists() or not _held(self.lock):
             return None
         try:
-            return int(text)
-        except ValueError:
-            return -1  # held, but the holder has not written its pid yet
+            return int(self.pidfile.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            pass
+        # A listener from before 1.9.6rc24 wrote its pid into listen.lock, not
+        # listen.pid; listener.json names it on every release since #1859.
+        record = self._listener_record()
+        return record["pid"] if isinstance(record.get("pid"), int) else -1  # -1: held, pid not yet written
 
     def hold_lock(self) -> bool:
         """Claim the listener role for this process. False if another
@@ -711,10 +894,9 @@ class Inbox:
         handle = acquire_singleton_lock(str(self.lock))
         if handle is None:
             return False
-        handle.seek(0)
-        handle.truncate()
-        handle.write(f"{os.getpid()}\n")
-        handle.flush()
+        staged = self.pidfile.with_suffix(".pid.partial")
+        staged.write_text(f"{os.getpid()}\n", encoding="utf-8")
+        staged.replace(self.pidfile)
         self._lock_handle = handle
         return True
 
@@ -752,7 +934,9 @@ class Inbox:
         # With the flags the operator last started it with: a replacement that
         # came back without --raw stopped the raw archive silently (#1882).
         argv += [self.provider, "listen", *self.listener_flags()]
-        env = dict(os.environ, CO_INBOX_HOME=str(self.root.parent))
+        # UTF-8 into the log: on Windows the child's stdout would otherwise be
+        # the ANSI code page, and the 👀/✍️ lines read back as "�o?�,?".
+        env = dict(os.environ, CO_INBOX_HOME=str(self.root.parent), PYTHONIOENCODING="utf-8")
         # In the inbox directory: `-m` puts the working directory first on
         # sys.path, and started from inside a connectonion checkout the
         # listener ran the checkout instead of the installed package (#1878).

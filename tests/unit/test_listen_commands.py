@@ -431,6 +431,23 @@ def test_consume_pipes_the_message_through_a_command_and_replies_with_its_stdout
     assert (box.root / "chats" / "oc_s").is_dir()
 
 
+def test_consume_speaks_utf8_with_its_command_whatever_the_locale(box, fake, monkeypatch):
+    # On Windows the locale encoding is cp1252: a UTF-8 reply came back as
+    # "â€¢", and a Chinese message could not even be written to stdin.
+    import locale
+
+    monkeypatch.setattr(locale, "getencoding", lambda: "cp1252")
+    monkeypatch.setattr(Inbox, "ensure_listener", lambda self, **_: 1)
+    deliver(box, i="om_u", chat="oc_u", text="你好")
+    command = [sys.executable, "-c",
+               "import json,sys; m=json.loads(sys.stdin.buffer.read().decode('utf-8')); "
+               "sys.stdout.buffer.write(('• ' + m['text']).encode('utf-8'))"]
+
+    listen_commands.handle_consume("feishu", command, once=True)
+
+    assert fake.sent == [("oc_u", "• 你好", "om_u")]
+
+
 def test_consume_marks_before_running_the_command_not_after(box, fake, monkeypatch):
     # In `consume` the command *is* the answering, and it can take minutes.
     # Marking after it would light up for the instant before the reply lands,
@@ -554,6 +571,22 @@ def test_check_reports_listener_and_unread_when_configured(box, fake, capsys):
     assert exit_.value.code == 3
     out = capsys.readouterr().out
     assert "feishu configured" in out and "no listener running" in out and "1 unread" in out
+
+
+def test_check_names_a_split_delivery_found_by_history(box, fake, capsys):
+    """#2690: another client on the same app_id takes some events. Recovery
+    writes what it found; `check` is where a person looks for it."""
+    deliver(box)
+    (box.root / "missed-live.txt").write_text(
+        "2026-10-26T00:00:00Z message om_1 reached the bot but not this listener — "
+        "another client may be connected with this app_id\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit):
+        listen_commands.handle_check("feishu")
+
+    captured = capsys.readouterr()
+    assert "message om_1 reached the bot but not this listener" in captured.err
+    assert "another client" in captured.err
 
 
 class TestCheckDoesNotClaimTheNetwork:
@@ -704,3 +737,34 @@ def test_ls_skips_malformed_queue_files_without_claiming_valid_messages(box, cap
     assert 'om_1\toc_a' in capsys.readouterr().out
     assert box.receive(0).id == 'om_1'
     assert (box.bad / '1-torn').exists()
+
+
+def test_no_reply_consumer_keeps_stdout_local_and_completes(box, fake, monkeypatch, capsys):
+    # --no-reply: the command's answer is printed here, never sent, and the
+    # chat is not marked as being answered (#2147).
+    monkeypatch.setattr(Inbox, "ensure_listener", lambda self, **_: 1)
+    deliver(box, i="om_local")
+    capsys.readouterr()
+    listen_commands.handle_consume("feishu", [sys.executable, "-c", "print('task queued')"],
+                                   once=True, no_reply=True)
+    assert "task queued" in capsys.readouterr().out
+    assert fake.sent == [] and fake.order == []
+    assert "om_local" in box.completed.read_text()
+
+
+def test_no_reply_consumer_failure_keeps_message_for_retry(box, fake, monkeypatch):
+    monkeypatch.setattr(Inbox, "ensure_listener", lambda self, **_: 1)
+    deliver(box, i="om_retry")
+    listen_commands.handle_consume("feishu", [sys.executable, "-c", "import sys; sys.exit(1)"],
+                                   once=True, no_reply=True)
+    assert fake.sent == []
+    assert _taken(box) == ["om_retry"]
+
+
+def test_a_read_only_provider_never_replies_even_without_the_flag(box, fake, monkeypatch, capsys):
+    monkeypatch.setattr(Inbox, "ensure_listener", lambda self, **_: 1)
+    fake.read_only = True
+    deliver(box, i="om_ro")
+    listen_commands.handle_consume("feishu", [sys.executable, "-c", "print('would have replied')"], once=True)
+    assert fake.sent == [] and fake.order == []
+    assert "would have replied" in capsys.readouterr().out

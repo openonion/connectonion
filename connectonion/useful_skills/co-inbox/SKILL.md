@@ -1,6 +1,6 @@
 ---
 name: co-inbox
-description: Drive `co feishu` / `co lark` — a chat bot as a directory of files. Use when an agent must receive messages from a Feishu or Lark group, reply to them, or run a command per message. Covers setup by QR, the nine verbs, the queue's guarantees, and every exit code.
+description: Drive `co feishu` / `co lark` — a chat bot as a directory of files. Use when an agent must receive messages from a Feishu or Lark group, reply to them, or run a command per message. Covers setup by QR, the nine verbs, finding a person or group by email, phone or name, the queue's guarantees, and every exit code.
 ---
 
 # The inbox
@@ -12,9 +12,13 @@ read them. Nothing here knows what an agent is.
 a clean hour, and `consume` runs commands whose own failures it reports on
 stderr while continuing.
 
-`co discord …` takes the same verbs for a Discord bot (`DISCORD_BOT_TOKEN`,
-Message Content intent on). Its ids are Discord's message ids and its chat is
-the channel id. See docs/cli/discord.md.
+For Discord DMs, inbox search and server administration, use the **co-discord** skill.
+Check the inbox identity with `co discord check` before sending.
+Inbox send and reply act immediately and can use a linked personal account.
+Use `co discord setup` and `co discord server list` for bot administration.
+Follow `co discord --help` to channel, member, role and invite management.
+Bot changes including edit, delete and react preview until `--yes`. Check
+the target and confirm the result with a fresh read. See docs/cli/discord.md.
 
 `co slack …` (experimental) takes the same verbs for a Slack app over Socket
 Mode (`SLACK_APP_TOKEN` xapp- and `SLACK_BOT_TOKEN` xoxb-). Its ids are
@@ -22,6 +26,21 @@ Mode (`SLACK_APP_TOKEN` xapp- and `SLACK_BOT_TOKEN` xoxb-). Its ids are
 message's thread. `co auth slack` sets it up; `co slack channels | history |
 thread | search` read the workspace directly (the co-slack skill). See
 docs/cli/slack.md.
+
+`co github …` (experimental, never writes to GitHub) is a read-only inbox:
+`co github watch OWNER/REPO` names a repository, and the listener polls its
+issues, pull requests, comments and reviews through `gh`'s own login. It has
+`listen`, `receive`, `done`, `ls`, `chats`, `log`, `check` and `consume`, and
+no send, reply, edit, delete or react; `consume` prints your command's stdout
+locally instead of posting it. Each record carries an `event` object (repo,
+number, kind, action, url). `co github issues | pulls | issue` read through
+`gh` directly. See docs/cli/github.md.
+
+`co imessage …` (experimental, macOS only) takes the same verbs for iMessage on
+the Mac co runs on: it reads `~/Library/Messages/chat.db` read-only (Full Disk
+Access) and sends through the Messages app as the owner's own Apple ID. Its ids
+are message guids, its chat is the chat guid (quote it: it has semicolons), and
+group messages arrive with `mentioned: false`. See docs/cli/imessage.md.
 
 ## Which command
 
@@ -35,10 +54,20 @@ docs/cli/slack.md.
 | answer a message you took | `co feishu reply <id> "text"` |
 | decide not to answer one | `co feishu done <id>` |
 | send without being asked | `co feishu send <chat> "text"` |
+| **send to a person or group by email, phone or name** | `co feishu send alex@example.com "text"` |
+| **find a person's id by email or phone** | `co feishu lookup <email or +phone>` |
+| **list every group the bot is in, with names** | `co feishu groups` |
+| **save a name for a person or chat** | `co feishu contacts add Alex <email, +phone or id>` |
 | **fix something you already said** | `co feishu edit <id> "text"` |
 | **take back something you said** | `co feishu delete <id>` |
 | **acknowledge a message without a reply** | `co feishu react <id> 👍` |
 | **start a group with people (WhatsApp)** | `co whatsapp group create "<name>" <phone>…` |
+| **check a new number, save a name (WhatsApp)** | `co whatsapp lookup +61…`, then `co whatsapp contacts add <jid> --name "<name>"`; send to the name |
+| **send to a WhatsApp group by its name** | `co whatsapp group ls --search <text>`, then `co whatsapp send "<group name>" "text"` |
+| **@mention someone so WhatsApp notifies them** | `co whatsapp send <group> "text" --mention <phone or saved name>` (also on `reply`) |
+| **fetch a photo or file again, or one too large on arrival (WhatsApp)** | `co whatsapp download <id>` (streams files up to 2 GB) |
+| **read voice notes as text (WhatsApp)** | `co whatsapp listen --transcribe` (each note costs credits) |
+| **link WhatsApp when the phone's owner is not at this screen** | `co whatsapp listen --phone +61…`, then send them the 8-character code; a QR changes every ~20 s |
 | see what is waiting | `co feishu ls` |
 | **find out which conversations exist** | `co feishu chats` |
 | **read one conversation back** | `co feishu log --chat <id>` |
@@ -76,8 +105,34 @@ co whatsapp log --sender "Eric Fu"          # by name or by id
 ```
 
 A filtered `log` answers from the record and stops; `-f` tails the whole inbox.
+With `--chat` or `--since` it includes what this account said there, marked
+`"from_me": true`, so you can see what you already replied.
 `-n` keeps the **most recent** N, because a conversation is read backwards from
 its last turn.
+
+### Finding a person or a group on Feishu and Lark
+
+On `co feishu` and `co lark`, `send` takes whoever you were told to message,
+not only an `oc_…` chat id:
+
+```bash
+co lark send alex@example.com "Hello"      # an email: sent directly, no extra scope
+co lark send +61412345678 "Hello"          # a phone: looked up first (+country code outside China)
+co lark send "Ops Room" "Deploy done"      # a group the bot is in, by its exact name
+co lark send on_7c6d "Hello"               # a person's id: the `sender` of any message in the log
+co lark contacts add Alex alex@example.com # then: co lark send Alex "Hello"
+```
+
+`co lark groups` lists every group the bot is in with its name, from Lark
+itself; `chats` only knows where messages arrived. So "reply to the last
+message in the ops group" is `co lark groups` → `co lark log --chat <id> -n 1`
+→ `co lark reply <that id> "…"`. `co lark lookup <email or phone>` prints the
+person's id. Two scopes may be missing on an older bot:
+`contact:user.id:readonly` (phone lookups) and `im:chat:readonly` (groups, and
+sending by group name). The refusal names the scope and prints the one link
+that grants it; approve it and run the same command again. A name or phone
+that matches nobody, or two groups with one name, is refused before anything
+is sent.
 
 ## The 80%
 
@@ -177,9 +232,18 @@ reply. Somebody quoting a line and writing "this one is wrong" gives you three
 words and a pronoun; the quote is the noun.
 
 ```json
+"text": "this one is wrong",
+"reply_to": "↩ replying to you: \"deploy 41 is live\" (id om_7a1c)",
 "quoted": {"id":"om_7a1c","sender":"on_9d4e","text":"deploy 41 is live",
            "kind":"text","from_me":true}
 ```
+
+**Check the reply target before you act on a short reply.** "Yes please", "the
+first one" and "no, test it yourself" mean nothing on their own. `reply_to`
+sits right after `text` in `receive`, `log` and `consume` and says which
+message it is (`you` when it is one of yours), so read the two together.
+A WhatsApp reaction or edit gets the same line (`↩ reacting to`, `↩ editing`).
+A message that quotes nothing has no `reply_to` and is unchanged.
 
 `from_me` is the field that changes what you do. **Replying to the bot and
 replying to somebody else in the same group are different events**, and
@@ -360,7 +424,8 @@ the bot already exists and is already in the groups you need,
 `co auth feishu --app-id cli_…` authorizes that one instead, keeping its groups
 and permissions — a freshly created application is in no group at all.
 
-`listen` additionally needs the SDK, and says so: `pip install lark-oapi`.
+`listen` uses the Feishu SDK (`lark-oapi`), which ships with connectonion. An
+environment that lost it says so, with the command that reinstalls connectonion.
 
 ## What this does not do
 

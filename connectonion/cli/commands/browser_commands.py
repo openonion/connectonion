@@ -9,6 +9,7 @@ LLM-Note:
   Errors: no-args / bad -t → prints usage to stderr, exit 2 | daemon errors come back as ERR[ <code>] → stderr + the mirrored exit code (0 ok · 1 failure · 2 usage · 3 unknown tab or no browser open · 4 tab busy)
 """
 
+import os
 import shlex
 import sys
 
@@ -27,7 +28,8 @@ USAGE = (
     "  co browser -t TAB network requests|request <n>|har start|har stop [FILE]   what the tab sent; HAR\n"
     "  co browser -t TAB cookies [set|clear|save|load] [--all] [--raw]   the tab's site cookies\n"
     "  co browser import [--domain SITE] [--dry-run]   carry Chrome's logins (cookies) into this browser\n"
-    "  co browser status                        open or not, engine, last command, the tab board\n"
+    "  co browser history [--days N] [--json]     read local Chrome visits; no browser or network\n"
+    "  co browser status                        browser state, engine, profile directory, PID, last command, tabs\n"
     "  co browser close                         close the browser and stop the daemon\n"
     "  co browser install-onion                  install the onionwright driver (--engine wtf does this for you)\n"
     "  co browser help                          list every browser function\n"
@@ -36,6 +38,8 @@ USAGE = (
     "One task = one tab. Solo use needs no -t at all. Running several agents on this\n"
     "browser? Each opens its own tab once, adds -t <name> to EVERY command (including\n"
     "a quoted task), and closes it when finished. The browser stays open until `close`.\n"
+    "Tabs run their commands at the same time. They share one clipboard, so a paste\n"
+    "waits for another tab's paste; `co browser status` shows what is running now.\n"
     "\n"
     "Contention: if another agent is mid-task on the shared main tab, your bare command\n"
     "fails with exit 4 and tells you who has it and what to run instead — agents discover\n"
@@ -187,25 +191,26 @@ def handle_browser(args, headless: bool = False, engine_mode: str = "auto") -> i
         args = [*args[:-1], sys.stdin.read()]
     if engine_mode == "onion" and _starts_a_session(args):
         # Before the spend, not in the receipt. The Airbnb round of 2026-09-12
-        # ran an authenticated host dashboard on the paid engine for 40 minutes,
+        # ran an authenticated host Control Center on the paid engine for 40 minutes,
         # then finished the same work on the free one with the logins intact —
         # nothing anywhere had said which engine was about to bill (#1510).
         print(
             "⏱  The WTF Browser bills for the session this starts.\n"
+            "   If WTF Browser is already open, check its window for the connection approval prompt.\n"
             "   A site you are already logged into rarely needs it:  "
             "co browser --engine system <verb>",
             file=sys.stderr,
         )
-    if engine_mode == "onion":
+    if engine_mode == "onion" and os.environ.get("CO_BROWSER_DAEMON_PID") is None:
         failure = _ensure_paid_client()
         if failure is not None:
             print(failure, file=sys.stderr)
             return 1
     code = send(shlex.join(args), headless=headless, tab=tab, engine_mode=engine_mode)
-    from .command_tips import tips_enabled
-    if code == 0 and tips_enabled():
-        # Not gated on a terminal: an agent captures stdout, and it is the
-        # reader this tip exists for. stderr keeps stdout pure data.
+    from .command_tips import success_tips_enabled
+    if code == 0 and success_tips_enabled():
+        # Not gated on a terminal (except on Windows, #3113): an agent captures
+        # stdout, and it is the reader this tip exists for. stderr keeps stdout pure data.
         tip = f"💡 {_next_tip()}"
         if sys.stderr.isatty():
             tip = f"\033[2m{tip}\033[0m"

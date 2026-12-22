@@ -1,5 +1,7 @@
+import re
 import json
 
+import pytest
 import yaml
 from typer.testing import CliRunner
 
@@ -274,6 +276,8 @@ def test_only_changed_skill_pages_retain_instruction_excerpts(tmp_path, monkeypa
     assert instruction_context(root, identifier)['excerpt'] == 'Check the actual output artifact.'
 
 
+# Parsing and snapshotting the full megabyte-sized record is part of this test.
+@pytest.mark.timeout(180)
 def test_large_retained_output_is_searchable_without_growing_the_page_or_losing_text(tmp_path, monkeypatch):
     import re
     from pathlib import Path
@@ -401,3 +405,70 @@ def test_unchanged_or_failed_skill_turn_keeps_no_record_bodies(tmp_path, monkeyp
         investigate_skill_page(root, record, [])
     assert not (root / '.state/skill-records').exists()
     assert not list((root / '.state/evidence').glob('skill-*'))
+
+
+def test_run_evidence_is_a_run_log_not_a_note(tmp_path):
+    """Every real notebook's notes/ held only these generated reports and maps,
+    so the reader's Notes held nothing the owner or AI wrote (2026-10-08)."""
+    logs = tmp_path / 'evals'
+    summaries(logs)
+    root = tmp_path / 'rem'
+    n = Notebook(root)
+    record = 'skills/catalog/example.md'
+    n.stub_skill(record, 'example', '/source/SKILL.md')
+    result = investigate_skill_runs(root, record, [logs])
+    assert result['report'].startswith('logs/skill-runs-')
+    assert '](../../logs/skill-runs-' in n.read(record)
+
+
+def test_a_model_that_mangles_the_run_evidence_block_is_healed_after_its_turn(tmp_path, monkeypatch):
+    """Of 158 skill pages after a real first run, 38 had the block's markers
+    unbalanced or its heading gone: the model edits the page after the
+    collector writes the block (journal, job-followup, lark-openapi-explorer)."""
+    import connectonion.rem.runner as runner
+    from connectonion.rem.skill_runs import investigate_skill_page
+    logs = tmp_path / 'evals'
+    summaries(logs)
+    root = tmp_path / 'rem'
+    source = tmp_path / 'SKILL.md'
+    source.write_text('---\nname: example\n---\nDo the task.')
+    record = 'skills/catalog/example.md'
+    n = Notebook(root)
+    n.stub_skill(record, 'example', str(source))
+    start, end = '<!-- rem-skill-runs:start -->', '<!-- rem-skill-runs:end -->'
+    mangles = [lambda page: page.replace(start, ''),
+               lambda page: re.sub(re.escape(start) + '.*?' + re.escape(end),
+                                   start + '\n- The model restated the counts. [9]\n' + end, page, flags=re.S),
+               lambda page: re.sub('## Run evidence.*?' + re.escape(end), start, page, flags=re.S)]
+    for mangle in mangles:
+        def review(notebook, items, config, **kwargs):
+            notebook.write(record, mangle(notebook.read(record)))
+            return {'changed': [], 'usage': {}}
+        monkeypatch.setattr(runner, 'run_stage', review)
+        investigate_skill_page(root, record, [logs])
+        page = n.read(record)
+        assert page.count(start) == page.count(end) == page.count('## Run evidence\n') == 1, page
+        assert 'The model restated' not in page
+        assert page.index(start) < page.index('## Run evidence') < page.index(end) < page.index('Investigation:')
+
+
+def test_finishing_a_skill_page_inside_next_does_not_wait_on_its_own_lock(tmp_path, monkeypatch):
+    """#3128: `co rem next` holds the maintenance lock while it finishes the page it investigated. A skill page
+    retained its cited instructions by taking that lock again, waited on itself for the whole 10-minute deadline,
+    and five calls in a row came back with nothing (2026-11-17 to 19, a newly mapped skill page at job 200)."""
+    import hashlib
+    from connectonion.rem import investigate, native_round, refusals, skill_runs
+    from connectonion.rem.files import maintenance_lock
+    monkeypatch.setattr(skill_runs, 'WRITE_WAIT_SECONDS', 0.5)  # the self-wait fails fast instead of in ten minutes
+    monkeypatch.setattr(investigate, 'record_result', lambda *args, **kwargs: None)
+    monkeypatch.setattr(refusals, 'forget_refusal', lambda *args, **kwargs: None)
+    text = 'Inspect the actual artifact before claiming success.'
+    source = 'skill-source:' + hashlib.sha256(text.encode()).hexdigest()[:16]
+    Notebook(tmp_path).write('skills/catalog/example.md', f'# example\n\n## Insight\nChecks its work. [1]\n\n## Sources\n- [1] {source}\n')
+    cursor = {'job_index': 3, 'current': {'record': 'skills/catalog/example.md', 'searched': [], 'changed': ['skills/catalog/example.md'],
+                                          'repository_items': [], 'session_items': [], 'refused_sources': [],
+                                          'skill_items': [{'source': source, 'text': text}]}}
+    with maintenance_lock(tmp_path, wait=1):
+        native_round._finish_investigation(tmp_path, cursor)
+    assert cursor['current'] is None and cursor['job_index'] == 4
+    assert skill_runs.instruction_context(tmp_path, source)['excerpt'] == text

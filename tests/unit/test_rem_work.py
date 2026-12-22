@@ -1,0 +1,126 @@
+import base64
+import json
+import pytest
+from connectonion.rem import work, task_records
+from connectonion.rem.config import prepare
+from connectonion.rem.files import RemError
+
+
+def test_work_only_controls_owner_tasks(tmp_path):
+    prepare(tmp_path)
+    action = dict(action="create", key="a"*32, title="Test one")
+    row = work.command(tmp_path, action)
+    assert work.command(tmp_path, action) == row
+    assert work.rows(tmp_path) == [row]
+    for verb, done in [("finish", True), ("reopen", False)]:
+        assert work.command(tmp_path, dict(action=verb, task=row["id"]))["done"] is done
+    other = task_records.create(tmp_path, "unrelated")
+    with pytest.raises(RemError):
+        work.command(tmp_path, dict(action="finish", task=other["id"]))
+
+
+def test_chat_files(tmp_path):
+    data = base64.b64encode(b"test content").decode()
+    for name in ("../file", ".env", "a/b", "test\nfile"):
+        with pytest.raises(RemError):
+            work.with_files(tmp_path, "hello", json.dumps([dict(name=name, data=data)]))
+    prompt = work.with_files(tmp_path, "hello", json.dumps([dict(name="notes.txt", data=data)]))
+    assert work.display(prompt) == "hello\n📎 notes.txt"
+    assert next(tmp_path.rglob("notes.txt")).read_bytes() == b"test content"
+
+
+def test_signed_work_requires_admin(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from connectonion.network.host.ws_router import rem
+    monkeypatch.setattr("connectonion.rem.reader.owner_changed", lambda root: None)
+    prepare(tmp_path)
+    replies = []
+    async def capture(frame):
+        replies.append(frame)
+    routes = dict(rem_root=tmp_path, trust_agent=SimpleNamespace(is_admin=lambda address: address=="owner"))
+    for who in ("guest", "owner"):
+        conn = dict(authenticated=True, signed_commands=True, agent_address=who)
+        msg = dict(request_id="1",type="REM_WORK",action="create",key="c"*32,title="Review plan")
+        asyncio.run(rem.handle_rem_answer(msg, capture, conn, routes))
+        assert replies[-1]["ok"] == (who=="owner")
+        assert len(work.rows(tmp_path)) == int(who=="owner")
+
+
+def test_handoff_is_bound_to_one_record(tmp_path):
+    from connectonion.rem import bots
+    from connectonion.rem.files import Notebook
+    prepare(tmp_path)
+    bots.provision(tmp_path)
+    Notebook(tmp_path).write("people/ada.md", "# Ada")
+    calls = []
+    request = dict(action="compose", key="b"*32, title="Review", bot="bots/research",
+                   refs='["people/ada.md"]', planned="2026-12-21T15:00", notes="Include evidence")
+    def submit(sid, prompt):
+        calls.append((sid, prompt))
+        return True
+    for _ in range(2):
+        result = work.command(tmp_path, request, submit)
+        assert result["sent"] and result["bot"] == request["bot"]
+    assert len(calls) == 1 and calls[0][0] == "bot-research"
+    assert all(v in calls[0][1] for v in ("Review", result["id"], "people/ada.md", request["notes"], request["planned"]))
+    assert task_records.read(tmp_path, result["id"])["about"] == ["people/ada.md"]
+    with pytest.raises(RemError):
+        work.command(tmp_path, dict(request, bot="bots/code"), submit)
+    with pytest.raises(RemError):
+        work.command(tmp_path, dict(request, key="c"*32, refs='["../private"]'), submit)
+    assert len(calls) == 1
+
+
+def test_failed_handoff_not_resent(tmp_path):
+    from connectonion.rem import bots
+    prepare(tmp_path)
+    bots.provision(tmp_path)
+    request = dict(action="compose", key="d"*32, title="Test", bot="bots/code")
+    assert not work.command(tmp_path, request, lambda *_: False)["sent"]
+    assert not work.command(tmp_path, request, lambda *_: pytest.fail())["sent"]
+    assert not work.rows(tmp_path)[0]["sent"]
+
+
+def test_short_maintenance_does_not_lose_task(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from connectonion.rem.files import maintenance_lock
+    prepare(tmp_path)
+    started = Event()
+
+    def create():
+        started.set()
+        return work.command(tmp_path, dict(action="create", key="c" * 32, title="Check"))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with maintenance_lock(tmp_path):
+            result = pool.submit(create)
+            assert started.wait(2)
+            assert not result.done()
+        assert result.result(timeout=5)["title"] == "Check"
+
+
+def test_same_title_receipts_preserve_distinct_creation_keys(tmp_path):
+    from connectonion.rem import bots, reader_api
+
+    prepare(tmp_path)
+    bots.provision(tmp_path)
+    sent = []
+
+    def deliver(session, prompt):
+        sent.append(session)
+        return True
+
+    first = dict(action="compose", key="a"*32, title="Weekly report", bot="bots/research")
+    second = dict(first, key="b"*32)
+    work.command(tmp_path, first, deliver)  # The response never reaches this phone.
+    work.command(tmp_path, second, deliver)
+    rows = reader_api.read(tmp_path, "todo", {}, remote=True)["personal"]
+    assert len(rows) == 2
+    by_key = {row["request_key"]: row["id"] for row in rows}
+    assert by_key[first["key"]] != by_key[second["key"]]
+    replay = work.command(tmp_path, first, deliver)
+    assert replay["request_key"] == first["key"]
+    assert replay["id"] == by_key[first["key"]]
+    assert sent == ["bot-research", "bot-research"]

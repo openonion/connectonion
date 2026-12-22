@@ -2,24 +2,37 @@
 Purpose: Send emails via OpenOnion API using agent's authenticated email address
 LLM-Note:
   Dependencies: imports from [os, json, yaml, requests, pathlib, typing, dotenv, credentials, project] | imported by [__init__.py, useful_tools/__init__.py] | tested by [tests/unit/test_email_functions.py, tests/test_real_email.py]
-  Data flow: Agent calls send_email(to, subject, message) → preserves environment precedence and fills missing values from project-root .env then ~/.co/keys.env → validates the selected ambient token against the canonical project identity → validates email format → POST to /api/v1/email/send → returns {success, message_id, from, error}
+  Data flow: Agent calls send_email(to, subject, message) → preserves environment precedence and fills missing values from project-root .env then ~/.co/keys.env → validates the selected ambient token against the canonical project identity → validates email format → wraps a plain-text body (no HTML tags) as escaped <p>/<br> HTML → POST to /api/v1/email/send → returns {success, message_id, from, error}
   State/Effects: reads canonical credential files and loads missing values into the process environment | makes one HTTP POST only after credential validation | no local state persistence
   Integration: exposes send_email(to, subject, message) → returns dict | used as agent tool function | requires prior 'co auth' to set OPENONION_API_KEY and AGENT_EMAIL | API endpoint: POST /api/v1/email/send with Bearer token
   Performance: canonical project-root lookup plus at most two dotenv reads | one HTTP request per email | no caching | synchronous (blocks on network)
   Errors: returns {success: False, error: str} for missing/mismatched credentials, invalid email format, and API failures | credential errors are redacted and non-retryable | HTTP errors caught and wrapped
 """
 
+import html
 import os
+import re
 import uuid
 from pathlib import Path
 from typing import Dict, Optional
+from decimal import Decimal, InvalidOperation
 
 import requests
 import yaml
 
+from ..address import agent_email
 from ..backend import backend_url
 from ..credentials import AmbientCredentialError, require_ambient_api_key
 from ..project import project_co_dir, project_root
+
+
+_HTML_TAG = re.compile(r"</?[a-zA-Z][^>]*>")
+
+
+def _plain_text_as_html(text: str) -> str:
+    """Blank lines become paragraphs and single newlines <br>, after escaping."""
+    paragraphs = re.split(r"\n\s*\n", html.escape(text).strip())
+    return "\n".join("<p>" + p.replace("\n", "<br>\n") + "</p>" for p in paragraphs)
 
 
 def send_email(
@@ -28,10 +41,13 @@ def send_email(
     message: str,
     idempotency_key: Optional[str] = None,
     from_address: Optional[str] = None,
+    max_cost_usd: float = 0,
+    attachments: Optional[list[str]] = None,
 ) -> Dict:
     """Send an email using the agent's email address.
 
     Args:
+        attachments: Local paths (at most 100 files and 20 MiB total).
         to: Recipient email address
         subject: Email subject line
         message: Email body (plain text or HTML)
@@ -41,6 +57,9 @@ def send_email(
         from_address: Send as one of this account's owned addresses instead of
             the default. The server verifies ownership and answers 403 for an
             address this account does not hold.
+        max_cost_usd: Maximum USD charge for this email. Defaults to 0 (included
+            monthly sends only). Use 0.003 to authorize PAYG after the allowance.
+            Reuse the original key and exact payload on an uncertain send.
 
     Returns:
         dict: Success status and details
@@ -53,6 +72,13 @@ def send_email(
             - retryable (bool): Whether retrying this key is currently safe
     """
     send_key = idempotency_key or str(uuid.uuid4())
+    try:
+        budget=Decimal(str(max_cost_usd))
+        if not budget.is_finite() or not Decimal('0')<=budget<=Decimal('1') or budget!=budget.quantize(Decimal('.00000001')):
+            raise ValueError('Invalid budget')
+    except (InvalidOperation,ValueError):
+        return {'success':False,'error':'Maximum send cost must be 0–1 USD with at most eight decimal places.',
+                'request_id':send_key,'idempotency_key':send_key,'retryable':False,'code':'invalid_send_budget'}
     from ..environment import load_environment
     load_environment()
 
@@ -92,18 +118,29 @@ def send_email(
     payload = {
         "to": to,
         "subject": subject,
-        # The body goes as-is. A local `is_html = "<" in message and ">" in
-        # message` used to be computed here and thrown away — the payload has no
-        # html field to put it in — while the header claimed the function
-        # "detects HTML vs plain text". Whether a body renders as HTML is the
-        # backend's decision, and nothing here influences it.
-        "body": message
+        # The mail service sends every body as HTML and takes no text/plain
+        # part, so plain text arrived as one paragraph (#2395).
+        "body": message if _HTML_TAG.search(message) else _plain_text_as_html(message)
     }
     if from_address:
         payload["from_address"] = from_address
+    if budget:
+        payload['max_cost_usd']=format(budget,'.8f')
+
+    if attachments:
+        from .email_attachments import encode_attachments
+        try:
+            payload["attachments"] = encode_attachments(attachments)
+        except (OSError, ValueError) as exc:
+            return {"success": False, "error": str(exc), "retryable": False,
+                    "request_id": send_key, "idempotency_key": send_key}
 
     # Send email via backend API
-    endpoint = f"{backend_url()}/api/v1/email/send"
+    endpoint = (
+        f"{backend_url()}/api/v1/email/send-with-attachments"
+        if attachments
+        else f"{backend_url()}/api/v1/email/send"
+    )
 
     headers = {
         "Authorization": f"Bearer {token}",
@@ -117,7 +154,7 @@ def send_email(
             endpoint,
             json=payload,
             headers=headers,
-            timeout=10
+            timeout=40
         )
 
         if response.status_code == 200:
@@ -128,6 +165,7 @@ def send_email(
                 "from": data.get("from", from_email),
                 "request_id": data.get("request_id", _response_header(response, "X-Request-ID", send_key)),
                 "idempotency_key": data.get("idempotency_key", send_key),
+                **({'charged_usd':data['charged_usd']} if 'charged_usd' in data else {}),
             }
         elif response.status_code == 429:
             error_msg, request_id, returned_key, retryable = _email_error(
@@ -139,6 +177,7 @@ def send_email(
                 "request_id": request_id,
                 "idempotency_key": returned_key,
                 "retryable": retryable,
+                **_send_error_details(response),
             }
         elif response.status_code == 401:
             _, request_id, returned_key, retryable = _email_error(
@@ -150,6 +189,7 @@ def send_email(
                 "request_id": request_id,
                 "idempotency_key": returned_key,
                 "retryable": retryable,
+                **_send_error_details(response),
             }
         else:
             # The backend answers errors in JSON; the gateway in front of it
@@ -173,6 +213,7 @@ def send_email(
                 "request_id": request_id,
                 "idempotency_key": returned_key,
                 "retryable": retryable,
+                **_send_error_details(response),
             }
 
     except requests.exceptions.Timeout:
@@ -199,6 +240,16 @@ def send_email(
             "idempotency_key": send_key,
             "retryable": False,
         }
+
+
+def _send_error_details(response):
+    """Keep safe pricing/state fields for delivery recovery."""
+    try:
+        data=response.json();error=data.get('error',{}) if isinstance(data,dict) else {}
+        if not isinstance(error,dict):return {}
+        return {name:error[name] for name in ('code','send_state','dispatched','billing','retry_after') if name in error}
+    except (ValueError,AttributeError):
+        return {}
 
 
 def _email_error(
@@ -267,7 +318,7 @@ def get_agent_email() -> Optional[str]:
         if not email:
             address = agent_config.get("address", "")
             if address and address.startswith("0x"):
-                email = f"{address[:10]}@mail.openonion.ai"
+                email = agent_email(address)
 
         return email
     except Exception:

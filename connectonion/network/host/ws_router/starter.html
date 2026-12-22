@@ -10,35 +10,35 @@
      data-ochat-* controls; plain HTML remains usable when that bridge is absent. */
   :root {
     color-scheme: light dark;
-    --cc-bg: #f7f8f6;
+    --cc-bg: #f2f5f8;
     --cc-surface: #ffffff;
-    --cc-surface-raised: #f0f2ee;
-    --cc-text: #171a17;
-    --cc-muted: #505650;
-    --cc-subtle: #626962;
-    --cc-border: #d9ddd7;
-    --cc-accent: #14733a;
-    --cc-accent-soft: #e2f3e7;
-    --cc-danger: #b42318;
-    --cc-focus: #075985;
-    --cc-radius-sm: 10px;
-    --cc-radius-md: 14px;
-    --cc-shadow: 0 1px 2px rgba(19, 30, 21, .06), 0 8px 28px rgba(19, 30, 21, .05);
+    --cc-surface-raised: #e8eef3;
+    --cc-text: #0d1315;
+    --cc-muted: #4f5e66;
+    --cc-subtle: #607078;
+    --cc-border: #dbe3eb;
+    --cc-accent: #007a45;
+    --cc-accent-soft: #e8faf0;
+    --cc-danger: #d41e63;
+    --cc-focus: #007a45;
+    --cc-radius-sm: 6px;
+    --cc-radius-md: 10px;
+    --cc-shadow: 0 0 0 1px rgba(13, 19, 21, .08), 0 1px 2px rgba(13, 19, 21, .04);
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --cc-bg: #111411;
-      --cc-surface: #191d19;
-      --cc-surface-raised: #222722;
-      --cc-text: #f1f5f1;
-      --cc-muted: #bbc4bb;
-      --cc-subtle: #aeb7ae;
-      --cc-border: #343b34;
-      --cc-accent: #62d68a;
-      --cc-accent-soft: #173d25;
-      --cc-danger: #ff8a80;
-      --cc-focus: #7dd3fc;
-      --cc-shadow: 0 1px 2px rgba(0, 0, 0, .25), 0 12px 32px rgba(0, 0, 0, .18);
+      --cc-bg: #0b0f11;
+      --cc-surface: #11171a;
+      --cc-surface-raised: #171f23;
+      --cc-text: #edf3f5;
+      --cc-muted: #95a5ad;
+      --cc-subtle: #a8b7bf;
+      --cc-border: #232e33;
+      --cc-accent: #00ff85;
+      --cc-accent-soft: #0c2a1c;
+      --cc-danger: #ff5c97;
+      --cc-focus: #00ff85;
+      --cc-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 4px 14px rgba(0, 0, 0, .45);
     }
   }
   * { box-sizing: border-box; }
@@ -176,6 +176,37 @@
   .addr { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; user-select: all; }
   .masthead .addr { margin: 6px 0 0; color: var(--cc-muted); overflow-wrap: anywhere; }
 
+  /* Admin: rendered only into an admin's page (admin_home.py), folded like
+     Diagnostics so the Home still opens on the card, not on a console. */
+  .admin-body { padding: 0 16px 14px; border-top: 1px solid var(--cc-border); }
+  .admin-block { padding-top: 12px; }
+  .admin-block > h3 { margin: 0 0 4px; color: var(--cc-subtle); font-size: 11px; font-weight: 760; letter-spacing: .09em; text-transform: uppercase; }
+  .admin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 0; border-top: 1px solid var(--cc-border); font-size: 12.5px; }
+  .admin-row:first-of-type { border-top: 0; }
+  .admin-row .who { flex: 1 1 220px; min-width: 0; }
+  .admin-row .who strong { display: block; font-weight: 650; overflow-wrap: anywhere; }
+  .admin-row .who strong.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; }
+  .admin-row .who span { display: block; color: var(--cc-subtle); font-size: 11.5px; }
+  .admin-row .who span:empty { display: none; }
+  .admin-actions { display: flex; gap: 6px; }
+  .admin-actions:empty { display: none; }
+  .admin-btn {
+    min-height: 34px; padding: 4px 12px; border: 1px solid var(--cc-border); border-radius: 8px;
+    background: var(--cc-surface-raised); color: var(--cc-text); font-size: 12px; font-weight: 680; cursor: pointer;
+  }
+  .admin-btn:hover { border-color: var(--cc-accent); }
+  .admin-btn.danger { color: var(--cc-danger); }
+  .admin-btn.danger:hover { border-color: var(--cc-danger); }
+  .admin-block .diag:first-of-type { border-top: 0; }
+  .admin-log > summary { padding: 12px 0 4px; cursor: pointer; color: var(--cc-subtle); font-size: 11px; font-weight: 760; letter-spacing: .09em; text-transform: uppercase; }
+  .admin-log pre {
+    max-height: 320px; margin: 6px 0 0; padding: 10px; overflow: auto; border-radius: var(--cc-radius-sm);
+    background: var(--cc-surface-raised); font: 10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .restricted-skill { display: flex; flex-direction: column; min-height: 44px; justify-content: center; padding: 8px 12px; }
+  .restricted-skill .name { font-size: 13.5px; font-weight: 700; }
+  .restricted-skill .desc { color: var(--cc-muted); font-size: 12px; }
+
   @media (min-width: 640px) {
     .masthead { grid-template-columns: 1fr auto; align-items: end; }
     /* Two columns only when there are two cards. An Agent that has published
@@ -221,6 +252,7 @@
     </div>
 
     <div class="grid stack">
+$admin
 $activity
       <details class="card capabilities">
         <summary><span>Capabilities</span><span class="count">$capability_count</span></summary>
@@ -281,3 +313,26 @@ $rows
   </details></template>
 
 <template id="diag"><div class="diag"><dt>$label</dt><dd class="$class">$value</dd></div></template>
+
+<template id="restricted"><div class="restricted-skill"><span class="name">$name</span><span class="desc">Allowed by restricted: in host.yaml</span></div></template>
+
+<template id="admin"><details class="card admin" id="admin">
+        <summary><span>Admin</span><span class="count">$count · only admins see this</span></summary>
+        <div class="admin-body">
+$blocks
+        </div>
+      </details></template>
+
+<template id="admin_block"><section class="admin-block">
+          <h3>$title</h3>
+$rows
+        </section></template>
+
+<template id="admin_row"><div class="admin-row"><div class="who"><strong class="$mono">$what</strong><span>$meta</span></div><div class="admin-actions">$actions</div></div></template>
+
+<template id="admin_button"><button class="admin-btn $tone" type="button" data-ochat-admin="$action" data-ochat-target="$target">$label</button></template>
+
+<template id="admin_log"><details class="admin-log">
+          <summary>Log · $count</summary>
+          <pre>$text</pre>
+        </details></template>

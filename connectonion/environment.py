@@ -15,7 +15,14 @@ from dotenv.main import resolve_variables
 from dotenv.parser import parse_stream
 
 PROVIDER_FIELDS = ("ACCESS_TOKEN", "REFRESH_TOKEN", "TOKEN_EXPIRES_AT", "SCOPES", "EMAIL")
-PROVIDER_PREFIXES = ("GOOGLE", "MICROSOFT")
+PROVIDER_PREFIXES = ("GOOGLE", "MICROSOFT", "NOTION")
+# A Notion sign-in is one bot installed in one workspace: the bot id names the
+# grant (its email is the owner's and may be withheld), the workspace says
+# where it acts. They belong to the record, so they travel and vanish with it.
+PROVIDER_EXTRA_FIELDS = {
+    "NOTION": ("BOT_ID", "WORKSPACE_ID", "WORKSPACE_NAME"),
+    "MICROSOFT": ("PUBLIC_CLIENT_ID", "DIRECTORY_ID", "MAIL_READER"),
+}
 _selected: Path | None = None
 _loaded: dict[str, str] = {}
 _announced: set[Path] = set()   # files CO_DEBUG_ENV has already named
@@ -120,8 +127,22 @@ def process_environment() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if _loaded.get(key) != value}
 
 
+def subprocess_environment() -> dict[str, str]:
+    """Children reload file-backed OAuth records so refreshes keep their provenance.
+
+    Exported tokens look like shell overrides in a fresh process: they bypass
+    the file lock, rotation recovery and atomic save. Keep genuine overrides.
+    Ordinary settings (including OpenOnion authentication) remain inherited.
+    """
+    oauth = {key for provider in PROVIDER_PREFIXES for key in provider_keys(provider)}
+    inherited = process_environment()
+    return {key: value for key, value in os.environ.items()
+            if key not in oauth or key in inherited}
+
+
 def provider_keys(provider: str) -> tuple[str, ...]:
-    return tuple(f"{provider.upper()}_{field}" for field in PROVIDER_FIELDS)
+    fields = PROVIDER_FIELDS + PROVIDER_EXTRA_FIELDS.get(provider.upper(), ())
+    return tuple(f"{provider.upper()}_{field}" for field in fields)
 
 
 def publish_values(values: dict[str, str], *, managed: bool = True) -> None:
@@ -253,3 +274,31 @@ def deployment_environment() -> dict[str, str]:
         values = {key: value for key, value in values.items()
                   if not is_personal_account_credential(key) and not is_operator_identity(key)}
     return {key: os.environ.get(key, value) for key, value in values.items()}
+
+
+_PLACEHOLDER_VALUES = {
+    "changeme",
+    "replace-me",
+    "replace_me",
+    "your-api-key-here",
+    "your_api_key_here",
+}
+
+
+def configured_secret(value: object) -> bool:
+    """Return whether *value* looks like a real configured secret.
+
+    Values are inspected only in memory unless the caller explicitly selects
+    the ``--reveal`` display path.
+    """
+    if value is None:
+        return False
+    normalized = str(value).strip().strip("\"'")
+    if not normalized:
+        return False
+    lowered = normalized.lower()
+    return not (
+        lowered in _PLACEHOLDER_VALUES
+        or lowered.startswith(("sk-your", "your-", "your_", "<"))
+        or (lowered.startswith("${") and lowered.endswith("}"))
+    )

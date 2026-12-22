@@ -36,6 +36,11 @@ def test_co_ai_serves_a_fresh_agent_per_request(monkeypatch):
                             full_access=True, full_access_turns=7, agent_factory=factory)
 
     create = hosted["target"]
+    from connectonion.cli.co_ai import native_host
+    monkeypatch.setattr(native_host, "configured_restriction", lambda _: object())
+    assert create.bot_engine_restricted()
+    monkeypatch.setattr(native_host, "configured_restriction", lambda _: None)
+    assert not create.bot_engine_restricted()
     assert callable(create) and not isinstance(create, Agent)
     first, second = create(), create()
     assert first is not second
@@ -60,3 +65,17 @@ def test_a_module_level_agent_still_loads(tmp_path):
         "agent = Agent('a', system_prompt='p', model='co/gemini-3.8-flash', quiet=True)\n"
         "host(agent)\n")
     assert get_agent_from_file("agent.py", str(tmp_path)).name == "a"
+
+
+def test_a_factory_hosted_only_under_main_still_loads(tmp_path):
+    """#1778: `host(create_agent)` inside `if __name__ == "__main__"` never
+    runs on import, so eval found no Agent and called a valid Host file
+    malformed. The conventional `create_agent` factory is the fallback."""
+    (tmp_path / "agent.py").write_text(
+        "from connectonion import Agent, host\n"
+        "def create_agent():\n"
+        "    return Agent('guest', system_prompt='p', model='co/gemini-3.8-flash', quiet=True)\n"
+        "if __name__ == '__main__':\n"
+        "    host(create_agent)\n")
+
+    assert get_agent_from_file("agent.py", str(tmp_path)).name == "guest"

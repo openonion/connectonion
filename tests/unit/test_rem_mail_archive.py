@@ -11,6 +11,133 @@ from connectonion.rem.mail_archive import archive_init, person_index_path, proje
 from connectonion.rem.map import build_map
 
 
+def test_mail_metadata_memo_tracks_observations_and_inventory(tmp_path, monkeypatch):
+    from connectonion.rem import mail_archive as archive
+    from connectonion.rem.files import state_path, write_json
+
+    prepare(tmp_path)
+    observed = state_path(tmp_path, 'mail/observed-metadata/gmail/one.json')
+    observed.parent.mkdir(parents=True)
+    row = {'type': 'mail', 'source': 'gmail', 'id': 'one', 'subject': 'Observed'}
+    write_json(observed, row)
+    inventory = state_path(tmp_path, 'source-inventory.jsonl')
+    inventory.write_text(json.dumps({**row, 'subject': 'Initial'}) + '\n')
+    reads = []
+    original = Path.read_text
+
+    def read(path, *args, **kwargs):
+        reads.append(path)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'read_text', read)
+    first = archive.mail_metadata(tmp_path)
+    second = archive.mail_metadata(tmp_path)
+    assert reads == [observed, inventory]
+    assert first == second == [{**row, 'subject': 'Initial'}]
+    assert first is not second and first[0] is second[0]
+    first.clear()
+    assert archive.mail_metadata(tmp_path) == second
+
+    stat = observed.stat()
+    os.utime(observed, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1))
+    assert archive.mail_metadata(tmp_path) == second
+    assert reads == [observed, inventory] * 2
+
+    added = observed.with_name('two.json')
+    write_json(added, {**row, 'id': 'two'})
+    assert len(archive.mail_metadata(tmp_path)) == 2
+    assert reads[-3:] == [observed, added, inventory]
+
+    with inventory.open('a') as output:
+        output.write(json.dumps({**row, 'id': 'three'}) + '\n')
+    assert len(archive.mail_metadata(tmp_path)) == 3
+    assert reads[-3:] == [observed, added, inventory]
+    assert len(reads) == 10
+
+
+def test_mail_metadata_memo_tracks_missing_inventory(tmp_path):
+    from connectonion.rem.mail_archive import mail_metadata
+    from connectonion.rem.files import state_path
+
+    prepare(tmp_path)
+    assert mail_metadata(tmp_path) == []
+    inventory = state_path(tmp_path, 'source-inventory.jsonl')
+    inventory.write_text(json.dumps({'type': 'mail', 'source': 'gmail', 'id': 'one'}) + '\n')
+    assert len(mail_metadata(tmp_path)) == 1
+    inventory.unlink()
+    assert mail_metadata(tmp_path) == []
+
+
+
+def test_org_mail_excludes_owner_and_notice_membership_in_archive_and_observations(tmp_path):
+    from connectonion.rem.files import state_path, write_json
+    from connectonion.rem.mail_archive import domain_material, message_path, retain_message
+
+    prepare(tmp_path)
+    now = datetime.now(timezone.utc)
+    write_json(state_path(tmp_path, 'mail/archive.json'), {
+        'phase': 'complete', 'providers': ['gmail'], 'owner_addresses': ['owner@example.ai'],
+        'range_start': (now - timedelta(days=30)).isoformat(), 'range_end': now.isoformat()})
+    write_json(state_path(tmp_path, 'map.json'), {
+        'people': [{'name': 'Owner', 'addresses': ['owner@example.ai']},
+                   {'name': 'Mara', 'addresses': ['mara@example.ai']}],
+        'automated_correspondents': [
+            {'address': 'billing@service.example.net', 'addresses': ['alerts@example.ai']}]})
+    rows = [
+        ('billing', 'billing@service.example.net', ['owner@example.ai'], []),
+        ('owner', 'owner@example.ai', ['Avery Lin <avery@partner.example.org>'], []),
+        ('notice-member', 'avery@partner.example.org', ['alerts@example.ai'], []),
+        ('notice-sender', 'alerts@example.ai', ['staff@example.ai'], []),
+        ('mara', 'Mara <mara@example.ai>', ['owner@example.ai'], []),
+        ('notice-with-person', 'billing@service.example.net', ['owner@example.ai'], ['mara@example.ai']),
+        ('staff', 'staff@example.edu.au', ['owner@example.ai'], []),
+    ]
+    for storage in ('initial', 'observed'):
+        for native, sender, recipients, cc in rows:
+            row = {'id': f'{storage}-{native}', 'from': sender, 'to': recipients, 'cc': cc,
+                   'date': (now - timedelta(days=1)).isoformat(), 'subject': 'Pilot'}
+            retain_message(tmp_path, 'gmail', row, native, fetched_at=now.isoformat())
+            if storage == 'initial':
+                write_json(message_path(tmp_path, 'gmail', row['id']), {'provider': 'gmail', **row, 'body': native})
+
+    for observed in (False, True):
+        material, _, _ = domain_material(tmp_path, ['mail.example.ai', 'example.ai'], include_observed=observed)
+        expected = {'initial-mara', 'initial-notice-with-person'}
+        if observed:
+            expected |= {'observed-mara', 'observed-notice-with-person'}
+        assert {item['_mail_id'] for item in material['gmail']} == expected
+    material, _, _ = domain_material(tmp_path, ['example.edu.au'], include_observed=True)
+    assert {item['_mail_id'] for item in material['gmail']} == {'initial-staff', 'observed-staff'}
+    items, coverage = gather('Example', ['mail.example.ai', 'example.ai'], days=20,
+                             clients={}, subscriptions={}, archive_root=tmp_path, record='orgs/example.md')
+    assert len(items) == 4
+    assert [line for line in coverage if 'notice or owner-only messages' in line] == [
+        '10 notice or owner-only messages on the domain left out']
+
+
+def test_org_archive_exclusion_coverage_uses_the_requested_window_and_subscriptions(tmp_path):
+    from connectonion.rem.files import state_path, write_json
+    from connectonion.rem.mail_archive import message_path
+
+    prepare(tmp_path)
+    now = datetime.now(timezone.utc)
+    write_json(state_path(tmp_path, 'mail/archive.json'), {
+        'phase': 'complete', 'providers': ['gmail', 'outlook'], 'owner_addresses': ['owner@example.ai'],
+        'range_start': (now - timedelta(days=100)).isoformat(), 'range_end': now.isoformat()})
+    write_json(state_path(tmp_path, 'map.json'), {
+        'automated_correspondents': [{'address': 'billing@service.example.net'}]})
+    for provider, native, age in [('gmail', 'current', 1), ('gmail', 'old', 90), ('outlook', 'unsubscribed', 1)]:
+        write_json(message_path(tmp_path, provider, native), {
+            'provider': provider, 'id': native, 'from': 'billing@service.example.net',
+            'to': ['owner@example.ai'], 'date': (now - timedelta(days=age)).isoformat(), 'body': 'Invoice'})
+    items, coverage = gather('Example', ['example.ai'], days=20, clients={},
+                             subscriptions={'outlook': {'unsubscribed': True}},
+                             archive_root=tmp_path, record='orgs/example.md')
+    assert items == []
+    assert [line for line in coverage if 'notice or owner-only messages' in line] == [
+        '1 notice or owner-only messages on the domain left out']
+    assert 'outlook: unsubscribed by the user; not searched' in coverage
+
 def test_retained_domain_and_shared_contact_mail_reach_org_gather_without_extending_init(tmp_path):
     import hashlib
     from connectonion.rem.files import read_json, state_path, write_json
@@ -456,6 +583,8 @@ def test_init_archive_is_private_resumable_and_people_read_it_without_listing(tm
     items, _ = gather("Other", ["other.org"], days=1, clients={}, subscriptions={},
                       archive_root=tmp_path, record="orgs/other.md")
     assert items == []
+
+
     class DeltaMail:
         calls = []
         attachments = []
@@ -463,20 +592,52 @@ def test_init_archive_is_private_resumable_and_people_read_it_without_listing(tm
         def list_with(self, address, start, end):
             self.calls.append((address, start, end))
             return []
-        def download_attachments(self, message_id, folder):
+        def list_attachments(self, message_id):
             self.attachments.append(message_id)
             if message_id != "shared":
                 return []
-            path = Path(folder) / "decision.txt"
-            path.write_text("Decision attached", encoding="utf-8")
-            return [str(path)]
+            return [{"id": "decision", "filename": "decision.txt",
+                     "mime_type": "text/plain", "size": 17}]
+        def download_attachments(self, message_id, folder):
+            raise AssertionError("Gather indexes attachments; the investigator selects downloads")
     delta = DeltaMail()
     items, _ = gather("A", ["a@example.org"], days=1, clients={"gmail": delta}, subscriptions={},
                       archive_root=tmp_path, record=a, attachments_dir=tmp_path / ".state/attachments")
     assert len(delta.calls) == 1
     assert delta.calls[0][1] >= archive["range_end"]
-    assert delta.attachments == ["shared", "reply"]
-    assert any(item["role"] == "attachment" and item["text"] == "Decision attached" for item in items)
+    assert sorted(delta.attachments) == ["reply", "shared"]
+    indexes = [item for item in items if item["role"] == "attachments-index"]
+    assert len(indexes) == 1 and indexes[0]["reference"] == "gmail:shared"
+    assert indexes[0]["attachments"] == [{"id": "decision", "filename": "decision.txt",
+                                          "mime_type": "text/plain", "size": 17}]
+
+
+def test_all_history_map_archives_recent_bodies_only(tmp_path):
+    prepare(tmp_path)
+    skills = tmp_path / "source-skills"
+    skills.mkdir()
+    recent = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    old = "1998-06-01T00:00:00+00:00"
+    rows = [{"id": "old", "date": old, "from": "old@example.org", "to": ["me@example.org"]},
+            {"id": "recent", "date": recent, "from": "recent@example.org", "to": ["me@example.org"]}]
+
+    class Mail:
+        read = []
+        def my_addresses(self): return {"me@example.org"}
+        def list_between(self, start, end, limit):
+            return [row for row in rows if start <= row["date"] < end][:limit]
+        def get_email_body(self, message_id):
+            self.read.append(message_id)
+            return "body"
+
+    mail = Mail()
+    report = build_map(tmp_path, {}, {"gmail": mail}, days=36500,
+                       all_history=True, skill_directories=[skills], capture_sources=True)
+    assert report["all_history"] and report["source_inventory"]["mail_observed"] == 2
+    archive = archive_init(tmp_path, report, {"gmail": mail}, archive_days=90)
+    assert archive["target"] == archive["saved"] == 1
+    assert mail.read == ["recent"]
+    assert "1998" not in (tmp_path / ".state/mail/summary.md").read_text()
 
 
 def test_init_archive_builds_project_source_file(tmp_path, monkeypatch):
@@ -587,7 +748,7 @@ def test_first_archive_fetches_bodies_concurrently_and_reuses_them(tmp_path):
     assert reused["reused"] == 10 and reused["saved"] == 0
 
 
-def test_a_stalled_archive_says_so_with_the_command_that_resumes_it(tmp_path):
+def test_a_stalled_archive_reports_automatic_scheduled_resumption(tmp_path):
     """#2035: archive.json sat at `phase: running` (550 of 3,152) for a day and status said nothing."""
     from connectonion.rem.files import read_json, state_path, write_json
     from connectonion.rem.mail_archive import archive_state
@@ -604,7 +765,8 @@ def test_a_stalled_archive_says_so_with_the_command_that_resumes_it(tmp_path):
     stalled = archive_state(tmp_path, now=T0 + timedelta(hours=20))
     assert stalled["stalled"] and (stalled["on_disk"], stalled["target"]) == (2, 6)
     assert "no progress since 2026-09-30T09:00" in stalled["summary"]
-    assert "co rem sync" in stalled["summary"]
+    assert "next scheduled run resumes it" in stalled["summary"]
+    assert "co rem sync" not in stalled["summary"]
     write_json(state_path(tmp_path, "mail/archive.json"), {**manifest, "phase": "complete"})
     assert archive_state(tmp_path, now=T0) is None                       # nothing to say
 
@@ -733,3 +895,43 @@ def test_one_missing_body_does_not_take_the_whole_archive_away(tmp_path):
     assert beta is not None  # the sent reply remains available despite one missing incoming body
     assert "body four" in str(beta) and "body two" not in str(beta)
     assert domain_material(tmp_path, ["alpha.example"]) is not None
+
+
+def test_keeping_a_fetched_mail_waits_for_a_busy_notebook_instead_of_failing_the_page(tmp_path, monkeypatch):
+    """A 30-second wait lost UNSW's page while a promotion held the lock (1.9.1b5 first run)."""
+    from contextlib import contextmanager
+    from connectonion.rem import mail_archive
+    from connectonion.rem.files import WRITE_WAIT_SECONDS
+    waits = []
+
+    @contextmanager
+    def lock(root, wait=0):
+        waits.append(wait)
+        yield
+
+    monkeypatch.setattr(mail_archive, "maintenance_lock", lock)
+    mail_archive.retain_message(tmp_path, "gmail", {"id": "m1", "date": "2026-10-01", "from": "a@x.y"}, "body",
+                                fetched_at="2026-10-09T00:00:00Z")
+    assert waits == [WRITE_WAIT_SECONDS] and WRITE_WAIT_SECONDS >= 300
+
+
+def test_the_header_ledger_extends_while_contiguous_and_restarts_after_a_gap(tmp_path):
+    """#3693: what the collect listed, by provider, and the one window it covers without a hole."""
+    from datetime import datetime
+    from connectonion.rem.mail_archive import header_rows, header_window, record_headers
+    t = datetime.fromisoformat
+    first = {"id": "a", "date": "2026-11-02T09:00:00+00:00", "from": "Rowan <rowan@example.org>",
+             "to": ["me@example.org"], "cc": [], "subject": "Pilot", "thread_id": "t1"}
+    later = {**first, "id": "b", "date": "2026-12-01T09:00:00+00:00", "thread_id": "t2"}
+    record_headers(tmp_path, "gmail", [first], t("2026-11-01T00:00:00+00:00"), t("2026-11-03T00:00:00+00:00"))
+    record_headers(tmp_path, "gmail", [first, later], t("2026-11-03T00:00:00+00:00"), t("2026-12-02T00:00:00+00:00"))
+    assert header_window(tmp_path, "gmail") == (t("2026-11-01T00:00:00+00:00"), t("2026-12-02T00:00:00+00:00"))
+    rows = header_rows(tmp_path, "gmail", t("2026-11-01T00:00:00+00:00"), t("2026-12-02T00:00:00+00:00"))
+    assert [row["id"] for row in rows] == ["a", "b"]                  # listed twice, kept once
+    assert rows[0]["thread"] == "t1" and rows[0]["source"] == "gmail" and rows[0]["to"] == ["me@example.org"]
+    assert [row["id"] for row in header_rows(tmp_path, "gmail", t("2026-11-10T00:00:00+00:00"),
+                                             t("2026-12-02T00:00:00+00:00"))] == ["b"]
+    assert header_window(tmp_path, "outlook") is None
+    # A scan that starts after the ledger ends leaves a hole: the window starts again.
+    record_headers(tmp_path, "gmail", [], t("2026-12-05T00:00:00+00:00"), t("2026-12-06T00:00:00+00:00"))
+    assert header_window(tmp_path, "gmail") == (t("2026-12-05T00:00:00+00:00"), t("2026-12-06T00:00:00+00:00"))

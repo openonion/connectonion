@@ -112,6 +112,24 @@ def test_clients_of_a_record_without_an_email_survive_this_process_rotating_its_
                                post=lambda *a, **k: pytest.fail("already refreshed")) == "rotated-access"
 
 
+def test_clients_of_a_record_without_an_email_survive_another_process_rotating_it(selected, monkeypatch):
+    """1.9.2b3 real run, 2026-10-11: 14 co rem threads failed together with
+    "The selected credential record changed" when a co command in another
+    terminal refreshed the same Microsoft record. Rotation was remembered only in
+    the process that made it."""
+    import connectonion.provider_credentials as credentials
+    save_authorization("microsoft", selected, grant("microsoft", microsoft_email=None))
+    other, stale = (resolve_provider_credentials("microsoft") for _ in range(2))
+    rotated = grant("microsoft", microsoft_email=None, access_token="rotated-access", refresh_token="rotated-refresh")
+    refresh_credentials(other, backend="https://broker.invalid", api_key="synthetic",
+                        post=lambda *a, **k: httpx.Response(200, json=rotated))
+    monkeypatch.setattr(credentials, "_ROTATED", {})   # this process did not see it happen
+    stale.values["MICROSOFT_TOKEN_EXPIRES_AT"] = "2000-01-01T00:00:00+00:00"
+    assert refresh_credentials(stale, backend="https://broker.invalid", api_key="synthetic",
+                               post=lambda *a, **k: pytest.fail("already refreshed")) == "rotated-access"
+    assert "rotated-refresh" not in (selected.parent / ".token-rotations").read_text()  # hashes, never tokens
+
+
 def test_a_record_without_an_email_replaced_by_another_grant_is_still_refused(selected):
     save_authorization("microsoft", selected, grant("microsoft", microsoft_email=None))
     record = resolve_provider_credentials("microsoft")
@@ -241,3 +259,59 @@ def test_new_authorization_cannot_leave_the_previous_accounts_metadata(selected)
     assert record.scopes == set()
     assert "GOOGLE_EMAIL" not in os.environ
     assert "GOOGLE_SCOPES" not in os.environ
+
+
+def test_a_refresh_waits_for_other_workers_refreshing_the_same_file(tmp_path, monkeypatch):
+    """1.9.1b5: 20 mail workers, a 30-second lock wait, 'Credential file is busy', one page lost."""
+    from contextlib import contextmanager
+    from connectonion import provider_credentials as pc
+    waits = []
+
+    @contextmanager
+    def lock(path, timeout=30.0):
+        waits.append(timeout)
+        yield
+
+    monkeypatch.setattr(pc, "env_lock", lock)
+    record = pc.ProviderCredentials("google", {"GOOGLE_REFRESH_TOKEN": "r"}, tmp_path / "keys.env")
+    monkeypatch.setattr(pc, "_latest", lambda record: record)
+    monkeypatch.setattr(pc, "_fresh", lambda record: False)
+    monkeypatch.setattr(pc, "_validated_values", lambda latest, data: {"GOOGLE_ACCESS_TOKEN": "a"})
+    monkeypatch.setattr(pc, "write_env_unlocked", lambda path, values: None)
+    monkeypatch.setattr(pc, "publish_values", lambda values, managed: None)
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {}
+
+    pc.refresh_credentials(record, backend="https://x", api_key="k", post=lambda *a, **k: Response())
+    assert waits == [pc.REFRESH_WAIT_SECONDS] and pc.REFRESH_WAIT_SECONDS >= 60
+
+
+def test_rem_child_keeps_selected_credential_file_and_latest_rotation(selected, monkeypatch, tmp_path):
+    import json
+    import subprocess
+    import sys
+    from connectonion.rem import runner
+    save_authorization("microsoft", selected, grant("microsoft"))
+    child_environment = runner.child_env()
+    command = runner.co_command()
+    assert command[-2:] == ["--env-file", str(selected)]
+    assert "MICROSOFT_REFRESH_TOKEN" not in child_environment
+    save_authorization("microsoft", selected, grant("microsoft", refresh_token="latest-refresh"))
+    result = subprocess.run([*command, "env", "path"], env=child_environment,
+                            capture_output=True, text=True, check=True, timeout=15)
+    assert result.stdout.strip() == str(selected)
+    code = """
+import json, sys
+from connectonion.environment import select_env_file
+from connectonion.provider_credentials import resolve_provider_credentials
+select_env_file(__import__('pathlib').Path(sys.argv[1]))
+r = resolve_provider_credentials('microsoft')
+print(json.dumps({'path': str(r.path), 'latest': r.get('REFRESH_TOKEN') == 'latest-refresh'}))
+"""
+    result = subprocess.run([sys.executable, "-c", code, str(selected)], env=child_environment,
+                            capture_output=True, text=True, check=True, timeout=15)
+    assert json.loads(result.stdout) == {"path": str(selected), "latest": True}

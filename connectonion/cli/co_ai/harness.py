@@ -23,7 +23,7 @@ import math
 from pathlib import Path
 
 OURS = "ours"
-DELEGATED = ("codex", "claude-code")
+DELEGATED = ("codex", "claude-code", "antigravity")
 HARNESSES = (OURS, *DELEGATED)
 
 # A delegated harness reaches its own account and knows only its own catalogue.
@@ -52,14 +52,58 @@ def validate_sandbox(harness: str, sandbox: str) -> str | None:
     return None
 
 
+def validate_speed(harness: str, speed: str | None) -> str | None:
+    """An explicit speed selects a Codex service tier only."""
+    if speed is None:
+        return None
+    if harness != "codex":
+        return "--speed applies only to --harness codex. Drop --speed."
+    if speed not in ("fast", "standard"):
+        return f"Unknown speed {speed!r}. Use fast or standard."
+    return None
+
+
+# Codex's own names (`codex debug models`, 0.162): max is every model's deepest.
+# "ultra" is not offered: it hands the turn to further agents.
+EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
+
+
+def validate_effort(harness: str, effort: str | None) -> str | None:
+    """An explicit effort sets a Codex thread's model_reasoning_effort, or agy's --effort."""
+    if effort is None:
+        return None
+    if harness == "antigravity":
+        from ...useful_tools.antigravity import EFFORTS as AGY_EFFORTS
+        if effort in AGY_EFFORTS:
+            return None
+        return f"Unknown Antigravity effort {effort!r}. Use low, medium, high, xhigh or max."
+    if harness != "codex":
+        return "--effort applies only to --harness codex or antigravity. Drop --effort."
+    if effort not in EFFORTS:
+        return f"Unknown effort {effort!r}. Use minimal, low, medium, high, xhigh or max."
+    return None
+
+
+# Antigravity's --mode for the Claude Code permission mode a caller already speaks, so
+# co rem and a script ask both delegates the same thing. Unset stays auto: print mode
+# has no one to ask, so a narrower mode refuses every command the turn tries.
+ANTIGRAVITY_MODES = {"default": "auto", "plan": "plan", "acceptEdits": "accept-edits",
+                     "bypassPermissions": "auto"}
+
+
 def validate_permission(harness: str, mode: str) -> str | None:
     """Claude's headless permission choice must be explicit at the caller."""
     from ...useful_tools.claude_code import PERMISSION_MODES
 
+    if harness == "antigravity":
+        if mode in ANTIGRAVITY_MODES:
+            return None
+        return ("Antigravity takes --permission-mode plan, acceptEdits or bypassPermissions "
+                "(agy's plan, accept-edits and auto).")
     if mode not in PERMISSION_MODES:
         return f"Unknown Claude Code permission mode {mode!r}. Use one of: {', '.join(PERMISSION_MODES)}."
     if mode != "default" and harness != "claude-code":
-        return "--permission-mode applies only to --harness claude-code."
+        return "--permission-mode applies only to --harness claude-code or antigravity."
     return None
 
 
@@ -67,7 +111,7 @@ def validate(harness: str, model: str | None) -> str | None:
     """The reason this combination cannot run, or None.
 
     `model` is None when the flag was not given — a real sentinel, not a
-    comparison against our default: typing `--model co/gemini-3.8-flash`
+    comparison against our default: typing `--model co/gemini-4-hydrogen`
     produces the same string our default does, so a comparison reads an
     explicit choice as silence and forwards nothing.
     """
@@ -77,7 +121,8 @@ def validate(harness: str, model: str | None) -> str | None:
         return None
     if model.startswith(OUR_MODEL_PREFIXES):
         example = {"codex": "gpt-6-luna, gpt-6-sol, gpt-5.6-luna",
-                   "claude-code": "opus, sonnet"}[harness]
+                   "claude-code": "opus, sonnet",
+                   "antigravity": "gemini-4-hydrogen-medium (see agy models)"}[harness]
         return (
             f"--model {model} is one of our providers, but --harness {harness} runs on "
             f"its own subscription and its own model catalogue. Drop --model to use its "
@@ -126,11 +171,23 @@ def expand_skill(prompt: str) -> str:
 
 
 def run(harness: str, prompt: str, model: str, *, cwd: str = "", timeout: int = 600,
-        sandbox: str = DEFAULT_SANDBOX, permission_mode: str = "default") -> dict:
+        sandbox: str = DEFAULT_SANDBOX, permission_mode: str = "default", speed: str = "standard",
+        session_id: str = "", effort: str = "", add_dirs: tuple[str, ...] = (),
+        user_setup: bool = False, cancelled=None, on_activity=None) -> dict:
     """Hand the task to a native coding agent; return our envelope's fields.
 
+    effort (Codex and Antigravity) and add_dirs, further directories the delegate may
+    write beside cwd, are for operator callers such as co rem's owed tasks.
+    user_setup (Claude only) runs as `co claude run` does, with the user's own
+    CLAUDE.md, skills and settings instead of --safe-mode. cancelled, a
+    no-argument callable, ends the run cleanly once it returns True.
+    on_activity, a one-argument callable, receives each step as the OIP
+    provider_activity event co ai's Work Room shows (core/provider_events), so
+    a caller with no Agent, such as co rem's hand-off, can follow the run live.
+
     Each delegate answers in its own JSON shape and with its own idea of what
-    "finished" means — Codex reports `exit_code`, Claude Code does not, and
+    "finished" means — Codex reports `exit_code`, Claude Code does not,
+    Antigravity says `status` and `finished_reason`, and
     neither uses our `natural` / `max_iterations` vocabulary. Translating here
     is what lets one caller read one envelope whichever harness ran.
     """
@@ -138,16 +195,24 @@ def run(harness: str, prompt: str, model: str, *, cwd: str = "", timeout: int = 
     text = expand_skill(prompt)
 
     if harness == "codex":
-        from ...useful_tools.codex import codex
+        from ...useful_tools.codex import _run_codex
         # approval="auto": nothing is watching a delegated one-shot, and the
         # tool fails closed on an unexpected approval callback rather than
         # hanging on a prompt nobody will answer.
-        raw = codex(prompt=text, cwd=cwd, sandbox=sandbox, model=model,
-                    timeout=timeout, approval="auto")
+        raw = _run_codex(prompt=text, cwd=cwd, sandbox=sandbox, model=model,
+                         timeout=timeout, approval="auto", speed=speed, session_id=session_id,
+                         effort=effort, writable_roots=add_dirs, cancelled=cancelled, on_activity=on_activity)
+    elif harness == "antigravity":
+        from ...useful_tools.antigravity import _run_antigravity
+        raw = _run_antigravity(prompt=text, cwd=cwd, model=model, timeout=timeout,
+                               session_id=session_id, mode=ANTIGRAVITY_MODES[permission_mode],
+                               cancelled=cancelled, effort=effort, on_activity=on_activity)
     else:
-        from ...useful_tools.claude_code import _run_claude_code
-        raw = _run_claude_code(prompt=text, cwd=cwd, model=model, timeout=timeout,
-                               permission_mode=permission_mode)
+        from ...useful_tools.claude_code import _run_claude_code, run_co_claude
+        claude = run_co_claude if user_setup else _run_claude_code
+        raw = claude(prompt=text, cwd=cwd, model=model, timeout=timeout,
+                     permission_mode=permission_mode, session_id=session_id, add_dirs=add_dirs,
+                     cancelled=cancelled, on_activity=on_activity)
 
     try:
         answer = json.loads(raw)
@@ -160,17 +225,23 @@ def run(harness: str, prompt: str, model: str, *, cwd: str = "", timeout: int = 
 
     error = answer.get("error")
     exit_code = answer.get("exit_code")
-    failed = bool(error) or (isinstance(exit_code, int) and exit_code != 0)
+    # agy says "status": "ERROR" (or CANCELED, INTERRUPTED, INVALID) and ends a
+    # timed-out turn with finished_reason "print_timeout"; the others say it as below.
+    from ...useful_tools.antigravity import FAILED
+    failed = (bool(error) or (isinstance(exit_code, int) and exit_code != 0)
+              or (harness == "antigravity" and answer.get("status") in FAILED))
     usage = dict(answer["usage"]) if isinstance(answer.get("usage"), dict) else {}
     cost = answer.get("total_cost_usd")
     if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0:
         usage["cost"] = cost
+    timed_out = answer.get("status") == "timeout" or answer.get("finished_reason") == "print_timeout"
     return {
-        "result": answer.get("last_message") if harness == "codex" else answer.get("result"),
-        "outcome": "error" if failed else "natural",
-        "error": error or (f"{harness} exited {exit_code}" if failed else None),
+        "result": answer.get({"codex": "last_message", "antigravity": "response"}.get(harness, "result")),
+        "outcome": "timeout" if timed_out else "error" if failed else "natural",
+        "error": error or (None if not failed else f"{harness} exited {exit_code}" if harness != "antigravity"
+                           else f"antigravity ended with {answer.get('status') or 'no status'}"),
         # An empty usage means the delegate reported nothing, which is what
         # `null` says. Passing `{}` on lets a caller read "no tokens" out of it.
         "usage": usage or None,
-        "session_id": answer.get("session_id"),
+        "session_id": answer.get("session_id") or answer.get("conversation_id"),
     }

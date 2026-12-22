@@ -356,6 +356,27 @@ class TestGetSocialLinks:
         assert 'github' in result
         assert 'discord' in result
 
+    def test_a_lookalike_domain_is_not_a_platform_link(self):
+        """A host that merely contains twitter.com is not Twitter."""
+        web = WebFetch()
+        html = '<a href="https://notwitter.com/example">Not Twitter</a>'
+
+        assert web.get_social_links(html) == {}
+
+    def test_a_relative_path_that_mentions_a_domain_is_not_a_link(self):
+        """Only the host decides; a path segment that reads like one does not."""
+        web = WebFetch()
+        html = '<a href="/twitter.com/example">Stray path</a>'
+
+        assert web.get_social_links(html) == {}
+
+    def test_a_subdomain_still_counts(self):
+        """Real subdomains belong to the platform's domain."""
+        web = WebFetch()
+        html = '<a href="https://www.twitter.com/example">Twitter</a>'
+
+        assert "twitter.com/example" in web.get_social_links(html)['twitter']
+
     def test_get_social_links_empty(self):
         """Test get_social_links with no social links."""
         web = WebFetch()

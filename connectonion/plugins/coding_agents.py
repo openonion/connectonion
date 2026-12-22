@@ -1,4 +1,4 @@
-"""Provider plugins for bounded Codex and Claude Code delegation.
+"""Provider plugins for bounded Codex, Claude Code and Antigravity delegation.
 
 LLM-Note:
   This is the lifecycle writer for the OIP Work Room: it creates the monotonic
@@ -15,8 +15,10 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from ..core.host_context import begin_auto_run, finish_auto_run
 from ..core.events import on_agent_ready
 from ..core.mode import AUTO, FULL_ACCESS, READ_ONLY, mode_of
+from ..core.tool_result import ToolFailure
 from ..core.provider_events import (
     clear_provider_activity_history,
     clear_provider_artifact,
@@ -25,6 +27,7 @@ from ..core.provider_events import (
     provider_status_summary,
     provider_task_title,
     provider_terminal_summary,
+    remember_provider_activity,
     take_provider_activity_history,
 )
 from ..core.provider_permissions import (
@@ -33,7 +36,8 @@ from ..core.provider_permissions import (
     provider_permission_state,
     selected_provider_permission_option,
 )
-from ..useful_tools.claude_code import run_co_claude
+from ..useful_tools.antigravity import _run_antigravity, envelope as _antigravity_envelope
+from ..useful_tools.claude_code import ClaudeRestriction, run_co_claude
 from ..useful_tools.codex import codex as _run_codex
 
 
@@ -109,12 +113,15 @@ class _CodingAgentPlugin(list):
         prompt: str,
         run,
         permission_mode: PermissionMode | None = None,
+        automatic: bool = False,
     ) -> str:
         started = time.monotonic()
         effective_mode = permission_mode or self.permission_mode
         parent_id = _parent_tool_call_id(agent)
         invocation_id = f"{self.provider}:{parent_id}" if parent_id else f"{self.provider}:untracked"
         task_title = provider_task_title(prompt)
+        context = begin_auto_run(agent, self.provider, prompt) if automatic and prompt.strip() else None
+        notice = context.get("notice", "") if context else ""
         clear_provider_activity_history(agent, invocation_id)
         clear_provider_artifact(agent, invocation_id)
         _emit(
@@ -152,13 +159,16 @@ class _CodingAgentPlugin(list):
                     "cancelled" if exc.__class__.__name__ == "UserInterrupt" else "failed"
                 ),
             )
+            finish_auto_run(agent, context, "cancelled" if exc.__class__.__name__ == "UserInterrupt" else "failed")
             raise
         envelope = _envelope(result)
         error = envelope.get("error")
         status = envelope.get("status")
-        if status == "cancelled" or (isinstance(error, str) and "interrupt" in error.lower()):
+        io = getattr(agent, "io", None)
+        cancelled = getattr(type(io), "is_cancelled", None)
+        if (callable(cancelled) and cancelled(io)) or status == "cancelled" or (isinstance(error, str) and "interrupt" in error.lower()):
             terminal = "cancelled"
-        elif error or envelope.get("exit_code") not in (None, 0):
+        elif status in {"blocked", "declined", "failed", "error"} or error or envelope.get("exit_code") not in (None, 0):
             terminal = "failed"
         else:
             terminal = "completed"
@@ -166,6 +176,10 @@ class _CodingAgentPlugin(list):
             terminal,
             take_provider_activity_history(agent, invocation_id),
         )
+        if status in {"blocked", "declined"}:
+            terminal_summary = provider_terminal_summary(
+                status, refusal_reason=envelope.get("blocked_reason")
+            )
         _emit(
             agent,
             "provider_invocation",
@@ -184,7 +198,10 @@ class _CodingAgentPlugin(list):
                 else {}
             ),
         )
-        return result
+        finish_auto_run(agent, context, terminal)
+        if notice:
+            result = json.dumps({**envelope, "notice": notice})
+        return ToolFailure(result) if terminal == "failed" or error else result
 
 
 class CodexPlugin(_CodingAgentPlugin):
@@ -231,6 +248,7 @@ class CodexPlugin(_CodingAgentPlugin):
                 agent=agent,
             ),
             permission_mode=effective_mode,
+            automatic=approval != "manual" and sandbox != "read-only",
         )
 
     def _policy(self, agent) -> tuple[str, str, PermissionMode]:
@@ -262,7 +280,7 @@ class CodexPlugin(_CodingAgentPlugin):
                 "read-only", "manual", PermissionMode.READ_ONLY
             ),
             AUTO: (
-                "workspace-write", "manual", PermissionMode.AUTO
+                "workspace-write", "auto", PermissionMode.AUTO
             ),
             FULL_ACCESS: (
                 "danger-full-access", "deny", PermissionMode.FULL_ACCESS
@@ -283,8 +301,12 @@ class ClaudeCodePlugin(_CodingAgentPlugin):
         workspace: str | Path | None = None,
         use_host_permissions: bool = False,
         ask_owner: bool = False,
+        restriction: ClaudeRestriction | None = None,
     ) -> None:
         self.use_host_permissions = use_host_permissions
+        # restriction pins Claude to `dontAsk` with only the operator's listed
+        # tools and skills; no caller choice in the Work Room widens it.
+        self.restriction = restriction
         # ask_owner pins Claude to its manual mode, so every action that needs
         # permission reaches our PermissionRequest Hook (owner approval for a
         # workspace edit, refusal for shell and anything unknown). Native
@@ -318,11 +340,15 @@ class ClaudeCodePlugin(_CodingAgentPlugin):
                 timeout=timeout,
                 agent=agent,
                 workspace=self.workspace,
+                restriction=self.restriction,
             ),
             permission_mode=effective_mode,
+            automatic=provider_mode in {"auto", "acceptEdits", "bypassPermissions"},
         )
 
     def _policy(self, agent) -> tuple[str, PermissionMode]:
+        if self.restriction is not None:
+            return "dontAsk", self.permission_mode
         if self.ask_owner:
             return "default", self.permission_mode
         if not self.use_host_permissions:
@@ -354,6 +380,101 @@ class ClaudeCodePlugin(_CodingAgentPlugin):
             AUTO: ("auto", PermissionMode.AUTO),
             FULL_ACCESS: ("auto", PermissionMode.FULL_ACCESS),
         }[current]
+
+class AntigravityPlugin(_CodingAgentPlugin):
+    """Install an Antigravity (`agy`) tool whose workspace and authority are operator-owned.
+
+    agy's print mode has no approval channel, so the three modes map onto its
+    own --mode: read-only plans without changing anything, auto and full
+    access run with --mode auto (irreversible commands are refused, never asked).
+    """
+
+    provider = "antigravity"
+    display_name = "Antigravity"
+
+    def __init__(
+        self,
+        *,
+        permission_mode: PermissionMode | str = PermissionMode.AUTO,
+        workspace: str | Path | None = None,
+        use_host_permissions: bool = False,
+    ) -> None:
+        self.use_host_permissions = use_host_permissions
+        super().__init__(permission_mode=permission_mode, workspace=workspace)
+
+    def antigravity(
+        self,
+        prompt: str,
+        cwd: str = ".",
+        session_id: str = "",
+        model: str = "",
+        timeout: int = 600,
+        agent=None,
+    ) -> str:
+        """Run or resume Antigravity inside the configured workspace."""
+        working_directory, error = self._cwd(cwd)
+        if error:
+            return json.dumps({"provider": "antigravity", "session_id": session_id, "error": error})
+        effective_mode = self._policy(agent)
+        mode = "plan" if effective_mode == PermissionMode.READ_ONLY else "auto"
+        stop = _stop_check(agent, "antigravity")
+        return self._invoke(
+            agent,
+            prompt,
+            lambda: json.dumps(_antigravity_envelope(_run_antigravity(
+                # Expand only at the CLI boundary so session traces do not duplicate the transcript.
+                prompt=agent.bot_turn_prompt(prompt) if hasattr(agent, 'bot_card') else prompt,
+                cwd=str(working_directory), model=model, timeout=timeout,
+                session_id=session_id, mode=mode, cancelled=stop,
+                on_activity=_work_room_steps(agent, "antigravity"),
+            ))),
+            permission_mode=effective_mode,
+            automatic=mode == "auto",
+        )
+
+    def _policy(self, agent) -> PermissionMode:
+        if not self.use_host_permissions:
+            return self.permission_mode
+        session = getattr(agent, "current_session", {}) or {}
+        return {READ_ONLY: PermissionMode.READ_ONLY, AUTO: PermissionMode.AUTO,
+                FULL_ACCESS: PermissionMode.FULL_ACCESS}[mode_of(session)]
+
+
+def _stop_check(agent, provider: str):
+    """True once the Work Room's Stop names this invocation, or the whole turn."""
+    io = getattr(agent, "io", None)
+    parent_id = _parent_tool_call_id(agent)
+    invocation_id = f"{provider}:{parent_id}" if parent_id else ""
+    targeted = getattr(io, "is_provider_cancelled", None)
+    everything = getattr(io, "is_cancelled", None)
+
+    def stopped() -> bool:
+        if callable(everything) and everything():
+            return True
+        return bool(invocation_id and callable(targeted) and targeted(invocation_id))
+
+    return stopped
+
+
+def _work_room_steps(agent, provider: str):
+    """Each step of a delegate's run into this invocation's Work Room, as Claude Code's stream does.
+
+    None when there is no Work Room to show it in (no io, or no tool call to group under).
+    """
+    parent_id = _parent_tool_call_id(agent)
+    if not parent_id or getattr(agent, "io", None) is None:
+        return None
+    invocation_id = f"{provider}:{parent_id}"
+    sequences: dict[str, int] = {}
+
+    def forward(activity: dict) -> None:
+        fields = {key: value for key, value in activity.items() if key != "type"}
+        fields["sequence"] = sequences.setdefault(fields["activityId"], len(sequences) + 1)
+        remember_provider_activity(agent, invocation_id, fields)
+        _emit(agent, "provider_activity", **fields, invocationId=invocation_id, parentToolCallId=parent_id)
+
+    return forward
+
 
 def _parent_tool_call_id(agent) -> str | None:
     session = getattr(agent, "current_session", None)
@@ -431,6 +552,9 @@ def _provider_permission_for_event(
         # Station pins the native mode to default for owner approval. Its
         # selectable profile catalog would claim that Auto can take effect.
         return None
+    if provider == "claude_code" and _restricted(agent):
+        # The same holds for a restricted Host: its mode is fixed at dontAsk.
+        return None
     session = getattr(agent, "current_session", None)
     if not isinstance(session, dict):
         return None
@@ -453,6 +577,11 @@ def _provider_permission_for_event(
             host_mode,
             state_revision=state_revision,
         )
+
+
+def _restricted(agent) -> bool:
+    return any(getattr(plugin, "restriction", None) is not None
+               for plugin in getattr(agent, "installed_plugins", None) or ())
 
 
 def _emit_cached_provider_artifact(agent, lifecycle: dict[str, Any]) -> None:

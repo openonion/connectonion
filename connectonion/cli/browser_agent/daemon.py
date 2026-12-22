@@ -1,7 +1,7 @@
 """
 Purpose: Persistent concurrent browser daemon — owns one AsyncBrowserCore/event loop and dispatches authenticated CLI requests over POSIX Unix sockets or Windows named pipes.
 LLM-Note:
-  Dependencies: asyncio + bounded Windows transport executor + AsyncBrowserCore + browser_agent.transport; private mode lazily imports EgressGateway and its immutable launch-policy factory; BrowserAutomation remains the public help/schema source | imported by browser_agent.client and browser_commands | tested by daemon, engine, transport, and Remote Browser runtime suites
+  Dependencies: asyncio + bounded Windows transport executor + AsyncBrowserCore + browser_agent.transport; private mode lazily imports EgressGateway and its immutable launch-policy factory; BrowserAutomation remains the public help/schema source; browser_tools.engine supplies the status line about the app in /Applications | imported by browser_agent.client and browser_commands | tested by daemon, engine, transport, and Remote Browser runtime suites
   Data flow: typed OIP 0.2 BrowserCommand argv (bounded wire-v1 migration reader retained) → immutable engine check (exempting the verbs that touch no page — close/closetab/status/engine_status/help/`tab ls`/`tab close` — so a mismatched pin is always escapable) → private gateway-health check → atomic registry/claim admission → awaited async browser verb → text result or committed Artifact Stream; private mode forces engine=onion before any paid session or page effect
   State/Effects: one asyncio-owned AsyncBrowserCore and persistent context | private mode starts its gateway, canonical credential file, and fixed paid launch policy before IPC bind; gateway loss rejects before browser mutation; shutdown closes browser, removes credentials, then stops gateway | independent tab tasks interleave behind per-tab locks | bounded POSIX/Windows transports and lifetime ownership sidecars preserve admission and cleanup
   Integration: launched detached via `python -m connectonion.cli.browser_agent.daemon <address> [--headless] [--engine=MODE] [--profile-dir=PATH] [--authkey-file=PATH] [--remote-egress]`; dispatch() remains the non-loop compatibility seam
@@ -22,6 +22,7 @@ import re
 import shlex
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -32,6 +33,7 @@ from datetime import datetime
 from pathlib import Path
 
 from connectonion.useful_tools.browser_tools import BrowserAutomation
+from connectonion.useful_tools.browser_tools import engine as browser_engine
 from connectonion.useful_tools.browser_tools._async_browser import AsyncBrowserCore
 from connectonion.useful_tools.browser_tools.browser import (
     driver_stealth_status,
@@ -47,6 +49,8 @@ from connectonion.network.oip.framing import (
     frame_size_from_header,
     read_async_frame,
 )
+
+from connectonion._version import __version__ as DAEMON_CO_VERSION
 
 from . import transport
 from .artifacts import ArtifactStager, StagedArtifact
@@ -217,7 +221,50 @@ def _driver_error_text(verb: str, exc: BaseException, tab) -> str | None:
 # from "timed out".
 _KEYCHAIN = ("Chrome's cookie store — on macOS it waits on a Keychain prompt "
              "until someone answers it (look behind other windows)")
-_WAITS_ON = {"cookies": _KEYCHAIN, "save_state": _KEYCHAIN, "go_to": "the page to load"}
+_TYPING = ("text being typed key by key; part of it is already in the field, "
+           "so clear the field before retrying")
+# A timed-out command whose browser then fails the liveness round trip too is
+# not a slow page: on macOS that is a Keychain dialog nobody has answered, and
+# "Next: retry" sent unattended callers into retries that could not succeed (#1749).
+_UNANSWERED_ON_MAC = (
+    "The browser is not answering at all. On macOS that is almost always a "
+    "Keychain approval dialog (\"... Safe Storage\") waiting on this Mac's screen, "
+    "and retrying cannot succeed until someone answers it.\n"
+    "Next: approve the Keychain dialog on the Mac's screen (look behind other "
+    "windows), then run the command again; or start over: co browser close"
+)
+_WAITS_ON = {"cookies": _KEYCHAIN, "save_state": _KEYCHAIN, "go_to": "the page to load",
+             "keyboard_type": _TYPING, "type_text_by_selector": _TYPING}
+
+
+def _installed_co_version() -> str | None:
+    """The co version on disk now, or None when the copy this daemon came from is gone.
+
+    A running daemon keeps the modules it imported at start. An upgrade that
+    rebuilds the environment under it (uv tool install --force) leaves it
+    importing from files that changed or vanished: "No module named
+    ...private_browser_runtime", "No package metadata was found for
+    patchright" (#3674), and fixes that were installed but not running (#3366).
+    """
+    try:
+        text = (Path(__file__).resolve().parents[2] / "_version.py").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    found = re.search(r"""__version__\s*=\s*["']([^"']+)["']""", text)
+    return found.group(1) if found else None
+
+
+def _stale_daemon_note() -> str | None:
+    """Say that this daemon is older than the installed co, or None when it is not."""
+    installed = _installed_co_version()
+    if installed == DAEMON_CO_VERSION:
+        return None
+    now = (f"co {installed} is installed now" if installed
+           else "the co it was started from is no longer installed where it was")
+    return (f"This browser daemon still runs co {DAEMON_CO_VERSION}, but {now} "
+            "(it was upgraded while the daemon ran).\n"
+            "Next: co browser close   (the next command starts a daemon on the installed co; "
+            "logins are kept in the profile)")
 
 
 def _is_verb(browser, name: str) -> bool:
@@ -396,21 +443,43 @@ def _held_by_other(meta, caller: str) -> bool:
     return time.time() - (meta.get("claim_at") or 0) < GUARD_WINDOW
 
 
-def launch_failure_advice(first_line: str) -> str:
+def _macos_session() -> str:
+    """launchd's name for this shell's session: Aqua for a logged-in window session, else e.g. Background."""
+    try:
+        return subprocess.run(["launchctl", "managername"], capture_output=True, text=True,
+                              timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def launch_failure_advice(first_line: str, headless: bool = False) -> str:
     """What to tell someone whose browser would not start.
 
     Two different failures wear the same exception and the advice for one is
     nonsense for the other. A deployed agent on a Linux server was told to run
     `co browser` from a desktop Terminal, when what it needed was the browser
     installed — the executable was simply not on disk.
+
+    On macOS a headed launch from a shell outside the login window session (a
+    tmux server started elsewhere, ssh, launchd) dies as a bare
+    TargetClosedError: Chrome cannot reach the window server. launchd names
+    that session Background, not Aqua, and --headless works from it
+    (onionwright#77).
     """
     log = "Full log at ~/.co/browser.log."
     if "xecutable doesn't exist" in first_line:
         return ("No browser is installed for this user.\n"
                 f"Install it with:  patchright install chromium\n{log}")
     if platform.system() == "Darwin":
+        session = "" if headless else _macos_session()
+        if session and session != "Aqua":
+            return (f"This shell has no window session (launchctl managername: {session}; a tmux, ssh "
+                    "or launchd shell started outside the login window), so a browser with a window "
+                    "cannot open here. That is the shell, not a co browser bug.\n"
+                    "Next: co browser close && co browser --headless <command>, or run co browser "
+                    f"from a Terminal window.\n{log}")
         return ("Run `co browser` from a desktop Terminal (a logged-in window "
-                f"session), not over ssh/cron/detached.\n{log}")
+                f"session), not over ssh/cron/detached, or add --headless.\n{log}")
     display = os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
     if platform.system() == "Linux" and display and "has been closed" in first_line:
         # A headed launch against a display that is configured but dead fails
@@ -549,6 +618,8 @@ class BrowserDaemon:
         """
         if requested_engine == self.engine_mode:
             return None
+        if requested_engine == "system" and await self._fall_back_to_system():
+            return None
         if requested_engine != "auto":
             return self._engine_pin_refusal(requested_engine)
         if self.engine_mode != "onion":
@@ -556,6 +627,29 @@ class BrowserDaemon:
         if await self._paid_browser_is_live():
             return None
         return self._paid_relaunch_refusal()
+
+    async def _fall_back_to_system(self) -> bool:
+        """Re-pin a paid daemon with no paid browser running to system Chrome.
+
+        A pin protects running pages. When the paid engine is not running —
+        it ended, or it could not start at all (#3294) — there is nothing on
+        it to protect, and the old way out, `co browser close`, ended every
+        other session's tabs (#3299). The tab board is kept, so each session
+        gets its tab back on system Chrome with its next command.
+
+        Never for a Remote Browser daemon (its egress policy needs the paid
+        engine), and never while a launch is under way: that launch already
+        chose the paid engine and would come up under the wrong pin.
+        """
+        if self.engine_mode != "onion" or self._remote_egress:
+            return False
+        if await self._browser_is_alive():
+            return False
+        if self.browser._lifecycle_lock.locked():
+            return False
+        self.engine_mode = "system"
+        self.browser._engine_mode = "system"
+        return True
 
     async def _paid_browser_is_live(self) -> bool:
         """Is the paid session this daemon was pinned for still open?"""
@@ -573,17 +667,20 @@ class BrowserDaemon:
 
     def _paid_relaunch_refusal(self) -> str:
         """A bare command must not restart a paid browser on the caller's behalf."""
-        # Only commands this daemon would actually accept, in this state. The pin
-        # is immutable while the daemon lives, so `--engine system` here would be
-        # refused as a conflict — offering it would be the #1510 circle again.
+        # Only commands this daemon would actually accept, in this state: with
+        # no paid browser running, `--engine system` re-pins the daemon
+        # (_fall_back_to_system), so it is offered before `close`, which ends
+        # every session's tabs.
         return (
             "browser daemon is pinned to engine=wtf and its paid session is no "
             "longer open. Starting it again bills, so a command with no engine "
             "of its own has to say:\n\n"
             "Start a new paid session:\n"
             "  co browser --engine wtf <verb> ...\n\n"
-            "Or close this daemon — the next command then picks its own engine, "
-            "and your logins are still there:\n"
+            "Or switch this daemon to system Chrome — free, and other sessions "
+            "keep their tabs:\n"
+            "  co browser --engine system <verb> ...\n\n"
+            "Or close this daemon, which ends every session's tabs:\n"
             "  co browser close"
         )
 
@@ -602,7 +699,8 @@ class BrowserDaemon:
             f"  co browser --engine {pinned} <verb> ...\n\n"
             f"Stop repeating the flag — make it this machine's default:\n"
             f"  co browser config {pinned}\n\n"
-            f"Or start over on the engine you asked for:\n"
+            f"Or start over on the engine you asked for — this ends every "
+            f"session's tabs:\n"
             f"  co browser close"
         )
 
@@ -723,7 +821,32 @@ class BrowserDaemon:
                 f"or open your own tab: co browser tab open <name>   ·   "
                 f"or start over: co browser close"
             )
+        if (
+            verb in {"go_to", "newtab", "open_browser"}
+            and getattr(self.browser, "_engine_mode", None) == "onion"
+            and self.browser.browser is None
+        ):
+            if getattr(self.browser, "_preparing_engine", False):
+                # The page was never asked for: the time went on preparing the
+                # paid browser, which on a first run is a one-time download.
+                return 1, (
+                    f"{verb} timed out after {deadline:g}s while WTF Browser was still being "
+                    "prepared — on a first run that is the one-time browser download, which "
+                    "carries on in the background.\n"
+                    "Next: run the same command again in a minute or two"
+                )
+            return 1, (
+                f"{verb} timed out after {deadline:g}s before WTF Browser opened or attached.\n"
+                "Retry the command with WTF Browser visible and check for a connection approval prompt."
+            )
         what = _WAITS_ON.get(verb, "the browser, which did not answer")
+        note = await self._unanswered_note()
+        if note is not None:
+            return 1, (
+                f"{verb or 'the command'} did not finish within {deadline:g}s — it was "
+                f"waiting on {what}.\n"
+                f"It was cancelled; tab '{label}' is free again.\n{note}"
+            )
         return 1, (
             f"{verb or 'the command'} did not finish within {deadline:g}s — it was "
             f"waiting on {what}.\n"
@@ -967,16 +1090,25 @@ class BrowserDaemon:
                 # Chrome aborted at startup: str(exc) is a huge patchright "Call log".
                 # Keep the first line and point at the full log instead of dumping it.
                 first = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+                advice = launch_failure_advice(first, headless=self._headless)
                 return False, (
                     f"{type(exc).__name__}: {first}\n"
-                    f"Chrome failed to start. {launch_failure_advice(first)}"
+                    f"Chrome failed to start. {advice}"
                 )
             code = getattr(exc, "exit_code", None)
             if isinstance(code, int):
                 return code, str(exc)  # a refusal that names its own exit code (usage: 2)
+            if isinstance(exc, ImportError) or type(exc).__name__ == "PackageNotFoundError":
+                stale = _stale_daemon_note()
+                if stale is not None:
+                    return False, f"{type(exc).__name__}: {exc}\n{stale}"
             key = getattr(self.browser, "_bound_session_key", lambda: None)()
             friendly = _driver_error_text(verb, exc, None if key is None else key)
             if friendly is not None:
+                if type(exc).__name__ == "TimeoutError":
+                    note = await self._unanswered_note()
+                    if note is not None:
+                        friendly = friendly.split("\nNext:", 1)[0] + "\n" + note
                 return False, friendly
             # On wrong arguments, show the expected signature so an agent can self-correct.
             hint = f"\nusage: {verb}{signature_str(method)}" if isinstance(exc, TypeError) else ""
@@ -1043,6 +1175,14 @@ class BrowserDaemon:
         except asyncio.TimeoutError:
             return None
 
+    async def _unanswered_note(self) -> str | None:
+        """On macOS, what to say when a browser that is open fails the liveness round trip."""
+        if platform.system() != "Darwin" or getattr(self.browser, "browser", None) is None:
+            return None
+        if await self._probe_alive() is not None:
+            return None
+        return _UNANSWERED_ON_MAC
+
     async def _browser_is_alive(self) -> bool:
         """Liveness where a caller needs a yes or no: no answer counts as alive."""
         return await self._probe_alive() is not False
@@ -1067,6 +1207,9 @@ class BrowserDaemon:
             open_state = "open" if alive else "not open"
         headless = str(getattr(self.browser, "_headless", False)).lower()
         lines = [f"Browser: {open_state} · headless={headless} · targeting is per-command (-t <tab>; bare = main)"]
+        stale = _stale_daemon_note()
+        lines.append(f"Daemon: pid {os.getpid()} · co {DAEMON_CO_VERSION}"
+                     + ("" if stale is None else f"\n⚠ {stale}"))
         engine_status = getattr(self.browser, "engine_status", None)
         try:
             engine = engine_status() if callable(engine_status) else {
@@ -1111,9 +1254,14 @@ class BrowserDaemon:
             + session
             + (f" · ended={engine['terminal_reason']}" if engine.get("terminal_reason") else "")
         )
+        if not getattr(self, "_remote_egress", False) and isinstance(self.browser, AsyncBrowserCore):
+            lines.append(self.browser._profile_status())
         # Surface stealth-driver health here so a misconfigured driver (webdriver leak) is
         # visible where users look for browser state, not only in `co doctor`.
-        stealth, version, detail = driver_stealth_status()
+        try:
+            stealth, version, detail = driver_stealth_status()
+        except Exception as exc:  # e.g. the driver's metadata vanished under a stale daemon
+            stealth, version, detail = "missing", "", f"could not be read ({type(exc).__name__}: {exc})"
         mark = {"ok": "✓", "broken": "✗", "missing": "○"}[stealth]
         lines.append(f"Stealth driver: {mark} patchright {version} — {detail}".rstrip(" —"))
         # That line is about the PACKAGE. On a deployed agent it read ✓ while
@@ -1136,10 +1284,26 @@ class BrowserDaemon:
                 binary = None  # status is what you run when things are broken
         lines.append(f"Browser binary: ✓ {binary}" if binary else
                      "Browser binary: ✗ none installed — run: patchright install chromium")
+        # The runtime above is the copy co launches. The one a person double-clicks
+        # is a second copy in /Applications, and until #2932 nothing kept it current.
+        app_line = browser_engine.applications_app_line(
+            engine.get("executable"), browser_engine.APPLICATIONS
+        )
+        if app_line:
+            lines.append(app_line)
+        # "Last command" alone cannot say whether that command is still running,
+        # which is the question a caller choosing between waiting and restarting has.
+        running = [f'"{_short_line(request["line"])}" on tab {_tab_label(key)}, '
+                   f'running {_fmt_duration(time.time() - request["started_at"])}'
+                   for key, meta in getattr(self.browser, "_tab_meta", {}).items()
+                   for request in (meta.get("active_requests") or {}).values()]
+        if running:
+            lines.append("Busy: " + "; ".join(running))
+        idle = "" if running else "Idle. "
         if self.last_command:
-            lines.append(f'Last command: "{self.last_command["line"]}" · {_ago(time.time() - self.last_command["at"])}')
+            lines.append(f'{idle}Last command: "{self.last_command["line"]}" · {_ago(time.time() - self.last_command["at"])}')
         else:
-            lines.append("Last command: (none yet)")
+            lines.append(f"{idle}Last command: (none yet)")
         lines.append("")
         try:
             lines.append(
@@ -1934,7 +2098,7 @@ class BrowserDaemon:
                 self._defer_context_probe = True
                 return False
             closed = payload.startswith(
-                ("Browser closed", "No browser is open", "No browser was open")
+                ("Browser closed", "Detached from WTF Browser", "No browser is open", "No browser was open")
             ) or (
                 ok is False
                 and (
@@ -2131,7 +2295,7 @@ class BrowserDaemon:
                     sys.exit(0)  # another daemon already serving
         self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._srv.bind(self.sock_path)
-        Path(transport.pid_path(self.sock_path)).write_text(str(os.getpid()), encoding="utf-8")
+        _publish_pid(transport.pid_path(self.sock_path))
         self._srv.listen(MAX_IN_FLIGHT)
 
     def _bind_windows(self):
@@ -2227,6 +2391,21 @@ class BrowserDaemon:
                     os.unlink(self.sock_path)  # POSIX: remove our socket file (mpc did it on Win)
             with contextlib.suppress(FileNotFoundError):
                 pid_file.unlink()
+
+
+def _publish_pid(pid_file: str) -> None:
+    """Write this daemon's pid so that no reader ever sees the file empty.
+
+    The pid file is how every client tells a live daemon from a stale socket
+    (client._owner_pid). write_text creates the file empty and fills it a moment
+    later; a client that read it in between found no owner and unlinked the live
+    daemon's socket, after which the daemon accepted on a name nobody could reach
+    (test_permission_error_never_unlinks_a_live_socket, run 43215710328). A
+    rename is atomic on POSIX: the file is absent, then whole.
+    """
+    partial = f"{pid_file}.{os.getpid()}.tmp"
+    Path(partial).write_text(str(os.getpid()), encoding="utf-8")
+    os.replace(partial, pid_file)
 
 
 def _ago(seconds: float) -> str:

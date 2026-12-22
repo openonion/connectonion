@@ -104,7 +104,7 @@ def test_a_missing_skill_names_what_is_installed(tmp_path, registry):
 
 def test_a_delegate_that_does_not_answer_in_json_becomes_an_error_not_a_crash(monkeypatch):
     monkeypatch.setattr(
-        codex_module, "codex",
+        codex_module, "_run_codex",
         lambda **kwargs: "codex: command not found",
     )
     answer = harness_mod.run("codex", "do it", "")
@@ -114,7 +114,7 @@ def test_a_delegate_that_does_not_answer_in_json_becomes_an_error_not_a_crash(mo
 
 def test_a_nonzero_exit_is_a_failure_even_without_an_error_field(monkeypatch):
     monkeypatch.setattr(
-        codex_module, "codex",
+        codex_module, "_run_codex",
         lambda **kwargs: json.dumps({"last_message": "partial", "exit_code": 3}),
     )
     answer = harness_mod.run("codex", "do it", "")
@@ -123,7 +123,7 @@ def test_a_nonzero_exit_is_a_failure_even_without_an_error_field(monkeypatch):
 
 def test_a_completed_delegate_run_reports_its_own_usage(monkeypatch):
     monkeypatch.setattr(
-        codex_module, "codex",
+        codex_module, "_run_codex",
         lambda **kwargs: json.dumps({
             "last_message": "done", "exit_code": 0, "session_id": "t1",
             "usage": {"input_tokens": 12, "output_tokens": 3},
@@ -149,7 +149,7 @@ def test_claude_code_result_and_subscription_cost_survive_shared_adapter(monkeyp
 
 
 def test_non_object_delegate_json_is_a_reported_error(monkeypatch):
-    monkeypatch.setattr(codex_module, "codex", lambda **kw: "[]")
+    monkeypatch.setattr(codex_module, "_run_codex", lambda **kw: "[]")
     assert harness_mod.run("codex", "do it", "")["outcome"] == "error"
 
 
@@ -159,6 +159,70 @@ def test_cli_passes_timeout_to_shared_delegate(monkeypatch, capsys):
         "result": "done", "outcome": "natural", "error": None, "usage": None})
     ai_commands.handle_ai(prompt="do it", harness="codex", json_output=True, timeout=37)
     assert seen[0]["timeout"] == 37
+
+
+@pytest.mark.parametrize("speed", ["fast", "standard"])
+def test_cli_speed_reaches_codex_tool(monkeypatch, speed):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+
+    seen = {}
+
+    def fake(**kwargs):
+        seen.update(kwargs)
+        return json.dumps({"last_message": "done", "exit_code": 0})
+
+    monkeypatch.setattr(codex_module, "_run_codex", fake)
+    result = CliRunner().invoke(app, ["ai", "--harness", "codex", "--speed", speed, "--json", "do it"])
+    assert result.exit_code == 0, result.output
+    assert seen["speed"] == speed
+
+
+@pytest.mark.parametrize("harness", ["ours", "claude-code"])
+@pytest.mark.parametrize("speed", ["fast", "standard"])
+def test_cli_rejects_explicit_speed_for_other_harnesses(harness, speed):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+
+    result = CliRunner().invoke(app, ["ai", "--harness", harness, "--speed", speed, "--json", "do it"])
+    assert result.exit_code == 2
+    assert "--speed applies only to --harness codex" in json.loads(result.stdout)["error"]
+
+
+def test_cli_effort_reaches_codex_tool_and_none_keeps_the_users_own(monkeypatch):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+
+    seen = []
+
+    def fake(**kwargs):
+        seen.append(kwargs)
+        return json.dumps({"last_message": "done", "exit_code": 0})
+
+    monkeypatch.setattr(codex_module, "_run_codex", fake)
+    assert CliRunner().invoke(app, ["ai", "--harness", "codex", "--effort", "medium", "--json", "do it"]).exit_code == 0
+    assert CliRunner().invoke(app, ["ai", "--harness", "codex", "--json", "do it"]).exit_code == 0
+    assert [call["effort"] for call in seen] == ["medium", ""]
+
+
+@pytest.mark.parametrize("harness,effort,said", [
+    ("claude-code", "medium", "--effort applies only to --harness codex"),
+    ("ours", "medium", "--effort applies only to --harness codex"),
+    ("codex", "ultra", "Use minimal, low, medium, high, xhigh or max"),
+])
+def test_cli_rejects_an_effort_it_cannot_apply(harness, effort, said):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+
+    result = CliRunner().invoke(app, ["ai", "--harness", harness, "--effort", effort, "--json", "do it"])
+    assert result.exit_code == 2
+    assert said in json.loads(result.stdout)["error"]
+
+
+def test_cli_rejects_unknown_speed(capsys):
+    with pytest.raises(typer.Exit):
+        ai_commands.handle_ai(prompt="do it", harness="codex", speed="turbo", json_output=True)
+    assert "Use fast or standard" in json.loads(capsys.readouterr().out)["error"]
 
 
 def test_claude_permission_reaches_native_delegate(monkeypatch):
@@ -209,7 +273,7 @@ def test_the_requested_model_reaches_the_delegate(monkeypatch):
         seen.update(kwargs)
         return json.dumps({"last_message": "ok", "exit_code": 0})
 
-    monkeypatch.setattr(codex_module, "codex", fake)
+    monkeypatch.setattr(codex_module, "_run_codex", fake)
     harness_mod.run("codex", "do it", "gpt-5.6-luna", cwd="/tmp", timeout=30)
     assert seen["model"] == "gpt-5.6-luna"
     assert seen["cwd"] == "/tmp" and seen["timeout"] == 30
@@ -257,7 +321,7 @@ def test_a_turn_that_measured_nothing_reports_nothing_rather_than_zero():
 def test_a_delegate_reporting_no_usage_says_nothing_rather_than_zero(monkeypatch):
     """Codex answers `usage: {}` on a small turn; `{}` must not read as free."""
     monkeypatch.setattr(
-        codex_module, "codex",
+        codex_module, "_run_codex",
         lambda **kwargs: json.dumps({"last_message": "ok", "exit_code": 0, "usage": {}}),
     )
     assert harness_mod.run("codex", "do it", "")["usage"] is None
@@ -270,7 +334,7 @@ def test_the_sandbox_level_reaches_codex(monkeypatch):
         seen.update(kwargs)
         return json.dumps({"last_message": "ok", "exit_code": 0})
 
-    monkeypatch.setattr(codex_module, "codex", fake)
+    monkeypatch.setattr(codex_module, "_run_codex", fake)
     harness_mod.run("codex", "do it", "", sandbox="danger-full-access")
     assert seen["sandbox"] == "danger-full-access"
 
@@ -286,3 +350,168 @@ def test_an_unknown_sandbox_lists_the_real_ones():
     problem = harness_mod.validate_sandbox("codex", "wide-open")
     for level in harness_mod.SANDBOXES:
         assert level in problem
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_resume_session_reaches_native_delegate(monkeypatch, harness):
+    import importlib
+
+    module = importlib.import_module("connectonion.useful_tools." + harness.replace("-", "_"))
+    seen = {}
+
+    def fake(**kwargs):
+        seen.update(kwargs)
+        return json.dumps({"last_message": "done", "result": "done", "exit_code": 0})
+
+    monkeypatch.setattr(module, "_run_codex" if harness == "codex" else "_run_claude_code", fake)
+    harness_mod.run(harness, "next turn", "", session_id="abc")
+    assert seen["session_id"] == "abc"
+
+
+def test_cli_resume_reaches_shared_delegate(monkeypatch):
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+
+    seen = []
+    monkeypatch.setattr(harness_mod, "run", lambda *a, **kw: seen.append(kw) or {
+        "result": "done", "outcome": "natural", "error": None, "usage": None})
+    result = CliRunner().invoke(app, ["ai", "--json", "--harness", "codex", "--resume", "abc", "prompt"])
+    assert result.exit_code == 0, result.output
+    assert seen[0]["session_id"] == "abc"
+
+
+def test_effort_and_extra_directories_reach_each_delegate(monkeypatch):
+    import importlib
+    claude = importlib.import_module("connectonion.useful_tools.claude_code")
+    seen = {}
+    monkeypatch.setattr(codex_module, "_run_codex", lambda **kw: seen.setdefault("codex", kw) and json.dumps(
+        {"last_message": "ok", "exit_code": 0}))
+    monkeypatch.setattr(claude, "_run_claude_code", lambda **kw: seen.setdefault("claude", kw) and json.dumps(
+        {"status": "completed", "result": "ok", "exit_code": 0}))
+    harness_mod.run("codex", "do it", "", effort="high", add_dirs=("/work/out",), sandbox="danger-full-access")
+    harness_mod.run("claude-code", "do it", "", add_dirs=("/work/out",), permission_mode="bypassPermissions")
+    assert seen["codex"]["effort"] == "high" and seen["codex"]["writable_roots"] == ("/work/out",)
+    assert seen["codex"]["sandbox"] == "danger-full-access"
+    assert seen["claude"]["add_dirs"] == ("/work/out",)
+    assert seen["claude"]["permission_mode"] == "bypassPermissions"
+
+
+@pytest.mark.parametrize("harness,envelope", [
+    ("codex", {"status": "timeout", "error": "codex app-server: turn timed out after 2s", "exit_code": -1}),
+    ("claude-code", {"status": "timeout", "error": "Claude Code timed out after 2s.", "exit_code": -1}),
+])
+def test_a_delegate_that_ran_out_of_time_is_a_timeout_not_an_error(monkeypatch, harness, envelope):
+    import importlib
+    claude = importlib.import_module("connectonion.useful_tools.claude_code")
+    monkeypatch.setattr(codex_module, "_run_codex", lambda **kw: json.dumps(envelope))
+    monkeypatch.setattr(claude, "_run_claude_code", lambda **kw: json.dumps(envelope))
+    answer = harness_mod.run(harness, "do it", "", timeout=2)
+    assert answer["outcome"] == "timeout" and "timed out" in answer["error"]
+
+
+# ---- antigravity (agy print mode) -------------------------------------------
+
+import connectonion.useful_tools.antigravity as agy_module
+
+
+def _fake_agy(monkeypatch, stdout="", stderr="", returncode=0):
+    """Record the agy command line and answer with the given output."""
+    seen = {}
+
+    class Process:
+        pid = 0
+
+        def __init__(self, cmd, cwd=None, **kwargs):
+            seen.update(cmd=cmd, cwd=cwd, stdin=kwargs.get("stdin"))
+            self.returncode = returncode
+
+        def communicate(self, timeout=None):
+            return stdout, stderr
+
+        def kill(self):
+            pass
+
+    monkeypatch.setattr(agy_module.subprocess, "Popen", Process)
+    return seen
+
+
+def test_antigravity_answer_becomes_the_shared_envelope(monkeypatch):
+    _fake_agy(monkeypatch, stdout=json.dumps({
+        "conversation_id": "conv-1", "status": "SUCCESS", "response": "done",
+        "usage": {"input_tokens": 9, "output_tokens": 2}}))
+    answer = harness_mod.run("antigravity", "do it", "")
+    assert answer == {"result": "done", "outcome": "natural", "error": None,
+                      "usage": {"input_tokens": 9, "output_tokens": 2},
+                      "session_id": "conv-1"}
+
+
+def test_antigravity_print_timeout_is_a_timeout_not_a_success(monkeypatch):
+    _fake_agy(monkeypatch, stdout=json.dumps({
+        "conversation_id": "c", "status": "ERROR", "response": "1\n2",
+        "error": "print timeout after 3s with the turn still in progress; the response is partial",
+        "finished_reason": "print_timeout"}))
+    answer = harness_mod.run("antigravity", "do it", "")
+    assert answer["outcome"] == "timeout"
+    assert answer["result"] == "1\n2"
+
+
+def test_antigravity_error_status_is_an_error_even_without_an_error_field(monkeypatch):
+    _fake_agy(monkeypatch, stdout=json.dumps({"status": "ERROR", "response": ""}))
+    assert harness_mod.run("antigravity", "do it", "")["outcome"] == "error"
+
+
+def test_antigravity_command_line_runs_unattended_in_cwd(monkeypatch):
+    seen = _fake_agy(monkeypatch, stdout=json.dumps({"status": "SUCCESS", "response": "ok"}))
+    harness_mod.run("antigravity", "do it", "gemini-4-hydrogen-low", cwd="/tmp/work",
+                    timeout=30, session_id="conv-9")
+    cmd = seen["cmd"]
+    assert seen["cwd"] == "/tmp/work"
+    assert cmd[cmd.index("-p") + 1] == "do it"
+    # Print mode has no one to ask: auto mode is what lets it run commands.
+    assert cmd[cmd.index("--mode") + 1] == "auto"
+    assert cmd[cmd.index("--output-format") + 1] == "json"
+    assert cmd[cmd.index("--print-timeout") + 1] == "30s"
+    assert cmd[cmd.index("--model") + 1] == "gemini-4-hydrogen-low"
+    assert cmd[cmd.index("--conversation") + 1] == "conv-9"
+    assert "--dangerously-skip-permissions" not in cmd
+    # An idle stdin pipe can hold agy's startup forever (antigravity-cli#76).
+    assert seen["stdin"] == agy_module.subprocess.DEVNULL
+
+
+def test_antigravity_unset_model_and_session_pass_nothing(monkeypatch):
+    seen = _fake_agy(monkeypatch, stdout=json.dumps({"status": "SUCCESS", "response": "ok"}))
+    harness_mod.run("antigravity", "do it", "")
+    assert "--model" not in seen["cmd"] and "--conversation" not in seen["cmd"]
+
+
+def test_antigravity_json_after_other_output_is_still_read(monkeypatch):
+    # An unknown --model prints the model list before the JSON line.
+    _fake_agy(monkeypatch, stdout="Available models:\n  Gemini 4 Hydrogen (Low)\n"
+              + json.dumps({"status": "ERROR", "error": "invalid model selection"}))
+    answer = harness_mod.run("antigravity", "do it", "nope")
+    assert answer["outcome"] == "error" and "invalid model" in answer["error"]
+
+
+def test_antigravity_without_json_reports_what_it_said(monkeypatch):
+    _fake_agy(monkeypatch, stderr="Error: not signed in; run 'agy login' to sign in", returncode=1)
+    answer = harness_mod.run("antigravity", "do it", "")
+    assert answer["outcome"] == "error" and "agy login" in answer["error"]
+
+
+def test_antigravity_missing_binary_says_how_to_install(monkeypatch):
+    monkeypatch.setenv("AGY_CMD", "/nonexistent/agy")
+    answer = harness_mod.run("antigravity", "do it", "")
+    assert answer["outcome"] == "error" and "install.sh" in answer["error"]
+
+
+def test_antigravity_refuses_our_model_names():
+    problem = harness_mod.validate("antigravity", "co/gemini-3.8-flash")
+    assert problem and "gemini-4-hydrogen" in problem
+
+
+def test_a_skill_reaches_antigravity_as_its_instructions(monkeypatch, tmp_path, registry):
+    registry["demo"] = _skill(tmp_path)
+    seen = _fake_agy(monkeypatch, stdout=json.dumps({"status": "SUCCESS", "response": "ok"}))
+    harness_mod.run("antigravity", "/demo now", "")
+    prompt = seen["cmd"][seen["cmd"].index("-p") + 1]
+    assert "Do the demo thing." in prompt and "now" in prompt

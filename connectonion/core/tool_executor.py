@@ -19,6 +19,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
+from ..approvals import needs_owner, special, stops_here
 from ..debug.xray import clear_xray_context, inject_xray_context, is_xray_enabled
 from .interrupt import InterruptibleIO, UserInterrupt, run_interruptible
 from .tool_result import ToolFailure
@@ -287,6 +288,7 @@ def execute_single_tool(
     # arguments. Old sessions and third-party callers may omit it; execution
     # remains compatible and readers provide a deterministic fallback.
     tool_args = dict(tool_args)
+    provided_arguments = list(tool_args)
     tool_func = tools.get(tool_name)
     summary = _bounded_tool_summary(tool_args.get("summary"))
     if not getattr(tool_func, "_summary_is_function_argument", False):
@@ -371,8 +373,18 @@ def execute_single_tool(
     tool_agent = agent
     original_instance = None
     tool_instance = None
+    auto_context = None
 
     def interrupted_tool_result():
+        # The copied tool transaction is discarded, but a notice already shown
+        # on the live lane still belongs to this session.
+        if tool_session and tool_session.get('_host_auto_notice_sent') and not agent.current_session.get('_host_auto_notice_sent'):
+            from .host_context import add_auto_notice_to_model
+            agent.current_session['_host_auto_notice_sent'] = True
+            for event in tool_session.get('trace', []):
+                if event.get('type') == 'host_notice' and event.get('code') == 'non_admin_auto':
+                    agent._record_trace(copy.deepcopy(event))
+            add_auto_notice_to_model(agent.current_session)
         interruption = "Interrupted by user"
         agent.current_session['stop_signal'] = interruption
         trace_entry.update({
@@ -392,6 +404,16 @@ def execute_single_tool(
             'id': tool_id,
             'description': getattr(tool_func, 'description', '')
         }
+        pending = agent.current_session['pending_tool']
+
+        # #2408: the special classes are decided by code, before any plugin
+        # can approve the call, in every mode.
+        klass = special(tool_name, tool_args, tool_func)
+        if klass:
+            trace_entry["class"] = klass
+            if stops_here(agent):
+                agent.current_session.pop('pending_tool', None)
+                raise ValueError(needs_owner(klass, tool_name))
 
         # Invoke before_each_tool events. A rejection or interrupt is control
         # flow, but pending_tool is transient in every outcome.
@@ -400,6 +422,16 @@ def execute_single_tool(
         finally:
             agent.current_session.pop('pending_tool', None)
         cleared = True
+        policy = pending.get('approval_policy') or {}
+        from .mode import FULL_ACCESS, mode_of
+        from ..plugins.coding_agents import _CodingAgentPlugin
+        # Native providers own profile eligibility, empty opens and outcomes.
+        provider_owned = isinstance(getattr(tool_func, "_bound_instance", None), _CodingAgentPlugin)
+        if not provider_owned and (mode_of(agent.current_session) == FULL_ACCESS or (
+                policy.get('decision') == 'allow'
+                and policy.get('effect_class') not in {'read', 'workflow', 'managed_delegation'})):
+            from .host_context import begin_auto_run
+            auto_context = begin_auto_run(agent, tool_name, summary or agent.current_session.get('user_prompt') or tool_args)
 
         # Execute the tool with timing (restart timer AFTER events for accurate tool timing)
         tool_start = time.time()
@@ -545,8 +577,10 @@ def execute_single_tool(
         properties = list(schema.get('properties', {}).keys())
 
         error_msg = f"Error: {str(e)}"
-        error_msg += f"\n\nTool '{tool_name}' schema: required={required}, all_params={properties}, you_provided={list(tool_args.keys())}"
+        error_msg += f"\n\nTool '{tool_name}' schema: required={required}, all_params={properties}, you_provided={provided_arguments}"
         trace_entry["result"] = error_msg
+        if not cleared:
+            trace_entry["declined"] = True
 
         agent._record_trace(trace_entry)
 
@@ -604,6 +638,8 @@ def execute_single_tool(
         # after_tool fires later, after the LLM tool message is added.
 
     finally:
+        from .host_context import finish_auto_run
+        finish_auto_run(agent, auto_context, trace_entry['status'])
         if getattr(agent, 'current_session', None):
             agent.current_session.pop('_active_tool_call_id', None)
         if tool_session is not None:

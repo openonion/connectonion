@@ -9,6 +9,7 @@ LLM-Note:
   Errors: _connect() retries transient refusal/backpressure and never unlinks an endpoint whose recorded owner is alive; only a truly stale POSIX socket is removed | missing endpoint → spawn daemon and wait until ready or timeout | setup RuntimeErrors become one clean stderr line, never a traceback containing HMAC-path locals | daemon death, overload shedding, or disconnect mid-request becomes a clean exit 1
 """
 
+import errno
 import functools
 import inspect
 import os
@@ -58,6 +59,14 @@ def _owner_pid(sock_path: str) -> int | None:
 def _owner_alive(sock_path: str) -> bool:
     """Read the daemon pid sidecar without importing Playwright or browser tools."""
     return _owner_pid(sock_path) is not None
+
+
+def _check_managed_daemon(sock_path, pinned_pid, connection=None):
+    """A supervised client never follows a missing or replaced local owner."""
+    if pinned_pid is not None and _owner_pid(sock_path) != pinned_pid:
+        if connection is not None:
+            connection.close()
+        raise RuntimeError("managed browser daemon is gone or changed; inspect its supervisor before continuing")
 
 
 def _not_answering(sock_path: str, what: str) -> str:
@@ -111,9 +120,8 @@ def _warn_if_headed(sock_path: str) -> None:
     global _mode_warned
     if _mode_warned:
         return
-    if sys.platform.startswith("linux") and not (
-        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
-    ):
+    from ...useful_tools.browser_tools.chrome_finder import has_a_display
+    if not has_a_display():
         return  # with no display the daemon is headless whatever it was told
     pid = _owner_pid(sock_path)
     if pid is None or pid == os.getpid() or _daemon_headless(pid) is not False:
@@ -176,6 +184,26 @@ CONNECT_DEADLINE = 10
 
 class _DaemonNotAnswering(RuntimeError):
     """The daemon's process is alive but it does not accept or answer."""
+
+
+def _connect_denied(sock_path: str, exc: OSError) -> str:
+    """Say that this process may not open the daemon's socket, and why that is not "busy".
+
+    A process sandbox (Codex's workspace-write, macOS seatbelt) refuses the
+    connect with EPERM/EACCES. That was reported as "connection capacity" after
+    a 15 s spawn wait, so agents asked someone to free a browser nobody was
+    using (#3790).
+    """
+    pid = _owner_pid(sock_path)
+    who = f"The browser daemon (pid {pid})" if pid else "The browser daemon"
+    return (
+        f"{who} is running, but this process may not connect to its socket "
+        f"({sock_path}): {exc.strerror or exc}.\n"
+        "This is usually a sandbox around the calling program (for example Codex's "
+        "workspace-write sandbox), not a busy browser.\n"
+        "Next: allow this command to reach that socket (run it outside the sandbox, "
+        "or allow local socket access in the sandbox settings), then run it again"
+    )
 
 
 class _Proc:
@@ -390,8 +418,12 @@ def _connect_posix(sock_path: str):
             if not _owner_alive(sock_path):
                 return None  # stale socket, nobody home — don't burn the retry window
             time.sleep(0.1)
-        except OSError:
+        except OSError as exc:
             conn.close()
+            if exc.errno in (errno.EACCES, errno.EPERM) and _owner_alive(sock_path):
+                # Not "nobody home" and not "busy": this process is not allowed
+                # to connect. Spawning another daemon cannot change that.
+                raise RuntimeError(_connect_denied(sock_path, exc)) from None
             # ConnectionRefused (handled above) is the only error that means
             # "nobody is listening". Any other OSError — EACCES from a process
             # sandbox, EMFILE, ENOBUFS — says nothing about whether the daemon
@@ -663,6 +695,12 @@ def _request_with_identity(
         return 2, f"unparseable request: {exc}"
     sock_path = target.address if target is not None else default_sock_path()
     authkey_path = target.authkey_path if target is not None else None
+    pin = os.environ.get("CO_BROWSER_DAEMON_PID") if target is None else None
+    if pin is not None and (not pin.isascii() or not pin.isdecimal() or int(pin) <= 0):
+        if _connection is not None:
+            _connection.close()
+        return 2, "CO_BROWSER_DAEMON_PID must be a positive integer"
+    pinned_pid = int(pin) if pin is not None else None
     owner_pid = None
     closing = tab is None and line.split() == ["close"]
     watched = []
@@ -670,12 +708,16 @@ def _request_with_identity(
     reply_deadline = _reply_deadline(list(request_frame.command.argv))
     try:
         conn = _connection
+        _check_managed_daemon(sock_path, pinned_pid, conn)
         if conn is None:
             conn = (
                 _connect(sock_path, authkey_path=authkey_path)
                 if authkey_path is not None
                 else _connect(sock_path)
             )
+        _check_managed_daemon(sock_path, pinned_pid, conn)
+        if pinned_pid is not None and conn is None:
+            return 1, "managed browser daemon is unavailable; inspect its supervisor before continuing"
         if (conn is not None and effective_engine == "onion"
                 and not _protocol_checked and line != "engine_status"):
             # A pre-1.8 daemon ignores unknown envelope fields. Sending an
@@ -696,6 +738,8 @@ def _request_with_identity(
                 _connection=conn,
             )
             if probe_code:
+                if pinned_pid is not None:
+                    return probe_code, _probe_payload
                 # Stop this daemon, by the pid it recorded beside its socket —
                 # `pkill -f` on the module name stopped every daemon this user
                 # had, isolated test and automation daemons included.
@@ -704,12 +748,16 @@ def _request_with_identity(
                     "Restart it before using this client: "
                     f"kill \"$(cat {shlex.quote(transport.pid_path(sock_path))})\""
                 )
+            _check_managed_daemon(sock_path, pinned_pid)
             conn = (
                 _connect(sock_path, authkey_path=authkey_path)
                 if authkey_path is not None
                 else _connect(sock_path)
             )
+            _check_managed_daemon(sock_path, pinned_pid, conn)
             if conn is None:
+                if pinned_pid is not None:
+                    return 1, "managed browser daemon disconnected after its protocol probe; inspect its supervisor"
                 return _request_with_identity(
                     line,
                     caller=caller,
@@ -786,7 +834,8 @@ def _request_with_identity(
         # mistaken for the daemon being closed — and everything under it, so a
         # paid runtime the daemon left behind can be found after it is gone.
         if closing:
-            owner_pid = _owner_pid(sock_path)
+            owner_pid = pinned_pid if pinned_pid is not None else _owner_pid(sock_path)
+            _check_managed_daemon(sock_path, pinned_pid, conn)
             # Embedded users and socket round-trip tests may run the daemon in
             # another thread of this process. That process cannot exit while the
             # caller is waiting inside it; production's detached daemon always
@@ -804,6 +853,8 @@ def _request_with_identity(
         if headless and not spawned and target is None:
             _warn_if_headed(sock_path)
     except _DaemonNotAnswering as exc:
+        if pinned_pid is not None:
+            return 1, "managed browser daemon is not answering; inspect its supervisor before continuing"
         if closing:
             # The one command that must work on a stuck daemon: stop it.
             owner_pid = _owner_pid(sock_path)
@@ -836,6 +887,8 @@ def _request_with_identity(
 
     sent_at = time.monotonic()
     try:
+        if pinned_pid is not None and _owner_pid(sock_path) != pinned_pid:
+            return 1, "managed browser daemon changed before the request; inspect its supervisor before continuing"
         if transport.IS_WINDOWS:
             conn.send_bytes(request)
         else:
@@ -902,6 +955,8 @@ def _request_with_identity(
                 f"Screenshot saved to: {path}" for path in saved_paths
             )
     except (EOFError, OSError, ProtocolError, ArtifactTransferError) as exc:
+        if pinned_pid is not None and _owner_pid(sock_path) != pinned_pid:
+            return 1, "managed browser daemon disconnected; inspect its supervisor before continuing"
         if closing and watched:
             return _finish_close(owner_pid, watched, answered=False,
                                  reason=f"no answer within {CLOSE_DEADLINE}s ({exc})",
@@ -918,6 +973,8 @@ def _request_with_identity(
         conn.close()
 
     if closing and watched:
+        if pinned_pid is not None and _owner_pid(sock_path) not in (None, pinned_pid):
+            return 1, "managed browser daemon was replaced during close; replacement left untouched"
         return _finish_close(owner_pid, watched, answered=code == 0, reason=payload,
                              payload=payload, sock_path=sock_path)
     if code == 0:
@@ -926,14 +983,15 @@ def _request_with_identity(
                 "Browser closed, but its daemon did not stop within 15 seconds — "
                 "try again"
             )
-        return 0, payload
+        return 0, _with_older_daemon_note(line, 0, payload)
     # A warm daemon reached the launcher and found no browser. The cold-start
     # provisioning above was skipped because the connect succeeded, so without
     # this every page command on this box fails identically forever. The daemon's
     # verdict is the signal: whether patchright's downloaded chromium exists is
     # not something to guess at from a version-numbered cache path.
     if (
-        effective_engine != "onion"
+        pinned_pid is None
+        and effective_engine != "onion"
         and "No browser is installed for this user" in payload
         and not _provisioned
     ):
@@ -952,6 +1010,21 @@ def _request_with_identity(
             )
 
     return code, payload
+
+
+def _with_older_daemon_note(line: str, code: int, payload):
+    """Say so when `status` came from a daemon older than its own staleness check.
+
+    A daemon started before 1.9.9a1 prints no `Daemon:` line, no profile
+    directory and no PID, and cannot say it is out of date; `status` then
+    looked like #3622 was never fixed, from a daemon that had run for five days.
+    """
+    if code != 0 or not isinstance(payload, str) or line.split()[:1] != ["status"] or "Daemon: pid" in payload:
+        return payload
+    return (payload.rstrip("\n") + "\n\nThis browser daemon predates ConnectOnion 1.9.9a1, so this "
+            "status leaves out its version, profile directory and PID.\n"
+            "Next: co browser close when nobody is using it   (the next command starts one on the installed co; "
+            "logins are kept in the profile)")
 
 
 def _answer_while_alive(receive, conn, deadline: float, *, alive):

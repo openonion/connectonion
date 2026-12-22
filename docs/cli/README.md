@@ -43,6 +43,24 @@ The CLI automatically:
 
 ## All Commands
 
+### Experimental integrations
+
+Small connectors that have not been run against a real account yet. Each one's `--help` starts with "Experimental:" and says where to report a problem; please open a [GitHub issue](https://github.com/openonion/connectonion/issues) if one doesn't work for you.
+
+- **Google:** `co gdocs`, `co gslides`, `co gforms`, `co gtasks`, `co meet` (meeting transcripts), `co maps`
+- **Microsoft:** `co sharepoint`, `co excel`, `co todo`, `co teams-meeting` (meeting transcripts)
+- **Work tools:** `co airtable`, `co todoist`, `co trello`, `co hubspot`, `co stripe` (read-only), `co confluence`, `co zendesk`, `co dropbox`, `co figma`, `co shopify`, `co dingtalk`
+- **Business records:** `co hostaway`, `co guesty`, `co xero` (read-only)
+- **Posting:** `co bluesky`, `co mastodon`, `co reddit`, `co linkedin`
+
+Setup and every command: [experimental-integrations.md](experimental-integrations.md).
+
+### Jira Cloud
+
+Read your Jira issues and their comments with `co jira`: `co jira changes` lists the issues you
+are assignee, reporter or watcher on, and `co jira show KEY-1` gives one issue with its status and comments.
+See [Jira setup, scope and JSON commands](jira.md).
+
 This page walks through the commands in prose. The CLI itself is the register,
 at three levels, each complete at its own level:
 
@@ -243,7 +261,7 @@ from connectonion import llm_do
 # Use co/ prefix
 response = llm_do("Hello", model="co/gpt-5")
 response = llm_do("Hello", model="co/claude-sonnet-4")
-response = llm_do("Hello", model="co/gemini-3.8-flash")
+response = llm_do("Hello", model="co/gemini-4-hydrogen")
 ```
 
 **Available models:**
@@ -283,17 +301,49 @@ co email send bob@example.com "Hi" "Body text"    # send (HTML auto-detected)
 ```
 
 **Subcommands:**
-- `co email` / `co email inbox` - list received email (`--last/-n`, `--unread/-u`)
+- `co email` / `co email inbox` - list received email (`--last/-n`, `--unread/-u`, `--address/-a`)
 - `co email read <#>` - print one message's body; add `--mark-read` to consume it
 - `co email send <to> <subject> <message>` - send from your agent address
 - `co email sent` - list sent email (`--last/-n`, `--to`)
 - `co email sent read <#>` - print one sent message's body and status
-- `co email name <name> [--buy]` - check or claim a readable address (e.g. `aaron@openonion.ai`), paid from credits
+- `co email name <name> [--buy]` - check or claim a readable address (e.g. `ellis@mail.openonion.ai`), paid from credits
 - `co email upgrade <tier>` - raise your monthly send quota (`plus --keep-address` preserves an existing hosted address; `--domain`/`--alias` selects a new one), paid from credits
 
 The same `send_email` / `get_emails` functions also work as agent tools, so
 your agent can do everything `co email` does. See [email.md](email.md) for
 details and current limitations.
+
+---
+
+#### `co handoff` - Hand a Task to Another Person's Agent (Experimental)
+
+Hand the task you discussed with Codex or Claude Code to a colleague's coding
+agent: decisions, rejected options and the discussion itself travel with it.
+
+```bash
+co handoff send corin "the login task"          # preview from this session; nothing sent
+co handoff send corin --draft <id> --yes        # send: the mail is one prompt to paste into Codex
+co handoff status <id>                        # accepted? questions?
+co handoff accept <code>                      # recipient's agent runs this from the prompt
+```
+
+See [handoff.md](handoff.md).
+
+---
+
+#### `co approvals` - What Your Agent Did, for Whom
+
+Every tool call in a turn, every network EXEC, every Remote Browser request and
+every trust-list change is one line in `.co/approvals.jsonl`. The agent's own
+write tools cannot edit it.
+
+```bash
+co approvals                       # the newest 50 entries
+co approvals --who 0x3f5a...c9e1   # one requester: also email or provider:sender
+co approvals --json                # for scripts
+```
+
+See [approvals.md](approvals.md).
 
 ---
 
@@ -347,6 +397,11 @@ pip install 'connectonion[whatsapp]'
 brew install libmagic                  # also needed; apt install libmagic1 on Debian/Ubuntu
 co whatsapp listen                     # scan the QR once; every message → ~/.co/inbox/whatsapp/
 echo "on it" | co whatsapp reply 3EB0A1
+co whatsapp lookup +61412345678       # on WhatsApp? who? sends nothing
+co whatsapp contacts add +61412345678 --name "Alex Example"   # then: co whatsapp send "Alex Example" "Hi"
+co whatsapp group ls --search acme     # the groups this number is in; send to one by its name
+co whatsapp send "Acme onboarding" "Can you check?" --mention 61411111111   # notifies them
+co whatsapp listen --transcribe       # voice notes arrive as text (each one costs credits)
 ```
 
 The same nine verbs, against a linked companion device — which is the only way
@@ -366,7 +421,10 @@ co discord consume -- claude -p
 
 The same verbs, over an outbound Gateway WebSocket: no public endpoint, no
 OpenOnion credential. Your own bot's token lives in `~/.co/keys.env` as
-`DISCORD_BOT_TOKEN`, and the Message Content intent must be on. See
+`DISCORD_BOT_TOKEN`, and the Message Content intent must be on.
+Experimental: `co discord link --yes` makes the same verbs act as your own
+account (DMs and group DMs only). That is against Discord's terms and can get
+the account limited or terminated, so try a throwaway account first. See
 [discord.md](discord.md).
 
 #### `co slack` - A Slack App as a Directory of Files (Experimental)
@@ -382,6 +440,35 @@ Experimental, like `co discord`: the same verbs, over Slack's Socket Mode, an
 outbound WebSocket, so no public URL and no port. Your own app's two tokens live
 in `~/.co/keys.env` as `SLACK_APP_TOKEN` (`xapp-`) and `SLACK_BOT_TOKEN`
 (`xoxb-`). See [slack.md](slack.md).
+
+#### `co github` - GitHub Activity as a Read-Only Inbox (Experimental)
+
+```bash
+gh auth login                                   # once; co uses gh's own login
+co github watch openonion/connectonion          # name the repository to follow
+co github receive -t 60                         # next issue, PR, comment or review as one JSON line
+co github consume --once ./route-event.sh       # your program gets the JSON; its output stays local
+co github issues openonion/connectonion         # quick read, gh's --json passed through
+```
+
+Never writes to GitHub: no send, reply, edit, delete or react, and `consume`
+keeps your command's output on this machine. Not yet tested against a real
+account; report problems at https://github.com/openonion/connectonion/issues.
+See [github.md](github.md).
+
+#### `co imessage` - iMessage on a Mac as a Directory of Files (Experimental)
+
+```bash
+co imessage check                      # macOS, Full Disk Access, Messages signed in
+co imessage listen                     # poll ~/Library/Messages/chat.db; every message → ~/.co/inbox/imessage/
+co imessage receive                    # next message as one JSON line
+echo "on it" | co imessage reply 8F1C2A3B-4D5E-4F60-9A7B-1C2D3E4F5A6B
+```
+
+Experimental and macOS only: the same verbs, reading the local Messages
+database read-only and sending through the Messages app as your own Apple ID.
+Needs Full Disk Access for the app `co` runs in. Never run against a real
+account yet. See [imessage.md](imessage.md).
 
 ---
 
@@ -399,6 +486,11 @@ co gmail read 3                                     # read #3, preserve unread s
 co gmail read 3 --mark-read                         # explicitly mark it read
 co gmail send bob@example.com "Hi" "Body text"      # send now
 co gmail search "from:alice@example.com is:unread"  # full Gmail query syntax
+#### [`co gsc` — Google Search Console](gsc.md)
+
+List properties with `co gsc sites`, report search traffic, inspect an indexed URL,
+and manage sitemaps. This group uses separate Google Application Default Credentials.
+
 #### `co gdrive` - Google Drive Files
 
 Your Drive from the terminal. Requires `co auth google` once (Drive scope;
@@ -420,6 +512,9 @@ co gdrive put report.pdf               # upload
 - `co gmail send <to> <subject> <message>` - send, with `--cc` and `--bcc`
 - `co gmail sent` - list recently sent emails
 - `co gmail search <query>` - search with Gmail query syntax
+- `co gmail contact add <name> <email>` - save a Google contact (an address already saved is left as it is)
+- `co gmail contact list` - list saved contacts (`--last/-n`, `--json`)
+- `co gmail contact search <query>` - find contacts by name or email, saved ones first, then people you wrote to
 
 The CLI wraps the same `Gmail` tool your agents use. See
 [gmail.md](gmail.md) for details.
@@ -429,8 +524,25 @@ The CLI wraps the same `Gmail` tool your agents use. See
 - `co gdrive get <#>` - download (`--to`); Docs/Sheets/Slides are exported to md/csv/pdf
 - `co gdrive put <path>` - upload (`--name`)
 - `co gdrive rm <#>` - move to trash (recoverable)
+- `co gdrive list --all` - every file, filtered by `--type`, `--in <folder-id>`, `--mine`; `--json` carries md5/sha256
+- `co gdrive verify <files...>` - is each local file already on Drive, byte for byte (read-only)
+- `co gdrive share <id> <email>` / `co gdrive access <id>` - give one person access / list who has it
 
 See [gdrive.md](gdrive.md) for details.
+
+#### `co gsheet` - Google Sheets Row by Row
+
+Uses the `co gdrive` sign-in. Rows are keyed by the header row, so a write
+changes only the cells it names:
+
+```bash
+co gsheet list                                          # Sheets you can open
+co gsheet read "Video tracker" --where status=filming   # JSON rows, each with its _row
+co gsheet append <sheet-id> --row '{"topic":"Teaser","status":"to film"}'
+co gsheet update <sheet-id> --row 7 --set status=published
+```
+
+See [gsheet.md](gsheet.md) for details.
 
 #### Google Calendar and YouTube
 
@@ -471,6 +583,22 @@ command inventory, adapter sources and migration behavior.
 
 ---
 
+#### `co mcp` - the MCP servers Codex already has (Experimental)
+
+Call the connectors and MCP servers you enabled in Codex (Gmail, Calendar,
+GitHub, your own) straight from the terminal: no second login, no model turn.
+Read-only tools run at once; others preview until `--yes`.
+
+```bash
+co mcp ls
+co mcp tools codex_apps
+co mcp call codex_apps gmail.search_emails '{"query": "newer_than:7d"}'
+```
+
+See [mcp.md](mcp.md).
+
+---
+
 #### `co linear` - Linear issues
 
 Your Linear issues with a personal API key: list, read, search, and create,
@@ -488,14 +616,85 @@ See [linear.md](linear.md).
 
 ---
 
+#### `co asana` - Asana tasks
+
+Your Asana projects, tasks and their comments with a personal access token;
+move a due date, mark a task done or open, or comment, with a preview first.
+Rows from the last list stand in for long IDs for 15 minutes.
+
+```bash
+co auth asana        # or: co env set ASANA_ACCESS_TOKEN <pat> --secret
+co asana projects
+co asana tasks 1 --assignee me --due-to 2026-11-09
+co asana update 1209876543210987 --due-on 2026-11-14 --yes
+```
+
+See [asana.md](asana.md).
+
+---
+
+#### `co notion` - Notion pages and databases
+
+Read the Notion pages and databases your key can read (an internal connection:
+the pages given to it): list them, search titles, read a page with its completeness, and query a
+database by its real columns. `changes` and `show --json` let REM read what changed. Writes
+(`create`, `append`, `add`, `update`) print a preview and change Notion only with `--yes`.
+
+```bash
+co auth notion
+co notion check
+co notion pages
+co notion db <database-link> --where "Status=In progress"
+co notion changes --since 2026-12-18T00:00:00Z --json
+co notion append <page-link> "Notes from today" --yes
+```
+
+See [notion.md](notion.md).
+
+---
+
 #### `co onenote` - Browse OneNote by number
 
 After `co auth microsoft`, run `co onenote ls` to see numbered sections,
 `co onenote pages 2` to see numbered pages in section 2, and
 `co onenote read 1` to read page 1. Bare `co onenote` shows recent pages.
 The row list lasts 15 minutes; page and section IDs remain available for
-scripts through `co onenote ls --ids` and `co onenote pages --ids`. See
-[onenote.md](onenote.md) for creation and listing rules.
+scripts through `co onenote ls --ids` and `co onenote pages --ids`. For REM,
+`co onenote changes --since <ISO> --section <id> --json` and
+`co onenote show <id> --section <id> --json` read one section live. See
+[onenote.md](onenote.md) for creation, listing and source rules.
+
+---
+
+#### `co onedrive` - A folder someone shared with you by link
+
+After `co auth microsoft`, `co onedrive put signed-letter.pdf --to <share-link>`
+uploads into a OneDrive or SharePoint folder shared by link. `co onedrive ls
+<share-link>` lists it and `co onedrive get <share-link> <name>` downloads a file.
+A personal Microsoft account is enough when the link grants access. See
+[onedrive.md](onedrive.md).
+
+---
+
+#### `co teams` - Microsoft Teams chats and joined teams
+
+With a work or school `co auth microsoft` sign-in, run `co teams` (`co teams chats`)
+to see numbered 1:1, group and meeting chats with `[UNREAD]` markers,
+`co teams read 1` to read chat 1 as plain text in chronological order, and
+`co teams send 1 "On my way"` to preview a reply (`--yes` sends it). `co teams teams`
+and `co teams channels 1` list joined teams and their channels. Personal
+Microsoft accounts are refused up front. See [teams.md](teams.md) for scope
+checks and Microsoft Graph limits.
+
+---
+
+#### `co obsidian` - Browse local Obsidian notes
+
+Run `co obsidian` to list registered vaults and `co obsidian ls --vault 1` to
+see the folders in the first vault. Choose a folder with `--folder`, then
+list, read or search its Markdown notes. `create` and `append` preview changes;
+writing requires `--yes --expect` from that preview. See the [Obsidian command guide](obsidian.md)
+for examples.
 
 ---
 
@@ -513,8 +712,8 @@ co outlook read 3 --listing <listing-id>              # read #3, preserve unread
 co outlook read 3 --listing <listing-id> --mark-read  # explicitly mark it read
 co outlook send bob@example.com "Hi" "Body text"      # send now
 co outlook send bob@example.com "Hi" - < body.txt     # body from stdin
-co outlook contact add "Zhou Yifei" zhou@example.com  # save contact
-co outlook contact search yifei                       # find by name/email
+co outlook contact add "Nadia Marsh" marsh@example.com  # save contact
+co outlook contact search nadia                       # find by name/email
 ```
 
 **Subcommands:**
@@ -967,6 +1166,23 @@ co browser --headless go_to "$DEPLOY_URL"   # --headless for CI
 
 ---
 
+#### `co send <address> <path>...` - Send Files to Another Agent
+
+Files, and folders as the files inside them, to another agent's running Host.
+They arrive byte for byte and are checked against their sha256; an interrupted
+send continues from where it stopped. Only the receiver's contacts may send.
+When the receiver cannot be reached directly, a file of up to 10 MB waits on the
+server for 7 days, encrypted to the receiver. `co receive` takes what is waiting
+and lists what arrived. See [send.md](send.md).
+
+```bash
+co send 0x1e85... ./C2350.MP4        # one file, any size
+co send 0x1e85... ./footage/         # a folder
+co receive                           # on the receiving machine
+```
+
+---
+
 #### `co call <address> <command>` - Run a Command on a Remote Agent
 
 The **remote twin of `co browser`**: run one command on a remote agent and print
@@ -1379,14 +1595,16 @@ A server a deploy goes *onto*, so the agent keeps its address, its logs and any 
 made by hand — and answers on its own https hostname.
 
 ```bash
-co server new prod                       # have one created ($30/month, charged yearly)
+co server new prod                       # have one created (from $30/month; shows how it is charged, then asks)
 co server add prod --ssh you@1.2.3.4     # or register one you already have
 co server ls                             # reconciled against what you are billed for
+co server invoice prod                   # its invoices, where the backend bills monthly
 co deploy --to prod
 ```
 
 `co server forget` drops the local entry and the machine keeps billing;
-`co server destroy` tears it down and refunds the unused term. Two commands on purpose.
+`co server destroy` tears it down and settles the bill (the used part of the month, or a refund of an
+old 12-month term). Two commands on purpose.
 
 See [server.md](server.md).
 
@@ -1413,8 +1631,13 @@ See [server.md](server.md).
 | `co call` | Run a command on a remote agent | No | ✅ Yes |
 | `co outlook` | Send/read Outlook email | No | ✅ Yes |
 | `co schedule` | See, check, run now, pause and resume `.co/schedule.yaml` entries — [schedule.md](schedule.md) | No | ✅ Yes (writes schedule state only) |
+| `co mcp` | The MCP servers and connectors Codex already has: list, list tools, call one — [mcp.md](mcp.md) | No | ✅ Yes (non-read-only tools only with `--yes`) |
 | `co linear` | Linear issues: list, read, search, create, update, comment — [linear.md](linear.md) | No | ✅ Yes (writes only with `--yes`) |
+| `co asana` | Asana tasks: projects, tasks, one task's comments and activity; move a due date, mark done, comment — [asana.md](asana.md) | No | ✅ Yes (writes only with `--yes`) |
+| `co notion` | Notion pages and databases: list what is shared, search titles, read a page, query a database, its columns — [notion.md](notion.md) | No | ✅ Yes (read-only) |
+| `co granola` | Personal Granola meeting summaries: check key, list personal folders, browse notes, live `changes`/`show --json` — [granola.md](granola.md) | No | ✅ Yes (read-only) |
 | `co canny` | Canny feedback: boards, posts and votes, search, one post's comments; change a status, comment, changelog — [canny.md](canny.md) | No | ✅ Yes (writes only with `--yes`) |
+| `co asr` | Transcribe an audio file; Codex default or configured ConnectOnion provider — [ASR](../asr.md) | Audio upload | Yes, explicit invocation |
 | `co audit` | Is a CLI (co or any other) fit for an agent harness? Scores its help pages — [audit.md](audit.md) | No | ✅ Yes (read-only) |
 
 ---

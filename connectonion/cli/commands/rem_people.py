@@ -60,8 +60,7 @@ def owner_first(ctx, root) -> list[str]:
     if record and notebook.path(record).is_file():
         status = next((line for line in notebook.read(record).splitlines() if line.startswith("Investigation:")), "")
         if last_investigated(status) is None:
-            lines.append(f"First, your own page ({record}), not investigated yet: "
-                         + _next(ctx, ["investigate", "me"]))
+            lines.append(f"Your own page ({record}) has not been written.")
     possible = [row for row in state.get("possible_own_addresses") or [] if row.get("address")][:6]
     if possible:
         # Spelled here, never read from the map: a 1.8 map stored `co wiki init --mine`.
@@ -115,6 +114,8 @@ def run_people(ctx, root, *, limit: int, recent_days: int, days, list_only: bool
         return logged(root, row["record"], "investigate", lambda update: investigate_person(
             root, row, clients=clients, subscriptions=sources, stage_progress=update))
 
+    from ...rem.investigate import warm_session_windows
+    warm_session_windows(root, sources)
     result = write_pages(chosen, write=one, gate=gate, on_page=on_page, workers=workers)
     result["left"] = len(rows) - sum(1 for row in result["pages"] if row["outcome"] == "accepted")
     if result.get("stopped"):
