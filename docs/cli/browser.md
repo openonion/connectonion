@@ -313,6 +313,30 @@ with the tab still open means that agent crashed, not that it is still working.
 A tab opened without `--needs` frees up after ~2 minutes of silence, which is
 wrong whenever you are waiting on a slow page or a human. Say the number.
 
+### One tab group per task
+
+In the browser window, a task is a tab group. Tabs opened by the same agent
+(`--who`) for the same purpose (`--for`) sit in one group, named by the purpose.
+Each agent has its own colour. A page that a site opens from one of those tabs
+joins the group too.
+
+```bash
+co browser tab open pricing-1 --who alice --for "compare prices"
+co browser tab open pricing-2 --who alice --for "compare prices"   # same group
+co browser tab close --for "compare prices" --who alice             # closes the group
+```
+
+Closing a tab also closes the pages that sites opened from it, unless another
+session is driving one of them. When the last tab of a task closes, its group is
+gone.
+
+Tab groups are only reachable from a browser extension, so co ships a very small
+one and loads it into co's own profile, never into your everyday Chrome. It runs
+nothing in web pages and asks for no site access. Without a window (`--headless`)
+there are no groups, and if a browser does not take the extension, everything else
+works as before. That is the case on macOS when co joins a WTF Browser you already
+had open.
+
 Named tabs are also the concurrency boundary. The daemon owns one asyncio browser
 runtime: two operations aimed at `scrape` queue behind each other, while `scrape`
 and `inbox` may run at the same time. A registry lock decides claim races before

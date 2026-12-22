@@ -51,6 +51,9 @@ co browser -t "$NAME" "extract every plan and its monthly price"
 co browser tab close "$NAME"                                     # release it when done
 ```
 
+In the window, the tabs one agent opened with the same `--for` sit in one tab group
+named by that purpose. `co browser tab close --for "scrape pricing"` closes them all.
+
 `-t <tab>` uses the exact same grammar for direct functions **and** quoted tasks.
 Only commands on the browser as a whole run without `-t`: `status`, `tab open|ls|close`,
 `help`, `close`, `open_browser`, `list_pages`, `cookies ... --all`, `import`,
@@ -156,6 +159,7 @@ co browser -t TAB "<instruction>"        let the AI agent do it — same targeti
 co browser tab open [NAME] --who <agent> --for "<purpose>" [--needs 10m]   register a tab; prints its name
 co browser tab ls [--json]               the board: every tab, who runs it, last command
 co browser tab close <NAME>              release your tab when the task is done
+co browser tab close --for "<purpose>"   close every tab you opened for one task
 co browser status                        browser state, stealth-driver health, last command, the board
 co browser close                         close the browser and stop the daemon
 co browser import [--domain SITE] [--dry-run]   carry Chrome's logins (cookies) into this browser

@@ -41,18 +41,15 @@ is no terminal TUI — the interface is the web chat.
 **Why it is unusual.** The install does not give you a library to build a product
 with. It gives you the product, and the address to share it.
 
-### `co deploy` takes it off your laptop
+### `co deploy --to` takes it off your laptop
 
-**Claim.** When the agent needs to outlive your laptop lid, one command packages
-the project, uploads it, and gives you back a hosted agent URL.
-**Proof.** `cli/main.py:207` wires the command; `cli/commands/deploy_commands.py`
-validates `.co/host.yaml`, packages git-tracked files into a tarball (merging any
-`--skills` paths into `.co/skills/`), POSTs to `/api/v1/deploy`, polls
-`/api/v1/deploy/{id}/status` until running, and prints the agent URL.
-**Default or opt-in.** Opt-in. Needs `.co/host.yaml` and an `OPENONION_API_KEY`.
-**Limit.** It deploys to ConnectOnion Cloud, not to your own infrastructure, and
-the relay caveat above still applies to the hosted agent. Build budget is up to
-about 20 minutes.
+**Claim.** When the agent needs to outlive your laptop lid, one command puts it on a
+server you own and keeps it running there.
+**Proof.** `cli/main.py` wires the command; `cli/commands/deploy_to_server.py` syncs the
+project over ssh, delivers secrets separately, and runs the agent as a systemd service.
+**Default or opt-in.** Opt-in. Needs a server you can ssh into (`co server add`).
+**Limit.** You bring the server. ConnectOnion Cloud, the hosted deploy, was retired on
+2026-12-21.
 **Why it is unusual.** Nothing here — hosting an app is ordinary. It is on this
 list because **every reviewer asked "what happens when I close the laptop?"
 before any other question**, and a page that shows a laptop-hosted agent without

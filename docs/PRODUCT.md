@@ -242,12 +242,11 @@ managed-key balance and **all local and public IP endpoints**, unless you pass
 1.7 client, or an older host — which still gets a bare link, so a session is only as
 private as its older side.
 
-**`co deploy`** packages git-tracked files, ships `.env` separately as secrets, POSTs
-to `https://oo.openonion.ai/api/v1/deploy`, polls, and prints the agent URL and
-container logs (`cli/commands/deploy_commands.py:250-474`). Requires `.co/host.yaml`,
-a DNS-safe name, an entrypoint containing a `host(...)` call, and `co auth`.
-**Limit: cloud only.** There is no `--to <server>` flag and no self-host automation —
-self-hosting means running `host()` yourself.
+**`co deploy --to <server>`** syncs the project to a server you registered with
+`co server add`, ships `.env` separately as secrets, and runs the agent as a systemd
+service that keeps its address and logs across deploys (`cli/commands/deploy_to_server.py`).
+**Limit: your own server only.** ConnectOnion Cloud, the hosted deploy, was retired on
+2026-12-21; `co deploy` without `--to` says so and stops.
 
 **Your logs are files.** `.co/logs/{agent}.log` plain text, and `.co/evals/{slug}.yaml`
 per unique input with tokens, cost, duration and the full message array

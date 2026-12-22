@@ -151,7 +151,7 @@ const agent = connect("0x3d4017c3...");
 
 ### Direct to Deployed Agent
 
-For agents deployed via `co deploy`, connect directly to their URL:
+For agents deployed with `co deploy --to`, connect directly to their URL:
 
 ```typescript
 // TypeScript - bypass relay

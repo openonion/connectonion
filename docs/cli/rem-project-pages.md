@@ -83,6 +83,11 @@ the workspace itself (its `CLAUDE.md`), outside it, or in a folder
 `project_exclusion` skips is no evidence. One tool call counts once per project
 folder it touches, however often it names it.
 
+A folder recorded on Windows is accepted as `D:\Projects\X`. When REM runs in
+WSL it is read where WSL mounts that drive (`/mnt/d/Projects/X`, as `wslpath`
+answers). Paths inside tool calls are still read only in the `/` spelling, so on
+Windows such a session stays with the folder it started in.
+
 - **Per message, where the evidence is per turn.** A turn is what the agent did
   between one typed message and the next. A message goes to the project folder
   its own turn touched most, so a session that moved from one repository to

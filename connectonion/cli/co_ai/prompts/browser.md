@@ -63,6 +63,10 @@ that window, leave it alone; once it has passed, the tab is free and closing
 it is a courtesy — an estimate that ran out with the tab still open means the
 owner crashed, not that it is still working.
 
+Tabs with the same `--who` and `--for` share one tab group in the window, so use
+the same words for every tab of one task. `co browser tab close --for "<what you
+are doing>" --who <your-name>` closes them all.
+
 Close your own tabs when your task ends. Without `--needs`, two minutes of
 silence is enough for another agent to take yours.
 

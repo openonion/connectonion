@@ -758,10 +758,10 @@ A hosted agent runs the entries in `.co/schedule.yaml` on its own clock.
 validates the file, and `co schedule run|pause|resume <name>` control one
 entry without editing the file. Full reference: [schedule.md](schedule.md).
 
-#### `co status` - Check Credentials, Account, and Deployments
+#### `co status` - Check Credentials and Account
 
 Shows redacted provider credential availability and source paths, followed by your
-managed-keys balance, usage, and deployed agents. Credential values are hidden by
+managed-keys balance and usage. Credential values are hidden by
 default and shown in full only when you explicitly pass `--reveal`.
 
 **Basic usage:**
@@ -789,12 +789,7 @@ Address:  0x7a9f3b2c8d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a
 Email:    0x7a9f3b2c@mail.openonion.ai
 Balance:  $5.00
 
-Deployed Agents
-┏━━━━━━━━━━━━━┳━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Project     ┃ Status  ┃ Active ┃ Container ┃ URL                                        ┃
-┡━━━━━━━━━━━━━╇━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ co-ai-agent │ running │ yes    │ running   │ https://co-ai-agent-0x....agents.openonion.ai │
-└─────────────┴─────────┴────────┴───────────┴────────────────────────────────────────────┘
+Agents on your servers: co server ls
 ```
 
 **When to use:**
@@ -806,7 +801,6 @@ Deployed Agents
 - Check remaining credits
 - Verify authentication
 - See account details
-- See deployed agents and their URLs
 
 **At a zero balance** `co status` ends with the free ways to keep going:
 
@@ -1563,37 +1557,21 @@ co init ./  # Updates .co/docs/ without changing code
 
 ---
 
-#### `co deploy` - Deploy to Cloud
+#### `co deploy --to` - Deploy to Your Own Server
 
-Deploy your agent to ConnectOnion Cloud.
-
-**Basic usage:**
 ```bash
-co deploy
+co server add prod --ssh you@1.2.3.4     # once per server
+co deploy --to prod
 ```
 
 **Requirements:**
-- Git repository with committed code
-- `.co/host.yaml` (created by `co create` or `co init ./`)
-- Authenticated (`co auth`)
+- `.co/host.yaml` and `agent.py` (created by `co create` or `co init ./ --template co-ai`)
+- A server you can ssh into; `co server check prod` names anything it lacks
 
-**Example:**
-```bash
-$ co deploy
-
-Deploying to ConnectOnion Cloud...
-
-  Project: my-agent
-  Env vars: 3 keys
-
-Uploading...
-Building...
-
-Deployed!
-Agent URL: https://my-agent-abc123.agents.openonion.ai
-```
-
-> **Beta**: This feature is in beta. See [Deploy Guide](../network/deploy.md) for details.
+ConnectOnion Cloud, the hosted deploy, was retired on 2026-12-21. `co deploy` without
+`--to` says so and exits 1 before it packages anything. `--template`, `--skills` and
+`--name` belonged to it and no longer do anything; the next major version removes them.
+See the [Deploy Guide](../network/deploy.md).
 
 #### `co server` - Servers You Own
 
@@ -1627,8 +1605,8 @@ See [server.md](server.md).
 | `co setup` | Global identity + skill library | No | ✅ Yes (idempotent) |
 | `co sub` | Subscribe to a publisher's skills | No | ✅ Yes (idempotent) |
 | `co auth` | Get managed keys | No | ✅ Yes |
-| `co status` | Check balance and deployments | No | ✅ Yes |
-| `co deploy` | Deploy to cloud | No | ✅ Yes |
+| `co status` | Check balance and credentials | No | ✅ Yes |
+| `co deploy --to` | Deploy to your own server | No | ✅ Yes |
 | `co server` | Servers you own, and deploy targets | No | ✅ Yes (except `destroy`) |
 | `co reset` | Reset account | Yes | ⚠️ Destructive |
 | `co doctor` | Diagnose issues | No | ✅ Yes |
