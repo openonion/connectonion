@@ -179,8 +179,7 @@ function revealLabelled() { setPrivacy("all"); }
 function renderPrivacyControl() {
   const button = document.getElementById("privacy-level");
   if (!button) return;
-  const [word] = PRIVACY_WORDS[privacyLevel];
-  const [, description] = PRIVACY_WORDS[privacyScope()];
+  const [word, description] = PRIVACY_WORDS[privacyScope()];
   button.replaceChildren(el("span", { class: "pl-short", text: t(word) }));
   button.title = t(description);
   button.setAttribute("aria-label", t("Privacy") + ": " + t(word));
