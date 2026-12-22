@@ -985,6 +985,7 @@ def test_new_night_only_checkpoints_a_fully_served_batch(book, monkeypatch, stat
                                  {'notes': native_round.extract.NOTHING})
         elif state != 'pending':
             task = native_round.prepare_batch(book.root, cursor, config, book.root / 'task')
+            task['directory'] = str(book.root / 'task')
             result = {'discarded': 'cancelled'} if state == 'abandoned' else {'changed': [record]}
             native_round.advance(book.root, cursor, task, result)
         cursor = read_json(state_path(book.root, 'round.json'), {})
