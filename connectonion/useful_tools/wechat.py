@@ -343,6 +343,20 @@ def message_table(username: str) -> str:
     return "Msg_" + hashlib.md5(username.encode(), usedforsecurity=False).hexdigest()
 
 
+def messages(conn: sqlite3.Connection, known: dict, chat: str | None = None) -> Iterator[dict]:
+    """One message database's messages, only `chat`'s when given. A chat table no name matches comes with chat ""."""
+    sender_of = {r[0]: r[1] for r in conn.execute("SELECT rowid, user_name FROM Name2Id")}
+    by_table = {message_table(u): u for u in ([chat] if chat else [*known, *sender_of.values()])}
+    # One table per chat, Msg_<32 hex>; indexes and helper tables share the prefix.
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+              if _re.fullmatch(r"Msg_[0-9a-f]{32}", r[0]) and (not chat or r[0] in by_table)]
+    for table in tables:
+        for r in conn.execute(f'SELECT local_id, local_type, create_time, real_sender_id, message_content, '
+                              f'WCDB_CT_message_content FROM "{table}" ORDER BY sort_seq'):
+            content = text_of(r[4], r[5]) if r[1] & 0xFFFF in (1, 49, 10000) else ""
+            yield _row(r[0], by_table.get(table, ""), known, r[2], r[1], content, sender_of.get(r[3], ""))
+
+
 # ---------- reading straight from WeChat for Mac, for co rem (no intermediate files) ----------
 import json as _json
 import re as _re
@@ -618,20 +632,6 @@ def coverage_line(coverage: dict, language: str = "zh") -> str:
     return f"{head}message databases {found} · keyed {keyed}{gap}{fix}"
 
 
-def _database_rows(conn: sqlite3.Connection, known: dict, chat: str | None = None) -> Iterator[dict]:
-    """One message database's messages, only `chat`'s when given. A chat table no name matches comes with chat ""."""
-    sender_of = {r[0]: r[1] for r in conn.execute("SELECT rowid, user_name FROM Name2Id")}
-    by_table = {message_table(u): u for u in ([chat] if chat else [*known, *sender_of.values()])}
-    # One table per chat, Msg_<32 hex>; indexes and helper tables share the prefix.
-    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-              if _re.fullmatch(r"Msg_[0-9a-f]{32}", r[0]) and (not chat or r[0] in by_table)]
-    for table in tables:
-        for r in conn.execute(f'SELECT local_id, local_type, create_time, real_sender_id, message_content, '
-                              f'WCDB_CT_message_content FROM "{table}" ORDER BY sort_seq'):
-            content = text_of(r[4], r[5]) if r[1] & 0xFFFF in (1, 49, 10000) else ""
-            yield _row(r[0], by_table.get(table, ""), known, r[2], r[1], content, sender_of.get(r[3], ""))
-
-
 def _full_rows(paths: list[Path], known: dict, skipped: list, chat: str | None = None, key_of=None) -> Iterator[dict]:
     """The messages of each database a key opens, one database in memory at a time; the others go to `skipped`."""
     for path in paths:
@@ -644,7 +644,7 @@ def _full_rows(paths: list[Path], known: dict, skipped: list, chat: str | None =
         except (WrongKeyError, sqlite3.DatabaseError) as error:
             skipped.append({"item": path.name, "reason": f"{WRONG_KEY} ({type(error).__name__})", "fix": KEY_FIX})
             continue
-        yield from _database_rows(conn, known, chat)
+        yield from messages(conn, known, chat)
 
 
 def all_messages(db_storage: Path, known: dict, skipped: list | None = None) -> list[dict]:
