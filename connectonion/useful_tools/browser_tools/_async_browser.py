@@ -669,7 +669,10 @@ class AsyncBrowserCore:
         # task for belongs to no task.
         if self._headless or self._launch_policy is not None or not (who and purpose):
             return
-        if purpose != "shared main tab":
+        # A page with an address is one a site opened: it already sits in its
+        # opener's group, and grouping goes through a blank page.
+        blank = not page.url or page.url.startswith(("about:blank", "chrome://new"))
+        if blank and purpose != "shared main tab":
             await self._tab_groups.add(self.browser, page, who, purpose)
 
     async def _reclaim_idle_tabs(self, active_key: Optional[str]) -> None:
