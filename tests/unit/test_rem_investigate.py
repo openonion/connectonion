@@ -995,8 +995,7 @@ def test_over_input_limit_the_writer_searches_evidence_files_instead_of_digests(
         hit = [p for p in folder.rglob("*.md") if "capstone runs 3 March" in p.read_text()]
         assert len(hit) == 1 and "### outlook:7 ·" in hit[0].read_text()
         assert hit[0].relative_to(folder).as_posix() in index.read_text()
-        page = notebook.path("people/rowan.md")
-        page.write_text(original.replace("- Role: Unknown", "- Role: Account owner [1]"))
+        notebook.write("people/rowan.md", original.replace("- Role: Unknown", "- Role: Account owner [1]"))
         return {"changed": ["people/rowan.md"], "usage": {"input_tokens": 5}}
 
     out = inv.investigate(root, "people/rowan.md", "Rowan", ["me@x.y"], days=7, clients={}, subscriptions={},
@@ -3460,7 +3459,7 @@ def test_no_synthesis_turn_when_no_part_round_changed_the_page(tmp_path):
     """2026-10-20: the owner's full page spent 415 s synthesising rounds that changed nothing."""
     root = _notebook(tmp_path, "codex")
     notebook = inv.Notebook(root)
-    notebook.path("people/rowan.md").write_text("# Rowan\n")
+    notebook.write("people/rowan.md", "# Rowan\n")
     notes = []
 
     def idle(notebook, material, config, **kw):
