@@ -36,8 +36,15 @@ from connectonion.useful_tools.browser_tools import _async_network as network_lo
 from connectonion.useful_tools.browser_tools._async_browser import AsyncBrowserCore
 
 
+# Every page command names its tab (#2297); the tests' page lives in this one.
+TAB = "work"
+
+
 def envelope(line: str, *, caller: str = "tester", tab=None) -> str:
     return json.dumps({"v": 1, "caller": caller, "account": "", "tab": tab, "line": line})
+
+
+OPEN_TAB = envelope(f"tab open {TAB} --who tester --for test")
 
 
 class FakePage:
@@ -81,7 +88,8 @@ class StalledCookieStore:
 def stalled_core() -> AsyncBrowserCore:
     core = AsyncBrowserCore(headless=True)
     core.browser = StalledCookieStore()
-    core._pages[None] = core.browser.pages[0]
+    # The one page is the named tab's; browser-wide reads (no -t) find it too.
+    core._pages[None] = core._pages[TAB] = core.browser.pages[0]
     return core
 
 
@@ -123,6 +131,7 @@ def test_forty_commands_against_a_stalled_cookie_store_all_succeed(short_dir, mo
     monkeypatch.setattr(daemon_module, "LIVENESS_TIMEOUT", 0.2, raising=False)
     server = BrowserDaemon(sock, headless=True)
     server.browser = stalled_core()
+    assert server.dispatch(OPEN_TAB)[0] is True
     thread = threading.Thread(target=server.serve, daemon=True)
     thread.start()
     wait_until_serving(server)
@@ -131,7 +140,7 @@ def test_forty_commands_against_a_stalled_cookie_store_all_succeed(short_dir, mo
         codes, most_in_flight = [], 0
         for _ in range(40):
             code, payload = browser_client._request_with_identity(
-                "get_current_url", caller="tester", account=""
+                "get_current_url", caller="tester", account="", tab=TAB
             )
             codes.append((code, payload))
             most_in_flight = max(most_in_flight, len(server._client_tasks))
@@ -249,8 +258,9 @@ async def test_status_answers_when_chrome_does_not(monkeypatch):
 async def test_a_selector_that_matches_nothing_is_a_failure(line):
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = open_core()
+    await server.dispatch_async(OPEN_TAB)
 
-    ok, payload = await server.dispatch_async(envelope(line))
+    ok, payload = await server.dispatch_async(envelope(line, tab=TAB))
 
     assert ok is False, payload
     assert payload.startswith("No element found for selector: #nope")
@@ -260,16 +270,24 @@ async def test_a_selector_that_matches_nothing_is_a_failure(line):
 async def test_a_count_of_zero_is_an_answer_not_a_failure():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = open_core()
+    await server.dispatch_async(OPEN_TAB)
 
-    ok, payload = await server.dispatch_async(envelope("count_elements_by_selector '#nope'"))
+    ok, payload = await server.dispatch_async(envelope("count_elements_by_selector '#nope'", tab=TAB))
 
     assert ok is True
     assert payload.startswith("0 elements")
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tab,flag", [(None, ""), ("X", " -t X")])
-async def test_a_command_with_no_browser_open_exits_3_with_a_next_step(tab, flag):
+@pytest.mark.parametrize(
+    "tab,code,next_step",
+    [
+        # No tab: the next step is naming one, whether or not a browser is open (#2297).
+        (None, 2, "co browser -t my-tab get_current_url"),
+        ("X", 3, "Next: co browser -t X go_to <url>"),
+    ],
+)
+async def test_a_command_with_no_browser_open_gets_a_next_step(tab, code, next_step):
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     if tab is not None:
         ok, _ = await server.dispatch_async(envelope(f"tab open {tab} --who tester --for test"))
@@ -277,9 +295,10 @@ async def test_a_command_with_no_browser_open_exits_3_with_a_next_step(tab, flag
 
     ok, payload = await server.dispatch_async(envelope("get_current_url", tab=tab))
 
-    assert ok == 3
-    assert "not open" in payload
-    assert f"Next: co browser{flag} go_to <url>" in payload
+    assert ok == code
+    assert next_step in payload
+    if tab is not None:
+        assert "not open" in payload
 
 
 # ---- 4. a boolean flag takes its value either way ----------------------------
@@ -335,8 +354,9 @@ def test_a_path_after_full_page_true_still_names_the_file():
 async def test_network_filters_are_validated_in_every_spelling(line, expected):
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = open_core()
+    await server.dispatch_async(OPEN_TAB)
 
-    ok, payload = await server.dispatch_async(envelope(line))
+    ok, payload = await server.dispatch_async(envelope(line, tab=TAB))
 
     assert ok is False
     assert payload.startswith(expected), payload
@@ -359,9 +379,10 @@ async def test_go_to_refuses_a_malformed_or_non_web_url_quickly(url):
         raise AssertionError("a browser was launched for an address that cannot load")
 
     server.browser.open_browser = must_not_open
+    await server.dispatch_async(OPEN_TAB)
     started = time.monotonic()
 
-    ok, payload = await server.dispatch_async(envelope(f"go_to {json.dumps(url)}"))
+    ok, payload = await server.dispatch_async(envelope(f"go_to {json.dumps(url)}", tab=TAB))
 
     assert ok == 2, payload
     assert time.monotonic() - started < 1

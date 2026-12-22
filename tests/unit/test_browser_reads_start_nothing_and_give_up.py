@@ -54,7 +54,8 @@ def test_tab_ls_with_no_daemon_lists_nothing_and_starts_nothing(line, nothing_ru
     code, payload = client._request_with_identity(line, caller="c", account="")
 
     assert code == 0
-    assert "no browser is open" in payload.lower() and "go_to" in payload
+    assert "no browser is open" in payload.lower()
+    assert "co browser tab open my-tab --who" in payload  # the next step names a tab (#2297)
 
 
 def test_tab_ls_json_with_no_daemon_is_an_empty_list(nothing_running):
@@ -88,7 +89,9 @@ def test_a_read_against_a_frozen_daemon_gives_up_when_status_would(short_dir, mo
     Path(sock + ".pid").write_text(str(os.getpid()), encoding="utf-8")
     try:
         started = time.monotonic()
-        code, payload = client._request_with_identity("get_current_url", caller="t", account="")
+        code, payload = client._request_with_identity(
+            "get_current_url", caller="t", account="", tab="t"
+        )
         assert time.monotonic() - started < 10
         assert code == 1
         assert "stopped or stuck" in payload and "co browser close" in payload

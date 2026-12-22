@@ -101,12 +101,16 @@ async def test_same_tab_operations_are_serialized(daemon):
 
 
 @pytest.mark.asyncio
-async def test_two_callers_racing_for_main_have_one_auditable_winner(daemon):
+async def test_two_callers_racing_for_a_lapsed_tab_have_one_auditable_winner(daemon):
+    # Every page command names its tab (#2297), so the race is for a named tab
+    # whose opener's claim has lapsed: exactly one of two named agents takes it.
+    await open_tab(daemon, "work", "gone")
+    daemon.browser._tab_meta["work"]["claim_at"] = time.time() - daemon_module.GUARD_WINDOW - 1
     gate = asyncio.Event()
 
     async def contend(caller: str):
         await gate.wait()
-        return await daemon.dispatch_async(envelope("slow 0.05", caller=caller))
+        return await daemon.dispatch_async(envelope("slow 0.05", caller=caller, tab="work"))
 
     tasks = [
         asyncio.create_task(contend("agent-a")),
@@ -118,7 +122,7 @@ async def test_two_callers_racing_for_main_have_one_auditable_winner(daemon):
     outcomes = [0 if result[0] is True else result[0] for result in results]
     assert sorted(outcomes) == [0, 4]
     assert len(daemon.browser.intervals) == 1
-    meta = daemon.browser._tab_meta[None]
+    meta = daemon.browser._tab_meta["work"]
     assert meta["caller"] in {"agent-a", "agent-b"}
     assert meta["last_line"] == "slow 0.05"
     assert "active_requests" not in meta
@@ -126,18 +130,19 @@ async def test_two_callers_racing_for_main_have_one_auditable_winner(daemon):
 
 @pytest.mark.asyncio
 async def test_cancelled_request_clears_only_its_active_lease(daemon):
+    await open_tab(daemon, "work", "owner")
     task = asyncio.create_task(
-        daemon.dispatch_async(envelope("slow 30", caller="owner"))
+        daemon.dispatch_async(envelope("slow 30", caller="owner", tab="work"))
     )
-    await daemon.browser.started.wait()
+    await asyncio.wait_for(daemon.browser.started.wait(), 5)
 
-    meta = daemon.browser._tab_meta[None]
+    meta = daemon.browser._tab_meta["work"]
     assert len(meta["active_requests"]) == 1
     ok, payload = await daemon.dispatch_async(
         envelope("tab ls --json", caller="observer")
     )
     assert ok is True
-    active = json.loads(payload)[0]["active_requests"]
+    active = [e for e in json.loads(payload) if e["tab"] == "work"][0]["active_requests"]
     assert len(active) == 1
     assert active[0]["caller"] == "owner"
     assert active[0]["line"] == "slow 30"

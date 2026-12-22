@@ -1204,7 +1204,7 @@ def _run_instruction(line: str, headless: bool, tab: str, engine_mode: str = "au
         )
     tokens = shlex.split(line)
     if len(tokens) != 1 or not tokens[0].strip():
-        return 2, 'usage: co browser "<instruction>"'
+        return 2, 'usage: co browser -t <tab> "<instruction>"'
     command = tokens[0]
 
     from .agent import build_browser_agent, resolve_api_key
@@ -1233,7 +1233,7 @@ def send(line: str, headless: bool = False, tab: str = None,
         return 2
 
     if tokens[:1] == ["do"]:
-        code, payload = 2, 'The do verb was removed. Run: co browser "<instruction>"'
+        code, payload = 2, 'The do verb was removed. Run: co browser -t <tab> "<instruction>"'
     elif len(tokens) == 1 and any(char.isspace() for char in tokens[0]) and tab is None:
         # Refuse before the model starts, so an unnamed task costs nothing (#2297).
         code, payload = 2, (

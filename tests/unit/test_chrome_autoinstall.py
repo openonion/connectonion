@@ -174,7 +174,7 @@ class TestAWarmDaemonWithNoBrowserStillProvisions:
         _patch_env(monkeypatch, None, run)
         self._warm_daemon(monkeypatch, [(1, self.NO_BROWSER), (0, "done")])
 
-        c.send("go_to https://example.com")
+        c.send("go_to https://example.com", tab="t")
 
         assert run.calls == [[sys.executable, "-m", "patchright", "install", "chromium"]]
 
@@ -183,7 +183,7 @@ class TestAWarmDaemonWithNoBrowserStillProvisions:
         _patch_env(monkeypatch, None, run)
         sent = self._warm_daemon(monkeypatch, [(1, self.NO_BROWSER), (0, "done")])
 
-        code = c.send("go_to https://example.com")
+        code = c.send("go_to https://example.com", tab="t")
 
         assert len(sent) == 2, "the command was not resent after provisioning"
         assert code == 0
@@ -196,7 +196,7 @@ class TestAWarmDaemonWithNoBrowserStillProvisions:
             monkeypatch, [(1, self.NO_BROWSER), (1, self.NO_BROWSER)]
         )
 
-        code = c.send("go_to https://example.com")
+        code = c.send("go_to https://example.com", tab="t")
 
         assert len(sent) == 2
         assert code == 1
@@ -208,7 +208,7 @@ class TestAWarmDaemonWithNoBrowserStillProvisions:
         _patch_env(monkeypatch, None, run)
         sent = self._warm_daemon(monkeypatch, [(3, "unknown tab: research")])
 
-        code = c.send("go_to https://example.com")
+        code = c.send("go_to https://example.com", tab="t")
 
         assert run.calls == []
         assert len(sent) == 1

@@ -994,7 +994,7 @@ class BrowserDaemon:
         # unknown verb BEFORE the claim, or a typo would hold the tab for GUARD_WINDOW.
         if verb == "do":
             return 2, (
-                'The do verb was removed. Upgrade this client and run: co browser "<instruction>"'
+                'The do verb was removed. Upgrade this client and run: co browser -t <tab> "<instruction>"'
             )
         if not _is_verb(self.browser, verb):
             return False, (
@@ -1017,9 +1017,14 @@ class BrowserDaemon:
             meta = self._register_tab(session, caller)
             if session is not None:
                 caller = _acting_as(meta, caller)
-            if _held_by_other(meta, caller):
-                return 4, self._tab_busy(session, meta)
-            self._stamp_claim(meta, caller, line)
+                if _held_by_other(meta, caller):
+                    return 4, self._tab_busy(session, meta)
+                self._stamp_claim(meta, caller, line)
+            else:
+                # Only a browser-wide command gets here without a tab (#2297). It
+                # drives no page, so it claims nothing: a second agent's
+                # `list_pages` is not "tab 'main' is in use".
+                meta["last_line"], meta["last_at"] = line, time.time()
             meta.setdefault("active_requests", {})[request_id] = {
                 "caller": caller,
                 "line": line,
@@ -1268,7 +1273,7 @@ class BrowserDaemon:
         else:
             open_state = "open" if alive else "not open"
         headless = str(getattr(self.browser, "_headless", False)).lower()
-        lines = [f"Browser: {open_state} · headless={headless} · targeting is per-command (-t <tab>; bare = main)"]
+        lines = [f"Browser: {open_state} · headless={headless} · targeting is per-command (-t <tab> on every page command)"]
         stale = _stale_daemon_note()
         lines.append(f"Daemon: pid {os.getpid()} · co {DAEMON_CO_VERSION}"
                      + ("" if stale is None else f"\n⚠ {stale}"))
