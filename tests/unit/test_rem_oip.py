@@ -102,6 +102,7 @@ def test_owner_bot_history_cursor_only_trims_an_exact_visible_prefix(tmp_path, m
 
     assert request(tmp_path, **ask)["result"] == conversation(None, ask["bot"])
     first = read("")
+    assert "attachment_upload" not in first
     base = first["message_cursor"]
     assert first["messages"] == messages and "after" not in first
     events.append({"delivery": "held"})
@@ -135,10 +136,13 @@ def test_bot_pages_can_prepend_and_append_without_losing_messages(tmp_path, monk
                        message_page=True, **options)["result"]
 
     first = read()
+    assert first["attachment_upload"] == 1
+    assert read(first["message_cursor"])["attachment_upload"] == 1
     assert first["message_start"] == 55 and first["messages"] == rows[55:]
     assert first["message_count"] == 95
     rows.append({"role": "assistant", "text": "new"})
     next_page = read(first["message_cursor"], before=55)
+    assert next_page["attachment_upload"] == 1
     assert next_page["earlier"] == rows[15:55] and next_page["messages"] == rows[95:]
     assert next_page["message_start"] == 15 and next_page["message_count"] == 96
     last = read(next_page["message_cursor"], before=15)

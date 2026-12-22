@@ -38,6 +38,7 @@ def _conversation(routes, bot, cursor, paged=False, before=None):
         return f"{len(rows)}.{hashlib.sha256(visible.encode()).hexdigest()}"
 
     if paged is True:
+        view["attachment_upload"] = 1
         view["message_count"] = len(messages)
     current = revision(messages)
     count = cursor.partition(".")[0] if len(cursor) <= 80 else ""
@@ -98,7 +99,7 @@ async def handle_rem_read(data, send_msg, conn, routes):
                     _conversation, routes, data.get("bot"), data.get("message_cursor"),
                     data.get("message_page"), data.get("before"),
                 )
-                response.update(ok=True, result={**view, "attachment_upload": 1})
+                response.update(ok=True, result=view)
             except (RemError, ValueError, OSError):
                 response["error"] = "Conversation unavailable"
         elif data.get("op") == "task_choices":

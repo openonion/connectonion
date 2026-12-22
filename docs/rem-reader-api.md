@@ -172,7 +172,8 @@ before dispatch. It does not rename or omit a file.
 
 ### Owner attachment transfer
 
-The signed bot_session view may advertise attachment_upload=1. Use REM_WORK
+Only signed bot_session requests with a string message_cursor and message_page=true
+receive attachment_upload=1. Legacy views keep their original shape. Use REM_WORK
 bot_upload on one authenticated socket. Each request carries a new request ID,
 bot, byte offset, total UTF-8 length and a base64 part of the files JSON.
 At most 262144 bytes per part, 4020000 bytes total. Each ack returns received.
