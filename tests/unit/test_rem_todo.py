@@ -609,3 +609,29 @@ def test_overview_distinguishes_incoming_mail_from_deadlines(zh, marker):
     titles = [c["overview_title"] for c in cards]
     assert titles[0] != titles[1]
     assert all(marker in title and ":" in title and "Sarah" in title for title in titles)
+
+
+def test_reply_previews_require_classified_mail(night, monkeypatch):
+    from connectonion.rem import writer_mail
+    seen = []
+    level = 'personal'
+
+    def classify(root, rows, records=None):
+        seen.append(records is None)
+        for item in rows:
+            item['writer_mail'] = {'original': {'level': level, 'subject': 'Hidden'}}
+
+    monkeypatch.setattr(writer_mail, 'attach_writer_mail', classify)
+    live = reader_api.read(night, 'todo', {}, remote=True)
+    assert seen == [False]
+    assert live['reply_previews'] is True
+    card = next(c for c in live['cards'] if c.get('draft'))
+    result = reader_api.read(night, 'reply_previews', {}, remote=True)
+    assert seen == [False, True]
+    assert result['items'] == [dict(id=card['id'], revision=card['revision'],
+                                    mail=card['draft']['revision'], title=card['overview_title'])]
+    for level in ('sensitive', '', None):
+        assert not reader_api.read(night, 'reply_previews', {}, remote=True)['items']
+    level = 'personal'
+    _draft(night, private=True)
+    assert not reader_api.read(night, 'reply_previews', {}, remote=True)['items']
