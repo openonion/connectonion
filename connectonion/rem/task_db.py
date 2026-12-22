@@ -358,6 +358,7 @@ def export(root: Path, destination: Path) -> dict:
 
 
 def backup(root: Path, destination: Path) -> dict:
+    """Copy the database, then compare the copy's tasks with its journal. A mismatch is reported and still saved."""
     destination = _new_path(destination)
     with TemporaryDirectory(prefix=".task-backup-", dir=destination.parent) as folder:
         staged = Path(folder) / NAME
@@ -365,5 +366,10 @@ def backup(root: Path, destination: Path) -> dict:
         with _open(path(root)) as db, closing(sqlite3.connect(staged)) as copy:
             db.backup(copy)
             _check(copy)
+        report = {"backup": str(destination), "checked": True}
+        try:
+            verify(Path(folder))  # the copy itself: the live journal can move on meanwhile
+        except RemError as error:
+            report.update(checked=False, problem=str(error))
         os.link(staged, destination)
-    return {"backup": str(destination)}
+    return report

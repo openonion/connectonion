@@ -2244,7 +2244,8 @@ Back:     co rem task --help
 ## co rem task backup
 
 ```
-Write a consistent, checked copy of notebook.db to a new file.
+Write a consistent copy of notebook.db to a new file and check it. A copy
+that does not pass is still saved, and the command says so.
 Usage:    co rem task backup FILE
 Example:  co rem task backup /tmp/rem-tasks-snapshot.db
 Effects:  Writes FILE. Refuses to overwrite an existing path.
