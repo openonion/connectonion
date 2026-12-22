@@ -159,6 +159,11 @@ def rem_task(cwd) -> bool:
     return any(parts[i:i + 2] == (".state", "tasks") for i in range(len(parts) - 1))
 
 
+# How an absolute path starts, on this system or on the Windows side of it. A pattern that
+# asked for "/" alone refused every file of a project that lives in D:\Projects (#2482).
+ABSOLUTE_PATH = r"(?:/|[A-Za-z]:[\\/])"
+
+
 @lru_cache(maxsize=512)
 def local_path(value: str) -> str:
     """Translate imported Windows drive paths when this process runs in WSL."""
@@ -313,7 +318,8 @@ def _legacy_codex_message(row: dict, since: datetime, meta: dict):
 def _claude_meta(first: dict) -> dict:
     # The first row is often a snapshot or mode record without a session id; the
     # id and cwd are repeated on every message row, so they are read from there.
-    return {"id": first.get("sessionId"), "cwd": first.get("cwd", "")}
+    cwd = first.get("cwd", "")
+    return {"id": first.get("sessionId"), "cwd": local_path(cwd) if isinstance(cwd, str) else cwd}
 
 
 def automated(row: dict) -> bool:
@@ -371,7 +377,8 @@ def _claude_message(row: dict, since: datetime, meta: dict | None = None) -> dic
     item = _spoken(role, text, row["timestamp"])
     if not item:
         return SKIPPED  # an injected block or an empty turn, not something typed
-    item["cwd"] = row.get("cwd", "")
+    cwd = row.get("cwd", "")
+    item["cwd"] = local_path(cwd) if isinstance(cwd, str) else cwd
     item["session"] = row.get("sessionId")
     return item
 

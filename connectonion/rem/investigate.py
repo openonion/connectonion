@@ -27,7 +27,7 @@ from .files import DOMAIN_HANDLE, WRITE_WAIT_SECONDS, KEY_SHAPES, Notebook, RemE
 from .refusals import forget_refusal, refused_for, remember_refusal
 from .mail import _address, _list_all, correspondent, on_domains, org_mail, org_member, notice_addresses, participants, RELATED_ORG_SCOPE, strip_noise, strip_quoted
 from .mail import MissingMail, SERVER_ERRORS, error_status, read_mail
-from .source import KINDS, collect, local_path, parse_session_source, timestamp, with_local_times
+from .source import ABSOLUTE_PATH, KINDS, collect, local_path, parse_session_source, timestamp, with_local_times
 from .scan import is_repository
 
 MAIL_KINDS = ("outlook", "gmail")
@@ -374,11 +374,7 @@ def _listed_path(line: str) -> str:
         value = quoted[1]
     else:
         value = re.sub(r"\s+\[\d+\](?:\s*\[\d+\])*\s*$", "", value).split(" — ", 1)[0].strip()
-    if value.startswith("/"):
-        return value
-    if re.match(r"^[A-Za-z]:[\\/]", value):
-        return local_path(value)
-    return ""
+    return local_path(value) if re.match(ABSOLUTE_PATH, value) else ""
 
 
 def collapse_worktree_paths(page: str) -> str:

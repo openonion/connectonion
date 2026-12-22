@@ -833,7 +833,7 @@ def _promotion_lock(root, candidate, usage, lock_held):
 # A marker with no Sources line is dropped the same way; it cost 1.9.2b1 its
 # busiest project (LayeredVisions) and 1.9.2b3 browser.
 CITATION_ONLY = ("Citation has no identifiable source:", "Unused citation:", "Cited local file needs ",
-                 "Cited file needs ", "Missing or duplicate citation:")
+                 "Cited file needs ", "Cited file is outside this project's folders:", "Missing or duplicate citation:")
 
 
 # A misquote or a claim the audit refuted goes with its line at the end, like a
