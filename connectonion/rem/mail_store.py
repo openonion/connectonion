@@ -122,6 +122,12 @@ def _open(root: Path, *, write: bool = False):
             _prepare(root)
         _READY.add(root)
     with notebook_db.opened(root, write=write, what="mail") as db:
+        if notebook_db.has_table(db, "mail"):
+            yield db
+            return
+    # The file was put back or rebuilt while this process ran, and mail has not moved into the new one yet.
+    _READY.discard(root)
+    with _open(root, write=write) as db:
         yield db
 
 

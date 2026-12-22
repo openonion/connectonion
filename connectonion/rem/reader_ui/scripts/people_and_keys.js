@@ -45,9 +45,11 @@ function runItem(run) {
     el("div", { class: "run-head" }, [el("span", { class: "mono", text: fmtTime(run.started_at) }),
       el("span", { text: t(run.phase || "sync") }), el("span", { class: "pill reader-status" + tone, text: t(outcome) })]),
     el("div", { class: "run-meta mono", text: t("{n} read", { n: run.items || 0 }) + (u.input_tokens == null ? "" : " · " + t("{n} in / {m} out tokens", { n: num(u.input_tokens), m: num(u.output_tokens) })) })]);
-  if ((run.changed || []).length) li.appendChild(el("div", { class: "run-pages" }, [el("span", { class: "k", text: t("Changed") }), ...run.changed.map(pageLink)]));
-  for (const x of unwritten(run)) li.appendChild(el("div", { class: "run-pages" }, [el("span", { class: "k warn", text: t(x.k) }), pageLink(x.page), el("span", { class: "why", text: x.why })]));
-  const trace = runTrace(run);
+  // At Public only a run names no page of a closed place, and its report, which can quote one, stays out.
+  const shown = path => !publicClosedRecord(byPath(path)), changed = (run.changed || []).filter(shown);
+  if (changed.length) li.appendChild(el("div", { class: "run-pages" }, [el("span", { class: "k", text: t("Changed") }), ...changed.map(pageLink)]));
+  for (const x of unwritten(run).filter(x => shown(x.page))) li.appendChild(el("div", { class: "run-pages" }, [el("span", { class: "k warn", text: t(x.k) }), pageLink(x.page), el("span", { class: "why", text: x.why })]));
+  const trace = publicClosing() ? null : runTrace(run);
   if (trace) li.appendChild(trace);
   return li;
 }

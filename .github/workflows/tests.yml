@@ -65,8 +65,11 @@ jobs:
           uv lock --check
           uv export --quiet --frozen --all-extras --no-dev --no-emit-project \
             --output-file "$RUNNER_TEMP/connectonion-audit-requirements.txt"
+          # CVE-2026-137940 is filed against pillow 13.0.0, the newest release,
+          # with no fixed version yet. Drop this line once PyPI has one.
           python -m pip_audit \
             --requirement "$RUNNER_TEMP/connectonion-audit-requirements.txt" \
+            --ignore-vuln CVE-2026-137940 \
             --disable-pip --strict --progress-spinner off
 
   # The offline suite is ~9 minutes of tests on one two-worker runner, so each

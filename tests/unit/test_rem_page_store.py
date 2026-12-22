@@ -7,7 +7,7 @@ import stat
 
 import pytest
 
-from connectonion.rem import page_store, store, task_db
+from connectonion.rem import page_store, store, task_db, task_records
 from connectonion.rem.files import Notebook, RemError, maintenance_lock, state_path
 
 ADA, LIN, KILN = "people/ada.md", "people/lin.md", "projects/kiln.md"
@@ -221,6 +221,36 @@ def test_a_lost_database_is_filled_again_from_the_copies(old):
     assert "Leeds" in book.read(ADA)
     _settle(old)
     assert page_store.stored(book.root, "people") and "Leeds" in book.read(ADA)
+
+
+def test_a_lost_database_can_still_be_rebuilt_once_pages_have_moved(old):
+    """A lost database stops every command that takes the lock (#4026), but not the one that brings it back."""
+    task_id = task_records.create(old, "Send the plan", at="2026-10-04T10:00:00Z")["id"]
+    task_db.migrate(old, write=True)
+    assert page_store.stored(old, "people")
+    task_records.append(old, task_id, "owner", "done", at="2026-10-05T10:00:00Z")
+    Notebook(old).write(ADA, "# Ada\n\nNew.\n")
+    (old / "notebook.db").unlink()
+
+    with pytest.raises(RemError, match="notebook.db is missing"):
+        _settle(old)
+    assert not (old / "notebook.db").exists()
+
+    assert task_db.migrate(old, write=True)["imported"] == 1
+    assert task_records.read(old, task_id)["status"] == "done"
+    assert page_store.read(old, ADA) == "# Ada\n\nNew.\n" and page_store.records(old, "people") == [ADA, LIN]
+
+
+def test_an_older_database_put_back_while_rem_runs_takes_the_pages_in_again(old):
+    task_db.migrate(old, write=True)
+    with sqlite3.connect(old / "notebook.db") as db:  # as a backup from before pages moved
+        db.execute("DROP TABLE pages")
+        db.execute("DELETE FROM meta WHERE key GLOB 'page*'")
+    with pytest.raises(RemError, match="Try again"):
+        Notebook(old).read(ADA)
+    assert Notebook(old).read(ADA).startswith("# Ada 林")
+    _settle(old)
+    assert page_store.records(old, "people") == [ADA, LIN]
 
 
 def test_a_file_that_is_not_our_database_is_left_alone(old):
