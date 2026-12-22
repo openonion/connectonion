@@ -97,6 +97,21 @@ def test_a_page_is_saved_when_its_copy_cannot_be_written_and_the_copy_follows(ol
     assert "Leeds" in (old / ADA).read_text(encoding="utf-8")
 
 
+def test_a_link_put_where_a_copy_goes_is_never_followed_and_stops_nothing(old, tmp_path, caplog):
+    _settle(old)
+    outside = tmp_path / "outside.md"
+    outside.write_text("mine\n")
+    (old / ADA).unlink()
+    (old / ADA).symlink_to(outside)
+    with caplog.at_level(logging.WARNING):
+        page_store.write(Notebook(old).root, ADA, "# Ada\n\nMoved to Leeds.\n")
+        _settle(old)
+    assert "Symlinks are not supported" in caplog.text and outside.read_text() == "mine\n"
+    (old / ADA).unlink()
+    _settle(old)
+    assert "Leeds" in (old / ADA).read_text(encoding="utf-8")
+
+
 def test_an_interrupted_move_leaves_the_files_in_charge_and_starts_again(old, monkeypatch):
     book, files, row, calls = Notebook(old), _files(old), page_store._row, []
 

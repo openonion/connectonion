@@ -147,8 +147,8 @@ def publish(root: Path) -> None:
             row = db.execute("SELECT body FROM pages WHERE record=?", (record,)).fetchone()
             try:
                 _write_file(safe_path(root, record), row[0] if row else None)
-            except OSError as error:
-                failed.append(f"{record} ({error.strerror})")
+            except (OSError, RemError) as error:
+                failed.append(f"{record} ({getattr(error, 'strerror', None) or error})")
             else:
                 db.execute("DELETE FROM meta WHERE key=?", (key,))
     if failed:
