@@ -596,3 +596,56 @@ def test_prepared_but_unsubmitted_pending_task_is_partial(tmp_path, monkeypatch)
     receipt = _turn_of(tmp_path, monkeypatch, [next_task])
     assert receipt['result'] == 'partial' and receipt['accepted'] == 0
     assert 'pending' in receipt['reason']
+
+
+def test_failed_workspace_discovery_survives_log_cleanup(tmp_path):
+    from connectonion.rem.files import write_json
+    from connectonion.rem import codex_exec
+    from connectonion.rem import service
+    from connectonion.cli.commands.rem_status import _today
+
+    def fail(args, **kwargs):
+        kwargs["stdout"].write('{"type":"turn.failed","error":{"message":"workspace routing discovery failed","private":"secret"}}\n')
+        return CompletedProcess(args, 1)
+
+    assert codex_exec.run_turn(tmp_path, run=fail) == "failed"
+    receipt = read_json(state_path(tmp_path, "last-turn.json"), {})
+    assert receipt["failure_code"] == "workspace_routing"
+    Path(receipt["log"]).unlink()
+    warning = service.schedule_failure(tmp_path)
+    assert warning["same_error"] == 0 and "secret" not in str(warning)
+    text = " ".join(_today(tmp_path, {"schedule_failure": warning, "batches_today": 0}))
+    assert "Codex could not find a route to the workspace" in text
+    assert "nothing ran" not in text and "co rem start" not in text
+    assert "Check that Codex can connect" in text
+    write_json(state_path(tmp_path, "last-turn.json"), dict(receipt, result="ok", exit_code=0))
+    assert service.schedule_failure(tmp_path) is None
+
+
+@pytest.mark.parametrize("ending,recognized", [
+    ('{"type":"turn.failed","error":{"message":"workspace routing discovery failed"}}', True),
+    ('{"type":"error","message":"workspace routing discovery failed"}', False),
+    ('{"type":"turn.failed","error":{"message":"workspace routing discovery failed: private"}}', False),
+    ('{"type":"turn.failed","error":null}', False),
+    ('{"type":"turn.completed"}', False),
+    ('{"type":"turn.failed","error":{"message":"workspace routing discovery failed"},"extra":"' + 'x' * 9000 + '"}', False),
+    ('broken', False),
+])
+def test_old_failed_turn_reads_only_its_own_terminal_event(tmp_path, ending, recognized):
+    from connectonion.rem import service
+    from connectonion.rem.files import write_json
+    key = "20261220T010203.012345Z"
+    receipt = dict(result="failed", exit_code=1, started_at="2026-12-20T01:02:03Z", turn_id=key)
+    file = state_path(tmp_path, "last-turn.json")
+    write_json(file, receipt)
+    log = state_path(tmp_path, f"turns/{key}.jsonl")
+    log.parent.mkdir(exist_ok=True)
+    log.write_text("x" * 30000 + "\n" + ending + "\n")
+    warning = service.schedule_failure(tmp_path)
+    assert ("Codex" in warning["evidence"]) == recognized
+    write_json(file, dict(receipt, reason="prior failure"))
+    assert service.schedule_failure(tmp_path)["evidence"] == "prior failure"
+    other = log.rename(tmp_path / "outside")
+    log.symlink_to(other)
+    write_json(file, dict(receipt, log=str(other)))
+    assert service.schedule_failure(tmp_path)["evidence"] == "failed (exit 1)"
