@@ -42,7 +42,8 @@ def test_background_failure_streak_is_counted_and_said_in_status_and_today(tmp_p
     assert snapshot(tmp_path, local=True, today=True)["status"]["schedule_failure"] == warning
     shared = snapshot(tmp_path, today=True)["status"]["schedule_failure"]
     assert shared["failures"] == count
-    assert "evidence" not in shared and "stuck" not in shared
+    assert shared["since"] == warning["since"]
+    assert "evidence" not in shared and "/outside/" not in str(shared)
 
 
 @pytest.mark.parametrize("last", ["completed", "running", "skipped"])

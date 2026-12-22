@@ -540,7 +540,16 @@ def _snapshot(root: Path, local: bool = False, *, today: bool = False, public_on
         failure = current_status.pop('schedule_failure', None)
         if failure and not public_only:
             safe = ('code', 'failure_code', 'failures', 'empty', 'code_error', 'same_error')
-            current_status['schedule_failure'] = {key: failure[key] for key in safe if key in failure}
+            shared = {key: failure[key] for key in safe if key in failure}
+            if stuck := failure.get("stuck"):
+                flags = ("kind", "skipped", "not_installed", "handled")
+                shared["stuck"] = {key: stuck[key] for key in flags if key in stuck}
+            if failure.get("since"):
+                try:
+                    shared["since"] = datetime.fromisoformat(failure["since"]).isoformat()
+                except (TypeError, ValueError):
+                    shared["since"] = ""
+            current_status["schedule_failure"] = shared
     logs = run_logs(root)
     if strip_public:
         # Runner reports and claim diffs may quote a line from before the owner tagged it.
