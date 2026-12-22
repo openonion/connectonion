@@ -253,7 +253,7 @@ def _label_overview(cards, labels, zh):
             used.add(label.casefold())
 
 
-def todo(root):
+def todo(root, *, classify_mail=False):
     """Every open question, oldest first."""
     cards = [card for task in task_records.listing(root) if (card := _card(root, task))]
     from . import drafts
@@ -262,8 +262,13 @@ def todo(root):
              for card in cards if card.get('draft')]
     # Do not walk the notebook for every phone request. Unclassified originals stay covered.
     if pairs:
-        attach_writer_mail(root, [saved for _, saved in pairs if saved.get('status') == 'prepared'
-                                  and all(saved.get(k) for k in ('thread', 'version', 'provider', 'to'))], records=[])
+        if classify_mail:
+            # An old projection in a draft cannot authorize a new offline copy.
+            for _, saved in pairs:
+                saved.pop("writer_mail", None)
+        prepared = [saved for _, saved in pairs if saved.get('status') == 'prepared'
+                    and all(saved.get(k) for k in ('thread', 'version', 'provider', 'to'))]
+        attach_writer_mail(root, prepared, records=None if classify_mail else [])
         for envelope, saved in pairs:
             original = (saved.get('writer_mail') or {}).get('original')
             if original and saved.get('version') == envelope['version']:
@@ -275,6 +280,20 @@ def todo(root):
     cards.sort(key=lambda card: card['asked_at'])
     _label_overview(cards, labels, zh)
     return cards
+
+
+def reply_previews(root):
+    """Allow only owner labels whose source was classified by the full citation pass."""
+    from .reader_model import _level
+    items = []
+    for card in todo(root, classify_mail=True):
+        mail = card.get("draft")
+        if not mail or mail.get("private") or mail.get("original", {}).get("level") != "personal":
+            continue
+        title = _short_title(card["overview_title"])
+        if title and not _level(title) and title not in ("Review reply", "确认回信草稿"):
+            items.append(dict(id=card["id"], revision=card["revision"], mail=mail["revision"], title=title))
+    return items
 
 
 def _bot(event):
