@@ -779,7 +779,13 @@ class Inbox:
     LISTEN_FLAGS = ("--raw", "--transcribe")
 
     def record_listener(self, version: str, flags=()) -> None:
+        # `prefix` is the environment this listener imports co from. A
+        # listener started from another install (a separate venv) never sees
+        # an upgrade here, so `check` may promise a self-restart only when the
+        # prefixes match (#3897). sys.prefix, not the interpreter path: two
+        # venvs on one Python share the interpreter a symlink resolves to.
         payload = {"pid": os.getpid(), "version": version, "started_at": _now_iso(),
+                   "prefix": sys.prefix,
                    "flags": [f for f in flags if f in self.LISTEN_FLAGS]}
         staged = self.listener_file.with_suffix(".json.partial")
         staged.write_text(json.dumps(payload), encoding="utf-8")
@@ -809,6 +815,32 @@ class Inbox:
         except (OSError, ValueError):
             return None
         return record.get("version") if isinstance(record, dict) and record.get("pid") == pid else None
+
+    def listener_prefix(self, pid) -> Optional[str]:
+        """The environment `pid` imports co from, or None when it did not say (#3897)."""
+        record = self._listener_record()
+        prefix = record.get("prefix") if record.get("pid") == pid else None
+        return prefix if isinstance(prefix, str) and prefix else None
+
+    def listener_started_at(self, pid) -> Optional[float]:
+        """When `pid` started listening, as a timestamp, or None if unknown."""
+        record = self._listener_record()
+        if record.get("pid") != pid:
+            return None
+        try:
+            return datetime.fromisoformat(str(record.get("started_at"))).timestamp()
+        except ValueError:
+            return None
+
+    def last_received_at(self) -> Optional[float]:
+        """When the last message reached received.jsonl, or None if none ever did.
+
+        received.jsonl is append-only, so its mtime is the last delivery.
+        """
+        try:
+            return self.received.stat().st_mtime
+        except OSError:
+            return None
 
     @property
     def connection(self) -> Path:
