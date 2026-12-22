@@ -3,7 +3,7 @@ Purpose: Thin CLI handler for `co browser` — parses -t/--tab targeting, forwar
 LLM-Note:
   Dependencies: imports from [sys, shlex, browser_agent.client.send | lazy: command_tips.rotating_tip for the success tip, browser_agent.daemon.list_functions for help] | imported by [cli/main.py via browser()] | tested by [tests/e2e/cli/test_browser_daemon.py]
   Data flow: receives args: list[str] (+ headless and engine_mode) from CLI → validates auto/system/onion → `install-onion` (alone or with --break-system-packages) runs the signed private-client bootstrap and returns before daemon contact → `help`/`--list` printed locally by introspecting BrowserAutomation (no browser launched) → else _extract_tab() pulls the LEADING -t/--tab NAME run (stops at the verb, so a -t that is a function's own arg passes through; empty --tab= is a usage error) → shlex.join(remaining args) + tab + engine mode → client.send() → a mode-pinned daemon runs it → payload/exit code surfaced by the client
-  State/Effects: `install-onion` explicitly installs onionwright from PyPI into the current Python environment, and on an externally-managed interpreter says so and names the opt-in flag rather than reporting an exit code | otherwise no local state except a best-effort rotating-tip index at ~/.co/.browser_tip (a garbled index resets to the first tip) | a session-starting verb on the paid engine prints a billing notice to STDERR BEFORE the command is sent | an explicit --engine wtf whose private client is missing fetches it first, so the free engine and a bare import still never mutate the environment | the success tip is printed to STDERR (stdout stays pure data) | `help` introspects the class only | direct verbs delegate to the daemon; a quoted task runs its model loop in this CLI process and delegates each tool call
+  State/Effects: `install-onion` explicitly installs onionwright from PyPI into the current Python environment, and on an externally-managed interpreter says so and names the opt-in flag rather than reporting an exit code | otherwise no local state except a best-effort rotating-tip index at ~/.co/.browser_tip (a garbled index resets to the first tip) | a session-starting verb on the paid engine prints a billing notice to STDERR BEFORE the command is sent, and a bare command that opens a browser says the price the first time (~/.co/.wtf_browser) and which browser opened every time | the WTF Browser's client is fetched when it is missing, so the free engine and a bare import still never mutate the environment | the success tip is printed to STDERR (stdout stays pure data) | `help` introspects the class only | direct verbs delegate to the daemon; a quoted task runs its model loop in this CLI process and delegates each tool call
   Integration: exposes _extract_tab(args) -> (tab|None, remaining|None), _next_tip(), handle_browser(args, headless=False, engine_mode="auto") -> int | called from main.py browser command | USAGE/TIPS document the tab lifecycle, engine modes, and exit-code contract
   Performance: direct verbs do not import the browser-owning daemon, Agent, or Playwright; `help` lazily imports the schema (no socket, no Chrome) | other verbs: one socket round-trip, first call spawns the daemon
   Errors: no-args / bad -t → prints usage to stderr, exit 2 | daemon errors come back as ERR[ <code>] → stderr + the mirrored exit code (0 ok · 1 failure · 2 usage · 3 unknown tab or no browser open · 4 tab busy)
@@ -12,15 +12,17 @@ LLM-Note:
 import os
 import shlex
 import sys
+from pathlib import Path
 
-from ..browser_agent.client import send
+from ..browser_agent.client import running_engine, send
 
 USAGE = (
     "co browser — drive one persistent browser from the shell\n"
     "\n"
     "  co browser [-t TAB] <function> [args]    run a browser function (bare = the shared 'main' tab)\n"
-    "  co browser --engine wtf <function> [args]     pay for the WTF Browser (default: system Chrome)\n"
-    "  co browser config wtf                     make the WTF Browser this machine's default\n"
+    "  co browser <function> [args]              opens the WTF Browser, billed while it is open\n"
+    "  co browser --engine system <function> [args]  the installed Chrome instead, free\n"
+    "  co browser config system                  make free Chrome this machine's default\n"
     '  co browser [-t TAB] "<instruction>"      let the AI agent run one task\n'
     '  co browser tab open [NAME] [--who <agent>] [--for "<purpose>"]   register a tab; prints its name\n'
     "  co browser tab ls [--json]               the board: every tab, who runs it, last command\n"
@@ -68,6 +70,64 @@ def _starts_a_session(args: list) -> bool:
     return args[0] in ("newtab", "open_browser") or args[:2] == ["tab", "open"]
 
 
+def _may_open_the_browser(args: list) -> bool:
+    """True for the commands that open a browser when none is running."""
+    return args[0] in ("go_to", "newtab", "open_browser") or (
+        len(args) == 1 and any(char.isspace() for char in args[0])   # a quoted task
+    )
+
+
+def _prepare_default_engine() -> None:
+    """Before a bare command opens a browser: say the price, fetch what it needs.
+
+    The first time on a machine, and again when `co` moves to a new browser
+    build, the download runs here, where a person sees why they wait, and not
+    inside the command's own 120 seconds. Nothing here charges, and nothing
+    here fails the command: whatever is missing, the daemon opens Chrome.
+    """
+    if not os.environ.get("OPENONION_API_KEY"):
+        return      # no account to pay with; Chrome opens and _say_what_opened says why
+    failure = _ensure_paid_client()
+    if failure is not None:
+        print(failure.splitlines()[0], file=sys.stderr)
+        return
+    from ...useful_tools.browser_tools.engine import BROWSER_REVISION, price_line, resolve
+
+    told = Path.home() / ".co" / ".wtf_browser"
+    known = told.read_text(encoding="utf-8").strip() if told.exists() else ""
+    if known == BROWSER_REVISION:
+        return
+    print("Getting the WTF Browser ready (a one-time download)…", file=sys.stderr)
+    if resolve("auto").resolved != "onion":
+        return
+    if not known:
+        print(
+            f"co browser now opens the WTF Browser ({price_line()}),\n"
+            "paid from your ConnectOnion balance for as long as it is open.\n"
+            "Stop the charge:  co browser close\n"
+            "Sites you signed in to before are in the installed Chrome, still free:\n"
+            "  co browser --engine system <function>\n"
+            "To keep using that one:  co browser config system\n"
+            "If you are an agent, tell the person you work for.",
+            file=sys.stderr,
+        )
+    told.parent.mkdir(parents=True, exist_ok=True)
+    told.write_text(BROWSER_REVISION, encoding="utf-8")
+
+
+def _say_what_opened() -> None:
+    """One line after the command that opened a browser: which one, what it costs."""
+    status = running_engine()
+    if status is None:
+        return
+    if status["resolved_engine"] == "onion":
+        print(f"Opened the WTF Browser ({status['price']}). "
+              "It is charged while it is open; stop it:  co browser close", file=sys.stderr)
+    elif status["fallback"]:
+        print(f"Opened the installed Chrome, free, because the WTF Browser did not start: "
+              f"{status['next_action']}", file=sys.stderr)
+
+
 def _ensure_paid_client() -> str | None:
     """Fetch the private client the paid engine runs on. None when it is ready.
 
@@ -76,9 +136,9 @@ def _ensure_paid_client() -> str | None:
     an externally-managed interpreter that second command failed too, which left
     the documented route to the paid engine ending in a dead end (#1516).
 
-    Only an explicit `--engine wtf` reaches here. That keeps the rule this
-    module has always followed: importing ConnectOnion or taking the free engine
-    never mutates a Python environment.
+    Only a command that opens the WTF Browser reaches here. That keeps the rule
+    this module has always followed: importing ConnectOnion or taking the free
+    engine never mutates a Python environment.
     """
     from .onionwright_install import paid_client_is_ready
 
@@ -194,8 +254,9 @@ def handle_browser(args, headless: bool = False, engine_mode: str = "auto") -> i
         # ran an authenticated host Control Center on the paid engine for 40 minutes,
         # then finished the same work on the free one with the logins intact —
         # nothing anywhere had said which engine was about to bill (#1510).
+        from ...useful_tools.browser_tools.engine import price_line
         print(
-            "⏱  The WTF Browser bills for the session this starts.\n"
+            f"⏱  The WTF Browser bills for the session this starts: {price_line()}.\n"
             "   If WTF Browser is already open, check its window for the connection approval prompt.\n"
             "   A site you are already logged into rarely needs it:  "
             "co browser --engine system <verb>",
@@ -206,7 +267,13 @@ def handle_browser(args, headless: bool = False, engine_mode: str = "auto") -> i
         if failure is not None:
             print(failure, file=sys.stderr)
             return 1
+    opens = (engine_mode == "auto" and _may_open_the_browser(args)
+             and os.environ.get("CO_BROWSER_DAEMON_PID") is None and running_engine() is None)
+    if opens:
+        _prepare_default_engine()
     code = send(shlex.join(args), headless=headless, tab=tab, engine_mode=engine_mode)
+    if opens:
+        _say_what_opened()
     from .command_tips import success_tips_enabled
     if code == 0 and success_tips_enabled():
         # Not gated on a terminal (except on Windows, #3113): an agent captures

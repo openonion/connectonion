@@ -20,6 +20,11 @@ One daemon owns the browser and stays open between commands, so the page you
 left is the page you come back to — including logins, which live in the
 browser profile rather than the session.
 
+The browser is paid from the user's balance while it is open. When a command
+prints the price, tell the user, and run `co browser close` when you are done
+and no other agent has a tab. `co browser --engine system <function>` opens the
+user's own Chrome instead, free.
+
 **Run `co browser status` first** if you are unsure whether a page is already
 open. It tells you what is loaded and whether the browser is headless.
 

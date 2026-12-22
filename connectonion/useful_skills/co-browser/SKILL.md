@@ -14,6 +14,17 @@ exits `1` and no browser open exits `3`, so `co browser ... && next_step` stops
 where it should — but a click that landed on the wrong element still exits `0`,
 and only the page (a screenshot, `get_text`) can tell you that.
 
+**It costs money while it is open.** The default is the WTF Browser: $0.005 per
+15 minutes until June 1, 2027, then $0.025, from the user's ConnectOnion
+balance. So:
+
+- When a command prints the price, tell the user, unless they already know.
+- Run `co browser close` when the work is done and `co browser tab ls` shows no
+  other agent's tab. A browser left open for a day costs $0.48.
+- A site that does not refuse automation needs no WTF Browser:
+  `co browser --engine system <function>` is free. So is every site the user
+  signed in to before the default changed, because those logins are there.
+
 ## Step 1: Identity — who are you?
 
 The daemon attributes every tab to a caller and uses that identity to stop two

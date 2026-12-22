@@ -15,19 +15,59 @@ The browser stays open **between commands**. Each `co browser ...` call drives t
 
 ## Choosing the browser engine
 
-ConnectOnion 1.8 resolves the engine once when the browser daemon starts:
+`co browser` opens the WTF Browser, OpenOnion's own Chromium. Sites see an
+ordinary person's browser, which is what most automation is refused for. It is
+paid from your ConnectOnion balance. When it cannot start, the same command
+opens your installed Chrome, free, and says why.
 
 ```bash
-co browser go_to example.com                  # default: Patchright + system Chrome, $0
-co browser --engine system go_to example.com  # the same thing, said explicitly
-co browser --engine wtf go_to example.com     # paid WTF Browser, and only when asked
+co browser go_to example.com                  # default: WTF Browser, or Chrome when it cannot start
+co browser --engine system go_to example.com  # your installed Chrome, always free
+co browser --engine wtf go_to example.com     # WTF Browser or an error, never Chrome
+co browser config system                      # make free Chrome this machine's default
 ```
 
-Paying is opt-in. An ordinary command never starts a billable session, even on
-a machine where Onionwright is installed and in credit.
+### What it costs
+
+| when | price |
+|---|---|
+| until June 1, 2027 | **$0.005 per 15 minutes** (2 cents an hour) |
+| from June 1, 2027 | $0.025 per 15 minutes (10 cents an hour) |
+
+The browser is charged for as long as it is open, used or not, one 15-minute
+interval ahead. `co browser close` stops the charge; the interval already paid
+is not refunded. A browser left open for a whole day costs $0.48 at the launch
+price. The first `co browser` command on a machine says the price before
+anything is charged, and every command that opens the browser says which one it
+opened.
+
+Your account shows each interval as $0.025 and, until June 2027, $0.02 given
+back beside it.
+
+### Coming from an earlier version
+
+- Sites you signed in to with `co browser` before are in the installed Chrome's
+  profile. The WTF Browser has its own, so it starts signed out. Use
+  `--engine system` to go on with the old one, or carry a site over:
+
+  ```bash
+  co browser --engine system go_to https://example.com
+  co browser --engine system cookies save /tmp/example.json
+  co browser close
+  co browser go_to https://example.com
+  co browser cookies load /tmp/example.json
+  rm /tmp/example.json                        # it holds a live login
+  ```
+
+- A default you set with `co browser config` stays, and `auto` saved by an
+  earlier version still means free Chrome. `co browser config auto` moves to the
+  new default.
+- CI jobs (`CI` set) stay on installed Chrome unless they name an engine.
+- `BrowserAutomation()` in your own code stays on installed Chrome. Pass
+  `engine_mode="onion"` for the WTF Browser.
 
 The paid path requires Onionwright 0.0.16 or newer (the first with Windows support). Install or upgrade the real
-private wheel explicitly:
+private wheel explicitly, or let the first command do it:
 
 ```bash
 co browser install-onion
@@ -42,17 +82,16 @@ artifact endpoint, not the public PyPI placeholder.
 
 | mode | behavior |
 |---|---|
-| `auto` | The default, and what every command that names no engine sends. Resolves to system Chrome without importing Onionwright, reading paid credentials, calling oo-api, or downloading an artifact. Cost: $0. |
-| `system` | The same resolution, requested explicitly. |
+| `auto` | The default, and what every command that names no engine sends. The WTF Browser, or system Chrome when it cannot start: no account, no balance, no build for this computer, no network. |
+| `system` | System Chrome, without importing Onionwright, reading paid credentials, calling oo-api, or downloading an artifact. Cost: $0. |
 | `wtf` | Require the compatible Onion artifact and enough balance. Any preflight failure is returned as a typed error; there is no silent system fallback. `onion`, the older spelling, is still accepted and means the same. |
 
 A daemon is pinned to the engine it started with. When you select an engine
-explicitly, keep that flag on subsequent commands, including `close`. Starting
-fresh with no engine gives you system Chrome again. This is session selection,
-not automatic read/write switching; there is no separate paid UI panel.
+explicitly, later commands need no flag: they use the browser that is open.
+Starting fresh with no engine gives you the default again.
 
 Artifact checking and download do not charge. A paid session starts only after
-the complete artifact is locally ready, then prepays $0.025 for one 15-minute
+the complete artifact is locally ready, then prepays one 15-minute
 interval. Renewal occurs before the signed deadline. If renewal fails, that
 exact Onion process stops at `paid_until`; it is never changed into system
 Chrome mid-session.
@@ -64,7 +103,7 @@ co browser close
 co browser --engine wtf go_to example.com
 co browser --engine wtf get_text
 co browser --engine wtf close
-co browser go_to example.com  # a fresh default session is free again
+co browser --engine system go_to example.com  # your installed Chrome, free
 ```
 
 `co browser close` ends every session's tabs. When the paid browser is not

@@ -9,6 +9,7 @@ LLM-Note:
   Errors: _connect() retries transient refusal/backpressure and never unlinks an endpoint whose recorded owner is alive; only a truly stale POSIX socket is removed | missing endpoint → spawn daemon and wait until ready or timeout | setup RuntimeErrors become one clean stderr line, never a traceback containing HMAC-path locals | daemon death, overload shedding, or disconnect mid-request becomes a clean exit 1
 """
 
+import ast
 import errno
 import functools
 import inspect
@@ -815,8 +816,10 @@ def _request_with_identity(
                 # one, and the `--headless go_to` after it opened a window.
                 flag = "" if tab is None else f" -t {shlex.quote(tab)}"
                 return 3, f"the browser is not open. Next: co browser{flag} go_to <url>"
-            if effective_engine != "onion":
-                _ensure_browser_ready(line)  # system or auto fallback needs this
+            if effective_engine == "system":
+                # `auto` opens the WTF Browser first. If it falls back and this
+                # machine has no Chrome either, the retry below installs one.
+                _ensure_browser_ready(line)
             spawned = True
             if target is None and effective_engine == "auto":
                 # Keep the long-standing local auto-mode embedding seam: small
@@ -1222,6 +1225,26 @@ def _run_instruction(line: str, headless: bool, tab: str, engine_mode: str = "au
     except Exception as exc:
         return 1, f"{type(exc).__name__}: {exc}"
     return 0, "" if result is None else str(result)
+
+
+def running_engine() -> dict | None:
+    """What the local daemon's browser runs on, or None when no browser is open.
+
+    Asking must not start a daemon, and one that does not answer has nothing
+    to say here: the command that follows reports it.
+    """
+    address = default_sock_path()
+    if not _owner_alive(address):
+        return None
+    code, payload = _request("engine_status")
+    if code:
+        return None
+    try:
+        status = ast.literal_eval(payload)  # the daemon prints the dict
+    except (ValueError, SyntaxError):
+        return None
+    ended = not status.get("resolved_engine") or status.get("terminal_reason")
+    return None if ended else status
 
 
 def send(line: str, headless: bool = False, tab: str = None,

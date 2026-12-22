@@ -252,6 +252,24 @@ def _clear_stale_profile_lock(profile_dir: Path) -> None:
         (profile_dir / name).unlink(missing_ok=True)
 
 
+def _free_profile_dir(policy, resolved: str) -> Optional[Path]:
+    """The directory this launch will open, once nothing else holds it."""
+    profile_dir = _lock_dir_for(policy, resolved)
+    if profile_dir is None:
+        return None
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    _clear_stale_profile_lock(profile_dir)
+    holder = _profile_lock_holder(profile_dir)
+    if holder is None:
+        return profile_dir
+    if policy is not None:
+        raise native_egress_failure()
+    raise RuntimeError(
+        f"Browser profile is already in use by another process (PID {holder}).\n"
+        f"The persistent profile at {profile_dir} can be driven by only one browser at a time."
+    )
+
+
 def _profile_lock_holder(profile_dir: Path) -> Optional[int]:
     lock = profile_dir / "SingletonLock"
     if not lock.is_symlink():
@@ -473,7 +491,7 @@ class AsyncBrowserCore:
         use_mock_keychain: bool = False,
         launch_policy: BrowserLaunchPolicy | None = None,
         egress_gateway: object | None = None,
-        engine_mode: str = browser_engine.AUTO,
+        engine_mode: str = browser_engine.SYSTEM,
         engine_resolver=browser_engine.resolve,
     ) -> None:
         # Only read for its decision count, which is the preflight's positive
@@ -795,20 +813,7 @@ class AsyncBrowserCore:
             if policy is not None and resolution.resolved != browser_engine.ONION:
                 raise native_egress_failure()
 
-            profile_dir = _lock_dir_for(policy, resolution.resolved)
-            holder = None
-            if profile_dir is not None:
-                profile_dir.mkdir(parents=True, exist_ok=True)
-                _clear_stale_profile_lock(profile_dir)
-                holder = _profile_lock_holder(profile_dir)
-            if holder is not None:
-                error = RuntimeError(
-                    f"Browser profile is already in use by another process (PID {holder}).\n"
-                    f"The persistent profile at {profile_dir} can be driven by only one browser at a time."
-                )
-                if policy is not None:
-                    raise native_egress_failure() from None
-                raise error
+            profile_dir = _free_profile_dir(policy, resolution.resolved)
 
             if resolution.resolved == browser_engine.ONION:
                 manager = async_playwright()
@@ -881,6 +886,7 @@ class AsyncBrowserCore:
                     self.browser = None
                     self.playwright = None
                     self._paid_run = None
+                    never_opened = paid_run is None
                     if paid_run is not None:
                         try:
                             await _complete_cleanup(paid_run.close())
@@ -897,20 +903,27 @@ class AsyncBrowserCore:
                         raise
                     if policy is not None:
                         raise native_egress_failure() from None
-                    raise
-                if paid_run.closable is not self.browser:
-                    return "Attached to the existing WTF Browser session."
-                status = resolution.public_status()
-                price = status.get("interval_usd")
-                cost = (
-                    f", ${price:.3f} per interval"
-                    if isinstance(price, (int, float))
-                    else ""
-                )
-                return (
-                    "Onion Browser opened with a prepaid supervised session"
-                    f"{cost}: artifact={status['artifact_id']}"
-                )
+                    if not (self._engine_mode == browser_engine.AUTO and never_opened):
+                        raise
+                    # Nobody asked for the WTF Browser by name, so its refusal
+                    # to start is not the answer to their command.
+                    resolution = browser_engine.after_failed_start(resolution, exc)
+                    self._engine_resolution = resolution
+                    profile_dir = _free_profile_dir(policy, resolution.resolved)
+                else:
+                    if paid_run.closable is not self.browser:
+                        return "Attached to the existing WTF Browser session."
+                    status = resolution.public_status()
+                    price = status.get("interval_usd")
+                    cost = (
+                        f", ${price:.3f} per interval"
+                        if isinstance(price, (int, float))
+                        else ""
+                    )
+                    return (
+                        "Onion Browser opened with a prepaid supervised session"
+                        f"{cost}: artifact={status['artifact_id']}"
+                    )
 
             manager = async_playwright()
             playwright = None
