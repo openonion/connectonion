@@ -364,6 +364,7 @@ def backup(root: Path, destination: Path) -> dict:
         staged.touch(mode=0o600)
         with _open(path(root)) as db, closing(sqlite3.connect(staged)) as copy:
             db.backup(copy)
-            _check(copy)
+        # Verify the snapshot itself, since the live journal can advance.
+        verify(Path(folder))
         os.link(staged, destination)
     return {"backup": str(destination)}

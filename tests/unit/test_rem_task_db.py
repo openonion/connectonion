@@ -73,6 +73,34 @@ def test_failed_write_rolls_back_event_projection_and_journal(tmp_path):
     assert task_db.verify(root)["changes"] == 4
 
 
+def test_backup_restores_task_question_and_context(tmp_path):
+    root = tmp_path / "note"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    restored = tmp_path / "restored"
+    restored.mkdir()
+    task_db.backup(root, task_db.path(restored))
+    assert task_db.verify(restored) == {"tasks": 1, "changes": 4}
+    assert tasks.read(restored, task_id) == tasks.read(root, task_id)
+
+
+def test_backup_rejects_task_journal_mismatch_before_publication(tmp_path):
+    root = tmp_path / "note"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    destination = tmp_path / "snapshot.db"
+    with sqlite3.connect(task_db.path(root)) as db:
+        db.execute("UPDATE tasks SET title = 'Out of sync' WHERE id = ?", (task_id,))
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+    with pytest.raises(RemError, match="do not agree"):
+        task_db.backup(root, destination)
+    assert not destination.exists()
+    assert not list(tmp_path.glob(".task-backup-*"))
+    with pytest.raises(RemError, match="do not agree"):
+        task_db.verify(root)
+
+
 def test_concurrent_sqlite_writes_and_online_backup(tmp_path):
     root = tmp_path / "note"
     task_db.migrate(root, write=True)
