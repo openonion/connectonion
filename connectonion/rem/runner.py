@@ -409,8 +409,9 @@ def run_task(workspace: Path, prompt: str, config: dict, stage: str, session: st
         raise TimedOut(f"co ai timed out after {timeout}s; source progress was preserved") from error
     except OSError as error:
         raise RunFailed(f"co ai could not start: {error}") from error
-    if "REM thread/archive timed out" in (getattr(completed, "stderr", "") or ""):
-        print("REM thread/archive timed out. The trace may remain in recent history.", file=sys.stderr)
+    from ..useful_tools.codex import ARCHIVE_FAILED
+    if ARCHIVE_FAILED in (getattr(completed, "stderr", "") or ""):
+        print(f"{ARCHIVE_FAILED}. The trace may remain in recent history.", file=sys.stderr)
     envelope = {}
     for line in reversed(completed.stdout.splitlines()):
         try:
