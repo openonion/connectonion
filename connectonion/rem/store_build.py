@@ -15,7 +15,8 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .files import CATEGORIES, CITATION, EMAIL, read_json, state_path
+from . import page_store
+from .files import CATEGORIES, CITATION, EMAIL, Notebook, read_json, state_path
 from .tags import COVER_SETS, PRIVATE, migrated, page_privacy, privacy_marks
 
 SCHEMA_VERSION = "3"
@@ -162,7 +163,7 @@ def inputs(root: Path) -> dict:
     pages = [
         path
         for category in INDEXED_CATEGORIES
-        if (root / category).is_dir()
+        if (root / category).is_dir() and not page_store.stored(root, category)  # those are in `fingerprints`
         for path in sorted((root / category).rglob("*.md"))
         if not any(part.startswith(".") for part in path.relative_to(root).parts)
         and not path.name.endswith(".policy.md")
@@ -177,6 +178,10 @@ def inputs(root: Path) -> dict:
 
 def fingerprints(root: Path, group: str, paths: list) -> dict:
     found = {}
+    if group == "pages":
+        for category in page_store.CATEGORIES:
+            if page_store.stored(root, category):
+                found.update({record: (*stamp, group) for record, stamp in page_store.stamps(root, category).items()})
     for path in paths:
         if path.exists() and not path.is_symlink():
             stat = path.stat()
@@ -355,10 +360,8 @@ def _record_row(root: Path, record: str, text: str, entry: dict | None, held_set
         unlisted_skill = category == "skills" and (not record.startswith("skills/catalog/") or record == "skills/catalog/index.md")
         w = 1 if category == "sessions" else int(is_written(text))
         listed_flag = int(not held_flag and not unlisted_skill)
-    try:
-        mtime = datetime.fromtimestamp((root / record).stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
-    except OSError:
-        mtime = ""
+    stamp = Notebook(root).stamp(record)
+    mtime = datetime.fromtimestamp(stamp[0] / 1e9, timezone.utc).isoformat(timespec="seconds") if stamp else ""
     raw_title = title(text, record)
     pub_title = "" if privacy == "private_page" else " ".join(PRIVATE.sub("", raw_title).split())
     pub_summary = "" if privacy == "private_page" else _summary(public_text)
@@ -457,7 +460,6 @@ def _sync_edges(db, root: Path) -> None:
 
 def build_pages(db, root: Path) -> None:
     from .census import listed, pages
-    from .files import Notebook
     from .map import needs_review
     from .tags import held
 
@@ -522,7 +524,6 @@ def sync_pages(db, root: Path, known_group: dict, found_group: dict, *, fresh: b
         return
 
     from .census import written as is_written
-    from .files import Notebook
     from .map import needs_review
 
     notebook, state, held_set = Notebook(root), map_state(root), needs_review(root)

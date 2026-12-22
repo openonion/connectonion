@@ -2641,8 +2641,7 @@ def test_over_input_limit_every_part_is_read_in_rounds_then_one_synthesis(tmp_pa
         assert not any(i["role"] == "evidence-index" for i in material)
         if len(turns) == 2:
             raise RunFailed("Candidate rejected: one bad citation", {"input_tokens": 1})
-        page = notebook.path("people/rowan.md")
-        page.write_text(page.read_text() + f"\nRound {len(turns)} line.\n")
+        notebook.write("people/rowan.md", notebook.read("people/rowan.md") + f"\nRound {len(turns)} line.\n")
         return {"changed": ["people/rowan.md"], "usage": {"input_tokens": 5},
                 "report": f"lead {len(turns)} — searched — found — next", "threads": [f"thread-{len(turns)}"]}
 
@@ -2670,10 +2669,10 @@ def test_hedged_lines_left_after_the_final_round_get_one_editing_turn_that_names
     outside Uncertainties, and the final round answered NO CHANGE on 6 of 17
     pages. The editing round is a turn, not a request: it lists the lines."""
     root = _notebook(tmp_path, "codex")
-    page = inv.Notebook(root).path("people/rowan.md")
-    page.write_text(page.read_text().replace(
+    book = inv.Notebook(root)
+    book.write("people/rowan.md", book.read("people/rowan.md").replace(
         "## History\n", "## History\n- 2026-03-01 asked for a deck; whether it was sent is not established [1]\n", 1))
-    assert "not established" in page.read_text()
+    assert "not established" in book.read("people/rowan.md")
     items = [{"text": f"message {i}: " + "x" * 30_000, "source": f"outlook:{i}", "role": "other",
               "speaker": "rowan@x.y", "subject": f"Contract {i}",
               "timestamp": f"2026-09-{i + 1:02d}T00:00:00Z"} for i in range(12)]
@@ -2685,9 +2684,9 @@ def test_hedged_lines_left_after_the_final_round_get_one_editing_turn_that_names
         notes.append(note)
         carried.append([i["role"] for i in material])
         if note.startswith("Editing round"):
-            text = notebook.path("people/rowan.md").read_text()
-            notebook.path("people/rowan.md").write_text(
-                text.replace("- 2026-03-01 asked for a deck; whether it was sent is not established [1]",
+            text = notebook.read("people/rowan.md")
+            notebook.write(
+                "people/rowan.md", text.replace("- 2026-03-01 asked for a deck; whether it was sent is not established [1]",
                              "- Superseded: 2026-03-01 asked for a deck; whether it was sent is not established — "
                              "Only the request is documented [1]\n- 2026-03-01 asked for a deck [1]"))
             return {"changed": ["people/rowan.md"], "usage": {"input_tokens": 7}, "report": "edited"}

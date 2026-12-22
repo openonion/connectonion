@@ -596,7 +596,7 @@ def _import_file(path, kind, since, notebook, folders, zone, progress, counts, s
     # still use; bumping the format re-imported all 180 days on upgrade.
     backfill = old.get("record") and "code_evidence" not in old and evidence_since and modified >= evidence_since
     if ((old.get("size"), old.get("mtime_ns")) == (stat.st_size, stat.st_mtime_ns) and not backfill
-            and (not old.get("record") or notebook.path(old["record"]).is_file())):
+            and (not old.get("record") or notebook.exists(old["record"]))):
         counts["unchanged"] += 1
         return ""
     session, why = (sessions.imports[str(path)] if sessions is not None
@@ -622,7 +622,7 @@ def _import_file(path, kind, since, notebook, folders, zone, progress, counts, s
         return "repeated_job"
     day, page = _page(session, notebook, folders, zone)
     record = progress["sessions"].get(key) or _record(session, day)
-    updated = notebook.path(record).is_file()
+    updated = notebook.exists(record)
     notebook.write(record, page)
     retain_cited_sessions(notebook.root, session["messages"], {m["source"] for m in session["messages"]}, replace=True)
     progress["files"][str(path)] = {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
@@ -672,9 +672,9 @@ def _fold_jobs(notebook: Notebook, progress: dict, counts: dict, skipped: Counte
             record = entry.get("record")
             if not record:
                 continue
-            if notebook.path(record).is_file():
+            if notebook.exists(record):
                 if record in counts.get("fresh", ()):
-                    notebook.path(record).unlink()
+                    notebook.delete(record)
                     counts["imported"] -= 1
                 else:
                     _archive(notebook, record)
@@ -859,7 +859,7 @@ def _summary_candidates(root: Path, limit: int) -> list[dict]:
     progress = read_json(state_path(root, "sessions.json"), {})
     candidates = []
     for key, record in progress.get("sessions", {}).items():
-        if not notebook.path(record).is_file():
+        if not notebook.exists(record):
             continue
         page = notebook.read(record)
         fields = reader_fields(page)

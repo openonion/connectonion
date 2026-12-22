@@ -2223,7 +2223,7 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
         record["finished_at"] = now().isoformat()
         if record["outcome"] == "completed" and record.get("changed"):
             from .claim_changes import material_changes
-            after = {page: notebook.read(page) for page in record["changed"] if notebook.path(page).is_file()}
+            after = {page: notebook.read(page) for page in record["changed"] if notebook.exists(page)}
             from .page_runs import added_counts
             record["added_lines"] = added_counts(notebook, before, after)
             record["claim_changes"] = material_changes(before, after, record["changed"])

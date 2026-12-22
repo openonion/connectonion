@@ -47,7 +47,7 @@ def _archive_note(root) -> str:
 
 def _page(root: Path, record: str, stage: str, runner):
     notebook = Notebook(root)
-    if not notebook.path(record).is_file():
+    if not notebook.exists(record):
         raise RemError(f"{record} does not exist; create a page before running {stage}.")
     if not record.startswith(("people/", "projects/", "orgs/")):
         raise RemError(f"{stage.capitalize()} needs a page under people/, projects/ or orgs/.")

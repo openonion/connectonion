@@ -628,7 +628,7 @@ def _follow_new(root, config, maintenance, remaining, meter, stop, previous, *, 
     retries = due_for_retry(root)
     rows = [row for row in rows if row['record'] not in retries]
     rows += [{'record': record, 'kind': 'retry', 'mode': 'retry', 'last_activity': entry.get('at', ''),
-              'entry': entry} for record, entry in retries.items() if Notebook(root).path(record).is_file()]
+              'entry': entry} for record, entry in retries.items() if Notebook(root).exists(record)]
     # The page pinned as You comes first: it is what the owner opens first.
     rows = _owner_due(root) + rows
     if not rows:
@@ -700,7 +700,7 @@ def _owner_due(root: Path) -> list[dict]:
     from .queue import last_investigated
     owner = read_json(state_path(root, "map.json"), {}).get("owner") or {}
     record = owner.get("record")
-    if not record or not owner.get("addresses") or not Notebook(root).path(record).is_file():
+    if not record or not owner.get("addresses") or not Notebook(root).exists(record):
         return []
     status = next((line for line in Notebook(root).read(record).splitlines() if line.startswith("Investigation:")), "")
     read = last_investigated(status)

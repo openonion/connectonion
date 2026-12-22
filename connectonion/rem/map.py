@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .files import MAP_DAYS, Notebook, archive_path, atomic_write, maintenance_lock, read_json, state_path
+from .files import MAP_DAYS, Notebook, atomic_write, maintenance_lock, read_json, state_path
 from .scan import (scan_people, scan_projects, canonical_origin, is_repository, main_checkout, not_a_project,
                    institutional_name, AUTOMATED_HINT, SHORT_SESSION, ONE_OFF_TASK)
 from .skill_map import map_skills
@@ -533,7 +533,7 @@ def owner_summary(notebook: Notebook, report: dict) -> dict | None:
     stated line of Who they are and History, citations dropped, Unknowns left out.
     """
     record = (report.get('owner') or {}).get('record')
-    if not record or not notebook.path(record).is_file():
+    if not record or not notebook.exists(record):
         return None
     page = notebook.read(record)
     title = page.splitlines()[0][2:].strip() if page.startswith('# ') else record
@@ -603,7 +603,7 @@ def needs_review(root: Path) -> set[str]:
     notebook = Notebook(root)
     held = {row['record'] for row in read_json(state_path(root, 'map.json'), {}).get('people', [])
             if row.get('needs_review')}
-    return {record for record in held if notebook.path(record).is_file() and _mapped_only(notebook.read(record))}
+    return {record for record in held if notebook.exists(record) and _mapped_only(notebook.read(record))}
 
 
 def _archive_stale(notebook: Notebook, report: dict) -> list[str]:
@@ -647,9 +647,7 @@ def _archive_stale(notebook: Notebook, report: dict) -> list[str]:
     moved += [record for record in notebook.list('orgs')
               if record not in used and _mapped_only(notebook.read(record))]
     for record in moved:
-        target = archive_path(notebook.root, record, new=True)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        notebook.path(record).replace(target)
+        notebook.archive(record)
     return sorted(moved)
 
 
@@ -945,7 +943,7 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     # tidy) stays the owner's: without this the next map, run without --mine,
     # made it a correspondent page again (#2008).
     mine = sorted({*mine, *((earlier or {}).get('addresses') or [])})
-    earlier = earlier['record'] if earlier and notebook.path(earlier['record']).is_file() else None
+    earlier = earlier['record'] if earlier and notebook.exists(earlier['record']) else None
     def save():
         atomic_write(state, json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     save()
@@ -1179,7 +1177,7 @@ def _build_map(root: Path, subscriptions: dict, clients: dict, *, days: int = MA
     save()
     for action, pages in tidy(root, lock_held=True, own_addresses=False).items():
         report['tidied'][action] = sorted({*report['tidied'].get(action, []), *pages})
-    report['people'] = [row for row in report['people'] if notebook.path(row['record']).is_file()]
+    report['people'] = [row for row in report['people'] if notebook.exists(row['record'])]
     report['archived'] = report['tidied'].get('archived service', []) + _archive_stale(notebook, report)
     if report['archived']:
         report['coverage'].append(f"{len(report['archived'])} pages an earlier map made and nobody investigated were "

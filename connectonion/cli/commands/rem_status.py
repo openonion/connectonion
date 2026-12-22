@@ -313,7 +313,7 @@ def next_to_write(root, counts: dict, *, scheduled: bool = False) -> tuple:
     from ...rem.merge import mapped_only
     owner = (read_json(state_path(root, "map.json"), {}).get("owner") or {}).get("record")
     book = Notebook(root)
-    if owner and book.path(owner).is_file() and mapped_only(book.read(owner)):
+    if owner and book.exists(owner) and mapped_only(book.read(owner)):
         if scheduled:
             return "your own page queued for tonight", []
         return "your own page", ["investigate", "me"]

@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from connectonion.rem import mail_store, task_db, task_records as tasks
+from connectonion.rem import mail_store, notebook_db, task_db, task_records as tasks
 from connectonion.rem.files import RemError, state_path
 from connectonion.rem.mail_archive import mail_metadata, retain_message
 
@@ -93,7 +93,7 @@ def test_a_copy_that_differs_from_its_file_stops_the_import(old_layout, monkeypa
     monkeypatch.setattr(mail_store, "_json", lambda value: "{}")
     with pytest.raises(RemError, match="differs from the file. Nothing was changed"):
         mail_store.find(root, "gmail", "m1")
-    assert not mail_store._ready(root)
+    assert not notebook_db.holds(root, "mail")
 
 
 def test_workers_that_arrive_together_import_once(old_layout):

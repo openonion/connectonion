@@ -119,7 +119,7 @@ def refresh(root: Path, report: dict | None = None) -> dict | None:
 def _fill_language_fact(root: Path, record: str, languages: list[str]) -> None:
     from .files import Notebook
     notebook = Notebook(root)
-    if not languages or not notebook.path(record).is_file():
+    if not languages or not notebook.exists(record):
         return
     text = notebook.read(record)
     names = ", ".join(native_name(language) for language in languages)

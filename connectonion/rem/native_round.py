@@ -1350,14 +1350,14 @@ def _merge_outputs(root, plan):
 
 
 def _commit(root, task, plan, result):
-    from .native import _hash
+    from .native import _saved_hash
     if task["handler"] == "draft":
         from . import drafts
         plan = {**plan, "status": drafts.prepared_status(plan), "prepared_at": service.now().isoformat()}
         outputs = {drafts.path(root, plan["id"]): [_json_text(plan)]}
     else:
         outputs = _summary_outputs(root, plan) if task["handler"] == "sessions" else _merge_outputs(root, plan)
-    files = {str(path): {"before": _hash(path),
+    files = {str(path): {"before": _saved_hash(root, path),
              "after": [hashlib.sha256(text.encode()).hexdigest() if text is not None else None for text in texts]}
              for path, texts in outputs.items()}
     write_json(Path(task["directory"]) / "commit.json",
@@ -1366,11 +1366,11 @@ def _commit(root, task, plan, result):
 
 
 def recover_commit(root, task):
-    from .native import _hash
+    from .native import _saved_hash
     receipt = read_json(Path(task["directory"]) / "commit.json", None)
     if receipt is None:
         return None
-    current = {path: _hash(Path(path)) for path in receipt["files"]}
+    current = {path: _saved_hash(root, Path(path)) for path in receipt["files"]}
     if any(current[path] not in [state["before"], *state["after"]] for path, state in receipt["files"].items()):
         raise RemError("Committed task output changed; preserve the current notebook. Run co rem next --discard")
     if all(current[path] == state["after"][-1] for path, state in receipt["files"].items()):

@@ -116,7 +116,7 @@ def test_native_submit_hashes_only_its_own_pages(notebook, own_page):
     text = book.read(record).replace("## Who they are\n- Unknown — not investigated yet",
                                     "## Who they are\n- Fern requested a pilot review. [1]")
     Path(task["candidate"]).write_text(text.replace("## Sources\n", f"## Sources\n- [1] reflection:{row['id']}\n"))
-    book.path(record if own_page else other).write_text(book.read(record if own_page else other) + "\nExternal edit.\n")
+    book.write(record if own_page else other, book.read(record if own_page else other) + "\nExternal edit.\n")
     if own_page:
         with pytest.raises(RemError, match="Task input changed"):
             native.submit(notebook, task["id"])

@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import mail_store
-from .files import read_json, state_path
+from .files import CATEGORIES, Notebook, read_json, state_path
 from .store_build import dumps, insert, map_state, reconcile, thread_key, utc
 
 PREFIX = re.compile(r"^\s*(?:re|fw|fwd|aw|sv|回复|答复|转发)\s*[:：]\s*", re.I)
@@ -179,7 +179,7 @@ def _translation_row(root: Path, relative: str, stamp: list) -> dict | None:
     from .translate import cached
 
     language, _, record = relative.partition("/")
-    if not LANGUAGE.fullmatch(language) or not record.endswith(".md") or not (root / record).is_file():
+    if not LANGUAGE.fullmatch(language) or not record.endswith(".md") or not Notebook(root).exists(record):
         return None
     text = cached(root, record, language)
     if text is None:
@@ -212,14 +212,12 @@ def _delete_cached_file(db, kind: str, relative: str) -> None:
 
 
 def _translation_pages(root: Path, files: dict) -> dict:
-    from .files import CATEGORIES, Notebook
     book, pages = Notebook(root), {}
     for record in {path.partition("/")[2] for path in files}:
         if not record.endswith(".md") or record.split("/", 1)[0] not in CATEGORIES:
             continue
-        original = book.path(record)
-        info = original.stat() if original.is_file() else None
-        pages[record] = [info.st_mtime_ns, info.st_size] if info else None
+        stamp = book.stamp(record)
+        pages[record] = list(stamp[:2]) if stamp else None
     return pages
 
 

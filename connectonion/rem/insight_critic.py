@@ -102,7 +102,7 @@ def known_checkouts(notebook, record) -> set[Path]:
     from .investigate import project_paths
     mapped = read_json(state_path(notebook.root, 'map.json'), {})
     paths = [path for row in mapped.get('projects', []) for path in row.get('paths') or []]
-    if notebook.path(record).is_file():
+    if notebook.exists(record):
         paths += project_paths(notebook.read(record))
     return {Path(path).resolve() for path in paths}
 
