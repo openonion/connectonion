@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from connectonion.handoff import bundle as bundles
-from connectonion.handoff import replies, transport
+from connectonion.handoff import private, replies, transport
 from tests.unit.test_handoff_accept import RECIPIENT, SENDER, _bundle, _code, _invoke, _page, _send, world  # noqa: F401
 
 
@@ -357,6 +357,7 @@ def test_the_report_is_written_in_the_language_the_sender_wrote_in(monkeypatch):
     seen = []
     import sys
     import connectonion.llm_do  # noqa: F401  (the module, not the function the package re-exports)
+    monkeypatch.setattr(private, "reader", lambda agent="": "co")
     monkeypatch.setattr(sys.modules["connectonion.llm_do"], "llm_do", lambda prompt, output=None, **kw: (
         seen.append(prompt), bundles.Top(title="t", task="t", where_it_stands="w"))[1])
     bundles.draft([{"at": "", "user": "邮件只是让对方安装，或者起一个提醒作用", "ai": "好"}], "交接")
@@ -660,6 +661,7 @@ def test_the_title_is_the_work_not_an_order_so_the_subject_does_not_repeat_its_v
     """b26 review: 'Could you pick up "Pick up co rem improvements…"?'"""
     import sys
     import connectonion.llm_do  # noqa: F401
+    monkeypatch.setattr(private, "reader", lambda agent="": "co")
     for drafted, kept in [("Pick up co rem improvements", "co rem improvements"),
                           ("Continue: the login fix", "the login fix"), ("接着做 co rem 改进", "co rem 改进"),
                           ("co rem improvements", "co rem improvements")]:
