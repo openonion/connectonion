@@ -1,9 +1,9 @@
 """
-Purpose: Display redacted credential diagnostics, canonical account status, and deployments
+Purpose: Display redacted credential diagnostics, canonical account status
 LLM-Note:
   Dependencies: imports from [os, requests, pathlib, dotenv.dotenv_values, cli.style, command_tips.print_tip, rich.table, rich.text, credentials.account_in_token, project_identity, project_root, address] | imported by [cli/main.py via handle_status()] | calls the configured backend /api/v1/auth | tested by [tests/e2e/cli/test_cli_status.py]
-  Data flow: receives reveal=False by default → inspects supported provider variable names in process env and the selected env file (global by default) without loading values → compares OpenOnion sources by public account claim while keeping token values redacted → if reveal=True, displays full values in a separate warning-marked table → load_api_key() performs guarded resolution/recovery → project_identity() selects global identity or an explicitly selected project → creates and signs a fresh auth message → POST to /api/v1/auth → displays account and deployments
-  State/Effects: discovery is non-mutating and makes no network call | account resolution may re-authenticate and repair a stored token only when the guarded CLI policy finds a different account | then makes account/deployment requests | default output contains no secret material; explicit --reveal writes full values to the terminal
+  Data flow: receives reveal=False by default → inspects supported provider variable names in process env and the selected env file (global by default) without loading values → compares OpenOnion sources by public account claim while keeping token values redacted → if reveal=True, displays full values in a separate warning-marked table → load_api_key() performs guarded resolution/recovery → project_identity() selects global identity or an explicitly selected project → creates and signs a fresh auth message → POST to /api/v1/auth → displays the account
+  State/Effects: discovery is non-mutating and makes no network call | account resolution may re-authenticate and repair a stored token only when the guarded CLI policy finds a different account | then makes the account request | default output contains no secret material; explicit --reveal writes full values to the terminal
   Integration: exposes handle_status(reveal=False) for CLI | credential discovery supports every provider in core/llm.py | OpenOnion auth still uses load_api_key() priority | source paths are privacy-safe (<project>/.env and ~/.co/keys.env)
   Performance: network call to backend (1-2s) | signature generation is fast (<10ms) | file I/O for .env files
   Errors: credential parse/read failures are treated as no discovered keys | account status fails gracefully if OPENONION_API_KEY or identity keys are missing | backend errors do not expose credential values; only explicit --reveal prints them
@@ -394,53 +394,6 @@ def _show_credentials(reveal: bool = False) -> None:
     console.print(revealed_table)
 
 
-def _fetch_deployments(api_key: str):
-    """Return deployments for the current account from ConnectOnion Cloud."""
-    response = requests.get(
-        f"{backend_url()}/api/v1/deployments",
-        headers={"Authorization": f"Bearer {api_key}"},
-        timeout=30,
-    )
-    if response.status_code != 200:
-        console.print("\n" + style.warn(f"Could not load deployments: {response.status_code}"))
-        return []
-    return response.json().get("deployments", [])
-
-
-def _show_deployments(deployments):
-    """Print a compact deployed-agent table."""
-    if not deployments:
-        # Which list this is. It comes from ConnectOnion Cloud; an agent put on
-        # your own box with `co deploy --to` lives in ~/.co/servers.yaml and is
-        # never in it. A bare "none" told an operator with four registered
-        # servers and two running agents that they had nothing deployed —
-        # answering the one question this command exists to answer, wrongly.
-        console.print("\n" + style.heading("Deployed Agents (cloud):") + " none")
-        console.print(style.muted("  agents on your own servers: ") + style.command("co server ls"))
-        return
-
-    table = Table(title="Deployed Agents", show_header=True, header_style="co.heading")
-    table.add_column("Project")
-    table.add_column("Status")
-    table.add_column("Active")
-    table.add_column("Container")
-    table.add_column("URL")
-
-    for deployment in deployments:
-        is_active = "yes" if deployment.get("is_active") else "no"
-        container = "running" if deployment.get("container_running") else "stopped"
-        table.add_row(
-            str(deployment.get("project_name") or ""),
-            str(deployment.get("status") or "unknown"),
-            is_active,
-            container,
-            str(deployment.get("url") or ""),
-        )
-
-    console.print()
-    console.print(table)
-
-
 def handle_status(reveal: bool = False):
     """Check canonical account status after redacted local diagnostics.
 
@@ -542,7 +495,9 @@ def handle_status(reveal: bool = False):
     ):
         console.print(f"  {label}: {value}")
 
-    _show_deployments(_fetch_deployments(api_key))
+    # Agents live on the operator's own servers; ConnectOnion Cloud, whose list
+    # this used to show, was retired on 2026-12-21.
+    console.print("\n" + style.muted("Agents on your servers: ") + style.command("co server ls"))
 
     if user.get('balance_usd', 0) <= 0:
         # The default stays Gemini 3.8 (#1869); at zero the free ways to keep
