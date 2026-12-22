@@ -330,11 +330,13 @@ def _native_waiter(root: Path, waited_for: dict, *, scheduled=False):
 
 
 @contextmanager
-def maintenance_lock(root: Path, wait: float = 0, *, operation=None, wait_for_native=False, scheduled=False):
+def maintenance_lock(root: Path, wait: float = 0, *, operation=None, wait_for_native=False, scheduled=False,
+                     bring_in=True):
     """One OS-owned lock for every write path; process death releases it.
 
     `wait` bounds thread and file waits together. Manual next waits only for
     another next/submit; scheduled next waits for any maintenance holder.
+    `bring_in=False` leaves the pages to the caller, who has to put a lost notebook.db back first.
     """
     deadline = time.monotonic() + wait
     waited_for = {}
@@ -344,7 +346,8 @@ def maintenance_lock(root: Path, wait: float = 0, *, operation=None, wait_for_na
     try:
         with _file_lock(root, max(0, deadline - time.monotonic()), operation=operation, on_busy=on_busy,
                         scheduled=scheduled):
-            page_store.bring_in(root)
+            if bring_in:
+                page_store.bring_in(root)
             yield waited_for
     finally:
         _THREADS.release()

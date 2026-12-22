@@ -8,6 +8,7 @@ that it takes in a page file only when REM has no page of that name, so a page m
 returns, and it writes again any file that is missing or was left unwritten.
 """
 
+from contextlib import contextmanager
 import logging
 import os
 from pathlib import Path
@@ -52,8 +53,13 @@ def stored(root: Path, record: str) -> bool:
     return True
 
 
+@contextmanager
 def _open(root: Path, *, write: bool = False):
-    return notebook_db.opened(root, write=write, what="a page")
+    with notebook_db.opened(root, write=write, what="a page") as db:
+        if not notebook_db.has_table(db, "pages"):  # an older notebook.db was put back while this process ran
+            _MOVED.clear()
+            raise RemError("notebook.db was replaced by one without pages. Try again: REM reads the files until they move in.")
+        yield db
 
 
 def _same_name(record: str) -> str:
@@ -171,6 +177,7 @@ def _write_file(file: Path, body: str | None) -> None:
 def bring_in(root: Path) -> None:
     """Move each category's files in the first time, and settle the folder afterwards. Call it with the notebook's lock."""
     root = Path(root).resolve()
+    _MOVED.difference_update({(root, category) for category in CATEGORIES})  # the file may have been put back since
     for category in CATEGORIES:
         first = not stored(root, category)
         if first and not (root / category).is_dir():
