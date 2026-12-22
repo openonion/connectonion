@@ -172,9 +172,9 @@ def bring_in(root: Path) -> None:
     """Move each category's files in the first time, and settle the folder afterwards. Call it with the notebook's lock."""
     root = Path(root).resolve()
     for category in CATEGORIES:
-        if not (root / category).is_dir():
-            continue
         first = not stored(root, category)
+        if first and not (root / category).is_dir():
+            continue
         known = set() if first else set(records(root, category))
         # Names only: this runs under every lock, and thousands of pages are nearly always as they were left.
         there = {f"{within}/{name}" for folder, _, names in os.walk(root / category)

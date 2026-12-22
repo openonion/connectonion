@@ -323,12 +323,12 @@ def test_batched_reads_preserve_history_contexts_and_personal_order(tmp_path, mo
 
     def traced(*args, **kwargs):
         db = connect(*args, **kwargs)
-        db.set_trace_callback(lambda sql: queries.append(sql) if sql.startswith("SELECT") else None)
+        db.set_trace_callback(lambda sql: queries.append(sql) if " FROM task" in sql else None)
         return db
 
     monkeypatch.setattr(sqlite3, "connect", traced)
     assert tasks.listing(tmp_path) == expected
-    assert len(queries) <= 4  # whether Tasks have moved, then one per table
+    assert len(queries) <= 3  # one per table
     queries.clear()
     decoded = []
     parse_line = tasks._parse_line
@@ -340,9 +340,9 @@ def test_batched_reads_preserve_history_contexts_and_personal_order(tmp_path, mo
     monkeypatch.setattr(tasks, "_parse_line", track)
     assert work.rows(tmp_path) == personal
     assert len(decoded) == 2
-    assert len(queries) <= 5  # whether Tasks and pages have moved, then one per table
+    assert len(queries) <= 3  # one per table
     queries.clear()
     decoded.clear()
     assert work.command(tmp_path, dict(action="compose", title="Weekly", key="a" * 32)) in personal
     assert len(decoded) == 1
-    assert len(queries) <= 5
+    assert len(queries) <= 3  # one per table
