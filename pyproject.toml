@@ -13,16 +13,18 @@ authors = [
     { name = "ConnectOnion Team", email = "pypi@connectonion.com" }
 ]
 keywords = [
-    "ai",
-    "agent",
+    "ai-agent",
+    "cli",
+    "agent-harness",
+    "claude-code",
+    "codex",
+    "mcp",
+    "gmail-cli",
+    "google-drive-cli",
+    "whatsapp-cli",
+    "browser-automation",
     "llm",
-    "tools",
-    "openai",
     "automation",
-    "debugging",
-    "interactive-debugging",
-    "breakpoints",
-    "xray",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -168,7 +170,7 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/openonion/connectonion"
+Homepage = "https://www.connectonion.com"
 Documentation = "https://docs.connectonion.com"
 Repository = "https://github.com/openonion/connectonion"
 "Bug Tracker" = "https://github.com/openonion/connectonion/issues"
@@ -271,6 +273,7 @@ include = [
     "connectonion/**/*.proto",
     "connectonion/**/*.example",
     "connectonion/**/*.js",
+    "connectonion/useful_tools/browser_tools/tab_groups_extension/manifest.json",
     "connectonion/cli/templates/**/Dockerfile",
 ]
 

@@ -555,6 +555,8 @@ Example:  co rem open
           the live link with a one-time code, and a QR code to scan. Opening it
           there makes that browser an administrator of this Host. The code
           works once, for 10 minutes; undo with co trust admin remove ADDRESS.
+          The code shows at once. A line under it says when to scan, or why
+          this computer cannot be reached yet.
           co rem open --morning
           Safe daily morning open: runs only in a local graphical session with
           an initialized notebook, opens at most once per local day, and skips
@@ -2246,7 +2248,8 @@ Back:     co rem task --help
 ## co rem task backup
 
 ```
-Write a consistent, checked copy of notebook.db to a new file.
+Write a consistent copy of notebook.db to a new file and check it. A copy
+that does not pass is still saved, and the command says so.
 Usage:    co rem task backup FILE
 Example:  co rem task backup /tmp/rem-tasks-snapshot.db
 Effects:  Writes FILE. Refuses to overwrite an existing path.
