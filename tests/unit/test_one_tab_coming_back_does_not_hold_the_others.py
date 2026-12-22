@@ -48,6 +48,10 @@ class Page:
     def is_closed(self):
         return self.closed
 
+    async def opener(self):
+        # Like the driver's Page.opener(): no tab opened this one.
+        return None
+
     def set_default_navigation_timeout(self, _ms):
         return None
 
