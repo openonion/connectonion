@@ -275,10 +275,14 @@ def code_at(folder: Path, branch: str = "", before: str = "") -> dict | None:
         return None
     commit = head.stdout.strip()
     remote = git("remote", "get-url", "origin").stdout.strip()
+    branch = branch if branch and branch != "HEAD" else _branch_of(git, commit)
+    on_remote = [n for n in git("branch", "-r", "--contains", commit, "--format=%(refname:lstrip=3)").stdout.split() if n != "HEAD"]
+    if on_remote and branch not in on_remote:   # a branch only this machine has: name one they can fetch (#2524)
+        branch = next((n for n in on_remote if n in ("main", "master")), on_remote[0])
     return {"repository": re.sub(r"//[^/@]+@", "//", remote) or None,   # never a user:token@ in a URL
-            "branch": branch if branch and branch != "HEAD" else _branch_of(git, commit),
+            "branch": branch,
             "commit": commit,
-            "pushed": bool(git("branch", "-r", "--contains", commit).stdout.strip()),
+            "pushed": bool(on_remote),
             # Changes in the folder today belong to that commit only if it is still what is checked out.
             "uncommitted": len(git("status", "--porcelain").stdout.splitlines())
             if commit == git("rev-parse", "HEAD").stdout.strip() else 0}
@@ -304,15 +308,119 @@ def code_with_folders(agent: str, path: Path, limit: int = 3, since: str = "") -
     """code_for, with the local folder of each, which never leaves this machine.
 
     `since` (the first handed-off message's time) leaves out folders the session only worked in
-    before it: with --since, the other work earlier in the session is not the recipient's."""
+    before it: with --since, the other work earlier in the session is not the recipient's.
+
+    The repositories the session changed come first. One its commands only read is not where the work
+    is (#2524): it is named, as "read_only", only when the session changed none, and what is not
+    committed there is someone else's."""
+    seen = [(folder, branch, when) for folder, branch, when in places(agent, path)
+            if not (since and when and _moment(when) < _moment(since))]
+    roots = {}   # a long session has thousands of calls in a handful of folders: ask git once for each
+    root_of = lambda folder: roots[folder] if folder in roots else roots.setdefault(folder, _root(folder))
+    wrote = {}   # repository root → whether a command or an edit changed something in it
+    for folder, changed, when in touched(agent, path):
+        root = None if since and when and _moment(when) < _moment(since) else root_of(folder)
+        if root:
+            wrote[root] = wrote.get(root, False) or changed
+            if changed and all(root_of(known) != root for known, _, _ in seen):
+                seen.append((root, "", when))   # edited by its full path, without a cd into it
     found = []
-    for folder, branch, when in places(agent, path):
-        if since and _moment(when) < _moment(since):
-            continue
+    # Changed ones first, so of two checkouts at one commit the one with the work in it stands for both.
+    for folder, branch, when in sorted(seen, key=lambda place: -{True: 2, None: 1, False: 0}[wrote.get(root_of(place[0]))]):
         code = code_at(folder, branch, when)
         if code and all((c["repository"], c["commit"]) != (code["repository"], code["commit"]) for c, _ in found):
+            if wrote.get(root_of(folder)) is False:
+                code.update(read_only=True, uncommitted=0)
             found.append((code, Path(folder)))
-    return found[:limit]
+    return ([f for f in found if "read_only" not in f[0]] or found)[:limit]
+
+
+def _root(folder: Path) -> Path | None:
+    """The repository a folder is in; a folder that is gone counts through its nearest parent."""
+    folder = Path(folder)
+    while not folder.is_dir() and folder != folder.parent:
+        folder = folder.parent
+    if not shutil.which("git"):
+        return None
+    out = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return Path(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None
+
+
+# A shell command that changes files or commits. Missing one costs the recipient the code, and seeing
+# one that is not there costs what #2524 found, so it names what writes and leaves git log, grep and cat out.
+WRITES = re.compile(
+    r"\bgit\s+(?:-C\s+\S+\s+)?(?:add|commit|apply|am|merge|rebase|cherry-pick|revert|mv|rm)\b"
+    r"|\bsed\s+(?:-\S+\s+)*-\S*i|\bperl\s+-\S*i|(?:^|\s)(?:mv|cp|rm|touch|mkdir|patch|tee|ln)\s"
+    r"|apply_patch|\*\*\* (?:Add|Update|Delete) File|write_text|write_bytes|\bopen\([^)\n]*,\s*\\?['\"][wax]"
+    r"|\b(?:npm|pnpm|yarn|uv|cargo|go)\s+(?:add|init|install|new|create|fmt)\b|--fix\b|--write\b|\bblack\s")
+REDIRECT = re.compile(r"(?<![0-9&<>=-])>>?\s*[\"']?(?!/dev/)([A-Za-z_~/.$][^\s;&|<>()'\"]*)")
+CD = re.compile(r"^\s*(?:cd|pushd)\s+[\"']?([^\s\"']+)")
+EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit", "Create", "ApplyPatch"}
+FILE_KEYS = ("file_path", "notebook_path", "path")
+
+
+def touched(agent: str, path: Path) -> list[tuple[Path, bool, str]]:
+    """Each folder a tool call of the session worked in: (folder, whether the call changed something, when).
+
+    Empty for a session with no tool calls and for agents whose calls are not read: then nothing is
+    known, and a repository is not called read-only. Subagents' own files count too, since Claude Code
+    keeps an edit a subagent made out of the session's file."""
+    if agent not in ("codex", "claude", "droid"):
+        return []
+    found, cwd = [], None
+    for file in [Path(path), *sorted(Path(path).with_suffix("").glob("subagents/*.jsonl"))]:
+        with file.open(encoding="utf-8") as f:
+            for line in f:
+                row = json.loads(line) if line.strip() else {}
+                payload = row.get("payload") or {}
+                cwd = row.get("cwd") or payload.get("cwd") or cwd
+                when = row.get("timestamp", "")
+                for name, args in _calls(row):
+                    named = [args[k] for k in FILE_KEYS if isinstance(args.get(k), str) and os.path.isabs(args[k])]
+                    if named:
+                        found += [(Path(n) if Path(n).is_dir() else Path(n).parent, name in EDIT_TOOLS, when) for n in named]
+                        continue
+                    where = args.get("workdir") or args.get("working_directory") or args.get("cwd") or cwd
+                    if where:
+                        found += [(folder, changed, when) for folder, changed in _shell(_command(args), Path(where))]
+    return found
+
+
+def _calls(row: dict) -> list[tuple[str, dict]]:
+    """A row's tool calls as (name, arguments): Claude Code's and droid's tool_use, Codex's function calls."""
+    payload = row.get("payload") or {}
+    if payload.get("type") in ("function_call", "custom_tool_call", "local_shell_call"):
+        args = payload.get("arguments") or payload.get("input") or payload.get("action") or ""
+        if isinstance(args, str) and args.lstrip().startswith("{"):
+            try:
+                args = json.loads(args)
+            except json.JSONDecodeError:
+                pass   # a call the model wrote badly, or a script: read as text below
+        workdir = WORKDIR.search(str(args))
+        args = args if isinstance(args, dict) else {"command": args, **({"workdir": workdir.group(1)} if workdir else {})}
+        return [(payload.get("name", ""), args)]
+    content = (row.get("message") or {}).get("content")
+    return [(part.get("name", ""), part["input"]) for part in content if isinstance(part, dict)
+            and part.get("type") == "tool_use" and isinstance(part.get("input"), dict)] if isinstance(content, list) else []
+
+
+def _command(args: dict) -> str:
+    command = args.get("command") or args.get("cmd") or args.get("input") or ""
+    return " ".join(map(str, command)) if isinstance(command, list) else str(command)
+
+
+def _shell(command: str, folder: Path) -> list[tuple[Path, bool]]:
+    """The folders one shell command worked in, following its `cd`s, and whether it changed something there."""
+    found = []
+    for part in re.split(r"&&|\|\||;|\n", command):
+        into = CD.match(part)
+        if into:
+            folder = folder / Path(into.group(1)).expanduser()
+            continue
+        there = re.search(r"\bgit\s+-C\s+[\"']?([^\s\"']+)", part)
+        found.append((folder / Path(there.group(1)).expanduser() if there else folder, bool(WRITES.search(part))))
+        found += [((folder / Path(to).expanduser()).parent, True) for to in REDIRECT.findall(part)]
+    return found
 
 
 def code_patch(folder: Path, code: dict) -> dict | None:
@@ -329,9 +437,10 @@ def code_patch(folder: Path, code: dict) -> dict | None:
     commits = "" if code["pushed"] else git("format-patch", "--stdout", "--binary",
                                              *([f"{base}..{code['commit']}"] if base else ["--root", code["commit"]]))
     changes = git("diff", "--binary", code["commit"]) if code["uncommitted"] else ""
-    untracked = git("ls-files", "--others", "--exclude-standard").splitlines() if code["uncommitted"] else []
-    for new in [f for f in untracked if not BYTECODE.search(f)]:   # a repo with no .gitignore keeps its .pyc
-        changes += git("diff", "--binary", "--no-index", "/dev/null", new, ok=(0, 1))
+    # -z: git quotes and escapes a name like 数据.txt otherwise, and the diff then finds no such file.
+    untracked = git("ls-files", "-z", "--others", "--exclude-standard").split("\0") if code["uncommitted"] else []
+    for new in [f for f in untracked if f and not BYTECODE.search(f)]:   # a repo with no .gitignore keeps its .pyc
+        changes += git("diff", "--binary", "--no-index", "--", "/dev/null", new, ok=(0, 1))
     return {"name": Path(folder).name, "base": base or (code["commit"] if code["pushed"] else ""),
             "commits": commits, "changes": changes}
 

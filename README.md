@@ -369,6 +369,38 @@ Outlook inbox" and it reads `co commands` and `co outlook --help` before it
 acts. `co skills link` also links ConnectOnion's skills into Claude Code and
 Codex ([`co skills`](docs/cli/skills.md)).
 
+Step-by-step guides:
+
+- **By agent:** [Claude Code](https://docs.connectonion.com/guides/connect-claude-code-to-apps) ·
+  [Codex](https://docs.connectonion.com/guides/connect-codex-to-apps) ·
+  [OpenCode](https://docs.connectonion.com/guides/connect-opencode-to-apps) ·
+  [Hermes Agent](https://docs.connectonion.com/guides/connect-hermes-agent-to-apps)
+- **By app:** [Gmail](https://docs.connectonion.com/guides/claude-code-gmail) ·
+  [Outlook](https://docs.connectonion.com/guides/claude-code-outlook) ·
+  [Google Calendar](https://docs.connectonion.com/guides/claude-code-google-calendar) ·
+  [Google Drive](https://docs.connectonion.com/guides/claude-code-google-drive) ·
+  [YouTube](https://docs.connectonion.com/guides/claude-code-youtube) ·
+  [Notion](https://docs.connectonion.com/guides/claude-code-notion) ·
+  [Slack](https://docs.connectonion.com/guides/claude-code-slack) ·
+  [WhatsApp](https://docs.connectonion.com/guides/ai-agent-whatsapp) ·
+  [Telegram](https://docs.connectonion.com/guides/claude-code-telegram) ·
+  [Discord](https://docs.connectonion.com/guides/claude-code-discord) ·
+  [Feishu and Lark](https://docs.connectonion.com/guides/claude-code-feishu) ·
+  [WeChat](https://docs.connectonion.com/guides/claude-code-wechat) ·
+  [Synology NAS](https://docs.connectonion.com/guides/claude-code-synology) ·
+  [Obsidian](https://docs.connectonion.com/guides/claude-code-obsidian) ·
+  [Linear](https://docs.connectonion.com/guides/claude-code-linear) ·
+  [Google Sheets](https://docs.connectonion.com/guides/claude-code-google-sheets) ·
+  [Microsoft Teams](https://docs.connectonion.com/guides/claude-code-microsoft-teams) ·
+  [all guides](https://docs.connectonion.com/guides) ([中文](https://docs.connectonion.com/zh/guides))
+- **By task:** [daily email summary](https://docs.connectonion.com/guides/daily-email-summary-claude-code) ·
+  [meeting notes to Linear issues](https://docs.connectonion.com/guides/meeting-notes-to-linear-issues)
+- **Already using MCP?** [CLI vs MCP](https://docs.connectonion.com/guides/cli-vs-mcp), and
+  [call your Codex MCP servers from the terminal](https://docs.connectonion.com/guides/codex-mcp-from-terminal)
+
+If `co` works in your terminal but fails in Codex with a network error, its
+sandbox is blocking it; the Codex guide has the one-line rule that fixes it.
+
 ConnectOnion is also a Python framework for building your own agents on the
 same harness; see the [documentation](https://docs.connectonion.com).
 
