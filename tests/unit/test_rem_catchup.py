@@ -136,7 +136,8 @@ def test_catchup_says_each_task_as_it_starts_and_ends_and_names_a_long_one(book,
     said = result.stderr
     assert 'abstract…' in said and 'Still working after 1 min: abstract' in said
     assert re.search(r'Updated decisions/choice-\d+\.md and 19 more pages \(abstract\)', said)
-    assert said.index('abstract…') < said.index('Still working') < said.index('Updated decisions/')
+    # At this short a silence it may also speak before the task starts; the line that names the task comes after.
+    assert said.index('abstract…') < said.index('Still working after 1 min: abstract') < said.index('Updated decisions/')
     assert json.loads(result.stdout)['data']['written'] == 20  # the lines are on standard error, never in the JSON
 
 
