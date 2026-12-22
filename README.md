@@ -387,7 +387,14 @@ Step-by-step guides:
   [Discord](https://docs.connectonion.com/guides/claude-code-discord) ·
   [Feishu and Lark](https://docs.connectonion.com/guides/claude-code-feishu) ·
   [WeChat](https://docs.connectonion.com/guides/claude-code-wechat) ·
-  [Synology NAS](https://docs.connectonion.com/guides/claude-code-synology)
+  [Synology NAS](https://docs.connectonion.com/guides/claude-code-synology) ·
+  [Obsidian](https://docs.connectonion.com/guides/claude-code-obsidian) ·
+  [Linear](https://docs.connectonion.com/guides/claude-code-linear) ·
+  [Google Sheets](https://docs.connectonion.com/guides/claude-code-google-sheets) ·
+  [Microsoft Teams](https://docs.connectonion.com/guides/claude-code-microsoft-teams) ·
+  [all guides](https://docs.connectonion.com/guides) ([中文](https://docs.connectonion.com/zh/guides))
+- **By task:** [daily email summary](https://docs.connectonion.com/guides/daily-email-summary-claude-code) ·
+  [meeting notes to Linear issues](https://docs.connectonion.com/guides/meeting-notes-to-linear-issues)
 - **Already using MCP?** [CLI vs MCP](https://docs.connectonion.com/guides/cli-vs-mcp), and
   [call your Codex MCP servers from the terminal](https://docs.connectonion.com/guides/codex-mcp-from-terminal)
 
