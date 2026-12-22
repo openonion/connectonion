@@ -1521,3 +1521,19 @@ def test_a_codex_patch_counts_as_a_change_and_a_malformed_call_does_not_stop_the
     path = tmp_path / "rollout.jsonl"
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     assert [folder for _, folder in sessions.code_with_folders("codex", path)] == [ours]
+
+
+def test_a_codex_session_that_falls_back_to_claude_code_still_fits_one_argument(monkeypatch):
+    """Codex signed out hands the report to Claude Code, which takes it as one argument: cut it for Claude Code."""
+    asked = []
+
+    def answer(prompt, by):
+        if by == "codex":
+            raise RuntimeError("Codex could not read the handoff: not signed in")
+        asked.append(len(prompt.encode()))
+        return bundles.Top(title="t", task="t", where_it_stands="w").model_dump_json()
+    monkeypatch.setattr(private, "_agent_answer", answer)
+    monkeypatch.setattr(private, "_installed", lambda: ["codex", "claude-code"])
+    talk = [{"at": "", "user": f"第{n}条，" + "这是一条很长的中文消息。" * 12, "ai": "好的，处理完成了。" * 20} for n in range(400)]
+    bundles.draft(talk, "接着做", agent="codex")
+    assert asked and max(asked) < 120_000

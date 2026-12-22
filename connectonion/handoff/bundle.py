@@ -96,7 +96,8 @@ def draft(exchanges: list[dict], what: str, model: str = None, sender: str = "",
     from ..llm_do import llm_do
     from . import private
     by = "co" if model else private.reader(agent)
-    size, limit = (_bytes, CLAUDE_BYTES) if by == "claude-code" else (len, TOP_CHARS)
+    # Claude Code may read it even when Codex is first: a signed-out Codex hands over to it.
+    size, limit = (_bytes, CLAUDE_BYTES) if by != "co" and "claude-code" in private._installed() else (len, TOP_CHARS)
     said = {n: quote(e["ai"]) for n, e in enumerate(exchanges, 1) if e["ai"]}
     turns = [f"[{n}] Sender: {e['user']}" + (f"\nAI: {said[n]}" if n in said else "") for n, e in enumerate(exchanges, 1)]
     kept = turns
