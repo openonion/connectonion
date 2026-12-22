@@ -1,0 +1,108 @@
+== Google Chrome
+Openbox-Message: Unable to find a valid menu file "/var/lib/openbox/debian-menu.xml"
+
+pricing-1
+
+Navigated to https://www.patchright.dev/
+
+pricing-2
+
+Navigated to https://playwright.dev/python/
+
+post
+
+Navigated to https://docs.connectonion.com/
+
+post-refs
+
+Navigated to https://pypi.org/project/connectonion/
+
+issues
+
+Navigated to https://github.com/openonion/connectonion/issues
+
+"opened"
+bob has no tab open for '查竞品价格' — nothing to close.
+Next: co browser tab ls   (who has which tab, and for what)
+
+💡 Target your tab on every command:  co browser -t mytask go_to <url>
+Closed 2 tab(s) for '查竞品价格': pricing-1, pricing-2
+      last: go_to https://docs.connectonion.com · 1m ago
+      owner expects to finish by 15:47 (8m left) — leave this tab alone until then; the browser is free for your own: co browser tab open <name> --who <you> --for "<task>"
+   [post-refs] https://pypi.org/project/connectonion/  who=bob  purpose='写 LinkedIn 文章'  open 1m
+      last: go_to https://pypi.org/project/connectonion/ · 1m ago
+      owner expects to finish by 15:47 (8m left) — leave this tab alone until then; the browser is free for your own: co browser tab open <name> --who <you> --for "<task>"
+   [issues] https://github.com/openonion/connectonion/issues  who=claude  purpose='整理 GitHub issue'  open 18s
+      last: go_to https://github.com/openonion/connectonion/issues · 17s ago
+      owner expects to finish by 15:48 (9m left) — leave this tab alone until then; the browser is free for your own: co browser tab open <name> --who <you> --for "<task>"
+
+Browser closed. Session saved for next time.
+== second launch on the same profile
+
+again-1
+
+Navigated to https://playwright.dev/python/
+
+again-2
+
+Navigated to https://docs.connectonion.com/
+
+Closed tab again-2.
+
+Closed tab again-1.
+
+Browser closed. Session saved for next time.
+== Chromium
+
+pricing-1
+
+Navigated to https://www.patchright.dev/
+
+pricing-2
+
+Navigated to https://playwright.dev/python/
+
+post
+
+Navigated to https://docs.connectonion.com/
+
+post-refs
+
+Navigated to https://pypi.org/project/connectonion/
+
+issues
+
+Navigated to https://github.com/openonion/connectonion/issues
+
+"opened"
+bob has no tab open for '查竞品价格' — nothing to close.
+Next: co browser tab ls   (who has which tab, and for what)
+
+💡 List every function you can call directly:  co browser help
+Closed 2 tab(s) for '查竞品价格': pricing-1, pricing-2
+      last: go_to https://docs.connectonion.com · 1m ago
+      owner expects to finish by 15:49 (8m left) — leave this tab alone until then; the browser is free for your own: co browser tab open <name> --who <you> --for "<task>"
+   [post-refs] https://pypi.org/project/connectonion/  who=bob  purpose='写 LinkedIn 文章'  open 1m
+      last: go_to https://pypi.org/project/connectonion/ · 1m ago
+      owner expects to finish by 15:49 (8m left) — leave this tab alone until then; the browser is free for your own: co browser tab open <name> --who <you> --for "<task>"
+   [issues] https://github.com/openonion/connectonion/issues  who=claude  purpose='整理 GitHub issue'  open 18s
+      last: go_to https://github.com/openonion/connectonion/issues · 16s ago
+      owner expects to finish by 15:49 (9m left) — leave this tab alone until then; the browser is free for your own: co browser tab open <name> --who <you> --for "<task>"
+
+Browser closed. Session saved for next time.
+== second launch on the same profile
+
+again-1
+
+Navigated to https://playwright.dev/python/
+
+again-2
+
+Navigated to https://docs.connectonion.com/
+
+Closed tab again-2.
+
+Closed tab again-1.
+
+Browser closed. Session saved for next time.
+X connection to :99 broken (explicit kill or server shutdown).
