@@ -1,6 +1,7 @@
 """People pages live in notebook.db; their Markdown files are read-only copies (#3662)."""
 import logging
 import os
+import shutil
 import sqlite3
 import stat
 
@@ -78,6 +79,9 @@ def test_the_copies_can_all_be_written_again_from_the_database(old):
         (old / record).unlink()
     _settle(old)
     assert _files(old) == files
+    shutil.rmtree(old / "people")
+    _settle(old)
+    assert _files(old) == {name: text for name, text in files.items() if not name.endswith(".policy.md")}
 
 
 def test_a_page_is_saved_when_its_copy_cannot_be_written_and_the_copy_follows(old, monkeypatch, caplog):
