@@ -475,6 +475,19 @@ def model_denial(error: Exception) -> bool:
                                                 "permission_denied", "not supported when using codex"))
 
 
+QUOTA_SPENT = re.compile(r"usage limit|\b(?:hit|reached|exceeded) (?:your|the) (?:[\w-]+ )?(?:limit|quota)\b|"
+                         r"insufficient_quota|quota exceeded|out of (?:quota|credits)", re.I)
+
+
+def quota_spent(error: Exception, config: dict) -> str:
+    """Who has no quota left, or "". The next page would fail the same way, and quota comes back by itself.
+
+    An audit's failure says only "exit 1", so Codex's own meter is asked as well; that starts no model turn."""
+    from . import quota
+    name = {"codex": "Codex", "claude-code": "Claude Code"}.get(config["runner"], "The model provider")
+    return name if QUOTA_SPENT.search(str(error)) or quota.read(config).get("used_percent", 0) >= 100 else ""
+
+
 def run_claim_task(workspace: Path, prompt: str, config: dict, stage: str) -> dict:
     """Audit cited originals in a read-only Codex turn with structured output."""
     prefix = stage if stage in ("insight-critic", "same-person") else "claim"

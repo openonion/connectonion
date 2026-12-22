@@ -311,7 +311,12 @@ own limit. Before the first page, init runs one source-free turn against the
 selected model. If access is denied, it keeps the map and mail archive, reports
 the login or model change to make, and leaves background upkeep off. If access
 expires while pages are running, in-flight pages finish and the remaining queue
-stops. The input-token estimate includes cached tokens
+stops. If the provider's quota runs out, the first run stops at that page and says
+so first: which page, how many of the pages were investigated and the percentage.
+It counts as an orderly stop, so upkeep starts as usual (with the approval it
+always asks for) and the nights go on with the pages that are left, your whole
+page included, once there is quota. `co rem catchup` goes on sooner. Without
+upkeep the message says that nothing goes on by itself. The input-token estimate includes cached tokens
 and is not weekly quota points. Ctrl-C stops it, says which pages
 were written, keeps the map and every page, and names the command that
 continues. It skips the model steps, with a one-line reason, when
