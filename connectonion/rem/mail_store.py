@@ -9,19 +9,16 @@ from contextlib import closing, contextmanager
 import hashlib
 import json
 import logging
-import os
 from pathlib import Path
 import re
 import shlex
 import sqlite3
 
 from ..environment import selected_command
+from . import notebook_db
 from .files import RemError, read_json, state_path
-from .notebook_db import APPLICATION_ID, META, NAME, VERSION, path as db_path
 
 PROVIDERS = ("gmail", "outlook")
-# The import holds one write transaction; a second process waits for it rather than failing.
-WAIT_SECONDS = 120
 SCHEMA = (
     """CREATE TABLE mail (
     provider TEXT NOT NULL CHECK(provider IN ('gmail', 'outlook')),
@@ -57,10 +54,6 @@ def _snapshot(row) -> dict:
 
 
 # ---- opening, and the one import ------------------------------------------------------------------------
-
-def _has_table(db) -> bool:
-    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mail'").fetchone() is not None
-
 
 def _old_files(root: Path):
     """(path, provider, first_window) for each mail file of the old layout."""
@@ -106,76 +99,30 @@ def _import(db, root: Path) -> None:
 
 def _prepare(root: Path) -> None:
     """Create the table and bring the old files in, once, in one transaction."""
-    from . import task_db
-    task_db.active(root)  # a lost task database stops here instead of being replaced by a new, empty one
-    file = db_path(root)
-    if file.is_symlink():
-        raise RemError(f"Expected a regular {NAME}.")
-    os.close(os.open(file, os.O_CREAT | os.O_RDWR, 0o600))
-    with closing(sqlite3.connect(file, timeout=WAIT_SECONDS, isolation_level=None)) as db:
-        db.execute("BEGIN IMMEDIATE")
-        try:
-            if not _has_table(db):
-                if not db.execute("SELECT 1 FROM sqlite_master").fetchone():
-                    db.execute(f"PRAGMA application_id={APPLICATION_ID}")
-                    db.execute(f"PRAGMA user_version={VERSION}")
-                _check_schema(db)
-                for statement in (META, *SCHEMA):
-                    db.execute(statement)
-                _import(db, root)
-            db.execute("COMMIT")
-        except BaseException:
-            db.execute("ROLLBACK")
-            raise
-
-
-def _check_schema(db) -> None:
-    if (db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID
-            or db.execute("PRAGMA user_version").fetchone()[0] != VERSION):
-        raise RemError(f"{NAME} has an unsupported schema. Keep the database and check the installed version.")
-
-
-def _connect(root: Path, *, write: bool):
-    file = db_path(root)
-    if file.is_symlink() or not file.is_file():
-        raise RemError(f"Expected a regular {NAME}.")
-    # A journal beside the file means a write is under way, or one was cut off and has to be rolled back;
-    # a read-only connection cannot do that.
-    mode = "rw" if write or file.with_name(file.name + "-journal").exists() else "ro"
-    return sqlite3.connect(f"{file.resolve().as_uri()}?mode={mode}", uri=True, timeout=WAIT_SECONDS)
-
-
-def _ready(root: Path) -> bool:
-    """Whether this process may use the table as it is; importing the old files first when there are any."""
-    if db_path(root).is_file():
-        with closing(_connect(root, write=False)) as db:
-            return _has_table(db)
-    return False
+    with notebook_db.moving(root, what="mail") as db:
+        if not notebook_db.has_table(db, "mail"):
+            for statement in SCHEMA:
+                db.execute(statement)
+            _import(db, root)
 
 
 @contextmanager
 def _open(root: Path, *, write: bool = False):
     """A connection to the mail table. Reading a notebook with no saved mail creates nothing."""
     root = Path(root).resolve()
-    try:
-        if root not in _READY or not db_path(root).is_file():
-            _READY.discard(root)
-            if not _ready(root):
-                if not write and next(_old_files(root), None) is None:
-                    with closing(sqlite3.connect(":memory:")) as db:
-                        for statement in (META, *SCHEMA):
-                            db.execute(statement)
-                        yield db
-                    return
-                _prepare(root)
-            _READY.add(root)
-        with closing(_connect(root, write=write)) as db, db:
-            _check_schema(db)
-            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            yield db
-    except sqlite3.DatabaseError as error:
+    if root not in _READY or not notebook_db.path(root).is_file():
         _READY.discard(root)
-        raise RemError(f"{NAME} could not safely read or save mail ({type(error).__name__}).") from error
+        if not notebook_db.holds(root, "mail"):
+            if not write and next(_old_files(root), None) is None:
+                with closing(sqlite3.connect(":memory:")) as db:
+                    for statement in (notebook_db.META, *SCHEMA):
+                        db.execute(statement)
+                    yield db
+                return
+            _prepare(root)
+        _READY.add(root)
+    with notebook_db.opened(root, write=write, what="mail") as db:
+        yield db
 
 
 # ---- one message ------------------------------------------------------------------------------------------
