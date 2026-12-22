@@ -536,6 +536,7 @@ def _remaining(deadline):
 def _base_command():
     """Codex launch argv: CODEX_CMD override, else the shared CLI resolution
     (PATH, the desktop app bundles, then the official installer's location)."""
+    from ..codex_cli import release_pinned, resolve_codex
     env = os.environ.get("CODEX_CMD")
     if env:
         # A resolved executable path may contain spaces. Preserve that one
@@ -543,8 +544,10 @@ def _base_command():
         expanded = os.path.expanduser(env)
         if os.path.isfile(expanded):
             return [os.path.abspath(expanded), "app-server"]
-        return env.split() + ["app-server"]
-    from ..codex_cli import resolve_codex
+        # A background Host set up before #3975 still names a release that a Codex
+        # upgrade removed. Look Codex up again; any other override stays the caller's.
+        if not release_pinned(expanded):
+            return env.split() + ["app-server"]
     found = resolve_codex()
     return [found, "app-server"] if found else None
 
