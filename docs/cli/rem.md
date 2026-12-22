@@ -937,8 +937,10 @@ optional, defaults to 1 and must be at least 1. Each night uses `co rem exec`'s
 existing round, which owns the same automatic slot as `co rem deepen`: one enrich
 and muse round per selected page, using the default page count and
 `limits.depth_workers`. It calls the configured model and reads sources up to
-now. A night with deepen can take an hour or more: large-page rounds measured
-35–97 minutes. The schedule is untouched. A notebook-local
+now. As it goes it prints a line when each task starts and when it ends, with
+the stage and the page, on standard error, and says what is still under way when
+nothing has been printed for ten minutes. A night with deepen can take an hour
+or more: large-page rounds measured 35–97 minutes. The schedule is untouched. A notebook-local
 counter gives it fresh daily and nightly limits; page dates, source windows
 and scheduled due times stay real.
 The Codex usage floor still stops the run. A spent weekly investigation budget
