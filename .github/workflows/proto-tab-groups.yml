@@ -1,0 +1,24 @@
+# Prototype branch only, never merged: photographs tab groups in a real browser.
+name: proto tab groups
+on:
+  push:
+    branches: [proto/browser-tab-groups]
+permissions:
+  contents: write   # pushes the screenshots to proto/browser-tab-groups-shots
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb openbox wmctrl imagemagick fonts-noto-cjk
+          pip install -q . && python -m patchright install chromium
+      - run: xvfb-run -a -s "-screen 0 1500x900x24" bash proto/run.sh
+        timeout-minutes: 6
+      - if: always()
+        run: |
+          cd shots && git init -q -b shots . && git add -A
+          git -c user.name=proto -c user.email=proto@users.noreply.github.com commit -q -m "screenshots of ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}" shots:refs/heads/proto/browser-tab-groups-shots

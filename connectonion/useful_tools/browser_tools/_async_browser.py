@@ -38,6 +38,7 @@ from . import engine as browser_engine
 from .browser_config import CHROME_DEFAULT_ARGS, IGNORE_DEFAULT_ARGS
 from .chrome_finder import find_system_chrome
 from .launch_policy import BrowserLaunchPolicy
+from .tab_groups import EXTENSION_ARG, TabGroups
 from .native_egress import native_egress_failure, run_native_egress_preflight
 
 try:
@@ -495,6 +496,7 @@ class AsyncBrowserCore:
         self._page_url: Dict[Optional[str], str] = {}
         self._tab_meta: Dict[Optional[str], Dict[str, Any]] = {}
         self._network = network_log.NetworkLog()
+        self._tab_groups = TabGroups()
         self._tab_idle_ttl = tab_idle_ttl
         self._max_tabs = max_tabs
         self._max_url_memory = 200
@@ -640,6 +642,7 @@ class AsyncBrowserCore:
                         break
                 if page is None:
                     page = await self.browser.new_page()
+                await self._group_tab(page, key)
                 page.set_default_navigation_timeout(60000)
                 if not self._reports_native_screen():
                     await page.set_viewport_size({"width": 1920, "height": 1200})
@@ -657,6 +660,17 @@ class AsyncBrowserCore:
                 self._pages[key] = page
             self._page_used[key] = time.monotonic()
             await self._reclaim_idle_tabs(key)
+
+    async def _group_tab(self, page: Page, key: Optional[str]) -> None:
+        """Put a declared tab in its task's group: `--for` names it, `--who` colours it."""
+        meta = self._tab_meta.get(key) or {}
+        who, purpose = meta.get("who"), meta.get("purpose")
+        # No tab strip to group in headless; and a main tab nobody declared a
+        # task for belongs to no task.
+        if self._headless or self._launch_policy is not None or not (who and purpose):
+            return
+        if purpose != "shared main tab":
+            await self._tab_groups.add(self.browser, page, key, who, purpose)
 
     async def _reclaim_idle_tabs(self, active_key: Optional[str]) -> None:
         now = time.monotonic()
@@ -706,6 +720,7 @@ class AsyncBrowserCore:
         self._network.forget(key)
         if page is None:
             return None
+        await self._tab_groups.close_children(self.browser, key)
         try:
             await page.close()
         except Exception as exc:
@@ -829,7 +844,7 @@ class AsyncBrowserCore:
                     }
                     if policy is None:
                         launch_options.update(
-                            args=CHROME_DEFAULT_ARGS,
+                            args=[*CHROME_DEFAULT_ARGS, *([] if headless else [EXTENSION_ARG])],
                             ignore_default_args=(
                                 IGNORE_DEFAULT_ARGS
                                 if self._use_mock_keychain
@@ -933,7 +948,7 @@ class AsyncBrowserCore:
                 }
                 if policy is None:
                     launch_options.update(
-                        args=CHROME_DEFAULT_ARGS,
+                        args=[*CHROME_DEFAULT_ARGS, *([] if headless else [EXTENSION_ARG])],
                         ignore_default_args=(
                             IGNORE_DEFAULT_ARGS
                             if self._use_mock_keychain
@@ -2580,6 +2595,7 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
         self.browser = None
         self.playwright = None
         self._paid_run = None
+        self._tab_groups = TabGroups()
         # A deliberate teardown ends the logical session, so the next open
         # starts a new billing interval rather than replaying this one's.
         self._paid_idempotency_key = None

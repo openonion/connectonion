@@ -1554,10 +1554,29 @@ class BrowserDaemon:
             return asyncio.run(self._closetab_async(args, caller))
         raise RuntimeError("await _closetab_async() inside an event loop")
 
+    async def _close_task_async(self, args, caller: str) -> tuple:
+        """`tab close --for "<purpose>"`: every tab this caller opened for one task."""
+        purpose = args[0].partition("=")[2] or (args[1] if len(args) > 1 else "")
+        names = [
+            key for key, meta in self.browser._tab_meta.items()
+            if key is not None and meta.get("purpose") == purpose
+            and caller in (meta.get("opened_by"), meta.get("who"))
+        ]
+        if not names:
+            return 3, (f"you have no tab open for {purpose!r} — nothing to close.\n"
+                       f"Next: co browser tab ls   (who has which tab, and for what)")
+        for name in names:
+            ok, message = await self._closetab_async([name], caller)
+            if ok is not True:
+                return ok, message
+        return True, f"Closed {len(names)} tab(s) for {purpose!r}: {', '.join(names)}"
+
     async def _closetab_async(self, args, caller: str = "") -> tuple:
         """Close one tab atomically with respect to claim admission."""
         if not args:
             return 2, "usage: co browser tab close <tab>   (a name from `co browser tab ls`)"
+        if args[0] == "--for" or args[0].startswith("--for="):
+            return await self._close_task_async(args, caller)
         target = args[0]
         key = _key(target)
         async with self._registry_lock:
