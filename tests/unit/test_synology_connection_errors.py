@@ -134,9 +134,9 @@ def test_a_mac_without_local_network_permission_is_told_where_to_allow_it(monkey
     monkeypatch.setattr(synology_connection.sys, 'platform', 'darwin')
     monkeypatch.setattr(synology_connection.sys, 'executable', '/opt/co/bin/python')
     blocked = fail_with(OSError(errno.EHOSTUNREACH, 'x'))
-    code, reason, message = synology_connection.failure(blocked, 'https://192.168.0.250:5001')
+    code, reason, message = synology_connection.failure(blocked, 'https://192.0.2.10:5001')
     assert (code, reason) == ('local_network_blocked', 'no_route')
-    for part in ('192.168.0.250:5001', 'Privacy & Security', 'Local Network', '/opt/co/bin/python'):
+    for part in ('192.0.2.10:5001', 'Privacy & Security', 'Local Network', '/opt/co/bin/python'):
         assert part in message
     # The same error for an address outside the home network is not that permission.
     assert synology_connection.failure(blocked, 'https://8.8.8.8:5001')[0] == 'network_error'
@@ -185,11 +185,11 @@ def test_a_failed_search_for_the_nas_lists_what_was_tried():
 
 def test_json_output_carries_the_reason(monkeypatch):
     nas = Mock()
-    nas.list_page.side_effect = SynologyError('192.168.0.250:5001 refused the connection.', 'network_error', 'refused')
+    nas.list_page.side_effect = SynologyError('192.0.2.10:5001 refused the connection.', 'network_error', 'refused')
     monkeypatch.setattr(synology_commands, '_syno', lambda *a, **k: nas)
     result = CliRunner().invoke(app, ['syno', 'ls', '/home', '--json'])
     assert json.loads(result.stdout)['error'] == {
-        'code': 'network_error', 'message': '192.168.0.250:5001 refused the connection.', 'reason': 'refused'}
+        'code': 'network_error', 'message': '192.0.2.10:5001 refused the connection.', 'reason': 'refused'}
 
 
 @pytest.mark.parametrize('flags,given', [([], None), (['--timeout', '60'], 60.0), (['--timeout=5'], 5.0)])
