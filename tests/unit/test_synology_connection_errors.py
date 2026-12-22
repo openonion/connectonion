@@ -31,6 +31,7 @@ def serve():
 
     def start(certificate, key):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(certificate, key)
         listener = socket.create_server(('127.0.0.1', 0))
         listener.settimeout(.05)
