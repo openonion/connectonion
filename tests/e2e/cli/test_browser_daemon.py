@@ -929,7 +929,7 @@ def test_tab_open_prints_only_the_name(tmp_path):
 
 def test_tab_open_autogenerates_name_and_defaults_who_to_caller(tmp_path):
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    ok, name = daemon.dispatch(_env("tab open", caller="codex-b"))
+    ok, name = daemon.dispatch(_env("tab open --who tester --for test", caller="codex-b"))
     assert ok is True
     assert daemon.browser._tab_meta[name]["who"] == "codex-b"
 
@@ -937,13 +937,13 @@ def test_tab_open_autogenerates_name_and_defaults_who_to_caller(tmp_path):
 def test_tab_open_collision_is_exit_4_naming_the_owner(tmp_path):
     """A second agent taking an existing name must NOT silently share the page."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("tab open task --who claude-a", caller="claude-a"))
-    ok, payload = daemon.dispatch(_env("tab open task --who codex-b", caller="codex-b"))
+    daemon.dispatch(_env("tab open task --who claude-a --for test", caller="claude-a"))
+    ok, payload = daemon.dispatch(_env("tab open task --who codex-b --for test", caller="codex-b"))
     assert ok == 4
     assert "in use by claude-a" in payload
     assert "different name" in payload
     # re-opening your OWN tab is idempotent
-    ok, payload = daemon.dispatch(_env("tab open task", caller="claude-a"))
+    ok, payload = daemon.dispatch(_env("tab open task --who tester --for test", caller="claude-a"))
     assert (ok, payload) == (True, "task")
 
 
@@ -987,7 +987,7 @@ def test_second_agent_on_main_is_exit_4_and_taught_to_open_a_tab(tmp_path):
 def test_named_tabs_are_guarded_too(tmp_path):
     """The claim guard covers EVERY tab, not just main."""
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("tab open jobx", caller="agent-a"))
+    daemon.dispatch(_env("tab open jobx --who tester --for test", caller="agent-a"))
     daemon.dispatch(_env("go_to x.com", caller="agent-a", tab="jobx"))
     ok, payload = daemon.dispatch(_env("go_to y.com", caller="agent-b", tab="jobx"))
     assert ok == 4
@@ -1100,16 +1100,16 @@ def test_named_takeover_after_claim_expiry(tmp_path):
 def test_tab_open_reclaims_name_after_owner_claim_expires(tmp_path):
     import connectonion.cli.browser_agent.daemon as d
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("tab open scan --who a", caller="agent-a"))
+    daemon.dispatch(_env("tab open scan --who a --for test", caller="agent-a"))
     daemon.browser._tab_meta["scan"]["claim_at"] = time.time() - d.GUARD_WINDOW - 1
-    ok, name = daemon.dispatch(_env("tab open scan --who b", caller="agent-b"))
+    ok, name = daemon.dispatch(_env("tab open scan --who b --for test", caller="agent-b"))
     assert ok is True and name == "scan"
     assert daemon.browser._tab_meta["scan"]["caller"] == "agent-b"
 
 
 def test_targeted_close_of_own_tab_is_allowed_bare_close_is_whole_browser(tmp_path):
     daemon = make_daemon(str(tmp_path / "s.sock"))
-    daemon.dispatch(_env("tab open jobx", caller="agent-a"))
+    daemon.dispatch(_env("tab open jobx --who tester --for test", caller="agent-a"))
     daemon.dispatch(_env("go_to x.com", caller="agent-a", tab="jobx"))
     ok, _ = daemon.dispatch(_env("tab close jobx", caller="agent-a"))   # owner closes own tab
     assert ok is True
@@ -1300,7 +1300,7 @@ def test_close_reserved_tab_before_browser_launch_forgets_it(tmp_path):
     must drop the registration and its claim — 'closed' must never leave a phantom
     on the board locking the name for GUARD_WINDOW."""
     daemon = d.BrowserDaemon(str(tmp_path / "s.sock"), headless=True)  # REAL browser, never launched
-    ok, _ = daemon.dispatch(_env("tab open research", caller="agent-a"))
+    ok, _ = daemon.dispatch(_env("tab open research --who tester --for test", caller="agent-a"))
     assert ok is True
 
     ok, payload = daemon.dispatch(_env("tab close research", caller="agent-a"))
@@ -1308,7 +1308,7 @@ def test_close_reserved_tab_before_browser_launch_forgets_it(tmp_path):
     assert "failed" not in payload                          # a page-less close is a clean no-op
     assert "research" not in daemon.browser._tab_meta      # no ghost registration
 
-    ok, _ = daemon.dispatch(_env("tab open research", caller="agent-b"))
+    ok, _ = daemon.dispatch(_env("tab open research --who tester --for test", caller="agent-b"))
     assert ok is True                                       # name free immediately
     # The 1.8 daemon owns the asyncio core directly; there is deliberately no
     # synchronous one-worker executor left to shut down in this no-launch test.
@@ -1395,8 +1395,8 @@ def test_independent_tabs_overlap_through_the_native_transport(short_sock, monke
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     monkeypatch.setattr(c, "_caller", lambda: threading.current_thread().name)
     daemon = make_daemon(short_sock, stub=AsyncSocketBrowser())
-    assert daemon.dispatch(_env("tab open left", caller="left-agent"))[0] is True
-    assert daemon.dispatch(_env("tab open right", caller="right-agent"))[0] is True
+    assert daemon.dispatch(_env("tab open left --who tester --for test", caller="left-agent"))[0] is True
+    assert daemon.dispatch(_env("tab open right --who tester --for test", caller="right-agent"))[0] is True
     server = threading.Thread(target=daemon.serve, daemon=True)
     server.start()
     _wait_until_listening(short_sock)
@@ -1429,7 +1429,7 @@ def test_same_tab_stays_ordered_through_the_native_transport(short_sock, monkeyp
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     monkeypatch.setattr(c, "_caller", lambda: "owner")
     daemon = make_daemon(short_sock, stub=AsyncSocketBrowser())
-    assert daemon.dispatch(_env("tab open work", caller="owner"))[0] is True
+    assert daemon.dispatch(_env("tab open work --who tester --for test", caller="owner"))[0] is True
     server = threading.Thread(target=daemon.serve, daemon=True)
     server.start()
     _wait_until_listening(short_sock)
@@ -1491,7 +1491,7 @@ def test_disconnect_does_not_orphan_the_active_request_lease(short_sock, monkeyp
     monkeypatch.setenv("CO_BROWSER_SOCK", short_sock)
     browser = AsyncSocketBrowser()
     daemon = make_daemon(short_sock, stub=browser)
-    assert daemon.dispatch(_env("tab open work", caller="owner"))[0] is True
+    assert daemon.dispatch(_env("tab open work --who tester --for test", caller="owner"))[0] is True
     server = threading.Thread(target=daemon.serve, daemon=True)
     server.start()
     _wait_until_listening(short_sock)
@@ -1635,7 +1635,7 @@ class TestDeclaredOccupancy:
 
     def test_declared_window_protects_the_tab_from_others(self, short_sock):
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open research --who scraper --needs 10m", caller="scraper"))
+        daemon.dispatch(_env("tab open research --who scraper --needs 10m --for test", caller="scraper"))
 
         code, msg = daemon.dispatch(_env("tab close research", caller="other-agent"))
 
@@ -1646,7 +1646,7 @@ class TestDeclaredOccupancy:
     def test_others_may_clean_up_once_the_declaration_elapses(self, short_sock):
         """The cooperative part: an elapsed declaration means the owner is gone."""
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open research --who scraper --needs 30s", caller="scraper"))
+        daemon.dispatch(_env("tab open research --who scraper --needs 30s --for test", caller="scraper"))
         meta = daemon.browser._tab_meta["research"]
         meta["needs_until"] = time.time() - 1      # declaration has passed
         meta["claim_at"] = time.time() - GUARD - 1  # and no fresh activity
@@ -1658,7 +1658,7 @@ class TestDeclaredOccupancy:
 
     def test_the_owner_can_always_close_its_own_tab(self, short_sock):
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open research --who scraper --needs 10m", caller="scraper"))
+        daemon.dispatch(_env("tab open research --who scraper --needs 10m --for test", caller="scraper"))
 
         ok, _ = daemon.dispatch(_env("tab close research", caller="scraper"))
 
@@ -1670,7 +1670,7 @@ class TestDeclaredOccupancy:
         Without a declaration the tab would be free to take after GUARD_WINDOW.
         """
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open slow --who scraper --needs 2h", caller="scraper"))
+        daemon.dispatch(_env("tab open slow --who scraper --needs 2h --for test", caller="scraper"))
         daemon.browser._tab_meta["slow"]["claim_at"] = time.time() - GUARD - 1
 
         code, msg = daemon.dispatch(_env("tab close slow", caller="other-agent"))
@@ -1681,7 +1681,7 @@ class TestDeclaredOccupancy:
     def test_undeclared_tabs_keep_the_old_claim_behaviour(self, short_sock):
         """No declaration -> the existing 120s claim window still governs."""
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open quick --who scraper", caller="scraper"))
+        daemon.dispatch(_env("tab open quick --who scraper --for test", caller="scraper"))
         daemon.browser._tab_meta["quick"]["claim_at"] = time.time() - GUARD - 1
 
         ok, _ = daemon.dispatch(_env("tab close quick", caller="other-agent"))
@@ -1690,7 +1690,7 @@ class TestDeclaredOccupancy:
 
     def test_ls_shows_what_was_declared(self, short_sock):
         daemon = make_daemon(short_sock)
-        daemon.dispatch(_env("tab open research --who scraper --needs 10m", caller="scraper"))
+        daemon.dispatch(_env("tab open research --who scraper --needs 10m --for test", caller="scraper"))
 
         meta = daemon.browser._tab_meta["research"]
         assert meta["needs_until"] > time.time()

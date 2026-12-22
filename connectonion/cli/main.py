@@ -795,7 +795,7 @@ class _BrowserCommand(typer.core.TyperCommand):
 
 @app.command(cls=_BrowserCommand,
              context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
-             epilog='Example:  co browser go_to example.com  |  co browser "find the pricing page"')
+             epilog='Example:  co browser tab open mytask --who me --for "pricing"  |  co browser -t mytask go_to example.com  |  co browser -t mytask "find the pricing page"')
 def browser(
     headless: Optional[bool] = typer.Option(
         None, "--headless/--no-headless",
@@ -812,10 +812,11 @@ def browser(
 ):
     """Drive one persistent browser: open pages, click, read and automate them. Starts it on first use: your installed Chrome (free) unless you choose the WTF Browser, whose sessions are billed.
 
-    Run a function directly (co browser go_to x.com),
-    give a quoted task to the AI agent (co browser "..."), or `co browser help` to list functions.
+    Open your tab once (co browser tab open mytask --who me --for "..."), then run a
+    function directly (co browser -t mytask go_to x.com), give a quoted task to the AI
+    agent (co browser -t mytask "..."), or `co browser help` to list functions.
 
-    Also: -t TAB to target your own tab · tab open|ls|close · status · network ·
+    Every page command needs -t TAB · tab open|ls|close · status · network ·
     cookies · close. Local Chrome data: {history,import} — history lists visits;
     import carries Chrome logins into this browser.
     `co browser help` shows how to use each one."""
@@ -912,7 +913,8 @@ def call(
     if the allow list in its .co/host.yaml permits it:
 
         co call 0x3d40... co status
-        co call --out shot.png 0x3d40... co browser take_screenshot
+        co call 0x3d40... co browser tab open shot --who caller --for "screenshot"
+        co call --out shot.png 0x3d40... co browser -t shot take_screenshot
 
     Type `co`, not a path like `.venv/bin/co`: the default allow list permits
     commands that start with `co `, so the path form is refused.

@@ -390,7 +390,7 @@ class RaisingCore(AsyncBrowserCore):
 async def test_a_driver_timeout_reads_as_a_sentence_and_keeps_the_tab():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = RaisingCore(headless=True)
-    await server.dispatch_async(envelope("tab open U"))
+    await server.dispatch_async(envelope("tab open U --who tester --for test"))
 
     ok, payload = await server.dispatch_async(envelope("get_text", tab="U"))
 
@@ -433,7 +433,7 @@ async def test_wrong_arguments_are_a_usage_error_with_the_signature(line, expect
 @pytest.mark.asyncio
 async def test_a_refused_address_keeps_the_tab_in_its_next_step():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
-    await server.dispatch_async(envelope("tab open U"))
+    await server.dispatch_async(envelope("tab open U --who tester --for test"))
 
     ok, payload = await server.dispatch_async(envelope("go_to htp://example.com", tab="U"))
 
@@ -448,7 +448,7 @@ async def test_a_refused_address_keeps_the_tab_in_its_next_step():
 async def test_closing_an_unknown_tab_says_there_is_nothing_to_close():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = stalled_core()
-    await server.dispatch_async(envelope("tab open A"))
+    await server.dispatch_async(envelope("tab open A --who tester --for test"))
 
     ok, payload = await server.dispatch_async(envelope("tab close Y"))
 
@@ -527,7 +527,7 @@ async def test_no_browser_open_is_one_sentence_everywhere():
 async def test_the_board_shows_what_was_typed():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = stalled_core()
-    await server.dispatch_async(envelope("tab open A"))
+    await server.dispatch_async(envelope("tab open A --who tester --for test"))
     await server.dispatch_async(envelope("tab close A"))
 
     assert server.last_command["line"] == "tab close A"
@@ -537,7 +537,7 @@ async def test_the_board_shows_what_was_typed():
 async def test_the_rival_tab_error_quotes_nothing_it_does_not_have():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = stalled_core()
-    await server.dispatch_async(envelope("tab open U", caller="alice"))
+    await server.dispatch_async(envelope("tab open U --who tester --for test", caller="alice"))
 
     ok, payload = await server.dispatch_async(envelope("tab close U", caller="bob"))
 

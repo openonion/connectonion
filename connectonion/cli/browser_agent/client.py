@@ -511,14 +511,12 @@ def _spawn_daemon(
 def _caller() -> str:
     """Stable-per-agent identity so the daemon can say WHO occupies a tab.
 
-    CO_WHO wins (set it to name yourself); a Claude Code session is identified by
-    its job dir; otherwise anonymous — anonymous callers get no contention guard,
-    so concurrent agents should set CO_WHO or use named tabs.
+    CO_WHO when set; otherwise none. Each agent names itself when it opens its
+    tab (`tab open NAME --who W --for P`), and every command after that names
+    the tab, so the tab name is enough (#2297). No session id stands in for a
+    name: an agent that never opened a tab has none.
     """
-    who = os.environ.get("CO_WHO")
-    if not who:
-        job = os.environ.get("CLAUDE_JOB_DIR")
-        who = f"claude-{Path(job).name}" if job else ""
+    who = os.environ.get("CO_WHO") or ""
     # Only trim surrounding whitespace — the JSON envelope carries any inner character
     # safely, so distinct names like "agent 1"/"agent-1" must stay distinct.
     return who.strip()
@@ -806,15 +804,16 @@ def _request_with_identity(
                     return 0, "No browser is open — nothing to close."
                 if "--json" in words:
                     return 0, "[]"
-                return 0, "No tabs: no browser is open. Next: co browser go_to <url>"
+                return 0, ('No tabs: no browser is open. Next: '
+                           'co browser tab open my-tab --who <your-name> --for "<what you are doing>"')
             verb = words[:1]
             if target is None and verb and verb[0] in READ_VERBS and not _owner_alive(sock_path):
                 # With no daemon there is no browser, and the answer is the one
                 # the daemon would give. Starting a daemon to give it also
                 # fixed its window mode: `get_current_url` started a headed
                 # one, and the `--headless go_to` after it opened a window.
-                flag = "" if tab is None else f" -t {shlex.quote(tab)}"
-                return 3, f"the browser is not open. Next: co browser{flag} go_to <url>"
+                return 3, (f"the browser is not open. Next: co browser -t {shlex.quote(tab or 'my-tab')} "
+                           f"go_to <url>")
             if effective_engine != "onion":
                 _ensure_browser_ready(line)  # system or auto fallback needs this
             spawned = True
@@ -1235,6 +1234,13 @@ def send(line: str, headless: bool = False, tab: str = None,
 
     if tokens[:1] == ["do"]:
         code, payload = 2, 'The do verb was removed. Run: co browser "<instruction>"'
+    elif len(tokens) == 1 and any(char.isspace() for char in tokens[0]) and tab is None:
+        # Refuse before the model starts, so an unnamed task costs nothing (#2297).
+        code, payload = 2, (
+            "Name your tab first: a task runs in a tab of its own, the main tab included.\n"
+            '  1. co browser tab open my-tab --who <your-name> --for "<what you are doing>"\n'
+            f"  2. co browser -t my-tab {shlex.quote(tokens[0])}"
+        )
     elif len(tokens) == 1 and any(char.isspace() for char in tokens[0]):
         code, payload = (
             _run_instruction(line, headless, tab)

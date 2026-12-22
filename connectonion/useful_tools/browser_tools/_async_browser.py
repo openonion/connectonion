@@ -94,10 +94,10 @@ class PaidSessionEndedError(RuntimeError):
             f"paid browser session ended: {reason}\n\n"
             f"The session is over and its tabs went with it. Start a new one:\n"
             f"  co browser close\n"
-            f"  co browser tab open <name> --for \"<what you are doing>\"\n\n"
+            f"  co browser tab open <name> --who <your-name> --for \"<what you are doing>\"\n\n"
             f"If this task does not need anti-detection, the free engine keeps "
             f"your logins and costs nothing:\n"
-            f"  co browser --engine system tab open <name> --for \"<what you are doing>\""
+            f"  co browser --engine system tab open <name> --who <your-name> --for \"<what you are doing>\""
         )
         self.reason = reason
 
@@ -1294,7 +1294,7 @@ class AsyncBrowserCore:
                 return (
                     f"page {index} is being driven by [{name}] — two agents "
                     f"cannot share one page.\n\n"
-                    f"Open your own:  co browser tab open <name>\n"
+                    f"Open your own:  co browser tab open <name> --who <your-name> --for \"<what you are doing>\"\n"
                     f"See the board:  co browser tab ls"
                 )
 

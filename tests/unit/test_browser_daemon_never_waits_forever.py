@@ -272,7 +272,7 @@ async def test_a_count_of_zero_is_an_answer_not_a_failure():
 async def test_a_command_with_no_browser_open_exits_3_with_a_next_step(tab, flag):
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     if tab is not None:
-        ok, _ = await server.dispatch_async(envelope(f"tab open {tab}"))
+        ok, _ = await server.dispatch_async(envelope(f"tab open {tab} --who tester --for test"))
         assert ok is True
 
     ok, payload = await server.dispatch_async(envelope("get_current_url", tab=tab))
@@ -423,7 +423,7 @@ def test_close_with_no_daemon_does_not_start_one(monkeypatch, short_dir):
 async def test_tab_close_says_it_once():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
     server.browser = open_core()
-    await server.dispatch_async(envelope("tab open Y"))
+    await server.dispatch_async(envelope("tab open Y --who tester --for test"))
 
     ok, payload = await server.dispatch_async(envelope("tab close Y"))
 
@@ -434,7 +434,7 @@ async def test_tab_close_says_it_once():
 @pytest.mark.asyncio
 async def test_errors_carry_no_exception_class_and_keep_the_tab():
     server = BrowserDaemon("/tmp/unused.sock", headless=True)
-    await server.dispatch_async(envelope("tab open X"))
+    await server.dispatch_async(envelope("tab open X --who tester --for test"))
 
     ok, payload = await server.dispatch_async(envelope("cookies", tab="X"))
 
