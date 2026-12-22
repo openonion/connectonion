@@ -82,6 +82,8 @@ _OPEN_THREAD_TTL_SECONDS = 15 * 60
 _MAX_OPEN_THREADS = 8
 _MAX_WORKROOM_IMAGE_BYTES = 180 * 1024
 _MAX_WORKROOM_INPUT_LENGTH = 12_000
+# rem/runner.py looks for these words in co ai's stderr, to pass the warning on.
+ARCHIVE_FAILED = "REM thread/archive failed"
 _open_threads = {}
 _open_threads_lock = threading.Lock()
 
@@ -334,11 +336,13 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
             if not ephemeral and os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
                 try:
                     client.request("thread/archive", {"threadId": sid}, timeout=10)
-                except TimeoutError:
-                    # This separate cleanup clock must not replace a completed
-                    # turn, its usage, or the exception already in flight.
+                except (TimeoutError, RuntimeError) as error:
+                    # Filing the trace away is housekeeping. Whether it is slow, refused or
+                    # the server is gone, it must not replace a completed turn, its usage,
+                    # or the exception already in flight: a turn that timed out was
+                    # recorded as a refused archive (#2907).
                     logging.getLogger(__name__).warning(
-                        "REM thread/archive timed out after 10s. The trace may remain in recent history.")
+                        "%s: %s. The trace may remain in recent history.", ARCHIVE_FAILED, error)
     except _ProviderCancelled as e:
         # ``turn/interrupt`` is sent before this control path exits. The
         # app-server owns the persisted native thread, but its local process
