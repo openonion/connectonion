@@ -193,8 +193,12 @@ co gmail send bob@example.com "Invoice" "Attached." --cc a@x.com --attach invoic
 
 `--cc`, `--bcc` and `--attach/-a` (repeatable) work on `co gmail send`, `co gmail reply`
 and `co outlook send`. `co gmail reply --all` keeps everyone on the original, and
-`--draft` saves the reply unsent in its thread for `draft review` / `send`. Gmail has
-no `--at`: the draft is the hold. Attachments are checked before the send: a missing file or a set
+`--draft` saves the reply unsent in its thread for `draft review` / `send`.
+`co gmail send --at +2h` (or a UTC ISO time) schedules a new email. Gmail itself has no
+scheduled send, so this computer holds the message and sends it: if the computer is asleep
+at that time it goes out late. `co gmail scheduled` lists what is waiting (and restarts the
+sender after a reboot); `co gmail cancel <id>` takes one back. Replies have no `--at`:
+`--draft` is the hold. Attachments are checked before the send: a missing file or a set
 over the size limit (Gmail 25MB, Outlook 3MB) exits `1` without sending.
 
 `co outlook reply` takes `--cc` / `--bcc` too, and the reply stays in its thread —

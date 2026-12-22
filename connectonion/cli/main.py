@@ -3055,10 +3055,27 @@ def gmail_send(
     bcc: str = typer.Option(None, "--bcc", help="BCC recipients (comma-separated)"),
     attach: list[str] = typer.Option(None, "--attach", "-a",
                                      help="File to attach (repeat for several)"),
+    at: Optional[str] = typer.Option(None, "--at", help="Send later: +30m, +2h, or UTC ISO time (2026-07-06T15:30:00Z). "
+                                     "This computer sends it, so it goes late if the computer is asleep; "
+                                     "see or take it back with co gmail scheduled and co gmail cancel <id>"),
 ):
-    """Send an email from your Gmail account. Sends immediately, without a preview."""
+    """Send an email from your Gmail account. Sends immediately, without a preview, unless --at schedules it."""
     from .commands.gmail_commands import handle_gmail_send
-    handle_gmail_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach)
+    handle_gmail_send(to, subject, message, cc=cc, bcc=bcc, attachments=attach, at=at)
+
+
+@gmail_app.command("scheduled", epilog="Example:  co gmail scheduled")
+def gmail_scheduled():
+    """List emails waiting to be sent by co gmail send --at. Changes nothing in Gmail; starts this computer's sender again if it stopped."""
+    from .commands.gmail_commands import handle_gmail_scheduled
+    handle_gmail_scheduled()
+
+
+@gmail_app.command("cancel", epilog="Example:  co gmail cancel <id>")
+def gmail_cancel(job_id: str = typer.Argument(..., help="The id from co gmail scheduled")):
+    """Cancel an email scheduled with co gmail send --at. Removes it from this computer's queue, so it is never sent."""
+    from .commands.gmail_commands import handle_gmail_cancel
+    handle_gmail_cancel(job_id)
 
 
 @gmail_app.command("sent", cls=MailboxCommand, epilog="Example:  co gmail sent -n 5")

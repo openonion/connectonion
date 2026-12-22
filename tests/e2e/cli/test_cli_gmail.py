@@ -67,7 +67,7 @@ def test_gmail_send_routes_arguments():
     assert result.exit_code == 0
     handler.assert_called_once_with(
         "bob@example.com", "Hi", "Body",
-        cc="carol@example.com", bcc=None, attachments=None,
+        cc="carol@example.com", bcc=None, attachments=None, at=None,
     )
 
 
@@ -81,7 +81,18 @@ def test_gmail_send_routes_repeated_attachments():
     assert result.exit_code == 0
     handler.assert_called_once_with(
         "bob@example.com", "Hi", "Body",
-        cc=None, bcc=None, attachments=["one.pdf", "two.csv"],
+        cc=None, bcc=None, attachments=["one.pdf", "two.csv"], at=None,
+    )
+
+
+def test_gmail_send_routes_a_scheduled_time():
+    with patch("connectonion.cli.commands.gmail_commands.handle_gmail_send") as handler:
+        result = runner.invoke(app, ["gmail", "send", "bob@example.com", "Hi", "Body", "--at", "+2h"])
+
+    assert result.exit_code == 0
+    handler.assert_called_once_with(
+        "bob@example.com", "Hi", "Body",
+        cc=None, bcc=None, attachments=None, at="+2h",
     )
 
 
@@ -130,7 +141,7 @@ def test_gmail_send_routes_bcc():
     assert result.exit_code == 0
     handler.assert_called_once_with(
         "bob@example.com", "Hi", "-",
-        cc=None, bcc="dan@example.com", attachments=None,
+        cc=None, bcc="dan@example.com", attachments=None, at=None,
     )
 
 
