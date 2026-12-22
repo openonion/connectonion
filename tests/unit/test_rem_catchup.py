@@ -2,6 +2,7 @@
 
 import json
 import re
+import threading
 from datetime import timedelta
 from pathlib import Path
 
@@ -116,6 +117,27 @@ def test_two_nights_reuse_exec_reset_abstract_and_print_lines(book, model, monke
     assert 'Night 2: 0 mail read · 0 sessions read · 20 pages written (20 of them decisions) · 0 pages translated' in result.output
     assert 'Done: 2 nights · 40 pages written (40 of them decisions) · 0 pages translated' in result.output
     assert result.output.rstrip().endswith(f'Next: co rem --root {book.root} open')
+
+
+def test_catchup_says_each_task_as_it_starts_and_ends_and_names_a_long_one(book, model, monkeypatch):
+    """#3893: an hour and a half passed with no new line while tasks were finishing."""
+    from connectonion.rem import round_voice
+    backlog(book, 20)
+    monkeypatch.setattr(round_voice, 'SILENCE_SECONDS', 0.05)
+    run_task, waited = runner.run_task, threading.Event()
+
+    def slow(*args, **options):
+        waited.wait(0.5)  # longer than the silence allowed
+        return run_task(*args, **options)
+
+    monkeypatch.setattr(runner, 'run_task', slow)
+    result = invoke(book, json_out=True)
+    assert result.exit_code == 0, result.output
+    said = result.stderr
+    assert 'abstract…' in said and 'Still working after 1 min: abstract' in said
+    assert re.search(r'Updated decisions/choice-\d+\.md and 19 more pages \(abstract\)', said)
+    assert said.index('abstract…') < said.index('Still working') < said.index('Updated decisions/')
+    assert json.loads(result.stdout)['data']['written'] == 20  # the lines are on standard error, never in the JSON
 
 
 def test_each_night_runs_exec_then_the_default_logged_deepen_slot(book, model, monkeypatch):

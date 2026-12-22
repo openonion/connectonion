@@ -268,10 +268,11 @@ def run(root, *, nights=1, progress=lambda number, row: None, stage=None, say=No
 
     `cut_short` prints the result when a deadline ends the process mid-night."""
     from .codex_exec import BUSY, NotebookBusy, round_lock
+    from .round_voice import voice
     if nights < 1:
         raise RemError('Use at least one night: co rem catchup --nights 1')
     try:
-        with round_lock(root):
+        with round_lock(root), voice(say) as say:
             return _nights(Path(root).resolve(), nights, progress, stage, say, cut_short)
     except NotebookBusy:
         return {'outcome': 'busy', 'reason': BUSY + ' No night was counted.', 'failed': True, 'held': None}
