@@ -637,3 +637,117 @@ def test_old_failed_turn_reads_only_its_own_terminal_event(tmp_path, ending, rec
     log.symlink_to(other)
     write_json(file, dict(receipt, log=str(other)))
     assert service.schedule_failure(tmp_path)["evidence"] == "failed (exit 1)"
+
+
+def _route_only():
+    return ('2026-12-22T00:01:01Z WARN codex_core: starting\n'
+            '{"type":"thread.started","thread_id":"example"}\n'
+            '{"type":"turn.started"}\n'
+            '{"type":"item.completed","item":{"type":"error","severity":"warning"}}\n'
+            '{"type":"error","message":"Reconnecting... 5/5 (workspace routing discovery failed)"}\n'
+            '{"type":"turn.failed","error":{"message":"workspace routing discovery failed"}}\n')
+
+
+@pytest.mark.parametrize('second', [0, 1])
+def test_route_retry_stays_in_one_locked_turn(tmp_path, monkeypatch, second):
+    from connectonion.rem import codex_exec
+    calls = []
+    waits = []
+    monkeypatch.setattr(codex_exec.time, 'sleep', waits.append)
+
+    def run(command, **kwargs):
+        calls.append((kwargs['env']['CO_REM_TURN_ID'], kwargs['pass_fds']))
+        assert codex_exec.run_turn(tmp_path) == 'busy'
+        code = 1 if len(calls) == 1 else second
+        kwargs['stdout'].write(_route_only() if code else '{"type":"turn.completed"}\n')
+        if len(calls) > 1:
+            assert 0 < kwargs['timeout'] <= codex_exec.TURN_SECONDS
+        return CompletedProcess(command, code)
+
+    result = codex_exec.run_turn(tmp_path, run=run)
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert len(waits) == 1 and waits[0] > 0
+    receipt = read_json(state_path(tmp_path, 'last-turn.json'), {})
+    assert receipt['route_retry'] is True
+    assert receipt['accepted'] == 0 and receipt['exit_code'] == second
+    assert result == ('failed' if second else 'completed')
+    assert receipt.get('failure_code') == ('workspace_routing' if second else None)
+
+
+@pytest.mark.parametrize('case', ['command_execution', 'agent_message', 'mcp_tool_call', 'unknown', 'garbled',
+                                  'changed', 'prepared', 'last', 'long', 'timeout', 'late', 'cancelled'])
+def test_route_retry_never_replays_work(tmp_path, monkeypatch, case):
+    from connectonion.rem import codex_exec
+    from connectonion.rem.files import write_json
+    calls = []
+    monkeypatch.setattr(codex_exec.time, 'sleep', lambda _: None)
+
+    def run(command, **kwargs):
+        calls.append(command)
+        log = kwargs['stdout']
+        if case == 'changed':
+            write_json(state_path(tmp_path, 'round.json'), {'pending':'x'})
+        elif case == 'prepared':
+            Path(log.name).with_suffix('.preparation.jsonl').write_text('{"type":"rem.submitted","outcome":"accepted"}\n')
+        elif case == 'last':
+            Path(log.name).with_suffix('.last.md').write_text('already answered')
+        elif case == 'long':
+            log.write(' ' * 33000)
+        elif case == 'garbled':
+            log.write('not a startup event\n')
+        elif case == 'late':
+            log.write('{"type":"turn.completed"}\n')
+        elif case not in ('cancelled', 'timeout'):
+            log.write('{"type":"item.completed","item":{"type":"' + case + '"}}\n')
+        log.write(_route_only())
+        return CompletedProcess(command, {'timeout':124, 'cancelled':-15}.get(case, 1))
+
+    codex_exec.run_turn(tmp_path, run=run)
+    assert len(calls) == 1
+
+
+def test_turn_label_separates_retry_from_task_delivery():
+    from connectonion.cli.commands.rem_status import _turn_label
+    turn = {'route_retry': True, 'result': 'running'}
+    assert _turn_label(turn) == 'Codex retry in progress'
+    assert 'still unreachable' in _turn_label(dict(turn, result='failed', failure_code='workspace_routing'))
+    done = dict(turn, result='completed', exit_code=0)
+    assert 'pickup unconfirmed' in _turn_label(dict(done, reason='No co rem next was recorded in this turn'))
+    assert _turn_label(dict(done, accepted=1)) == 'completed · exit 0 · retried Codex once'
+
+
+@pytest.mark.parametrize('extra', [
+    '{"type":"item.started","item":{"type":"command_execution"}}',
+    '{"type":"item.completed","item":{"type":"agent_message"}}',
+    '{"type":"error","message":"another failure"}',
+    '{"type":"turn.started"}', '[]', 'unknown',
+])
+def test_route_retry_requires_uninterrupted_startup(tmp_path, extra):
+    from connectonion.rem.turn_failure import routing_only_attempt
+    path = tmp_path / 'turn.jsonl'
+    path.write_text(_route_only().replace('{"type":"error","message"', extra + '\n{"type":"error","message"'))
+    assert not routing_only_attempt(path)
+
+
+@pytest.mark.parametrize('case', ['expired', 'progress_during_wait', 'empty_second'])
+def test_route_retry_rechecks_budget_and_progress(tmp_path, monkeypatch, case):
+    from connectonion.rem import codex_exec
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append(command)
+        if len(calls) == 1:
+            kwargs['stdout'].write(_route_only())
+        return CompletedProcess(command, 1)
+
+    def wait(_):
+        if case == 'progress_during_wait':
+            next(state_path(tmp_path, 'turns').glob('*.jsonl')).with_suffix('.last.md').write_text('reply')
+
+    monkeypatch.setattr(codex_exec.time, 'sleep', wait)
+    if case == 'expired':
+        monkeypatch.setattr(codex_exec, 'TURN_SECONDS', 3)
+    assert codex_exec.run_turn(tmp_path, run=run) == 'failed'
+    assert len(calls) == (2 if case == 'empty_second' else 1)
+    if case == 'empty_second':
+        assert 'failure_code' not in read_json(state_path(tmp_path, 'last-turn.json'), {})

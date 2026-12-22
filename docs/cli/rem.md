@@ -4,6 +4,12 @@
 every eligible page. Run `co rem status` to see coverage and `co rem open` to
 read it. A refused page stays visible in the run history with its retry command.
 
+If Codex cannot find the workspace before any work starts, REM waits five
+seconds and retries once within the same scheduled turn. It skips this retry
+if startup evidence is incomplete or the notebook shows progress. Check
+`co rem status` for the retry result. “Task pickup unconfirmed” means REM
+did not record a request for work, even if the process exited successfully.
+
 If the last scheduled turn failed during Codex workspace discovery, check that
 Codex can connect to the workspace. The JSON status reports
 `schedule_failure.failure_code` as `workspace_routing` for this error.

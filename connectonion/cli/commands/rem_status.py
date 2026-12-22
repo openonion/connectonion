@@ -21,6 +21,21 @@ CATEGORIES = (("people", "People"), ("projects", "Projects"), ("orgs", "Organisa
               ("sessions", "Agent sessions"))
 
 
+def _turn_label(turn: dict) -> str:
+    result = turn['result']
+    if result == 'completed' and turn.get('reason') == 'No co rem next was recorded in this turn':
+        result = 'Ended · task pickup unconfirmed'
+    elif turn.get('exit_code') is not None:
+        result += f" · exit {turn['exit_code']}"
+    if not turn.get('route_retry'):
+        return result
+    if turn['result'] == 'running':
+        return 'Codex retry in progress'
+    if turn.get('failure_code') == 'workspace_routing':
+        return 'Codex workspace still unreachable after one retry'
+    return result + ' · retried Codex once'
+
+
 def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool = False) -> str:
     """The status result as markup (the plain text is the same markup read without its styles).
 
@@ -56,8 +71,7 @@ def card(root, value: dict, spell, *, verbose: bool = False, show_private: bool 
         lines.append(rem_look.section("Pages with WeChat evidence today", wechat_review_text(value["wechat_reviews"])))
     if value.get('last_turn'):
         turn = value['last_turn']
-        exit_code = f" · exit {turn['exit_code']}" if turn.get('exit_code') is not None else ''
-        lines += [rem_look.section('Last turn', f"{turn['result']}{exit_code} · {_local(root, turn.get('finished_at') or turn['started_at'])}")]
+        lines += [rem_look.section('Last turn', f"{_turn_label(turn)} · {_local(root, turn.get('finished_at') or turn['started_at'])}")]
         if turn.get('started_codex_after_s') is not None:
             lines += [rem_look.follow(style.muted(f"Codex startup: {turn['started_codex_after_s']:g}s"), glyph='')]
         handled = ((value.get('schedule_failure') or {}).get('stuck') or {}).get('handled')
