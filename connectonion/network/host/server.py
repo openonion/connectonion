@@ -768,8 +768,15 @@ def _config_whereabouts(config_file: Path) -> str:
     return (f"none (defaults) — create {config_file} to change them")
 
 
-def _port_taken_message(port: int, co_dir: Path) -> str:
-    """Name the port and both ways to move it: host.yaml for good, AGENT_PORT for once."""
+def _port_taken_message(port: int, co_dir: Path, command: str = "co host") -> str:
+    """Name the port and how to move it: host.yaml for good, a flag for once.
+
+    `co ai` passes its own port, so host.yaml cannot move that one; it gets the flag.
+    """
+    if command == "co ai":
+        return (f"[host] Port {port} is already in use — an earlier `co ai` still running, "
+                f"or another program?\n"
+                f"       Close it, or use another port: co ai --port {port + 1}")
     config_file = co_dir / "host.yaml"
     where = (f"Change `port:` in {config_file}" if config_file.exists()
              else f"Put `port: {port + 1}` in {config_file} (it does not exist yet: create it)")
@@ -1369,7 +1376,7 @@ def host(
     # already in use" told the user their agent was up at an address it would
     # never serve.
     if _port_in_use(port):
-        raise SystemExit(_port_taken_message(port, co_dir))
+        raise SystemExit(_port_taken_message(port, co_dir, getattr(create_agent, 'started_by', 'co host')))
 
     if getattr(create_agent, 'per_session', False) is True and hasattr(create_agent, 'rem_root'):
         create_agent.rem_root = _rem_root(rem_root, config)

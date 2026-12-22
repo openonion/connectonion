@@ -116,6 +116,33 @@ def test_the_probe_binds_the_way_asyncio_does_on_this_platform(monkeypatch, os_n
     assert (socket.SO_REUSEADDR in sockets[0].options) is reuses
 
 
+def test_co_ai_is_told_to_use_its_own_flag(project, taken_port):
+    """`co ai` sets the port itself, so editing host.yaml or running `co host` would not help."""
+    def session_agent(session_id=None):
+        pytest.fail("a taken port must stop before an agent is built")
+    session_agent.started_by = "co ai"
+
+    with pytest.raises(SystemExit) as error:
+        server.host(session_agent, port=taken_port, co_dir=project / ".co", relay_url=None)
+
+    text = str(error.value)
+    assert f"co ai --port {taken_port + 1}" in text
+    assert "host.yaml" not in text and "co host" not in text
+
+
+def test_the_co_ai_server_says_who_started_it(monkeypatch, tmp_path):
+    from connectonion.cli.co_ai import main as co_ai
+    from connectonion import project as project_module
+    seen = {}
+    monkeypatch.setattr(project_module, "selected_identity_dir", lambda: tmp_path)
+    monkeypatch.setattr(co_ai, "_prepare_owner_onboarding", lambda co_dir: None)
+    monkeypatch.setattr(co_ai, "host", lambda agent, **options: seen.update(agent=agent))
+
+    co_ai.start_server(None, agent_factory=lambda *a: None, launch=False)
+
+    assert seen["agent"].started_by == "co ai"
+
+
 def test_a_free_port_is_not_reported(tmp_path):
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
