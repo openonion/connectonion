@@ -142,3 +142,14 @@ decoded bytes. Names must be unique after Unicode canonical normalization
 and case-insensitive comparison. For example, a Mac may treat Report.txt
 and report.txt as the same file. The Host rejects the entire invalid batch
 before dispatch. It does not rename or omit a file.
+
+### Owner attachment transfer
+
+The signed bot_session view may advertise attachment_upload=1. Use REM_WORK
+bot_upload on one authenticated socket. Each request carries a new request ID,
+bot, byte offset, total UTF-8 length and a base64 part of the files JSON.
+At most 262144 bytes per part, 4020000 bytes total. Each ack returns received.
+No files are created during transfer. Closing the socket abandons its data.
+Only bot_commit with the same bot and a nonempty text submits the full batch.
+Recheck owner access on every operation and the Bot binding before dispatch.
+Do not retry a commit. Older clients can still use REM_BOT_SAY.
