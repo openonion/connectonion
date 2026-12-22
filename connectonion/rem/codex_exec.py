@@ -320,6 +320,9 @@ def _run_locked(root, run, lock_fd):
             receipt['reason'] = message
         receipt.update(result=outcome, exit_code=code, killed_descendants=getattr(result, 'killed_descendants', 0),
                        finished_at=datetime.now(timezone.utc).isoformat())
+        from .turn_failure import failure_code
+        if diagnostic := failure_code(root, receipt):
+            receipt["failure_code"] = diagnostic
         from .night_stats import codex_turn_usage
         if usage := codex_turn_usage(log):
             receipt['usage'] = usage
