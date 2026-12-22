@@ -338,10 +338,11 @@ def live_file_snapshot(page: str, source: str) -> dict | None:
     """Read a hash-pinned file cited under a mapped project repository."""
     from .investigate import project_paths
     from .reader_model import PRIVATE
-    match = re.fullmatch(r"file:(/.+)@([0-9a-f]{64})", source)
+    from .source import ABSOLUTE_PATH, local_path
+    match = re.fullmatch(rf"file:({ABSOLUTE_PATH}.+)@([0-9a-f]{{64}})", source)
     if not match:
         return None
-    path = Path(match[1])
+    path = Path(local_path(match[1]))
     roots = [Path(root).resolve() for root in project_paths(page)]
     if (path.is_symlink() or not path.is_file() or path.stat().st_size > FILE_SNAPSHOT_CHARS
             or not any(root in path.resolve().parents for root in roots)):
@@ -362,10 +363,11 @@ def live_git_snapshot(page: str, source: str) -> dict | None:
     """Read a file at an exact commit in a mapped repository."""
     from .investigate import project_paths
     from .reader_model import PRIVATE
-    match = re.fullmatch(r"git:(/.+):([0-9a-f]{40,64}):(.+)", source)
+    from .source import ABSOLUTE_PATH, local_path
+    match = re.fullmatch(rf"git:({ABSOLUTE_PATH}.+):([0-9a-f]{{40,64}}):(.+)", source)
     if not match or Path(match[3]).is_absolute() or ".." in Path(match[3]).parts:
         return None
-    repo = Path(match[1]).resolve()
+    repo = Path(local_path(match[1])).resolve()
     target = repo / match[3]
     if not any(root == target or root in target.parents
                for root in (Path(path).resolve() for path in project_paths(page))):
@@ -384,6 +386,16 @@ def live_git_snapshot(page: str, source: str) -> dict | None:
     return {"id": source, "text": text, "sha256": hashlib.sha256(content.stdout).hexdigest(),
             "commit": match[2], "commit_at": date.stdout.strip(),
             "captured_at": datetime.now(timezone.utc).isoformat()}
+
+
+def outside_project(page: str, source: str) -> bool:
+    """Whether a cited file is there, in none of the folders the page lists."""
+    from .investigate import project_paths
+    from .source import ABSOLUTE_PATH, local_path
+    match = re.match(rf"file:({ABSOLUTE_PATH}[^@#]+)", source)
+    path = Path(local_path(match[1])).resolve() if match else None
+    return path is not None and path.is_file() and not any(
+        Path(root).resolve() in path.parents for root in project_paths(page))
 
 
 def live_source_snapshot(page: str, source: str) -> dict | None:

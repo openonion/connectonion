@@ -1400,6 +1400,7 @@ const UI = {
     "Quote is not in its cited source: {detail}": "引用来源中没有这段原话：{detail}",
     "Fact without a citation: {detail}; cite the message it came from, or write Unknown": "事实缺少引用：{detail}；请引用原消息，或填写 Unknown",
     "Cited file needs a hash or exact Git commit in a mapped repository: {detail}": "引用文件须有哈希值或映射仓库中的确切 Git 提交：{detail}",
+    "Cited file is outside this project's folders: {detail}": "引用的文件不在这个项目的文件夹里：{detail}",
     "No assigned project session inputs: {detail}": "未提供项目会话输入：{detail}",
     "Cited local file needs a file: source ID and SHA-256: {detail}": "引用本地文件须有 file: 来源 ID 与 SHA-256：{detail}",
     "Candidate file inventory is not a citable original: {detail}": "候选文件清单不能作为原始来源：{detail}",
