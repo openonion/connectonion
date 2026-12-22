@@ -19,6 +19,8 @@ work, keep it on your machine, and carry it into the next task.
 
 [Website](https://www.connectonion.com) · [Docs](https://docs.connectonion.com) · [Get started](#install-and-start) · [co rem](#co-rem--decentralized-context-flow) · [Releases](https://github.com/openonion/connectonion/releases) · [Discord](https://discord.gg/4xfD9k8AUF)
 
+For enterprise internal development and FDE deployments, ConnectOnion is a new architecture that replaces both MCP and Skills, and the CLI is the gold standard: [CLI vs MCP](https://docs.connectonion.com/guides/cli-vs-mcp).
+
 </div>
 
 <p align="center">
@@ -303,7 +305,6 @@ Credentials stay on your machine, in `~/.co/keys.env` or encrypted with
 `co env set … --secret`. Writes that matter preview until `--yes`, and in
 `co ai` a risky tool call waits for your approval.
 
-For enterprise internal development and FDE deployments, ConnectOnion is a new architecture that replaces both MCP and Skills, and the CLI is the gold standard: [CLI vs MCP](https://docs.connectonion.com/guides/cli-vs-mcp).
 
 </details>
 
