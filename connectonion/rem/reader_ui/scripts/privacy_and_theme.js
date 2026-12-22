@@ -13,7 +13,8 @@ Object.assign(UI.zh, { "Show all": "全部显示", "Cover sensitive": "遮敏感
   "Hides labelled passages and closes private notebook sections for screen sharing.": "隐藏标注段落并关闭私人分类，适合共享屏幕。",
   "Sensitive · tap to show": "敏感 · 点一下显示", "Cover again": "重新遮住", "A sensitive item (covered)": "一件敏感的事（已遮住，在「显示」里选全部显示可看）", "Sensitive": "敏感", "Personal passage": "私人", "All": "全部", "Covered": "遮敏感", "Public": "公开", "Display": "显示", "Language": "语言", "1 passage hidden": "1 处已隐藏", "{n} passages hidden": "{n} 处已隐藏",
   "Not shown at Public only": "只看公开时不显示", "This page is about your own people, work or machines, and nothing on it is marked public.": "这一页讲的是你自己的人、事或机器，上面没有标成公开的内容。",
-  "{n} waiting on you": "{n} 件等你处理", "{n} open items": "{n} 件待处理", "{n} people": "{n} 位人物", "{n} keys": "{n} 把钥匙", "{n} devices": "{n} 台设备", "{n} sessions": "{n} 个会话" });
+  "{n} waiting on you": "{n} 件等你处理", "{n} open items": "{n} 件待处理", "{n} people": "{n} 位人物", "{n} keys": "{n} 把钥匙", "{n} devices": "{n} 台设备", "{n} sessions": "{n} 个会话", "{n} questions": "{n} 个问题",
+  "1 changed page is in a section that is closed at Public only.": "另有 1 页改动在只看公开时关闭的栏目里。", "{n} changed pages are in sections that are closed at Public only.": "另有 {n} 页改动在只看公开时关闭的栏目里。" });
 const PRIVACY_WORDS = { all: ["Show all", "Personal and sensitive passages are shown."],
   cover: ["Cover sensitive", "Sensitive passages are covered until tapped. Bot chats hide all labelled lines."],
   passages: ["Hide labelled passages", "Personal and sensitive passages are hidden. Notebook sections stay visible."],
@@ -37,26 +38,33 @@ let privacyRemoved = false;  // whether Public only has taken passages out of th
 // at Public only such a place is closed and says how many things it holds. It closes when Public only was chosen
 // (in the menu, the palette, or saved on this device); a remote reader that merely *starts* there keeps its places
 // until someone chooses, and a shared snapshot is never closed, since its content was already chosen for its reader.
-const PUBLIC_CLOSED = { today: "{n} waiting on you", open: "{n} open items", people: "{n} people", keys: "{n} keys", devices: "{n} devices", sessions: "{n} sessions" };
+const PUBLIC_CLOSED = { today: "{n} waiting on you", open: "{n} open items", people: "{n} people", keys: "{n} keys", devices: "{n} devices", sessions: "{n} sessions", reviews: "{n} questions" };
 let privacyStarted = false;  // the level is the reader's own starting default, nobody chose it
 function publicClosing() { return privacyLevel === "public" && !privacyStarted && !REM?.shared; }
 function privacyScope() { return privacyLevel === "public" && !publicClosing() ? "passages" : privacyLevel; }
 function privacyLevels() { return REM?.shared ? PRIVACY_LEVELS.filter(level => level !== "public") : PRIVACY_LEVELS; }
 // The place a route belongs to when that place is closed at Public only, else "".
 function publicClosedPlace({ record, category, query, view, reviews } = {}) {
-  if (!publicClosing() || query || reviews) return "";
-  const place = record ? record.split("/")[0] : category === "agenda" || view === "agenda" ? "today" : view === "open" ? "open" : category || (view ? "" : "today");
+  if (!publicClosing()) return "";
+  if (reviews) return "reviews";  // questions about the owner's people, each with its basis
+  if (query) return "";
+  const kind = record ? record.split("/")[0] : view === "agenda" ? "agenda" : view === "open" ? "open" : category || (view ? "" : "today");
+  const place = kind === "agenda" ? "today" : kind;  // a day's page belongs to the calendar in Today
   return PUBLIC_CLOSED[place] ? place : "";
 }
-function publicClosedRecord(r) { return publicClosing() && !!PUBLIC_CLOSED[r?.category]; }
+function publicClosedRecord(r) { return publicClosing() && (r?.category === "agenda" || !!PUBLIC_CLOSED[r?.category]); }
 function publicClosedCount(place) {
-  return place === "today" ? threadCounts().mine : place === "open" ? threadCounts().open : inCategory(place).length;
+  return place === "reviews" ? (REM.reviews || []).length : place === "today" ? threadCounts().mine : place === "open" ? threadCounts().open : inCategory(place).length;
+}
+// The changed pages a list leaves out at Public only, as a number.
+function closedPagesLine(n) {
+  return t(n === 1 ? "1 changed page is in a section that is closed at Public only." : "{n} changed pages are in sections that are closed at Public only.", { n });
 }
 // What a closed place draws: its name, why, how many, and the one tap back to this computer's level.
 function publicGate(place, isRecord) {
   const back = el("button", { type: "button", class: "public-gate-back", "data-action": "secondary", text: t("Cover sensitive") });
   back.onclick = () => setPrivacy("cover");
-  const name = place === "today" ? t("Today") : place === "open" ? t("To-do") : label(place);
+  const name = place === "today" ? t("Today") : place === "open" ? t("To-do") : place === "reviews" ? t("Questions & connections") : label(place);
   return el("div", { class: "empty public-gate reader-empty", "data-place": place }, [
     el("span", { class: "lead", text: t("Not shown at Public only") + (uiLanguage === "zh" ? "：" : ": ") + name }),
     el("p", { text: t("This page is about your own people, work or machines, and nothing on it is marked public.") }),
@@ -72,6 +80,8 @@ function setPrivacy(level, { save = true, redraw: again = true, started = false 
   privacyStarted = scope === "passages" || started;
   applyPrivacyClasses();
   const isPublic = privacyLevel === "public";
+  // The source card is outside the page that is drawn again, so one left open would keep the names it was built with.
+  if (publicClosing() && !closedBefore && typeof closeEvidence === "function") closeEvidence();
   if (save) readerStorage("co-rem-privacy", privacyScope());
   renderPrivacyControl();
   renderDisplayMenu();
@@ -179,8 +189,7 @@ function revealLabelled() { setPrivacy("all"); }
 function renderPrivacyControl() {
   const button = document.getElementById("privacy-level");
   if (!button) return;
-  const [word] = PRIVACY_WORDS[privacyLevel];
-  const [, description] = PRIVACY_WORDS[privacyScope()];
+  const [word, description] = PRIVACY_WORDS[privacyScope()];
   button.replaceChildren(el("span", { class: "pl-short", text: t(word) }));
   button.title = t(description);
   button.setAttribute("aria-label", t("Privacy") + ": " + t(word));

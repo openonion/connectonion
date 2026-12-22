@@ -1742,10 +1742,43 @@ class BrowserDaemon:
             return asyncio.run(self._closetab_async(args, caller))
         raise RuntimeError("await _closetab_async() inside an event loop")
 
+    async def _close_task_async(self, args, caller: str) -> tuple:
+        """`tab close --for "<purpose>" [--who <agent>]`: every tab one agent opened for one task."""
+        flags = {"--for": "", "--who": ""}
+        words = iter(args)
+        for word in words:
+            flag, given, value = word.partition("=")
+            if flag not in flags:
+                return 2, ('usage: co browser tab close <tab>\n'
+                           '   or: co browser tab close --for "<purpose>" [--who <agent>]   every tab of one task')
+            flags[flag] = value if given else next(words, "")
+        purpose, who = flags["--for"], flags["--who"] or caller
+        tabs = {key: meta for key, meta in self.browser._tab_meta.items()
+                if key is not None and meta.get("purpose") == purpose
+                and (not who or who in (meta.get("opened_by"), meta.get("who")))}
+        if not tabs:
+            return 3, (f"{who or 'nobody'} has no tab open for {purpose!r} — nothing to close.\n"
+                       f"Next: co browser tab ls   (who has which tab, and for what)")
+        owners = sorted({meta.get("who") for meta in tabs.values()})
+        if len(owners) > 1:
+            # Two agents can be on the same task. Each closes its own half.
+            return 2, (f"{', '.join(owners)} each have tabs for {purpose!r}. Say whose to close:\n"
+                       f"  co browser tab close --for {shlex.quote(purpose)} --who {shlex.quote(owners[0])}")
+        for name, meta in tabs.items():
+            # --who names the opener, so it acts for them where CO_WHO is not set.
+            # A tab another agent has since taken over is still refused.
+            acting = caller or (who and meta.get("opened_by") or "")
+            ok, message = await self._closetab_async([name], acting)
+            if ok is not True:
+                return ok, message
+        return True, f"Closed {len(tabs)} tab(s) for {purpose!r}: {', '.join(tabs)}"
+
     async def _closetab_async(self, args, caller: str = "") -> tuple:
         """Close one tab atomically with respect to claim admission."""
         if not args:
             return 2, "usage: co browser tab close <tab>   (a name from `co browser tab ls`)"
+        if args[0].startswith("--"):
+            return await self._close_task_async(args, caller)
         target = args[0]
         key = _key(target)
         async with self._registry_lock:

@@ -39,6 +39,7 @@ from .browser_config import CHROME_DEFAULT_ARGS, IGNORE_DEFAULT_ARGS
 from .chrome_finder import find_system_chrome
 from .launch_policy import BrowserLaunchPolicy
 from .native_egress import native_egress_failure, run_native_egress_preflight
+from .tab_groups import SYSTEM_ARGS, WTF_ARGS, TabGroups, load_into_system
 
 try:
     from patchright.async_api import BrowserContext, Page, Playwright, async_playwright
@@ -576,6 +577,7 @@ class AsyncBrowserCore:
         self._reopen_notes: Dict[Optional[str], str] = {}
         self._tab_meta: Dict[Optional[str], Dict[str, Any]] = {}
         self._network = network_log.NetworkLog()
+        self._tab_groups = TabGroups()
         self._tab_idle_ttl = tab_idle_ttl
         self._max_tabs = max_tabs
         self._max_url_memory = 200
@@ -739,6 +741,7 @@ class AsyncBrowserCore:
                         break
                 if page is None:
                     page = await self.browser.new_page()
+                await self._group_tab(page, key)
                 page.set_default_navigation_timeout(60000)
                 if not self._reports_native_screen():
                     await page.set_viewport_size({"width": 1920, "height": 1200})
@@ -828,6 +831,20 @@ class AsyncBrowserCore:
                 self._page_url[key] = url
             self._restarted.add(key)
 
+    async def _group_tab(self, page: Page, key: Optional[str]) -> None:
+        """Put a declared tab in its task's group: `--for` names it, `--who` colours it."""
+        meta = self._tab_meta.get(key) or {}
+        who, purpose = meta.get("who"), meta.get("purpose")
+        # No tab strip to group in headless; and a main tab nobody declared a
+        # task for belongs to no task.
+        if self._headless or self._launch_policy is not None or not (who and purpose):
+            return
+        # A page with an address is one a site opened: it already sits in its
+        # opener's group, and grouping goes through a blank page.
+        blank = not page.url or page.url.startswith(("about:blank", "chrome://new"))
+        if blank and purpose != "shared main tab":
+            await self._tab_groups.add(self.browser, page, who, purpose)
+
     async def _reclaim_idle_tabs(self, active_key: Optional[str]) -> None:
         now = time.monotonic()
         expired = [
@@ -879,11 +896,25 @@ class AsyncBrowserCore:
         self._network.forget(key)
         if page is None:
             return None
+        await self._close_opened_by(page)
         try:
             await page.close()
         except Exception as exc:
             return f"close page failed: {_reason(exc)}"
         return None
+
+    async def _close_opened_by(self, page: Page) -> None:
+        """Close the pages a site opened from this tab, and the ones those opened.
+
+        They sit in the task's group, and once their tab is gone no session
+        drives them. One a session has taken over (switch_page) is its own.
+        """
+        driven = {id(candidate) for candidate in self._pages.values()}
+        for candidate in list(getattr(self.browser, "pages", [])):
+            if id(candidate) in driven or candidate.is_closed() or await candidate.opener() is not page:
+                continue
+            await self._close_opened_by(candidate)
+            await candidate.close()
 
     async def is_alive(self) -> bool:
         """Use a driver round-trip; local Page flags remain stale after process death."""
@@ -1011,7 +1042,7 @@ class AsyncBrowserCore:
                     }
                     if policy is None:
                         launch_options.update(
-                            args=CHROME_DEFAULT_ARGS,
+                            args=[*CHROME_DEFAULT_ARGS, *([] if headless else WTF_ARGS)],
                             ignore_default_args=(
                                 IGNORE_DEFAULT_ARGS
                                 if self._use_mock_keychain
@@ -1115,7 +1146,7 @@ class AsyncBrowserCore:
                 }
                 if policy is None:
                     launch_options.update(
-                        args=CHROME_DEFAULT_ARGS,
+                        args=[*CHROME_DEFAULT_ARGS, *([] if headless else SYSTEM_ARGS)],
                         ignore_default_args=(
                             IGNORE_DEFAULT_ARGS
                             if self._use_mock_keychain
@@ -1137,6 +1168,8 @@ class AsyncBrowserCore:
                     raise
                 self.playwright = playwright
                 self.browser = context
+                if policy is None and not headless:
+                    await load_into_system(context)
 
                 if policy is not None and policy.native_preflight is not None:
                     await run_native_egress_preflight(
@@ -2779,6 +2812,7 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
         self.browser = None
         self.playwright = None
         self._paid_run = None
+        self._tab_groups = TabGroups()
         # A deliberate teardown ends the logical session, so the next open
         # starts a new billing interval rather than replaying this one's.
         self._paid_idempotency_key = None

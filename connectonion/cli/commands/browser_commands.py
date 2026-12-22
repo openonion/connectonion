@@ -25,6 +25,7 @@ USAGE = (
     '  co browser tab open NAME --who <agent> --for "<purpose>"   open your tab; prints its name\n'
     "  co browser tab ls [--json]               the board: every tab, who runs it, last command\n"
     "  co browser tab close <NAME>              release your tab when the task is done\n"
+    '  co browser tab close --for "<purpose>"   close every tab you opened for one task\n'
     "  co browser -t TAB network requests|request <n>|har start|har stop [FILE]   what the tab sent; HAR\n"
     "  co browser -t TAB cookies [set|clear|save|load] [--all] [--raw]   the tab's site cookies\n"
     "  co browser import [--domain SITE] [--dry-run]   carry Chrome's logins (cookies) into this browser\n"
@@ -41,6 +42,7 @@ USAGE = (
     "The browser stays open until `close`.\n"
     "Tabs run their commands at the same time. They share one clipboard, so a paste\n"
     "waits for another tab's paste; `co browser status` shows what is running now.\n"
+    "In the window, tabs one agent opened with the same --for sit in one tab group.\n"
     "\n"
     "Contention: opening a tab name that another agent's --who holds fails with exit 4 and\n"
     "prints a command that opens a tab of your own — agents discover each other through\n"

@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "co tab groups",
+  "version": "1.0",
+  "description": "Lets co browser put the tabs of one task in one tab group. It runs nothing in web pages.",
+  "permissions": ["tabs", "tabGroups"],
+  "background": {"service_worker": "co_tab_groups.js"},
+  "incognito": "not_allowed"
+}

@@ -73,3 +73,12 @@ operation. An invalidated cursor replaces the window without joining rows.
 
 After a long disconnect, if new messages exceed a page, send a replacement
 recent window. Earlier messages remain available by paging backwards.
+
+## Distinct reply titles in the live task overview
+
+Retain the short revision-bound action when available. When multiple
+non-private replies have identical labels, distinguish them with the
+original message date in Host local time. Include the incoming mail label and time for same-day replies. Use a short sequence for missing
+or equal dates. Keep the same order and task identifiers. Never copy a
+subject, body, address or token to disambiguate a row. Private envelopes
+keep their generic label, even when repeated. Do not edit draft storage.
