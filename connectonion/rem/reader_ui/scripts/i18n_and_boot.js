@@ -856,6 +856,8 @@ const UI = {
     "Original excerpts are hidden until you show labelled passages.": "原始摘录已隐藏，可选择显示已标记段落。",
     "The original isn't in this snapshot.": "此快照未包含原始内容。",
     "Connection interrupted. Reconnecting…": "连接中断，正在自动重连…",
+    "Access to more messages is restricted.": "当前无权查看更多聊天记录。",
+    "More messages are unavailable.": "暂时无法读取更多聊天记录。",
     "Access to this original is restricted.": "当前无权查看这条原文。",
     "This original is unavailable.": "暂时无法查看这条原文。",
     "Getting the original…": "正在取原文…", "Repository file": "代码仓库文件", "REM kept this link, not a copy of the page.": "REM 只记下了这个链接，没有存网页副本。",
