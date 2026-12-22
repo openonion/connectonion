@@ -464,7 +464,7 @@ def deploy(
     own_identity: bool = typer.Option(False, "--own-identity", help="With --to, let the agent mint its own identity instead of deriving it from your recovery phrase — for an agent you are handing to someone else"),
     push_trust_lists: bool = typer.Option(False, "--push-trust-lists", help="With --to, replace the server's .co/whitelist.txt and .co/blocklist.txt with your local copies. Without it the server's lists are kept, since blocks made on the server live there"),
 ):
-    """Deploy the project in this directory onto your own server: co deploy --to <server>. Add the server first with co server add. ConnectOnion Cloud is retired; there is no hosted deploy."""
+    """Deploys the project in this directory to your own server: co deploy --to <server>. Add the server first with co server add. ConnectOnion Cloud is retired; there is no hosted deploy."""
     if to:
         # A different destination, not a variant of the same one: this path holds
         # no container and never touches the server's .co/ state.
