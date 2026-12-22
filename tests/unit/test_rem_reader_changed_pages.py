@@ -34,7 +34,7 @@ def test_a_newer_date_on_a_page_does_not_make_it_updated_last_night():
       const byPath = path => REM.records.find(r => r.path === path), listedRecords = () => REM.records;
       const runTime = run => Date.parse(run.started_at), sourceName = name => name, sameClaim = () => false;
       const passRuns = () => [{started_at: "2026-12-22T03:00:00Z", outcome: "completed", items: 2, changed: ["people/run.md"]}];
-      const localNightDay = ms => new Date(ms).toISOString().slice(0, 10);
+      const localNightDay = ms => new Date(ms).toISOString().slice(0, 10), publicClosedRecord = () => false;
       let lastPass;
     """ + override + """
       const pass = lastPass(), paths = rows => rows.map(r => r.path);
