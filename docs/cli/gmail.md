@@ -258,6 +258,33 @@ makes a duplicate.
 and `add` needs `contacts`. A login without them says so and names
 `co auth google` to grant them.
 
+## Scheduled send
+
+```bash
+co gmail send alice@example.com "Quote" "Attached." --attach quote.pdf --at +12h
+co gmail send alice@example.com "Morning" "See you at 10." --at 2026-12-23T22:00:00Z
+co gmail scheduled              # what is waiting, with its id and state
+co gmail cancel <id>            # take one back before it goes
+```
+
+Gmail's API has no scheduled send, so `--at` does not hand the message to
+Gmail. co builds the message at once (attachments are read and checked then)
+and keeps it in `~/.co/gmail-scheduled/`, readable only by you. A background
+sender on this computer sends it when it is due and exits when nothing is left.
+
+- **The computer is asleep or off at that time:** the email goes out the next
+  time the sender runs, late. After a restart nothing runs until you use
+  `co gmail scheduled` (or schedule another), which starts the sender again.
+- **Gmail is signed in as another account by then:** it is not sent, and
+  `co gmail scheduled` says so.
+- **A send fails** (network, quota, expired token): it is retried, up to five
+  tries, then shown as not sent with the reason.
+- **The sender stopped in the middle of a send:** the email is shown as "may
+  have been sent" and is never sent a second time. Check `co gmail sent`.
+
+`--at` takes `+30m`, `+2h`, or a UTC ISO time with a zone, like Outlook's.
+Replies have no `--at`; `co gmail reply --draft` is the way to hold one.
+
 ## Piping
 
 ### Structured pages and mailbox actions (1.8.4 candidate)

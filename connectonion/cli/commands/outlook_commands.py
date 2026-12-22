@@ -132,14 +132,14 @@ def _print_listing(outlook, emails: list, title: str, mailbox=None):
     print_tip(f"\n[dim]Read one with:[/dim] [bold]co outlook read 1 --listing {token}{suffix}[/bold]\n")
 
 
-def _parse_send_at(at: str) -> str:
+def _parse_send_at(at: str, command: str = "co outlook send") -> str:
     """Turn '+30m' / '+2h' into a UTC ISO timestamp; validate ISO strings. Exits 1 on bad input."""
     from datetime import datetime, timedelta, timezone
 
     def bad():
         console.print(f"\n❌ [bold red]Invalid --at value:[/bold red] {at}")
         console.print("   Use [bold]+30m[/bold], [bold]+2h[/bold], or UTC ISO like [bold]2026-07-06T15:30:00Z[/bold]\n")
-        print_tip("Next: co outlook send --help")
+        print_tip(f"Next: {command} --help")
         raise typer.Exit(1)
 
     if at.startswith("+"):
