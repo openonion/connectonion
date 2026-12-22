@@ -222,8 +222,8 @@ Options:  --investigate     Explicitly request the default investigation.
 Output:   Your page's facts and where it is; one progress line per stage on stderr
           (every step in .state/init-progress.log); pages under ~/.co/rem (or
           --root); private files under .state/: source-inventory.md and .jsonl
-          (what was listed, window by window), and mail/ (one body per message,
-          per-person and per-project indexes). A seven-day window at the
+          (what was listed, window by window), and mail/ (per-person and
+          per-project indexes); one body per message in notebook.db. A seven-day window at the
           200-message listing cap is split until all of it is listed. Mail bodies
           never go into a page and never leave this machine. Re-running keeps
           anything written and reuses saved bodies.
