@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlparse
 
 from . import facts
 from .files import Notebook, RemError
+from .source import ABSOLUTE_PATH, local_path
 from .tags import PRIVATE as PRIVATE_MARK, PRIVACY_LABELS, keep_privacy, page_tags, privacy_marks
 
 
@@ -181,18 +182,18 @@ def compact_page(record: str, text: str) -> str:
 
 def _local_reference(value: str, original: str, items: list[dict]) -> bool:
     """Existence in a supplied source directory is identifiable, not proof of reading."""
-    roots = [Path(m[1]).expanduser().resolve() for m in re.finditer(r'^- `?(/[^`\n]+?)`?\s*$', original, re.M)]
-    roots += [Path(m[1]).resolve() for m in re.finditer(r'^- `(/[^`]+)`', original, re.M)]
+    roots = [Path(local_path(m[1])).resolve() for m in re.finditer(rf'^- `?({ABSOLUTE_PATH}[^`\n]+?)`?\s*$', original, re.M)]
+    roots += [Path(local_path(m[1])).resolve() for m in re.finditer(rf'^- `({ABSOLUTE_PATH}[^`]+)`', original, re.M)]
     roots += [Path(i['project']).resolve() for i in items if i.get('project')]
     roots += [Path(i['file']).resolve().parent for i in items if i.get('file')]
     supplied_files = {Path(unquote(urlparse(i['reference']).path)).resolve() for i in items
                       if str(i.get('reference', '')).startswith('file:///')}
     supplied_files.update(Path(unquote(urlparse(ref).path) if ref.startswith('file:///') else ref).resolve()
                           for i in items for ref in i.get('references', [])
-                          if isinstance(ref, str) and (ref.startswith('/') or ref.startswith('file:///')))
-    candidates = re.findall(r'`(/[^`]+)`', value) + re.findall(r'/[^\s`]+', value)
+                          if isinstance(ref, str) and re.match(rf'{ABSOLUTE_PATH}|file:///', ref))
+    candidates = re.findall(rf'`({ABSOLUTE_PATH}[^`]+)`', value) + re.findall(rf'{ABSOLUTE_PATH}[^\s`]+', value)
     for candidate in candidates:
-        path = Path(candidate).resolve()
+        path = Path(local_path(candidate)).resolve()
         if (path in supplied_files or any(path == root or root in path.parents for root in roots)) and path.exists():
             return True
     return False
@@ -1063,10 +1064,10 @@ def _known_sources(items: list[dict]) -> set:
 # An assistant's memory and transcript folders hold its own notes, not material.
 # Osric's page cited the owner's Claude memory file, which sat beside a supplied
 # transcript (1.9.2b1). A session is cited by its id, `claude-code:<id>`.
-PRIVATE_STORE = re.compile(r'/\.claude/projects/|/\.codex/(?:sessions|archived_sessions|memories)/')
+PRIVATE_STORE = re.compile(r'[\\/]\.claude[\\/]projects[\\/]|[\\/]\.codex[\\/](?:sessions|archived_sessions|memories)[\\/]')
 
 
-PINNED_FILE = re.compile(r'^file:(/[^\s#]+)#sha256:([0-9a-f]{64})\b')
+PINNED_FILE = re.compile(rf'^file:({ABSOLUTE_PATH}[^\s#]+)#sha256:([0-9a-f]{{64}})\b')
 
 
 def _pinned_file(value: str) -> bool:
@@ -1118,7 +1119,7 @@ def _mail_digest(root: Path, source: str) -> str:
     return digest if archived(root, digest) else source
 
 
-SHORT_PIN = re.compile(r'file:(/[^\s@#]+?)(?:@sha256:|#sha256[:=]|@)([0-9a-f]{7,64})')
+SHORT_PIN = re.compile(rf'file:({ABSOLUTE_PATH}[^\s@#]+?)(?:@sha256:|#sha256[:=]|@)([0-9a-f]{{7,64}})')
 
 
 def _repin(record: str, source: str) -> str:
@@ -1612,13 +1613,16 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
             new = set(WECHAT_CITATION.findall(sources)) - set(WECHAT_CITATION.findall(prior))
             errors += [f'Citation outside this WeChat conversation: {source}' for source in sorted(new - allowed)]
     if record.startswith('projects/'):
-        from .project_pages import live_source_snapshot
+        from .project_pages import live_source_snapshot, outside_project
         carried = original.partition('\n## Sources\n')[2]
         for _, value in definitions:
             source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
             if source.startswith(('file:', 'git:')) and value.strip() not in carried:
                 if live_source_snapshot(original, source):
                     known.add(source)
+                elif outside_project(original, source):
+                    # A right hash was answered with "needs a hash" (#2482), so the repair hunted for a better one.
+                    errors.append(f"Cited file is outside this project's folders: {source}")
                 else:
                     errors.append(f'Cited file needs a hash or exact Git commit in a mapped repository: {source}')
     if record.startswith('projects/'):
@@ -1646,7 +1650,7 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
     old_sources = original.partition('\n## Sources\n')[2]
     carried_definitions = set(source_definitions(old_sources)) if supplement else set()
     for key, value in definitions:
-        if record.startswith('projects/') and value.strip().startswith('/') and value.strip() not in old_sources:
+        if record.startswith('projects/') and re.match(ABSOLUTE_PATH, value.strip()) and value.strip() not in old_sources:
             errors.append(f'Cited local file needs a file: source ID and SHA-256: {key}')
         if record.startswith('projects/') and value.strip().startswith('investigation:project-inventory'):
             errors.append(f'Candidate file inventory is not a citable original: {key}')
@@ -1662,7 +1666,7 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
             errors.append(f'Earlier insights are a reading guide, not a citable original: {key}')
         if record.startswith('skills/') and value.strip().startswith(('skill-runs:', 'investigation:page')):
             errors.append(f'Skill run summaries and carried pages are not citable originals: {key}')
-        files = {path for path in re.findall(r'`(/[^`]+)`', value) if Path(path).is_file()}
+        files = {path for path in re.findall(rf'`({ABSOLUTE_PATH}[^`]+)`', value) if Path(path).is_file()}
         if len(files) > 1:
             errors.append(f'Citation bundles multiple files: {key}')
         if key not in refs and (key, value) not in carried_definitions:

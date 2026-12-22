@@ -382,9 +382,9 @@ def handle_init(ai: Optional[bool], key: Optional[str], template: Optional[str],
     # Last line names a command: the reader with only this output is often
     # an agent, and the resources block above ends on a URL.
     if (Path(current_dir) / "agent.py").exists():
-        console.print("[dim]Deploy it when it works:[/dim] [bold]co deploy[/bold]\n")
+        console.print("[dim]Deploy it when it works:[/dim] [bold]co deploy --to <server>[/bold] [dim](add one: co server add)[/dim]\n")
     else:
-        # `co deploy` here would only say "Entrypoint not found: agent.py".
+        # `co deploy --to` here would only say there is no agent.py to run.
         console.print("[dim]Next: create agent.py — an Agent that ends in host(agent) — or start from the "
                       "template:[/dim] [bold]co init ./ --template co-ai --yes[/bold]\n")
 

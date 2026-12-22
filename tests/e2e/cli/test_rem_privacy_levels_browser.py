@@ -1,8 +1,8 @@
 """Privacy scopes in the reader's top bar (#2840, #3646).
 
 Owner, 2026-11-19: «隐私级别过滤的那么一个按钮，也就跟翻译的按钮应该就在右上角…某些内容默认是蒙版或者默认是消失的…分到一级二级三级».
-全部显示 shows every labelled passage; 遮住敏感 (this computer's default) keeps each [sensitive] passage behind a
-curtain lifted one at a time. A remote reader starts at 隐藏标注内容, which hides labelled passages.
+全部显示 shows every labelled passage; 遮敏感 (default) keeps each [sensitive] passage behind a
+curtain lifted one at a time. 隐藏标注内容 removes labelled passages but keeps notebook sections open.
 只看公开 also closes private notebook sections.
 """
 
@@ -68,9 +68,9 @@ def test_on_this_computer_sensitive_is_covered_by_default_and_lifts_one_at_a_tim
     with sync_playwright() as api:
         browser, page = _open(api, path)
         assert page.evaluate("privacyLevel", isolated_context=False) == "cover"
-        # The bar says the level in its short word; the full word is its accessible name (rc34 check: a compact bar).
+        # The desktop label and its accessible name describe the same active scope.
         assert page.locator("#privacy-level").inner_text().strip() == "遮敏感"
-        assert page.locator("#privacy-level").get_attribute("aria-label") == "隐私: 遮住敏感"
+        assert page.locator("#privacy-level").get_attribute("aria-label") == "隐私: 遮敏感"
         assert _legible(page, PERSONAL_SAYS)                     # personal is shown at this level
         assert not _legible(page, SECRET_SAYS)                   # every sensitive passage is behind a curtain
         curtains = page.locator("#main .curtain:not(.lifted)")
@@ -127,11 +127,11 @@ def test_the_chosen_level_is_kept_on_this_device_after_a_reload(tmp_path, monkey
         page.reload()
         page.locator("#main h1").first.wait_for()
         page.wait_for_function("privacyLevel === 'all'")
-        assert page.locator("#privacy-level").inner_text().strip() == "全部"
+        assert page.locator("#privacy-level").inner_text().strip() == "全部显示"
         browser.close()
 
 
-def test_the_remote_default_hides_passages_and_public_only_closes_places(tmp_path, monkeypatch):
+def test_remote_cover_then_hide_passages_then_public_only_closes_places(tmp_path, monkeypatch):
     from patchright.sync_api import sync_playwright
     path = _reader(tmp_path, monkeypatch)
     html = path.read_text()
@@ -143,7 +143,13 @@ def test_the_remote_default_hides_passages_and_public_only_closes_places(tmp_pat
         page.goto("https://relay.example/rem#r=people%2Fwren-hale.md")
         page.locator("#main h1").first.wait_for()
         control = page.locator("#display-menu")
-        assert control.inner_text() == "已隐藏标注"
+        assert control.inner_text() == "遮敏感"
+        assert not _legible(page, SECRET_SAYS)
+        control.click()
+        assert page.locator('.display-pop [data-level="cover"]').get_attribute("aria-checked") == "true"
+        page.locator('.display-pop [data-level="passages"]').click()
+        assert control.inner_text() == "隐藏标注内容"
+        assert not page.locator("#main .public-gate").count()
         assert SECRET_SAYS not in page.evaluate("document.getElementById('main').innerHTML", isolated_context=False)
         control.click()
         selected = page.locator('.display-pop [data-level="passages"]')
