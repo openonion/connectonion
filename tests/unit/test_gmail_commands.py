@@ -221,6 +221,45 @@ class TestHandleGmailInbox:
         cached = cached_rows(gmail_commands.INBOX_CACHE)
         assert cached == {"1": "msg-1", "2": "msg-2", "3": "msg-3"}
 
+    def test_a_window_without_a_count_lists_the_whole_window(self, monkeypatch, capsys):
+        # #4048: `--since 7d` is documented as everything in the window, and
+        # printed ten mails because -n defaulted to 10.
+        monkeypatch.setattr(gmail_commands, "console", Console(force_terminal=False, width=120))
+        gmail = mail_mock()
+        rows = [{"id": f"msg-{i}", "date": f"2026-12-{10 + i // 10:02d}T{i % 10:02d}:00:00+00:00"}
+                for i in range(40)]
+        gmail.list_between.side_effect = lambda start, end, count: [
+            row for row in rows if start <= row["date"] < end][-count:]
+        gmail._format_dicts.return_value = "listing"
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_inbox(since="2026-12-01", until="2026-12-20")
+
+        assert len(cached_rows(gmail_commands.INBOX_CACHE)) == 40
+        gmail.list_inbox.assert_not_called()
+
+    def test_a_window_with_a_count_is_still_capped(self, monkeypatch):
+        monkeypatch.setattr(gmail_commands, "console", Console(force_terminal=False, width=120))
+        gmail = mail_mock()
+        rows = [{"id": f"msg-{i}", "date": f"2026-12-10T{i:02d}:00:00+00:00"} for i in range(20)]
+        gmail.list_between.side_effect = lambda start, end, count: [
+            row for row in rows if start <= row["date"] < end][-count:]
+        gmail._format_dicts.return_value = "listing"
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_inbox(last=5, since="2026-12-01", until="2026-12-20")
+
+        assert list(cached_rows(gmail_commands.INBOX_CACHE).values()) == [f"msg-{i}" for i in range(15, 20)]
+
+    def test_no_window_and_no_count_is_still_ten(self):
+        gmail = mail_mock()
+        gmail.list_inbox.return_value = []
+
+        with patch.object(gmail_commands, "_gmail", return_value=gmail):
+            handle_gmail_inbox()
+
+        gmail.list_inbox.assert_called_once_with(last=10, unread=False)
+
     def test_flags_reach_the_tool(self):
         gmail = mail_mock()
         gmail.list_inbox.return_value = []

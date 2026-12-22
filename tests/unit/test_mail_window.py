@@ -5,7 +5,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from connectonion.cli.commands.mail_window import (
-    LISTING_FIELDS, parse_since, parse_until, window_listing,
+    CHUNK, LISTING_FIELDS, NUMBERED_ROWS, numbered_window, parse_since, parse_until,
+    window_listing,
 )
 
 
@@ -125,7 +126,7 @@ def test_a_window_that_had_to_be_cut_says_so_on_stderr(capsys):
     window_listing(BusyMailbox(), "30d", None, last=10)
 
     captured = capsys.readouterr()
-    assert "there are more" in captured.err
+    assert "there may be more" in captured.err and "drop -n" in captured.err
     assert captured.out == ""
 
 
@@ -155,3 +156,118 @@ def test_json_carries_the_listing_fields_and_not_the_body(capsys):
     assert rows and all(set(row) <= set(LISTING_FIELDS) for row in rows)
     assert all("body" not in row for row in rows)
     assert rows[0]["to"] == ["me@x.y"]      # recipients survive, which is why it exists
+
+
+class DenseMailbox:
+    """A message every `every`, more than one provider call holds in a week.
+
+    Answers like the real providers: at most `max_results`, the newest of the
+    span when it has to choose, handed back oldest first.
+    """
+
+    def __init__(self, every=timedelta(minutes=10)):
+        self.every, self.calls = every, []
+
+    def list_between(self, start, end, max_results, newest_first=False):
+        self.calls.append((start, end, max_results))
+        first, last_ = datetime.fromisoformat(start), datetime.fromisoformat(end)
+        epoch = datetime(2020, 1, 1, tzinfo=timezone.utc)
+        steps = -(-(first - epoch) // self.every)          # first tick at or after start
+        moment, ticks = epoch + steps * self.every, []
+        while moment < last_:
+            ticks.append(moment)
+            moment += self.every
+        kept = ticks[-max_results:] if newest_first else ticks[:max_results]
+        return [{"id": t.isoformat(), "date": t.isoformat(), "from": "a@b.c",
+                 "subject": "s", "unread": False} for t in kept]
+
+    def expected(self, since, until):
+        return self.list_between(since.isoformat(), until.isoformat(), 10**9, True)
+
+
+def test_no_count_with_a_window_is_the_whole_window(capsys):
+    # #4048: `co gmail inbox --since 7d` printed ten mails, because -n's
+    # default of 10 still applied to a flag documented as "everything".
+    until = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    box = DenseMailbox()
+
+    rows = window_listing(box, "2026-12-01", until.isoformat())
+
+    expected = box.expected(datetime(2026, 12, 1, tzinfo=timezone.utc), until)
+    assert len(expected) == 21 * 24 * 6 > 3 * CHUNK
+    assert [row["id"] for row in rows] == [row["id"] for row in expected]
+    assert capsys.readouterr().err == ""
+
+
+def test_a_week_with_more_than_one_call_holds_is_split_not_cut():
+    # Before, a full answer moved the walk on to the week before, silently
+    # dropping everything older than the newest CHUNK in that week.
+    box = DenseMailbox()
+
+    rows = window_listing(box, "2026-12-15", "2026-12-22")
+
+    assert len(rows) == 7 * 24 * 6
+    asked = [(start, end) for start, end, _ in box.calls]
+    assert asked[0] == ("2026-12-15T00:00:00+00:00", "2026-12-22T00:00:00+00:00")
+    assert asked[1] == ("2026-12-18T12:00:00+00:00", "2026-12-22T00:00:00+00:00")  # newer half first
+
+
+def test_a_count_still_caps_and_keeps_the_newest_across_a_split(capsys):
+    until = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    box = DenseMailbox()
+
+    rows = window_listing(box, "2026-12-01", until.isoformat(), last=CHUNK + 50)
+
+    expected = box.expected(datetime(2026, 12, 1, tzinfo=timezone.utc), until)
+    assert [row["id"] for row in rows] == [row["id"] for row in expected[-(CHUNK + 50):]]
+    assert "there may be more" in capsys.readouterr().err
+
+
+def test_a_burst_too_dense_to_split_is_kept_and_reported(capsys):
+    # More than CHUNK messages inside two seconds cannot be told apart by any
+    # window the providers take; the walk keeps what came back, says so, and
+    # still reaches the rest of the window rather than splitting forever.
+    moment = datetime(2026, 12, 21, 9, 30, tzinfo=timezone.utc)
+
+    class Burst:
+        """CHUNK + 100 messages stamped with the same second, and nothing else."""
+        calls = 0
+
+        def list_between(self, start, end, max_results, newest_first=False):
+            Burst.calls += 1
+            if not datetime.fromisoformat(start) <= moment < datetime.fromisoformat(end):
+                return []
+            return [{"id": str(i), "date": moment.isoformat()} for i in range(CHUNK + 100)][:max_results]
+
+    rows = window_listing(Burst(), "2026-12-20", "2026-12-22")
+
+    assert len(rows) == CHUNK and Burst.calls < 100
+    assert "Next: list a narrower window" in capsys.readouterr().err
+
+
+def test_a_numbered_listing_takes_the_whole_window_when_it_fits():
+    box = DenseMailbox(every=timedelta(hours=1))
+
+    rows = numbered_window(box, "2026-12-01", "2026-12-15", None)
+
+    assert len(rows) == 14 * 24 <= NUMBERED_ROWS
+
+
+def test_a_numbered_listing_refuses_a_window_it_cannot_number(capsys):
+    # A listing file keeps 500 ids, so row 501 could never be read. Refused
+    # after asking for one row more than fits, not after reading all of it.
+    box = DenseMailbox()
+
+    with pytest.raises(ValueError) as caught:
+        numbered_window(box, "2026-01-01", "2026-12-22", None)
+
+    message = str(caught.value)
+    assert "--json" in message and f"-n {NUMBERED_ROWS}" in message
+    assert sum(asked for _, _, asked in box.calls) < 10 * NUMBERED_ROWS
+    assert capsys.readouterr().err == ""
+
+
+def test_a_numbered_listing_with_a_count_is_capped_not_refused():
+    rows = numbered_window(DenseMailbox(), "2026-01-01", "2026-12-22", 20)
+
+    assert len(rows) == 20
