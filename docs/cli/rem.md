@@ -141,7 +141,7 @@ or URL, ignoring case. Both filters together must match. REM currently uses
 Chrome's `Default` profile. Configurable domain exclusions depend on #2830.
 
 The notebook is a folder on your machine, `~/.co/rem`. Saved mail bodies stay
-in its owner-only `.state/` and never go into a page; a model reads them only
+in its owner-only `notebook.db` and never go into a page; a model reads them only
 through the login you choose. By default it runs on your own Codex plan
 (`gpt-6-luna`, your ChatGPT sign-in), or on Claude Code (Sonnet) when Codex is
 not installed or not signed in, then on Antigravity (`agy`, your Google
@@ -3750,7 +3750,7 @@ only the rest. If a later init cannot list a mailbox, the earlier archive is kep
 rather than replaced. `--no-mail-archive` skips the body download and keeps the
 metadata-only map. Investigating a person or an organisation reads whatever
 part of the archive is saved, even while it is still being saved (#2042): the
-mailbox is still listed for the window, but a message whose body is on disk is
+mailbox is still listed for the window, but a message whose body is saved is
 not fetched again, and coverage says how much of the archive there is
 (`12 loaded from private init archive (2,693 of 3,152 bodies saved so far)`).
 The per-person indexes are written whenever the archive pauses, not only when
