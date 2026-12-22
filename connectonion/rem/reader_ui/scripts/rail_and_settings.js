@@ -1297,6 +1297,7 @@ if (typeof lastPass === "function") {
     const runChangedSet = new Set();
     for (const run of runs) for (const path of run.changed || []) if (byPath(path) && path !== "skills/catalog/index.md") runChangedSet.add(path);
     const startDay = localNightDay(windowStart), endDay = localNightDay(latest);
+    // A new date on a page is not a rewrite: only a run's own record counts as changed (#2629).
     const stampChangedSet = new Set();
     for (const r of listedRecords()) {
       if (runChangedSet.has(r.path)) continue;
@@ -1305,13 +1306,12 @@ if (typeof lastPass === "function") {
     }
     const runChanged = [...runChangedSet].map(byPath).sort(byActivity);
     const stampChanged = [...stampChangedSet].map(byPath).sort(byActivity);
-    const changed = [...new Set([...runChangedSet, ...stampChangedSet])].map(byPath).sort(byActivity);
     const sources = [...new Set(runs.flatMap(run => Array.isArray(run.sources) ? run.sources.map(sourceName) : []).filter(Boolean))];
     const failed = runs.filter(run => FAILED.test(String(run.outcome || "")) && !/translat/.test(run.phase || ""));
     const items = runs.reduce((n, run) => n + (Number(run.items) || 0), 0);
     const claims = runs.flatMap(run => Array.isArray(run.claim_changes) ? run.claim_changes : [])
       .filter(claim => byPath(claim.record) && (claim.sources || []).length && !sameClaim(claim.before || "", claim.after || ""));
-    return { latest, windowStart, isLastNight, localDate: endDay, runs, changed, runChanged, stampChanged, sources, failed, items, claims };
+    return { latest, windowStart, isLastNight, localDate: endDay, runs, changed: runChanged, runChanged, stampChanged, sources, failed, items, claims };
   };
 }
 if (typeof updatedMarker === "function") {

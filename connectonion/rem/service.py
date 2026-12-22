@@ -790,7 +790,12 @@ def schedule_failure(root: Path) -> dict | None:
     if not blocked and not failures:
         return None
     evidence = ' '.join((last.get('reason') or f"{last.get('result')} (exit {last.get('exit_code')})").split())[:240]
+    from .turn_failure import failure_code
+    diagnostic = failure_code(root, last)
+    if diagnostic == 'workspace_routing':
+        evidence = 'Codex could not find a route to the workspace'
     return {'code': 'blocked' if blocked else 'repeated_failure', 'evidence': evidence,
+            **({'failure_code': diagnostic} if diagnostic else {}),
             # `empty`: how many of them exited 0 with no task served and nothing submitted.
             **({'failures': len(failures), 'since': failures[-1].get('started_at', ''),
                 'empty': sum(bool(turn.get('produced_nothing')) for turn in failures),

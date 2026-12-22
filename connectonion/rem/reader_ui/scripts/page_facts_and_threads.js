@@ -1594,7 +1594,7 @@ function openCell(f) {
     el("span", { class: "txt", text: withoutDateClutter(displayLine(thread.text)) }), f.open.length > 1 ? el("span", { class: "more", text: "+" + (f.open.length - 1) }) : null]);
 }
 function dateCell(day, fromMap=false) { return day ? el("span", { class: "mono", title: fromMap ? t("Last contact in map") : "",
-  text: shortDate(day) }) : el("span", { class: "unk", text: "—" }); }
+  text: shortDate(day) }) : el("span", { class: "unk", text: t("Unknown") }); }
 function privateFallback(node) {
   const visible = node.cloneNode(true);
   visible.querySelectorAll(".private, .cite, .privacy-tag").forEach(span => span.remove());

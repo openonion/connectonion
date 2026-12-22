@@ -153,6 +153,69 @@ def test_missing_database_after_empty_migration_says_how_to_start_again(tmp_path
         task_db.migrate(root, write=True)
     (root / ".tasks-sqlite").unlink()
     assert tasks.listing(root) == []
+def _disagree(root, task_id):
+    """The file stays intact, but the task no longer matches its journal (#4024)."""
+    with sqlite3.connect(task_db.path(root)) as db:
+        db.execute("UPDATE tasks SET title = 'Out of sync' WHERE id = ?", (task_id,))
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+
+def test_backup_restores_the_question_and_its_context(tmp_path):
+    root, restored = tmp_path / "note", tmp_path / "restored"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    restored.mkdir()
+    report = task_db.backup(root, task_db.path(restored))
+    assert report == {"backup": str(task_db.path(restored)), "checked": True}
+    assert task_db.verify(restored) == {"tasks": 1, "changes": 4}
+    assert tasks.read(restored, task_id) == tasks.read(root, task_id)
+
+
+def test_backup_is_saved_and_says_the_journal_disagrees(tmp_path):
+    root, destination = tmp_path / "note", tmp_path / "snapshot.db"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    _disagree(root, task_id)
+    report = task_db.backup(root, destination)
+    assert report["checked"] is False and "do not agree" in report["problem"]
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT title FROM tasks").fetchone() == ("Out of sync",)
+    assert not list(tmp_path.glob(".task-backup-*"))
+
+
+def test_a_lost_database_never_names_a_backup_that_failed_its_check(tmp_path):
+    root = tmp_path / "note"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    task_db.backup(root, tmp_path / "good.db")
+    _disagree(root, task_id)
+    task_db.backup(root, tmp_path / "bad.db")
+    task_db.path(root).unlink()
+    with pytest.raises(RemError) as stopped:
+        tasks.listing(root)
+    line, = (line for line in str(stopped.value).splitlines() if "newest backup" in line)
+    assert "good.db" in line and "bad.db" not in str(stopped.value)
+
+
+def test_backup_command_does_not_call_a_mismatch_checked(tmp_path):
+    import json
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+    root = tmp_path / "note"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+
+    def backup(name, *options):
+        result = CliRunner().invoke(app, ["rem", "--root", str(root), *options, "task", "backup", str(tmp_path / name)])
+        assert result.exit_code == 0, result.output
+        return " ".join(result.output.split())
+
+    assert "Wrote a checked SQLite snapshot" in backup("good.db")
+    _disagree(root, task_id)
+    said = backup("bad.db")
+    assert "did not pass the check" in said and "do not agree" in said and "checked SQLite" not in said
+    assert json.loads(backup("json.db", "--json"))["data"]["checked"] is False
+    assert (tmp_path / "bad.db").exists()
 
 
 def test_concurrent_sqlite_writes_and_online_backup(tmp_path):
