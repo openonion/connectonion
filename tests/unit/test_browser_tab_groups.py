@@ -2,7 +2,7 @@
 
 import json
 import re
-
+import time
 
 import pytest
 
@@ -231,6 +231,22 @@ async def test_one_command_closes_every_tab_of_a_task(daemon, args, caller):
     assert await daemon._closetab_async(args, caller) == (
         True, "Closed 2 tab(s) for 'compare prices': a1, a2")
     assert set(daemon.browser._tab_meta) == {"a3", "b1"}
+
+
+@pytest.mark.asyncio
+async def test_who_closes_tabs_opened_under_co_who_and_still_in_use(daemon):
+    """Seen in a real run: opened with CO_WHO, closed with --who, refused as busy."""
+    for name in ("a1", "a2"):
+        daemon.browser._tab_meta[name]["needs_until"] = time.time() + 600
+    ok, _ = await daemon._closetab_async(["--for", "compare prices", "--who", "alice"], "")
+    assert ok is True and set(daemon.browser._tab_meta) == {"a3", "b1"}
+
+
+@pytest.mark.asyncio
+async def test_who_does_not_close_a_tab_another_agent_has_taken_over(daemon):
+    daemon.browser._tab_meta["a1"].update(caller="bob", claim_at=time.time())
+    code, _ = await daemon._closetab_async(["--for", "compare prices", "--who", "alice"], "")
+    assert code == 4 and "a1" in daemon.browser._tab_meta
 
 
 @pytest.mark.asyncio

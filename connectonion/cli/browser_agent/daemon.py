@@ -1576,8 +1576,11 @@ class BrowserDaemon:
             # Two agents can be on the same task. Each closes its own half.
             return 2, (f"{', '.join(owners)} each have tabs for {purpose!r}. Say whose to close:\n"
                        f"  co browser tab close --for {shlex.quote(purpose)} --who {shlex.quote(owners[0])}")
-        for name in tabs:
-            ok, message = await self._closetab_async([name], caller)
+        for name, meta in tabs.items():
+            # --who names the opener, so it acts for them where CO_WHO is not set.
+            # A tab another agent has since taken over is still refused.
+            acting = caller or (who and meta.get("opened_by") or "")
+            ok, message = await self._closetab_async([name], acting)
             if ok is not True:
                 return ok, message
         return True, f"Closed {len(tabs)} tab(s) for {purpose!r}: {', '.join(tabs)}"
