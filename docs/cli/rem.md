@@ -49,7 +49,8 @@ SQLite notebook, repeat the same migration command with `--write`.
 The original `tasks/` files stay unchanged. Use `co rem task get
 TASK_ID` to read one record, `co rem task schema` and `co rem task put` for
 explicit JSON events, and `co rem task export DIRECTORY` to recover Markdown
-in a new folder. `co rem task backup FILE` takes a checked SQLite snapshot.
+in a new folder. `co rem task backup FILE` takes a SQLite snapshot and says
+whether it passed the check.
 [Task storage and migration](https://github.com/openonion/connectonion/blob/main/docs/rem-task-records.md#try-the-sqlite-task-preview)
 
 ## Find your other device through Gmail
