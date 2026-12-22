@@ -224,8 +224,8 @@ def reader(tmp_path, monkeypatch):
     frozen = datetime(2026, 10, 1, 12, tzinfo=timezone.utc)
     snapshot = rem_reader.snapshot
 
-    def fixed_snapshot(root, local=False, today=False):
-        data = snapshot(root, local, today=today)
+    def fixed_snapshot(root, local=False, today=False, public_only=False):
+        data = snapshot(root, local, today=today, public_only=public_only)
         data["as_of"] = frozen.isoformat()
         from connectonion.rem.today import queue
         data['today_queue'] = queue(root, records=data['records'], contexts=data['source_context'], states=data['threads'], as_of=frozen.date())
@@ -251,7 +251,7 @@ def reader(tmp_path, monkeypatch):
         page.on("request", lambda request: requests.append(request.url) if request.url.startswith("http") else None)
         page.route("http*://**/*", lambda route: route.abort())
         page.goto(path.as_uri())
-        page.locator("#main .count-line .count").wait_for()
+        page.locator("#main > *").first.wait_for(state="attached")
         yield page, path.as_uri()
         browser.close()
         assert not errors, errors
@@ -2561,7 +2561,11 @@ def test_project_focus_and_deep_note_do_not_repeat_purpose_or_threads(reader):
     assert in_full_memory(page, '#what-it-is')
     assert page.locator('.deep-note .note #what-it-is').count() == 0
     memory_open(page)
-    assert page.locator('.deep-note .person-threads li').count() == 5  # every thread, as written, and no buttons
+    # Project actions live in Today (#3096). Keep all five in the original note.
+    assert page.locator('.deep-note .person-threads li').count() == 0
+    assert page.evaluate("byPath('projects/harbour.md').text", isolated_context=False).count('You owe Mara obligation') == 5
+    link = page.locator('.record-focus.projects .project-today a')
+    assert link.get_attribute('href', timeout=3000) == '#view=open&tag=project%3AHarbour'
     assert page.locator('.deep-note .thread-actions').count() == 0
     assert page.locator('.deep-note #what-it-is').count() == 1
     page.goto(uri + '#r=projects%2Fharbour.md&h=what-it-is')
@@ -6349,3 +6353,46 @@ def test_skill_line_reads_regional_chinese_and_windows_paths(reader):
     }''', isolated_context=False)
     assert _skill_row(page, 'lark-sheets').locator('td.c-what').inner_text() == '从表格填写飞书电子表格'
     assert page.evaluate(r"skillHome('C:\\Users\\u\\.codex\\skills\\x\\SKILL.md')", isolated_context=False) == 'Codex'
+
+
+def test_single_project_update_has_one_linkable_section_and_no_empty_date(reader):
+    page, uri = reader
+    page.goto(uri + '#r=projects%2Fharbour.md')
+    page.evaluate(r"""() => {
+      const r = byPath('projects/harbour.md');
+      r.text = '# Harbour\n\n## Where it stands\n- 2026-10-14: Ready for planting.\n\n## Notes\nKeep the map.';
+      r.updated = '';
+      KNOWN.clear(); FACTS.clear(); render();
+    }""", isolated_context=False)
+    for width in (390, 1280):
+        page.set_viewport_size({'width': width, 'height': 900})
+        text = page.locator('#main').inner_text()
+        assert text.count('Ready for planting.') == 1
+        assert 'Keep the map.' in text
+        assert page.locator('.deep-hint').inner_text() == '2 sections'  # Notes and Related pages
+        assert 'File updated' not in text
+        assert page.locator('#where-it-stands').count() == 1
+    page.evaluate("""() => {
+      const r = byPath('projects/harbour.md');
+      r.updated = 'invalid'; r.relations = []; render();
+    }""", isolated_context=False)
+    assert page.locator('.deep-hint').inner_text() == '1 section'
+    page.evaluate("""() => {
+      byPath('projects/harbour.md').updated = '2026-01-12'; render();
+    }""", isolated_context=False)
+    assert re.search(r'File updated \S', page.locator('#main').inner_text())
+    page.evaluate(r"""() => {
+      const r = byPath('projects/harbour.md');
+      r.text = r.text.replace('planting.', 'planting. [1]') + '\n\n## Sources\n- [1] Orchard journal';
+      KNOWN.clear(); FACTS.clear(); render();
+    }""", isolated_context=False)
+    assert page.locator('#main').inner_text().count('Ready for planting.') == 1
+    page.locator('.project-stands a.cite').first.click(timeout=3000)
+    page.locator('#src-1').wait_for(state='visible', timeout=3000)
+    page.evaluate(r"""() => {
+      const r = byPath('projects/harbour.md');
+      r.text = r.text.replace('## Notes', '- 2026-10-13: Soil tested.\n\n## Notes');
+      KNOWN.clear(); FACTS.clear(); render();
+    }""", isolated_context=False)
+    assert 'Soil tested.' in page.locator('.deep-note').inner_text()
+    assert page.locator('.deep-note .cite').count() >= 1

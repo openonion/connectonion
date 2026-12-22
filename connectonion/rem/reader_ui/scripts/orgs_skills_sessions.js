@@ -1443,10 +1443,14 @@ function projectSessions(r) {
 // A project's record is knowledge (#3096, the designer's review in #3085): what it is, where it stands, how
 // active it has been, what was decided, who is involved and its sessions by date. What is still open is one
 // line that counts it and leads to Today; nothing on a record is marked done.
+function singleProjectUpdate(r, part) {
+  return part && !part.text.trim().includes("\n") && !!newestStanding(r);
+}
 function projectProse(r, name, limit) {
   const part = section(r, name);
+  const complete = name === "where it stands" && singleProjectUpdate(r, part);
   return part ? listItems(part.text).filter(item => !/^(?:Unknown\b|未知)/i.test(item)).slice(0, limit)
-    .map(item => privateFallback(el("p", { html: inline(stripCites(item), r.path) }))) : [];
+    .map(item => privateFallback(el("p", { html: inline(complete ? item : stripCites(item), r.path) }))) : [];
 }
 function projectLinked(r, category) {
   const seen = new Set();

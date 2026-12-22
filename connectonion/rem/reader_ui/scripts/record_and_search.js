@@ -850,9 +850,14 @@ function skillDisplayName(r) {
   return line && line.length <= 40 && !UNKNOWN_TEXT.test(line) && !/^unknown\b|^未知/i.test(line) && line.toLowerCase() !== r.title.toLowerCase() ? line : "";
 }
 function memoryHint(r, disclosed, sections, sources) {
-  if (r.category === "orgs") return r.updated ? t("File updated") + " " + calendarDate(calendarDay(r.updated)) : "";
-  return (disclosed ? (sources ? t("{n} sections · {m} sources", { n: sections, m: sources }) : t(sections === 1 ? "1 section" : "{n} sections", { n: sections })) : t("Original note · all fields · citations"))
-    + (r.category === "projects" ? " · " + t("File updated") + " " + fmtDate(r.updated) : "");
+  const updated = fmtDate(r.updated);
+  if (r.category === "orgs") return updated ? t("File updated") + " " + calendarDate(calendarDay(r.updated)) : "";
+  if (!disclosed) return t("Original note · all fields · citations");
+  return [
+    sections && t(sections === 1 ? "1 section" : "{n} sections", { n: sections }),
+    sources && entryT(sources === 1 ? "1 source" : "{n} sources", { n: sources }),
+    r.category === "projects" && updated && t("File updated") + " " + updated,
+  ].filter(Boolean).join(" · ");
 }
 
 function record(path, heading) {
@@ -926,12 +931,16 @@ function record(path, heading) {
     main.appendChild(copies);
   }
 
+  // The lead keeps the complete item for a single dated update, including citations.
+  const standing = r.category === "projects" && section(r, "where it stands");
+  const sharedHeading = singleProjectUpdate(r, standing) && main.querySelector(".project-stands h2");
   const projectContext = r.category === "projects" ? el("div", { class: "project-context" },
-    [leadRow(r), k.status === "Mapped" ? null : recordFocus(r, true)]) : null;
+    [leadRow(r), sharedHeading || k.status === "Mapped" ? null : recordFocus(r, true)]) : null;
   const note = el("div", { class: "note reader-prose" });
   if (intro) note.insertAdjacentHTML("beforeend", markdown(intro, r.path));
   for (const s of ordered(r, k.kept)) {
     if (FACT_LABELS[r.category] && CARD_SECTIONS.has(s.title.toLowerCase())) continue;
+    if (sharedHeading && s === standing) continue;
     // The sources get a band of their own under the grid (#3104).
     if (s.title.toLowerCase() === "sources" && sourceList(r).length) continue;
     if (["people", "projects", "orgs", "agenda", "notes"].includes(r.category) && ["open", "open threads"].includes(s.title.toLowerCase()) && (facts(r).open?.length || threads(r).items.length || listItems(s.text).every(isCalm))) continue;
@@ -955,13 +964,17 @@ function record(path, heading) {
 
   foldUnfilled(note);
   const headings = [...note.querySelectorAll("h2, h3, h4, h5, h6")];
+  if (sharedHeading) {
+    sharedHeading.dataset.anchor = standing.title;
+    headings.unshift(sharedHeading);
+  }
   const ids = new Set(), toc = [];
   for (const h of headings) {
     const base = (h.dataset.anchor || h.textContent).trim().toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu, "").replace(/\s+/g, "-") || "section";
     let id = base, n = 1;
     while (ids.has(id)) id = base + "-" + n++;
     ids.add(id); h.id = id;
-    if (h.tagName === "H2") toc.push({ title: h.textContent.trim(), id });
+    if (h !== sharedHeading && h.tagName === "H2") toc.push({ title: h.textContent.trim(), id });
     h.appendChild(el("a", { class: "heading-anchor", href: "#r=" + encodeURIComponent(r.path) + "&h=" + encodeURIComponent(id), "aria-label": t("Direct link to section"), text: "#" }));
   }
   for (const block of note.querySelectorAll(".code-block")) {
@@ -974,7 +987,8 @@ function record(path, heading) {
   const panels = sidePanels(r, k);
   const grid = el("div", { class: "page-grid" }, [el("div", { class: "body" }, r.category === "projects"
     ? [projectContext, recordFacts(r), note, recordContext(r), activityPanel(r)] : [note, person || r.category === "orgs" ? recordContext(r) : null])]);
-  const sections = toc.length + (note.firstElementChild && note.firstElementChild.tagName !== "H2" ? 1 : 0)
+  // The project sidebar and source band are not chapters within Full memory.
+  const sections = r.category === "projects" ? grid.querySelectorAll("h2").length : toc.length + (note.firstElementChild && note.firstElementChild.tagName !== "H2" ? 1 : 0)
     + grid.querySelectorAll(".deep-context .focus-section").length + panels.length
     + Number(!!parts.related) + Number(!!parts.sources);
   const sources = sourceList(r).length;
@@ -1035,7 +1049,8 @@ function record(path, heading) {
   foot.append(pathBtn, copyMd);
   const languages = languageBar(r);
   if (languages) foot.appendChild(languages);
-  if (!hasMemory || !["projects", "orgs"].includes(r.category)) foot.append(el("span", { class: "when", text: t("File updated") + " " + fmtDate(r.updated) }));
+  const updated = fmtDate(r.updated);
+  if (updated && (!hasMemory || !["projects", "orgs"].includes(r.category))) foot.append(el("span", { class: "when", text: t("File updated") + " " + updated }));
   (deep.parentNode ? (sourceBand ? deep : column) : main).appendChild(foot);
 
   if (heading) {
