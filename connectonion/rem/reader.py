@@ -1780,6 +1780,11 @@ LIVE_REM_SERVED = True
 LIVE_HINT = "co rem open --live   (the live view in O Chat; starts co ai automatically)"
 
 
+# Let routine three-second probes keep their single request. Pairing allows
+# eight seconds, enough for a second read without cutting the first one short.
+_PRESENCE_DELAY = 3.0
+
+
 def host_online(address: str, timeout: float = 3.0) -> bool:
     """Is the Host for this address answering right now? No model, no login.
 
@@ -1796,10 +1801,46 @@ def host_online(address: str, timeout: float = 3.0) -> bool:
     connect = importlib.import_module("connectonion.network.connect")
     relay = backend_ws_url()
 
+    async def presence() -> bool:
+        try:
+            return await connect.relay_presence(address, relay, timeout)
+        except (OSError, ValueError, TypeError, AttributeError):
+            # A lost connection or malformed record is not proof of reachability.
+            return False
+
+    async def direct() -> bool:
+        try:
+            return await connect.resolve_endpoint(address, relay, timeout) is not None
+        except OSError:
+            # A network change must not discard a pending relay response.
+            return False
+
     async def check() -> bool:
-        if await connect.relay_presence(address, relay, timeout):
-            return True
-        return await connect.resolve_endpoint(address, relay, timeout) is not None
+        if timeout < 2 * _PRESENCE_DELAY:
+            return await presence() or await direct()
+
+        pending = {asyncio.create_task(presence())}
+        try:
+            # Only a stalled read needs a second connection. Keep the original
+            # alive and give direct discovery a turn even if both reads stall.
+            while True:
+                done, pending = await asyncio.wait(
+                    pending, timeout=_PRESENCE_DELAY, return_when=asyncio.FIRST_COMPLETED
+                )
+                if any(task.result() for task in done):
+                    return True
+                if done or len(pending) == 2:
+                    break
+                pending.add(asyncio.create_task(presence()))
+            pending.add(asyncio.create_task(direct()))
+            for result in asyncio.as_completed(pending):
+                if await result:
+                    return True
+            return False
+        finally:
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
 
     async def bounded() -> bool:
         try:
