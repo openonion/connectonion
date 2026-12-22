@@ -70,7 +70,7 @@ from ..credentials import require_ambient_api_key
 from ..provider_credentials import resolve_provider_credentials, refresh_credentials, token_expiry
 from ..project import project_root
 from ._attachment_files import path_of_open_file
-from .gmail_mailbox import GmailMailbox
+from .gmail_mailbox import GmailMailbox, retry_mailbox_read
 
 GMAIL_ATTACHMENT_LIMIT = 25_000_000
 GOOGLE_API_TIMEOUT_SECONDS = 30
@@ -272,7 +272,7 @@ class Gmail(GmailMailbox):
     def get_account_email(self) -> str:
         """Return the provider-confirmed account for this client, not saved metadata."""
         if not getattr(self, "_account_email", None):
-            profile = self._get_service().users().getProfile(userId='me').execute()
+            profile = retry_mailbox_read(lambda: self._get_service().users().getProfile(userId='me').execute())
             value = profile.get('emailAddress')
             if not isinstance(value, str) or not value.strip():
                 raise ValueError("Gmail did not return an account identity")

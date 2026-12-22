@@ -208,3 +208,25 @@ Notification settings are round controls, not task evidence. Native-task input
 checks accept legacy config digests with or without `notify`, including old
 model/language digest variants, while still rejecting changes to task content.
 Doctor reports incomplete setup when the selected sender or target is absent.
+
+## Recovering an interrupted catchup
+
+A Codex workspace lookup can fail before the worker starts. REM keeps that task
+pending, waits five minutes and retries it once if the overnight schedule still
+allows the stage. A second outage leaves the same task pending. After connectivity
+returns, use `co rem exec` to resume the round. A new `co rem catchup` allocates
+another simulated night. A failed Gmail read gets one transport retry. Authorization
+denials still require attention.
+
+Translation workers receive the selected Markdown and preservation rules without
+notebook memory or past reports. A turn takes up to eight pages and targets 6,000
+characters of source prose. An indivisible section can exceed this target.
+Each validated section can be reused, but a page appears translated only when all
+sections are current. A driven batch with partial success can retry missed pages
+once within its budget. The summary distinguishes waiting pages from a reached
+translation limit.
+
+A WeChat batch can use the remaining space for the oldest messages from the next
+contact. Each contact retains a separate cursor. The WeChat count measures newly
+saved message IDs. Session summaries count coding sessions, while WeChat updates
+appear on the corresponding people pages.

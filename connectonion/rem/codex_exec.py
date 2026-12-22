@@ -299,6 +299,10 @@ def _run_locked(root, run, lock_fd):
         elif outcome == "completed" and terminal.get("partial_reason"):
             outcome = "partial"
             receipt["reason"] = terminal["partial_reason"]
+        elif (outcome == 'completed' and terminal.get('outcome') == 'task' and cursor.get('pending')
+              and not any(event['type'] == 'rem.submitted' for event in events)):
+            outcome = 'partial'
+            receipt['reason'] = 'The worker received a task but did not submit it. The task remains pending.'
         nothing = _produced_nothing(events) if outcome == 'completed' else ''
         if nothing:
             # Exit 0 says Codex ended cleanly, not that the turn did anything (11-16:
