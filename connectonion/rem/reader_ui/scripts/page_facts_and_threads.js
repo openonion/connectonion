@@ -1281,6 +1281,9 @@ function sourceSummary(r, src) {
   const context = id ? all[id] || (/^(gmail|outlook|imap):[^:]+:./.test(id) ? all[id.split(":").slice(0, 2).join(":")] : null) : null;
   const rest = (id ? src.text.slice(src.text.indexOf(id) + id.length) : src.text).replace(/^\s*[—–-]\s*/, "");
   const written = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rest)?.[1] || "";
+  // At Public only a WeChat source is its channel and its date: the note beside its id can repeat the name or the message.
+  if ((id.startsWith("wechat:") || context?.source === "wechat") && publicClosing()) return { n: src.n, id, kind: sourceKind(id, context),
+    title: t("WeChat"), who: "", channel: "", day: context?.time ? calendarDay(context.time) : written, unnamed: true };
   // The note is a source's own words: its date is the row's date, not "observed ." left behind (rc34 hunt), and a
   // [personal]/[sensitive] mark on the line is never printed as text.
   const note = rest.replace(/[\[［]#?(?:personal|sensitive|private)[\]］]/gi, "").replace(/\b(?:observed|seen|written)\s+\d{4}-\d{2}-\d{2}\b/gi, "")
@@ -1333,7 +1336,7 @@ function sourceRow(r, s) {
   const li = el("li", { id: "src-" + s.n.toLowerCase(), class: "src-row", "data-kind": s.kind, title: s.id || "" }, [chip,
     title, el("span", { class: "src-meta", text: meta }), cited]);
   const message = REM.source_context?.[s.id];
-  if (message?.source === "wechat" && message.excerpt) {
+  if (message?.source === "wechat" && message.excerpt && !s.unnamed) {
     li.classList.add("wechat-preview");
     title.replaceChildren(el("span", { class: "private-hidden-notice", text: t("WeChat") }),
       el("span", { class: "private" }, [

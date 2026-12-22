@@ -1796,6 +1796,10 @@ A place is closed when you choose **Public only**, in the menu or command palett
 or when this device restores that choice. Remote readers begin at **Cover sensitive**. A prepared shared snapshot keeps the sections already chosen for its
 reader. Open sections can still mention people in their unlabelled text.
 
+At Public only a WeChat source shows its channel and its date. REM knows a WeChat contact by your own remark for
+them or by a nickname, so that name, and any note beside the source, stays out of the source list, the citation marks
+and the source search. The other three levels show it as before. Mail sources still show their sender and subject.
+
 **How a covered passage is drawn.** At 遮住敏感 a sensitive passage is frosted glass, the way a chat app hides a
 spoiler: it keeps its length, its line breaks and its place, so clearing it moves nothing. What is blurred is a
 stand-in, the same shape with every letter and digit swapped for another, and the passage's own words are taken out

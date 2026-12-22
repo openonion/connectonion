@@ -1470,9 +1470,10 @@ function entrySourceWords(source) {
 function entrySourceRow(r, source, refs) {
   const origin = safeHref(r.path, "../" + (/originating page:\s*([\w./-]+\.md)/.exec(source.text)?.[1] || "")), words = entrySourceWords(source);
   const backs = (refs.get(source.n) || []).map(id => el("a", { class: "entry-back", href: href(r) + "&h=" + id, "aria-label": entryT("Back to where the text cites this"), text: "↩" }));
-  return el("li", { ...(source.n ? { id: "src-" + source.n.toLowerCase() } : {}), title: source.text }, [el("span", { class: "entry-n", text: source.n || "·" }),
+  const id = sourceId(source.text, source.plain), written = id.startsWith("wechat:") && publicClosing() ? id : source.text;
+  return el("li", { ...(source.n ? { id: "src-" + source.n.toLowerCase() } : {}), title: written }, [el("span", { class: "entry-n", text: source.n || "·" }),
     el("span", { class: "entry-what" }, [origin && byPath(decodeURIComponent(origin.href.slice(3))) ? el("a", { href: origin.href, text: words }) : words, ...backs]),
-    el("code", { class: "entry-id", text: source.text })]);
+    el("code", { class: "entry-id", text: written })]);
 }
 // Sources once, last: one list for every section, each row in words, back-links to the marks that cite it.
 function entrySources(r, model, refs) {

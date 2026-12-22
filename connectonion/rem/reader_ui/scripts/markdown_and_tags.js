@@ -396,7 +396,9 @@ function chipLabel(r, n) {
   const when = day ? fmtDate(day) : "";
   // A link is named by its site ("duckduckgo.com, Nov 17"), never "Https".
   if (isWebSource(id)) return [webSource(id, context).site, when].filter(Boolean).join(", ");
-  const label = [context && sourceSender(context), sourceChannel(kind), when].filter(Boolean);
+  // REM knows a WeChat contact by the owner's remark or a nickname. Public only is for showing the reader to someone else.
+  const unnamed = kind === "wechat" && publicClosing();
+  const label = [context && !unnamed && sourceSender(context), sourceChannel(kind), when].filter(Boolean);
   return label.join(", ") || t("source {n}", { n });
 }
 function citationDate(r, n) {
@@ -425,7 +427,8 @@ function citeChip(n, from, showDescription = true, visibleLabel = false, ns = [n
     return !text || (id && !(REM.source_context || {})[id]);
   });
   const when = citationDate(r, n), full = when === t("source {n}", { n }) ? when : chipLabel(r, n);
-  const subject = context?.subject || REM.conversations?.[context?.thread]?.subject;
+  const unnamed = /^wechat/.test(context?.source || "") && publicClosing();  // a chat's subject is who it is with
+  const subject = unnamed ? "" : context?.subject || REM.conversations?.[context?.thread]?.subject;
   // The chip's title and aria-label are the reader's words (#3410: "Source: …" in a Chinese reader).
   const tip = t("Source: {label}", { label }) + (subject ? t(", subject “{subject}”", { subject }) : "")
     + (missing ? t(", original not in this snapshot") : "") + (ns.length > 1 ? t(", {n} sources for this line", { n: ns.length }) : "");

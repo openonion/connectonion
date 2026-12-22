@@ -72,6 +72,8 @@ function setPrivacy(level, { save = true, redraw: again = true, started = false 
   privacyStarted = scope === "passages" || started;
   applyPrivacyClasses();
   const isPublic = privacyLevel === "public";
+  // The source card is outside the page that is drawn again, so one left open would keep the names it was built with.
+  if (publicClosing() && !closedBefore && typeof closeEvidence === "function") closeEvidence();
   if (save) readerStorage("co-rem-privacy", privacyScope());
   renderPrivacyControl();
   renderDisplayMenu();

@@ -63,7 +63,9 @@ function sectionBody(r, s) {
     if (list.length) {
       return el("div", { class: "block-sources" }, [el("ol", {}, list.map(src => {
         const id = sourceId(src.text, src.plain);
-        const rest = id ? src.text.replace(id, "").replace(/^\s*[—–-]\s*/, "") : src.text;
+        const summary = id.startsWith("wechat:") ? sourceSummary(r, src) : null;
+        const rest = summary?.unnamed ? (summary.day ? fmtDate(summary.day) : "")
+          : id ? src.text.replace(id, "").replace(/^\s*[—–-]\s*/, "") : src.text;
         const chip = el("span", { html: citeChip(src.n, r.path) }).firstChild;
         chip.classList.add("n", "source-open");
         return el("li", { id: "src-" + src.n.toLowerCase() }, [chip,
