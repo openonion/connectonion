@@ -1311,7 +1311,10 @@ if (typeof lastPass === "function") {
     const items = runs.reduce((n, run) => n + (Number(run.items) || 0), 0);
     const claims = runs.flatMap(run => Array.isArray(run.claim_changes) ? run.claim_changes : [])
       .filter(claim => byPath(claim.record) && (claim.sources || []).length && !sameClaim(claim.before || "", claim.after || ""));
-    return { latest, windowStart, isLastNight, localDate: endDay, runs, changed, runChanged, stampChanged, sources, failed, items, claims };
+    // At Public only a page in a closed place is a number, here as in its own place.
+    const shown = r => !publicClosedRecord(r), closed = changed.filter(publicClosedRecord).length;
+    return { latest, windowStart, isLastNight, localDate: endDay, runs, changed: changed.filter(shown), runChanged: runChanged.filter(shown),
+      stampChanged: stampChanged.filter(shown), closed, sources, failed, items, claims: claims.filter(claim => shown(byPath(claim.record))) };
   };
 }
 if (typeof updatedMarker === "function") {

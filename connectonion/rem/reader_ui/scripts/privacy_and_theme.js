@@ -13,7 +13,8 @@ Object.assign(UI.zh, { "Show all": "全部显示", "Cover sensitive": "遮敏感
   "Hides labelled passages and closes private notebook sections for screen sharing.": "隐藏标注段落并关闭私人分类，适合共享屏幕。",
   "Sensitive · tap to show": "敏感 · 点一下显示", "Cover again": "重新遮住", "A sensitive item (covered)": "一件敏感的事（已遮住，在「显示」里选全部显示可看）", "Sensitive": "敏感", "Personal passage": "私人", "All": "全部", "Covered": "遮敏感", "Public": "公开", "Display": "显示", "Language": "语言", "1 passage hidden": "1 处已隐藏", "{n} passages hidden": "{n} 处已隐藏",
   "Not shown at Public only": "只看公开时不显示", "This page is about your own people, work or machines, and nothing on it is marked public.": "这一页讲的是你自己的人、事或机器，上面没有标成公开的内容。",
-  "{n} waiting on you": "{n} 件等你处理", "{n} open items": "{n} 件待处理", "{n} people": "{n} 位人物", "{n} keys": "{n} 把钥匙", "{n} devices": "{n} 台设备", "{n} sessions": "{n} 个会话", "{n} questions": "{n} 个问题" });
+  "{n} waiting on you": "{n} 件等你处理", "{n} open items": "{n} 件待处理", "{n} people": "{n} 位人物", "{n} keys": "{n} 把钥匙", "{n} devices": "{n} 台设备", "{n} sessions": "{n} 个会话", "{n} questions": "{n} 个问题",
+  "1 changed page is in a section that is closed at Public only.": "另有 1 页改动在只看公开时关闭的栏目里。", "{n} changed pages are in sections that are closed at Public only.": "另有 {n} 页改动在只看公开时关闭的栏目里。" });
 const PRIVACY_WORDS = { all: ["Show all", "Personal and sensitive passages are shown."],
   cover: ["Cover sensitive", "Sensitive passages are covered until tapped. Bot chats hide all labelled lines."],
   passages: ["Hide labelled passages", "Personal and sensitive passages are hidden. Notebook sections stay visible."],
@@ -54,6 +55,10 @@ function publicClosedPlace({ record, category, query, view, reviews } = {}) {
 function publicClosedRecord(r) { return publicClosing() && (r?.category === "agenda" || !!PUBLIC_CLOSED[r?.category]); }
 function publicClosedCount(place) {
   return place === "reviews" ? (REM.reviews || []).length : place === "today" ? threadCounts().mine : place === "open" ? threadCounts().open : inCategory(place).length;
+}
+// The changed pages a list leaves out at Public only, as a number.
+function closedPagesLine(n) {
+  return t(n === 1 ? "1 changed page is in a section that is closed at Public only." : "{n} changed pages are in sections that are closed at Public only.", { n });
 }
 // What a closed place draws: its name, why, how many, and the one tap back to this computer's level.
 function publicGate(place, isRecord) {

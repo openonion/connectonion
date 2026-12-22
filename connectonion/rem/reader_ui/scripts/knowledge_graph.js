@@ -1471,7 +1471,7 @@ function entrySourceWords(source) {
 function entrySourceRow(r, source, refs) {
   const origin = safeHref(r.path, "../" + (/originating page:\s*([\w./-]+\.md)/.exec(source.text)?.[1] || "")), words = entrySourceWords(source);
   const backs = (refs.get(source.n) || []).map(id => el("a", { class: "entry-back", href: href(r) + "&h=" + id, "aria-label": entryT("Back to where the text cites this"), text: "↩" }));
-  const id = sourceId(source.text, source.plain), written = sourceUnnamed(id, REM.source_context?.[id]) ? id.split(":").slice(0, 2).join(":") : source.text;
+  const id = sourceId(source.text, source.plain), written = sourceUnnamed(id, REM.source_context?.[id]) ? words : source.text;
   return el("li", { ...(source.n ? { id: "src-" + source.n.toLowerCase() } : {}), title: written }, [el("span", { class: "entry-n", text: source.n || "·" }),
     el("span", { class: "entry-what" }, [origin && byPath(decodeURIComponent(origin.href.slice(3))) ? el("a", { href: origin.href, text: words }) : words, ...backs]),
     el("code", { class: "entry-id", text: written })]);

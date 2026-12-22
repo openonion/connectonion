@@ -1,9 +1,9 @@
 """Both privacy buttons name the level that was chosen, and 只看公开 is safe to show someone (#4008, #4006).
 
 隐藏标注内容 and 只看公开 share one internal level. The button read that level, so it said 只看公开 while People was
-still open. At 只看公开 a WeChat or mail source is its channel and its date, in the row, in the mark's label and in the source
+still open. At 只看公开 a chat or mail source is its channel and its date, in the row, in the mark's label and in the source
 search. A place that is closed stays closed from every side: a day's page by address or by search, the questions page,
-the pages connected to a person, and the command palette. Everything here is invented.
+the pages connected to a person, the command palette, last night's changes and REM's own runs. Everything here is invented.
 """
 import json
 import re
@@ -16,9 +16,9 @@ from connectonion.rem.reader_template import read_part
 
 SCRIPTS = {name: read_part(f"scripts/{name}.js") for name in (
     "privacy_and_theme", "i18n_and_boot", "markdown_and_tags", "page_facts_and_threads", "record_and_search", "knowledge_graph",
-    "router_evidence_palette")}
+    "router_evidence_palette", "rail_and_settings", "orgs_skills_sessions", "waiting_and_desk", "people_and_keys")}
 NAMED = {
-    "privacy_and_theme": ["publicClosing", "publicClosedPlace", "publicClosedRecord", "privacyScope", "renderPrivacyControl"],
+    "privacy_and_theme": ["publicClosing", "publicClosedPlace", "publicClosedRecord", "privacyScope", "closedPagesLine", "renderPrivacyControl"],
     "i18n_and_boot": ["renderDisplayMenu"],
     "markdown_and_tags": ["sourceChannel", "sourceSender", "sourceUnnamed", "chipLabel", "citeChip", "citationId", "isWebSource"],
     "page_facts_and_threads": ["sourceId", "sourceKind", "sourceSummary", "sourceRow", "sourcesBlock", "sortSources"],
@@ -33,6 +33,7 @@ class Node {
     this.tag = tag; this.attrs = { ...attrs }; this.children = []; this.dataset = { kind: attrs['data-kind'] };
     this.classList = { add: () => {}, contains: () => false }; this.hidden = false; this.append(...children);
   }
+  appendChild(node) { this.append(node); return node; }
   append(...nodes) { this.children.push(...nodes.filter(node => node !== null && node !== undefined && node !== '')); }
   replaceChildren(...nodes) { this.children = []; delete this.attrs.text; this.append(...nodes); }
   setAttribute(name, value) { this.attrs[name] = value; }
@@ -52,11 +53,13 @@ const fmtDate = day => day, fmtTime = fmtDate, calendarDate = fmtDate, calendarD
 const sourceIdentity = context => sourceSender(context), sourceLabel = id => id, openEvidence = () => {};
 const SOURCE_KINDS = ['mail', 'session', 'file', 'other'], SOURCE_FIRST = 10, SOURCE_FILTER_AT = 1;
 const SOURCES = [{ n: '1', text: 'wechat:000000000001 — 2026-12-20 Tangerine studio visit' }, { n: '2', text: 'gmail:abc123:quillon-lease.pdf — 2026-12-19 Persimmon draft' },
-  { n: '3', text: 'wechat:000000000003 — 2026-12-18 Marmalade asked for the keys' }];
+  { n: '3', text: 'wechat:000000000003 — 2026-12-18 Marmalade asked for the keys' },
+  { n: '4', text: 'whatsapp:61400000000@s.whatsapp.net/AB12 — 2026-12-17 Clementine sent the plan' }];
 const sourceList = () => SOURCES, citationSource = (r, n) => SOURCES.find(s => s.n === n)?.text || '';
-const citationDate = (r, n) => ({ 1: '2026-12-20', 2: '2026-12-19', 3: '2026-12-18' })[n];
+const citationDate = (r, n) => ({ 1: '2026-12-20', 2: '2026-12-19', 3: '2026-12-18', 4: '2026-12-17' })[n];
 const REM = { records: [], conversations: { chat: { subject: 'Zephyrine (kiln)' } }, source_context: {
   'wechat:000000000001': { source: 'wechat', sender: 'Zephyrine', thread: 'chat', time: '2026-12-20T03:00:00Z', excerpt: 'Meet at the kiln.' },
+  'whatsapp:61400000000@s.whatsapp.net/AB12': { source: 'whatsapp', sender: 'Isolde', subject: '61400000000@s.whatsapp.net', time: '2026-12-17T03:00:00Z', excerpt: 'Plan attached.' },
   'gmail:abc123:quillon-lease.pdf': { source: 'attachment', sender: 'Quillon', subject: 'Harbour maps', time: '2026-12-19T03:00:00Z', excerpt: 'Maps attached.' } } };
 let privacyLevel = 'cover', privacyStarted = false;
 const choose = scope => { privacyLevel = scope === 'passages' ? 'public' : scope; privacyStarted = scope === 'passages'; };
@@ -98,7 +101,8 @@ SOURCE_VIEW = """
       entry: SOURCES.map(source => entrySourceRow(page, source, new Map()).everything) };
   };
 """
-PRIVATE = ("Zephyrine", "Tangerine", "Marmalade", "Meet at the kiln", "Quillon", "Harbour maps", "Persimmon", "Maps attached")
+PRIVATE = ("Zephyrine", "Tangerine", "Marmalade", "Meet at the kiln", "Quillon", "Harbour maps", "Persimmon", "Maps attached",
+           "Isolde", "61400000000", "Clementine")
 
 
 def test_public_only_shows_a_message_source_as_its_channel_and_date():
@@ -111,6 +115,8 @@ def test_public_only_shows_a_message_source_as_its_channel_and_date():
     assert "WeChat" in seen["rows"][2] and "2026-12-18" in seen["rows"][2]
     assert "wechat" in seen["search"][0] and "2026-12-20" in seen["search"][0]
     assert 'aria-label="Source: Gmail, 2026-12-19"' in seen["marks"][1]
+    assert 'aria-label="Source: WhatsApp, 2026-12-17"' in seen["marks"][3] and "whatsapp" in seen["search"][3]
+    assert "WhatsApp" in seen["rows"][3] and "WhatsApp" in seen["entry"][3] and "2026-12-17" in seen["entry"][3]
     assert "Gmail" in seen["rows"][1] and "2026-12-19" in seen["rows"][1] and "gmail" in seen["search"][1]
 
 
@@ -119,6 +125,7 @@ def test_the_other_levels_still_name_the_sender_and_search_the_note(scope):
     seen = _run(SOURCE_VIEW + f"console.log(JSON.stringify(view('{scope}')));")
     assert "Source: Zephyrine, WeChat, 2026-12-20" in seen["marks"][0] and "Zephyrine" in seen["rows"][0]
     assert "tangerine" in seen["search"][0] and "marmalade" in seen["search"][2]
+    assert "Isolde" in seen["marks"][3] and "clementine" in seen["search"][3]
     assert "Quillon" in seen["marks"][1] and "Harbour maps" in seen["marks"][1] and "quillon" in seen["search"][1]
 
 
@@ -195,3 +202,73 @@ def test_pages_connected_to_a_name_leave_out_closed_places():
     for title in ("Zephyrine", "24 December", "Persimmon", "Loft"):
         assert title not in project and title in project_before
     assert "Zephyrine Marlow" in person_before and "Harbour" in person_before
+
+
+# The page as it is drawn: a later script replaces lastPass and the Memory changes view, so those are what is run here.
+CHANGES = PLACES + """
+  const pageOf = path => PAGES.find(record => record.path === path) || null;
+  byPath = pageOf;
+  const HOUR = 3600e3, STAMP = /updated [^\\n]*/, FAILED = /^failed/, clockNow = () => Date.parse('2026-12-22T08:00:00Z');
+  const runTime = run => Date.parse(run.started_at), sourceName = String, byActivity = () => 0, sameClaim = () => false;
+  const localNightDay = ms => new Date(ms).toISOString().slice(0, 10), pageName = record => record?.title || '', num = String;
+  const localDatesIn = node => node, sectionHead = title => el('h2', { text: title }), emptyState = text => el('p', { text }), label = t, singular = t;
+  const row = record => el('li', { text: record.title }), claimValue = (claim, record, after) => el('span', { text: after ? claim.after : claim.before });
+  const refusalReason = t, runTraceOf = run => run.report ? el('pre', { text: run.report }) : null;
+  let first = false, RUNS = [];
+  const passRuns = () => RUNS, firstBuild = () => first;
+  let lastPass = () => null, taskView = () => {};
+  const say = (record, before, after) => ({ record, field: 'Status', kind: 'revised', before, after, sources: ['1'] });
+  const PERSON_RUN = { started_at: '2026-12-22T01:00:00Z', outcome: 'completed', phase: 'maintain', items: 3, changed: ['people/zephyrine.md'],
+    claim_changes: [say('people/zephyrine.md', 'Moving house', 'Moved to the coast')], refusals: [{ record: 'people/zephyrine.md', errors: ['Quote about the divorce'] }],
+    report: 'Zephyrine wrote about the coast' };
+  const PROJECT_RUN = { started_at: '2026-12-22T02:00:00Z', outcome: 'completed', phase: 'maintain', items: 1, changed: ['projects/harbour.md'],
+    claim_changes: [say('projects/harbour.md', 'Planned', 'Under way')] };
+  OTHERS[4].text = 'updated 2026-12-22';  // a device page with only a new date stamp
+  PAGES.forEach(record => { record.text ||= ''; });
+  REM.policy_changes = { policies: [{ page: 'people/zephyrine.md', flows_by_itself: ['the coast'], waits_for_you: [], waits_for_others: [] },
+    { page: 'projects/harbour.md', flows_by_itself: ['the opening day'], waits_for_you: [], waits_for_others: [] }], projects: [] };
+"""
+
+
+def _changes(script):
+    def block(part, start):
+        return re.search(rf"^{re.escape(start)}\n.*?^\}}", SCRIPTS[part], re.S | re.M)[0]
+
+    def function(part, name):
+        return re.search(rf"^function {name}\(.*?^\}}", SCRIPTS[part], re.S | re.M)[0]
+    live = [block("rail_and_settings", 'if (typeof lastPass === "function") {'), function("rail_and_settings", "changeCard"),
+            function("waiting_and_desk", "policyChanges"), block("orgs_skills_sessions", 'if (typeof taskView === "function") {'),
+            function("people_and_keys", "pageLink"), function("people_and_keys", "unwritten"), function("people_and_keys", "runItem")]
+    return _run(CHANGES + "const runTrace = runTraceOf;\n" + "\n".join(live) + """
+      const draw = (scope, runs) => {
+        choose(scope); RUNS = runs;
+        buttons.main = el('main');
+        buttons.main.appendChild = node => buttons.main.append(node);
+        taskView('changes');
+        return buttons.main.everything;
+      };
+    """ + script)
+
+
+def test_memory_changes_leaves_out_pages_of_closed_places():
+    public, cover = _changes("console.log(JSON.stringify(['public', 'cover'].map(scope => draw(scope, [PERSON_RUN, PROJECT_RUN]))));")
+    for words in ("Zephyrine", "Moved to the coast", "Moving house", "Loft machine", "the coast"):
+        assert words not in public and words in cover, words
+    for words in ("Harbour", "Under way", "Planned", "the opening day"):
+        assert words in public and words in cover, words
+    assert "2 changed pages are in sections that are closed at Public only." in public and "closed at Public only" not in cover
+
+
+def test_a_night_that_only_changed_closed_places_says_so_and_not_that_nothing_changed():
+    person, nothing = _changes("OTHERS[4].text = ''; console.log(JSON.stringify([[PERSON_RUN], [{ ...PROJECT_RUN, changed: [], claim_changes: [] }]]"
+                               ".map(runs => draw('public', runs))));")
+    assert "1 changed page is in a section that is closed at Public only." in person and "No page content changed" not in person
+    assert "No page content changed last night" in nothing
+
+
+def test_a_run_names_no_page_of_a_closed_place_at_public_only():
+    public, cover, project = _changes("""console.log(JSON.stringify([['public', PERSON_RUN], ['cover', PERSON_RUN], ['public', PROJECT_RUN]]
+      .map(([scope, run]) => { choose(scope); return runItem(run).everything; })));""")
+    for words in ("Zephyrine", "zephyrine", "divorce", "coast"):
+        assert words not in public and words in cover, words
+    assert "Harbour" in project and "maintain" in public

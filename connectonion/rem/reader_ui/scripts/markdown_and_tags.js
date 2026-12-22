@@ -388,9 +388,10 @@ function sourceSender(context) {
   return /\/|\.md/i.test(name) ? "" : name.split(/\s+/)[0];
 }
 // Public only is for showing the reader to someone else (#4006). A message source is then its channel and its date: REM knows a
-// WeChat contact by the owner's own remark or a nickname, and a mail's sender and subject say as much.
+// WeChat contact by the owner's own remark or a nickname, a WhatsApp or Lark id can hold a phone number or an account, and a
+// mail's sender and subject say as much.
 function sourceUnnamed(id, context) {
-  return publicClosing() && (/^(?:wechat|gmail|outlook|imap):/.test(id || "") || /^(?:wechat|gmail|outlook|imap|attachment)$/.test(context?.source || ""));
+  return publicClosing() && (/^(?:wechat|whatsapp|lark|feishu|gmail|outlook|imap):/.test(id || "") || /^(?:wechat|whatsapp|lark|feishu|gmail|outlook|imap|attachment)$/.test(context?.source || ""));
 }
 function chipLabel(r, n) {
   const text = citationSource(r, n), id = citationId(r, n);
