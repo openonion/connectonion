@@ -132,7 +132,7 @@ NEXT = {
     "co audit": HANDLER,              # names --review, or the rerun after a fix           # ends with the --help pointer itself
     "co copy": HANDLER,               # "co copy --list" after a copy; --list ends with usage
     "co create": HANDLER,             # "co deploy" after the resources block
-    "co deploy": HANDLER,             # cloud: "co status"; --to: the journalctl line
+    "co deploy": HANDLER,             # no --to: "co server add"; --to: the journalctl line
     "co host": HANDLER,               # runs until stopped; agent.py's banner is the output, or exits by raise
     "co doctor": HANDLER,             # "run 'co auth'" only when not authenticated
     "co benchmark list": HANDLER,     # empty: the schema and "check"; else "check <first invalid>"
@@ -142,7 +142,7 @@ NEXT = {
     "co eval legacy": HANDLER,        # the older evals print their own tip (LEGACY_EVAL_TIP in main.py)
     "co fetch": HANDLER,              # the page is the output; a cross-site redirect names "co fetch <target>"
     "co search": HANDLER,             # "co fetch <first result>"; a failure names "--engine ddg"
-    "co init": HANDLER,               # global: "co init ./"; project: "co deploy"
+    "co init": HANDLER,               # global: "co init ./"; project: "co deploy --to <server>"
     "co keys": HANDLER,               # "co keys --reveal" / "co status" / "co keys --ssh --write"
     "co proxy": HANDLER,              # every verb ends with a co proxy command; exits by raise
     "co remote-browser": HANDLER,     # prints the remote's next_actions; exits by raise

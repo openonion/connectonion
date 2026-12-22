@@ -68,6 +68,13 @@ shows them when you expect to finish. Without it, two minutes of silence is
 enough for another agent to take your tab — which is wrong when you are waiting
 on a slow page or a human.
 
+When a task needs several tabs, give them all the same `--for`: they share one tab
+group in the window, and one command closes them:
+
+```bash
+co browser tab close --for "scrape pricing" --who alice
+```
+
 When delegating browser work to subagents, write each subagent's tab name into its
 prompt — parallel agents share the one logged-in browser through separate tabs.
 
