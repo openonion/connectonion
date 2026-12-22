@@ -1533,8 +1533,7 @@ function renderLangProgress() {
 function renderDisplayMenu() {
   const button = document.getElementById("display-menu");
   if (!button) return;
-  const [word] = PRIVACY_WORDS[privacyLevel];
-  const [, description] = PRIVACY_WORDS[privacyScope()];
+  const [word, description] = PRIVACY_WORDS[privacyScope()];
   button.textContent = t(word);
   button.title = t(description);
   button.setAttribute("aria-label", t("Display") + " · " + t(word));
