@@ -54,18 +54,16 @@ def own_words(body: str) -> str:
 
 def sent_mail(root: Path, addresses: list[str]) -> list[str]:
     path = state_path(root, "rem.db")
-    from .store_messages import has_message_index
-    if not addresses or not has_message_index(path, required={"sender", "body_path"}):
+    from .store_messages import archived_message, has_message_index
+    if not addresses or not has_message_index(path, required={"sender", "source"}):
         return []
     mine = {address.casefold() for address in addresses}
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    rows = db.execute("select sender, body_path from messages where body_path is not null").fetchall()
+    rows = db.execute("select id, source, sender from messages where source in ('gmail', 'outlook')").fetchall()
     db.close()
-    bodies = []
-    for sender, body_path in rows:
-        if (sender or "").casefold() in mine and (file := state_path(root, body_path)).is_file():
-            bodies.append(own_words(str(json.loads(file.read_text(encoding="utf-8")).get("body") or "")))
-    return bodies
+    saved = (archived_message(root, {"id": key, "source": source}) for key, source, sender in rows
+             if (sender or "").casefold() in mine)
+    return [own_words(mail["body"]) for mail in saved if mail]
 
 
 def typed(root: Path) -> list[str]:

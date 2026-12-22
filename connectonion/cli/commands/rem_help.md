@@ -734,13 +734,14 @@ Back:     co rem --help
 ## co rem show
 
 ```
-Print one page as Markdown. Read-only.
+Print one page as Markdown, or one saved mail. Read-only.
 
-Usage:    co rem show PAGE | NAME
+Usage:    co rem show PAGE | NAME | MAIL
 Example:  co rem show people/greta-holloway-324b6af6e8.md
           co rem show me   (your own page)
           co rem show "Greta Holloway"   (a person's name, alias or email)
           co rem show harbour   (a project folder name or page title)
+          co rem show gmail:0f9be4c12a55   (a mail as a page cites it)
 Inputs:   PAGE comes from list, search, or the Next line of investigate.
           An exact page path wins. NAME matches titles and page stems across
           people, projects, orgs and skills, and project folder names, ignoring case.
@@ -755,9 +756,10 @@ Back:     co rem --help
 ```
 Find text across pages, case-insensitive. Exact text, not meaning. No model.
 
-Usage:    co rem search TEXT [--in people|projects|orgs|skills]
+Usage:    co rem search TEXT [--in people|projects|orgs|skills] [--mail]
 Example:  co rem search "term sheet" --in people
-Next:     co rem show PAGE
+          co rem search "term sheet" --mail   (the mail REM saved, newest first, 50 at most)
+Next:     co rem show PAGE | MAIL
 Back:     co rem --help
 ```
 

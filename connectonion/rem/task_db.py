@@ -14,12 +14,9 @@ from yaml import YAMLError
 
 from . import task_records
 from .files import RemError, maintenance_lock, safe_path
+from .notebook_db import APPLICATION_ID, META, NAME, VERSION, holds, path
 
-NAME = "notebook.db"
-APPLICATION_ID = int.from_bytes(b"core", "big")
-VERSION = 1
-SCHEMA = """
-CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+SCHEMA = META + """;
 CREATE TABLE tasks (
     id TEXT PRIMARY KEY, title TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('open', 'done', 'ignored')),
@@ -44,13 +41,9 @@ CREATE TABLE changes (
 """
 
 
-def path(root: Path) -> Path:
-    return Path(root) / NAME
-
-
 def active(root: Path) -> bool:
-    file = path(root)
-    return file.exists() or file.is_symlink()
+    """Whether Tasks have moved. The file can be there without them: saved mail lives in it too."""
+    return holds(root, "tasks")
 
 
 def _json(value) -> str:
@@ -75,7 +68,8 @@ def _open(file: Path, mode: str = "ro"):
 
 def _initialize(db, origin):
     db.execute("PRAGMA foreign_keys=ON")
-    db.executescript(f"PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={VERSION};" + SCHEMA)
+    # The script leaves its transaction open: the tables and what is imported into them appear together.
+    db.executescript(f"BEGIN IMMEDIATE; PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={VERSION};" + SCHEMA)
     db.execute("INSERT INTO meta VALUES ('origin', ?)", (origin,))
 
 
@@ -262,21 +256,28 @@ def _file_tasks(root):
 
 
 def _import(root):
+    file = path(root)
+    if file.is_file():  # saved mail got here first
+        return _import_into(root, file)
     with TemporaryDirectory(prefix=".task-import-", dir=root) as folder:
         staged = Path(folder) / NAME
         staged.touch(mode=0o600)
-        try:
-            with closing(sqlite3.connect(staged)) as db, db:
-                # This origin belongs to the local notebook preview. Replication will bind origins to devices.
-                origin = f"notebook:{uuid4().hex}"
-                _initialize(db, origin)
-                for task in _file_tasks(root):
-                    _save(db, origin, task)
-                count = db.execute("SELECT count(*) FROM tasks").fetchone()[0]
-        except sqlite3.DatabaseError as error:
-            raise RemError(f"Task migration could not prepare {NAME} ({type(error).__name__}).") from None
-        os.link(staged, path(root))
+        count = _import_into(root, staged)
+        os.link(staged, file)
     return count
+
+
+def _import_into(root, file):
+    try:
+        with closing(sqlite3.connect(file)) as db, db:
+            # This origin belongs to the local notebook preview. Replication will bind origins to devices.
+            origin = f"notebook:{uuid4().hex}"
+            _initialize(db, origin)
+            for task in _file_tasks(root):
+                _save(db, origin, task)
+            return db.execute("SELECT count(*) FROM tasks").fetchone()[0]
+    except sqlite3.DatabaseError as error:
+        raise RemError(f"Task migration could not prepare {NAME} ({type(error).__name__}).") from None
 
 
 def _migration_report(root):

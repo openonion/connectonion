@@ -727,12 +727,10 @@ def _patient(call, *args, attempts: int = 5):
 def _mail_body(client, message_id: str, kind: str = "", root: Path | None = None) -> str:
     if root is not None:
         # Already kept (the first-run archive, or a background backfill): read
-        # it from disk instead of asking the provider again.
-        from .mail_archive import message_path, observed_message_path
-        for path in (message_path(root, kind, message_id), observed_message_path(root, kind, message_id)):
-            body = read_json(path, {}).get("body") if path.is_file() else None
-            if isinstance(body, str):
-                return body
+        # it here instead of asking the provider again.
+        from . import mail_store
+        if saved := mail_store.find(root, kind, message_id):
+            return saved["body"]
     with _fetch_slot(kind):
         return read_mail(partial(_patient, client.get_email_body), message_id, provider=kind, root=root)
 
@@ -1764,14 +1762,16 @@ APPEND_NOTE = ("This page was last investigated {last}. Read the new material an
                "when it answers an older thread. " + PATCH_NOTE + "\n"
                "Date the new finding. Quote the speaker's exact words for an ask, offer, term, refusal or decision.\n"
                "- Older threads and attachments the new material continues are in the notebook's own archive: "
-               "mail under {archive}/mail/messages (search with rg -il for the subject line, the thread or the "
-               "sender) and attachments under {archive}/attachments. Read what the new mail points to there "
+               "mail with `{search}` (words from the subject, the body or the sender; `show` with the source it "
+               "prints gives the whole mail) and attachments under {archive}/attachments. Read what the new mail points to there "
                "before writing that a thread has no earlier ask or no reply.\n"
                "- If nothing in the new material changes the page, answer NO CHANGE.")
 
 
 def append_note(root: Path, last) -> str:
-    return APPEND_NOTE.format(last=last.isoformat() if last else "before", archive=root / ".state")
+    from .mail_store import search_command
+    return APPEND_NOTE.format(last=last.isoformat() if last else "before", archive=root / ".state",
+                              search=search_command(root))
 
 
 def _quote_counts(page: str) -> tuple[int, int]:

@@ -196,10 +196,6 @@ def _inputs(root, task, directory, *, handler):
             paths.add(book.path(item["record"]))
         if str(item.get("source", "")).startswith("reflection:"):
             paths.add(state_path(root, "reflections/" + item["source"].split(":", 1)[1] + ".json"))
-        if item.get("_mail_id"):
-            from .mail_archive import message_path, observed_message_path
-            provider = item["source"].partition(":")[0]
-            paths.update((message_path(root, provider, item["_mail_id"]), observed_message_path(root, provider, item["_mail_id"])))
         for key in ("file", "originals"):
             path = Path(item[key]) if item.get(key) else None
             if path and path.is_file():

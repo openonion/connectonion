@@ -2397,6 +2397,9 @@ def make_rem_app(factory):
                                     "name. Run `co rem init --name \"Your Name\"`")
                 category = page.split("/")[0]
             elif not record.endswith(".md"):
+                from ...rem.mail_store import cited, written_out
+                if mail := cited(root, record):
+                    return written_out(mail), ["list"]
                 page = _resolve_page(Notebook(root), record)
                 category = page.split("/")[0]
             from ...rem.merge import resolve
@@ -2407,9 +2410,14 @@ def make_rem_app(factory):
     @rem.command("search", cls=V("co rem search"))
     def search_records(ctx: typer.Context, query: str = typer.Argument(...),
                        within: str = typer.Option("", "--in"),
-                       old_type: str = typer.Option("", "--type")):
+                       old_type: str = typer.Option("", "--type"),
+                       mail: bool = typer.Option(False, "--mail")):
         from ...rem.files import Notebook
         def operation(root):
+            if mail:
+                from ...rem.mail_store import search
+                found = search(root, query)
+                return found, ["show", found[0]["source"]] if found else ["list"]
             found = Notebook(root).search(query, within or old_type)
             return found, ["show", found[0]["record"]] if found else ["list"]
         _handle(ctx, operation, ["list"])
