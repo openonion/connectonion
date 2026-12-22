@@ -1859,6 +1859,15 @@ class BrowserAutomation:
         if not self.page:
             return "Browser not open"
 
+        focused = self._focused_element()
+        if not focused.get("is_editable", False):
+            return (
+                "Refused to type: the focused element is not editable, so the text would go "
+                "nowhere or somewhere unintended. Click the field you mean, then type; or use "
+                "type_text_by_selector, which clicks and types in one step.\n"
+                + json.dumps(focused, ensure_ascii=False, sort_keys=True)
+            )
+
         humanize.type_text(self.page, text, human)
 
         return f"""Typed: '{text}'
