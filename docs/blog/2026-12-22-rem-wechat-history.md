@@ -1,9 +1,9 @@
-# What came after “three o’clock”?
+# When a WeChat quote arrives alone
 
-Six rows said “WeChat message.” The same name and date appeared on several of them. To find a particular reply, I had to open one row after another.
+A reader opened a saved quote and saw one message. There were six in our test conversation. The first request had succeeded, but the second one, for the surrounding messages, had hit a temporary outage. Nothing on the screen explained the gap.
 
-Showing the first line solved half the problem. Opening the right message still left me at the end of a five-message excerpt. Had we stopped talking there, or had the reader stopped showing the conversation?
+REM now keeps the quote in view and shows the connection state in the conversation header. It retries the same read while the panel is open. Closing the panel cancels the read. If access to more messages is restricted, REM says so and stops.
 
-REM now opens at the cited message and lets you scroll in either direction through saved messages. The first request asks SQLite for at most twelve messages on either side. A timestamp alone is a poor bookmark. We gave eight messages the same time in a test and used the message ID to keep their order stable across page boundaries.
+We also tried scrolling to the end, then immediately back to the beginning during a retry. The reader checks which edge is visible when the request finishes. Earlier messages can arrive above the line you are reading without making you scroll again.
 
-A saved conversation can still have gaps. The reader labels it as saved messages and keeps an old quote alone when it cannot verify the conversation. Seeing an unrelated reply from another group would be worse than seeing one message.
+[See the interrupted and restored conversations](../acceptance/rem-history-recovery/README.md)
