@@ -3044,3 +3044,95 @@ def test_settle_waits_for_a_brief_maintenance_write(trial):
     assert locked.wait(5)
     assert native.settle(trial, task["id"])["stage"] == "claim-audit"
     writer.join()
+
+
+def test_translation_context_and_repair_are_batch_specific(trial):
+    _three_waiting(trial, {f'notes/{n}.md': f'# {n}\n\n## Notes\nRead the notes.\n' for n in range(3)})
+    state_path(trial, 'memory.md').write_text('Unrelated personal detail')
+    task = native.next_task(trial)
+    assert 'Unrelated personal detail' not in task['instructions']
+    assert 'memory.md' not in task['instructions']
+    assert native.submit(trial, task['id'])['outcome'] == 'refused'
+    fix = native.next_task(trial, own=True)['instructions']
+    assert 'already written' not in fix
+    for n in range(1, 4):
+        assert f'translations/p{n}.md' in fix.partition('## Reference')[0]
+    assert task['submit'] in fix
+
+
+def test_partial_driven_translation_reoffers_only_failed_pages_once(trial):
+    _three_waiting(trial, {f'notes/{n}.md': f'# {n}\n\n## Notes\nRead the notes.\n' for n in range(3)})
+    task = native.next_task(trial, in_round=True)
+    pages = read_json(Path(task['material']) / 'task.json', {})['task']['pages']
+    for expected in (3, 2):
+        assert len(pages) == expected
+        Path(pages[0]['candidate']).write_text(pages[0]['prose'].replace('Read the notes.', '阅读笔记。'))
+        assert native.submit(trial, task['id'])['outcome'] == 'accepted'
+        task = native.next_task(trial, in_round=True)
+        if expected == 3:
+            retry = read_json(Path(task['material']) / 'task.json', {})['task']['pages']
+            assert {p['record'] for p in retry} == {p['record'] for p in pages[1:]}
+            pages = retry
+    assert task.get('stage') != 'translate'
+
+
+def test_long_translation_resumes_by_section_and_counts_only_complete_pages(trial, monkeypatch):
+    from connectonion.rem import translate
+    monkeypatch.setattr(translate, 'BATCH_CHARS', 75)
+    original = '# Person\n\n## Notes\nRead these notes in full.\n\n## History\nRead these longer notes in full.\n'
+    record = 'notes/first.md'
+    _three_waiting(trial, {record: original})
+    outputs = []
+    for complete in (False, True):
+        task = native.next_task(trial, in_round=True)
+        page, = read_json(Path(task['material']) / 'task.json', {})['task']['pages']
+        outputs.append(page['prose'])
+        Path(page['candidate']).write_text(page['prose'].replace('Read', '阅读'))
+        assert native.submit(trial, task['id'])['outcome'] == 'accepted'
+        assert read_json(state_path(trial, 'round.json'), {})['translated'] == int(complete)
+        assert translate.cached(trial, record, 'zh') == (original.replace('Read', '阅读') if complete else None)
+    assert 'History' not in outputs[0] and 'Notes' not in outputs[1]
+
+
+def test_driven_claim_audit_receipt_tracks_the_selected_worker(trial, monkeypatch):
+    from connectonion.rem import inquiry
+    original = inquiry.stage_config
+    def routed(root, config, stage):
+        value = original(root, config, stage)
+        return dict(value, model='gpt-6.3-astra') if stage == 'claim-audit' else value
+    monkeypatch.setattr(inquiry, 'stage_config', routed)
+    record, source = _feedback(trial)
+    task = native.next_task(trial, in_round=True)
+    _candidate(trial, task, record, source)
+    audit = native.submit(trial, task['id'])
+    assert audit['stage'] == 'claim-audit'
+    receipt, = [row for row in service.run_logs(trial) if row.get('native_step') == 'claim-audit']
+    assert receipt['model'] == 'gpt-6.3-astra'
+
+
+def test_resumed_legacy_translation_bounds_manifest_without_losing_pages(trial, monkeypatch):
+    from connectonion.rem import translate
+    records = _three_waiting(trial, {f'notes/{n}.md': f'# {n}\n\n## Notes\nRead the notes.\n' for n in range(3)})
+    task = native.next_task(trial, in_round=True)
+    path = Path(task['material']) / 'task.json'
+    saved = read_json(path, {})
+    for page in saved['task']['pages']:
+        page.pop('partial')
+    write_json(path, saved)
+    monkeypatch.setattr(translate, 'BATCH_CHARS', 38)
+    resumed = native.next_task(trial, in_round=True, own=True)
+    assert resumed['id'] == task['id']
+    page, = read_json(path, {})['task']['pages']
+    Path(page['candidate']).write_text(page['prose'].replace('Read the notes.', '阅读笔记。'))
+    assert native.submit(trial, task['id'])['outcome'] == 'accepted'
+    assert set(translate.backlog(trial, 'zh')) == set(records) - {page['record']}
+
+
+def test_translation_cli_names_all_outputs_at_first_and_on_refusal(trial):
+    _three_waiting(trial, {f'notes/{n}.md': f'# {n}\n\n## Notes\nRead the notes.\n' for n in range(2)})
+    args = ['rem', '--root', str(trial)]
+    start = CliRunner().invoke(app, [*args, 'next'])
+    assert 'translations/p2.md' in start.output
+    task, = native.pending(trial)
+    refused = CliRunner().invoke(app, [*args, 'submit', task['id']])
+    assert 'translations/p2.md' in refused.output.partition('Edit:')[2]

@@ -690,3 +690,12 @@ def test_manual_wechat_maintenance_holds_only_each_contacts_own_originals(tmp_pa
         held = refusals.refused_for(tmp_path, record)
         assert held["material"] == [expected]
         assert held["sources"] == [expected["source"]]
+
+
+def test_wechat_fills_remaining_space_without_advancing_unread_rows(monkeypatch):
+    rows = [_row(n, 'a' if n == 1 else 'b', str(n)) for n in range(1, 7)]
+    _streams(monkeypatch, rows)
+    first = chat.collect_chat(_sub(['*']), {}, 4, 100000, max_chats=2)
+    second = chat.collect_chat(_sub(['*']), first.progress, 4, 100000, max_chats=2)
+    assert [len(first.items), len(second.items)] == [4, 2]
+    assert [i['text'] for i in first.items + second.items] == list('123456')
