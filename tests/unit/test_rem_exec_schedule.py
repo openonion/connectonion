@@ -584,3 +584,76 @@ def test_turn_publishes_readable_remote_generation_without_a_local_open(tmp_path
     # Reading the remote shell requests any missing details through the normal cache path.
     reader.cached_page(tmp_path, reader.REMOTE_PAGE)
     assert 'You owe Fern a review' in reader.page_record(tmp_path, 'people/fern.md')['record']['text']
+
+
+@pytest.mark.parametrize("message, category", [
+    ("stream disconnected before completion: private-marker", "connection"),
+    ("You have hit your usage limit. private-marker", "usage_limit"),
+    ("Authentication failed: private-marker", "authentication"),
+    ("private-marker", "unknown"),
+])
+def test_terminal_runner_failure_survives_cleanup(tmp_path, monkeypatch, message, category):
+    import json
+    from rich.text import Text
+    from connectonion.cli.commands import rem_status
+    from connectonion.rem import codex_exec, tidy, service
+    from connectonion.rem.config import prepare
+    prepare(tmp_path)
+
+    monkeypatch.setattr(codex_exec, "read_config", lambda root: default_config())
+    monkeypatch.setattr(codex_exec, "exec_command", lambda *a, **kw: ["fake", "exec"])
+
+    def fail(*args, stdout, **kwargs):
+        print('stderr with private-marker', file=stdout)
+        print('{"type":"item.completed","item":{"type":"error","message":"Authentication failed"}}', file=stdout)
+        print(json.dumps({"type": "turn.failed", "error": {"message": message}}), file=stdout)
+        print("not JSON", file=stdout)
+        return CompletedProcess(args, 1)
+
+    assert codex_exec.run_turn(tmp_path, run=fail) == "failed"
+    receipt = read_json(state_path(tmp_path, "last-turn.json"), {})
+    log = Path(receipt["log"])
+    permanent = log.with_suffix(".json")
+    assert "private-marker" not in permanent.read_text()
+    assert receipt["runner_failure"] == category
+    assert receipt["reason"]
+    assert permanent.is_file()
+
+    def status():
+        return Text.from_markup(rem_status.card(tmp_path, service.status(tmp_path), lambda args: "co rem")).plain
+
+    assert str(log) in status()
+    os.utime(log, (1, 1))
+    tidy._turn_scratch(tmp_path)
+    assert not log.exists()
+    shown = status()
+    assert str(log) not in shown and str(permanent) in shown
+    assert receipt["reason"] in shown
+
+
+def test_runner_warning_is_not_an_exit_diagnosis(tmp_path):
+    from connectonion.rem.codex_exec import _runner_failure
+    log = tmp_path / "turn.jsonl"
+    assert _runner_failure(log) == ("unknown", "")
+    log.write_text('{"type":"turn.failed","error":{"message":"usage limit"}}\n'
+                   '{"type":"turn.started"}\n'
+                   '{"type":"item.completed","item":{"type":"error","message":"connection reset"}}\n'
+                   'stderr login failed\n{"type":"turn.failed","error":')
+    assert _runner_failure(log) == ("unknown", "")
+
+
+def test_preparation_failure_takes_precedence_over_runner_error(tmp_path, monkeypatch):
+    from connectonion.rem import codex_exec
+    monkeypatch.setattr(codex_exec, "read_config", lambda root: default_config())
+    monkeypatch.setattr(codex_exec, "exec_command", lambda *a, **kw: ["fake", "exec"])
+
+    def fail(*args, stdout, env, **kwargs):
+        monkeypatch.setenv("CO_REM_TURN_ID", env["CO_REM_TURN_ID"])
+        codex_exec.record_preparation(tmp_path, error=TimeoutError("deadline in preparation"))
+        print('{"type":"turn.failed","error":{"message":"usage limit"}}', file=stdout)
+        return CompletedProcess(args, 1)
+
+    assert codex_exec.run_turn(tmp_path, run=fail) == "failed"
+    receipt = read_json(state_path(tmp_path, "last-turn.json"), {})
+    assert "runner_failure" not in receipt
+    assert receipt["reason"] == "deadline in preparation"
