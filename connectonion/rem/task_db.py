@@ -1,11 +1,13 @@
 """Opt-in Task storage in the authoritative notebook database (#3662)."""
 
 from contextlib import closing, contextmanager
+from datetime import datetime
 import hashlib
 import json
 import logging
 import os
 import re
+import shlex
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -51,32 +53,63 @@ def path(root: Path) -> Path:
 
 
 def active(root: Path) -> bool:
-    file = path(root)
-    if file.exists() or file.is_symlink():
+    """Whether Tasks live in the database. A lost database stops here, before anyone reads the old files (#4026)."""
+    if _present(root):
         return True
-    # Older notebooks have generated copies but no marker. Never replay
-    # their pre-migration tasks/ directory as current user decisions.
-    marker = file.parent / MARKER
-    if marker.exists() or marker.is_symlink() or _has_copies(file.parent):
-        raise RemError(f"Restore the original {NAME} or a checked backup before running "
-                       "`co rem task verify`. The old Task files may be out of date.")
+    marker = Path(root) / MARKER
+    # Notebooks that moved before the marker existed still have their generated copies.
+    if marker.exists() or marker.is_symlink() or _has_copies(root):
+        raise RemError(_how_to_restore(root))
     return False
 
 
+def _present(root):
+    file = path(root)
+    return file.exists() or file.is_symlink()
+
+
 def _has_copies(root: Path) -> bool:
-    folder = root / "markdown" / "tasks"
+    folder = Path(root) / "markdown" / "tasks"
     if folder.parent.is_symlink() or folder.is_symlink() or not folder.is_dir():
         return False
     return any(re.fullmatch(r"t-[0-9A-Z]{26}\.md", item.name) for item in folder.iterdir())
 
 
-def _mark_sqlite(root: Path) -> None:
-    marker = root / MARKER
+def _mark_sqlite(root: Path) -> Path:
+    marker = Path(root) / MARKER
     try:
         marker.touch(mode=0o600, exist_ok=False)
     except FileExistsError:
         if marker.is_symlink() or not marker.is_file():
             raise RemError(f"Expected a regular {MARKER} file inside the notebook.") from None
+    return marker
+
+
+def _last_backup(root):
+    """The newest backup taken of this notebook, if it is still where it was written."""
+    marker = Path(root) / MARKER
+    name = marker.read_text(encoding="utf-8").strip() if marker.is_file() and not marker.is_symlink() else ""
+    if not name or not Path(name).is_file():
+        return None
+    with open(name, "rb") as file:
+        head = file.read(72)
+    return Path(name) if head.startswith(b"SQLite format 3") and head[68:] == b"core" else None
+
+
+def _how_to_restore(root):
+    root, saved = Path(root).resolve(), _last_backup(root)
+    lines = [f"{NAME} is missing from {root}. REM stopped here because the old files in tasks/ are out of date "
+             f"and would bring finished tasks back. Put the original {NAME} back if you have it."]
+    if saved:
+        copy, quote = ("copy", '"{}"'.format) if os.name == "nt" else ("cp", shlex.quote)
+        day = datetime.fromtimestamp(saved.stat().st_mtime).date()
+        lines.append(f"Or restore the newest backup, from {day}: {copy} {quote(str(saved))} {quote(str(path(root)))}")
+    if _has_copies(root):
+        lines.append("Or rebuild it from the read-only copies in markdown/tasks, which are usually the most recent: "
+                     "`co rem task migrate --sqlite` shows how many tasks come back, and --write does it.")
+    elif not saved:
+        lines.append(f"With no backup, delete {MARKER} in that folder to start again from the old files.")
+    return "\n".join(lines)
 
 
 def _json(value) -> str:
@@ -267,7 +300,8 @@ def save_many(root: Path, tasks) -> None:
 
 
 def _file_tasks(root):
-    directory = Path(root) / "tasks"
+    # Copies exist only once Tasks have moved, and they are newer than the files the move left behind.
+    directory = Path(root) / ("markdown/tasks" if _has_copies(root) else "tasks")
     if directory.is_symlink():
         raise RemError("The tasks folder must be inside the notebook before it can be migrated.")
     for record in sorted(directory.glob("t-*.md")):
@@ -308,8 +342,13 @@ def _import(root):
     return count
 
 
+def _imports(root):
+    """There is no database, and importing is right: a first move, or a rebuild from the copies."""
+    return not _present(root) and (_has_copies(root) or not active(root))
+
+
 def _migration_report(root):
-    if active(root):
+    if not _imports(root):
         with _open(path(root)) as db:
             db.execute("SELECT 1 FROM tasks LIMIT 1")
         return {"active": True, "imported": 0, "would_import": 0}
@@ -321,7 +360,7 @@ def migrate(root: Path, *, write=False) -> dict:
     if not write:
         return _migration_report(root)
     with maintenance_lock(root):
-        if active(root):
+        if not _imports(root):
             report = _migration_report(root)
             with _open(path(root), "rw") as db:
                 db.execute("INSERT OR IGNORE INTO meta SELECT 'markdown:' || id, id FROM tasks")
@@ -395,4 +434,5 @@ def backup(root: Path, destination: Path) -> dict:
             db.backup(copy)
             _check(copy)
         os.link(staged, destination)
+    _mark_sqlite(root).write_text(f"{destination}\n", encoding="utf-8")  # so a lost database can name it
     return {"backup": str(destination)}

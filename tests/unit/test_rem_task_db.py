@@ -73,25 +73,32 @@ def test_failed_write_rolls_back_event_projection_and_journal(tmp_path):
     assert task_db.verify(root)["changes"] == 4
 
 
-@pytest.mark.parametrize("missing", ["marker", "copies"])
-def test_missing_database_never_reopens_a_completed_task(tmp_path, missing):
+def _answered_then_lost(tmp_path):
+    """A task answered and finished after the move, in a notebook whose database then went missing (#4026)."""
     root = tmp_path / "note"
     task_id = task_with_context(root)
     task_db.migrate(root, write=True)
     tasks.append(root, task_id, "owner", "answer", at=LATER, q="q1")
     tasks.append(root, task_id, "owner", "done", at=LATER)
+    return root, task_id, task_db.path(root).rename(tmp_path / "saved.db")
+
+
+@pytest.mark.parametrize("missing", ["marker", "copies"])
+def test_missing_database_never_reopens_a_completed_task(tmp_path, missing):
+    root, task_id, saved = _answered_then_lost(tmp_path)
     original = root / "tasks" / f"{task_id}.md"
     old = original.read_bytes()
     if missing == "marker":  # A notebook migrated before markers were introduced.
         (root / ".tasks-sqlite").unlink(missing_ok=True)
     else:
         (root / "markdown" / "tasks" / original.name).unlink()
-    saved = task_db.path(root).rename(tmp_path / "saved.db")
 
-    for action in (lambda: tasks.read(root, task_id), lambda: tasks.listing(root),
-                   lambda: tasks.create(root, "New", at=LATER), lambda: task_db.verify(root),
-                   lambda: task_db.migrate(root), lambda: task_db.migrate(root, write=True)):
-        with pytest.raises(RemError, match="Restore.*notebook.db"):
+    actions = [lambda: tasks.read(root, task_id), lambda: tasks.listing(root),
+               lambda: tasks.create(root, "New", at=LATER), lambda: task_db.verify(root)]
+    if missing == "copies":  # nothing to rebuild from but the old files
+        actions += [lambda: task_db.migrate(root), lambda: task_db.migrate(root, write=True)]
+    for action in actions:
+        with pytest.raises(RemError, match="notebook.db is missing"):
             action()
     assert not task_db.path(root).exists()
     assert list(original.parent.iterdir()) == [original]
@@ -103,12 +110,49 @@ def test_missing_database_never_reopens_a_completed_task(tmp_path, missing):
     assert task_db.migrate(root, write=True)["imported"] == 0
 
 
-def test_missing_database_after_empty_migration(tmp_path):
+def test_a_lost_database_is_rebuilt_from_the_copies_not_the_old_files(tmp_path):
+    root, task_id, _ = _answered_then_lost(tmp_path)
+    with pytest.raises(RemError, match="co rem task migrate --sqlite"):
+        tasks.listing(root)
+    assert task_db.migrate(root) == {"active": False, "imported": 0, "would_import": 1}
+    assert task_db.migrate(root, write=True)["imported"] == 1
+    assert tasks.read(root, task_id)["status"] == "done"
+    assert task_db.verify(root) == {"tasks": 1, "changes": 6}
+
+
+def test_a_lost_database_names_the_newest_backup_and_the_command(tmp_path):
+    import shlex
+    import shutil
+    root = tmp_path / "my notes"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    for name in ("first.db", "second copy.db"):
+        task_db.backup(root, tmp_path / name)
+    task_db.path(root).unlink()
+    with pytest.raises(RemError) as stopped:
+        tasks.listing(root)
+    line, = (line for line in str(stopped.value).splitlines() if "newest backup" in line)
+    command, source, target = shlex.split(line.partition(": ")[2], posix=True)
+    assert command in ("cp", "copy") and source.endswith("second copy.db") and "first.db" not in str(stopped.value)
+    shutil.copy(source, target)
+    assert tasks.read(root, task_id)["status"] == "open"
+    assert task_db.verify(root)["changes"] == 4
+
+    task_db.path(root).unlink()
+    (tmp_path / "second copy.db").write_text("not a database")
+    with pytest.raises(RemError) as stopped:
+        tasks.listing(root)
+    assert "newest backup" not in str(stopped.value)
+
+
+def test_missing_database_after_empty_migration_says_how_to_start_again(tmp_path):
     root = tmp_path / "note"
     task_db.migrate(root, write=True)
     task_db.path(root).unlink()
-    with pytest.raises(RemError, match="Restore.*notebook.db"):
+    with pytest.raises(RemError, match="delete .tasks-sqlite"):
         task_db.migrate(root, write=True)
+    (root / ".tasks-sqlite").unlink()
+    assert tasks.listing(root) == []
 
 
 def test_concurrent_sqlite_writes_and_online_backup(tmp_path):

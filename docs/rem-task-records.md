@@ -33,9 +33,16 @@ Pages, the policy store and Today's existing inputs are outside the migration.
 Keep the hidden `.tasks-sqlite` marker with the notebook when moving it.
 If a transfer leaves out `notebook.db`, REM recognizes the marker or older
 generated Task copies and stops before reading or importing stale history.
-Restore the original database or a checked snapshot as `notebook.db` and
-run `co rem task verify` on the restored notebook. A folder containing
-only legacy files cannot be distinguished from an unmigrated notebook.
+The message names three ways back, whichever apply:
+
+- put the original `notebook.db` back
+- copy the newest backup into place, with the exact command. REM remembers
+  where `co rem task backup` last wrote one
+- run `co rem task migrate --sqlite --write`, which rebuilds the database from
+  the copies in `markdown/tasks/`, never from the older `tasks/` files
+
+Then run `co rem task verify` on the notebook. A folder containing only legacy
+files cannot be distinguished from an unmigrated notebook.
 
 ### Read-only Markdown for people and agents
 
