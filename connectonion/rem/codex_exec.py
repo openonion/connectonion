@@ -224,6 +224,19 @@ def _reap_orphan_maintenance(root):
     return []
 
 
+def _can_reconnect(root, log, last, before):
+    from .turn_failure import routing_only_attempt
+    try:
+        # Codex also creates an empty last-message file when routing fails.
+        if last.is_symlink() or (last.exists() and last.stat().st_size):
+            return False
+        if os.path.lexists(log.with_suffix('.preparation.jsonl')):
+            return False
+        return read_json(state_path(root, 'round.json'), {}) == before and routing_only_attempt(log)
+    except (RemError, OSError, ValueError):
+        return False
+
+
 def _run_locked(root, run, lock_fd):
     started = datetime.now(timezone.utc)
     directory = state_path(root, 'turns')
@@ -252,9 +265,20 @@ def _run_locked(root, run, lock_fd):
             write_json(state_path(root, 'last-turn.json'), receipt)
             # Inherit the lock so killing the launcher cannot overlap a still
             # running Codex session with the next fire.
-            result = run(command, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-                         cwd=root, pass_fds=(lock_fd,), env={**subprocess_environment(), 'CO_REM_TURN_ID': name,
-                                                              **_quota_reading()})
+            options = dict(stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+                           cwd=root, pass_fds=(lock_fd,),
+                           env={**subprocess_environment(), 'CO_REM_TURN_ID': name, **_quota_reading()})
+            deadline = time.monotonic() + TURN_SECONDS
+            result = run(command, **options)
+            output.flush()
+            if result.returncode == 1 and deadline - time.monotonic() > 5 and _can_reconnect(root, log, last, before):
+                time.sleep(5)
+                if _can_reconnect(root, log, last, before) and time.monotonic() < deadline:
+                    receipt['route_retry'] = True
+                    write_json(state_path(root, 'last-turn.json'), receipt)
+                    output.write('{"type":"rem.route_retry"}\n')
+                    output.flush()
+                    result = run(command, timeout=max(0, deadline - time.monotonic()), **options)
         cursor = read_json(state_path(root, 'round.json'), {})
         if cursor and cursor != before:
             from .schedule import calendar_round
