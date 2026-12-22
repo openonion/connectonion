@@ -22,7 +22,7 @@ from rich.text import Text
 from ...environment import configured_secret as _is_configured
 from ...backend import backend_url
 from ...credentials import account_in_token
-from ...project import project_identity, project_root
+from ...project import project_co_dir, project_identity, project_root
 from .. import style
 from .command_tips import print_tip
 from .project_cmd_lib import load_api_key
@@ -441,6 +441,25 @@ def _show_deployments(deployments):
     console.print(table)
 
 
+def _show_running_host():
+    """Where the Host running now got its invite code and model key: file names, never values.
+
+    The Credential Sources table above is this command's own view. A Host adds
+    its project's .env on top, so only the Host itself can say (#2768).
+    """
+    identity = project_identity(project_co_dir()) or {}
+    if not (Path(identity.get("source") or "") / "served_by.json").is_file():
+        return
+    from ...network.host.server import running_host
+    host = running_host(identity)
+    if not host or not host.get("settings"):
+        return
+    console.print("\n" + style.heading("Running Host"))
+    console.print(f"  {escape(str(host['name']))}: port {host['port']}, {escape(str(host['project']))}", soft_wrap=True)
+    for name, where in host["settings"].items():
+        console.print(f"  {escape(name)}: {escape(str(where))}", soft_wrap=True)
+
+
 def handle_status(reveal: bool = False):
     """Check canonical account status after redacted local diagnostics.
 
@@ -460,6 +479,7 @@ def handle_status(reveal: bool = False):
     - Warnings if balance is low
     """
     _show_credentials(reveal=reveal)
+    _show_running_host()
 
     # Load API key
     api_key = load_api_key()
