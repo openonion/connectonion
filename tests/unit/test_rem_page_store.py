@@ -1,4 +1,4 @@
-"""People pages live in notebook.db; their Markdown files are read-only copies (#3662)."""
+"""People and project pages live in notebook.db; their Markdown files are read-only copies (#3662)."""
 import logging
 import os
 import sqlite3
@@ -9,7 +9,7 @@ import pytest
 from connectonion.rem import page_store, store, task_db
 from connectonion.rem.files import Notebook, RemError, maintenance_lock, state_path
 
-ADA, LIN = "people/ada.md", "people/lin.md"
+ADA, LIN, KILN = "people/ada.md", "people/lin.md", "projects/kiln.md"
 
 
 def _settle(root):
@@ -26,7 +26,9 @@ def old(tmp_path):
     (tmp_path / ADA).write_bytes("# Ada 林\n\n- Email: ada@kiln.example\n".encode())
     (tmp_path / LIN).write_bytes(b"# Lin\r\n\r\nMet in May.\r\n")
     (tmp_path / "people/lin.policy.md").write_text("autonomy: ask\n")
-    (tmp_path / "projects/kiln.md").write_text("# Kiln\n")
+    (tmp_path / KILN).write_text("# Kiln\n")
+    (tmp_path / "orgs").mkdir()
+    (tmp_path / "orgs/kiln.md").write_text("# Kiln Pty\n")
     for index, record in enumerate((ADA, LIN)):
         os.utime(tmp_path / record, ns=(0, 1_700_000_000_000_000_000 + index))
     return tmp_path
@@ -38,13 +40,13 @@ def _files(root):
 
 def test_the_first_lock_moves_every_page_and_changes_no_file(old):
     book, files = Notebook(old), _files(old)
-    before = {record: (book.read(record), book.stamp(record)[:2]) for record in book.list("people")}
+    before = {record: (book.read(record), book.stamp(record)[:2]) for record in (ADA, LIN, KILN)}
     assert not page_store.stored(book.root, "people")
     _settle(old)
-    assert page_store.stored(book.root, "people") and not page_store.stored(book.root, "projects")
+    assert all(page_store.stored(book.root, record) for record in before) and not page_store.stored(book.root, "orgs")
     assert _files(old) == files
-    assert {record: (book.read(record), book.stamp(record)) for record in book.list("people")} == before
-    assert book.list("people") == [ADA, LIN]                       # a policy file is not a page
+    assert {record: (book.read(record), book.stamp(record)) for record in before} == before
+    assert book.list("people") == [ADA, LIN] and book.list("projects") == [KILN]   # a policy file is not a page
     assert not stat.S_IMODE((old / ADA).stat().st_mode) & 0o222    # a copy, so an editor says so
     assert stat.S_IMODE((old / "people/lin.policy.md").stat().st_mode) & 0o200
     assert not task_db.active(old)                                 # Tasks move only when asked
@@ -74,7 +76,7 @@ def test_an_edited_copy_changes_nothing_and_a_removed_one_is_written_again(old):
 def test_the_copies_can_all_be_written_again_from_the_database(old):
     _settle(old)
     files = _files(old)
-    for record in (ADA, LIN):
+    for record in (ADA, LIN, KILN):
         (old / record).unlink()
     _settle(old)
     assert _files(old) == files
@@ -184,6 +186,19 @@ def test_a_page_moves_between_the_database_and_a_file(old):
     assert not book.exists(LIN) and not (old / LIN).exists()
 
 
+def test_a_category_that_follows_later_moves_into_the_same_table(old, monkeypatch):
+    """An upgrade from the version that had moved only people."""
+    monkeypatch.setattr(page_store, "CATEGORIES", ("people",))
+    _settle(old)
+    book = Notebook(old)
+    book.write(ADA, "# Ada\n\nMoved to Leeds.\n")
+    monkeypatch.undo()
+    assert not page_store.stored(book.root, KILN) and book.read(KILN) == "# Kiln\n"
+    _settle(old)
+    assert page_store.stored(book.root, KILN) and book.list("projects") == [KILN]
+    assert "Leeds" in book.read(ADA) and book.list("people") == [ADA, LIN]
+
+
 def test_two_writes_never_share_a_time(old, monkeypatch):
     """What is built from a page compares it, so a clock that is set back must not hide a change."""
     _settle(old)
@@ -216,4 +231,4 @@ def test_the_database_is_private_and_whole(old):
     assert stat.S_IMODE((old / "notebook.db").stat().st_mode) == 0o600 or os.name == "nt"
     with sqlite3.connect(old / "notebook.db") as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-        assert db.execute("SELECT count(*) FROM pages").fetchone() == (2,)
+        assert db.execute("SELECT count(*) FROM pages").fetchone() == (3,)
