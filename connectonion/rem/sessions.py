@@ -952,7 +952,19 @@ def _summary_tags(tags: list) -> list[str]:
     return list(dict.fromkeys(filter(None, normalised)))[:6]
 
 
-def _validated_summary(value: dict, row: dict) -> tuple[dict, int]:
+def _decision_row(decision, row: dict) -> dict | None:
+    """A quoted decision beside the messages it can come from, in the shape `quote_check` reads."""
+    quote = decision.get("quote") if isinstance(decision, dict) else None
+    visible = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", quote) if isinstance(quote, str) else ""
+    if not re.search(r"[^\W_]", _plain(visible)):
+        return None
+    messages = [m for m in row["messages"] if m["time"] == decision.get("time")] or row["messages"]
+    return {"quote": quote, "line": f"“{quote}” ({decision.get('time')})", "session": row["key"],
+            "originals": {f"{m['time']} #{i}": m["text"] for i, m in enumerate(messages, 1)}}
+
+
+def _validated_summary(value: dict, row: dict, answers=()) -> tuple[dict, list[dict]]:
+    from .quote_check import correct
     title = value.get("title")
     if not isinstance(title, str) or not title.strip():
         raise runner.RunFailed("Session summary needs a title")
@@ -960,16 +972,20 @@ def _validated_summary(value: dict, row: dict) -> tuple[dict, int]:
     if (not isinstance(value.get("summary"), str)
             or any(not isinstance(value.get(name, []), list) for name in ("tags", "decisions", "followups"))):
         raise runner.RunFailed("Session summary has invalid fields")
-    decisions, dropped = [], 0
+    decisions, dropped = [], []
     for decision in value.get("decisions", []):
-        quote = decision.get("quote") if isinstance(decision, dict) else None
-        visible = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", quote) if isinstance(quote, str) else ""
-        if (re.search(r"[^\W_]", _plain(visible)) and any(
-                message["time"] == decision.get("time") and _quoted_in(quote, message["text"])
-                for message in row["messages"])):
-            decisions.append({"time": decision["time"], "quote": quote})
+        cited = _decision_row(decision, row)
+        if cited and any(message["time"] == decision.get("time") and _quoted_in(cited["quote"], message["text"])
+                         for message in row["messages"]):
+            decisions.append({"time": decision["time"], "quote": cited["quote"]})
+            continue
+        # One character off lost a decision without a word (#2836): take the message's own words instead.
+        _, refused, fixed = correct(cited["line"], [cited], answers) if cited else ("", [], [])
+        if fixed and fixed[0]["now"]:
+            decisions.append({"time": fixed[0]["source"].split(" ")[0], "quote": fixed[0]["now"]})
         else:
-            dropped += 1
+            dropped.append({"session": row["key"], "quote": str((cited or {}).get("quote") or "")[:300],
+                            "reason": (refused[0]["reason"] if refused else "") or "not in what the owner typed"})
     outcome = value.get("outcome")
     return {"key": row["key"], "turns": row["turns"], "title": title, "summary": value["summary"],
             "tags": _summary_tags(value.get("tags", [])),
@@ -987,11 +1003,21 @@ def _summary_batch(root: Path, rows: list[dict], settings: dict, run) -> dict:
         with tempfile.TemporaryDirectory(prefix="sessions-summary-", dir=tasks) as temporary:
             task = prepare(root, rows, settings, directory=Path(temporary))
             result = run(Path(temporary), task["prompt"], settings, "abstract")
-        usage = result.get("usage") or {}
-        return check(task, result)
+            usage = result.get("usage") or {}
+            checked = check(task, result)
+            if checked["unmatched"]:
+                from .quote_check import judge
+                try:
+                    answers, more = judge(checked["unmatched"], settings, Path(temporary),
+                                          lambda workdir, prompt, config, _: run(workdir, prompt, config, "abstract"))
+                except runner.RunFailed as error:  # the summaries are paid for and stand without these quotes
+                    answers, more = [], error.usage or {}
+                usage = {key: usage.get(key, 0) + more.get(key, 0) for key in usage.keys() | more.keys()}
+                checked = check(task, {**result, "usage": usage}, answers)
+        return checked
     except (runner.RunFailed, json.JSONDecodeError) as error:
         return {"summaries": [], "usage": (error.usage if isinstance(error, runner.RunFailed) else None) or usage,
-                "dropped_quotes": 0, "error": str(error)}
+                "dropped_quotes": 0, "dropped": [], "error": str(error)}
 
 
 def prepare(root, rows, settings, *, directory, native=False):
@@ -1004,7 +1030,7 @@ def prepare(root, rows, settings, *, directory, native=False):
     return {"rows": rows, "prompt": prompt, "candidate": str(output)}
 
 
-def check(task, result):
+def check(task, result, answers=()):
     rows = task["rows"]
     usage = result.get("usage") or {}
     reply = str(result.get("result") or "").strip()
@@ -1016,9 +1042,13 @@ def check(task, result):
             or {item["id"] for item in sessions} != {f"s{i}" for i in range(1, len(rows) + 1)}):
         raise runner.RunFailed("Session summary reply is missing ids")
     by_id = {item["id"]: item for item in sessions}
-    validated = [_validated_summary(by_id[f"s{i}"], row) for i, row in enumerate(rows, 1)]
+    validated = [_validated_summary(by_id[f"s{i}"], row, answers) for i, row in enumerate(rows, 1)]
+    dropped = [entry for _, entries in validated for entry in entries]
+    lost = {(entry["session"], entry["quote"]) for entry in dropped if entry["quote"]}
+    unmatched = [cited for i, row in enumerate(rows, 1) for decision in by_id[f"s{i}"].get("decisions", [])
+                 if (cited := _decision_row(decision, row)) and (row["key"], cited["quote"][:300]) in lost]
     return {"summaries": [saved for saved, _ in validated], "usage": usage,
-            "dropped_quotes": sum(dropped for _, dropped in validated)}
+            "dropped_quotes": len(dropped), "dropped": dropped, "unmatched": unmatched}
 
 
 def _summary_run(root: Path, settings: dict) -> tuple[dict, Path]:
@@ -1107,6 +1137,8 @@ def summarise_sessions(root: Path, *, limit: int = 40, batch: int = 8, run=None,
                 record["changed"] += promote_summaries(root, plan)
                 record.setdefault("added_lines", {}).update(additions)
             record.update(items=record["items"] + len(chosen), usage=dict(report["usage"]), batches=report["batches"])
+            if result["dropped"]:
+                record.setdefault("quotes", {"corrected": [], "dropped": []})["dropped"] += result["dropped"]
             if result.get("error"):
                 record.setdefault("errors", []).append(result["error"])
             write_json(path, record)

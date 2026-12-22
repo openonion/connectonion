@@ -2099,8 +2099,8 @@ def unverified_quotes(root: Path, record: str, text: str, items: list[dict]) -> 
                      for quote in quotes('“' + error.split('“', 1)[1]))
 
 
-def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str]:
-    """Quotes that are not, word for word, in any source their line cites.
+def misquotes(root: Path, record: str, text: str, items: list[dict]) -> list[dict]:
+    """Each quote that is not, word for word, in any source its line cites: quote, line, originals by source id.
 
     Only a quote whose cited originals are all here and complete is judged;
     one resting on an unavailable or truncated original is left to the claim audit.
@@ -2111,14 +2111,19 @@ def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str
     head, _, sources = prose(text).partition('\n## Sources\n')
     numbers = dict(SOURCE.findall('\n' + sources))
     originals = cited_texts(root, text, items)
-    errors = []
+    found = []
     for line in head.splitlines():
         cited = [numbers[n] for n in CITATION.findall(line) if n in numbers]
         checkable = cited and all(originals.get(source, ('', False))[1] for source in cited)
         for quote in QUOTE.findall(line) if checkable else ():
             if not any(_quoted_in(quote, originals[source][0]) for source in cited):
-                errors.append(f'Quote is not in its cited source: “{quote[:120]}”')
-    return errors
+                found.append({'quote': quote, 'line': line,
+                              'originals': {source: originals[source][0] for source in dict.fromkeys(cited)}})
+    return found
+
+
+def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str]:
+    return [f'Quote is not in its cited source: “{row["quote"][:120]}”' for row in misquotes(root, record, text, items)]
 
 
 def _claim_key(text: str) -> str:

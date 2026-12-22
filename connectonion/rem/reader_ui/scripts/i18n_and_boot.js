@@ -1397,6 +1397,7 @@ const UI = {
     "Missing section: {detail}": "缺少章节：{detail}",
     "Section must occur once: {detail}": "章节应仅出现一次：{detail}",
     "Duplicate section: {detail}": "重复章节：{detail}",
+    "Repair lost what its source supports: {detail}": "修改时丢掉了来源支持的内容：{detail}",
     "Quote is not in its cited source: {detail}": "引用来源中没有这段原话：{detail}",
     "Fact without a citation: {detail}; cite the message it came from, or write Unknown": "事实缺少引用：{detail}；请引用原消息，或填写 Unknown",
     "Cited file needs a hash or exact Git commit in a mapped repository: {detail}": "引用文件须有哈希值或映射仓库中的确切 Git 提交：{detail}",
