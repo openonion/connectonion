@@ -30,6 +30,13 @@ as Gmail device discovery write there too. The original `tasks/*.md`
 files remain as the pre-import snapshot. These commands cover Tasks.
 Pages, the policy store and Today's existing inputs are outside the migration.
 
+Keep the hidden `.tasks-sqlite` marker with the notebook when moving it.
+If a transfer leaves out `notebook.db`, REM recognizes the marker or older
+generated Task copies and stops before reading or importing stale history.
+Restore the original database or a checked snapshot as `notebook.db` and
+run `co rem task verify` on the restored notebook. A folder containing
+only legacy files cannot be distinguished from an unmigrated notebook.
+
 ### Read-only Markdown for people and agents
 
 The SQLite preview reserves `markdown/tasks/<id>.md` inside the notebook
