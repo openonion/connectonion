@@ -1279,6 +1279,10 @@ function sourceSummary(r, src) {
   // An attachment's id is its mail's id plus the file name; the mail carries the subject and sender.
   const id = sourceId(src.text, src.plain), all = REM.source_context || {};
   const context = id ? all[id] || (/^(gmail|outlook|imap):[^:]+:./.test(id) ? all[id.split(":").slice(0, 2).join(":")] : null) : null;
+  // A note next to a WeChat id may itself repeat the message or name the sender.
+  if (privacyLevel === "public" && (id.startsWith("wechat:") || context?.source === "wechat")) {
+    return { n: src.n, id, kind: "other", title: t("WeChat"), who: "", channel: "", day: "", publicWechat: true };
+  }
   const rest = (id ? src.text.slice(src.text.indexOf(id) + id.length) : src.text).replace(/^\s*[—–-]\s*/, "");
   const written = /\b(\d{4}-\d{2}-\d{2})\b/.exec(rest)?.[1] || "";
   // The note is a source's own words: its date is the row's date, not "observed ." left behind (rc34 hunt), and a
@@ -1332,16 +1336,29 @@ function sourceRow(r, s) {
   title.onclick = () => openEvidence(r, s.n, title, { fromList: true });
   const li = el("li", { id: "src-" + s.n.toLowerCase(), class: "src-row", "data-kind": s.kind, title: s.id || "" }, [chip,
     title, el("span", { class: "src-meta", text: meta }), cited]);
-  const message = REM.source_context?.[s.id];
-  if (message?.source === "wechat" && message.excerpt) {
+  li.search = [s.title, s.who, s.channel, s.id, meta].join(" ").toLowerCase();
+  if (s.publicWechat) {
+    privacyRemoved = true;
+    li.removeAttribute("title");
+    li.search = s.title.toLowerCase();
+    return li;
+  }
+  // Late originals must keep the same button, focus target and position in the list.
+  li.showWechat = (id, message) => {
+    if (id !== s.id || message?.source !== "wechat" || !message.excerpt) return;
     li.classList.add("wechat-preview");
+    chip.classList.remove("missing");
+    chip.title = t("Source: {label}", { label: t("WeChat") });
+    chip.setAttribute("aria-label", chip.title);
+    cited.hidden = true;
     title.replaceChildren(el("span", { class: "private-hidden-notice", text: t("WeChat") }),
       el("span", { class: "private" }, [
         el("small", { text: [sourceChannel("wechat"), sourceSender(message), message.time && fmtTime(message.time)].filter(Boolean).join(" · ") }),
         el("span", { text: message.excerpt.slice(0, 200) })]));
-    li.querySelector(".src-meta").remove();
-  }
-  li.search = [s.title, s.who, s.channel, s.id, meta].join(" ").toLowerCase();
+    li.querySelector(".src-meta")?.remove();
+    li.search = [s.title, s.id, t("WeChat"), sourceSender(message)].join(" ").toLowerCase();
+  };
+  li.showWechat(s.id, REM.source_context?.[s.id]);
   return li;
 }
 // The page's sources as a full-width band: kind chips, a filter above 20, the first 10 and "Show all N".

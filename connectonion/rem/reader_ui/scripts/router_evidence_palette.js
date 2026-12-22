@@ -429,8 +429,8 @@ function wechatTimeline(record, context, anchor, quote) {
     panel.scrollTop += top - Math.max(76, (panel.clientHeight - selected.offsetHeight) / 2);
   }
   let started = false, pending = false, before = false, after = false;
-  async function load(side = "") {
-    if (!visible() || pending || !verified || !REM.live) return;
+  function load(side = "") {
+    if (!visible() || pending || !verified || !liveHere() || !/^https?:$/.test(location.protocol)) return;
     pending = true;
     const query = new URLSearchParams({ id: anchor, view: "wechat" });
     const initialScroll = panel.scrollTop;
@@ -439,12 +439,20 @@ function wechatTimeline(record, context, anchor, quote) {
       query.set("side", side);
       query.set("cursor", (side === "before" ? first : timeline.lastElementChild).dataset.message);
     }
-    try {
-      const response = await fetch("/rem/source?" + query, { cache: "no-store" });
-      if (!response.ok) return;
-      const page = await response.json();
-      if (!visible() || !page.messages?.length || page.messages.some(m => m.thread !== context.thread)) return;
-      if (!side && !page.messages.some(m => m.id === anchor)) return;
+    // Keep the saved bubbles and use the existing sticky heading while reconnecting.
+    const status = panel.querySelector(".evidence-top span"), heading = status.textContent;
+    status.setAttribute("role", "status");
+    readRetained(status, query, (reply, page) => {
+      if (!reply.ok || !Array.isArray(page?.messages) || !page.messages.length ||
+          page.messages.some(m => m?.thread !== context.thread || typeof m.excerpt !== "string") ||
+          (!side && !page.messages.some(m => m.id === anchor))) {
+        panel.onscroll = null;
+        status.textContent = t([401, 403].includes(reply.status)
+          ? "Access to more messages is restricted." : "More messages are unavailable.");
+        return;
+      }
+      pending = false;
+      status.textContent = heading;
       const rows = page.messages.map(m => bubble(m.id, m));
       if (side !== "after") before = page.before;
       if (side !== "before") after = page.after;
@@ -462,18 +470,19 @@ function wechatTimeline(record, context, anchor, quote) {
         if (same) panel.scrollTop += same.getBoundingClientRect().top - offset;
         else center();
       }
-    } catch {
-      // The cached citation stays readable if the Host goes away.
-    } finally { pending = false; }
+      // A fast swipe can reach the opposite edge while this page is retrying.
+      if (side) checkEdge();
+    }, visible);
+  }
+  function checkEdge() {
+    if (before && panel.scrollTop < 140) load("before");
+    else if (after && panel.scrollHeight - panel.clientHeight - panel.scrollTop < 140) load("after");
   }
   timeline.activate = () => {
     center();
     if (!visible() || started) return;
     started = true;
-    panel.onscroll = () => {
-      if (before && panel.scrollTop < 140) load("before");
-      else if (after && panel.scrollHeight - panel.clientHeight - panel.scrollTop < 140) load("after");
-    };
+    panel.onscroll = checkEdge;
     load();
   };
   return timeline;
@@ -541,11 +550,15 @@ function sourceIdentity(context) {
 function openEvidence(r, number, trigger, { fromList = false, missing = false, refresh = false } = {}) {
   const source = sourceList(r).find(item => item.n.toLowerCase() === number.toLowerCase()) || { n: number.toUpperCase(), text: "" };
   // From the Sources list there is no line of the page to quote: the card is the source alone (#3134).
-  const context = (REM.source_context || {})[sourceId(source.text, source.plain)], line = fromList ? { text: "", numbers: [] } : evidenceLine(trigger);
+  const sourceKey = sourceId(source.text, source.plain);
+  const saved = REM.source_context?.[sourceKey];
+  const chat = sourceKey?.startsWith("wechat:") || saved?.source === "wechat";
+  const hiddenChat = chat && privacyLevel === "public";
+  const context = hiddenChat ? null : saved;
+  const line = fromList ? { text: "", numbers: [] } : evidenceLine(trigger);
   const numbers = line.numbers.length ? line.numbers : [source.n];
   const excerpt = context?.excerpt || "", span = supportingSpan(line.text, excerpt);
-  const panel = evidencePanel(), sourceKey = sourceId(source.text, source.plain);
-  const chat = sourceKey?.startsWith("wechat:") || context?.source === "wechat";
+  const panel = evidencePanel();
   const heading = chat ? (context ? (uiLanguage === "zh" ? "微信 · 已保存的消息" : "WeChat · Saved messages") : t("WeChat"))
     : fromList ? t("Source {n}", { n: source.n })
     : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length });
@@ -586,20 +599,22 @@ function openEvidence(r, number, trigger, { fromList = false, missing = false, r
     context && !/^(gmail|outlook)$/.test(context.source) ? el("p", { class: "evidence-subject", text: context.subject || REM.conversations?.[context.thread]?.subject || "" }) : null]));
   // From a line to its row in the page's source list, and back with the row's "Cited N×" (#3104).
   const band = trigger?.closest?.(".deep-sources") ? null : document.getElementById?.("sources")?.closest?.(".deep-sources");
-  if (context?.source !== "wechat" && band?.reveal && r.path === CITES.from && numbers.some(n => document.getElementById("src-" + String(n).toLowerCase()))) {
+  if (!chat && band?.reveal && r.path === CITES.from && numbers.some(n => document.getElementById("src-" + String(n).toLowerCase()))) {
     const show = el("button", { type: "button", class: "btn-action evidence-in-sources", text: t("Show in sources") });
     show.onclick = () => { closeEvidence(); band.closest("details")?.setAttribute("open", ""); band.reveal(numbers); };
     panel.appendChild(show);
   }
   const sessionSource = sourceId(source.text, source.plain);
   const session = (REM.records || []).find(record => record.category === "sessions" && record.session_messages?.some(message => message.source === sessionSource));
-  if (session && session.path !== r.path) {
+  if (!hiddenChat && session && session.path !== r.path) {
     const message = session.session_messages.find(message => message.source === sessionSource);
     const link = el("a", { class: "evidence-session-link", href: href(session) + "&h=" + message.id, text: t("Open session transcript →") });
     link.onclick = closeEvidence;
     panel.appendChild(link);
   }
-  if (context) {
+  if (hiddenChat) {
+    panel.appendChild(el("p", { class: "evidence-unavailable", text: t("Original excerpts are hidden until you show labelled passages.") }));
+  } else if (context) {
     const reveal = el("button", { class: "btn-action", type: "button", text: t("Show labelled passages") });
     reveal.onclick = () => { revealLabelled(); close.focus({ preventScroll: true }); panel.querySelector(".wechat-history")?.activate(); scrollEvidenceSpan(panel); };
     panel.appendChild(el("div", { class: "private-hidden-notice" }, [
@@ -631,11 +646,11 @@ function openEvidence(r, number, trigger, { fromList = false, missing = false, r
 }
 // A saved copy and a failed attempt mean different things. Keep recovery scoped
 // to the visible card, even when several citations share one trigger (#3987).
-function readOriginal(status, id, show) {
+function readRetained(status, query, show, visible = () => true) {
   const card = new AbortController(), reader = REM;
   let timer, attempts = 0;
   const current = () => !card.signal.aborted && reader === REM && status.isConnected &&
-    !status.closest("[hidden]") && liveHere();
+    !status.closest("[hidden]") && liveHere() && visible();
   const panel = evidencePanel();
   panel.cancelSourceRead = () => {
     clearTimeout(timer);
@@ -660,7 +675,7 @@ function readOriginal(status, id, show) {
     const timeout = setTimeout(abort, 10000);
     card.signal.addEventListener("abort", abort);
     try {
-      reply = await fetch("/rem/source?id=" + encodeURIComponent(id), { signal: request.signal, cache: "no-store" });
+      reply = await fetch("/rem/source?" + query, { signal: request.signal, cache: "no-store" });
       if (reply.ok && !reply.redirected && reply.headers.get("Content-Type")?.includes("application/json")) data = await reply.json();
     } catch {
       return recover();
@@ -670,12 +685,17 @@ function readOriginal(status, id, show) {
     }
     if (!current()) return;
     if (reply.status >= 500 || [408, 429].includes(reply.status)) return recover(reply.headers.get("Retry-After"));
+    show(reply, data);
+  }
+  queueMicrotask(load);
+}
+function readOriginal(status, id, show) {
+  readRetained(status, "id=" + encodeURIComponent(id), (reply, data) => {
     if (reply.status === 404) return show(null);
     if (reply.ok && typeof data?.excerpt === "string" && data.excerpt) return show(data);
     status.textContent = t([401, 403].includes(reply.status)
       ? "Access to this original is restricted." : "This original is unavailable.");
-  }
-  queueMicrotask(load);
+  });
 }
 function missingOriginal(r, number, trigger, options, id) {
   const parts = [];
@@ -684,7 +704,10 @@ function missingOriginal(r, number, trigger, options, id) {
   if (id && onlineReader && !options.missing) {
     const status = el("p", { class: "evidence-unavailable", role: "status", text: t("Getting the original…") });
     readOriginal(status, id, context => {
-      if (context) (REM.source_context = REM.source_context || {})[id] = context;
+      if (context) {
+        (REM.source_context = REM.source_context || {})[id] = context;
+        document.getElementById("src-" + number.toLowerCase())?.showWechat?.(id, context);
+      }
       openEvidence(r, number, trigger, { ...options, missing: !context, refresh: true });
     });
     return [status];

@@ -161,3 +161,23 @@ On the first non-shared inbox read (no known generation), the optional
 the same local or remote publication when their compact UTF-8 JSON fits in
 12 KiB. If absent, request `agenda` using the returned generation. Subsequent
 conditional reads retain their existing response shape.
+
+### Bot attachment batches
+
+The owner may include up to five nonempty files totaling at most 3,000,000
+decoded bytes. Names must be unique after Unicode canonical normalization
+and case-insensitive comparison. For example, a Mac may treat Report.txt
+and report.txt as the same file. The Host rejects the entire invalid batch
+before dispatch. It does not rename or omit a file.
+
+### Owner attachment transfer
+
+Only signed bot_session requests with a string message_cursor and message_page=true
+receive attachment_upload=1. Legacy views keep their original shape. Use REM_WORK
+bot_upload on one authenticated socket. Each request carries a new request ID,
+bot, byte offset, total UTF-8 length and a base64 part of the files JSON.
+At most 262144 bytes per part, 4020000 bytes total. Each ack returns received.
+No files are created during transfer. Closing the socket abandons its data.
+Only bot_commit with the same bot and a nonempty text submits the full batch.
+Recheck owner access on every operation and the Bot binding before dispatch.
+Do not retry a commit. Older clients can still use REM_BOT_SAY.

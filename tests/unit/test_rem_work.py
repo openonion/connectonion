@@ -188,3 +188,36 @@ def test_offline_outline_splits_spoken_transitions(monkeypatch, separator):
     result = task_outline.outline(separator.join(points))
     assert result["outlineTitle"] == points[0]
     assert len(result["outlineNotes"].splitlines()) == 3
+
+
+@pytest.mark.parametrize("names", [("Plan.txt", "plan.txt"), ("café", "cafe\u0301")])
+def test_mac_attachment_collisions(tmp_path, names):
+    files = [dict(name=name, data="YQ==") for name in names]
+    with pytest.raises(RemError):
+        work.with_files(tmp_path, "Review", json.dumps(files))
+    assert not list(tmp_path.rglob("chat-files"))
+
+
+def test_attachment_budget(tmp_path):
+    files = [dict(name="one", data=base64.b64encode(b"x" * 2999999).decode()),
+             dict(name="two", data="YWI=")]
+    with pytest.raises(RemError):
+        work.with_files(tmp_path, "Review", json.dumps(files))
+    assert not list(tmp_path.rglob("chat-files"))
+    files[-1]["data"] = "YQ=="
+    prompt = work.with_files(tmp_path, "Review", json.dumps(files))
+    assert work.display(prompt) == "Review\n📎 one\n📎 two"
+
+
+def test_interrupted_batch_is_removed(tmp_path, monkeypatch):
+    from pathlib import Path
+    original = Path.open
+    def write(path, mode="r", *args, **kwargs):
+        if path.name == "two" and mode == "xb":
+            raise OSError("no space")
+        return original(path, mode, *args, **kwargs)
+    monkeypatch.setattr(Path, "open", write)
+    with pytest.raises(OSError, match="no space"):
+        work.with_files(tmp_path, "Review", json.dumps([
+            dict(name=name, data="YQ==") for name in ("one", "two")]))
+    assert not list(next(tmp_path.rglob("chat-files")).iterdir())
