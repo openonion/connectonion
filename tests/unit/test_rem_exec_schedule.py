@@ -712,7 +712,6 @@ def test_turn_label_separates_retry_from_task_delivery():
     assert _turn_label(turn) == 'Codex retry in progress'
     assert 'still unreachable' in _turn_label(dict(turn, result='failed', failure_code='workspace_routing'))
     done = dict(turn, result='completed', exit_code=0)
-    assert 'pickup unconfirmed' in _turn_label(dict(done, reason='No co rem next was recorded in this turn'))
     assert _turn_label(dict(done, accepted=1)) == 'completed · exit 0 · retried Codex once'
 
 

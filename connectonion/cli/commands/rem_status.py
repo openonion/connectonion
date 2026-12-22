@@ -23,9 +23,7 @@ CATEGORIES = (("people", "People"), ("projects", "Projects"), ("orgs", "Organisa
 
 def _turn_label(turn: dict) -> str:
     result = turn['result']
-    if result == 'completed' and turn.get('reason') == 'No co rem next was recorded in this turn':
-        result = 'Ended · task pickup unconfirmed'
-    elif turn.get('exit_code') is not None:
+    if turn.get('exit_code') is not None:
         result += f" · exit {turn['exit_code']}"
     if not turn.get('route_retry'):
         return result
