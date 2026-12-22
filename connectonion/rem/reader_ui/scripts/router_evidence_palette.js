@@ -550,11 +550,15 @@ function sourceIdentity(context) {
 function openEvidence(r, number, trigger, { fromList = false, missing = false, refresh = false } = {}) {
   const source = sourceList(r).find(item => item.n.toLowerCase() === number.toLowerCase()) || { n: number.toUpperCase(), text: "" };
   // From the Sources list there is no line of the page to quote: the card is the source alone (#3134).
-  const context = (REM.source_context || {})[sourceId(source.text, source.plain)], line = fromList ? { text: "", numbers: [] } : evidenceLine(trigger);
+  const sourceKey = sourceId(source.text, source.plain);
+  const saved = REM.source_context?.[sourceKey];
+  const chat = sourceKey?.startsWith("wechat:") || saved?.source === "wechat";
+  const hiddenChat = chat && privacyLevel === "public";
+  const context = hiddenChat ? null : saved;
+  const line = fromList ? { text: "", numbers: [] } : evidenceLine(trigger);
   const numbers = line.numbers.length ? line.numbers : [source.n];
   const excerpt = context?.excerpt || "", span = supportingSpan(line.text, excerpt);
-  const panel = evidencePanel(), sourceKey = sourceId(source.text, source.plain);
-  const chat = sourceKey?.startsWith("wechat:") || context?.source === "wechat";
+  const panel = evidencePanel();
   const heading = chat ? (context ? (uiLanguage === "zh" ? "微信 · 已保存的消息" : "WeChat · Saved messages") : t("WeChat"))
     : fromList ? t("Source {n}", { n: source.n })
     : t("Source {n} of {m} for this line", { n: numbers.indexOf(source.n) + 1, m: numbers.length });
@@ -595,20 +599,22 @@ function openEvidence(r, number, trigger, { fromList = false, missing = false, r
     context && !/^(gmail|outlook)$/.test(context.source) ? el("p", { class: "evidence-subject", text: context.subject || REM.conversations?.[context.thread]?.subject || "" }) : null]));
   // From a line to its row in the page's source list, and back with the row's "Cited N×" (#3104).
   const band = trigger?.closest?.(".deep-sources") ? null : document.getElementById?.("sources")?.closest?.(".deep-sources");
-  if (context?.source !== "wechat" && band?.reveal && r.path === CITES.from && numbers.some(n => document.getElementById("src-" + String(n).toLowerCase()))) {
+  if (!chat && band?.reveal && r.path === CITES.from && numbers.some(n => document.getElementById("src-" + String(n).toLowerCase()))) {
     const show = el("button", { type: "button", class: "btn-action evidence-in-sources", text: t("Show in sources") });
     show.onclick = () => { closeEvidence(); band.closest("details")?.setAttribute("open", ""); band.reveal(numbers); };
     panel.appendChild(show);
   }
   const sessionSource = sourceId(source.text, source.plain);
   const session = (REM.records || []).find(record => record.category === "sessions" && record.session_messages?.some(message => message.source === sessionSource));
-  if (session && session.path !== r.path) {
+  if (!hiddenChat && session && session.path !== r.path) {
     const message = session.session_messages.find(message => message.source === sessionSource);
     const link = el("a", { class: "evidence-session-link", href: href(session) + "&h=" + message.id, text: t("Open session transcript →") });
     link.onclick = closeEvidence;
     panel.appendChild(link);
   }
-  if (context) {
+  if (hiddenChat) {
+    panel.appendChild(el("p", { class: "evidence-unavailable", text: t("Original excerpts are hidden until you show labelled passages.") }));
+  } else if (context) {
     const reveal = el("button", { class: "btn-action", type: "button", text: t("Show labelled passages") });
     reveal.onclick = () => { revealLabelled(); close.focus({ preventScroll: true }); panel.querySelector(".wechat-history")?.activate(); scrollEvidenceSpan(panel); };
     panel.appendChild(el("div", { class: "private-hidden-notice" }, [

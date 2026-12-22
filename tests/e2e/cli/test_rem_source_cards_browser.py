@@ -382,3 +382,33 @@ def test_public_wechat_filter_ignores_private_notes_and_late_replies(project_pag
         assert not row.is_visible()
     field.fill("WeChat")
     assert row.is_visible()
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_wechat_public_reopen_does_not_read_a_private_original(project_page, cached):
+    page, _ = project_page
+    title = _live_chat(page)
+    reads = []
+
+    def source(route):
+        reads.append(route.request.url)
+        route.fulfill(json={"source": "wechat", "sender": "Ada", "excerpt": "Meet at the studio."})
+
+    page.route("**/rem/source?**", source)
+    if cached:
+        title.click()
+        page.locator(".wechat-history [aria-current]").wait_for()
+        page.keyboard.press("Escape")
+    page.evaluate("setPrivacy('public',{save:false})", isolated_context=False)
+    title.click()
+    page.wait_for_timeout(300)
+    panel = page.locator("#evidence-panel")
+    assert len(reads) == int(cached)
+    assert "Meet at" not in panel.text_content()
+    assert "Ada" not in panel.text_content()
+    assert "hidden" in panel.inner_text()
+    page.keyboard.press("Escape")
+    page.evaluate("setPrivacy('all',{save:false})", isolated_context=False)
+    title.click()
+    page.locator(".wechat-history [aria-current]").wait_for(timeout=4000)
+    assert len(reads) == 1
