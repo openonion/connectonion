@@ -1205,13 +1205,13 @@ function topicLinked(r) {
 // Knowledge is the notebook's wiki (#2996): one entry per topic, the most linked first, each row showing the
 // people, organisations and projects it ties together, so the list itself says what an entry is.
 function topicList() {
-  const main = document.getElementById("main"), items = topicRecords();
+  const main = document.getElementById("main"), items = topicRecords(), notice = nightNotice();
   main.textContent = "";
   const rows = items.map(r => ({ r, linked: topicRows(r).map(row => row.n), last: r.topic?.last || "" }))
     .sort((a, b) => b.linked.length - a.linked.length || b.last.localeCompare(a.last));
-  main.appendChild(el("div", { class: "gx gx-topics" }, [knowledgeHead("entries"),
+  main.appendChild(el("div", { class: "gx gx-topics" }, [knowledgeHead("entries"), notice,
     items.length ? el("ul", { class: "gx-rows reader-sheet" }, rows.map(topicEntry))
-      : el("p", { class: "gx-quiet-line gx-filed reader-empty", text: graphT("REM files knowledge from your records on its night run.") }),
+      : notice ? null : el("p", { class: "gx-quiet-line gx-filed reader-empty", text: graphT("REM files knowledge from your records on its night run.") }),
     items.length > 0 && items.length < 3 && graphModel().linked.length
       ? el("p", { class: "gx-quiet-line" }, [el("a", { href: "#view=graph", text: graphT("Explore linked records →") })]) : null]));
 }

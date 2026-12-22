@@ -20,6 +20,11 @@ const UI = {
   // names do not fit under a picture at 11px, so the rail has a short word for each (the names stay in aria-label).
   en: { "Never mention": "Never", "More of this card": "More", "Waiting on you, in the rail": "Waiting", "Organisations, in the rail": "Orgs", "Agent sessions, in the rail": "Sessions", "Opportunities, in the rail": "Opps", "Memory changes, in the rail": "Changes" },
   zh: {
+    "The last background run did not finish.": "上次后台整理未完成。",
+    "The last background run could not connect to the workspace.": "上次后台整理未完成，未能连接工作区。",
+    "Run interrupted. Workspace still unreachable after one retry.": "后台整理中断，重试一次仍未连接。",
+    "The background run is retrying the workspace connection.": "后台正在重新连接工作区。",
+    "The last run ended. Task pickup was not confirmed.": "上次后台整理已结束，无法确认是否领取了任务。",
     "No model calls recorded": "没有记录到模型调用", "{n} run · tokens not recorded": "跑了 {n} 次 · 没有记录用量", "{n} runs · tokens not recorded": "跑了 {n} 次 · 没有记录用量", "not started yet": "还没开始",
     "Token count unavailable": "暂无 token 用量",
     "{n} tokens recorded · partial": "已记录 {n} tokens（部分）",
