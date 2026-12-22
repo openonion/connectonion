@@ -4,6 +4,17 @@
 every eligible page. Run `co rem status` to see coverage and `co rem open` to
 read it. A refused page stays visible in the run history with its retry command.
 
+If Codex cannot find the workspace before any work starts, REM waits five
+seconds and retries once within the same scheduled turn. It skips this retry
+if startup evidence is incomplete or the notebook shows progress. Check
+`co rem status` for the retry result.
+
+If the last scheduled turn failed during Codex workspace discovery, check that
+Codex can connect to the workspace. The JSON status reports
+`schedule_failure.failure_code` as `workspace_routing` for this error.
+The count covers consecutive failures, which can have different causes.
+Reading status neither replays a task nor changes the schedule.
+
 Jump to [Start here](#start-here) · [Commands](#commands) ·
 [Source controls](#source) · [Scheduling](#scheduling-and-accounting) ·
 [Reader layout](#what-the-reader-shows).
