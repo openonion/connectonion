@@ -265,8 +265,14 @@ For a historical census, `co rem init --all-history --investigate-all
 history, then forecasts every mapped person and project without a model turn
 or body archive. Yearly mail listings still split past the provider cap; a
 timeout is retried in smaller windows and any missing day is marked incomplete.
-Completed years remain in a lower-bound map if a later connection fails; the
-failed remainder is marked incomplete and a retry may still rescan it.
+The newest years are read first. If the connection fails partway, the years that
+were read are mapped, and what is left is recorded in `notebook.db` with its
+dates and the number of attempts. The first run goes on, and says which years
+are missing. Each nightly round, and `co rem catchup`, then reads on from there
+for up to two minutes per mailbox before its other work, keeping every month it
+finishes; `co rem status` shows the dates still unread. Running init again also
+reads only the missing part. A mailbox that answered nothing at all still stops
+the run, because it needs a repair rather than another night.
 The People reader also shows one-off correspondents in a separate searchable
 directory, labelled as unreviewed contacts rather than as established people.
 `--investigate-all` also enables the historical map when used alone. Without
