@@ -10,7 +10,7 @@ nothing twice.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from . import task_questions, task_records
 from .files import WRITE_WAIT_SECONDS, RemError, maintenance_lock, read_json, state_path, write_json
@@ -55,6 +55,20 @@ def _draft(root, fields):
     for key in ('from', 'bcc', 'private'):
         if saved.get(key):
             result[key] = saved[key]
+    # Only use exact dates in the deadline part of an owner field, never quoted mail.
+    due = []
+    for slot in drafts.slot_specs(result['body'] or '', []):
+        value = slot['slot'][:-1].rpartition(' — ')[2]
+        try:
+            day = date.fromisoformat(value)
+        except ValueError:
+            continue
+        if day.isoformat() == value:
+            due.append(day)
+    if due:
+        from .service import notebook_today
+        if min(due) < notebook_today(root):
+            result['past_due'] = min(due).isoformat()
     if saved.get('files'):
         result['files'] = [{k: f.get(k) for k in ('name', 'size')} for f in saved['files']]
     return saved, result
