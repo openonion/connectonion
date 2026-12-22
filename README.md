@@ -303,6 +303,7 @@ Credentials stay on your machine, in `~/.co/keys.env` or encrypted with
 `co env set … --secret`. Writes that matter preview until `--yes`, and in
 `co ai` a risky tool call waits for your approval.
 
+For enterprise internal development and FDE deployments, ConnectOnion is a new architecture that replaces both MCP and Skills, and the CLI is the gold standard: [CLI vs MCP](https://docs.connectonion.com/guides/cli-vs-mcp).
 
 </details>
 
