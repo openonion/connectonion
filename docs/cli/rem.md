@@ -1782,7 +1782,8 @@ and a button back to 遮住敏感.
 
 | Place | At 只看公开 |
 |---|---|
-| Today (and its calendar) | closed; says how many items wait on you |
+| Today, its calendar and every day's page | closed; says how many items wait on you |
+| Questions & connections | closed; says how many questions |
 | Bots and individual Bot chats | Bot names and pictures stay visible. Labelled preview lines show a placeholder. |
 | 等你处理 | closed; says how many items are open |
 | People, and every person page | closed; says how many people |
@@ -1796,9 +1797,12 @@ A place is closed when you choose **Public only**, in the menu or command palett
 or when this device restores that choice. Remote readers begin at **Cover sensitive**. A prepared shared snapshot keeps the sections already chosen for its
 reader. Open sections can still mention people in their unlabelled text.
 
-At Public only a WeChat source shows its channel and its date. REM knows a WeChat contact by your own remark for
-them or by a nickname, so that name, and any note beside the source, stays out of the source list, the citation marks
-and the source search. The other three levels show it as before. Mail sources still show their sender and subject.
+At Public only a WeChat or mail source shows its channel and its date. The sender, the subject, a file's name and any
+note beside the source stay out of the source list, the citation marks and the source search. REM knows a WeChat
+contact by your own remark for them or by a nickname, so that name counts too. The other three levels are unchanged.
+
+A closed place is closed from every side: its pages don't open from an address, and its rows don't appear in search,
+in the pages connected to a name, or in the command palette.
 
 **How a covered passage is drawn.** At 遮住敏感 a sensitive passage is frosted glass, the way a chat app hides a
 spoiler: it keeps its length, its line breaks and its place, so clearing it moves nothing. What is blurred is a
