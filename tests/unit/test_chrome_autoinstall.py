@@ -188,6 +188,26 @@ class TestAWarmDaemonWithNoBrowserStillProvisions:
         assert len(sent) == 2, "the command was not resent after provisioning"
         assert code == 0
 
+    def test_it_installs_when_the_tab_reports_the_missing_executable(self, monkeypatch):
+        """On a fresh machine `tab open` starts the daemon, so the first go_to
+        meets a warm daemon whose launch fails inside the tab. That answer
+        names the missing executable, not the launcher's advice, and it must
+        still provision (windows-e2e auto-install step, #2297)."""
+        run = _RecordingRun(returncode=0)
+        _patch_env(monkeypatch, None, run)
+        in_the_page = (
+            "go_to failed in the page: Executable doesn't exist at "
+            "D:\\fresh\\chromium_headless_shell-1228\\chrome-headless-shell.exe\n"
+            "Next: co browser -t fresh get_current_url shows where the tab is; then retry"
+        )
+        sent = self._warm_daemon(monkeypatch, [(1, in_the_page), (0, "Navigated to x")])
+
+        code = c.send("go_to https://example.com", tab="fresh")
+
+        assert run.calls == [[sys.executable, "-m", "patchright", "install", "chromium"]]
+        assert len(sent) == 2
+        assert code == 0
+
     def test_it_does_not_loop_when_the_install_does_not_help(self, monkeypatch):
         """A box where the install cannot fix it must fail, not retry forever."""
         run = _RecordingRun(returncode=0)

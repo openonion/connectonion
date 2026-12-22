@@ -628,6 +628,20 @@ def _oip_command(line: str, *, caller: str, account: str, tab, engine: str):
     )
 
 
+def _says_no_browser(payload: str) -> bool:
+    """Whether a warm daemon's answer means no browser is on disk.
+
+    A launch failure reaches the client in two shapes: the launcher's own
+    advice ("No browser is installed for this user") and, when the launch
+    happens inside a tab that `tab open` already made, the page error
+    ("go_to failed in the page: Executable doesn't exist at ...").
+    Since every page command now needs `tab open` first, the first page
+    command on a fresh machine meets a warm daemon, so both have to count.
+    """
+    return ("No browser is installed for this user" in payload
+            or "xecutable doesn't exist" in payload)
+
+
 def _ensure_browser_ready(line: str) -> bool:
     """First-run auto-install: if this command will drive a page and no browser
     exists, install one NOW — the user just runs `co browser ...` and it works.
@@ -997,7 +1011,7 @@ def _request_with_identity(
     if (
         pinned_pid is None
         and effective_engine != "onion"
-        and "No browser is installed for this user" in payload
+        and _says_no_browser(payload)
         and not _provisioned
     ):
         if _ensure_browser_ready(line):
