@@ -149,6 +149,21 @@ sign-in) when only that is installed, and spends no OpenOnion credits. A noteboo
 keeps the runner saved in its `config.yaml`; change it with
 `co rem config set runner claude-code` or `co rem config set runner antigravity`.
 
+People pages are saved in `notebook.db` too. Each one is also written to
+`people/` as a read-only Markdown file, so you, your agents and file search
+can read it as before. Until 1.9.9 those files were the pages:
+
+- The first command that updates the notebook after an upgrade moves them in,
+  compares every copy with its file, and leaves the files as they are. There is
+  nothing to run.
+- REM reads only the database. Editing a file in `people/` changes nothing, and
+  the next update of that page replaces it. A file you delete is written again.
+- A page moved back from `.state/archived/people/` becomes a page again at the
+  next update, and so does a new file.
+- If `notebook.db` is lost, the next update fills it again from these files.
+
+The other categories are still files that you can edit, and follow later.
+
 What it costs, measured: the first run writes up to 16 pages at a time. An earlier
 real notebook trial wrote 198 of 242 people, project and organisation pages in
 about 25 minutes. Init has no REM page or weekly quota cap; the scheduled daily
