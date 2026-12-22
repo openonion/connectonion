@@ -38,8 +38,8 @@ from . import engine as browser_engine
 from .browser_config import CHROME_DEFAULT_ARGS, IGNORE_DEFAULT_ARGS
 from .chrome_finder import find_system_chrome
 from .launch_policy import BrowserLaunchPolicy
-from .tab_groups import EXTENSION_ARG, TabGroups
 from .native_egress import native_egress_failure, run_native_egress_preflight
+from .tab_groups import SYSTEM_ARGS, WTF_ARGS, TabGroups, load_into_system
 
 try:
     from patchright.async_api import BrowserContext, Page, Playwright, async_playwright
@@ -670,7 +670,7 @@ class AsyncBrowserCore:
         if self._headless or self._launch_policy is not None or not (who and purpose):
             return
         if purpose != "shared main tab":
-            await self._tab_groups.add(self.browser, page, key, who, purpose)
+            await self._tab_groups.add(self.browser, page, who, purpose)
 
     async def _reclaim_idle_tabs(self, active_key: Optional[str]) -> None:
         now = time.monotonic()
@@ -720,12 +720,25 @@ class AsyncBrowserCore:
         self._network.forget(key)
         if page is None:
             return None
-        await self._tab_groups.close_children(self.browser, key)
+        await self._close_opened_by(page)
         try:
             await page.close()
         except Exception as exc:
             return f"close page failed: {_reason(exc)}"
         return None
+
+    async def _close_opened_by(self, page: Page) -> None:
+        """Close the pages a site opened from this tab, and the ones those opened.
+
+        They sit in the task's group, and once their tab is gone no session
+        drives them. One a session has taken over (switch_page) is its own.
+        """
+        driven = {id(candidate) for candidate in self._pages.values()}
+        for candidate in list(getattr(self.browser, "pages", [])):
+            if id(candidate) in driven or candidate.is_closed() or await candidate.opener() is not page:
+                continue
+            await self._close_opened_by(candidate)
+            await candidate.close()
 
     async def is_alive(self) -> bool:
         """Use a driver round-trip; local Page flags remain stale after process death."""
@@ -844,7 +857,7 @@ class AsyncBrowserCore:
                     }
                     if policy is None:
                         launch_options.update(
-                            args=[*CHROME_DEFAULT_ARGS, *([] if headless else [EXTENSION_ARG])],
+                            args=[*CHROME_DEFAULT_ARGS, *([] if headless else WTF_ARGS)],
                             ignore_default_args=(
                                 IGNORE_DEFAULT_ARGS
                                 if self._use_mock_keychain
@@ -948,7 +961,7 @@ class AsyncBrowserCore:
                 }
                 if policy is None:
                     launch_options.update(
-                        args=[*CHROME_DEFAULT_ARGS, *([] if headless else [EXTENSION_ARG])],
+                        args=[*CHROME_DEFAULT_ARGS, *([] if headless else SYSTEM_ARGS)],
                         ignore_default_args=(
                             IGNORE_DEFAULT_ARGS
                             if self._use_mock_keychain
@@ -970,6 +983,8 @@ class AsyncBrowserCore:
                     raise
                 self.playwright = playwright
                 self.browser = context
+                if policy is None and not headless:
+                    await load_into_system(context)
 
                 if policy is not None and policy.native_preflight is not None:
                     await run_native_egress_preflight(
