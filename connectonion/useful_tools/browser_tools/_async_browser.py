@@ -58,6 +58,20 @@ except ImportError:
 # should be a blocking sleep on a tab other agents may be queued behind.
 MAX_WAIT_SECONDS = 60
 
+# How long go_to waits for a page, in seconds, unless the caller asks for more.
+# A 20 MB page can take longer than this; `go_to <url> --timeout 120` gives it
+# that, and the daemon's deadline grows with the timeout (#2884).
+GO_TO_TIMEOUT = 30.0
+# Commands that run inside the page have no driver timeout of their own: on a
+# page whose main thread was busy, run_page_script and set_viewport waited for
+# the daemon's 120-second deadline and said only that time ran out (#2884).
+# These defaults answer well before that; a caller can pass --timeout.
+SCRIPT_TIMEOUT = 60.0
+VIEWPORT_TIMEOUT = 30.0
+# Reopening a tab's page by its address after its browser restarted, or after
+# the page was closed for being idle.
+RESTORE_TIMEOUT = 30.0
+
 # "No session drives this page." A distinct object because None is already the
 # main tab's session key, and conflating the two would offer the shared main tab
 # to a second agent as though it were free.
@@ -389,6 +403,65 @@ def _occupancy_note(meta: Dict[str, Any]) -> str:
     )
 
 
+def _check_timeout(verb: str, timeout: float) -> None:
+    """Refuse a timeout that could never be met, before anything waits on it."""
+    if not timeout > 0:
+        raise ValueError(
+            f"{verb}: --timeout is seconds and must be more than 0 (got {timeout:g})"
+        )
+
+
+async def _in_page_within(awaitable, timeout: float, verb: str):
+    """Await work the page itself has to do, for at most `timeout` seconds.
+
+    On a page whose main thread is busy (a 20 MB document still laying out)
+    an evaluate or a viewport change gets no answer. Without a bound of its
+    own it held the tab until the daemon's 120-second deadline (#2884).
+    """
+    try:
+        return await asyncio.wait_for(awaitable, timeout)
+    except asyncio.TimeoutError:
+        raise TimeoutError(
+            f"the page did not answer within {timeout:g}s — its main thread is busy, "
+            f"often still loading or laying out a big page. Give it longer with "
+            f"--timeout, e.g.  {verb} ... --timeout {max(timeout * 2, 60):g}"
+        ) from None
+
+
+def _reopenable(url: str) -> bool:
+    """An address worth reopening a tab at: not a blank or an error page."""
+    return bool(url) and url != "about:blank" and not url.startswith(
+        ("chrome-error://", "chrome://newtab")
+    )
+
+
+_STATE_GONE = ("anything typed into forms, the scroll position and the page's own "
+               "script state are gone")
+
+
+def _reopen_note(
+    tab: str, url: str, why: str, error: Optional[str], *, navigating: bool = False
+) -> str:
+    """What a tab's caller is told, once, after its page was recreated (#2884)."""
+    if why == "restart":
+        cause = "Note: the browser restarted since this tab's last command."
+    else:
+        cause = "Note: this tab sat unused, so its page was closed to save memory."
+    if navigating:
+        if not url:
+            return f"{cause} This command started the tab on a fresh page."
+        return (f"{cause} The page it had open ({url}) was not reopened because this "
+                f"command navigates the tab; whatever that page held is gone.")
+    if not url:
+        return f"{cause} It had no page to reopen, so it is on a blank page now."
+    if error is not None:
+        return (f"{cause} Reopening its page at {url} failed ({error}), so the tab is "
+                f"on a blank page.\n"
+                f"Next: co browser -t {shlex.quote(tab)} go_to {shlex.quote(url)}")
+    return (f"{cause} Its page was reopened at {url}, by address only: {_STATE_GONE}. "
+            f"Check the page before you go on.")
+
+
 def _reason(exc: BaseException) -> str:
     """Why a cleanup step failed, never blank.
 
@@ -493,6 +566,14 @@ class AsyncBrowserCore:
         self._pages: Dict[Optional[str], Page] = {}
         self._page_used: Dict[Optional[str], float] = {}
         self._page_url: Dict[Optional[str], str] = {}
+        # Tabs that outlived their browser: it restarted, and each one's page
+        # comes back by address on its next command (#2884).
+        self._restarted: set = set()
+        # A tab whose page was just recreated and still has to be reopened at
+        # its address: (address, why). Done outside the shared page lock.
+        self._restore_due: Dict[Optional[str], tuple] = {}
+        # What the tab's next reply should tell its caller about a reopened page.
+        self._reopen_notes: Dict[Optional[str], str] = {}
         self._tab_meta: Dict[Optional[str], Dict[str, Any]] = {}
         self._network = network_log.NetworkLog()
         self._tab_idle_ttl = tab_idle_ttl
@@ -586,8 +667,12 @@ class AsyncBrowserCore:
             raise PaidSessionEndedError(reason)
 
     @asynccontextmanager
-    async def _tab_operation(self, *, ensure_page: bool = True):
-        """Serialize one tab while allowing independent tabs to make progress."""
+    async def _tab_operation(self, *, ensure_page: bool = True, restore: bool = True):
+        """Serialize one tab while allowing independent tabs to make progress.
+
+        ``restore=False`` is for a command that navigates the tab itself
+        (go_to): reopening the old address first would only cost time.
+        """
         depth = self._operation_depth.get()
         if depth:
             yield
@@ -603,8 +688,22 @@ class AsyncBrowserCore:
                 self._operations_idle.clear()
             token = self._operation_depth.set(depth + 1)
             try:
+                if (
+                    ensure_page
+                    and self.browser is None
+                    and key in self._restarted
+                    and self._engine_mode != browser_engine.ONION
+                ):
+                    # This tab outlived its browser: its command brings the
+                    # free browser back, the way go_to on a fresh daemon
+                    # does. A paid one is started only by a go_to, as before.
+                    await self._open_browser()
                 if ensure_page and self.browser is not None:
                     await self._ensure_page(key)
+                    if restore:
+                        await self._restore_page(key)
+                    else:
+                        self._skip_restore(key)
                 yield
             finally:
                 self._operation_depth.reset(token)
@@ -643,20 +742,91 @@ class AsyncBrowserCore:
                 page.set_default_navigation_timeout(60000)
                 if not self._reports_native_screen():
                     await page.set_viewport_size({"width": 1920, "height": 1200})
-                # Attach before the restore navigation below, so a tab that
-                # comes back to life records the request that revived it.
+                # Attach before the restore navigation, so a tab that comes
+                # back to life records the request that revived it.
                 self._network.attach(page, key)
                 restore_url = self._page_url.get(key)
-                if restore_url:
-                    try:
-                        await page.goto(
-                            restore_url, wait_until="domcontentloaded", timeout=30000
-                        )
-                    except Exception:
-                        pass
+                why = "restart" if key in self._restarted else "idle"
+                self._restarted.discard(key)
+                if restore_url or why == "restart":
+                    self._restore_due[key] = (restore_url or "", why)
                 self._pages[key] = page
             self._page_used[key] = time.monotonic()
             await self._reclaim_idle_tabs(key)
+        # The navigation back to the tab's address is not done here. This lock
+        # is shared by every tab, and a big page took up to 30 seconds to come
+        # back: every other tab's next command waited for it (#2884). The
+        # caller holds this tab's own lock, which is all the reopen needs.
+
+    async def _restore_page(self, key: Optional[str]) -> None:
+        """Reopen a recreated tab at its address, and leave its caller a note."""
+        due = self._restore_due.pop(key, None)
+        page = self._pages.get(key)
+        if due is None or page is None:
+            return
+        url, why = due
+        error = None
+        if url:
+            try:
+                await page.goto(
+                    url, wait_until="domcontentloaded", timeout=RESTORE_TIMEOUT * 1000
+                )
+            except asyncio.CancelledError:
+                # The command ran out of time while its page came back; the
+                # next command on the tab still hears what happened.
+                self._reopen_notes[key] = _reopen_note(
+                    self._tab_name(key), url, why, "it ran out of time"
+                )
+                raise
+            except Exception as exc:
+                error = str(exc).split("Call log:", 1)[0].strip().splitlines()
+                error = error[0] if error else type(exc).__name__
+        self._reopen_notes[key] = _reopen_note(self._tab_name(key), url, why, error)
+
+    def _skip_restore(self, key: Optional[str]) -> None:
+        """The command navigates the tab itself; say only that the old page is gone."""
+        due = self._restore_due.pop(key, None)
+        if due is None:
+            return
+        url, why = due
+        self._reopen_notes[key] = _reopen_note(
+            self._tab_name(key), url, why, None, navigating=True
+        )
+
+    def _take_reopen_note(self, key: Optional[str]) -> Optional[str]:
+        """The note for this tab's caller about a reopened page, once."""
+        return self._reopen_notes.pop(key, None)
+
+    def _paid_session_ended(self) -> bool:
+        """A paid session that ended upstream takes its tabs with it, as it says."""
+        run = self._paid_run
+        return run is not None and bool(getattr(run, "terminal_reason", None))
+
+    def _keep_tabs_through_restart(self) -> Dict[Optional[str], tuple]:
+        """Each tab's board entry and address, read before a dead browser is torn down."""
+        kept = {}
+        for key, meta in self._tab_meta.items():
+            url = self._page_url.get(key, "")
+            page = self._pages.get(key)
+            if page is not None:
+                try:
+                    url = page.url or url
+                except Exception:
+                    pass
+            kept[key] = (meta, url if _reopenable(url) else "")
+        return kept
+
+    def _adopt_tabs_after_restart(self, kept: Dict[Optional[str], tuple]) -> None:
+        """Give tabs that outlived their browser back their entries and addresses.
+
+        Each comes back on its own next command, by address: in-page state is
+        gone, and that command's reply says so.
+        """
+        for key, (meta, url) in kept.items():
+            self._tab_meta[key] = meta
+            if url:
+                self._page_url[key] = url
+            self._restarted.add(key)
 
     async def _reclaim_idle_tabs(self, active_key: Optional[str]) -> None:
         now = time.monotonic()
@@ -699,6 +869,9 @@ class AsyncBrowserCore:
         page = self._pages.pop(key, None)
         self._page_used.pop(key, None)
         self._page_url.pop(key, None)
+        self._restarted.discard(key)
+        self._restore_due.pop(key, None)
+        self._reopen_notes.pop(key, None)
         self._tab_meta.pop(key, None)
         # A released tab's traffic goes with it: _release_tab already forgets
         # everything else about the tab, and a long-lived daemon that kept
@@ -774,7 +947,16 @@ class AsyncBrowserCore:
                     self.browser or self.playwright or self._pages
                 )
                 if had_previous_state:
+                    # A browser that died under its tabs: nobody closed them.
+                    # Each keeps its place on the board and comes back at its
+                    # address on its next command (#2884).
+                    kept = (
+                        self._keep_tabs_through_restart()
+                        if self.browser is not None and not self._paid_session_ended()
+                        else {}
+                    )
                     await self._teardown_unlocked()
+                    self._adopt_tabs_after_restart(kept)
 
             policy = self._launch_policy
             self._preparing_engine = True
@@ -1071,11 +1253,15 @@ class AsyncBrowserCore:
         purpose: str = "",
         who: str = "",
         hours: float = 0.0,
+        timeout: float = GO_TO_TIMEOUT,
     ) -> str:
         # Checked before the tab lock and before any launch: a refusal costs
         # nothing, where navigating to a mangled address cost 30 seconds.
         target = _normalize_url(url, self._bound_session_key())
-        async with self._tab_operation():
+        _check_timeout("go_to", timeout)
+        # restore=False: this command navigates the tab itself, so reopening
+        # the address it had before would only cost time.
+        async with self._tab_operation(restore=False):
             key = self._bound_session_key()
             existing = self._tab_meta.get(key, {})
             occupied = bool(existing.get("purpose") and existing.get("who"))
@@ -1083,10 +1269,11 @@ class AsyncBrowserCore:
                 raise ValueError(_occupancy_help("go_to", url))
             if self.page is None:
                 await self.open_browser()
+                self._skip_restore(key)
 
             try:
                 response = await self.page.goto(
-                    target, wait_until="domcontentloaded", timeout=30000
+                    target, wait_until="domcontentloaded", timeout=timeout * 1000
                 )
             except Exception as exc:
                 match = re.search(r"net::(ERR_[A-Z0-9_]+)", str(exc))
@@ -2075,15 +2262,20 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
             return None, None, f"Invalid args_json: {exc}"
         return path.read_text(encoding="utf-8"), args, None
 
-    async def run_page_script(self, script_path: str, args_json: str = "{}") -> str:
+    async def run_page_script(
+        self, script_path: str, args_json: str = "{}", timeout: float = SCRIPT_TIMEOUT
+    ) -> str:
         """Run a local JavaScript file in the main page and return JSON."""
+        _check_timeout("run_page_script", timeout)
         async with self._tab_operation():
             if self.page is None:
                 return "Browser not open"
             script, args, error = self._load_script_args(script_path, args_json)
             if error:
                 return error
-            result = await self.page.evaluate(script, args)
+            result = await _in_page_within(
+                self.page.evaluate(script, args), timeout, "run_page_script"
+            )
             return json.dumps(result, indent=2, ensure_ascii=False)
 
     async def run_frame_script(
@@ -2386,11 +2578,18 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
     def _tab_name(key) -> str:
         return "main" if key is None else str(key)
 
-    async def set_viewport(self, width: int, height: int) -> str:
+    async def set_viewport(
+        self, width: int, height: int, timeout: float = VIEWPORT_TIMEOUT
+    ) -> str:
+        _check_timeout("set_viewport", timeout)
         async with self._tab_operation():
             if self.page is None:
                 return "Browser not open"
-            await self.page.set_viewport_size({"width": width, "height": height})
+            await _in_page_within(
+                self.page.set_viewport_size({"width": width, "height": height}),
+                timeout,
+                "set_viewport",
+            )
             return f"Viewport set to {width}x{height}"
 
     async def select_option(self, field_description: str, option: str) -> str:
@@ -2586,6 +2785,9 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
         self._pages.clear()
         self._page_used.clear()
         self._page_url.clear()
+        self._restarted.clear()
+        self._restore_due.clear()
+        self._reopen_notes.clear()
         self._tab_meta.clear()
         self._tab_locks.clear()
 

@@ -206,6 +206,11 @@ def _driver_error_text(verb: str, exc: BaseException, tab) -> str | None:
     text = _DRIVER_API_PREFIX.sub("", text.splitlines()[0] if text else "")
     flag = "" if tab is None else f" -t {shlex.quote(str(tab))}"
     if name == "TimeoutError":
+        if verb == "go_to":
+            # A big page can need more than the default 30 seconds (#2884).
+            return (f"{verb} timed out: {text or 'no answer'}\n"
+                    f"Next: retry, giving a big page longer: co browser{flag} go_to <url> --timeout 120; "
+                    f"co browser{flag} get_current_url shows where the tab is")
         return (f"{verb} timed out: {text or 'no answer'}\n"
                 f"Next: retry; co browser{flag} get_current_url shows where the tab is")
     if verb in ("run_page_script", "run_frame_script"):
@@ -312,6 +317,11 @@ REPLY_TIMEOUT = 120.0
 # A command whose own --timeout is longer gets that plus OPERATION_MARGIN.
 OPERATION_TIMEOUT = 120.0
 OPERATION_MARGIN = 15.0
+# How long the tab board of a browser that died is kept for the next daemon.
+# Past this, nobody is coming back for those tabs (#2884).
+KEPT_TABS_FOR = 600.0
+_KEPT_TAB_FIELDS = ("who", "purpose", "opened_by", "opened_at", "caller",
+                    "claim_at", "needs_until", "hours")
 # How long a cancelled command gets to unwind before its caller is answered
 # anyway. Cleanup can shield itself from cancellation; the answer cannot wait.
 CANCEL_GRACE = 5.0
@@ -1039,7 +1049,8 @@ class BrowserDaemon:
                 artifact_stager=artifact_stager,
                 request_id=request_id,
             )
-            return _result_code(verb, payload, tab) if ok is True else (ok, payload)
+            ok, payload = _result_code(verb, payload, tab) if ok is True else (ok, payload)
+            return ok, self._with_reopen_note(session, payload)
         finally:
             async with self._registry_lock:
                 active = meta.get("active_requests")
@@ -1047,6 +1058,89 @@ class BrowserDaemon:
                     active.pop(request_id, None)
                     if not active:
                         meta.pop("active_requests", None)
+
+    def _with_reopen_note(self, key, payload):
+        """The reply, carrying the note about a tab whose page was reopened (#2884).
+
+        The tab's page was recreated -- its browser restarted, or it sat idle
+        and was closed to save memory -- and reopened by address. Whoever
+        drives the tab is told once, on this reply, that in-page state (form
+        input, scroll position, script state) did not come back.
+        """
+        take = getattr(self.browser, "_take_reopen_note", None)
+        note = take(key) if callable(take) else None
+        if not note:
+            return payload
+        if not isinstance(payload, str) or payload.startswith("data:image/"):
+            # An image or a file: no room for words. The next reply says it.
+            self.browser._reopen_notes[key] = note
+            return payload
+        return f"{transport.NOTE_MARK}{note}{transport.NOTE_MARK}{payload}"
+
+    def _save_tabs_for_restart(self) -> None:
+        """Keep the tab board of a browser that died, for the daemon after this one.
+
+        A dead browser stops this daemon, and the next command starts a new
+        one. Each agent's tab used to be gone with it ("no tab named ..."), so
+        an agent mid-task lost its place for something it did not do (#2884).
+        The board and each tab's address go in a file only this user can
+        read; the next daemon takes them back and reopens each tab at its
+        address on that tab's next command.
+        """
+        if self._remote_egress or self.browser is None:
+            return
+        ended = getattr(self.browser, "_paid_session_ended", None)
+        if callable(ended) and ended():
+            return  # "its tabs went with it" is what the caller was told
+        keep = getattr(self.browser, "_keep_tabs_through_restart", None)
+        if not callable(keep):
+            return
+        tabs = []
+        for key, (meta, url) in keep().items():
+            entry = {"name": _tab_label(key), "url": url}
+            for field in _KEPT_TAB_FIELDS:
+                value = meta.get(field)
+                if isinstance(value, datetime):
+                    value = value.isoformat()
+                if isinstance(value, (str, int, float)):
+                    entry[field] = value
+            tabs.append(entry)
+        if not tabs:
+            return
+        path = Path(transport.tabs_path(self.sock_path))
+        with contextlib.suppress(OSError):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump({"saved_at": time.time(), "tabs": tabs}, handle)
+
+    def _adopt_saved_tabs(self) -> None:
+        """Take back the tabs a daemon whose browser died left behind (#2884)."""
+        path = Path(transport.tabs_path(self.sock_path))
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        finally:
+            with contextlib.suppress(OSError):
+                path.unlink()
+        adopt = getattr(self.browser, "_adopt_tabs_after_restart", None)
+        if self._remote_egress or not callable(adopt) or not isinstance(saved, dict):
+            return
+        if time.time() - float(saved.get("saved_at") or 0) > KEPT_TABS_FOR:
+            return
+        kept = {}
+        for entry in saved.get("tabs") or []:
+            if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+                continue
+            meta = {field: entry[field] for field in _KEPT_TAB_FIELDS if field in entry}
+            opened = meta.get("opened_at")
+            try:
+                meta["opened_at"] = datetime.fromisoformat(opened)
+            except (TypeError, ValueError):
+                meta["opened_at"] = datetime.now()
+            kept[_key(entry["name"])] = (meta, str(entry.get("url") or ""))
+        adopt(kept)
 
     def _register_tab(self, key, caller: str) -> dict:
         """Return the tab's board entry, creating the shared main tab's on first use.
@@ -1697,6 +1791,7 @@ class BrowserDaemon:
             # daemon that actually owns the socket.
             self._bind()
             await self._prepare_runtime()
+            self._adopt_saved_tabs()
             atexit.register(self._cleanup)
             if threading.current_thread() is threading.main_thread():
                 with contextlib.suppress(NotImplementedError, RuntimeError):
@@ -2188,6 +2283,7 @@ class BrowserDaemon:
 
     async def _should_stop(self, ok, payload: str) -> bool:
         """Serialize shared runtime health transitions after concurrent replies."""
+        _, payload = transport.split_note(payload)  # judge the result, not the note
         async with self._health_lock:
             if ok is False and re.match(r"^(TimeoutError:|\w+ timed out: )", payload):
                 self._had_browser = True
@@ -2235,6 +2331,10 @@ class BrowserDaemon:
         """
         async def check():
             if await self._should_stop(ok, payload):
+                if not self._launch_failed():
+                    # The browser died under its tabs (a deliberate close has
+                    # already emptied the board, so nothing is kept for it).
+                    self._save_tabs_for_restart()
                 self._begin_shutdown()
 
         task = asyncio.create_task(check())

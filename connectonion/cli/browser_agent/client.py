@@ -9,6 +9,7 @@ LLM-Note:
   Errors: _connect() retries transient refusal/backpressure and never unlinks an endpoint whose recorded owner is alive; only a truly stale POSIX socket is removed | missing endpoint → spawn daemon and wait until ready or timeout | setup RuntimeErrors become one clean stderr line, never a traceback containing HMAC-path locals | daemon death, overload shedding, or disconnect mid-request becomes a clean exit 1
 """
 
+import contextlib
 import errno
 import functools
 import inspect
@@ -701,6 +702,11 @@ def _request_with_identity(
     pinned_pid = int(pin) if pin is not None else None
     owner_pid = None
     closing = tab is None and line.split() == ["close"]
+    if closing:
+        # A close ends every tab, including any a daemon whose browser died
+        # kept for the next one (#2884): the next daemon starts with none.
+        with contextlib.suppress(OSError):
+            os.unlink(transport.tabs_path(sock_path))
     watched = []
     spawned = False
     reply_deadline = _reply_deadline(list(request_frame.command.argv))
@@ -1091,13 +1097,14 @@ def request_as(
     blocked = _remote_artifact_unavailable(line)
     if blocked is not None:
         return blocked
-    return _request_with_identity(
+    code, payload = _request_with_identity(
         line,
         caller=caller,
         account=account,
         headless=headless,
         tab=tab,
     )
+    return code, transport.note_inline(payload)
 
 
 def request_target_as(
@@ -1115,7 +1122,7 @@ def request_target_as(
     blocked = _remote_artifact_unavailable(line)
     if blocked is not None:
         return blocked
-    return _request_with_identity(
+    code, payload = _request_with_identity(
         line,
         caller=caller,
         account=account,
@@ -1123,6 +1130,7 @@ def request_target_as(
         tab=tab,
         target=target,
     )
+    return code, transport.note_inline(payload)
 
 
 def _tool_line(name: str, args: tuple, kwargs: dict) -> str:
@@ -1157,6 +1165,8 @@ class DaemonBrowserProxy:
         if self._engine_mode != "auto":
             request_kwargs["engine_mode"] = self._engine_mode
         code, payload = _request(_tool_line(name, args, kwargs), **request_kwargs)
+        # The agent reads the note (a reopened page) with the result.
+        payload = transport.note_inline(payload)
         if code:
             raise RuntimeError(payload)
         return payload
@@ -1256,6 +1266,10 @@ def send(line: str, headless: bool = False, tab: str = None,
         if engine_mode != "auto":
             request_kwargs["engine_mode"] = engine_mode
         code, payload = _request(line, **request_kwargs)
+    note, payload = transport.split_note(payload)
+    if note:
+        # stdout stays the result alone: scripts parse it.
+        print(note, file=sys.stderr)
     if payload:
         print(payload, file=sys.stderr if code else sys.stdout)
     return code
