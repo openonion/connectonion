@@ -3078,13 +3078,6 @@ def gmail_cancel(job_id: str = typer.Argument(..., help="The id from co gmail sc
     handle_gmail_cancel(job_id)
 
 
-@gmail_app.command("scheduled-sender", hidden=True)
-def gmail_scheduled_sender():
-    """Runs the background sender for co gmail send --at. Started by co itself."""
-    from .commands.gmail_commands import handle_gmail_scheduled_sender
-    handle_gmail_scheduled_sender()
-
-
 @gmail_app.command("sent", cls=MailboxCommand, epilog="Example:  co gmail sent -n 5")
 def gmail_sent(
     last: int = typer.Option(10, "--last", "-n", min=1, max=500, help="How many emails to show"),

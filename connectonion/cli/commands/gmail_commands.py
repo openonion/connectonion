@@ -297,11 +297,12 @@ def _start_sender() -> None:
 
     if gmail_scheduled.sender_running():
         return
-    argv = [sys.executable, "-m", "connectonion.cli.main"]
+    # Not a co command: a command only co itself should run would be a hidden
+    # one, and co hides nothing (test_nothing_is_hidden). The module runs it.
+    argv = [sys.executable, "-m", "connectonion.useful_tools.gmail_scheduled"]
     env_file = explicit_env_file()
     if env_file is not None:
         argv += ["--env-file", str(env_file)]
-    argv += ["gmail", "scheduled-sender"]
     folder = gmail_scheduled.directory()
     kwargs = {"stdin": subprocess.DEVNULL, "stderr": subprocess.STDOUT, "cwd": str(folder),
               "env": dict(os.environ, PYTHONIOENCODING="utf-8")}
@@ -357,10 +358,12 @@ def handle_gmail_cancel(job_id: str):
     print_tip("Next: co gmail scheduled")
 
 
-def handle_gmail_scheduled_sender():
+def run_scheduled_sender(env_file=None):
     """The background sender process: send what is due, then exit when nothing is left."""
+    from ...environment import select_env_file
     from ...useful_tools import gmail_scheduled
 
+    select_env_file(Path(env_file) if env_file else None)
     gmail_scheduled.run_sender(_gmail)
 
 

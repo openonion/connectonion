@@ -4,7 +4,7 @@ LLM-Note:
   Dependencies: imports from [environment.global_config_dir, cli/browser_agent/transport.acquire_singleton_lock] | imported by [cli/commands/gmail_commands.py]
   Data flow: schedule(gmail, ...) → gmail.compose_raw() → <id>.json (pending) | send_due(gmail) claims <id>.json → <id>.sending by rename → gmail.send_raw() → <id>.sent.json | cancel() renames <id>.json → <id>.cancelled.json
   State/Effects: ~/.co/gmail-scheduled/ (mode 0700); a pending job holds the whole message, so attachments are read when it is scheduled; a sent or cancelled record keeps who, what and when but drops the message
-  Integration: Gmail has no server-side scheduled send, so co holds the message; `run_sender` is the background process that sends it, started by send --at, scheduled and cancel
+  Integration: Gmail has no server-side scheduled send, so co holds the message; `python -m connectonion.useful_tools.gmail_scheduled [--env-file PATH]` is the background sender, started by send --at and scheduled
   Errors: a job for another account is never sent from this one | a crash while sending leaves <id>.sending, reported as "may have been sent", never sent twice | 5 failed tries end in <id>.failed.json
 """
 
@@ -186,3 +186,12 @@ def sender_running() -> bool:
         return True
     handle.close()
     return False
+
+
+if __name__ == "__main__":  # the background sender that co gmail send --at starts
+    import sys
+
+    from ..cli.commands.gmail_commands import run_scheduled_sender
+
+    args = sys.argv[1:]
+    run_scheduled_sender(args[1] if args[:1] == ["--env-file"] and len(args) > 1 else None)
