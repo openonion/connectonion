@@ -1,10 +1,12 @@
 """Saved mail lives in notebook.db; the files of the old layout are brought in once (#3662)."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import hashlib
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 
 import pytest
@@ -94,6 +96,18 @@ def test_a_copy_that_differs_from_its_file_stops_the_import(old_layout, monkeypa
     with pytest.raises(RemError, match="differs from the file. Nothing was changed"):
         mail_store.find(root, "gmail", "m1")
     assert not notebook_db.holds(root, "mail")
+
+
+def test_making_the_file_never_lets_go_of_a_lock_another_thread_holds(tmp_path):
+    """Closing a descriptor of the file would drop it, and two writers would then be inside one database."""
+    notebook_db.create(tmp_path)
+    with closing(sqlite3.connect(notebook_db.path(tmp_path), isolation_level=None)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        notebook_db.create(tmp_path)
+        other = subprocess.run([sys.executable, "-c", "import sqlite3, sys; "
+                                "sqlite3.connect(sys.argv[1], timeout=0).execute('BEGIN IMMEDIATE')",
+                                str(notebook_db.path(tmp_path))], capture_output=True, text=True)
+    assert "database is locked" in other.stderr
 
 
 def test_workers_that_arrive_together_import_once(old_layout):

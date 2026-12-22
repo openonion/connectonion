@@ -8,6 +8,8 @@ from contextlib import closing, contextmanager
 import os
 from pathlib import Path
 import sqlite3
+import stat
+import threading
 
 from .files import RemError
 
@@ -18,10 +20,21 @@ VERSION = 1
 META = "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
 # An import holds one write transaction; a second process waits for it rather than failing.
 WAIT_SECONDS = 120
+_CREATING = threading.Lock()
 
 
 def path(root: Path) -> Path:
     return Path(root) / NAME
+
+
+def create(root: Path) -> None:
+    """An empty owner-only file, when there is none. Never open the file outside SQLite once it is there: closing any
+    descriptor of it drops every lock this process holds on it, and another thread may be halfway through a write."""
+    with _CREATING:
+        try:
+            os.close(os.open(path(root), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600))
+        except FileExistsError:
+            pass
 
 
 def _connect(file: Path, *, write: bool = False):
@@ -35,11 +48,15 @@ def holds(root: Path, table: str) -> bool:
     """Whether a part has moved. A file this code did not make counts as moved: opening it says what is wrong,
     and falling back to the old files would hide that."""
     file = path(root)
-    if not file.is_file() or file.is_symlink():
-        return file.exists() or file.is_symlink()
+    # Looked at once: another process may be making the file right now.
+    kind = file.lstat().st_mode if os.path.lexists(file) else None
+    if kind is None or not stat.S_ISREG(kind):
+        return kind is not None
     try:
         with _connect(file) as db:
             tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    except sqlite3.OperationalError as error:  # busy or out of reach just now: that says nothing about what is in it
+        raise RemError(f"{NAME} could not be opened ({error}).") from error
     except sqlite3.DatabaseError:
         return True
     return table in tables or bool(tables) and "meta" not in tables
@@ -83,7 +100,7 @@ def moving(root: Path, *, what: str):
     file = path(root)
     if file.is_symlink():
         raise RemError(f"Expected a regular {NAME}.")
-    os.close(os.open(file, os.O_CREAT | os.O_RDWR, 0o600))
+    create(root)
     with _named(what), closing(sqlite3.connect(file, timeout=WAIT_SECONDS, isolation_level=None)) as db:
         db.execute("BEGIN IMMEDIATE")
         try:
