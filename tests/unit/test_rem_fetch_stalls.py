@@ -285,7 +285,7 @@ def test_a_parked_page_that_is_gone_by_the_next_round_is_dropped_not_served(note
     """Merged or deleted while it waited: serving it raised "Record not found" on every turn."""
     round_of(notebook, monkeypatch, ["people/ivy.md"])
     native.next_task(notebook)
-    Notebook(notebook).path("people/ivy.md").unlink()
+    Notebook(notebook).delete("people/ivy.md")
     moment = service.now()
     monkeypatch.setattr(service, "now", lambda: moment + timedelta(hours=2))
     assert fetch_stalls.due(notebook) == {}
@@ -295,7 +295,7 @@ def test_a_parked_page_that_is_gone_by_the_next_round_is_dropped_not_served(note
 def test_a_parked_page_merged_into_another_comes_back_as_that_page(notebook, monkeypatch):
     round_of(notebook, monkeypatch, ["people/ivy.md"])
     native.next_task(notebook)
-    Notebook(notebook).path("people/ivy.md").unlink()
+    Notebook(notebook).delete("people/ivy.md")
     Notebook(notebook).stub_person("people/ivy-lantern.md", "Ivy")
     write_json(state_path(notebook, "aliases.json"), {"people/ivy.md": {"into": "people/ivy-lantern.md"}})
     moment = service.now()
@@ -347,7 +347,7 @@ def test_the_readers_night_line_never_writes_the_ledger(notebook, monkeypatch):
     """The reader holds no maintenance lock: writing would race park() and wipe the scheduled turn's stop."""
     round_of(notebook, monkeypatch, ["people/ivy.md", "people/wren.md"])
     native.next_task(notebook)
-    Notebook(notebook).path("people/ivy.md").unlink()
+    Notebook(notebook).delete("people/ivy.md")
     path = state_path(notebook, fetch_stalls.LEDGER)
     before = path.read_bytes()
     monkeypatch.setenv("CO_REM_TURN_ID", "")  # the reader process is no scheduled turn

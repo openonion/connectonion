@@ -74,6 +74,13 @@ def test_an_edited_copy_changes_nothing_and_a_removed_one_is_written_again(old):
     assert (old / ADA).read_text(encoding="utf-8") == saved + "\nMore.\n"
 
 
+def test_a_page_whose_copy_is_missing_is_not_started_over(old):
+    _settle(old)
+    (old / ADA).unlink()
+    assert not Notebook(old).stub_person(ADA, "Ada")
+    assert Notebook(old).read(ADA).startswith("# Ada 林")
+
+
 def test_the_copies_can_all_be_written_again_from_the_database(old):
     _settle(old)
     files = _files(old)

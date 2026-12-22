@@ -1827,22 +1827,26 @@ def _same_person_task(root):
     return task
 
 
-@pytest.mark.parametrize('boundary', ['page', 'archive', 'aliases', 'relink', 'verdict', 'accept'])
+@pytest.mark.parametrize('boundary', ['page', 'archived copy', 'archive', 'aliases', 'relink', 'verdict', 'accept'])
 def test_same_person_promotion_recovers_every_write_boundary(trial, monkeypatch, boundary):
     from connectonion.rem import merge, same_person
     task = _same_person_task(trial)
-    page_write, replace = Notebook.write, Path.replace
+    page_write, archive, delete = Notebook.write, Notebook.archive, Notebook.delete
     merge_write, verdict_write, accept = merge.write_json, same_person.write_json, native._accept
     def interrupted_page(book, record, text):
         result = page_write(book, record, text)
         if boundary == 'page' and record.startswith('people/') or boundary == 'relink' and record == 'notes/pilot.md':
             raise KeyboardInterrupt('after page write')
         return result
-    def interrupted_archive(path, target):
-        result = replace(path, target)
-        if boundary == 'archive' and 'archived' in str(target):
+    def interrupted_archive(book, record, target=None):
+        result = archive(book, record, target)
+        if boundary == 'archive':
             raise KeyboardInterrupt('after archive')
         return result
+    def interrupted_delete(book, record):
+        if boundary == 'archived copy':
+            raise KeyboardInterrupt('archived, and still a page')
+        return delete(book, record)
     def interrupted_merge(path, value):
         merge_write(path, value)
         if boundary == 'aliases' and path == state_path(trial, merge.ALIASES):
@@ -1854,7 +1858,8 @@ def test_same_person_promotion_recovers_every_write_boundary(trial, monkeypatch,
     def interrupted_accept(*args):
         raise KeyboardInterrupt('before acceptance')
     monkeypatch.setattr(Notebook, 'write', interrupted_page)
-    monkeypatch.setattr(Path, 'replace', interrupted_archive)
+    monkeypatch.setattr(Notebook, 'archive', interrupted_archive)
+    monkeypatch.setattr(Notebook, 'delete', interrupted_delete)
     monkeypatch.setattr(merge, 'write_json', interrupted_merge)
     monkeypatch.setattr(same_person, 'write_json', interrupted_verdict)
     if boundary == 'accept':
@@ -1862,7 +1867,8 @@ def test_same_person_promotion_recovers_every_write_boundary(trial, monkeypatch,
     with pytest.raises(KeyboardInterrupt):
         native.submit(trial, task['id'])
     monkeypatch.setattr(Notebook, 'write', page_write)
-    monkeypatch.setattr(Path, 'replace', replace)
+    monkeypatch.setattr(Notebook, 'archive', archive)
+    monkeypatch.setattr(Notebook, 'delete', delete)
     monkeypatch.setattr(merge, 'write_json', merge_write)
     monkeypatch.setattr(same_person, 'write_json', verdict_write)
     monkeypatch.setattr(native, '_accept', accept)

@@ -568,7 +568,7 @@ class Notebook:
         It also turns the notebook into its own work list: an `Unknown` is not
         a gap in a report, it is the next thing to go and find out.
         """
-        if self.path(record).is_file():
+        if self.exists(record):
             return False
         # Whatever the enumeration already knew. A correspondent is discovered
         # *by* their address, so leaving `Email: Unknown` on a page the roster
@@ -600,7 +600,7 @@ class Notebook:
         copies: the point of the page is that institutional facts live in one place
         instead of being repeated on every contact's page and drifting.
         """
-        if self.path(record).is_file():
+        if self.exists(record):
             return False
         lines = [f"# {name}", "", "## Domains"]
         lines += [f"- {domain}" for domain in domains] or ["- Unknown"]
@@ -623,7 +623,7 @@ class Notebook:
 
     def stub_topic(self, record: str, name: str, aliases=(), *, private=False) -> bool:
         """A candidate's identity only; investigation owns its claims and links."""
-        if self.path(record).is_file():
+        if self.exists(record):
             return False
         lines = [f"# {name}" + (' [personal]' if private else ''), '',
                  '- Also known as: ' + '; '.join(aliases), '']
@@ -647,7 +647,7 @@ class Notebook:
         so the path is the one fact the free stage has, and it goes on the page
         before any model looks at it.
         """
-        if self.path(record).is_file():
+        if self.exists(record):
             return False
         lines = [f"# {name}", "", "## Facts", *(f"- {label}: Unknown" for label in FIELDS["projects"])]
         for section in ("Insight", *self.PROJECT_SECTIONS):
@@ -664,7 +664,7 @@ class Notebook:
 
     def stub_skill(self, record: str, name: str, source: str, description: str = "", location: str = "") -> bool:
         """Document an installed skill without copying or modifying executable instructions."""
-        if self.path(record).is_file():
+        if self.exists(record):
             return False
         lines = [f"# {name}", "", "## What it does",
                  description or "Unknown — description not provided"]
