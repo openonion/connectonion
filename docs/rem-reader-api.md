@@ -134,3 +134,11 @@ by verified owner edges. Names are labels, never stable identities or evidence
 of reachability. SSH discovery does not establish ownership. An absent field
 (older Host) or null (metadata unavailable) should preserve cached pairing.
 The field is omitted from the general reader and shared snapshots.
+
+### Bot attachment batches
+
+The owner may include up to five nonempty files totaling at most 3,000,000
+decoded bytes. Names must be unique after Unicode canonical normalization
+and case-insensitive comparison. For example, a Mac may treat Report.txt
+and report.txt as the same file. The Host rejects the entire invalid batch
+before dispatch. It does not rename or omit a file.
