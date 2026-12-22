@@ -1297,6 +1297,7 @@ if (typeof lastPass === "function") {
     const runChangedSet = new Set();
     for (const run of runs) for (const path of run.changed || []) if (byPath(path) && path !== "skills/catalog/index.md") runChangedSet.add(path);
     const startDay = localNightDay(windowStart), endDay = localNightDay(latest);
+    // A new date on a page is not a rewrite: only a run's own record counts as changed (#2629).
     const stampChangedSet = new Set();
     for (const r of listedRecords()) {
       if (runChangedSet.has(r.path)) continue;
@@ -1305,15 +1306,15 @@ if (typeof lastPass === "function") {
     }
     const runChanged = [...runChangedSet].map(byPath).sort(byActivity);
     const stampChanged = [...stampChangedSet].map(byPath).sort(byActivity);
-    const changed = [...new Set([...runChangedSet, ...stampChangedSet])].map(byPath).sort(byActivity);
     const sources = [...new Set(runs.flatMap(run => Array.isArray(run.sources) ? run.sources.map(sourceName) : []).filter(Boolean))];
     const failed = runs.filter(run => FAILED.test(String(run.outcome || "")) && !/translat/.test(run.phase || ""));
     const items = runs.reduce((n, run) => n + (Number(run.items) || 0), 0);
     const claims = runs.flatMap(run => Array.isArray(run.claim_changes) ? run.claim_changes : [])
       .filter(claim => byPath(claim.record) && (claim.sources || []).length && !sameClaim(claim.before || "", claim.after || ""));
     // At Public only a page in a closed place is a number, here as in its own place.
-    const shown = r => !publicClosedRecord(r), closed = changed.filter(publicClosedRecord).length;
-    return { latest, windowStart, isLastNight, localDate: endDay, runs, changed: changed.filter(shown), runChanged: runChanged.filter(shown),
+    const shown = r => !publicClosedRecord(r), closed = [...runChanged, ...stampChanged].filter(publicClosedRecord).length;
+    const rewritten = runChanged.filter(shown);
+    return { latest, windowStart, isLastNight, localDate: endDay, runs, changed: rewritten, runChanged: rewritten,
       stampChanged: stampChanged.filter(shown), closed, sources, failed, items, claims: claims.filter(claim => shown(byPath(claim.record))) };
   };
 }

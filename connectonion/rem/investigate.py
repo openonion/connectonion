@@ -27,7 +27,7 @@ from .files import DOMAIN_HANDLE, WRITE_WAIT_SECONDS, KEY_SHAPES, Notebook, RemE
 from .refusals import forget_refusal, refused_for, remember_refusal
 from .mail import _address, _list_all, correspondent, on_domains, org_mail, org_member, notice_addresses, participants, RELATED_ORG_SCOPE, strip_noise, strip_quoted
 from .mail import MissingMail, SERVER_ERRORS, error_status, read_mail
-from .source import KINDS, collect, parse_session_source, timestamp, with_local_times
+from .source import ABSOLUTE_PATH, KINDS, collect, local_path, parse_session_source, timestamp, with_local_times
 from .scan import is_repository
 
 MAIL_KINDS = ("outlook", "gmail")
@@ -366,10 +366,15 @@ def page_handles(notebook: Notebook, record: str, handle=()) -> tuple[str, list[
 
 
 def _listed_path(line: str) -> str:
-    quoted = re.match(r"^- `(/[^`]+)`(?:\s|$)", line)
+    if not line.startswith("- "):
+        return ""
+    value = line[2:].strip()
+    quoted = re.match(r"`([^`]+)`(?:\s|$)", value)
     if quoted:
-        return quoted[1]
-    return re.sub(r"\s+\[\d+\](?:\s*\[\d+\])*\s*$", "", line[2:].strip().split(" — ", 1)[0]) if line.startswith("- /") else ""
+        value = quoted[1]
+    else:
+        value = re.sub(r"\s+\[\d+\](?:\s*\[\d+\])*\s*$", "", value).split(" — ", 1)[0].strip()
+    return local_path(value) if re.match(ABSOLUTE_PATH, value) else ""
 
 
 def collapse_worktree_paths(page: str) -> str:

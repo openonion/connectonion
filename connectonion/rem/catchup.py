@@ -80,7 +80,7 @@ def _mail(root, batch):
 
 def _counts(root, night):
     from . import service
-    from .native_round import hold_in_words, waiting_shares
+    from .native_round import hold_in_words, translations_waiting, waiting_shares
     cursor = read_json(state_path(root, 'round.json'), {})
     if cursor.get('catchup_night') != night:
         cursor = {}
@@ -97,7 +97,9 @@ def _counts(root, night):
             'decisions': sum(record.startswith('decisions/') for record in changed),
             'translated': cursor.get('translated', 0),
             # Cheap stages are finished in a night: what the round's bound left is said, not hidden.
-            'translations_waiting': cursor.get('translations_waiting', 0),
+            'translation_limit_reached': 'translations_waiting' in cursor,
+            'translations_waiting': (cursor['translations_waiting'] if 'translations_waiting' in cursor
+                                     else translations_waiting(root)),
             'tagged': cursor.get('tagged', 0), 'tags_waiting': cursor.get('tags_waiting', 0),
             'summarised': sum(row.get('phase') == 'sessions-summary' and row.get('outcome') == 'completed'
                               for row in runs),
@@ -268,10 +270,11 @@ def run(root, *, nights=1, progress=lambda number, row: None, stage=None, say=No
 
     `cut_short` prints the result when a deadline ends the process mid-night."""
     from .codex_exec import BUSY, NotebookBusy, round_lock
+    from .round_voice import voice
     if nights < 1:
         raise RemError('Use at least one night: co rem catchup --nights 1')
     try:
-        with round_lock(root):
+        with round_lock(root), voice(say) as say:
             return _nights(Path(root).resolve(), nights, progress, stage, say, cut_short)
     except NotebookBusy:
         return {'outcome': 'busy', 'reason': BUSY + ' No night was counted.', 'failed': True, 'held': None}
