@@ -73,6 +73,44 @@ def test_failed_write_rolls_back_event_projection_and_journal(tmp_path):
     assert task_db.verify(root)["changes"] == 4
 
 
+@pytest.mark.parametrize("missing", ["marker", "copies"])
+def test_missing_database_never_reopens_a_completed_task(tmp_path, missing):
+    root = tmp_path / "note"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    tasks.append(root, task_id, "owner", "answer", at=LATER, q="q1")
+    tasks.append(root, task_id, "owner", "done", at=LATER)
+    original = root / "tasks" / f"{task_id}.md"
+    old = original.read_bytes()
+    if missing == "marker":  # A notebook migrated before markers were introduced.
+        (root / ".tasks-sqlite").unlink(missing_ok=True)
+    else:
+        (root / "markdown" / "tasks" / original.name).unlink()
+    saved = task_db.path(root).rename(tmp_path / "saved.db")
+
+    for action in (lambda: tasks.read(root, task_id), lambda: tasks.listing(root),
+                   lambda: tasks.create(root, "New", at=LATER), lambda: task_db.verify(root),
+                   lambda: task_db.migrate(root), lambda: task_db.migrate(root, write=True)):
+        with pytest.raises(RemError, match="Restore.*notebook.db"):
+            action()
+    assert not task_db.path(root).exists()
+    assert list(original.parent.iterdir()) == [original]
+    assert original.read_bytes() == old
+
+    saved.rename(task_db.path(root))
+    assert task_db.verify(root) == {"tasks": 1, "changes": 6}
+    assert tasks.read(root, task_id)["status"] == "done"
+    assert task_db.migrate(root, write=True)["imported"] == 0
+
+
+def test_missing_database_after_empty_migration(tmp_path):
+    root = tmp_path / "note"
+    task_db.migrate(root, write=True)
+    task_db.path(root).unlink()
+    with pytest.raises(RemError, match="Restore.*notebook.db"):
+        task_db.migrate(root, write=True)
+
+
 def test_concurrent_sqlite_writes_and_online_backup(tmp_path):
     root = tmp_path / "note"
     task_db.migrate(root, write=True)

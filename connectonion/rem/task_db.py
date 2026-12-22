@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -16,6 +17,7 @@ from . import task_records
 from .files import RemError, maintenance_lock, safe_path
 
 NAME = "notebook.db"
+MARKER = ".tasks-sqlite"
 APPLICATION_ID = int.from_bytes(b"core", "big")
 VERSION = 1
 SCHEMA = """
@@ -50,7 +52,31 @@ def path(root: Path) -> Path:
 
 def active(root: Path) -> bool:
     file = path(root)
-    return file.exists() or file.is_symlink()
+    if file.exists() or file.is_symlink():
+        return True
+    # Older notebooks have generated copies but no marker. Never replay
+    # their pre-migration tasks/ directory as current user decisions.
+    marker = file.parent / MARKER
+    if marker.exists() or marker.is_symlink() or _has_copies(file.parent):
+        raise RemError(f"Restore the original {NAME} or a checked backup before running "
+                       "`co rem task verify`. The old Task files may be out of date.")
+    return False
+
+
+def _has_copies(root: Path) -> bool:
+    folder = root / "markdown" / "tasks"
+    if folder.parent.is_symlink() or folder.is_symlink() or not folder.is_dir():
+        return False
+    return any(re.fullmatch(r"t-[0-9A-Z]{26}\.md", item.name) for item in folder.iterdir())
+
+
+def _mark_sqlite(root: Path) -> None:
+    marker = root / MARKER
+    try:
+        marker.touch(mode=0o600, exist_ok=False)
+    except FileExistsError:
+        if marker.is_symlink() or not marker.is_file():
+            raise RemError(f"Expected a regular {MARKER} file inside the notebook.") from None
 
 
 def _json(value) -> str:
@@ -59,7 +85,7 @@ def _json(value) -> str:
 
 @contextmanager
 def _open(file: Path, mode: str = "ro"):
-    if file.is_symlink() or not file.is_file():
+    if not active(file.parent) or file.is_symlink() or not file.is_file():
         raise RemError(f"Expected a regular {NAME}. Run `co rem task migrate --sqlite` to check the notebook.")
     try:
         db = sqlite3.connect(f"{file.resolve().as_uri()}?mode={mode}", uri=True, timeout=10)
@@ -68,6 +94,8 @@ def _open(file: Path, mode: str = "ro"):
             if (db.execute("PRAGMA application_id").fetchone()[0] != APPLICATION_ID
                     or db.execute("PRAGMA user_version").fetchone()[0] != VERSION):
                 raise RemError(f"{NAME} has an unsupported schema. Keep the database and check the installed version.")
+            if mode == "rw":
+                _mark_sqlite(file.parent)
             yield db
     except sqlite3.DatabaseError as error:
         raise RemError(f"{NAME} could not safely complete the operation ({type(error).__name__}).") from None
@@ -276,6 +304,7 @@ def _import(root):
         except sqlite3.DatabaseError as error:
             raise RemError(f"Task migration could not prepare {NAME} ({type(error).__name__}).") from None
         os.link(staged, path(root))
+        _mark_sqlite(root)
     return count
 
 
