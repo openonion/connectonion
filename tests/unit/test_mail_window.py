@@ -126,7 +126,8 @@ def test_a_window_that_had_to_be_cut_says_so_on_stderr(capsys):
     window_listing(BusyMailbox(), "30d", None, last=10)
 
     captured = capsys.readouterr()
-    assert "there may be more" in captured.err and "drop -n" in captured.err
+    err = " ".join(captured.err.split())  # the console wraps at the terminal width
+    assert "there may be more" in err and "drop -n" in err
     assert captured.out == ""
 
 
@@ -220,7 +221,8 @@ def test_a_count_still_caps_and_keeps_the_newest_across_a_split(capsys):
 
     expected = box.expected(datetime(2026, 12, 1, tzinfo=timezone.utc), until)
     assert [row["id"] for row in rows] == [row["id"] for row in expected[-(CHUNK + 50):]]
-    assert "there may be more" in capsys.readouterr().err
+    # The console wraps at the terminal width, so compare the words only.
+    assert "there may be more" in " ".join(capsys.readouterr().err.split())
 
 
 def test_a_burst_too_dense_to_split_is_kept_and_reported(capsys):
@@ -242,7 +244,8 @@ def test_a_burst_too_dense_to_split_is_kept_and_reported(capsys):
     rows = window_listing(Burst(), "2026-12-20", "2026-12-22")
 
     assert len(rows) == CHUNK and Burst.calls < 100
-    assert "Next: list a narrower window" in capsys.readouterr().err
+    # The console wraps at the terminal width, so compare the words only.
+    assert "Next: list a narrower window" in " ".join(capsys.readouterr().err.split())
 
 
 def test_a_numbered_listing_takes_the_whole_window_when_it_fits():
