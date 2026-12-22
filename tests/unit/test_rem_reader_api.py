@@ -389,3 +389,23 @@ def test_first_agenda_budget_counts_both_fields_in_utf8_bytes():
     assert "initial_agenda" in api._section(full, "inbox", api.Inbox())
     full["todos"]["note"] += "x"
     assert "initial_agenda" not in api._section(full, "inbox", api.Inbox())
+
+
+def test_night_receipt_alone_updates_phone_and_clears_on_recovery(owner):
+    from connectonion.rem.files import state_path, write_json
+    first = ask(owner, "inbox")["result"]
+    version = reader.reader_version(owner)
+    receipt = state_path(owner, "last-turn.json")
+    write_json(receipt, dict(started_at="2026-12-22T01:00:00Z", result="failed",
+                             exit_code=1, reason="PRIVATE_FAILURE_EXAMPLE"))
+    assert reader.reader_version(owner) != version
+    assert reader.refresh(owner, ("full", "remote"))
+    failed = ask(owner, "inbox", known=first["generation"])["result"]
+    assert failed["status"] == {"night_outcome": "failed"}
+    assert "PRIVATE_FAILURE_EXAMPLE" not in json.dumps(failed)
+    assert json.loads(get(owner, "inbox")[2])["status"] == failed["status"]
+    write_json(receipt, dict(started_at="2026-12-22T02:00:00Z", result="completed", accepted=1))
+    assert reader.refresh(owner, ("full", "remote"))
+    recovered = ask(owner, "inbox", known=failed["generation"])["result"]
+    assert recovered["status"] == {}
+    assert recovered["records"] == failed["records"]

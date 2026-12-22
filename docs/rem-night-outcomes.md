@@ -230,3 +230,15 @@ A WeChat batch can use the remaining space for the oldest messages from the next
 contact. Each contact retains a separate cursor. The WeChat count measures newly
 saved message IDs. Session summaries count coding sessions, while WeChat updates
 appear on the corresponding people pages.
+
+## Reading the last background run
+
+Memory and Knowledge show an exception only while the most recent receipt warrants one.
+A retry in progress, a first routing failure, a failed retry, a general failure and
+unconfirmed task pickup have separate labels. A later successful receipt removes
+the notice. Existing entries remain readable.
+
+An authenticated mobile inbox carries only the optional state in
+`status.night_outcome`. Shared readers keep aggregate counts. Public snapshots
+omit the state. Worker diagnostics and paths mentioned by a failure stay local.
+The reader watches the last receipt even when the notebook has no new pages.

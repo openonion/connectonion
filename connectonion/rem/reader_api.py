@@ -208,7 +208,8 @@ def _inbox(full: dict) -> dict:
                  "connections ignored_senders task_questions release version")
     return dict(data, mobile_inbox=True, page_query=True, today_queue=active, queue_more=len(rows) > len(active),
                 records=[_stub(r) for r in full["records"] if r["path"] in paths],
-                source_context={}, drafts=[], threads=[], logs=[], active_bots=[], tags=[], status={})
+                source_context={}, drafts=[], threads=[], logs=[], active_bots=[], tags=[],
+                status=_pick(full.get("status") or {}, "night_outcome"))
 
 
 def _section(full: dict, name: str, params: View) -> dict:
