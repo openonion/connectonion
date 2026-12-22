@@ -1796,19 +1796,28 @@ and a button back to 遮住敏感.
 
 | Place | At 只看公开 |
 |---|---|
-| Today (and its calendar) | closed; says how many items wait on you |
+| Today, its calendar and every day's page | closed; says how many items wait on you |
+| Questions & connections | closed; says how many questions |
 | Bots and individual Bot chats | Bot names and pictures stay visible. Labelled preview lines show a placeholder. |
 | 等你处理 | closed; says how many items are open |
 | People, and every person page | closed; says how many people |
 | Keys, and every key page | closed; says how many keys |
 | Devices, and every device page | closed; says how many devices |
 | Sessions, and every session page | closed; says how many sessions |
-| Organisations, Projects, Agents, Skills, Knowledge, Decisions, Principles, Memory changes | drawn, with labelled passages taken out |
+| Organisations, Projects, Agents, Skills, Knowledge, Decisions, Principles | drawn, with labelled passages taken out |
+| Memory changes, and the runs under REM activity | leave out changes to pages of the closed places; Memory changes says how many |
 | Search and the knowledge graph | leave out pages of the closed places |
 
 A place is closed when you choose **Public only**, in the menu or command palette,
 or when this device restores that choice. Remote readers begin at **Cover sensitive**. A prepared shared snapshot keeps the sections already chosen for its
 reader. Open sections can still mention people in their unlabelled text.
+
+At Public only a WeChat, WhatsApp, Lark or mail source shows its channel and its date. The sender, the subject, a file's name and any
+note beside the source stay out of the source list, the citation marks and the source search. REM knows a WeChat
+contact by your own remark for them or by a nickname, so that name counts too, and a WhatsApp source's id can hold a phone number. The other three levels are unchanged.
+
+A closed place is closed from every side: its pages don't open from an address, and its rows don't appear in search,
+in the pages connected to a name, or in the command palette.
 
 **How a covered passage is drawn.** At 遮住敏感 a sensitive passage is frosted glass, the way a chat app hides a
 spoiler: it keeps its length, its line breaks and its place, so clearing it moves nothing. What is blurred is a

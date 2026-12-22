@@ -1763,7 +1763,7 @@ if (typeof taskView === "function") {
           : "No fact diffs in last night's runs; {n} pages below have recent metadata updates.", { n: stampChanged.length })
         : t(stampChanged.length === 1 ? "No fact diffs in the {date} pass; 1 page below has a recent metadata update."
           : "No fact diffs in the {date} pass; {n} pages below have recent metadata updates.", { date: passDate, n: stampChanged.length }) }));
-    } else {
+    } else if (first || !pass?.closed) {
       main.appendChild(emptyState(first ? "No changes yet — this is the first build."
         : isLastNight ? "No page content changed last night"
         : t("No page content changed in the {date} pass", { date: passDate })));
@@ -1778,6 +1778,7 @@ if (typeof taskView === "function") {
         sectionHead("Recent metadata updates", "Date stamp updates"),
         el("ul", { class: "hits reader-sheet" }, stampChanged.map(r => row(r, { kind: true, hideZeroUsage: true })))])));
     }
+    if (!first && pass?.closed) main.appendChild(el("p", { class: "quiet-line changes-closed", text: closedPagesLine(pass.closed) }));
     // Which policies the night changed (#3542), after the pages it rewrote.
     if (typeof policyChanges === "function") main.append(policyChanges() || "");
     main.appendChild(el("a", { class: "rem-activity", href: "#view=activity", text: t("REM activity →") }));
