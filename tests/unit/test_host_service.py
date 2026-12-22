@@ -20,6 +20,10 @@ def module():
     return importlib.import_module(PREFIX+'.cli.host_service')
 
 
+def codex_cli():
+    return importlib.import_module(PREFIX+'.codex_cli')
+
+
 class Launchctl:
     def __init__(self):
         self.calls = []
@@ -151,11 +155,12 @@ def test_selected_config_root_is_persisted(service):
     assert data['EnvironmentVariables']['AGENT_CONFIG_PATH'] == str(instance.config_root)
 
 
-def test_selected_codex_paths_are_persisted_and_reused(service):
+def test_selected_codex_paths_are_persisted_and_reused(service, monkeypatch):
     instance, control = service
     instance.native_codex = True
     instance._native_healthy = lambda pid: True
     instance.provider_paths = {'CODEX_HOME': str(instance.home/'codex-profile'), 'CODEX_CMD': '/synthetic/codex'}
+    monkeypatch.setattr(codex_cli(), 'resolve_codex', lambda: None)  # this computer's own Codex is not the subject
     instance.start()
     rerun = module().HostService(instance.project, home=instance.home, runner=control, uid=501)
     rerun._native_healthy = lambda pid: True
@@ -482,3 +487,67 @@ def test_host_keeps_codex_launcher_when_standalone_version_changes(service, tmp_
     command.symlink_to(new)
     assert saved == str(command)
     assert Path(saved).samefile(new)
+
+
+def _native_host(instance, control):
+    selected = module().HostService(instance.project, home=instance.home, runner=control, uid=501, native_codex=True)
+    selected._native_healthy = lambda pid: True
+    return selected
+
+
+def _saved_codex(selected):
+    return plistlib.loads(selected.plist.read_bytes())['EnvironmentVariables'].get('CODEX_CMD')
+
+
+def _codex_file(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('#!/bin/sh\n')
+    path.chmod(0o700)
+    return path
+
+
+@pytest.mark.parametrize('installed', ['.codex/packages/standalone/releases/{}/codex', 'homebrew/Caskroom/codex/{}/codex'])
+@pytest.mark.parametrize('removed', [True, False])
+def test_rerun_moves_a_host_off_the_codex_release_it_was_pinned_to(service, tmp_path, monkeypatch, installed, removed):
+    """A Host set up before #3975 saved the release itself; running it again has to find the launcher."""
+    instance, control = service
+    old, new = (_codex_file(tmp_path/installed.format(version)) for version in ('1.0', '2.0'))
+    launcher = tmp_path/'bin'/'codex'
+    launcher.parent.mkdir()
+    launcher.symlink_to(new)
+    before = _native_host(instance, control)
+    before.provider_paths = {'CODEX_CMD': str(old)}
+    before.start()
+    assert _saved_codex(before) == str(old)
+    if removed:
+        old.unlink()
+    monkeypatch.delenv('CODEX_CMD', raising=False)
+    monkeypatch.setenv('PATH', str(launcher.parent))
+    rerun = _native_host(instance, control)
+    rerun.start()
+    assert _saved_codex(rerun) == str(launcher)
+    assert sum(args[1] == 'bootstrap' for args, _ in control.calls) == 2  # the running Host is replaced
+
+
+def test_rerun_keeps_a_saved_codex_that_still_works(service, tmp_path, monkeypatch):
+    instance, control = service
+    chosen, other = _codex_file(tmp_path/'chosen'/'codex'), _codex_file(tmp_path/'bin'/'codex')
+    before = _native_host(instance, control)
+    before.provider_paths = {'CODEX_CMD': str(chosen)}
+    before.start()
+    monkeypatch.delenv('CODEX_CMD', raising=False)
+    monkeypatch.setenv('PATH', str(other.parent))
+    rerun = _native_host(instance, control)
+    rerun.start()
+    assert _saved_codex(rerun) == str(chosen)
+
+
+def test_a_removed_release_in_the_environment_is_looked_up_again(service, tmp_path, monkeypatch):
+    """`co host --background` run by the Host's own agent inherits the path the upgrade removed."""
+    instance, control = service
+    launcher = _codex_file(tmp_path/'bin'/'codex')
+    monkeypatch.setenv('CODEX_CMD', str(tmp_path/'.codex/packages/standalone/releases/1.0/codex'))
+    monkeypatch.setenv('PATH', str(launcher.parent))
+    selected = _native_host(instance, control)
+    selected.start()
+    assert _saved_codex(selected) == str(launcher)
