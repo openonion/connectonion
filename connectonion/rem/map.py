@@ -759,9 +759,11 @@ def _listed_paths(page: str) -> list[str]:
     investigated page may write one as prose -- "- `/path` — working directory
     recorded ..." -- and that page is still the folder's page."""
     from .investigate import collapse_worktree_paths, project_paths
+    from .source import ABSOLUTE_PATH, local_path
     listed = project_paths(collapse_worktree_paths(page))
     section = page.partition('## Paths\n')[2].split('\n## ', 1)[0]
-    listed += [main_checkout(path) or path for path in re.findall(r'^- `(/[^`]+)`', section, re.M)]
+    listed += [main_checkout(path) or path
+               for path in map(local_path, re.findall(rf'^- `({ABSOLUTE_PATH}[^`]+)`', section, re.M))]
     return list(dict.fromkeys(listed))
 
 
@@ -809,6 +811,7 @@ def file_project(notebook: Notebook, identity: str, row: dict, *, refresh: bool 
     """
     from .investigate import collapse_worktree_paths, project_paths
     from .merge import merge_into, resolve, weight
+    from .source import ABSOLUTE_PATH
     record = resolve(notebook.root, _record('projects', row['name'], identity))
     pages = _project_pages(notebook, row['paths'], record, '' if row.get('ambiguous_name') else row['name'])
     if pages:
@@ -839,7 +842,7 @@ def file_project(notebook: Notebook, identity: str, row: dict, *, refresh: bool 
                 body = re.sub(r'^- Worktrees: \d+$', f'- Worktrees: {worktrees}', body, flags=re.M)
             else:
                 lines = body.splitlines(keepends=True)
-                last = max((i for i, line in enumerate(lines) if line.startswith('- /')), default=-1)
+                last = max((i for i, line in enumerate(lines) if re.match('- ' + ABSOLUTE_PATH, line)), default=-1)
                 lines.insert(last + 1, f'- Worktrees: {worktrees}\n')
                 body = ''.join(lines)
         recorded_paths = set(project_paths(page))

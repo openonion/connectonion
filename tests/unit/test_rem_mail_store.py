@@ -161,6 +161,30 @@ def test_tasks_and_mail_share_the_file_in_either_order(tmp_path):
                 assert db.execute("SELECT body FROM mail").fetchall() == [("Body",)]
 
 
+def test_a_lost_database_is_not_replaced_by_one_that_holds_only_mail(tmp_path):
+    """Tasks say how to get the file back (#4026); mail saved meanwhile must not start a new one in its place."""
+    row = {"id": "m1", "from": "mia@example.test", "to": [], "cc": [], "subject": "Plan", "date": "2026-10-04"}
+    retain_message(tmp_path, "gmail", row, "Body", fetched_at="")
+    task_id = tasks.create(tmp_path, "Send the plan", at="2026-10-04T10:00:00Z")["id"]
+    task_db.migrate(tmp_path, write=True)
+    tasks.append(tmp_path, task_id, "owner", "done", at="2026-10-05T10:00:00Z")
+    saved = (tmp_path / "notebook.db").rename(tmp_path / "saved.db")
+
+    with pytest.raises(RemError, match="notebook.db is missing"):
+        retain_message(tmp_path, "gmail", {**row, "id": "m2"}, "Later", fetched_at="")
+    assert not (tmp_path / "notebook.db").exists()
+
+    saved.rename(tmp_path / "notebook.db")
+    retain_message(tmp_path, "gmail", {**row, "id": "m2"}, "Later", fetched_at="")
+    assert mail_store.count(tmp_path) == {"gmail": 2}
+
+    (tmp_path / "notebook.db").unlink()
+    assert task_db.migrate(tmp_path, write=True)["imported"] == 1
+    assert tasks.read(tmp_path, task_id)["status"] == "done"
+    retain_message(tmp_path, "gmail", row, "Body", fetched_at="")
+    assert mail_store.count(tmp_path) == {"gmail": 1}
+
+
 def test_search_and_short_citations_find_the_saved_original(tmp_path):
     for number, (sender, body) in enumerate([("Mia <mia@example.test>", "Hello\nThe term sheet is 100% ready."),
                                              ("Noor <noor@example.test>", "Nothing here"),

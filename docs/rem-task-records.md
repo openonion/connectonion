@@ -34,6 +34,23 @@ files remain as the pre-import snapshot. These commands cover Tasks.
 Pages move on their own, one category at a time (people first). The policy store and
 Today's existing inputs are outside the migration.
 
+Keep the hidden `.tasks-sqlite` marker with the notebook when moving it.
+If a transfer leaves out `notebook.db`, REM recognizes the marker or older
+generated Task copies and stops before reading or importing stale history.
+The message names three ways back, whichever apply:
+
+- put the original `notebook.db` back
+- copy the newest backup into place, with the exact command. REM remembers
+  where `co rem task backup` last wrote one
+- run `co rem task migrate --sqlite --write`, which rebuilds the database from
+  the copies in `markdown/tasks/`, never from the older `tasks/` files
+
+Prefer the first two: the database also holds saved mail, which has no copies.
+A rebuild brings back the mail that was there before 1.9.9, from the old files.
+
+Then run `co rem task verify` on the notebook. A folder containing only legacy
+files cannot be distinguished from an unmigrated notebook.
+
 ### Read-only Markdown for people and agents
 
 The SQLite preview reserves `markdown/tasks/<id>.md` inside the notebook
@@ -65,7 +82,11 @@ updates the history, summary and change journal in one transaction.
 Retrying an identical event keeps the original event. Task event input
 changes the local record. Flow execution and delivery use separate entry points.
 
-`co rem task backup /tmp/notebook-snapshot.db` takes a SQLite snapshot.
+`co rem task backup /tmp/notebook-snapshot.db` takes a SQLite snapshot and
+checks it: the file is intact, and replaying its change journal gives the same
+tasks. If the tasks and the journal disagree, the snapshot is still saved, the
+command says that it did not pass, and `--json` has `"checked": false` with the
+`problem`. Keep the original notebook too, since both have the same problem.
 Use `co rem task export /tmp/rem-tasks-export` to create a fresh Markdown
 tree with `tasks/<id>.md`. To verify the backup, place a copy named
 `notebook.db` in a separate notebook directory and run `co rem task verify`

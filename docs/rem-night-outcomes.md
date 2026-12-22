@@ -208,3 +208,19 @@ Notification settings are round controls, not task evidence. Native-task input
 checks accept legacy config digests with or without `notify`, including old
 model/language digest variants, while still rejecting changes to task content.
 Doctor reports incomplete setup when the selected sender or target is absent.
+
+## Translating pages at night
+
+Translation workers receive the selected Markdown and preservation rules without
+notebook memory or past reports. A turn takes up to eight pages and targets 6,000
+characters of source prose. An indivisible section can exceed this target. A long
+page is translated a few sections at a time, and appears translated only when all
+its sections are done.
+
+When some pages of a turn fail their checks, the others are kept and the failed
+ones get one more turn the same night, within the round's page limit. After a
+second failure they wait for the next round.
+
+The catchup summary counts the pages still waiting in the notebook, also when a
+night was interrupted. It names the limit only when the round's page limit is
+what stopped it.

@@ -387,6 +387,12 @@ function sourceSender(context) {
   const name = person?.title || who.name;
   return /\/|\.md/i.test(name) ? "" : name.split(/\s+/)[0];
 }
+// Public only is for showing the reader to someone else (#4006). A message source is then its channel and its date: REM knows a
+// WeChat contact by the owner's own remark or a nickname, a WhatsApp or Lark id can hold a phone number or an account, and a
+// mail's sender and subject say as much.
+function sourceUnnamed(id, context) {
+  return publicClosing() && (/^(?:wechat|whatsapp|lark|feishu|gmail|outlook|imap):/.test(id || "") || /^(?:wechat|whatsapp|lark|feishu|gmail|outlook|imap|attachment)$/.test(context?.source || ""));
+}
 function chipLabel(r, n) {
   const text = citationSource(r, n), id = citationId(r, n);
   if (!id) return t("source {n}", { n });
@@ -396,6 +402,7 @@ function chipLabel(r, n) {
   const when = day ? fmtDate(day) : "";
   // A link is named by its site ("duckduckgo.com, Nov 17"), never "Https".
   if (isWebSource(id)) return [webSource(id, context).site, when].filter(Boolean).join(", ");
+  if (sourceUnnamed(id, context)) return [sourceChannel(id.split(":")[0]), when].filter(Boolean).join(", ");
   const label = [context && sourceSender(context), sourceChannel(kind), when].filter(Boolean);
   return label.join(", ") || t("source {n}", { n });
 }
@@ -425,7 +432,7 @@ function citeChip(n, from, showDescription = true, visibleLabel = false, ns = [n
     return !text || (id && !(REM.source_context || {})[id]);
   });
   const when = citationDate(r, n), full = when === t("source {n}", { n }) ? when : chipLabel(r, n);
-  const subject = context?.subject || REM.conversations?.[context?.thread]?.subject;
+  const subject = sourceUnnamed(citationId(r, n), context) ? "" : context?.subject || REM.conversations?.[context?.thread]?.subject;
   // The chip's title and aria-label are the reader's words (#3410: "Source: …" in a Chinese reader).
   const tip = t("Source: {label}", { label }) + (subject ? t(", subject “{subject}”", { subject }) : "")
     + (missing ? t(", original not in this snapshot") : "") + (ns.length > 1 ? t(", {n} sources for this line", { n: ns.length }) : "");
