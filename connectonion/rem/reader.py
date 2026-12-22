@@ -1783,6 +1783,7 @@ LIVE_HINT = "co rem open --live   (the live view in O Chat; starts co ai automat
 # Let routine three-second probes keep their single request. Pairing allows
 # eight seconds, enough for a second read without cutting the first one short.
 _PRESENCE_DELAY = 3.0
+PAIR_CHECK_SECONDS = 8.0
 
 
 def host_online(address: str, timeout: float = 3.0) -> bool:
@@ -2047,20 +2048,25 @@ def live_or_snapshot(root: Path, address, *, live: bool, launch: bool, say=None,
         return open_snapshot(root, launch=launch, say=say, live=(
             "only the default notebook (~/.co/rem) with a co ai identity has a live view"))
     from .live_host import Notice, ensure_online, outdated, recorded_gone
+    url = LIVE_REM_URL.format(address=address)
+    # The code needs no network, so it is on screen before anyone waits for one (#4022).
+    paired = pair_link(root, url) if pair else None
+    if paired and say:
+        say("Connecting this computer, so that the phone can reach it…")
     try:
         # Online is not enough when what is online is a server from before an upgrade, or a dead Host the
         # relay still lists (#3112).
-        failure = ensure_online(address) if not host_online(address) or outdated(address) or recorded_gone(address) else None
+        online = host_online(address, timeout=PAIR_CHECK_SECONDS) if pair else host_online(address)
+        failure = ensure_online(address) if not online or outdated(address) or recorded_gone(address) else None
     except (OSError, RemError) as error:
         failure = f"could not start co ai: {error}; run `co ai` to diagnose"
+    if paired:
+        return _paired(paired, failure, isinstance(failure, Notice), say)
     if isinstance(failure, Notice):
         return open_snapshot(root, launch=launch, say=say, live=failure)
     if failure:
         return open_snapshot(root, launch=launch, say=say, live=f"Live startup failed: {failure}; showing a snapshot",
                              live_startup_failed=True)
-    url = LIVE_REM_URL.format(address=address)
-    if pair:
-        return pair_link(root, url)
     if launch:
         webbrowser.open(url)
     result = {"page": url, "link": url, "launched": launch}
@@ -2068,6 +2074,20 @@ def live_or_snapshot(root: Path, address, *, live: bool, launch: bool, say=None,
         result["warning"] = ("O Chat does not serve this route yet (openonion/oo-chat#246); "
                              "until it is deployed the page opens as an empty chat")
     return result
+
+
+def _paired(result: dict, failure, still_reachable: bool, say) -> dict:
+    """The code already on screen, and whether a phone that scans it gets through."""
+    if failure and not still_reachable:
+        if say:
+            say("This computer is not reachable yet.")
+        # Only the Host can spend the code, so a scan that got no answer has not used it up.
+        return {**result, "live": f"This computer is not reachable yet: {failure}. A scan now does not use up the "
+                                  "code: start co ai, then scan it again within its ten minutes.",
+                "live_startup_failed": True}
+    if say:
+        say("Ready: scan the code now.")
+    return {**result, **({"live": failure} if failure else {})}
 
 
 def pair_link(root: Path, url: str) -> dict:
