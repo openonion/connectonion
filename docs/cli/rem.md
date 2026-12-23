@@ -648,6 +648,17 @@ input character bound. Sources rotate between batches. Mail takes whole
 correspondents by their oldest queued mail; a correspondent larger than a batch
 is sliced oldest first. Run `co rem collect` again for another batch.
 The result reports known mail still waiting and a copyable next command.
+
+Every mail and chat message of a batch ends in a result, kept in `notebook.db`:
+written (with the pages that cite it), not needed (with a reason, such as an
+advertisement), or to be investigated, when it is from someone whose page nobody
+has investigated yet. The digest and the batch's last page turn are asked for
+the reasons. A message with no result is read again with the source's next batch
+in a later round, and goes to its own page first: the page the model named, or
+the person's by address. After three readings without a result it is counted and
+left alone. `co rem status` shows both counts per mailbox. Coding sessions are
+not listed, because each has its own page.
+
 As on the existing batch path, approved coding sessions are also imported and a
 stalled init mail archive can resume for up to five minutes across approved
 mailboxes. These reads are outside the extraction batch; `--source` scopes that
