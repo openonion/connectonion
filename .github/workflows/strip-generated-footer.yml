@@ -18,7 +18,11 @@ on:
     types: [opened, edited]
   issue_comment:
     types: [created, edited]
-  pull_request_target:
+  # pull_request, not pull_request_target: every pull_request_target run in this
+  # repository ends in startup_failure before a job starts (triage-metadata's
+  # too), while pull_request runs. Our PRs come from branches here, so their
+  # token can edit; a fork's token is read-only and its edit simply fails.
+  pull_request:
     types: [opened, edited]
   pull_request_review_comment:
     types: [created, edited]
@@ -111,7 +115,7 @@ jobs:
               if (await fixReviewComment(p.comment.id, p.comment.body)) changed++;
             } else if (context.eventName === 'issues') {
               if (await fixIssueOrPr(p.issue.number, p.issue.body)) changed++;
-            } else if (context.eventName === 'pull_request_target') {
+            } else if (context.eventName === 'pull_request') {
               if (await fixIssueOrPr(p.pull_request.number, p.pull_request.body)) changed++;
             }
             core.info(`cleaned ${changed} item(s)`);
