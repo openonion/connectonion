@@ -41,6 +41,7 @@ rather than guessing. Sending from the wrong identity is not undoable.
 ```bash
 co gmail                     # bare command = inbox, 10 most recent
 co gmail inbox -n 25 -u      # last 25, unread only
+co gmail inbox --since 7d    # the whole window; add -n to keep only the newest N
 co gmail read 3 --listing <listing-id>              # token from the displayed listing
 co gmail search "from:alice@example.com is:unread"   # -n to widen
 co gmail sent -n 20
@@ -85,8 +86,8 @@ co outlook check
 `CO_OUTLOOK_FROM=a@x.com,b@y.com` keeps only those senders and then also reads Junk Email.
 
 Shared Outlook reads need delegated folder access and `co auth microsoft --read-only`.
-Use the same mailbox on each call. A folder or mailbox window reads every page unless
-you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
+Use the same mailbox on each call. Any `--since` window, in Gmail or Outlook, is the
+whole window unless you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
 by immutable ID. Never advance a checkpoint on errors.
 
 Drive beyond one page, by type, folder or owner, with checksums; and who can open a file:

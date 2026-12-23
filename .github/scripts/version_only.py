@@ -68,7 +68,10 @@ def _uv_lock_bump_is_ours(diff: str, package: str) -> bool:
 def main() -> int:
     base, head = sys.argv[1], sys.argv[2]
     # Three lines of context put `name = "connectonion"` in the uv.lock hunk.
-    diff = subprocess.check_output(["git", "diff", "--unified=3", base, head], text=True)
+    # A changed file need not be UTF-8 (a deleted key file was not); it is code either way.
+    diff = subprocess.check_output(
+        ["git", "diff", "--unified=3", base, head], text=True, encoding="utf-8", errors="replace"
+    )
     print("true" if version_only(diff) else "false")
     return 0
 

@@ -18,7 +18,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 from .google_errors import google_errors
-from .mail_window import window_listing
+from .mail_window import numbered_window
 from .command_tips import print_tip
 from .gmail_listings import save_listing, resolve_reference, ListingError
 
@@ -127,18 +127,24 @@ def _print_listing(gmail, emails: list, title: str):
 
 
 @google_errors("co gmail inbox")
-def handle_gmail_inbox(last: int = 10, unread: bool = False,
+def handle_gmail_inbox(last: int | None = None, unread: bool = False,
                       since: str = None, until: str = None, json_output: bool = False):
-    """List recent Gmail inbox emails as a numbered table, and remember the numbering for 'read'."""
+    """List recent Gmail inbox emails as a numbered table, and remember the numbering for 'read'.
+
+    `last=None` is 10 without a window and the whole window with one (#4048).
+    """
     gmail = _gmail()
     if since:
         try:
-            emails = window_listing(gmail, since, until, last)
+            emails = numbered_window(gmail, since, until, last)
         except ValueError as error:
             console.print(f"[red]{error}[/red]")
             raise typer.Exit(2) from None
+        # The page status line describes one provider call; a window is many,
+        # and says itself on stderr when it came back incomplete.
+        gmail._last_message_page = None
     else:
-        emails = gmail.list_inbox(last=last, unread=unread)
+        emails = gmail.list_inbox(last=10 if last is None else last, unread=unread)
     if not emails:
         _print_listing(gmail, [], "Gmail")
         scope = "unread " if unread else ""
