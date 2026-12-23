@@ -2153,6 +2153,12 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                    f"\"sources\":{json.dumps(sources, ensure_ascii=False)},\"reason\":\"why no change\"}}. "
                    "Do not write this receipt if you could not read or assess the material; report that as a failure. ")
 
+    from . import item_results
+    # Set on the last page turn of a mail or chat batch, or its only turn: what no page has used yet.
+    unanswered = next((item["unanswered"] for item in items if item.get("unanswered")), None)
+    if stage == "maintain" and unanswered:
+        prompt += item_results.page_asks(directory, unanswered)
+
     from .tier import current, summary_prompt
     # The tier recorded for this model by `co rem config set model` (#1847).
     summary = not native and bool(candidate) and stage == "investigate" and current(notebook.root, config) == "summary"
@@ -2407,6 +2413,9 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
                "instructions_chars": metrics["instructions_chars"],
                "report": str(result.get("result") or ""),
                "review_candidates": read_json(directory / "review-candidates.json", [])}
+    if stage == "maintain":
+        from .item_results import answers
+        outcome["item_answers"] = answers(directory)
     outcome["refuted_claims"] = result.get("refuted_claims", [])
     if any((settled := read_json(directory / "review.json", {}).get("quotes") or {}).values()):
         outcome["quotes"] = settled
