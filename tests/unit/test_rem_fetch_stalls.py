@@ -6,11 +6,13 @@ page, left `co rem next` and were tried again 15 minutes later. Fictional
 notebooks and mailboxes only.
 """
 
+import ssl
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 import pytest
+import requests
 from typer.testing import CliRunner
 
 from connectonion.cli.main import app
@@ -240,6 +242,22 @@ def test_a_mailbox_failing_to_list_new_correspondents_is_stopped_and_the_round_s
     assert event["provider"] == "outlook" and event["stopped"] and event["record"] == ""
     assert any("Outlook timed out while listing new correspondents" in notice for notice in task["notices"])
     assert fetch_stalls.last_night(notebook)["stopped"]
+
+
+@pytest.mark.parametrize("error", [requests.exceptions.SSLError, ssl.SSLEOFError])
+def test_tls_failure_while_listing_keeps_other_jobs_available(notebook, monkeypatch, error):
+    asked = round_of(notebook, monkeypatch, ["people/ivy.md"], listing_error=lambda: error("unexpected EOF"))
+    task = native.next_task(notebook)
+    assert task["outcome"] == "task" and task["record"] == "projects/heron.md"
+    assert not asked
+    assert fetch_stalls.stopped(notebook) == {"outlook": "network"}
+    monkeypatch.setenv("CO_REM_TURN_ID", "next-night")
+    assert not fetch_stalls.stopped(notebook)
+
+
+def test_unrelated_listing_error_still_propagates(notebook, monkeypatch):
+    with pytest.raises(ValueError, match="unexpected data"):
+        round_of(notebook, monkeypatch, [], listing_error=lambda: ValueError("unexpected data"))
 
 
 def test_a_slot_mail_read_that_fails_stops_that_mailbox_and_the_next_slot_reads_the_rest(notebook, monkeypatch):
