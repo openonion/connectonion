@@ -200,7 +200,7 @@ def reminders_add(
     notes: Optional[str] = typer.Option(None, help="Text under the title"),
     yes: bool = typer.Option(False, help="Add the reminder; otherwise preview"),
 ):
-    """Adds a reminder only with --yes."""
+    """Creates a reminder only with --yes."""
     body = {"title": title, "list": list_name, "due": _local(due), "notes": notes}
     if mutation(yes, "Add Apple reminder", body):
         emit(_run("Reminders", """const main = (app, input) => {
@@ -291,7 +291,7 @@ def calendar_add(
     location: Optional[str] = typer.Option(None, help="Place"),
     yes: bool = typer.Option(False, help="Add the event; otherwise preview"),
 ):
-    """Adds an event, without invitees, only with --yes."""
+    """Creates an event, without invitees, only with --yes."""
     if end <= start:
         raise typer.BadParameter("--end must be after --start.")
     body = {"title": title, "calendar": calendar, "start": _local(start), "end": _local(end), "location": location}
