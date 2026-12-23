@@ -570,17 +570,29 @@ def _name_pattern(name: str) -> str:
 def mentions(people: list[dict], sessions: list[dict]) -> dict[str, list[str]]:
     ordered = sorted(sessions, key=lambda row: row["path"])
     ordered.sort(key=lambda row: (row.get("session_date", ""), row.get("session_time", "")), reverse=True)
-    typed = [(row["path"], text, text.casefold()) for row in ordered
-             for text in [_section(row["text"], "What you typed")]]
+    # IGNORECASE can match dotted and dotless I across different casefolds.
+    # Scan each session and alias for these exceptions only once.
+    def prepare(text):
+        folded = text.casefold()
+        return folded, 'ı' in folded or 'i\u0307' in folded
+
+    typed = []
+    for row in ordered:
+        text = _section(row["text"], "What you typed")
+        if text:
+            typed.append((row["path"], text, *prepare(text)))
     found = {}
     for person in people:
         if person.get("needs_review"):
             continue
-        patterns = [(name.casefold(), re.compile(pattern)) for name in _names(person)
+        patterns = [(*prepare(name), re.compile(pattern)) for name in _names(person)
                     if (pattern := _name_pattern(name))]
-        matches = [path for path, text, folded in typed if any(
-            (name in folded or 'ı' in folded or 'i\u0307' in folded or 'ı' in name or 'i\u0307' in name) and pattern.search(text)
-            for name, pattern in patterns)]
+        matches = []
+        for path, text, folded, special_text in typed:
+            for name, special_name, pattern in patterns:
+                if (special_text or special_name or name in folded) and pattern.search(text):
+                    matches.append(path)
+                    break
         if matches:
             found[person["path"]] = matches
     return found

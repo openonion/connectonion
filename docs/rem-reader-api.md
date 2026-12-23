@@ -155,3 +155,9 @@ A live To Do read uses the same saved draft for its revision and original previe
 Keep the sender, source, version and privacy checks. Only the editor needs sample
 replies and the original message's attachment inventory. Opening the list must
 not look up either. Draft attachment names and sizes remain available for review.
+### Session mentions during publication
+
+A mention only counts in the owner's typed section. Prepare the folded text
+and any dotted or dotless I fallback once per session, independently of the
+number of people and aliases. Confirm matches with the original name pattern
+and return each session once per person in the existing newest-first order.
