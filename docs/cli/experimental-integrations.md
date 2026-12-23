@@ -170,7 +170,7 @@ Posting through each network's official API (#1819–#1822, #2005). Every post p
 
 Facebook Pages, Instagram and Threads (#1826) are not here: Meta's publishing permissions need its app review and business verification first.
 
-## Official CLI adapter
+## Official CLI adapters
 
 
 ### dingtalk
@@ -178,6 +178,14 @@ Facebook Pages, Instagram and Threads (#1826) are not here: Meta's publishing pe
 Install and sign in to the official `dws` CLI. `co dingtalk whoami`, `people NAME`, with optional `--profile NAME`. Uses the installed CLI's `--format json`, returns its result unchanged, and neither selects recipients nor sends messages.
 
 [dws official source](https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli). Consult the installed `dws --help` for authentication and profile support.
+
+### wecom
+
+Install the official CLI with `npm install -g @wecom/cli`, version 1.2.1 or later, and sign in once with `wecom-cli auth init` (QR code). Older versions use different command names and will refuse these calls.
+
+`co wecom check`, `contacts NAME`, `todos [--search WORDS] [--status finished]`, `todo-create TITLE [--due 2027-01-05] [--assign USER_ID] [--input-file details.txt]`. Your company's administrator decides whether the bot may search contacts.
+
+[wecom-cli official source](https://github.com/WecomTeam/wecom-cli).
 
 ## Feedback
 

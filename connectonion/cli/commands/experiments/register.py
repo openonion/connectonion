@@ -16,6 +16,7 @@ from .native import dingtalk_app
 from .notes import airtable_app
 from .social import bluesky_app, linkedin_app, mastodon_app, reddit_app
 from .tasks import todoist_app, trello_app
+from .wecom import wecom_app
 
 APPS = {
     "gdocs": gdocs_app,
@@ -39,6 +40,7 @@ APPS = {
     "figma": figma_app,
     "shopify": shopify_app,
     "dingtalk": dingtalk_app,
+    "wecom": wecom_app,
     "hostaway": hostaway_app,
     "guesty": guesty_app,
     "xero": xero_app,
