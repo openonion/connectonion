@@ -18,6 +18,8 @@ A counterpart ("node") is a person, an organisation, an agent, a device or a ser
 
 ## Review a discovered device
 
+Why a device becomes mine, and how an invite is checked: [DD-086](design-decisions/086-device-trust-starts-from-itself.md).
+
 Run `co rem map devices --dry-run` to see which device pages and policies would be written,
 then run `co rem map devices` to write them. The map stage of `co rem init` does the same
 discovery. For example, a literal `Host mbp16` in `~/.ssh/config` or a named
@@ -138,6 +140,24 @@ them denies.
 An `ask` is an item, not a dialog: it waits in the owner's approve list (or for the node named as
 `approver`), nothing is sent until it is answered, and after 24 hours it is a deny.
 `co rem policy flows --pending` lists what waits.
+
+## Pushing to a person: one approval, then a ceiling
+
+Decided 2026-12-07 ([DD-085](design-decisions/085-a-push-approval-is-a-ceiling.md), #3663). Not yet
+enforced by the flow stage.
+
+- Each night proposes at most 3 new people, nearest first, as one Task each. No more than 3 are ever
+  unanswered at once.
+- The owner's answer (推送 · 改一下 · 不推送) sets a **ceiling** for that recipient: the channel (`via`,
+  default the agent inbox) and the highest level (`work` or `personal`). `sensitive` never flows
+  automatically.
+- Under the ceiling nothing asks. New topics, pages and paragraphs flow that night.
+- These ask again, in that person's Task:
+  - a channel change;
+  - a higher level;
+  - a change of role or shared project.
+- Tightening is immediate.
+- Each item is sent once, decided by a sha256 ledger of what was sent.
 
 ## The night
 

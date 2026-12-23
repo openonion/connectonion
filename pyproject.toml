@@ -225,6 +225,9 @@ exclude = [
     "!docs/design-decisions/071-control-center-revisions-and-runtime-approval.md",
     "!docs/design-decisions/073-watch-events-as-user-turns.md",
     "!docs/design-decisions/081-sqlite-first-live-rem-reader.md",
+    "!docs/design-decisions/082-a-flow-is-approved-not-a-permission.md",
+    "!docs/design-decisions/085-a-push-approval-is-a-ceiling.md",
+    "!docs/design-decisions/086-device-trust-starts-from-itself.md",
 ]
 
 [tool.hatch.build.targets.sdist]
@@ -260,6 +263,9 @@ exclude = [
     "!docs/design-decisions/071-control-center-revisions-and-runtime-approval.md",
     "!docs/design-decisions/073-watch-events-as-user-turns.md",
     "!docs/design-decisions/081-sqlite-first-live-rem-reader.md",
+    "!docs/design-decisions/082-a-flow-is-approved-not-a-permission.md",
+    "!docs/design-decisions/085-a-push-approval-is-a-ceiling.md",
+    "!docs/design-decisions/086-device-trust-starts-from-itself.md",
 ]
 
 # Include all non-Python files (md, txt, etc.) in the package
