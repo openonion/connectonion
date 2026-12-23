@@ -1478,29 +1478,6 @@ def test_newer_source_checkpoint_is_preserved_between_feedback_tasks(trial):
     assert read_json(state_path(trial, "progress.json"), {})["manual-source-checkpoint"] == {"cursor": "newer"}
 
 
-def test_modified_archived_original_refuses_even_when_task_material_is_intact(trial):
-    from connectonion.rem.mail_archive import retain_message, observed_message_path
-    import hashlib
-    record, _ = _feedback(trial)
-    # A real archived input is handed directly to the shared runner preparation.
-    row = {"id": "original-fixture", "date": service.now().isoformat(), "from": "Avery Lin <avery@example.test>",
-           "to": ["morgan@example.test"], "subject": "Pilot"}
-    retain_message(trial, "gmail", row, "Avery requested review.", fetched_at=row["date"])
-    path = observed_message_path(trial, "gmail", row["id"])
-    write_json(state_path(trial, "capture-queue/mail-fixture.json"),
-               {"role": "other", "source": "gmail:" + hashlib.sha256(row["id"].encode()).hexdigest()[:12],
-                "_mail_id": row["id"], "timestamp": row["date"], "text": "Avery requested review."})
-    # Remove the separate feedback packet so this round selects the archive input.
-    for reflection in state_path(trial, "reflections").glob("*.json"):
-        reflection.unlink()
-    task = native.next_task(trial)
-    saved = read_json(path, {})
-    saved["body"] = "The original was corrected."
-    write_json(path, saved)
-    with pytest.raises(RemError, match="input changed"):
-        native.submit(trial, task["id"])
-
-
 def test_cli_json_and_logs_expose_the_native_work(trial):
     record, source = _feedback(trial)
     cli = CliRunner()

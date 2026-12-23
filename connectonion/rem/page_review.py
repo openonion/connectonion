@@ -922,13 +922,13 @@ def _source_item(root: Path, source: str, items: list[dict]) -> dict | None:
     short, _, name = rest.partition(":")
     if given or provider not in ("gmail", "outlook") or not re.fullmatch(r"[0-9a-f]{12}", short):
         return given
-    from .files import read_json, state_path
+    from .files import state_path
     from .mail_archive import _material_item
-    path = next((path for folder in ("messages", "observed")
-                 for path in sorted(state_path(root, f"mail/{folder}/{provider}").glob(short + "*.json"))), None)
-    if path is None:
+    from .mail_store import cited
+    saved = cited(root, f"{provider}:{short}")
+    if saved is None:
         return None
-    item = _material_item(read_json(path, {}), set())
+    item = _material_item(saved, set())
     if not name:
         return item
     from .attachments import extract_text
@@ -1081,7 +1081,7 @@ def _pinned_file(value: str) -> bool:
 
 
 def archived(root: Path, source: str) -> bool:
-    """rem itself holds this message: in rem.db, or as mail kept under .state/mail.
+    """rem itself holds this message: in rem.db, or as mail saved in the notebook.
 
     Only the turn's own items used to count. Corin's 2.04M-token investigation
     was refused for [27][28], real mail in .state/mail that supported the
@@ -1097,9 +1097,8 @@ def archived(root: Path, source: str) -> bool:
             db.row_factory = sqlite3.Row
             if _cited_row(db, source) is not None:
                 return True
-    mail = re.fullmatch(r'(gmail|outlook):([0-9a-f]{12})', source)
-    return bool(mail) and any(next(state_path(root, f'mail/{folder}/{mail[1]}').glob(mail[2] + '*.json'), None)
-                              for folder in ('messages', 'observed'))
+    from .mail_store import cited
+    return cited(root, source) is not None
 
 
 def _archived_sources(root: Path | None, definitions) -> set[str]:

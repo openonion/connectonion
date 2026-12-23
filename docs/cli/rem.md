@@ -153,7 +153,7 @@ or URL, ignoring case. Both filters together must match. REM currently uses
 Chrome's `Default` profile. Configurable domain exclusions depend on #2830.
 
 The notebook is a folder on your machine, `~/.co/rem`. Saved mail bodies stay
-in its owner-only `.state/` and never go into a page; a model reads them only
+in its owner-only `notebook.db` and never go into a page; a model reads them only
 through the login you choose. By default it runs on your own Codex plan
 (`gpt-6-luna`, your ChatGPT sign-in), or on Claude Code (Sonnet) when Codex is
 not installed or not signed in, then on Antigravity (`agy`, your Google
@@ -3748,17 +3748,30 @@ reader's unreviewed directory without creating an empty person page.
 
 After the map, init saves each listed message body once, so investigating a
 person later reads the saved window from disk and only asks the mailbox about
-mail outside it. Everything lives under the notebook's `.state/`, which is
-owner-only (`0700` directories, `0600` files) and never shown to a model as a
-page or sent anywhere:
+mail outside it. It is owner-only (`0700` directories, `0600` files) and never
+shown to a model as a page or sent anywhere:
 
 | File | Holds |
 |---|---|
 | `.state/source-inventory.md` / `.jsonl` | What was listed, window by window: ids, dates, senders, recipients, subjects, session paths. No bodies, no previews |
-| `.state/mail/messages/<provider>/<hash>.json` | One provider-rendered text body per message. Attachments are not downloaded |
+| `notebook.db` | One row per message: headers, conversation and the provider-rendered text body. Attachments are not downloaded |
 | `.state/mail/people/<hash>.jsonl` | Each person page's messages, by reference; a mail to three people is stored once and indexed three times |
 | `.state/mail/projects/<hash>.jsonl` | Each project page's local session files, by reference |
 | `.state/mail/archive.json`, `summary.md` | Range, counts saved / reused / failed, and status |
+
+Until 1.9.9 each body was a JSON file under `.state/mail/messages/` or
+`.state/mail/observed/`. The first command that needs saved mail after an
+upgrade copies those files into `notebook.db`, compares each copy with its file
+and then uses only the database. There is nothing to run. The files are left
+where they are, and REM no longer reads or writes them. If the copy is
+interrupted, nothing is kept and the next command starts it again. A file that
+cannot be read is named in a warning and skipped.
+
+If you keep the notebook folder in Git or a shared drive and leave out `.state/`,
+leave out `notebook.db` too: it now holds these mail bodies.
+
+`co rem search TEXT --mail` finds words in saved mail, and `co rem show
+gmail:0f9be4c12a55`, with the ID a page cites, prints one.
 
 Pages never contain a raw body. A body that could not be fetched marks init
 `partial` with a nonzero exit; rerunning reuses every saved body and fetches
@@ -3766,7 +3779,7 @@ only the rest. If a later init cannot list a mailbox, the earlier archive is kep
 rather than replaced. `--no-mail-archive` skips the body download and keeps the
 metadata-only map. Investigating a person or an organisation reads whatever
 part of the archive is saved, even while it is still being saved (#2042): the
-mailbox is still listed for the window, but a message whose body is on disk is
+mailbox is still listed for the window, but a message whose body is saved is
 not fetched again, and coverage says how much of the archive there is
 (`12 loaded from private init archive (2,693 of 3,152 bodies saved so far)`).
 The per-person indexes are written whenever the archive pauses, not only when
@@ -4084,7 +4097,7 @@ before it refuses anything.
   refused for size only past 30,000 characters and longer than before.
 - **A citation that resolves is kept.** Inline ids (`[outlook:3a09…]`,
   (`` `project-source:…` ``)) become numbered citations before Facts are
-  checked; mail rem holds in `rem.db` or `.state/mail` counts even when the
+  checked; mail rem holds in `rem.db` or `notebook.db` counts even when the
   turn was not handed it; a raw provider id is written as its digest, a
   backticked id without backticks, and `file:/x@<short hash>` pinned to the
   file's SHA-256 when that hash names its current content. An id that resolves
