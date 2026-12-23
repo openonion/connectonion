@@ -15,7 +15,7 @@ from .native import run
 
 wecom_app = group(
     "wecom",
-    "WeCom (企业微信): find colleagues, read and create to-dos, through wecom-cli.",
+    "WeCom: find colleagues, read and create to-dos, through wecom-cli.",
     "npm install -g @wecom/cli (1.2.1 or later), then wecom-cli auth init; wecom-cli keeps the login",
     "todos",
 )
