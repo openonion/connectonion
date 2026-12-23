@@ -153,13 +153,28 @@ or URL, ignoring case. Both filters together must match. REM currently uses
 Chrome's `Default` profile. Configurable domain exclusions depend on #2830.
 
 The notebook is a folder on your machine, `~/.co/rem`. Saved mail bodies stay
-in its owner-only `.state/` and never go into a page; a model reads them only
+in its owner-only `notebook.db` and never go into a page; a model reads them only
 through the login you choose. By default it runs on your own Codex plan
 (`gpt-6-luna`, your ChatGPT sign-in), or on Claude Code (Sonnet) when Codex is
 not installed or not signed in, then on Antigravity (`agy`, your Google
 sign-in) when only that is installed, and spends no OpenOnion credits. A notebook
 keeps the runner saved in its `config.yaml`; change it with
 `co rem config set runner claude-code` or `co rem config set runner antigravity`.
+
+People and project pages are saved in `notebook.db` too. Each one is also written
+to `people/` or `projects/` as a read-only Markdown file, so you, your agents and
+file search can read it as before. Until 1.9.9 those files were the pages:
+
+- The first command that updates the notebook after an upgrade moves them in,
+  compares every copy with its file, and leaves the files as they are. There is
+  nothing to run.
+- REM reads only the database. Editing one of these files changes nothing, and
+  the next update of that page replaces it. A file you delete is written again.
+- A page moved back from `.state/archived/` becomes a page again at the
+  next update, and so does a new file.
+- If `notebook.db` is lost, the next update fills it again from these files.
+
+The other categories are still files that you can edit, and follow later.
 
 What it costs, measured: the first run writes up to 16 pages at a time. An earlier
 real notebook trial wrote 198 of 242 people, project and organisation pages in
@@ -277,8 +292,14 @@ For a historical census, `co rem init --all-history --investigate-all
 history, then forecasts every mapped person and project without a model turn
 or body archive. Yearly mail listings still split past the provider cap; a
 timeout is retried in smaller windows and any missing day is marked incomplete.
-Completed years remain in a lower-bound map if a later connection fails; the
-failed remainder is marked incomplete and a retry may still rescan it.
+The newest years are read first. If the connection fails partway, the years that
+were read are mapped, and what is left is recorded in `notebook.db` with its
+dates and the number of attempts. The first run goes on, and says which years
+are missing. Each nightly round, and `co rem catchup`, then reads on from there
+for up to two minutes per mailbox before its other work, keeping every month it
+finishes; `co rem status` shows the dates still unread. Running init again also
+reads only the missing part. A mailbox that answered nothing at all still stops
+the run, because it needs a repair rather than another night.
 The People reader also shows one-off correspondents in a separate searchable
 directory, labelled as unreviewed contacts rather than as established people.
 `--investigate-all` also enables the historical map when used alone. Without
@@ -323,7 +344,12 @@ own limit. Before the first page, init runs one source-free turn against the
 selected model. If access is denied, it keeps the map and mail archive, reports
 the login or model change to make, and leaves background upkeep off. If access
 expires while pages are running, in-flight pages finish and the remaining queue
-stops. The input-token estimate includes cached tokens
+stops. If the provider's quota runs out, the first run stops at that page and says
+so first: which page, how many of the pages were investigated and the percentage.
+It counts as an orderly stop, so upkeep starts as usual (with the approval it
+always asks for) and the nights go on with the pages that are left, your whole
+page included, once there is quota. `co rem catchup` goes on sooner. Without
+upkeep the message says that nothing goes on by itself. The input-token estimate includes cached tokens
 and is not weekly quota points. Ctrl-C stops it, says which pages
 were written, keeps the map and every page, and names the command that
 continues. It skips the model steps, with a one-line reason, when
@@ -622,6 +648,17 @@ input character bound. Sources rotate between batches. Mail takes whole
 correspondents by their oldest queued mail; a correspondent larger than a batch
 is sliced oldest first. Run `co rem collect` again for another batch.
 The result reports known mail still waiting and a copyable next command.
+
+Every mail and chat message of a batch ends in a result, kept in `notebook.db`:
+written (with the pages that cite it), not needed (with a reason, such as an
+advertisement), or to be investigated, when it is from someone whose page nobody
+has investigated yet. The digest and the batch's last page turn are asked for
+the reasons. A message with no result is read again with the source's next batch
+in a later round, and goes to its own page first: the page the model named, or
+the person's by address. After three readings without a result it is counted and
+left alone. `co rem status` shows both counts per mailbox. Coding sessions are
+not listed, because each has its own page.
+
 As on the existing batch path, approved coding sessions are also imported and a
 stalled init mail archive can resume for up to five minutes across approved
 mailboxes. These reads are outside the extraction batch; `--source` scopes that
@@ -3743,17 +3780,30 @@ reader's unreviewed directory without creating an empty person page.
 
 After the map, init saves each listed message body once, so investigating a
 person later reads the saved window from disk and only asks the mailbox about
-mail outside it. Everything lives under the notebook's `.state/`, which is
-owner-only (`0700` directories, `0600` files) and never shown to a model as a
-page or sent anywhere:
+mail outside it. It is owner-only (`0700` directories, `0600` files) and never
+shown to a model as a page or sent anywhere:
 
 | File | Holds |
 |---|---|
 | `.state/source-inventory.md` / `.jsonl` | What was listed, window by window: ids, dates, senders, recipients, subjects, session paths. No bodies, no previews |
-| `.state/mail/messages/<provider>/<hash>.json` | One provider-rendered text body per message. Attachments are not downloaded |
+| `notebook.db` | One row per message: headers, conversation and the provider-rendered text body. Attachments are not downloaded |
 | `.state/mail/people/<hash>.jsonl` | Each person page's messages, by reference; a mail to three people is stored once and indexed three times |
 | `.state/mail/projects/<hash>.jsonl` | Each project page's local session files, by reference |
 | `.state/mail/archive.json`, `summary.md` | Range, counts saved / reused / failed, and status |
+
+Until 1.9.9 each body was a JSON file under `.state/mail/messages/` or
+`.state/mail/observed/`. The first command that needs saved mail after an
+upgrade copies those files into `notebook.db`, compares each copy with its file
+and then uses only the database. There is nothing to run. The files are left
+where they are, and REM no longer reads or writes them. If the copy is
+interrupted, nothing is kept and the next command starts it again. A file that
+cannot be read is named in a warning and skipped.
+
+If you keep the notebook folder in Git or a shared drive and leave out `.state/`,
+leave out `notebook.db` too: it now holds these mail bodies.
+
+`co rem search TEXT --mail` finds words in saved mail, and `co rem show
+gmail:0f9be4c12a55`, with the ID a page cites, prints one.
 
 Pages never contain a raw body. A body that could not be fetched marks init
 `partial` with a nonzero exit; rerunning reuses every saved body and fetches
@@ -3761,7 +3811,7 @@ only the rest. If a later init cannot list a mailbox, the earlier archive is kep
 rather than replaced. `--no-mail-archive` skips the body download and keeps the
 metadata-only map. Investigating a person or an organisation reads whatever
 part of the archive is saved, even while it is still being saved (#2042): the
-mailbox is still listed for the window, but a message whose body is on disk is
+mailbox is still listed for the window, but a message whose body is saved is
 not fetched again, and coverage says how much of the archive there is
 (`12 loaded from private init archive (2,693 of 3,152 bodies saved so far)`).
 The per-person indexes are written whenever the archive pauses, not only when
@@ -4025,6 +4075,18 @@ before it refuses anything.
   quoted as “8% of gross revenue” where the owner wrote net, Chinese put into
   English inside quotation marks. Pages quote rather than retell the words a
   reader may act on (decision 076, originals over summaries).
+- **A quote that doesn't match is read, not deleted.** One or two characters off
+  is a slip: code puts the original's own words in its place, with no model turn.
+  A slip is never assumed when a number or a "not" would change. Any other
+  mismatch goes to the claim audit the page gets anyway, which says whether an
+  original its line cites says the same thing. If it does, the page takes the
+  original's words; if the auditor can't point at words that are really there,
+  the sentence stays without quotation marks. If it doesn't, the writer gets the
+  auditor's reason in a repair turn. That repair may not lose a date, amount or
+  name the source supports (`Repair lost what its source supports: …`). A quote
+  still refused after the repairs goes, and the sentence stays when its own facts
+  are sourced. The run's `quotes` lists every quote corrected and every one
+  dropped, with the reason. Session decisions follow the same steps.
 - **Cited claims are audited** on every people, organisation and project page
   write, not only project investigations. The auditor reads the cited
   originals and the turn's own material, so mail the archive does not hold
@@ -4067,7 +4129,7 @@ before it refuses anything.
   refused for size only past 30,000 characters and longer than before.
 - **A citation that resolves is kept.** Inline ids (`[outlook:3a09…]`,
   (`` `project-source:…` ``)) become numbered citations before Facts are
-  checked; mail rem holds in `rem.db` or `.state/mail` counts even when the
+  checked; mail rem holds in `rem.db` or `notebook.db` counts even when the
   turn was not handed it; a raw provider id is written as its digest, a
   backticked id without backticks, and `file:/x@<short hash>` pinned to the
   file's SHA-256 when that hash names its current content. An id that resolves

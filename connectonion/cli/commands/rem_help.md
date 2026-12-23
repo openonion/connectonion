@@ -222,8 +222,8 @@ Options:  --investigate     Explicitly request the default investigation.
 Output:   Your page's facts and where it is; one progress line per stage on stderr
           (every step in .state/init-progress.log); pages under ~/.co/rem (or
           --root); private files under .state/: source-inventory.md and .jsonl
-          (what was listed, window by window), and mail/ (one body per message,
-          per-person and per-project indexes). A seven-day window at the
+          (what was listed, window by window), and mail/ (per-person and
+          per-project indexes); one body per message in notebook.db. A seven-day window at the
           200-message listing cap is split until all of it is listed. Mail bodies
           never go into a page and never leave this machine. Re-running keeps
           anything written and reuses saved bodies.
@@ -736,13 +736,14 @@ Back:     co rem --help
 ## co rem show
 
 ```
-Print one page as Markdown. Read-only.
+Print one page as Markdown, or one saved mail. Read-only.
 
-Usage:    co rem show PAGE | NAME
+Usage:    co rem show PAGE | NAME | MAIL
 Example:  co rem show people/greta-holloway-324b6af6e8.md
           co rem show me   (your own page)
           co rem show "Greta Holloway"   (a person's name, alias or email)
           co rem show harbour   (a project folder name or page title)
+          co rem show gmail:0f9be4c12a55   (a mail as a page cites it)
 Inputs:   PAGE comes from list, search, or the Next line of investigate.
           An exact page path wins. NAME matches titles and page stems across
           people, projects, orgs and skills, and project folder names, ignoring case.
@@ -757,9 +758,10 @@ Back:     co rem --help
 ```
 Find text across pages, case-insensitive. Exact text, not meaning. No model.
 
-Usage:    co rem search TEXT [--in people|projects|orgs|skills]
+Usage:    co rem search TEXT [--in people|projects|orgs|skills] [--mail]
 Example:  co rem search "term sheet" --in people
-Next:     co rem show PAGE
+          co rem search "term sheet" --mail   (the mail REM saved, newest first, 50 at most)
+Next:     co rem show PAGE | MAIL
 Back:     co rem --help
 ```
 
@@ -1853,9 +1855,12 @@ Queue the user's own messages from one Codex or Claude Code session file, so
 they survive when the tool compacts or deletes the transcript. Normally run by a
 hook, not by hand. Fast; no model, no sync.
 
-Usage:    co rem capture FILE --source codex|claude-code
+Usage:    co rem capture [FILE] --source codex|claude-code
 Example:  co rem capture ~/.claude/projects/-work-tide/3994b2ee.jsonl --source claude-code
+Hook:     co rem capture --source claude-code   (PreCompact, PostCompact or SessionEnd; reads transcript_path from stdin)
 Effects:  Appends to the notebook's capture queue. The next sync reads it.
+          Claude Code's compaction summary is queued separately as model-summary (session, tool, trigger, time):
+          the model's paraphrase, never your words. One record per compaction; none without a session id.
 Next:     co rem sync --dry-run
 Back:     co rem advanced --help
 ```

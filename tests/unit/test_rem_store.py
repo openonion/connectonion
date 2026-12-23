@@ -58,7 +58,7 @@ def _map(root):
 
 
 def _mail(root):
-    from connectonion.rem.mail_archive import message_path
+    from tests.utils.rem_mail import save_mail
     rows = [
         {"type": "mail", "source": "gmail", "id": "m1", "date": "2026-09-18T09:00:00+00:00",
          "from": "Cori Mar <corin@acme.test>", "to": [OWNER], "cc": [], "subject": "Contract"},
@@ -72,9 +72,7 @@ def _mail(root):
          "modified": "2026-09-19T00:00:00+00:00"},
     ]
     _jsonl(state_path(root, "source-inventory.jsonl"), rows)
-    path = message_path(root, "gmail", "m1")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_json(path, {"provider": "gmail", "id": "m1", "subject": "Contract", "body": "Please sign."})
+    save_mail(root, "gmail", "m1", subject="Contract", body="Please sign.")
 
 
 def _sessions(root):

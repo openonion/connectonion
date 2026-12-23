@@ -476,6 +476,19 @@ def model_denial(error: Exception) -> bool:
                                                 "permission_denied", "not supported when using codex"))
 
 
+QUOTA_SPENT = re.compile(r"usage limit|\b(?:hit|reached|exceeded) (?:your|the) (?:[\w-]+ )?(?:limit|quota)\b|"
+                         r"insufficient_quota|quota exceeded|out of (?:quota|credits)", re.I)
+
+
+def quota_spent(error: Exception, config: dict) -> str:
+    """Who has no quota left, or "". The next page would fail the same way, and quota comes back by itself.
+
+    An audit's failure says only "exit 1", so Codex's own meter is asked as well; that starts no model turn."""
+    from . import quota
+    name = {"codex": "Codex", "claude-code": "Claude Code"}.get(config["runner"], "The model provider")
+    return name if QUOTA_SPENT.search(str(error)) or quota.read(config).get("used_percent", 0) >= 100 else ""
+
+
 def run_claim_task(workspace: Path, prompt: str, config: dict, stage: str) -> dict:
     """Audit cited originals in a read-only Codex turn with structured output."""
     prefix = stage if stage in ("insight-critic", "same-person") else "claim"
@@ -839,7 +852,7 @@ CITATION_ONLY = ("Citation has no identifiable source:", "Unused citation:", "Ci
 
 # A misquote or a claim the audit refuted goes with its line at the end, like a
 # citation that traces nowhere: the rest of a paid-for page is still sound.
-SALVAGEABLE = (*CITATION_ONLY, "Quote is not in its cited source:", "Cited-claim audit did not pass",
+SALVAGEABLE = (*CITATION_ONLY, "Quote is not in its cited source:", "Repair lost what its source supports:", "Cited-claim audit did not pass",
                "Key decision without the owner's words:",
                "Open thread rests only on coding sessions:",
                "Finding has unresolved citations")
@@ -941,7 +954,8 @@ def repair_instruction(record: str, errors: list[str], directory: Path, workdir:
     text = (f"Review refused the page: {findings}. {originals}Fix each named problem in the "
             "existing candidate: for an unresolved citation, copy the exact source ids of the originals "
             "that support the claim; a quote must be copied character for character from the message its "
-            "line cites, in its original language, or the line rewritten without quotation marks; a "
+            "line cites, in its original language, or the line rewritten without quotation marks, keeping its "
+            "dates, amounts and names that the original supports; a "
             "claim states only what its original proves, or goes. Keep supported detail. "
             "On whole-page candidates, keep at most sixteen dated History lines. ")
     text += (REPAIR_SUBMITS if native else "Save the same file and stop.")
@@ -1040,6 +1054,7 @@ def promote_with_repairs(notebook, record, candidate, original, items, directory
         raise refused
     _promote_candidate(notebook, record, candidate, original, items, directory, result.get("usage"),
                        lock_held=lock_held, investigation=investigation, last_resort=True, carried=carried,
+                       claim_config=config,
                        report=str(result.get("result") or ""),
                        stage_progress=stage_progress,
                        **({"native": True, "draft_only": draft_only} if native else {}))
@@ -1083,7 +1098,7 @@ def _review_insights(notebook, record, original, candidate, items, config, direc
 
 def _owner_phones(notebook, record) -> list[str]:
     """The phones on the owner's own page, which no one else's page may carry."""
-    if not record or not notebook.path(record).is_file():
+    if not record or not notebook.exists(record):
         return []
     line = next((line for line in notebook.read(record).splitlines() if line.startswith("- Phone:")), "")
     return [part for part in re.split(r"[;,]", re.sub(r"\[W?\d+\]", "", line[len("- Phone:"):]))
@@ -1287,19 +1302,44 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
         text = compact_page(record, text)
     # Lost citations can themselves cause empty-section or no-source errors.
     # Repair them first; the next promotion still runs the complete validator.
-    from .page_review import drop_claims, merge_duplicate_sections, merge_insight_shapes, misquoted
+    from .page_review import drop_claims, merge_duplicate_sections, merge_insight_shapes, misquoted, misquotes
     if not preserve:
         text = fold_history(sort_history(single_title(merge_duplicate_sections(record, text, owner=record == owner.get("record")))))
     if investigation and not preserve:
         text = clear_placeholders(add_missing_sections(record, text, owner=record == owner.get("record")))
+    from . import quote_check
+    # What happened to each quote no source holds, kept over the repair turns of this page (#2836).
+    earlier = read_json(directory / "review.json", {})
+    earlier = {} if earlier.get("accepted") else earlier
+    quote_log = {"corrected": [], "dropped": [], **earlier.get("quotes", {})}
+    quote_answers, quote_usage = earlier.get("quote_answers", []), {}
     refuted, unlocated = [], []
     if last_resort:
         # What review and audit refuted goes with its line; the rest of the page is kept.
         refuted = [finding.get("claim") or "" for finding in
                    read_json(directory / "claim-review.json", {}).get("findings") or []]
         before_drop = text
-        text, unlocated = drop_claims(record, text, [*refuted, *(
-            error.split("“", 1)[1].rstrip("”") for error in misquoted(notebook.root, record, text, items))])
+        off = misquotes(notebook.root, record, text, items)
+        text, off, fixed = quote_check.correct(text, off, quote_answers)
+        # Repairs were spent on other errors and no audit ever read these: ask now, instead of dropping them.
+        unread = [row for row in off if not row["judged"]]
+        if unread and claim_config is not None and AUDIT.get():
+            from .inquiry import stage_config
+            try:
+                answers, quote_usage = quote_check.judge(
+                    unread, stage_config(notebook.root, claim_config, "claim-audit"), directory, run_claim_task)
+                quote_answers = [*quote_answers, *answers]
+            except RunFailed as error:  # the page is paid for; an unread quote goes as it did before
+                quote_usage = error.usage or {}
+            text, off, more = quote_check.settle(text, off, quote_answers)
+            fixed += more
+        quote_log["corrected"] += fixed
+        for row in off:
+            quote_log["dropped"].append({"quote": row["quote"], "line": row["line"][:300],
+                                         "reason": row["reason"] or "not in its cited source"})
+            if quote_check.supported_facts([row]):
+                text = quote_check.drop_quote(text, row)
+        text, unlocated = drop_claims(record, text, [*refuted, *(row["quote"] for row in off)])
         cleared_facts.update(label for label, values in facts.parse(before_drop, record).items()
                              if values and not facts.parse(text, record).get(label))
         text = _keep_identity(record, before_drop, text)
@@ -1348,11 +1388,16 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
                            for value in values} if restored else set()
         verified = [row for row in restored if (row["field"], row["value"]) in verified_values]
         text, _ = facts.keep_extracted(record, proposed, verified)
+    if not last_resort and (off := misquotes(notebook.root, record, text, items)):
+        text, _, fixed = quote_check.correct(text, off, quote_answers)
+        quote_log["corrected"] += [row for row in fixed if row not in quote_log["corrected"]]
+        for row in fixed:  # the page's own older line is kept, with the words its source has
+            carried = carried.replace(f"“{row['quote']}”", f"“{row['now']}”" if row["now"] else row["quote"])
     # Over the size limit, the oldest History moves to the page's archive, word for word (2026-11-19: an
     # append to a page already over the limit was refused on every repair). Losses are checked against
     # the page and what moved, so a moved quote or line is kept, not dropped.
     from .page_review import archive_history, archive_record, with_moved
-    archived = notebook.read(archive_record(record)) if notebook.path(archive_record(record)).is_file() else ""
+    archived = notebook.read(archive_record(record)) if notebook.exists(archive_record(record)) else ""
     text, archive_text, moved = archive_history(record, text, archived) if not draft_only else (text, archived, [])
     errors = citation_errors or validate(record, text, review_original, items, owner=record == owner.get("record"),
                                          root=notebook.root, removed_facts=cleared_facts, **({"supplement": True} if preserve else {}), **({"retained": moved} if moved else {}))
@@ -1377,7 +1422,11 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     # A refuted claim no line holds any more is already gone: a repair turn
     # rewrote it. Refusing the page for it cost 10 of 28 pages and 29M tokens
     # on the v193q1 trial (2026-10-15); it is recorded instead.
-    errors += misquoted(notebook.root, record, text, items)
+    if not last_resort:
+        previous = read_json(directory / "claim-review.json", {}).get("findings") or []
+        errors += [f"Repair lost what its source supports: {row['fact']} ({row['source']}); it was in: {row['line']}"
+                   for row in quote_check.lost_facts(earlier.get("quote_facts", []), text,
+                                                     [finding.get("claim") or "" for finding in previous])]
     if retry := WECHAT_RETRY.get():
         from .catchup import _new_wechat_citations
         if not _new_wechat_citations(original, text, retry.sources):
@@ -1388,7 +1437,7 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     errors += [f"{UNSAVED_WEB}: {source}"
                for source in _cited_sources(text).values()
                if source.startswith(("http://", "https://")) and source not in carried_urls and source not in readable]
-    audit_usage = {}
+    audit_usage = quote_usage
     audit_status = "not automatically assessed"
     audit_unavailable = []
     if last_resort and (directory / "claim-review.json").is_file():
@@ -1397,14 +1446,23 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     if not errors and investigation and record.startswith("projects/"):
         from .project_pages import retain_live_source_context
         retain_live_source_context(notebook.root, original, text)
-    if not errors and not draft_only and claim_config is not None and not last_resort and record.startswith(AUDITED) and AUDIT.get():
+    audits = (not draft_only and claim_config is not None and not last_resort and record.startswith(AUDITED)
+              and AUDIT.get())
+    # A quote that is the page's only problem goes to the auditor with its originals: whether other words
+    # say the same thing is a reading, and a repair turn told only "not in its source" deleted the fact (#2836).
+    unread = misquoted(notebook.root, record, text, items)
+    off = misquotes(notebook.root, record, text, items) if unread else []
+    refused = {quote_check._plain(answer["quote"]) for answer in quote_answers if answer.get("same") is not True}
+    if errors or not audits or not off or any(quote_check._plain(row["quote"]) in refused for row in off):
+        errors += unread
+    if not errors and audits:
         if stage_progress:
             stage_progress("claim audit")
         from .project_claim_review import retain_cited_originals, review as review_claims
         if native:
             from .project_claim_review import prepare, check, audit_progress, preserve_checkpoints
             audit = prepare(notebook, text, record=record, items=items, carried=carried, native=True,
-                            directory=directory, removed=[*removed, *unverified])
+                            directory=directory, removed=[*removed, *unverified], **({"quotes": off} if off else {}))
             output = directory / "audit-output.json"
             digest = hashlib.sha256(json.dumps(audit.get("material", {"candidate": text}),
                                                sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -1418,6 +1476,9 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
                         or not isinstance(decision.get('findings'), list)):
                     return {"needs_review": audit["prompt"], "candidate": str(output),
                             "continue_review": "Write a valid audit decision: verdict PASS, FAIL or INSUFFICIENT and a findings list; then submit again."}
+                if off and not isinstance(decision.get("quotes"), list):
+                    return {"needs_review": audit["prompt"], "candidate": str(output),
+                            "continue_review": "Add the quotes list: an answer for each quote in quotes_to_judge; then submit again."}
                 report, audit_usage = check(saved["task"], {"result": json.dumps(decision, ensure_ascii=False), "usage": None})
                 # Require checkpoints only for originals the packet can supply.
                 checked, total, _ = audit_progress(audit["material"]["candidate"], directory)
@@ -1441,8 +1502,14 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
             report, audit_usage = review_claims(notebook, text, stage_config(notebook.root, claim_config, "claim-audit"),
                                                 directory, run_claim_task,
                                                 record=record, items=items, carried=carried,
-                                                removed=[*removed, *unverified])
+                                                removed=[*removed, *unverified], **({"quotes": off} if off else {}))
         write_json(directory / "claim-review.json", report)
+        if off:
+            quote_answers = [*quote_answers, *quote_check.valid(report.get("quotes"))]
+            text, off, fixed = quote_check.settle(text, off, quote_answers)
+            quote_log["corrected"] += fixed
+            errors += [f'Quote is not in its cited source: “{row["quote"][:120]}”'
+                       + (f" -- {row['reason']}" if row["reason"] else "") for row in off]
         audit_status = "bounded citation audit " + {"pass": "passed", "fail": "failed"}.get(
             report["verdict"], report["verdict"])
         audit_unavailable = report.get("sources_unavailable", [])
@@ -1461,9 +1528,18 @@ def _promote_candidate(notebook, record, candidate, original, items, directory, 
     # Wait for it: at 05:00 on 2026-09-28 a finished project page was dropped
     # because the scheduled sync had just started (#1885).
     with _promotion_lock(notebook.root, candidate, total_usage, lock_held):
-        if not notebook.path(record).is_file() or notebook.read(record) != snapshot:
+        if not notebook.exists(record) or notebook.read(record) != snapshot:
             errors.append("Page changed during investigation; preserve current page and retry")
+        for row in earlier.get("quotes_refused", []):
+            if row["quote"] not in text and row["quote"] not in {done["quote"] for done in
+                                                                 [*quote_log["corrected"], *quote_log["dropped"]]}:
+                quote_log["dropped"].append(row)  # the writer took it out in the repair just reviewed
         write_json(directory / "review.json", {"accepted": not errors, "errors": errors,
+                   "quotes": quote_log, "quotes_refused": [
+                       {"quote": row["quote"], "line": row["line"][:300],
+                        "reason": row.get("reason") or "not in its cited source"} for row in off],
+                   "quote_answers": quote_answers,
+                   "quote_facts": [*earlier.get("quote_facts", []), *quote_check.supported_facts(off)],
                    "owner_addresses_removed": removed, "citations_dropped": dropped["citations"],
                    "foreign_identifiers_removed": foreign_ids,
                    "lines_dropped": dropped["lines"], "tool_lines_dropped": tool_lines,
@@ -2077,6 +2153,12 @@ def prepare(notebook, items, config, kind="", *, stage="maintain", directory, na
                    f"\"sources\":{json.dumps(sources, ensure_ascii=False)},\"reason\":\"why no change\"}}. "
                    "Do not write this receipt if you could not read or assess the material; report that as a failure. ")
 
+    from . import item_results
+    # Set on the last page turn of a mail or chat batch, or its only turn: what no page has used yet.
+    unanswered = next((item["unanswered"] for item in items if item.get("unanswered")), None)
+    if stage == "maintain" and unanswered:
+        prompt += item_results.page_asks(directory, unanswered)
+
     from .tier import current, summary_prompt
     # The tier recorded for this model by `co rem config set model` (#1847).
     summary = not native and bool(candidate) and stage == "investigate" and current(notebook.root, config) == "summary"
@@ -2193,7 +2275,7 @@ def check(task, result, *, maintenance_lock_held=False, run_turn=None, stage_pro
         # No-change accepts an assessment of the original snapshot too.
         # A later writer's page must not become proof for that older turn.
         with _promotion_lock(notebook.root, candidate, result.get("usage"), maintenance_lock_held):
-            if not notebook.path(record).is_file() or notebook.read(record) != before[record]:
+            if not notebook.exists(record) or notebook.read(record) != before[record]:
                 raise RunFailed("Page changed during no-change assessment; preserve current page and pending feedback",
                                 result.get("usage"))
             from .feedback import prepare_promotion
@@ -2331,12 +2413,17 @@ def _run_stage(notebook, items, config, kind, stage, maintenance_lock_held, work
                "instructions_chars": metrics["instructions_chars"],
                "report": str(result.get("result") or ""),
                "review_candidates": read_json(directory / "review-candidates.json", [])}
+    if stage == "maintain":
+        from .item_results import answers
+        outcome["item_answers"] = answers(directory)
     outcome["refuted_claims"] = result.get("refuted_claims", [])
+    if any((settled := read_json(directory / "review.json", {}).get("quotes") or {}).values()):
+        outcome["quotes"] = settled
     outcome.update(repairs=metrics["repairs"], repair_usage=metrics["repair_usage"])
     outcome.update(insight_counts)
     if turns:
         outcome["turn_replies"] = turn_replies
-    if record and record in before and notebook.path(record).is_file():
+    if record and record in before and notebook.exists(record):
         # Before and after, so a run that doubles a page shows it (#1956).
         outcome["page_chars"] = [len(before[record]), len(notebook.read(record))]
     return outcome

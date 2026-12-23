@@ -15,15 +15,12 @@ from uuid import uuid4
 
 from yaml import YAMLError
 
-from . import task_records
+from . import page_store, task_records
 from .files import RemError, maintenance_lock, safe_path
+from .notebook_db import APPLICATION_ID, META, NAME, VERSION, holds, path
 
-NAME = "notebook.db"
 MARKER = ".tasks-sqlite"
-APPLICATION_ID = int.from_bytes(b"core", "big")
-VERSION = 1
-SCHEMA = """
-CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+SCHEMA = META + """;
 CREATE TABLE tasks (
     id TEXT PRIMARY KEY, title TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('open', 'done', 'ignored')),
@@ -48,24 +45,16 @@ CREATE TABLE changes (
 """
 
 
-def path(root: Path) -> Path:
-    return Path(root) / NAME
-
-
 def active(root: Path) -> bool:
-    """Whether Tasks live in the database. A lost database stops here, before anyone reads the old files (#4026)."""
-    if _present(root):
+    """Whether Tasks have moved. The file can be there without them: saved mail lives in it too.
+    A lost database stops here, before anyone reads the old files (#4026)."""
+    if holds(root, "tasks"):
         return True
     marker = Path(root) / MARKER
     # Notebooks that moved before the marker existed still have their generated copies.
     if marker.exists() or marker.is_symlink() or _has_copies(root):
         raise RemError(_how_to_restore(root))
     return False
-
-
-def _present(root):
-    file = path(root)
-    return file.exists() or file.is_symlink()
 
 
 def _has_copies(root: Path) -> bool:
@@ -106,7 +95,8 @@ def _how_to_restore(root):
         lines.append(f"Or restore the newest backup, from {day}: {copy} {quote(str(saved))} {quote(str(path(root)))}")
     if _has_copies(root):
         lines.append("Or rebuild it from the read-only copies in markdown/tasks, which are usually the most recent: "
-                     "`co rem task migrate --sqlite` shows how many tasks come back, and --write does it.")
+                     "`co rem task migrate --sqlite` shows how many tasks come back, and --write does it. "
+                     "Mail REM saved since 1.9.9 is only in the original and in backups.")
     elif not saved:
         lines.append(f"With no backup, delete {MARKER} in that folder to start again from the old files.")
     return "\n".join(lines)
@@ -118,7 +108,8 @@ def _json(value) -> str:
 
 @contextmanager
 def _open(file: Path, mode: str = "ro"):
-    if not active(file.parent) or file.is_symlink() or not file.is_file():
+    if file.is_symlink() or not file.is_file():
+        active(file.parent)  # a lost database says how to get it back
         raise RemError(f"Expected a regular {NAME}. Run `co rem task migrate --sqlite` to check the notebook.")
     try:
         db = sqlite3.connect(f"{file.resolve().as_uri()}?mode={mode}", uri=True, timeout=10)
@@ -136,7 +127,8 @@ def _open(file: Path, mode: str = "ro"):
 
 def _initialize(db, origin):
     db.execute("PRAGMA foreign_keys=ON")
-    db.executescript(f"PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={VERSION};" + SCHEMA)
+    # The script leaves its transaction open: the tables and what is imported into them appear together.
+    db.executescript(f"BEGIN IMMEDIATE; PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={VERSION};" + SCHEMA)
     db.execute("INSERT INTO meta VALUES ('origin', ?)", (origin,))
 
 
@@ -324,27 +316,36 @@ def _file_tasks(root):
 
 
 def _import(root):
+    file = path(root)
+    if file.is_file():  # saved mail got here first
+        count = _import_into(root, file)
+        _mark_sqlite(root)
+        return count
     with TemporaryDirectory(prefix=".task-import-", dir=root) as folder:
         staged = Path(folder) / NAME
         staged.touch(mode=0o600)
-        try:
-            with closing(sqlite3.connect(staged)) as db, db:
-                # This origin belongs to the local notebook preview. Replication will bind origins to devices.
-                origin = f"notebook:{uuid4().hex}"
-                _initialize(db, origin)
-                for task in _file_tasks(root):
-                    _save(db, origin, task)
-                count = db.execute("SELECT count(*) FROM tasks").fetchone()[0]
-        except sqlite3.DatabaseError as error:
-            raise RemError(f"Task migration could not prepare {NAME} ({type(error).__name__}).") from None
-        os.link(staged, path(root))
-        _mark_sqlite(root)
+        count = _import_into(root, staged)
+        os.link(staged, file)
+    _mark_sqlite(root)
     return count
 
 
+def _import_into(root, file):
+    try:
+        with closing(sqlite3.connect(file)) as db, db:
+            # This origin belongs to the local notebook preview. Replication will bind origins to devices.
+            origin = f"notebook:{uuid4().hex}"
+            _initialize(db, origin)
+            for task in _file_tasks(root):
+                _save(db, origin, task)
+            return db.execute("SELECT count(*) FROM tasks").fetchone()[0]
+    except sqlite3.DatabaseError as error:
+        raise RemError(f"Task migration could not prepare {NAME} ({type(error).__name__}).") from None
+
+
 def _imports(root):
-    """There is no database, and importing is right: a first move, or a rebuild from the copies."""
-    return not _present(root) and (_has_copies(root) or not active(root))
+    """Tasks are in no database, and importing is right: a first move, or a rebuild from the copies."""
+    return not holds(root, "tasks") and (_has_copies(root) or not active(root))
 
 
 def _migration_report(root):
@@ -359,13 +360,14 @@ def migrate(root: Path, *, write=False) -> dict:
     root = Path(root)
     if not write:
         return _migration_report(root)
-    with maintenance_lock(root):
+    with maintenance_lock(root, bring_in=False):
         if not _imports(root):
             report = _migration_report(root)
             with _open(path(root), "rw") as db:
                 db.execute("INSERT OR IGNORE INTO meta SELECT 'markdown:' || id, id FROM tasks")
         else:
             report = {"active": True, "imported": _import(root), "would_import": 0}
+        page_store.bring_in(root)
         pending = _publish(root)
         if pending != 0:
             report["markdown_pending"] = pending

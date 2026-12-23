@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import daily, extract, fetch_stalls, investigate, project_pages, runner, service, sessions, translate
+from . import daily, extract, fetch_stalls, investigate, item_results, project_pages, runner, service, sessions, translate
 from .config import read_config
 from .files import Notebook, RemError, read_json, state_path, write_json
 
@@ -525,7 +525,8 @@ def prepare_batch(root, cursor, config, directory):
     if read_json(state_path(root, "progress.json"), {}) != batch["progress_before"]:
         raise RemError("Source progress changed between tasks; run co rem next --discard")
     if batch["record"]["extracted"] and batch["digested"] is None:
-        task = extract.prepare(batch["items"], config, batch["kind"], root=root, directory=directory, native=True)
+        task = extract.prepare(batch["items"], config, batch["kind"], root=root, directory=directory, native=True,
+                               account=bool(batch.get("arrived")))
         return _task("extract", task, cursor, stage="extract", operation="batch")
     leads = batch["leads"] or [None]
     record = leads[cursor["batch_index"]]
@@ -541,6 +542,11 @@ def prepare_batch(root, cursor, config, directory):
     if batch.get("wechat_originals") and any(i.get("role") == "extract" for i in items):
         from .chat import wechat_evidence
         items = [*items, wechat_evidence(directory, batch["wechat_originals"])]
+    if batch.get("arrived") and items and (cursor["batch_index"] == len(leads) - 1 or batch["kind"] == "wechat"):
+        # The batch's last turn is asked about what no page has used (item_results.py).
+        left = item_results.open_sources(root, batch["arrived"], batch["digested"] or "", batch.get("answers", []),
+                                         _batch_pages(cursor), items)
+        items = [{**items[0], "unanswered": left}, *items[1:]]
     task = runner.prepare(Notebook(root), items, config, batch["kind"], directory=directory, native=True)
     return _task("runner", task, cursor, stage="maintain", record=record, operation="batch")
 
@@ -556,13 +562,26 @@ def _finish_batch(root, cursor):
         path = state_path(root, "progress.json")
         current = read_json(path, {})
         if current == batch["progress_before"]:
+            if batch.get("arrived"):
+                batch["record"]["item_results"] = item_results.settle(
+                    root, batch["kind"], batch["arrived"], notes=batch["digested"] or "",
+                    said=batch.get("answers", []), pages=_batch_pages(cursor))
+                cursor["run"]["batch"] = batch["record"]
+                write_json(state_path(root, f"runs/{cursor['run']['id']}.json"), cursor["run"])
             write_json(path, batch["updated"])
         elif current != batch["updated"]:
             raise RemError("Source progress changed between tasks; run co rem next --discard")
     batch["done"] = True
-    batch.pop("wechat_originals", None)
+    for key in ("wechat_originals", "arrived", "answers", "changed"):
+        batch.pop(key, None)
     extract.forget_digest(root)
     return True
+
+
+def _batch_pages(cursor):
+    """Every page this batch pointed at or wrote."""
+    batch = cursor["batch"]
+    return [*(batch["leads"] or []), *(batch.get("current") or []), *batch.get("changed", [])]
 
 
 def _progress_not_saved(root, cursor, batch):
@@ -1262,6 +1281,17 @@ def check_task(root, task, output):
         return extract.check(prepared, output)
     if handler == "sessions":
         result = sessions.check(prepared, output)
+        asked = Path(prepared["candidate"]).with_name("quotes-asked.json")
+        if (unmatched := result.pop("unmatched")) and not asked.is_file():
+            # The worker reads what code cannot (#2836). Asked once: a quote still wrong then goes, on the record.
+            write_json(asked, [row["quote"] for row in unmatched])
+            raise runner.RunFailed(
+                "These decisions are not word for word in the message they name: "
+                + "; ".join(f"“{row['quote'][:160]}”" for row in unmatched)
+                + ". Read the session again. When the owner said the same thing, copy their words character for "
+                  "character with that message's time; when they did not, remove the decision. Then submit again.")
+        if dropped := result.pop("dropped"):
+            result["quotes"] = {"corrected": [], "dropped": dropped}
         plan = sessions.prepare_summaries(root, result["summaries"], read_config(root))
         result["added_lines"] = sessions.summary_additions(root, plan)
         result["changed"] = [entry["snapshot"]["record"] for entry in plan["entries"]]
@@ -1353,14 +1383,14 @@ def _merge_outputs(root, plan):
 
 
 def _commit(root, task, plan, result):
-    from .native import _hash
+    from .native import _saved_hash
     if task["handler"] == "draft":
         from . import drafts
         plan = {**plan, "status": drafts.prepared_status(plan), "prepared_at": service.now().isoformat()}
         outputs = {drafts.path(root, plan["id"]): [_json_text(plan)]}
     else:
         outputs = _summary_outputs(root, plan) if task["handler"] == "sessions" else _merge_outputs(root, plan)
-    files = {str(path): {"before": _hash(path),
+    files = {str(path): {"before": _saved_hash(root, path),
              "after": [hashlib.sha256(text.encode()).hexdigest() if text is not None else None for text in texts]}
              for path, texts in outputs.items()}
     write_json(Path(task["directory"]) / "commit.json",
@@ -1369,11 +1399,11 @@ def _commit(root, task, plan, result):
 
 
 def recover_commit(root, task):
-    from .native import _hash
+    from .native import _saved_hash
     receipt = read_json(Path(task["directory"]) / "commit.json", None)
     if receipt is None:
         return None
-    current = {path: _hash(Path(path)) for path in receipt["files"]}
+    current = {path: _saved_hash(root, Path(path)) for path in receipt["files"]}
     if any(current[path] not in [state["before"], *state["after"]] for path, state in receipt["files"].items()):
         raise RemError("Committed task output changed; preserve the current notebook. Run co rem next --discard")
     if all(current[path] == state["after"][-1] for path, state in receipt["files"].items()):
@@ -1391,10 +1421,10 @@ def recover_commit(root, task):
 
 def _digest(cursor, notes):
     batch = cursor["batch"]
-    if batch.get("kind") == "wechat" and notes.strip() != extract.NOTHING:
+    if batch.get("kind") == "wechat" and not extract.kept_nothing(notes):
         batch["wechat_originals"] = batch["items"]
     batch["digested"] = notes
-    batch["items"] = [] if notes.strip() == extract.NOTHING else [extract.extraction_item(notes, batch["items"])]
+    batch["items"] = [] if extract.kept_nothing(notes) else [extract.extraction_item(notes, batch["items"])]
 
 
 def _finish_investigation(root, cursor):
@@ -1457,6 +1487,9 @@ def _advance_batch(root, cursor, task, result):
     if task["handler"] == "extract" and not result.get("discarded"):
         _digest(cursor, result["notes"])
     else:
+        if batch.get("arrived") and not result.get("discarded"):
+            batch["changed"] = [*batch.get("changed", []), *result.get("changed", [])]
+            batch["answers"] = [*batch.get("answers", []), *item_results.answers(Path(task["directory"]))]
         cursor["batch_index"] += 1
 
 

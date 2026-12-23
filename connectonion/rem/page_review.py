@@ -689,7 +689,7 @@ def merge_duplicate_definitions(text: str) -> str:
     for line, shown in zip(lines, section[1].splitlines(keepends=True)):
         match = re.match(r'^[ \t]*(?:- )?\[(W?\d+)\][ \t]*:?[ \t]+(.+)', shown)
         if match:
-            source = re.split(r'\s+[—–]\s+', match[2].strip(), 1)[0].strip('`')
+            source = re.split(r'\s+[—–]\s+', match[2].strip(), maxsplit=1)[0].strip('`')
             key = match[1], source
             if key in seen:
                 continue
@@ -823,7 +823,7 @@ def drop_foreign_identifiers(notebook, record: str, text: str) -> tuple[str, lis
         legal = re.search(r'^- Legal entity: (.*)$', notebook.read(other), re.M)
         if legal:
             foreign.update(re.sub(r'\W', '', m[1]).casefold() for m in ENTITY_IDENTIFIER.finditer(legal[1]))
-    if record.startswith('orgs/') and notebook.path(record).is_file():
+    if record.startswith('orgs/') and notebook.exists(record):
         current = notebook.read(record)
         legal = re.search(r'^- Legal entity: (.*)$', current, re.M)
         if legal and company_owner(notebook, org_domains(current)):
@@ -922,13 +922,13 @@ def _source_item(root: Path, source: str, items: list[dict]) -> dict | None:
     short, _, name = rest.partition(":")
     if given or provider not in ("gmail", "outlook") or not re.fullmatch(r"[0-9a-f]{12}", short):
         return given
-    from .files import read_json, state_path
+    from .files import state_path
     from .mail_archive import _material_item
-    path = next((path for folder in ("messages", "observed")
-                 for path in sorted(state_path(root, f"mail/{folder}/{provider}").glob(short + "*.json"))), None)
-    if path is None:
+    from .mail_store import cited
+    saved = cited(root, f"{provider}:{short}")
+    if saved is None:
         return None
-    item = _material_item(read_json(path, {}), set())
+    item = _material_item(saved, set())
     if not name:
         return item
     from .attachments import extract_text
@@ -1081,7 +1081,7 @@ def _pinned_file(value: str) -> bool:
 
 
 def archived(root: Path, source: str) -> bool:
-    """rem itself holds this message: in rem.db, or as mail kept under .state/mail.
+    """rem itself holds this message: in rem.db, or as mail saved in the notebook.
 
     Only the turn's own items used to count. Corin's 2.04M-token investigation
     was refused for [27][28], real mail in .state/mail that supported the
@@ -1097,15 +1097,14 @@ def archived(root: Path, source: str) -> bool:
             db.row_factory = sqlite3.Row
             if _cited_row(db, source) is not None:
                 return True
-    mail = re.fullmatch(r'(gmail|outlook):([0-9a-f]{12})', source)
-    return bool(mail) and any(next(state_path(root, f'mail/{folder}/{mail[1]}').glob(mail[2] + '*.json'), None)
-                              for folder in ('messages', 'observed'))
+    from .mail_store import cited
+    return cited(root, source) is not None
 
 
 def _archived_sources(root: Path | None, definitions) -> set[str]:
     if root is None:
         return set()
-    ids = {re.split(r'\s+[—–]\s+', value.strip(), 1)[0] for _, value in definitions}
+    ids = {re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0] for _, value in definitions}
     return {source for source in ids if archived(root, source)}
 
 
@@ -1158,7 +1157,7 @@ def _identifiable(value: str, *, known, record, original, old_sources, items, pa
         return False
     if record.startswith('projects/') and value.strip().startswith(('file:', 'git:')):
         from .project_pages import live_source_snapshot
-        source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+        source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
         return value.strip() in old_sources or live_source_snapshot(original, source) is not None
     if _pinned_file(value):
         return True
@@ -1183,7 +1182,7 @@ def _material(value: str, *, known, record, original, old_sources, items) -> boo
     """Does this Sources entry name something about the subject, not the run's own context?"""
     if record.startswith('projects/') and value.strip().startswith(('file:', 'git:')):
         from .project_pages import live_source_snapshot
-        source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+        source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
         return value.strip() in old_sources or live_source_snapshot(original, source) is not None
     if '.state/map.json' in value or 'Enumeration metadata' in value:
         return False
@@ -1616,7 +1615,7 @@ def validate(record: str, candidate: str, original: str, items: list[dict], page
         from .project_pages import live_source_snapshot, outside_project
         carried = original.partition('\n## Sources\n')[2]
         for _, value in definitions:
-            source = re.split(r'\s+[—–]\s+', value.strip(), 1)[0]
+            source = re.split(r'\s+[—–]\s+', value.strip(), maxsplit=1)[0]
             if source.startswith(('file:', 'git:')) and value.strip() not in carried:
                 if live_source_snapshot(original, source):
                     known.add(source)
@@ -2103,8 +2102,8 @@ def unverified_quotes(root: Path, record: str, text: str, items: list[dict]) -> 
                      for quote in quotes('“' + error.split('“', 1)[1]))
 
 
-def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str]:
-    """Quotes that are not, word for word, in any source their line cites.
+def misquotes(root: Path, record: str, text: str, items: list[dict]) -> list[dict]:
+    """Each quote that is not, word for word, in any source its line cites: quote, line, originals by source id.
 
     Only a quote whose cited originals are all here and complete is judged;
     one resting on an unavailable or truncated original is left to the claim audit.
@@ -2115,14 +2114,19 @@ def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str
     head, _, sources = prose(text).partition('\n## Sources\n')
     numbers = dict(SOURCE.findall('\n' + sources))
     originals = cited_texts(root, text, items)
-    errors = []
+    found = []
     for line in head.splitlines():
         cited = [numbers[n] for n in CITATION.findall(line) if n in numbers]
         checkable = cited and all(originals.get(source, ('', False))[1] for source in cited)
         for quote in QUOTE.findall(line) if checkable else ():
             if not any(_quoted_in(quote, originals[source][0]) for source in cited):
-                errors.append(f'Quote is not in its cited source: “{quote[:120]}”')
-    return errors
+                found.append({'quote': quote, 'line': line,
+                              'originals': {source: originals[source][0] for source in dict.fromkeys(cited)}})
+    return found
+
+
+def misquoted(root: Path, record: str, text: str, items: list[dict]) -> list[str]:
+    return [f'Quote is not in its cited source: “{row["quote"][:120]}”' for row in misquotes(root, record, text, items)]
 
 
 def _claim_key(text: str) -> str:

@@ -995,8 +995,7 @@ def test_over_input_limit_the_writer_searches_evidence_files_instead_of_digests(
         hit = [p for p in folder.rglob("*.md") if "capstone runs 3 March" in p.read_text()]
         assert len(hit) == 1 and "### outlook:7 ·" in hit[0].read_text()
         assert hit[0].relative_to(folder).as_posix() in index.read_text()
-        page = notebook.path("people/rowan.md")
-        page.write_text(original.replace("- Role: Unknown", "- Role: Account owner [1]"))
+        notebook.write("people/rowan.md", original.replace("- Role: Unknown", "- Role: Account owner [1]"))
         return {"changed": ["people/rowan.md"], "usage": {"input_tokens": 5}}
 
     out = inv.investigate(root, "people/rowan.md", "Rowan", ["me@x.y"], days=7, clients={}, subscriptions={},
@@ -2652,8 +2651,7 @@ def test_over_input_limit_every_part_is_read_in_rounds_then_one_synthesis(tmp_pa
         assert not any(i["role"] == "evidence-index" for i in material)
         if len(turns) == 2:
             raise RunFailed("Candidate rejected: one bad citation", {"input_tokens": 1})
-        page = notebook.path("people/rowan.md")
-        page.write_text(page.read_text() + f"\nRound {len(turns)} line.\n")
+        notebook.write("people/rowan.md", notebook.read("people/rowan.md") + f"\nRound {len(turns)} line.\n")
         return {"changed": ["people/rowan.md"], "usage": {"input_tokens": 5},
                 "report": f"lead {len(turns)} — searched — found — next", "threads": [f"thread-{len(turns)}"]}
 
@@ -2681,10 +2679,10 @@ def test_hedged_lines_left_after_the_final_round_get_one_editing_turn_that_names
     outside Uncertainties, and the final round answered NO CHANGE on 6 of 17
     pages. The editing round is a turn, not a request: it lists the lines."""
     root = _notebook(tmp_path, "codex")
-    page = inv.Notebook(root).path("people/rowan.md")
-    page.write_text(page.read_text().replace(
+    book = inv.Notebook(root)
+    book.write("people/rowan.md", book.read("people/rowan.md").replace(
         "## History\n", "## History\n- 2026-03-01 asked for a deck; whether it was sent is not established [1]\n", 1))
-    assert "not established" in page.read_text()
+    assert "not established" in book.read("people/rowan.md")
     items = [{"text": f"message {i}: " + "x" * 30_000, "source": f"outlook:{i}", "role": "other",
               "speaker": "rowan@x.y", "subject": f"Contract {i}",
               "timestamp": f"2026-09-{i + 1:02d}T00:00:00Z"} for i in range(12)]
@@ -2696,9 +2694,9 @@ def test_hedged_lines_left_after_the_final_round_get_one_editing_turn_that_names
         notes.append(note)
         carried.append([i["role"] for i in material])
         if note.startswith("Editing round"):
-            text = notebook.path("people/rowan.md").read_text()
-            notebook.path("people/rowan.md").write_text(
-                text.replace("- 2026-03-01 asked for a deck; whether it was sent is not established [1]",
+            text = notebook.read("people/rowan.md")
+            notebook.write(
+                "people/rowan.md", text.replace("- 2026-03-01 asked for a deck; whether it was sent is not established [1]",
                              "- Superseded: 2026-03-01 asked for a deck; whether it was sent is not established — "
                              "Only the request is documented [1]\n- 2026-03-01 asked for a deck [1]"))
             return {"changed": ["people/rowan.md"], "usage": {"input_tokens": 7}, "report": "edited"}
@@ -2758,7 +2756,7 @@ def test_a_search_the_provider_refuses_is_reported_not_fatal(tmp_path):
 @pytest.mark.parametrize("provider", ["gmail", "outlook"])
 def test_mail_search_retains_returned_bodies_only(tmp_path, provider):
     """2026-10-16 trial: Zia Tanaka's searched citation had no archived body."""
-    from connectonion.rem.mail_archive import message_path, observed_message_path
+    from connectonion.rem import mail_store
 
     body = "--- Email Body ---\nCompany: OpenOnion"
     reads = []
@@ -2780,15 +2778,12 @@ def test_mail_search_retains_returned_bodies_only(tmp_path, provider):
 
     assert item["text"] == body
     assert reads == ["m1"]
-    saved = observed_message_path(tmp_path, provider, "m1")
-    assert saved.is_file()
-    snapshot = json.loads(saved.read_text())
+    snapshot = mail_store.find(tmp_path, provider, "m1")
     assert snapshot["body"] == body
     assert snapshot["fetched_at"] and snapshot["retained_at"]
     assert snapshot["input_scope"] == "Provider read during investigation; not initial-window coverage."
     for message_id in ("m2", "m3"):
-        assert not message_path(tmp_path, provider, message_id).exists()
-        assert not observed_message_path(tmp_path, provider, message_id).exists()
+        assert mail_store.find(tmp_path, provider, message_id) is None
 
 
 def test_automated_senders_are_left_out_of_search_answers(tmp_path):
@@ -3464,7 +3459,7 @@ def test_no_synthesis_turn_when_no_part_round_changed_the_page(tmp_path):
     """2026-10-20: the owner's full page spent 415 s synthesising rounds that changed nothing."""
     root = _notebook(tmp_path, "codex")
     notebook = inv.Notebook(root)
-    notebook.path("people/rowan.md").write_text("# Rowan\n")
+    notebook.write("people/rowan.md", "# Rowan\n")
     notes = []
 
     def idle(notebook, material, config, **kw):
@@ -3718,7 +3713,7 @@ def test_an_investigated_page_is_appended_to_with_its_own_task_and_the_archive(t
     assert page["append"] is True
     task = next(item for item in seen if item.get("source") == "investigation:append")
     assert "Markdown patch" in task["text"] and "Superseded:" in task["text"]
-    assert str(root / ".state" / "mail") in task["text"]
+    assert f"co rem --root {root} search TEXT --mail" in task["text"]
     assert result["mode"] == "append"
 
 

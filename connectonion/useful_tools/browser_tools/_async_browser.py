@@ -15,6 +15,7 @@ submits work to this core's owned event loop.
 import asyncio
 import base64
 import contextvars
+import functools
 import json
 import os
 import platform
@@ -38,7 +39,11 @@ from . import engine as browser_engine
 from .browser_config import CHROME_DEFAULT_ARGS, IGNORE_DEFAULT_ARGS
 from .chrome_finder import find_system_chrome
 from .launch_policy import BrowserLaunchPolicy
-from .native_egress import native_egress_failure, run_native_egress_preflight
+from .native_egress import (
+    log_egress_failure,
+    native_egress_failure,
+    run_native_egress_preflight,
+)
 from .tab_groups import SYSTEM_ARGS, WTF_ARGS, TabGroups, load_into_system
 
 try:
@@ -58,6 +63,20 @@ except ImportError:
 # not to ration waiting — nothing that needs more than a minute of stillness
 # should be a blocking sleep on a tab other agents may be queued behind.
 MAX_WAIT_SECONDS = 60
+
+# How long go_to waits for a page, in seconds, unless the caller asks for more.
+# A 20 MB page can take longer than this; `go_to <url> --timeout 120` gives it
+# that, and the daemon's deadline grows with the timeout (#2884).
+GO_TO_TIMEOUT = 30.0
+# Commands that run inside the page have no driver timeout of their own: on a
+# page whose main thread was busy, run_page_script and set_viewport waited for
+# the daemon's 120-second deadline and said only that time ran out (#2884).
+# These defaults answer well before that; a caller can pass --timeout.
+SCRIPT_TIMEOUT = 60.0
+VIEWPORT_TIMEOUT = 30.0
+# Reopening a tab's page by its address after its browser restarted, or after
+# the page was closed for being idle.
+RESTORE_TIMEOUT = 30.0
 
 # "No session drives this page." A distinct object because None is already the
 # main tab's session key, and conflating the two would offer the shared main tab
@@ -95,10 +114,10 @@ class PaidSessionEndedError(RuntimeError):
             f"paid browser session ended: {reason}\n\n"
             f"The session is over and its tabs went with it. Start a new one:\n"
             f"  co browser close\n"
-            f"  co browser tab open <name> --for \"<what you are doing>\"\n\n"
+            f"  co browser tab open <name> --who <your-name> --for \"<what you are doing>\"\n\n"
             f"If this task does not need anti-detection, the free engine keeps "
             f"your logins and costs nothing:\n"
-            f"  co browser --engine system tab open <name> --for \"<what you are doing>\""
+            f"  co browser --engine system tab open <name> --who <your-name> --for \"<what you are doing>\""
         )
         self.reason = reason
 
@@ -110,6 +129,32 @@ class BrowserNavigationError(RuntimeError):
         self.code = code
         # URLs and driver call logs can contain proxy credentials or tokens.
         super().__init__(code)
+
+
+# #2899: the element a click left focused carries a token, so keyboard_type
+# can tell whether focus is still there. Shadow roots are followed the same
+# way as _FOCUSED_ELEMENT_SCRIPT. Only editable elements are marked.
+_DEEP_ACTIVE = """
+    let element = document.activeElement;
+    while (element && element.shadowRoot && element.shadowRoot.activeElement) {
+        element = element.shadowRoot.activeElement;
+    }
+"""
+_MARK_FOCUS_SCRIPT = """(token) => {""" + _DEEP_ACTIVE + """
+    if (!element) return false;
+    const tag = element.tagName.toLowerCase();
+    const editable = element.isContentEditable || tag === 'textarea' ||
+        (tag === 'input' && !['button','checkbox','color','file','hidden','image','radio','range','reset','submit']
+            .includes((element.getAttribute('type') || 'text').toLowerCase()));
+    if (!editable) return false;
+    window.__coFocusMark = {token, element};
+    return true;
+}"""
+_STILL_FOCUSED_SCRIPT = """(token) => {""" + _DEEP_ACTIVE + """
+    const mark = window.__coFocusMark;
+    if (!mark || mark.token !== token || !element) return false;
+    return mark.element === element || mark.element.contains(element) || element.contains(mark.element);
+}"""
 
 
 _FOCUSED_ELEMENT_SCRIPT = """
@@ -390,6 +435,65 @@ def _occupancy_note(meta: Dict[str, Any]) -> str:
     )
 
 
+def _check_timeout(verb: str, timeout: float) -> None:
+    """Refuse a timeout that could never be met, before anything waits on it."""
+    if not timeout > 0:
+        raise ValueError(
+            f"{verb}: --timeout is seconds and must be more than 0 (got {timeout:g})"
+        )
+
+
+async def _in_page_within(awaitable, timeout: float, verb: str):
+    """Await work the page itself has to do, for at most `timeout` seconds.
+
+    On a page whose main thread is busy (a 20 MB document still laying out)
+    an evaluate or a viewport change gets no answer. Without a bound of its
+    own it held the tab until the daemon's 120-second deadline (#2884).
+    """
+    try:
+        return await asyncio.wait_for(awaitable, timeout)
+    except asyncio.TimeoutError:
+        raise TimeoutError(
+            f"the page did not answer within {timeout:g}s — its main thread is busy, "
+            f"often still loading or laying out a big page. Give it longer with "
+            f"--timeout, e.g.  {verb} ... --timeout {max(timeout * 2, 60):g}"
+        ) from None
+
+
+def _reopenable(url: str) -> bool:
+    """An address worth reopening a tab at: not a blank or an error page."""
+    return bool(url) and url != "about:blank" and not url.startswith(
+        ("chrome-error://", "chrome://newtab")
+    )
+
+
+_STATE_GONE = ("anything typed into forms, the scroll position and the page's own "
+               "script state are gone")
+
+
+def _reopen_note(
+    tab: str, url: str, why: str, error: Optional[str], *, navigating: bool = False
+) -> str:
+    """What a tab's caller is told, once, after its page was recreated (#2884)."""
+    if why == "restart":
+        cause = "Note: the browser restarted since this tab's last command."
+    else:
+        cause = "Note: this tab sat unused, so its page was closed to save memory."
+    if navigating:
+        if not url:
+            return f"{cause} This command started the tab on a fresh page."
+        return (f"{cause} The page it had open ({url}) was not reopened because this "
+                f"command navigates the tab; whatever that page held is gone.")
+    if not url:
+        return f"{cause} It had no page to reopen, so it is on a blank page now."
+    if error is not None:
+        return (f"{cause} Reopening its page at {url} failed ({error}), so the tab is "
+                f"on a blank page.\n"
+                f"Next: co browser -t {shlex.quote(tab)} go_to {shlex.quote(url)}")
+    return (f"{cause} Its page was reopened at {url}, by address only: {_STATE_GONE}. "
+            f"Check the page before you go on.")
+
+
 def _reason(exc: BaseException) -> str:
     """Why a cleanup step failed, never blank.
 
@@ -461,6 +565,18 @@ _ENTERED = {
 }
 
 
+def _marks_focus(method):
+    """Run a click, then remember the editable field it focused (#2899)."""
+    @functools.wraps(method)
+    async def wrapped(self, *args, **kwargs):
+        async with self._tab_operation():
+            result = await method(self, *args, **kwargs)
+            if self.page is not None and str(result).startswith(("Clicked", "Double-clicked")):
+                await self._remember_focus()
+            return result
+    return wrapped
+
+
 class AsyncBrowserCore:
     """Internal async browser runtime with one persistent context and one tab per session."""
 
@@ -494,6 +610,14 @@ class AsyncBrowserCore:
         self._pages: Dict[Optional[str], Page] = {}
         self._page_used: Dict[Optional[str], float] = {}
         self._page_url: Dict[Optional[str], str] = {}
+        # Tabs that outlived their browser: it restarted, and each one's page
+        # comes back by address on its next command (#2884).
+        self._restarted: set = set()
+        # A tab whose page was just recreated and still has to be reopened at
+        # its address: (address, why). Done outside the shared page lock.
+        self._restore_due: Dict[Optional[str], tuple] = {}
+        # What the tab's next reply should tell its caller about a reopened page.
+        self._reopen_notes: Dict[Optional[str], str] = {}
         self._tab_meta: Dict[Optional[str], Dict[str, Any]] = {}
         self._network = network_log.NetworkLog()
         self._tab_groups = TabGroups()
@@ -529,6 +653,11 @@ class AsyncBrowserCore:
         self._manual_login_lock = asyncio.Lock()
         self._page_state_lock = asyncio.Lock()
         self._tab_locks: Dict[Optional[str], asyncio.Lock] = {}
+        # #2899: which element a click left focused, per tab, and how many
+        # operations that tab had run when it did. keyboard_type checks it only
+        # when the click was that tab's operation just before the typing.
+        self._tab_ops: Dict[Optional[str], int] = {}
+        self._focus_marks: Dict[Optional[str], tuple] = {}
         self._operation_state_lock = asyncio.Lock()
         self._operations_idle = asyncio.Event()
         self._operations_idle.set()
@@ -588,8 +717,12 @@ class AsyncBrowserCore:
             raise PaidSessionEndedError(reason)
 
     @asynccontextmanager
-    async def _tab_operation(self, *, ensure_page: bool = True):
-        """Serialize one tab while allowing independent tabs to make progress."""
+    async def _tab_operation(self, *, ensure_page: bool = True, restore: bool = True):
+        """Serialize one tab while allowing independent tabs to make progress.
+
+        ``restore=False`` is for a command that navigates the tab itself
+        (go_to): reopening the old address first would only cost time.
+        """
         depth = self._operation_depth.get()
         if depth:
             yield
@@ -604,9 +737,24 @@ class AsyncBrowserCore:
                 self._active_operations += 1
                 self._operations_idle.clear()
             token = self._operation_depth.set(depth + 1)
+            self._tab_ops[key] = self._tab_ops.get(key, 0) + 1
             try:
+                if (
+                    ensure_page
+                    and self.browser is None
+                    and key in self._restarted
+                    and self._engine_mode != browser_engine.ONION
+                ):
+                    # This tab outlived its browser: its command brings the
+                    # free browser back, the way go_to on a fresh daemon
+                    # does. A paid one is started only by a go_to, as before.
+                    await self._open_browser()
                 if ensure_page and self.browser is not None:
                     await self._ensure_page(key)
+                    if restore:
+                        await self._restore_page(key)
+                    else:
+                        self._skip_restore(key)
                 yield
             finally:
                 self._operation_depth.reset(token)
@@ -644,22 +792,94 @@ class AsyncBrowserCore:
                     page = await self.browser.new_page()
                 await self._group_tab(page, key)
                 page.set_default_navigation_timeout(60000)
+                await self._keep_focus_in_background(page)
                 if not self._reports_native_screen():
                     await page.set_viewport_size({"width": 1920, "height": 1200})
-                # Attach before the restore navigation below, so a tab that
-                # comes back to life records the request that revived it.
+                # Attach before the restore navigation, so a tab that comes
+                # back to life records the request that revived it.
                 self._network.attach(page, key)
                 restore_url = self._page_url.get(key)
-                if restore_url:
-                    try:
-                        await page.goto(
-                            restore_url, wait_until="domcontentloaded", timeout=30000
-                        )
-                    except Exception:
-                        pass
+                why = "restart" if key in self._restarted else "idle"
+                self._restarted.discard(key)
+                if restore_url or why == "restart":
+                    self._restore_due[key] = (restore_url or "", why)
                 self._pages[key] = page
             self._page_used[key] = time.monotonic()
             await self._reclaim_idle_tabs(key)
+        # The navigation back to the tab's address is not done here. This lock
+        # is shared by every tab, and a big page took up to 30 seconds to come
+        # back: every other tab's next command waited for it (#2884). The
+        # caller holds this tab's own lock, which is all the reopen needs.
+
+    async def _restore_page(self, key: Optional[str]) -> None:
+        """Reopen a recreated tab at its address, and leave its caller a note."""
+        due = self._restore_due.pop(key, None)
+        page = self._pages.get(key)
+        if due is None or page is None:
+            return
+        url, why = due
+        error = None
+        if url:
+            try:
+                await page.goto(
+                    url, wait_until="domcontentloaded", timeout=RESTORE_TIMEOUT * 1000
+                )
+            except asyncio.CancelledError:
+                # The command ran out of time while its page came back; the
+                # next command on the tab still hears what happened.
+                self._reopen_notes[key] = _reopen_note(
+                    self._tab_name(key), url, why, "it ran out of time"
+                )
+                raise
+            except Exception as exc:
+                error = str(exc).split("Call log:", 1)[0].strip().splitlines()
+                error = error[0] if error else type(exc).__name__
+        self._reopen_notes[key] = _reopen_note(self._tab_name(key), url, why, error)
+
+    def _skip_restore(self, key: Optional[str]) -> None:
+        """The command navigates the tab itself; say only that the old page is gone."""
+        due = self._restore_due.pop(key, None)
+        if due is None:
+            return
+        url, why = due
+        self._reopen_notes[key] = _reopen_note(
+            self._tab_name(key), url, why, None, navigating=True
+        )
+
+    def _take_reopen_note(self, key: Optional[str]) -> Optional[str]:
+        """The note for this tab's caller about a reopened page, once."""
+        return self._reopen_notes.pop(key, None)
+
+    def _paid_session_ended(self) -> bool:
+        """A paid session that ended upstream takes its tabs with it, as it says."""
+        run = self._paid_run
+        return run is not None and bool(getattr(run, "terminal_reason", None))
+
+    def _keep_tabs_through_restart(self) -> Dict[Optional[str], tuple]:
+        """Each tab's board entry and address, read before a dead browser is torn down."""
+        kept = {}
+        for key, meta in self._tab_meta.items():
+            url = self._page_url.get(key, "")
+            page = self._pages.get(key)
+            if page is not None:
+                try:
+                    url = page.url or url
+                except Exception:
+                    pass
+            kept[key] = (meta, url if _reopenable(url) else "")
+        return kept
+
+    def _adopt_tabs_after_restart(self, kept: Dict[Optional[str], tuple]) -> None:
+        """Give tabs that outlived their browser back their entries and addresses.
+
+        Each comes back on its own next command, by address: in-page state is
+        gone, and that command's reply says so.
+        """
+        for key, (meta, url) in kept.items():
+            self._tab_meta[key] = meta
+            if url:
+                self._page_url[key] = url
+            self._restarted.add(key)
 
     async def _group_tab(self, page: Page, key: Optional[str]) -> None:
         """Put a declared tab in its task's group: `--for` names it, `--who` colours it."""
@@ -716,6 +936,9 @@ class AsyncBrowserCore:
         page = self._pages.pop(key, None)
         self._page_used.pop(key, None)
         self._page_url.pop(key, None)
+        self._restarted.discard(key)
+        self._restore_due.pop(key, None)
+        self._reopen_notes.pop(key, None)
         self._tab_meta.pop(key, None)
         # A released tab's traffic goes with it: _release_tab already forgets
         # everything else about the tab, and a long-lived daemon that kept
@@ -805,7 +1028,16 @@ class AsyncBrowserCore:
                     self.browser or self.playwright or self._pages
                 )
                 if had_previous_state:
+                    # A browser that died under its tabs: nobody closed them.
+                    # Each keeps its place on the board and comes back at its
+                    # address on its next command (#2884).
+                    kept = (
+                        self._keep_tabs_through_restart()
+                        if self.browser is not None and not self._paid_session_ended()
+                        else {}
+                    )
                     await self._teardown_unlocked()
+                    self._adopt_tabs_after_restart(kept)
 
             policy = self._launch_policy
             self._preparing_engine = True
@@ -818,12 +1050,20 @@ class AsyncBrowserCore:
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                     raise
                 if policy is not None:
+                    log_egress_failure("engine preparation", exc)
                     raise native_egress_failure() from None
                 raise
             self._preparing_engine = False
             self._engine_resolution = resolution
 
             if policy is not None and resolution.resolved != browser_engine.ONION:
+                log_egress_failure(
+                    "engine preparation",
+                    native_egress_failure(
+                        f"the WTF Browser engine is required, but {resolution.resolved} "
+                        f"was resolved ({resolution.reason}: {resolution.next_action})"
+                    ),
+                )
                 raise native_egress_failure()
 
             profile_dir = _lock_dir_for(policy, resolution.resolved)
@@ -838,6 +1078,7 @@ class AsyncBrowserCore:
                     f"The persistent profile at {profile_dir} can be driven by only one browser at a time."
                 )
                 if policy is not None:
+                    log_egress_failure("profile lock", error)
                     raise native_egress_failure() from None
                 raise error
 
@@ -887,7 +1128,9 @@ class AsyncBrowserCore:
                     self.playwright = playwright
                     self.browser = paid_run.page.context
                     if policy is not None and paid_run.closable is not self.browser:
-                        raise native_egress_failure()
+                        raise native_egress_failure(
+                            "the WTF Browser attached to a context this runtime did not launch"
+                        )
                     self._paid_run = paid_run
                     if policy is not None and policy.native_preflight is not None:
                         # The paid path gets the same positive control as the
@@ -927,6 +1170,7 @@ class AsyncBrowserCore:
                     if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                         raise
                     if policy is not None:
+                        log_egress_failure("WTF Browser launch", exc)
                         raise native_egress_failure() from None
                     raise
                 if paid_run.closable is not self.browser:
@@ -1025,6 +1269,7 @@ class AsyncBrowserCore:
                 if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
                     raise
                 if policy is not None and policy.native_preflight is not None:
+                    log_egress_failure("system Chrome launch", exc)
                     raise native_egress_failure() from None
                 raise
 
@@ -1104,11 +1349,15 @@ class AsyncBrowserCore:
         purpose: str = "",
         who: str = "",
         hours: float = 0.0,
+        timeout: float = GO_TO_TIMEOUT,
     ) -> str:
         # Checked before the tab lock and before any launch: a refusal costs
         # nothing, where navigating to a mangled address cost 30 seconds.
         target = _normalize_url(url, self._bound_session_key())
-        async with self._tab_operation():
+        _check_timeout("go_to", timeout)
+        # restore=False: this command navigates the tab itself, so reopening
+        # the address it had before would only cost time.
+        async with self._tab_operation(restore=False):
             key = self._bound_session_key()
             existing = self._tab_meta.get(key, {})
             occupied = bool(existing.get("purpose") and existing.get("who"))
@@ -1116,10 +1365,11 @@ class AsyncBrowserCore:
                 raise ValueError(_occupancy_help("go_to", url))
             if self.page is None:
                 await self.open_browser()
+                self._skip_restore(key)
 
             try:
                 response = await self.page.goto(
-                    target, wait_until="domcontentloaded", timeout=30000
+                    target, wait_until="domcontentloaded", timeout=timeout * 1000
                 )
             except Exception as exc:
                 match = re.search(r"net::(ERR_[A-Z0-9_]+)", str(exc))
@@ -1327,7 +1577,7 @@ class AsyncBrowserCore:
                 return (
                     f"page {index} is being driven by [{name}] — two agents "
                     f"cannot share one page.\n\n"
-                    f"Open your own:  co browser tab open <name>\n"
+                    f"Open your own:  co browser tab open <name> --who <your-name> --for \"<what you are doing>\"\n"
                     f"See the board:  co browser tab ls"
                 )
 
@@ -1405,6 +1655,7 @@ class AsyncBrowserCore:
                 return element.locator
             return f"Could not find element matching: {description}"
 
+    @_marks_focus
     async def click(self, description: str) -> str:
         """Humanize a click on a model-selected element."""
         async with self._tab_operation():
@@ -1507,6 +1758,7 @@ class AsyncBrowserCore:
             await asyncio.sleep(1)
             return f"Right-clicked [{element.index}] '{element.text}' at ({x}, {y})"
 
+    @_marks_focus
     async def double_click(self, description: str) -> str:
         """Humanize a double click on a model-selected element."""
         async with self._tab_operation():
@@ -1642,6 +1894,60 @@ class AsyncBrowserCore:
             focused = await self.page.evaluate(_FOCUSED_ELEMENT_SCRIPT, limit)
             return json.dumps(focused, indent=2, ensure_ascii=False, sort_keys=True)
 
+    async def _keep_focus_in_background(self, page) -> None:
+        """Let a tab keep its focused field while another tab is in front (#2899).
+
+        With a visible window, a tab another agent opens comes to the front and
+        the tab behind it gets blur: rich editors drop their caret, and text
+        meant for them goes elsewhere. Focus emulation, which Playwright turns
+        on for its own pages, keeps each tab's focus as if it were in front.
+        Only on system Chrome: the paid engine's pages are left as they are.
+        """
+        if self._paid_run is not None:
+            return
+        try:
+            session = await page.context.new_cdp_session(page)
+            await session.send("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        except Exception:
+            # A driver without CDP keeps today's behaviour; the focus check in
+            # keyboard_type still refuses text that would land elsewhere.
+            return
+
+    async def _remember_focus(self) -> None:
+        """After a click: mark the editable element it left focused (#2899)."""
+        key = self._bound_session_key()
+        self._focus_marks.pop(key, None)
+        token = uuid.uuid4().hex[:12]
+        if await self.page.evaluate(_MARK_FOCUS_SCRIPT, token) is True:
+            self._focus_marks[key] = (token, self._tab_ops.get(key, 0))
+
+    async def _typing_refusal(self) -> Optional[str]:
+        """Why typing now would land in the wrong place, or None (#2899).
+
+        Two checks. The focused element must be editable, as keyboard_press
+        already requires. And when the operation just before this one on the
+        same tab was a click that focused an editable field, focus must still
+        be in that field: another tab, the page or a person may have moved it
+        in between, and a paste then lands wherever focus went while the
+        command reports success.
+        """
+        key = self._bound_session_key()
+        mark = self._focus_marks.pop(key, None)
+        focused = await self.page.evaluate(_FOCUSED_ELEMENT_SCRIPT, 160)
+        if not focused.get("is_editable", False):
+            return ("Refused to type: the focused element is not editable, so the text would go "
+                    "nowhere or somewhere unintended. Click the field you mean, then type; or use "
+                    "type_text_by_selector, which clicks and types in one step.\n"
+                    + json.dumps(focused, ensure_ascii=False, sort_keys=True))
+        token, at = mark or (None, None)
+        if token and at == self._tab_ops.get(key, 0) - 1:
+            if await self.page.evaluate(_STILL_FOCUSED_SCRIPT, token) is not True:
+                return ("Refused to type: focus moved away from the field you just clicked "
+                        "(another tab, the page or a person moved it), so the text would land "
+                        "in the wrong field. Click the field again and type right after, or use "
+                        "type_text_by_selector.\n" + json.dumps(focused, ensure_ascii=False, sort_keys=True))
+        return None
+
     async def keyboard_press(self, key: str, allow_non_editable: bool = False) -> str:
         async with self._tab_operation():
             if self.page is None:
@@ -1663,12 +1969,17 @@ class AsyncBrowserCore:
         async with self._tab_operation():
             if self.page is None:
                 return "Browser not open"
+            refusal = await self._typing_refusal()
+            if refusal:
+                return refusal
             how = await humanize.type_text(self.page, text, self._clipboard_lock, human)
+            await self._remember_focus()
             return f"""Typed: '{text}'
 {_ENTERED[how]}
 
 SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into the correct input box. If the text is NOT visible in the expected location, you may need to click the element first to focus it, then type again."""
 
+    @_marks_focus
     async def click_element_by_selector(
         self,
         selector: str,
@@ -1775,6 +2086,7 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
             return (f"Typed text into element {index + 1}/{count} matching selector: {selector}\n"
                     f"{_ENTERED[how]}")
 
+    @_marks_focus
     async def mouse_click(self, x: int, y: int) -> str:
         """Humanize an exact coordinate click without blocking the event loop."""
         async with self._tab_operation():
@@ -1784,6 +2096,7 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
             await asyncio.sleep(1)
             return f"Clicked at ({x}, {y})"
 
+    @_marks_focus
     async def click_element_near_selector(
         self,
         anchor_selector: str,
@@ -2108,15 +2421,20 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
             return None, None, f"Invalid args_json: {exc}"
         return path.read_text(encoding="utf-8"), args, None
 
-    async def run_page_script(self, script_path: str, args_json: str = "{}") -> str:
+    async def run_page_script(
+        self, script_path: str, args_json: str = "{}", timeout: float = SCRIPT_TIMEOUT
+    ) -> str:
         """Run a local JavaScript file in the main page and return JSON."""
+        _check_timeout("run_page_script", timeout)
         async with self._tab_operation():
             if self.page is None:
                 return "Browser not open"
             script, args, error = self._load_script_args(script_path, args_json)
             if error:
                 return error
-            result = await self.page.evaluate(script, args)
+            result = await _in_page_within(
+                self.page.evaluate(script, args), timeout, "run_page_script"
+            )
             return json.dumps(result, indent=2, ensure_ascii=False)
 
     async def run_frame_script(
@@ -2419,11 +2737,18 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
     def _tab_name(key) -> str:
         return "main" if key is None else str(key)
 
-    async def set_viewport(self, width: int, height: int) -> str:
+    async def set_viewport(
+        self, width: int, height: int, timeout: float = VIEWPORT_TIMEOUT
+    ) -> str:
+        _check_timeout("set_viewport", timeout)
         async with self._tab_operation():
             if self.page is None:
                 return "Browser not open"
-            await self.page.set_viewport_size({"width": width, "height": height})
+            await _in_page_within(
+                self.page.set_viewport_size({"width": width, "height": height}),
+                timeout,
+                "set_viewport",
+            )
             return f"Viewport set to {width}x{height}"
 
     async def select_option(self, field_description: str, option: str) -> str:
@@ -2620,6 +2945,9 @@ SYSTEM REMINDER: Please use take_screenshot() to verify the text was typed into 
         self._pages.clear()
         self._page_used.clear()
         self._page_url.clear()
+        self._restarted.clear()
+        self._restore_due.clear()
+        self._reopen_notes.clear()
         self._tab_meta.clear()
         self._tab_locks.clear()
 

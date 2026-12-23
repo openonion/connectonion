@@ -25,7 +25,7 @@ from .config import read_config
 from .files import WRITE_WAIT_SECONDS, Notebook, RemError, maintenance_lock, read_json, state_path, write_json
 from .investigate import NothingFound, NothingNew, investigate
 from .page_runs import added_counts
-from .service import mail_client, notebook_today, now, run_logs, run_sync, status, subscriptions
+from .service import mail_client, notebook_today, notebook_zone, now, run_logs, run_sync, status, subscriptions
 
 # At most this many calls for the first run's portion. It was "everything but
 # two", which at the old cap of 6 meant 4; at the default cap of 50 it would
@@ -628,7 +628,7 @@ def _follow_new(root, config, maintenance, remaining, meter, stop, previous, *, 
     retries = due_for_retry(root)
     rows = [row for row in rows if row['record'] not in retries]
     rows += [{'record': record, 'kind': 'retry', 'mode': 'retry', 'last_activity': entry.get('at', ''),
-              'entry': entry} for record, entry in retries.items() if Notebook(root).path(record).is_file()]
+              'entry': entry} for record, entry in retries.items() if Notebook(root).exists(record)]
     # The page pinned as You comes first: it is what the owner opens first.
     rows = _owner_due(root) + rows
     if not rows:
@@ -700,18 +700,32 @@ def _owner_due(root: Path) -> list[dict]:
     from .queue import last_investigated
     owner = read_json(state_path(root, "map.json"), {}).get("owner") or {}
     record = owner.get("record")
-    if not record or not owner.get("addresses") or not Notebook(root).path(record).is_file():
+    if not record or not owner.get("addresses") or not Notebook(root).exists(record):
         return []
     status = next((line for line in Notebook(root).read(record).splitlines() if line.startswith("Investigation:")), "")
     read = last_investigated(status)
     today = notebook_today(root)
     from .catchup import key, marker, number
     tried = read_json(marker(root, "owner-refresh.json"), {}).get("date", "")
-    if (number(root) is None and read and read >= today) or tried == key(root, today):
+    unread = _only_quick(root, record, read)
+    if (number(root) is None and read and read >= today and not unread) or tried == key(root, today):
         return []
-    days = min(RETRY_DAYS, (today - read).days + 1) if read else RETRY_DAYS
+    days = min(RETRY_DAYS, (today - read).days + 1) if read and not unread else RETRY_DAYS
     return [{'record': record, 'kind': 'owner', 'mode': 'owner', 'days': days,
              'addresses': owner['addresses'], 'last_activity': ''}]
+
+
+def _only_quick(root, record, read) -> bool:
+    """The first run wrote the owner's quick page and never came to the whole one (#2172).
+
+    Stamped "investigated" like any other, it was then read from yesterday on, and the
+    month before was read by nobody."""
+    run = next((run for run in run_logs(root) if run.get("phase") == "investigate me" and run.get("record") == record
+                and run.get("outcome") == "completed"), {})
+    if not run.get("quick"):
+        return False
+    written = datetime.fromisoformat(run["started_at"]).astimezone(notebook_zone(read_config(root))).date()
+    return read is None or read <= written
 
 
 def _owner(root, row, *, clients, subscriptions):

@@ -21,7 +21,7 @@ command not listed here:
   free. `-n <1-20>` sets the result count.
 - `co fetch <url>` reads a page as Markdown.
 - `co browser` for Google/JavaScript pages. Each investigation uses its **own tab**:
-  `co browser tab open <name> --for "<purpose>"`, `co browser -t <name> go_to <url>`,
+  `co browser tab open <name> --for "<purpose>" --who rem-investigate`, `co browser -t <name> go_to <url>`,
   `co browser -t <name> get_text`; `co browser tab close <name>` when finished.
 - **Do NOT open LinkedIn pages (`linkedin.com`) for the subject**: it detects
   automation. A LinkedIn result snippet inside search results is fine; cite the

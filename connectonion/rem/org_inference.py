@@ -193,7 +193,7 @@ def apply(book, plan, *, lock_held=False):
     created = []
     with nullcontext() if lock_held else maintenance_lock(book.root):
         for unit in plan['units']:
-            if book.path(unit['path']).exists():
+            if book.exists(unit['path']):
                 continue  # Existing facts are never overwritten by inference.
             book.stub_org(unit['path'], unit['name'])
             _append_fact(book, unit['path'], 'Kind', unit['kind'], unit)

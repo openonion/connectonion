@@ -14,6 +14,9 @@ categories do not show it, the night does not investigate it, and no search inde
 
 ## Try the SQLite Task preview
 
+`notebook.db` may already be there: saved mail, people pages and project pages are stored in it since 1.9.9. Tasks
+still move only when you run the command below, into the same file.
+
 Start with a copy of your notebook. Preview the import, then move the
 copy's existing Task records to `notebook.db`.
 
@@ -28,7 +31,8 @@ If the copy still holds legacy Open threads, marks or receipts, run
 into the active Task store. Once SQLite is active, Task producers such
 as Gmail device discovery write there too. The original `tasks/*.md`
 files remain as the pre-import snapshot. These commands cover Tasks.
-Pages, the policy store and Today's existing inputs are outside the migration.
+Pages move on their own, one category at a time (people and projects so far). The policy store and
+Today's existing inputs are outside the migration.
 
 Keep the hidden `.tasks-sqlite` marker with the notebook when moving it.
 If a transfer leaves out `notebook.db`, REM recognizes the marker or older
@@ -40,6 +44,9 @@ The message names three ways back, whichever apply:
   where `co rem task backup` last wrote one
 - run `co rem task migrate --sqlite --write`, which rebuilds the database from
   the copies in `markdown/tasks/`, never from the older `tasks/` files
+
+Prefer the first two: the database also holds saved mail, which has no copies.
+A rebuild brings back the mail that was there before 1.9.9, from the old files.
 
 Then run `co rem task verify` on the notebook. A folder containing only legacy
 files cannot be distinguished from an unmigrated notebook.
