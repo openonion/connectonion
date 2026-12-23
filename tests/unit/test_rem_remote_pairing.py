@@ -154,7 +154,7 @@ async def test_a_blocked_browser_cannot_pair(tmp_path):
 def test_the_pair_link_carries_a_code_the_host_will_accept_and_opens_nothing_here(tmp_path, monkeypatch, capsys):
     from connectonion.rem import live_host, reader
 
-    monkeypatch.setattr(reader, "host_online", lambda address: True)
+    monkeypatch.setattr(reader, "host_online", lambda address, timeout=3.0: True)
     monkeypatch.setattr(live_host, "outdated", lambda address: False)
     monkeypatch.setattr(live_host, "recorded_gone", lambda address: False)
     opened = []
@@ -167,3 +167,32 @@ def test_the_pair_link_carries_a_code_the_host_will_accept_and_opens_nothing_her
     assert "once" in result["pair"] and "10 minutes" in result["pair"]
     assert capsys.readouterr().err.strip(), "the QR code goes to stderr, never into the JSON"
     assert pairing.redeem(tmp_path, code)
+
+
+@pytest.mark.parametrize("reachable", [True, False])
+def test_the_code_is_on_screen_before_the_connection_is_checked(tmp_path, monkeypatch, capsys, reachable):
+    """#4022: one stalled online check used up the whole wait, and no code was ever shown."""
+    from connectonion.rem import live_host, reader
+
+    shown_before_check, said = [], []
+
+    def online(address, timeout=3.0):
+        shown_before_check.append((bool(capsys.readouterr().err.strip()), pairing.pending(tmp_path), list(said)))
+        assert timeout == reader.PAIR_CHECK_SECONDS
+        return reachable
+
+    monkeypatch.setattr(reader, "host_online", online)
+    monkeypatch.setattr(live_host, "outdated", lambda address: False)
+    monkeypatch.setattr(live_host, "recorded_gone", lambda address: False)
+    monkeypatch.setattr(live_host, "ensure_online", lambda address: "co ai did not become reachable within 20s")
+    monkeypatch.setattr(reader, "open_snapshot", lambda *a, **k: pytest.fail("pairing opens nothing here"))
+
+    result = reader.live_or_snapshot(tmp_path, "owner", live=True, launch=False, pair=True, say=said.append)
+    assert shown_before_check == [(True, True, ["Connecting this computer, so that the phone can reach it…"])]
+    code = result["link"].split("#pair=")[1]
+    if reachable:
+        assert said[-1] == "Ready: scan the code now." and "live" not in result
+    else:
+        assert said[-1] == "This computer is not reachable yet." and result["live_startup_failed"] is True
+        assert "did not become reachable within 20s" in result["live"]
+    assert pairing.redeem(tmp_path, code), "the code still works once the Host answers"

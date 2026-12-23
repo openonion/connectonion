@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .files import RemError
 from .mail import _address, _addresses, _list_all, correspondent
-from .source import KINDS, open_session, source_files
+from .source import ABSOLUTE_PATH, KINDS, local_path, open_session, source_files
 
 # Rings a bell on its own; the Skill still decides. Matched anywhere before the
 # @, because "no-reply.products@" slipped past a pattern anchored to the @.
@@ -367,12 +367,12 @@ def project_exclusion(path: Path) -> str:
             pass
     if (normalized.rstrip('/') + '/').startswith(("/private/tmp/", "/tmp/", "/private/var/folders/", "/var/folders/")):
         return "temporary execution directory"
-    if not path.is_dir() and "/.codex/worktrees/" in normalized:
+    if not path.is_dir() and "/.codex/worktrees/" in normalized.replace("\\", "/"):
         return "removed Codex worktree"
     return ""
 
 
-CLAUDE_WORKTREE = re.compile(r"^(/.+?)/\.claude/worktrees/[^/]+(/.*)?$")
+CLAUDE_WORKTREE = re.compile(rf"^({ABSOLUTE_PATH}.+?)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+([\\/].*)?$")
 
 
 READ_WAIT_SECONDS = 2
@@ -415,7 +415,7 @@ def main_checkout(path: str) -> str:
     if repository and git.is_file():
         home = re.fullmatch(r"gitdir:\s*(.+?)/\.git/worktrees/[^/]+/?\s*", _read_promptly(git))
         if home:
-            return os.path.normpath(os.path.join(path, home[1]))
+            return os.path.normpath(os.path.join(path, local_path(home[1])))
     layout = CLAUDE_WORKTREE.match(path)
     if layout:
         return layout[1] + (layout[2] or "")
@@ -429,7 +429,7 @@ def main_checkout(path: str) -> str:
     return ""
 
 
-WORKTREE_FOLDER = re.compile(r"^(/.+?)/\.worktrees?/([^/]+)(/.*)?$")
+WORKTREE_FOLDER = re.compile(rf"^({ABSOLUTE_PATH}.+?)[\\/]\.worktrees?[\\/]([^\\/]+)([\\/].*)?$")
 
 
 def _beside(parent: str, name: str) -> str:

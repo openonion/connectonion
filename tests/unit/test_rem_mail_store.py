@@ -1,15 +1,17 @@
 """Saved mail lives in notebook.db; the files of the old layout are brought in once (#3662)."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import hashlib
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 
 import pytest
 
-from connectonion.rem import mail_store, task_db, task_records as tasks
+from connectonion.rem import mail_store, notebook_db, task_db, task_records as tasks
 from connectonion.rem.files import RemError, state_path
 from connectonion.rem.mail_archive import mail_metadata, retain_message
 
@@ -93,7 +95,19 @@ def test_a_copy_that_differs_from_its_file_stops_the_import(old_layout, monkeypa
     monkeypatch.setattr(mail_store, "_json", lambda value: "{}")
     with pytest.raises(RemError, match="differs from the file. Nothing was changed"):
         mail_store.find(root, "gmail", "m1")
-    assert not mail_store._ready(root)
+    assert not notebook_db.holds(root, "mail")
+
+
+def test_making_the_file_never_lets_go_of_a_lock_another_thread_holds(tmp_path):
+    """Closing a descriptor of the file would drop it, and two writers would then be inside one database."""
+    notebook_db.create(tmp_path)
+    with closing(sqlite3.connect(notebook_db.path(tmp_path), isolation_level=None)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        notebook_db.create(tmp_path)
+        other = subprocess.run([sys.executable, "-c", "import sqlite3, sys; "
+                                "sqlite3.connect(sys.argv[1], timeout=0).execute('BEGIN IMMEDIATE')",
+                                str(notebook_db.path(tmp_path))], capture_output=True, text=True)
+    assert "database is locked" in other.stderr
 
 
 def test_workers_that_arrive_together_import_once(old_layout):
@@ -145,6 +159,30 @@ def test_tasks_and_mail_share_the_file_in_either_order(tmp_path):
         for file in (root / "notebook.db", tmp_path / f"{name}.db"):
             with sqlite3.connect(file) as db:
                 assert db.execute("SELECT body FROM mail").fetchall() == [("Body",)]
+
+
+def test_a_lost_database_is_not_replaced_by_one_that_holds_only_mail(tmp_path):
+    """Tasks say how to get the file back (#4026); mail saved meanwhile must not start a new one in its place."""
+    row = {"id": "m1", "from": "mia@example.test", "to": [], "cc": [], "subject": "Plan", "date": "2026-10-04"}
+    retain_message(tmp_path, "gmail", row, "Body", fetched_at="")
+    task_id = tasks.create(tmp_path, "Send the plan", at="2026-10-04T10:00:00Z")["id"]
+    task_db.migrate(tmp_path, write=True)
+    tasks.append(tmp_path, task_id, "owner", "done", at="2026-10-05T10:00:00Z")
+    saved = (tmp_path / "notebook.db").rename(tmp_path / "saved.db")
+
+    with pytest.raises(RemError, match="notebook.db is missing"):
+        retain_message(tmp_path, "gmail", {**row, "id": "m2"}, "Later", fetched_at="")
+    assert not (tmp_path / "notebook.db").exists()
+
+    saved.rename(tmp_path / "notebook.db")
+    retain_message(tmp_path, "gmail", {**row, "id": "m2"}, "Later", fetched_at="")
+    assert mail_store.count(tmp_path) == {"gmail": 2}
+
+    (tmp_path / "notebook.db").unlink()
+    assert task_db.migrate(tmp_path, write=True)["imported"] == 1
+    assert tasks.read(tmp_path, task_id)["status"] == "done"
+    retain_message(tmp_path, "gmail", row, "Body", fetched_at="")
+    assert mail_store.count(tmp_path) == {"gmail": 1}
 
 
 def test_search_and_short_citations_find_the_saved_original(tmp_path):

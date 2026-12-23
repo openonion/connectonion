@@ -197,6 +197,10 @@ class FakeContext:
         self.closed = False
         self.cookies_added = []
         self.storage_paths = []
+        self.service_workers = []   # a real context lists its extension workers; this one loaded none
+
+    async def wait_for_event(self, event, predicate=None, timeout=None):
+        raise TimeoutError(f"no {event} within {timeout} ms")
 
     async def new_page(self):
         page = self.page_factory(len(self.pages_created) + 1)

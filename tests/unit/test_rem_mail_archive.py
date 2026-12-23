@@ -3,7 +3,6 @@
 import json
 import os
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from connectonion.rem.config import prepare
 from connectonion.rem.investigate import gather
