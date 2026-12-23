@@ -126,6 +126,12 @@ a newly retained original.
 The file reader and Apple private URL scheme rely on the excerpts supplied in
 the payload. This change adds no paired-device permissions or new endpoints.
 
+On the first non-shared inbox read (no known generation), the optional
+`initial_agenda` contains the complete `calendar` and `todos` fields from
+the same local or remote publication when their compact UTF-8 JSON fits in
+12 KiB. If absent, request `agenda` using the returned generation. Subsequent
+conditional reads retain their existing response shape.
+
 ### Paired device names
 
 After authentication, signature and owner checks, OIP reader v1 `settings` adds
@@ -134,3 +140,11 @@ by verified owner edges. Names are labels, never stable identities or evidence
 of reachability. SSH discovery does not establish ownership. An absent field
 (older Host) or null (metadata unavailable) should preserve cached pairing.
 The field is omitted from the general reader and shared snapshots.
+
+### Bot attachment batches
+
+The owner may include up to five nonempty files totaling at most 3,000,000
+decoded bytes. Names must be unique after Unicode canonical normalization
+and case-insensitive comparison. For example, a Mac may treat Report.txt
+and report.txt as the same file. The Host rejects the entire invalid batch
+before dispatch. It does not rename or omit a file.
