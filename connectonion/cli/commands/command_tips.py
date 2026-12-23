@@ -460,6 +460,10 @@ NEXT = {
     "co trust unblock": HANDLER,  # handler retains the selected trust directory
     "co trust admin add": HANDLER,  # handler retains the selected trust directory
     "co trust admin remove": HANDLER,  # handler retains the selected trust directory
+    # co arxiv: the next command carries the id of the paper just printed.
+    "co arxiv search": HANDLER,
+    "co arxiv get": HANDLER,
+    "co arxiv pdf": HANDLER,
     # co canny: each handler names its next command from what Canny returned
     # (the first post's id, the exact --yes command after a preview).
     "co canny check": HANDLER,

@@ -1621,6 +1621,7 @@ See [server.md](server.md).
 | `co notion` | Notion pages and databases: list what is shared, search titles, read a page, query a database, its columns — [notion.md](notion.md) | No | ✅ Yes (read-only) |
 | `co granola` | Personal Granola meeting summaries: check key, list personal folders, browse notes, live `changes`/`show --json` — [granola.md](granola.md) | No | ✅ Yes (read-only) |
 | `co canny` | Canny feedback: boards, posts and votes, search, one post's comments; change a status, comment, changelog — [canny.md](canny.md) | No | ✅ Yes (writes only with `--yes`) |
+| `co arxiv` | arXiv papers: search, read one paper's metadata and abstract, download its PDF — [arxiv.md](arxiv.md) | No | ✅ Yes (`pdf` writes one local file) |
 | `co asr` | Transcribe an audio file; Codex default or configured ConnectOnion provider — [ASR](../asr.md) | Audio upload | Yes, explicit invocation |
 | `co audit` | Is a CLI (co or any other) fit for an agent harness? Scores its help pages — [audit.md](audit.md) | No | ✅ Yes (read-only) |
 

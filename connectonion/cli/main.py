@@ -3647,6 +3647,9 @@ app.add_typer(linear_app, name="linear")
 # Canny feedback boards (#2050): our own commands on Canny's REST API.
 from .commands.canny_commands import canny_app
 app.add_typer(canny_app, name="canny")
+# arXiv papers (#4093): the public API, no login.
+from .commands.arxiv_commands import arxiv_app
+app.add_typer(arxiv_app, name="arxiv")
 # Asana: our own commands on Asana's REST API, with ASANA_ACCESS_TOKEN.
 from .commands.asana_commands import asana_app
 app.add_typer(asana_app, name="asana")
