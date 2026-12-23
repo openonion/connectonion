@@ -298,7 +298,7 @@ def test_legacy_project_completion_never_marks_unchanged_inputs_read(notebook, m
     old, new = '2026-10-01T00:00:00Z', '2026-10-02T00:00:00Z'
     mark_written(notebook, record, old)
     if changed:
-        book.path(record).write_text(before + '\nA previously audited update.\n')
+        book.write(record, before + '\nA previously audited update.\n')
     items = [{'role': 'user', 'timestamp': new, 'source': 'codex:fern:2', 'text': 'Please review.'}]
     monkeypatch.setattr(project_pages, 'pending', lambda *a: (items, 'update'))
     cursor = {'project_quote': {'before': {record: before}, 'items': items, 'through': new}, 'job_index': 0}
