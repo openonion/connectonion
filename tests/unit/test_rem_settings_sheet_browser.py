@@ -55,9 +55,13 @@ def test_every_settings_row_is_there_and_the_sheet_is_readable(page_file, tmp_pa
         try:
             labels = [text.strip() for text in page.eval_on_selector_all("#foot .set-row .set-k", "els => els.map(e => e.textContent)")]
             assert labels[:3] == ["Connections", "Interface language", "Theme"], labels
+            assert page.locator("#foot .connection-summary .set-k").count() == 1
+            assert page.locator("#foot .connection-summary").get_attribute("href") == "#view=connections"
             # The sheet is not a see-through overlay when it settles.
             colour = page.evaluate("() => getComputedStyle(document.querySelector('#foot .set-k')).color")
-            assert colour == "rgb(13, 19, 21)", colour
+            # openonion/design tokens.css defines --oo-ink for the default light skin.
+            assert colour == "rgb(15, 20, 17)", colour
+            assert page.locator("#settings").evaluate("el => getComputedStyle(el).opacity") == "1"
             page.screenshot(path=str(tmp_path / "settings-en-light.png"))
             assert not errors, errors
         finally:

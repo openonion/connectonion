@@ -174,3 +174,6 @@ evidence for filed topics. Unfiled proposals still participate in alias
 merges. Discovery outside the reader continues to evaluate all candidates.
 One investigation status pass shares a single owner lookup and run history
 across all its pages. Each render still applies its own privacy rules.
+The private Settings sheet uses a single labeled Connections row linking
+to the connections view. Its translated title belongs to the same label
+column as Interface language and Theme. The source action is separate.

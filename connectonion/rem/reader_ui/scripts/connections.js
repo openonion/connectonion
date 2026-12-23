@@ -5,7 +5,7 @@ function connectionSummary() {
     t("{n} need attention", {n: count(["Expired", "Stale", "Read failed"])}),
     t("{n} available to add", {n: count(["Not connected"])})].join(" · ");
   const link = el("a", { class: "set-row connection-summary", href: "#view=connections" }, [
-    el("div", {}, [el("strong", {text: t("Connections")}), el("div", {class: "set-note", text: label})]), el("strong", {text: t("Add source")}), icon("right")]);
+    el("div", {}, [el("strong", {class: "set-k", text: t("Connections")}), el("div", {class: "set-note", text: label})]), el("strong", {text: t("Add source")}), icon("right")]);
   link.onclick = () => { document.getElementById("settings").close(); closeNav(); };
   return link;
 }
