@@ -1281,6 +1281,17 @@ def check_task(root, task, output):
         return extract.check(prepared, output)
     if handler == "sessions":
         result = sessions.check(prepared, output)
+        asked = Path(prepared["candidate"]).with_name("quotes-asked.json")
+        if (unmatched := result.pop("unmatched")) and not asked.is_file():
+            # The worker reads what code cannot (#2836). Asked once: a quote still wrong then goes, on the record.
+            write_json(asked, [row["quote"] for row in unmatched])
+            raise runner.RunFailed(
+                "These decisions are not word for word in the message they name: "
+                + "; ".join(f"“{row['quote'][:160]}”" for row in unmatched)
+                + ". Read the session again. When the owner said the same thing, copy their words character for "
+                  "character with that message's time; when they did not, remove the decision. Then submit again.")
+        if dropped := result.pop("dropped"):
+            result["quotes"] = {"corrected": [], "dropped": dropped}
         plan = sessions.prepare_summaries(root, result["summaries"], read_config(root))
         result["added_lines"] = sessions.summary_additions(root, plan)
         result["changed"] = [entry["snapshot"]["record"] for entry in plan["entries"]]

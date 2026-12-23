@@ -1541,7 +1541,7 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
     from .runner import RunFailed, WorkspaceUnavailable, run_stage
     execute = runner or run_stage
     notebook = Notebook(root)
-    usage, changed, refusals, reviews, sizes, growth, answers = {}, [], [], [], [], {}, []
+    usage, changed, refusals, reviews, sizes, growth, quotes, answers = {}, [], [], [], [], {}, {}, []
     say = say or (lambda text: None)
     for record in leads:
         material = [item for item in items if item.get("role") != "page" and
@@ -1582,6 +1582,8 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
             sizes += [result["instructions_chars"]] if result.get("instructions_chars") else []
             if result.get("page_chars"):
                 growth[record] = result["page_chars"]
+            for key, rows in (result.get("quotes") or {}).items():
+                quotes.setdefault(key, []).extend({**row, "record": record} for row in rows)
             remember_no_change(root, record, record not in changed)
         if on_page:
             on_page(record, result)
@@ -1595,7 +1597,7 @@ def _maintain_pages(root: Path, items: list[dict], config: dict, kind: str, lead
             "review_candidates": reviews[:2], "item_answers": answers,
             # The largest one-page turn: the 15k ceiling is per turn (#1959).
             "instructions_chars": max(sizes) if sizes else None,
-            "page_chars": growth}
+            "page_chars": growth, **({"quotes": quotes} if quotes else {})}
 
 
 def run_sync(root: Path, *, source: str = "", with_person: str = "", dry_run: bool = False,
@@ -2217,6 +2219,8 @@ def _sync_locked(root, selected, progress, config, runner, extractor=None, *,
                 record.setdefault("instructions_chars", {})["maintain"] = result["instructions_chars"]
             if result.get("page_chars"):
                 record["page_chars"] = result["page_chars"]
+            if result.get("quotes"):
+                record["quotes"] = result["quotes"]
             for key, value in (result.get("usage") or {}).items():
                 usage[key] = usage.get(key, 0) + value
         else:
