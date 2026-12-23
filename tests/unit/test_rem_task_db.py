@@ -73,6 +73,151 @@ def test_failed_write_rolls_back_event_projection_and_journal(tmp_path):
     assert task_db.verify(root)["changes"] == 4
 
 
+def _answered_then_lost(tmp_path):
+    """A task answered and finished after the move, in a notebook whose database then went missing (#4026)."""
+    root = tmp_path / "note"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    tasks.append(root, task_id, "owner", "answer", at=LATER, q="q1")
+    tasks.append(root, task_id, "owner", "done", at=LATER)
+    return root, task_id, task_db.path(root).rename(tmp_path / "saved.db")
+
+
+@pytest.mark.parametrize("missing", ["marker", "copies"])
+def test_missing_database_never_reopens_a_completed_task(tmp_path, missing):
+    root, task_id, saved = _answered_then_lost(tmp_path)
+    original = root / "tasks" / f"{task_id}.md"
+    old = original.read_bytes()
+    if missing == "marker":  # A notebook migrated before markers were introduced.
+        (root / ".tasks-sqlite").unlink(missing_ok=True)
+    else:
+        (root / "markdown" / "tasks" / original.name).unlink()
+
+    actions = [lambda: tasks.read(root, task_id), lambda: tasks.listing(root),
+               lambda: tasks.create(root, "New", at=LATER), lambda: task_db.verify(root)]
+    if missing == "copies":  # nothing to rebuild from but the old files
+        actions += [lambda: task_db.migrate(root), lambda: task_db.migrate(root, write=True)]
+    for action in actions:
+        with pytest.raises(RemError, match="notebook.db is missing"):
+            action()
+    assert not task_db.path(root).exists()
+    assert list(original.parent.iterdir()) == [original]
+    assert original.read_bytes() == old
+
+    saved.rename(task_db.path(root))
+    assert task_db.verify(root) == {"tasks": 1, "changes": 6}
+    assert tasks.read(root, task_id)["status"] == "done"
+    assert task_db.migrate(root, write=True)["imported"] == 0
+
+
+def test_a_lost_database_is_rebuilt_from_the_copies_not_the_old_files(tmp_path):
+    root, task_id, _ = _answered_then_lost(tmp_path)
+    with pytest.raises(RemError, match="co rem task migrate --sqlite"):
+        tasks.listing(root)
+    assert task_db.migrate(root) == {"active": False, "imported": 0, "would_import": 1}
+    assert task_db.migrate(root, write=True)["imported"] == 1
+    assert tasks.read(root, task_id)["status"] == "done"
+    assert task_db.verify(root) == {"tasks": 1, "changes": 6}
+
+
+def test_a_lost_database_names_the_newest_backup_and_the_command(tmp_path):
+    import shlex
+    import shutil
+    root = tmp_path / "my notes"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    for name in ("first.db", "second copy.db"):
+        task_db.backup(root, tmp_path / name)
+    task_db.path(root).unlink()
+    with pytest.raises(RemError) as stopped:
+        tasks.listing(root)
+    line, = (line for line in str(stopped.value).splitlines() if "newest backup" in line)
+    command, source, target = shlex.split(line.partition(": ")[2], posix=True)
+    assert command in ("cp", "copy") and source.endswith("second copy.db") and "first.db" not in str(stopped.value)
+    shutil.copy(source, target)
+    assert tasks.read(root, task_id)["status"] == "open"
+    assert task_db.verify(root)["changes"] == 4
+
+    task_db.path(root).unlink()
+    (tmp_path / "second copy.db").write_text("not a database")
+    with pytest.raises(RemError) as stopped:
+        tasks.listing(root)
+    assert "newest backup" not in str(stopped.value)
+
+
+def test_missing_database_after_empty_migration_says_how_to_start_again(tmp_path):
+    root = tmp_path / "note"
+    task_db.migrate(root, write=True)
+    task_db.path(root).unlink()
+    with pytest.raises(RemError, match="delete .tasks-sqlite"):
+        task_db.migrate(root, write=True)
+    (root / ".tasks-sqlite").unlink()
+    assert tasks.listing(root) == []
+def _disagree(root, task_id):
+    """The file stays intact, but the task no longer matches its journal (#4024)."""
+    with sqlite3.connect(task_db.path(root)) as db:
+        db.execute("UPDATE tasks SET title = 'Out of sync' WHERE id = ?", (task_id,))
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+
+def test_backup_restores_the_question_and_its_context(tmp_path):
+    root, restored = tmp_path / "note", tmp_path / "restored"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    restored.mkdir()
+    report = task_db.backup(root, task_db.path(restored))
+    assert report == {"backup": str(task_db.path(restored)), "checked": True}
+    assert task_db.verify(restored) == {"tasks": 1, "changes": 4}
+    assert tasks.read(restored, task_id) == tasks.read(root, task_id)
+
+
+def test_backup_is_saved_and_says_the_journal_disagrees(tmp_path):
+    root, destination = tmp_path / "note", tmp_path / "snapshot.db"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    _disagree(root, task_id)
+    report = task_db.backup(root, destination)
+    assert report["checked"] is False and "do not agree" in report["problem"]
+    with sqlite3.connect(destination) as db:
+        assert db.execute("SELECT title FROM tasks").fetchone() == ("Out of sync",)
+    assert not list(tmp_path.glob(".task-backup-*"))
+
+
+def test_a_lost_database_never_names_a_backup_that_failed_its_check(tmp_path):
+    root = tmp_path / "note"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+    task_db.backup(root, tmp_path / "good.db")
+    _disagree(root, task_id)
+    task_db.backup(root, tmp_path / "bad.db")
+    task_db.path(root).unlink()
+    with pytest.raises(RemError) as stopped:
+        tasks.listing(root)
+    line, = (line for line in str(stopped.value).splitlines() if "newest backup" in line)
+    assert "good.db" in line and "bad.db" not in str(stopped.value)
+
+
+def test_backup_command_does_not_call_a_mismatch_checked(tmp_path):
+    import json
+    from typer.testing import CliRunner
+    from connectonion.cli.main import app
+    root = tmp_path / "note"
+    task_id = task_with_context(root)
+    task_db.migrate(root, write=True)
+
+    def backup(name, *options):
+        result = CliRunner().invoke(app, ["rem", "--root", str(root), *options, "task", "backup", str(tmp_path / name)])
+        assert result.exit_code == 0, result.output
+        return " ".join(result.output.split())
+
+    assert "Wrote a checked SQLite snapshot" in backup("good.db")
+    _disagree(root, task_id)
+    said = backup("bad.db")
+    assert "did not pass the check" in said and "do not agree" in said and "checked SQLite" not in said
+    assert json.loads(backup("json.db", "--json"))["data"]["checked"] is False
+    assert (tmp_path / "bad.db").exists()
+
+
 def test_concurrent_sqlite_writes_and_online_backup(tmp_path):
     root = tmp_path / "note"
     task_db.migrate(root, write=True)
@@ -301,3 +446,48 @@ def test_cli_reports_incomplete_publication_and_rebuilds_same_root(tmp_path):
     assert rebuilt.exit_code == 0, rebuilt.output
     assert "markdown_pending" not in json.loads(rebuilt.stdout)["data"]
     assert (blocked / "tasks" / f"{task_id}.md").is_file()
+
+
+def test_batched_reads_preserve_history_contexts_and_personal_order(tmp_path, monkeypatch):
+    from connectonion.rem import work
+
+    task_with_context(tmp_path)
+    for i in range(12):
+        tasks.create(tmp_path, f"Imported {i}", source=[f"mail:{i}"], at=AT)
+    tasks.create(tmp_path, "Other source", source=["other", work.PREFIX + "x"], at=AT)
+    for key in ["a", "b"]:
+        work.command(tmp_path, dict(action="compose", title="Weekly", key=key * 32))
+    personal = work.rows(tmp_path)
+    assert len(personal) == 2
+    legacy = tasks.listing(tmp_path)
+    task_db.migrate(tmp_path, write=True)
+    expected = [task_db.read(tmp_path, t["id"]) for t in legacy]
+    assert expected == legacy
+    queries = []
+    connect = sqlite3.connect
+
+    def traced(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        db.set_trace_callback(lambda sql: queries.append(sql) if " FROM task" in sql else None)
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", traced)
+    assert tasks.listing(tmp_path) == expected
+    assert len(queries) <= 3  # one per table
+    queries.clear()
+    decoded = []
+    parse_line = tasks._parse_line
+
+    def track(line):
+        decoded.append(line)
+        return parse_line(line)
+
+    monkeypatch.setattr(tasks, "_parse_line", track)
+    assert work.rows(tmp_path) == personal
+    assert len(decoded) == 2
+    assert len(queries) <= 3  # one per table
+    queries.clear()
+    decoded.clear()
+    assert work.command(tmp_path, dict(action="compose", title="Weekly", key="a" * 32)) in personal
+    assert len(decoded) == 1
+    assert len(queries) <= 3  # one per table

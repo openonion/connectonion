@@ -49,8 +49,7 @@ def _citation_levels(root, records, omitted):
         collect(_page_citations(record['path'], record['text']))
     paths = book.list() if records is None else (p for category in omitted for p in book.list(category))
     for path in paths:
-        stat = book.path(path).stat()
-        collect(_file_citations(root, path, (stat.st_ino, stat.st_size, stat.st_ctime_ns, stat.st_mtime_ns)))
+        collect(_file_citations(root, path, book.stamp(path)))
     return levels
 
 

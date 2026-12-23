@@ -294,8 +294,8 @@ function bauRenderDetail(main, current, visibleList, dir, tag) {
 // What last night changed in the policies (#3542): per counterpart, what now flows by itself, what waits for you and
 // what waits for someone else, each name opening that page at its Policy section. A night that changed none draws nothing.
 function policyChanges() {
-  const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page));
-  const projects = (REM.policy_changes?.projects || []).filter(row => byPath(row.page));
+  const rows = (REM.policy_changes?.policies || []).filter(row => byPath(row.page) && !publicClosedRecord(byPath(row.page)));
+  const projects = (REM.policy_changes?.projects || []).filter(row => byPath(row.page) && !publicClosedRecord(byPath(row.page)));
   if (!rows.length && !projects.length) return null;
   const join = uiLanguage === "zh" ? "、" : ", ";
   const line = (words, items) => items.length ? el("p", { class: "pol-change", text: t(words) + (uiLanguage === "zh" ? "" : " ") + items.join(join) }) : null;

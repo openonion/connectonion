@@ -5,22 +5,30 @@ Drive one real browser from the shell — call browser functions directly, or ha
 ## Quick Start (60 seconds)
 
 ```bash
-co browser go_to news.ycombinator.com    # opens a browser, navigates
-co browser get_current_url               # → https://news.ycombinator.com/
-co browser take_screenshot /tmp/shot.png # saves a PNG, prints the path
-co browser close                         # done
+co browser tab open mytab --who me --for "read HN"   # your tab: who you are, what for
+co browser -t mytab go_to news.ycombinator.com       # opens a browser, navigates
+co browser -t mytab get_current_url                  # → https://news.ycombinator.com/
+co browser -t mytab take_screenshot /tmp/shot.png    # saves a PNG, prints the path
+co browser tab close mytab                           # release your tab
+co browser close                                     # done: close the whole browser
 ```
 
-The browser stays open **between commands**. Each `co browser ...` call drives the *same* window — your navigation, cookies, and logged-in session persist until you `close`.
+The browser stays open **between commands**. Each `co browser ...` call drives the *same* browser — your navigation, cookies, and logged-in session persist until you `close`.
+
+**Every page command needs `-t <tab>`**, even when you work alone. A page command
+without it (including a quoted task) stops with exit 2 and prints the command that
+opens a tab. `tab open` needs `--who` and `--for`. Commands that act on the browser
+as a whole need no tab: `status`, `tab open|ls|close`, `help`, `close`,
+`open_browser`, `list_pages`, `cookies ... --all`, `import`, `history`, `config`.
 
 ## Choosing the browser engine
 
 ConnectOnion 1.8 resolves the engine once when the browser daemon starts:
 
 ```bash
-co browser go_to example.com                  # default: Patchright + system Chrome, $0
-co browser --engine system go_to example.com  # the same thing, said explicitly
-co browser --engine wtf go_to example.com     # paid WTF Browser, and only when asked
+co browser -t mytab go_to example.com                  # default: Patchright + system Chrome, $0
+co browser --engine system -t mytab go_to example.com  # the same thing, said explicitly
+co browser --engine wtf -t mytab go_to example.com     # paid WTF Browser, and only when asked
 ```
 
 Paying is opt-in. An ordinary command never starts a billable session, even on
@@ -61,10 +69,12 @@ The daemon is pinned to its chosen engine. Close it before changing modes:
 
 ```bash
 co browser close
-co browser --engine wtf go_to example.com
-co browser --engine wtf get_text
+co browser --engine wtf tab open mytab --who me --for "check example.com"
+co browser --engine wtf -t mytab go_to example.com
+co browser --engine wtf -t mytab get_text
 co browser --engine wtf close
-co browser go_to example.com  # a fresh default session is free again
+co browser tab open mytab --who me --for "check example.com"
+co browser -t mytab go_to example.com  # a fresh default session is free again
 ```
 
 `co browser close` ends every session's tabs. When the paid browser is not
@@ -123,15 +133,16 @@ Nothing here is configurable, and the free system-Chrome path never touches
 
 Two ways to use a browser from the CLI, and you pick per command:
 
-- **Direct function call** — `co browser go_to x.com`. Deterministic and instant, with no LLM charge; browser runtime cost follows the selected engine. Great for scripting and exact steps you already know.
-- **Natural language** — `co browser "find the cheapest flight"`. The AI agent figures out the steps. Great when you don't want to spell them out.
+- **Direct function call** — `co browser -t mytab go_to x.com`. Deterministic and instant, with no LLM charge; browser runtime cost follows the selected engine. Great for scripting and exact steps you already know.
+- **Natural language** — `co browser -t mytab "find the cheapest flight"`. The AI agent figures out the steps. Great when you don't want to spell them out.
 
 Both drive the **same live browser**, so you can mix them: script the boring parts, let the agent handle the hard part.
 
 ```bash
-co browser go_to myapp.com/login
-co browser "log me in and open the billing page"   # agent takes over the same window
-co browser take_screenshot /tmp/billing.png           # back to a direct call
+co browser tab open mytab --who me --for "billing page"
+co browser -t mytab go_to myapp.com/login
+co browser -t mytab "log me in and open the billing page"   # agent takes over the same tab
+co browser -t mytab take_screenshot /tmp/billing.png        # back to a direct call
 ```
 
 ## How It Works
@@ -139,9 +150,9 @@ co browser take_screenshot /tmp/billing.png           # back to a direct call
 The first `co browser` command starts a small background **daemon** that owns one browser. Every later command connects to it over a local socket and drives that same browser. The daemon lives exactly as long as the browser:
 
 ```
-co browser go_to x.com   ──► starts daemon ──► opens browser ─┐
-co browser click "Login" ──────────────────► same browser    │  state persists
-co browser screenshot    ──────────────────► same browser    │
+co browser tab open t … ──► starts daemon ──► opens browser ─┐
+co browser -t t go_to x.com ───────────────► same browser    │  state persists
+co browser -t t click "Login" ─────────────► same browser    │
 co browser close         ──► browser closes ──► daemon exits ─┘
 ```
 
@@ -153,11 +164,12 @@ The first word is compared against the browser's function names:
 
 | You type | What happens |
 |----------|--------------|
-| `co browser go_to x.com` | `go_to` **is** a function → runs it directly |
-| `co browser "..."` | Hands one quoted task to the AI agent |
-| `co browser frobnicate` | matches nothing → `unknown command: frobnicate` (exit 1) |
+| `co browser -t mytab go_to x.com` | `go_to` **is** a function → runs it directly |
+| `co browser -t mytab "..."` | Hands one quoted task to the AI agent |
+| `co browser -t mytab frobnicate` | matches nothing → `unknown command: frobnicate` (exit 1) |
+| `co browser go_to x.com` | no `-t` → stops with exit 2 and prints the command that opens a tab |
 
-> Quote natural-language instructions: `co browser "click the blue button"`. A bare word that happens to be a function name (like `click`) is treated as a direct call, not language.
+> Quote natural-language instructions: `co browser -t mytab "click the blue button"`. A bare word that happens to be a function name (like `click`) is treated as a direct call, not language.
 
 ## Discovering Functions
 
@@ -183,18 +195,21 @@ This is the fastest way — for a person or an AI agent — to find the exact fu
 Any function listed by `co browser help` is callable. The ones you'll reach for most:
 
 ```bash
-co browser go_to <url>                     # navigate
-co browser get_current_url                 # print the current URL
-co browser get_text                        # print visible page text
-co browser take_screenshot /tmp/shot.png [--full-page]
-co browser click "<description or selector>"
-co browser type_text_by_selector <css> "<text>"
-co browser fill_text_by_selector <css> --stdin < secret.txt  # replace controlled input; secret stays out of argv
-co browser get_focused_element             # bounded JSON; password values are redacted
-co browser keyboard_press Meta+a           # refused unless focus is editable
-co browser get_links_from_page             # one link per line
-co browser scroll                          # scroll the main content
-co browser close                           # close browser, stop daemon
+co browser tab open mytab --who me --for "<task>"   # once per task
+co browser -t mytab go_to <url>                     # navigate (waits up to 30 s)
+co browser -t mytab go_to <url> --timeout 120       # a big page gets longer
+co browser -t mytab get_current_url                 # print the current URL
+co browser -t mytab get_text                        # print visible page text
+co browser -t mytab take_screenshot /tmp/shot.png [--full-page]
+co browser -t mytab click "<description or selector>"
+co browser -t mytab type_text_by_selector <css> "<text>"
+co browser -t mytab fill_text_by_selector <css> --stdin < secret.txt  # replace controlled input; secret stays out of argv
+co browser -t mytab get_focused_element             # bounded JSON; password values are redacted
+co browser -t mytab keyboard_press Meta+a           # refused unless focus is editable
+co browser -t mytab get_links_from_page             # one link per line
+co browser -t mytab scroll                          # scroll the main content
+co browser tab close mytab                          # release your tab
+co browser close                                    # close browser, stop daemon
 ```
 
 Arguments are plain strings; flags like `--full-page` and `--index=2` map to the function's parameters, and `--index 2` or `--full-page true` mean the same as the `=` forms. For `fill_text_by_selector`, `type_text_by_selector`, and `keyboard_type`, a final `--stdin` reads the text from redirected standard input so passwords and one-run codes do not appear in process arguments. Prefer `fill_text_by_selector` when replacing a controlled framework input; use `type_text_by_selector` to append at a selector.
@@ -204,10 +219,10 @@ Arguments are plain strings; flags like `--full-page` and `--index=2` map to the
 Before replacing focused text with a keyboard shortcut, inspect the target:
 
 ```bash
-co browser get_focused_element
-co browser keyboard_press Meta+a       # macOS
-co browser keyboard_press Control+a    # Windows/Linux
-co browser keyboard_press Backspace
+co browser -t mytab get_focused_element
+co browser -t mytab keyboard_press Meta+a       # macOS
+co browser -t mytab keyboard_press Control+a    # Windows/Linux
+co browser -t mytab keyboard_press Backspace
 ```
 
 `get_focused_element` follows focus into open shadow roots and reports whether
@@ -223,6 +238,15 @@ as non-editable; closed shadow roots cannot be inspected. These cases fail safe:
 target the field by selector, or use the explicit override only after verifying
 the frame and intended page-level action.
 
+Commands that wait on the page have their own time limits, in seconds, which
+`--timeout` changes: `go_to` waits 30 seconds for the page to load,
+`run_page_script` 60 seconds for the script to answer, and `set_viewport` 30
+seconds. A page whose main thread is busy (a 20 MB document still laying
+itself out) makes the last two time out with a message that says so, well
+before the daemon's own 120-second limit. A `--timeout` longer than that limit
+raises it to match, plus 15 seconds, so `go_to <url> --timeout 300` really
+gets 300 seconds.
+
 > **Use absolute paths for files the browser reads.** `upload_file_by_selector` and `run_page_script` resolve a relative path against the *daemon's* working directory (where it was first started), not the directory you run each command from. Screenshots are the exception: the image is streamed back and saved by your own command, so its path is relative to where you ran it.
 
 ## Screenshots
@@ -230,40 +254,44 @@ the frame and intended page-level action.
 `take_screenshot` writes a PNG and prints **where it saved** — not the image data:
 
 ```bash
-$ co browser take_screenshot /tmp/shot.png
+$ co browser -t mytab take_screenshot /tmp/shot.png
 Screenshot saved to: /tmp/shot.png
 ```
 
 A relative path is resolved against the directory you ran the command in. Omit the path and it is named for you under `.tmp/screenshots/` in that directory:
 
 ```bash
-$ co browser take_screenshot
+$ co browser -t mytab take_screenshot
 Screenshot saved to: /Users/you/project/.tmp/screenshots/screenshot-3f9a1c2b7d4e.png
 ```
 
 Add `--full-page` to capture the entire scrollable height instead of just the viewport.
 
-> **Why a path, not the image?** The underlying `take_screenshot()` function returns a base64 data URL — that's what the AI agent "sees" during a quoted task. A direct CLI call deliberately prints the **file path** instead, so `co browser take_screenshot` never floods your terminal with a screenful of base64. Open or pipe the saved file when you want the actual image.
+> **Why a path, not the image?** The underlying `take_screenshot()` function returns a base64 data URL — that's what the AI agent "sees" during a quoted task. A direct CLI call deliberately prints the **file path** instead, so `co browser -t mytab take_screenshot` never floods your terminal with a screenful of base64. Open or pipe the saved file when you want the actual image.
 
 ## Scripting
 
-Output is clean stdout, errors go to stderr, and the exit code is `0` on success / `1` when the action failed (a selector that matched nothing, a missing script, a page index that does not exist, or a command that ran out of its 120-second deadline) / `2` for a usage error (wrong arguments for a function, or a `go_to` address that is not a web URL) / `3` when there is nothing to act on (no browser open yet, or an unknown `-t` tab) / `4` when another agent holds the tab / `5` when a quoted task has no account or credentials to run its model (`co auth`) / `6` when the running daemon is pinned to a different engine — so commands compose like any Unix tool:
+Output is clean stdout, errors go to stderr, and the exit code is `0` on success / `1` when the action failed (a selector that matched nothing, a missing script, a page index that does not exist, or a command that ran out of its 120-second deadline) / `2` for a usage error (wrong arguments for a function, a page command without `-t`, or a `go_to` address that is not a web URL) / `3` when there is nothing to act on (no browser open yet, or an unknown `-t` tab) / `4` when another agent holds the tab / `5` when a quoted task has no account or credentials to run its model (`co auth`) / `6` when the running daemon is pinned to a different engine — so commands compose like any Unix tool:
 
 ```bash
 # Capture a value
-url=$(co browser get_current_url)
+co browser tab open deploy --who ci --for "check the deploy"
+
+# Capture a value
+url=$(co browser -t deploy get_current_url)
 
 # Pipe list output (one item per line)
-co browser get_links_from_page | grep github | wc -l
+co browser -t deploy get_links_from_page | grep github | wc -l
 
 # Fail-fast in a script
-co browser go_to "$DEPLOY_URL" && co browser take_screenshot /tmp/deployed.png
+co browser -t deploy go_to "$DEPLOY_URL" && co browser -t deploy take_screenshot /tmp/deployed.png
 ```
 
 ## Sharing the Browser With Other Agents
 
 One machine, one browser, often several agents. They stay out of each other's
-way through named tabs — and by saying how long they expect to need one.
+way through named tabs — one per task, even for an agent working alone — and by
+saying how long they expect to need one.
 
 ```bash
 co browser tab open scrape --who alice --for "scrape pricing" --needs 10m
@@ -295,25 +323,78 @@ with the tab still open means that agent crashed, not that it is still working.
 A tab opened without `--needs` frees up after ~2 minutes of silence, which is
 wrong whenever you are waiting on a slow page or a human. Say the number.
 
+### One tab group per task
+
+In the browser window, a task is a tab group. Tabs opened by the same agent
+(`--who`) for the same purpose (`--for`) sit in one group, named by the purpose.
+Each agent has its own colour. A page that a site opens from one of those tabs
+joins the group too.
+
+```bash
+co browser tab open pricing-1 --who alice --for "compare prices"
+co browser tab open pricing-2 --who alice --for "compare prices"   # same group
+co browser tab close --for "compare prices" --who alice             # closes the group
+```
+
+Closing a tab also closes the pages that sites opened from it, unless another
+session is driving one of them. When the last tab of a task closes, its group is
+gone.
+
+Tab groups are only reachable from a browser extension, so co ships a very small
+one and loads it into co's own profile, never into your everyday Chrome. It runs
+nothing in web pages and asks for no site access. Without a window (`--headless`)
+there are no groups, and if a browser does not take the extension, everything else
+works as before. That is the case on macOS when co joins a WTF Browser you already
+had open.
+
 Named tabs are also the concurrency boundary. The daemon owns one asyncio browser
 runtime: two operations aimed at `scrape` queue behind each other, while `scrape`
 and `inbox` may run at the same time. A registry lock decides claim races before
 either operation touches a page, so concurrency never means two agents silently
 sharing one tab.
 
-Set `CO_WHO` so your commands carry your identity:
+One tab never makes another wait. A tab whose page has to come back (see
+below) reopens it under its own lock, so commands on other tabs carry on
+meanwhile.
 
-```bash
-export CO_WHO=alice
+**When a tab's page comes back.** A tab left unused for an hour (or the least
+recently used one, when more than ten are open) has its page closed to save
+memory, and the browser itself can die (several big pages at once can be too
+much for it). Either way the tab keeps its place on the board, and its next
+command reopens the page at the address it had. (On WTF Browser, which bills per
+session, only a `go_to` starts the browser again; other commands say it is not
+open.) Only the address comes back: whatever was typed into forms, the scroll
+position and the page's script state are gone. That command's reply says so,
+once, with the address:
+
 ```
+$ co browser -t scrape get_current_url
+Note: the browser restarted since this tab's last command. Its page was reopened at https://example.com/pricing, by address only: ...
+https://example.com/pricing
+```
+
+The note goes to stderr, so stdout stays the command's result (`run_page_script`
+JSON still parses). Inside a quoted task the agent reads it after the result.
+When the browser died, the daemon stops with it and the next command starts a
+new one; the board is handed over in a file next to the socket
+(`browser.sock.tabs.json`, readable only by you), taken back by the new daemon
+and deleted. A board more than 10 minutes old is not taken back. `co browser
+close` ends every tab and keeps no board.
+
+`--who` on `tab open` is your identity, and it is required; nothing (Claude Code
+sessions included) is identified automatically. Later `co browser -t scrape ...`
+commands act for whoever opened `scrape`, so they need no environment variable.
+Opening a name that another agent's `--who` holds fails with exit 4 and prints a
+ready command that opens a tab of your own. `CO_WHO` still works as a name if you
+set it, but a `-t` command whose `CO_WHO` differs from the tab's opener is refused.
 
 ## Headless vs GUI
 
 By default the browser is **visible** (a real Chrome window you can watch). Add `--headless` for scripts/CI:
 
 ```bash
-co browser --headless go_to example.com    # no window
-co browser go_to example.com               # visible window (default)
+co browser --headless -t mytab go_to example.com    # no window
+co browser -t mytab go_to example.com               # visible window (default)
 ```
 
 The mode is fixed when the daemon starts (the first command that needs one — a read such as `get_current_url` with nothing running answers exit 3 without starting it). A `--headless` that reaches a daemon already showing a window prints a note on stderr instead of being ignored. To switch modes, `co browser close` first, then start again with the mode you want.
@@ -323,7 +404,7 @@ The mode is fixed when the daemon starts (the first command that needs one — a
 A quoted task runs the full AI browser agent on the live browser and prints its final answer:
 
 ```bash
-co browser "search for wireless headphones and list the top 3 prices"
+co browser -t mytab "search for wireless headphones and list the top 3 prices"
 ```
 
 This path uses managed keys — run `co auth` once if you see an authentication message.
@@ -393,7 +474,8 @@ browser profile instead:
 ```bash
 co browser import --profile "Profile 1" --domain linkedin.com --dry-run   # sites and counts, nothing written
 co browser import --profile "Profile 1" --domain linkedin.com             # asks once, then imports
-co browser --engine wtf go_to https://www.linkedin.com/feed/              # check it landed signed in
+co browser --engine wtf tab open li --who me --for "check the LinkedIn login"
+co browser --engine wtf -t li go_to https://www.linkedin.com/feed/        # check it landed signed in
 ```
 
 - `--profile` takes Chrome's folder name (`Default`, `Profile 1`) or the name
@@ -438,7 +520,7 @@ Limits of this first version:
   choose Allow. Deny, and nothing is imported.
 - **Device-bound sessions.** A site that ties its session to the device
   (Google, some banks) may still ask you to sign in. Verify with
-  `co browser --engine wtf go_to https://<site>`.
+  `co browser --engine wtf -t <tab> go_to https://<site>` (after `tab open`).
 - Playwright cannot create host-only cookies, so a cookie Chrome held for one
   exact host is set as a domain cookie for that host; a `__Host-` cookie may be
   rejected for the same reason and is reported as such.
@@ -459,28 +541,28 @@ exit code `2`: a scheme other than `http`, `https`, `file`, `data`, `about` or
 `chrome`, or text that is not a host name.
 
 ```bash
-$ co browser go_to htp://example.com
+$ co browser -t mytab go_to htp://example.com
 go_to 'htp://example.com': htp: is not a web address this browser opens
-Next: co browser go_to https://example.com   (http, https, file, data, about and chrome addresses)
+Next: co browser -t mytab go_to https://example.com   (http, https, file, data, about and chrome addresses)
 ```
 
 Errors print to **stderr** and exit non-zero (`1` for a failed action; see Scripting for the others). Each one tells you the next step — handy when an AI agent is driving the CLI and needs to self-correct.
 
 **Unknown function**
 ```bash
-$ co browser frobnicate
+$ co browser -t mytab frobnicate
 unknown command: frobnicate
-Run 'co browser help' to list functions, or 'co browser "<instruction>"' for natural language.
+Run 'co browser help' to list functions, or 'co browser -t <tab> "<instruction>"' for natural language.
 ```
-The first word didn't match any browser function. List them with `co browser help`, or quote a complete task: `co browser "<instruction>"`.
+The first word didn't match any browser function. List them with `co browser help`, or quote a complete task: `co browser -t mytab "<instruction>"`.
 
 **Wrong arguments**
 ```bash
-$ co browser go_to
+$ co browser -t mytab go_to
 go_to: missing a required argument: 'url'
 usage: co browser go_to(url, purpose='', who='', hours=0.0)
 ```
-The function exists but the arguments don't fit, so it exits `2` (usage) without running. The `usage:` line shows the exact signature — pass the missing argument: `co browser go_to example.com`. A value of the wrong type (`wait abc`) is the same kind of error.
+The function exists but the arguments don't fit, so it exits `2` (usage) without running. The `usage:` line shows the exact signature — pass the missing argument: `co browser -t mytab go_to example.com`. A value of the wrong type (`wait abc`) is the same kind of error.
 
 **Ran out of time**
 ```bash
@@ -493,7 +575,7 @@ Every command is answered within 120 seconds, or its own longer `--timeout` plus
 
 **Authentication required** (only for a quoted browser task)
 ```bash
-$ co browser "find the price"
+$ co browser -t mytab "find the price"
 Browser agent requires authentication. Run: co auth
 ```
 The natural-language agent uses managed keys. Run `co auth` once. Direct function calls don't need this.

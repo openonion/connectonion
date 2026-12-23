@@ -489,8 +489,7 @@ def build(root: Path, now: datetime | None = None, zh: bool = False) -> Path:
     # An invented archived conversation exercises source and thread drilldown.
     # Other fixture citations deliberately have no archived body.
     from connectonion.rem.store_build import SCHEMA, SCHEMA_VERSION
-    evidence = root / ".state" / "evidence"
-    evidence.mkdir()
+    from connectonion.rem.mail_store import save
     messages = [
         ("outlook:e4a2c1907bd3", "Mara", _day(now, 9), "Please sign the addendum before the renewal call."),
         ("outlook:77c09ad1e3f0", "Mara", _day(now, 4), "I will send the usage export by Friday."),
@@ -499,14 +498,13 @@ def build(root: Path, now: datetime | None = None, zh: bool = False) -> Path:
     with sqlite3.connect(root / ".state" / "rem.db") as db:
         db.executescript(SCHEMA)
         db.execute("insert into meta (key, value) values ('schema_version', ?)", (SCHEMA_VERSION,))
-        for number, (source, sender, day, body) in enumerate(messages):
-            path = evidence / f"message-{number}.json"
+        for source, sender, day, body in messages:
             provider, native = source.split(":", 1)
-            path.write_text(json.dumps({"provider": provider, "id": native, "body": body, "subject": "Harbour renewal",
-                                       "from": "Mara Ostrowski <mara@fernhill.example>", "to": ["Avery Lin <avery@lin.example>"], "cc": [],
-                                       "body_format": "provider-rendered text, not original MIME"}))
-            db.execute("insert into messages (id, source, thread, sender, recipients, time, subject, body_path) "
-                       "values (?, ?, ?, ?, ?, ?, ?, ?)",
+            save(root, provider, native, {"subject": "Harbour renewal", "from": "Mara Ostrowski <mara@fernhill.example>",
+                                          "to": ["Avery Lin <avery@lin.example>"], "cc": [],
+                                          "body_format": "provider-rendered text, not original MIME"}, body)
+            db.execute("insert into messages (id, source, thread, sender, recipients, time, subject) "
+                       "values (?, ?, ?, ?, ?, ?, ?)",
                        (source, source.split(":")[0], "mail:fixture:harbour-renewal", sender,
-                        json.dumps(["Avery"]), day + "T09:00:00+00:00", "Harbour renewal", str(path.relative_to(root / ".state"))))
+                        json.dumps(["Avery"]), day + "T09:00:00+00:00", "Harbour renewal"))
     return root

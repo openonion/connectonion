@@ -185,6 +185,10 @@ class Message:
     # The text is a voice note's transcript, not typed (#1861): an agent
     # quoting it back should know the person spoke it.
     transcribed: bool = False
+    # Structured facts about a source that is not a chat (GitHub: repo,
+    # number, kind, action, url), so a consumer can route on them without
+    # parsing text. Absent on chat messages, whose line stays as it was.
+    event: Optional[dict] = None
 
     def to_dict(self, *, raw: bool = False) -> dict:
         record = {
@@ -213,6 +217,8 @@ class Message:
             record["history"] = True
         if self.transcribed:
             record["transcribed"] = True
+        if self.event is not None:
+            record["event"] = self.event
         if raw and self.raw is not None:
             record["raw"] = self.raw
         return record
@@ -246,6 +252,7 @@ class Message:
             history=record.get("history") is True,
             chat_type=record.get("chat_type"),
             transcribed=record.get("transcribed") is True,
+            event=record.get("event") if isinstance(record.get("event"), dict) else None,
         )
 
 
@@ -681,7 +688,9 @@ class Inbox:
             row = seen.setdefault(chat, {
                 "chat": chat, "messages": 0, "mentioned": 0,
                 "last_sender": "", "last_sender_name": "", "last_text": "", "last_at": "",
-                "group": str(chat).endswith("@g.us") or str(chat).startswith("oc_"),
+                # iMessage says so itself: chat_type, and ";+;" in a group's chat.guid.
+                "group": str(chat).endswith("@g.us") or str(chat).startswith("oc_")
+                or ";+;" in str(chat) or record.get("chat_type") == "group",
             })
             if self.provider == "discord":
                 kind = record.get("chat_type")
@@ -770,7 +779,13 @@ class Inbox:
     LISTEN_FLAGS = ("--raw", "--transcribe")
 
     def record_listener(self, version: str, flags=()) -> None:
+        # `prefix` is the environment this listener imports co from. A
+        # listener started from another install (a separate venv) never sees
+        # an upgrade here, so `check` may promise a self-restart only when the
+        # prefixes match (#3897). sys.prefix, not the interpreter path: two
+        # venvs on one Python share the interpreter a symlink resolves to.
         payload = {"pid": os.getpid(), "version": version, "started_at": _now_iso(),
+                   "prefix": sys.prefix,
                    "flags": [f for f in flags if f in self.LISTEN_FLAGS]}
         staged = self.listener_file.with_suffix(".json.partial")
         staged.write_text(json.dumps(payload), encoding="utf-8")
@@ -800,6 +815,32 @@ class Inbox:
         except (OSError, ValueError):
             return None
         return record.get("version") if isinstance(record, dict) and record.get("pid") == pid else None
+
+    def listener_prefix(self, pid) -> Optional[str]:
+        """The environment `pid` imports co from, or None when it did not say (#3897)."""
+        record = self._listener_record()
+        prefix = record.get("prefix") if record.get("pid") == pid else None
+        return prefix if isinstance(prefix, str) and prefix else None
+
+    def listener_started_at(self, pid) -> Optional[float]:
+        """When `pid` started listening, as a timestamp, or None if unknown."""
+        record = self._listener_record()
+        if record.get("pid") != pid:
+            return None
+        try:
+            return datetime.fromisoformat(str(record.get("started_at"))).timestamp()
+        except ValueError:
+            return None
+
+    def last_received_at(self) -> Optional[float]:
+        """When the last message reached received.jsonl, or None if none ever did.
+
+        received.jsonl is append-only, so its mtime is the last delivery.
+        """
+        try:
+            return self.received.stat().st_mtime
+        except OSError:
+            return None
 
     @property
     def connection(self) -> Path:
