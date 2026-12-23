@@ -753,6 +753,7 @@ def test_the_hosts_minute_tick_only_rebuilds_a_quiet_page_at_its_age_limit(host,
     renders, original = [], reader.snapshot
     monkeypatch.setattr(reader, "snapshot", lambda root, **o: renders.append(1) or original(root, **o))
     monkeypatch.setattr(reader, "_spawn_refresh", lambda root, builds: reader.refresh(root, builds) or True)
+    approvals.release(host.root)                             # the first time moves the pages into notebook.db
     call(host.routes, "GET", "/rem", cookie=cookie)
     reader.refresh(host.root)
     clock[0] += reader.REBUILD_INTERVAL + 1

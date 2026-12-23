@@ -82,6 +82,8 @@ _OPEN_THREAD_TTL_SECONDS = 15 * 60
 _MAX_OPEN_THREADS = 8
 _MAX_WORKROOM_IMAGE_BYTES = 180 * 1024
 _MAX_WORKROOM_INPUT_LENGTH = 12_000
+# rem/runner.py looks for these words in co ai's stderr, to pass the warning on.
+ARCHIVE_FAILED = "REM thread/archive failed"
 _open_threads = {}
 _open_threads_lock = threading.Lock()
 
@@ -349,11 +351,13 @@ def _run_codex(prompt="", session_id="", cwd="", sandbox="workspace-write", mode
             if not ephemeral and os.environ.get("CO_REM_CODEX_ARCHIVE") == "1":
                 try:
                     client.request("thread/archive", {"threadId": sid}, timeout=10)
-                except TimeoutError:
-                    # This separate cleanup clock must not replace a completed
-                    # turn, its usage, or the exception already in flight.
+                except (TimeoutError, RuntimeError) as error:
+                    # Filing the trace away is housekeeping. Whether it is slow, refused or
+                    # the server is gone, it must not replace a completed turn, its usage,
+                    # or the exception already in flight: a turn that timed out was
+                    # recorded as a refused archive (#2907).
                     logging.getLogger(__name__).warning(
-                        "REM thread/archive timed out after 10s. The trace may remain in recent history.")
+                        "%s: %s. The trace may remain in recent history.", ARCHIVE_FAILED, error)
     except _ProviderCancelled as e:
         # ``turn/interrupt`` is sent before this control path exits. The
         # app-server owns the persisted native thread, but its local process
@@ -551,6 +555,7 @@ def _remaining(deadline):
 def _base_command():
     """Codex launch argv: CODEX_CMD override, else the shared CLI resolution
     (PATH, the desktop app bundles, then the official installer's location)."""
+    from ..codex_cli import release_pinned, resolve_codex
     env = os.environ.get("CODEX_CMD")
     if env:
         # A resolved executable path may contain spaces. Preserve that one
@@ -558,8 +563,10 @@ def _base_command():
         expanded = os.path.expanduser(env)
         if os.path.isfile(expanded):
             return [os.path.abspath(expanded), "app-server"]
-        return env.split() + ["app-server"]
-    from ..codex_cli import resolve_codex
+        # A background Host set up before #3975 still names a release that a Codex
+        # upgrade removed. Look Codex up again; any other override stays the caller's.
+        if not release_pinned(expanded):
+            return env.split() + ["app-server"]
     found = resolve_codex()
     return [found, "app-server"] if found else None
 

@@ -65,6 +65,8 @@ def test_views_are_json(owner):
         assert response["ok"], response
         assert "html" not in response and "HiddenMarker" not in json.dumps(response)
         expected = set(json.loads(body))
+        if name == "settings":
+            expected.add("devices")
         if name == "shell":
             expected -= {"root", "root_display"}
             assert str(owner) not in json.dumps(response)
@@ -299,3 +301,78 @@ def test_pending_inbox_revalidates_after_publish(owner, monkeypatch, remote):
     variants = response["content"]["application/json"]["schema"]["oneOf"]
     assert all("refresh_pending" in item["properties"] and "refresh_pending" not in item["required"]
                for item in variants)
+
+
+def test_first_inbox_includes_only_complete_small_calendar():
+    from connectonion.rem import reader_api as api
+
+    full = {"records": [], "today_queue": [], "calendar": {"events": [{"title": "Review"}]}, "todos": None}
+    initial = api._section(full, "inbox", api.Inbox())
+    assert initial["initial_agenda"] == api._project(full, "agenda", api.View())
+    assert "initial_agenda" not in api._section(full, "inbox", api.Inbox(known="previous"))
+    assert "initial_agenda" not in api._section(dict(full, shared=True), "inbox", api.Inbox())
+    full["calendar"]["events"][0]["title"] = "会" * 5000
+    assert "initial_agenda" not in api._section(full, "inbox", api.Inbox())
+
+
+def test_first_agenda_matches_the_authorized_publication(owner, monkeypatch):
+    from connectonion.rem import reader_api as api
+
+    def snapshot(root, remote, expected, *, inbox=False):
+        event = {"title": "Remote" if remote else "Only on this Mac"}
+        data = {"records": [], "today_queue": [], "as_of": "today",
+                "calendar": {"events": [event]}, "todos": {"items": []}}
+        return data, "current", False
+
+    monkeypatch.setattr(api, "_snapshot", snapshot)
+    first = ask(owner, "inbox")["result"]
+    agenda = ask(owner, "agenda", generation=first["generation"])["result"]
+    assert first["initial_agenda"] == {key: agenda[key] for key in ("calendar", "todos")}
+    assert "Only on this Mac" not in json.dumps(first)
+    assert "initial_agenda" not in ask(owner, "inbox", known="previous")["result"]
+    assert "initial_agenda" not in ask(owner, "inbox", known="current")["result"]
+    assert not request(owner, address="visitor", op="reader", version=1, resource="inbox")["ok"]
+
+
+def test_first_agenda_budget_counts_both_fields_in_utf8_bytes():
+    from connectonion.rem import reader_api as api
+
+    full = {"records": [], "calendar": {"events": []}, "todos": {"note": "会"}}
+    agenda = api._project(full, "agenda", api.View())
+    used = len(json.dumps(agenda, ensure_ascii=False, separators=(",", ":")).encode())
+    full["todos"]["note"] += "x" * (12 * 1024 - used)
+    assert "initial_agenda" in api._section(full, "inbox", api.Inbox())
+    full["todos"]["note"] += "x"
+    assert "initial_agenda" not in api._section(full, "inbox", api.Inbox())
+
+
+def test_settings_owner_device_summary_excludes_discovered_servers(owner, monkeypatch):
+    from connectonion.rem import policy_own, reader_api
+    from connectonion.network.trust import nodes
+
+    monkeypatch.setattr(policy_own, "_host", lambda: "Studio MacBook")
+    policy_own.ensure_this_device(owner, policy_own.this_device(), "Studio MacBook")
+    nodes.ensure(owner, "devices/mini", {"kind": "device", "name": "Home mini",
+                                       "reach": ["not for display"], "edges": [policy_own.OWNED]})
+    nodes.ensure(owner, "devices/unconfirmed", {"kind": "device", "name": "Unverified"})
+    assert reader.refresh(owner, ("full", "remote"))
+    assert ask(owner, "settings")["result"]["devices"] == {"primary": "Studio MacBook", "others": ["Home mini"]}
+    assert "devices" not in reader_api.read(owner, "settings", {}, remote=True)
+    assert not request(owner, address="visitor", op="reader", version=1, resource="settings")["ok"]
+    (owner / "devices" / ("invalid" + nodes.SUFFIX)).write_text("---\nname: [\n---\n")
+    assert policy_own.owner_devices(owner) is None
+    (owner / "devices" / ("invalid" + nodes.SUFFIX)).unlink()
+    (owner / "devices" / ("mini" + nodes.SUFFIX)).unlink()
+    assert policy_own.owner_devices(owner)["others"] == []
+
+
+def test_device_metadata_failure_does_not_break_settings(owner, monkeypatch):
+    from connectonion.rem import policy_own
+
+    def unavailable(root):
+        raise OSError("private location")
+
+    monkeypatch.setattr(policy_own, "owner_devices", unavailable)
+    response = ask(owner, "settings")
+    assert response["ok"] and response["result"]["devices"] is None
+    assert "private location" not in json.dumps(response)

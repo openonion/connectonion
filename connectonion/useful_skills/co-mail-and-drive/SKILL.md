@@ -41,6 +41,7 @@ rather than guessing. Sending from the wrong identity is not undoable.
 ```bash
 co gmail                     # bare command = inbox, 10 most recent
 co gmail inbox -n 25 -u      # last 25, unread only
+co gmail inbox --since 7d    # the whole window; add -n to keep only the newest N
 co gmail read 3 --listing <listing-id>              # token from the displayed listing
 co gmail search "from:alice@example.com is:unread"   # -n to widen
 co gmail sent -n 20
@@ -85,8 +86,8 @@ co outlook check
 `CO_OUTLOOK_FROM=a@x.com,b@y.com` keeps only those senders and then also reads Junk Email.
 
 Shared Outlook reads need delegated folder access and `co auth microsoft --read-only`.
-Use the same mailbox on each call. A folder or mailbox window reads every page unless
-you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
+Use the same mailbox on each call. Any `--since` window, in Gmail or Outlook, is the
+whole window unless you pass `-n`. Keep the last successful `--until` for the next `--since` and deduplicate
 by immutable ID. Never advance a checkpoint on errors.
 
 Drive beyond one page, by type, folder or owner, with checksums; and who can open a file:
@@ -193,8 +194,12 @@ co gmail send bob@example.com "Invoice" "Attached." --cc a@x.com --attach invoic
 
 `--cc`, `--bcc` and `--attach/-a` (repeatable) work on `co gmail send`, `co gmail reply`
 and `co outlook send`. `co gmail reply --all` keeps everyone on the original, and
-`--draft` saves the reply unsent in its thread for `draft review` / `send`. Gmail has
-no `--at`: the draft is the hold. Attachments are checked before the send: a missing file or a set
+`--draft` saves the reply unsent in its thread for `draft review` / `send`.
+`co gmail send --at +2h` (or a UTC ISO time) schedules a new email. Gmail itself has no
+scheduled send, so this computer holds the message and sends it: if the computer is asleep
+at that time it goes out late. `co gmail scheduled` lists what is waiting (and restarts the
+sender after a reboot); `co gmail cancel <id>` takes one back. Replies have no `--at`:
+`--draft` is the hold. Attachments are checked before the send: a missing file or a set
 over the size limit (Gmail 25MB, Outlook 3MB) exits `1` without sending.
 
 `co outlook reply` takes `--cc` / `--bcc` too, and the reply stays in its thread —

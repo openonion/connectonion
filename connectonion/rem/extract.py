@@ -13,6 +13,12 @@ from .tier import current
 NOTHING = "Nothing worth keeping."
 
 
+def kept_nothing(notes: str) -> bool:
+    """The digest keeps nothing; after that sentence it may still say why, per message (item_results.py)."""
+    from .item_results import without_not_kept
+    return without_not_kept(notes) == NOTHING
+
+
 def extraction_instructions(kind: str = "") -> str:
     """This stage's Skill, composed with the source the batch came from."""
     return instructions("extract", kind)
@@ -20,6 +26,8 @@ def extraction_instructions(kind: str = "") -> str:
 
 def extraction_item(notes: str, items: list[dict]) -> dict:
     """The one maintain item that stands for a whole extracted batch."""
+    from .item_results import without_not_kept
+    notes = without_not_kept(notes)
     projects = [item.get("project", "") for item in items if item.get("project")]
     project = max(set(projects), key=projects.count) if projects else ""
     sources = sorted({item["source"].rsplit(":", 1)[0] for item in items})
@@ -59,18 +67,19 @@ def forget_digest(root: Path) -> None:
     state_path(root, "extracts/unmaintained.json").unlink(missing_ok=True)
 
 
-def run_extract(items: list[dict], config: dict, kind: str = "", *, root: Path) -> dict:
+def run_extract(items: list[dict], config: dict, kind: str = "", *, root: Path, account: bool = False) -> dict:
     """Read the extraction artifact, not the agent's status message."""
     tasks = state_path(root, "tasks")
     tasks.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory(prefix="extract-", dir=tasks) as temporary:
         directory = Path(temporary)
-        task = prepare(items, config, kind, root=root, directory=directory)
+        task = prepare(items, config, kind, root=root, directory=directory, account=account)
         from .inquiry import stage_config
         return check(task, run_task(tasks, task["prompt"], stage_config(root, config, "extract"), "extract"))
 
 
-def prepare(items, config, kind="", *, root, directory, native=False):
+def prepare(items, config, kind="", *, root, directory, native=False, account=False):
+    """`account`: a sync batch, where every mail and message needs a result (item_results.py)."""
     prompt = task_prompt(directory, items, "extract", kind, native=native)
     output = directory / "notes.md"
     # A summary-tier model has no tool to write a file with (#1847): its notes are its reply.
@@ -78,7 +87,10 @@ def prepare(items, config, kind="", *, root, directory, native=False):
     prompt += ("Reply with ONLY the complete extraction notes; do not call tools or write files. "
                if summary else f"Write the complete extraction notes to {output}; this file is your output. ")
     prompt += ("If nothing is worth keeping, write exactly 'Nothing worth keeping.' "
-               "Do not edit notebook pages, read other sources, or start nested co rem jobs.")
+               "Do not edit notebook pages, read other sources, or start nested co rem jobs. ")
+    if account:
+        from .item_results import DIGEST_ASKS, KINDS
+        prompt += DIGEST_ASKS if kind in KINDS else ""
     return {"directory": str(directory), "candidate": str(output), "prompt": prompt, "summary": summary,
             "root": str(root)}
 

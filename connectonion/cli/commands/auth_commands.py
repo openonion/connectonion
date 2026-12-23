@@ -178,7 +178,7 @@ def handle_auth_status():
     Before this existed, `co auth status` fell through to handle_auth(), so on a
     fresh machine the command people run to *look* created an identity and an
     account. Everything here is read from files and the process environment;
-    balance and deployments need a signed request, so they stay with co status.
+    the balance needs a signed request, so it stays with co status.
     """
     from ...credentials import account_in_token
     from ...project import project_identity
@@ -215,7 +215,7 @@ def handle_auth_status():
         print("Not signed in to OpenOnion.")
         print_tip("Next: co auth login")
     else:
-        print_tip("Next: co status (balance and deployments; makes a signed request)")
+        print_tip("Next: co status (balance; makes a signed request)")
 
 
 def handle_auth_logout():

@@ -184,18 +184,17 @@ class TestCodexRun:
         assert not any(isinstance(call, tuple) and call[0] == "thread/archive"
                        for call in FakeServer.last.calls)
 
-    def test_archive_failure_is_visible_and_still_closes_the_client(self, monkeypatch):
+    def test_a_refused_archive_is_logged_and_leaves_the_finished_turn_alone(self, monkeypatch, caplog):
         monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
         def fail(*args, **kwargs):
             raise RuntimeError("archive unavailable")
         monkeypatch.setattr(FakeServer, "request", fail)
         result = _run(prompt="Maintain one page")
-        assert result["exit_code"] != 0
+        assert result["exit_code"] == 0 and "error" not in result and "status" not in result
         assert result["session_id"] == "thread-1"
-        assert result["status"] == "completed"
         assert result["usage"] == {"input_tokens": 5}
         assert result["last_message"] == "Hello world"
-        assert "archive unavailable" in result["error"]
+        assert "archive unavailable" in caplog.text
         assert FakeServer.last.calls[-1] == "close"
 
     @pytest.mark.parametrize("speed", ["fast", "standard"])
@@ -1425,13 +1424,19 @@ def test_bot_token_provider_reaches_native_thread_config(tmp_path, monkeypatch):
     assert requests["thread/start"]["model"] == "model-a"
 
 
+@pytest.mark.parametrize("failure", [
+    TimeoutError("thread/archive timed out after 10s"),
+    # What Codex answers for a thread whose turn is still active, and what
+    # request() raises once the app-server has gone.
+    RuntimeError("thread/archive failed: {'code': -32600, 'message': 'thread already has an active writer'}"),
+    RuntimeError("codex app-server exited with code 1")])
 @pytest.mark.parametrize("turn_timeout", [False, True])
-def test_rem_archive_timeout_cannot_replace_the_turn(monkeypatch, caplog, turn_timeout):
+def test_a_failed_rem_archive_cannot_replace_the_turn(monkeypatch, caplog, turn_timeout, failure):
     monkeypatch.setenv("CO_REM_CODEX_ARCHIVE", "1")
 
     def slow_archive(self, method, params, timeout):
         assert method == "thread/archive"
-        raise TimeoutError("thread/archive timed out after 10s")
+        raise failure
 
     def slow_turn(*args, **kwargs):
         raise TimeoutError("turn timed out")
@@ -1447,7 +1452,7 @@ def test_rem_archive_timeout_cannot_replace_the_turn(monkeypatch, caplog, turn_t
         assert result["exit_code"] == 0
         assert result["usage"] == {"input_tokens": 5}
         assert result["last_message"] == "Hello world"
-    assert "thread/archive timed out" in caplog.text
+    assert codex_module.ARCHIVE_FAILED in caplog.text and str(failure) in caplog.text
     assert FakeServer.last.calls[-1] == "close"
 
 
