@@ -3444,14 +3444,21 @@ def gdrive_verify(
     handle_gdrive_verify(paths, folder=folder, as_json=as_json)
 
 
-@gdrive_app.command("put", epilog="Example:  co gdrive put report.pdf --name \"Q3 report.pdf\"")
+@gdrive_app.command("put", epilog="Example:  co gdrive put report.pdf --name \"Q3 report.pdf\"  |  co gdrive put video.mov --quiet")
 def gdrive_put(
     path: str = typer.Argument(..., help="Local file to upload"),
     name: str = typer.Option(None, "--name", help="Name to give it in Drive"),
+    quiet: bool = typer.Option(False, "--quiet", help="No progress lines on stderr"),
 ):
-    """Upload a local file to Drive. Uploads it immediately."""
+    """Upload a local file to Drive. Uploads it immediately.
+
+    A large file goes up in 8 MB chunks, with a progress line (bytes, rate,
+    time left) on stderr. After a dropped connection or a Drive server error
+    it carries on from what Drive already has, up to 5 tries without progress.
+    A new run starts from the beginning.
+    """
     from .commands.gdrive_commands import handle_gdrive_put
-    handle_gdrive_put(path, name=name)
+    handle_gdrive_put(path, name=name, quiet=quiet)
 
 
 @gdrive_app.command("rm", epilog="Example:  co gdrive rm <file-id>  |  co gdrive rm 2 --listing <listing-id>")

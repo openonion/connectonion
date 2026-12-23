@@ -200,15 +200,22 @@ def handle_gdrive_get(file_id: str, dest: str = ".", *, listing: str | None = No
 
 
 @google_errors("co gdrive list")
-def handle_gdrive_put(path: str, name: str = None):
-    """Upload a local file to Drive."""
+def handle_gdrive_put(path: str, name: str = None, *, quiet: bool = False):
+    """Upload a local file to Drive. Progress and retries go to stderr unless quiet."""
+    from ...useful_tools.gdrive import DriveUploadError
     if not Path(path).expanduser().is_file():
         console.print(f"\n❌ [bold red]File not found:[/bold red] {path}\n")
         print_tip("Retry with: co gdrive put <path to an existing file>")
         raise typer.Exit(1)
 
     drive = _gdrive()
-    uploaded = drive.upload(path, name=name)
+    progress = None if quiet else (lambda line: print(line, file=sys.stderr, flush=True))
+    try:
+        uploaded = drive.upload(path, name=name, progress=progress)
+    except DriveUploadError as error:
+        console.print(f"\nError: {error}", markup=False, highlight=False, soft_wrap=True)
+        print(f"Next: co gdrive search {shlex.quote(name or Path(path).name)}")
+        raise typer.Exit(1)
     console.print(f"\n[green]✓ Uploaded[/green] [bold]{uploaded['name']}[/bold]")
     if uploaded["link"]:
         console.print(f"  {uploaded['link']}")

@@ -309,10 +309,42 @@ class TestGetPutRm:
         with patch.object(gdrive_commands, "_gdrive", return_value=drive):
             handle_gdrive_put(str(local))
 
-        drive.upload.assert_called_once_with(str(local), name=None)
+        assert drive.upload.call_args.args == (str(local),)
+        assert drive.upload.call_args.kwargs["name"] is None
         output = plain(capsys.readouterr().out)
         assert "Uploaded" in output
         assert "drive.google.com" in output
+
+    def test_put_progress_goes_to_stderr_and_quiet_drops_it(self, tmp_path, capsys):
+        local = tmp_path / "Interview.mov"
+        local.write_bytes(b"data")
+        drive = MagicMock()
+
+        def upload(path, name=None, progress=None):
+            if progress:
+                progress("4.0 MB of 8.0 MB (50%)")
+            return {"name": "Interview.mov", "link": ""}
+
+        drive.upload.side_effect = upload
+        with patch.object(gdrive_commands, "_gdrive", return_value=drive):
+            handle_gdrive_put(str(local))
+            shown = capsys.readouterr()
+            handle_gdrive_put(str(local), quiet=True)
+            quiet = capsys.readouterr()
+
+        assert "50%" in shown.err and "50%" not in shown.out
+        assert not quiet.err and "Uploaded" in quiet.out
+
+    def test_a_stuck_put_says_how_to_check_and_exits_1(self, tmp_path, capsys):
+        from connectonion.useful_tools.gdrive import DriveUploadError
+        local = tmp_path / "Team interview.mov"
+        local.write_bytes(b"data")
+        drive = MagicMock()
+        drive.upload.side_effect = DriveUploadError("Stuck: the connection dropped")
+        with patch.object(gdrive_commands, "_gdrive", return_value=drive):
+            with pytest.raises(typer.Exit):
+                handle_gdrive_put(str(local))
+        assert "Next: co gdrive search 'Team interview.mov'" in capsys.readouterr().out
 
     def test_put_missing_file_exits_before_touching_drive(self, tmp_path, capsys):
         with patch.object(gdrive_commands, "_gdrive") as guard:
