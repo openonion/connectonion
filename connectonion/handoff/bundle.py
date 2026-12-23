@@ -89,39 +89,46 @@ AGENTS = {"codex": "Codex", "claude": "Claude Code", "gemini": "Gemini CLI", "op
 
 
 def draft(exchanges: list[dict], what: str, model: str = None, sender: str = "",
-          agent: str = "", lang: str = "") -> Top:
-    """The report on top, written from the newest of the conversation with every AI turn quoted: by the
-    sender's own coding agent, like the private-sentence pass, so a send does not depend on ConnectOnion's
-    models or credits; by those when neither Codex nor Claude Code is installed, or when `model` names one."""
-    from ..llm_do import llm_do
-    from . import private
-    by = "co" if model else private.reader(agent)
-    # Claude Code may read it even when Codex is first: a signed-out Codex hands over to it.
-    size, limit = (_bytes, CLAUDE_BYTES) if by != "co" and "claude-code" in private._installed() else (len, TOP_CHARS)
-    said = {n: quote(e["ai"]) for n, e in enumerate(exchanges, 1) if e["ai"]}
-    turns = [f"[{n}] Sender: {e['user']}" + (f"\nAI: {said[n]}" if n in said else "") for n, e in enumerate(exchanges, 1)]
-    kept = turns
-    while len(kept) > 1 and sum(size(t) + 2 for t in kept) > limit:
-        kept = kept[1:]
-    transcript = (f"[Messages 1 to {len(turns) - len(kept)} are left out here.]\n\n" if len(kept) < len(turns) else "") + "\n\n".join(kept)
-    day = next((e["at"][:10] for e in reversed(exchanges) if e["at"]), "")
-    who = (f"The Sender is {sender or 'unnamed'}, working with {AGENTS.get(agent, 'their AI')}"
-           + (f", on {day}." if day else "."))
-    han = len(re.findall(r"[\u4e00-\u9fff]", said_by_sender := " ".join(e["user"] for e in exchanges)))
-    lang = {"zh": "Chinese", "en": "English"}.get(lang) or (
-        "Chinese" if han > len(re.findall(r"[A-Za-z]+", said_by_sender)) / 2 else "English")
-    prompt = TOP_PROMPT.format(who=who, lang=lang, what=what or "(not stated; infer the task from the conversation)",
-                               transcript=transcript)
-    if by != "co":
-        prompt += "\n\nAnswer with JSON only, matching this schema:\n" + json.dumps(Top.model_json_schema(), ensure_ascii=False)
-    top = llm_do(prompt, output=Top, model=model) if model else private.answer(prompt, Top, by)
+          agent: str = "", lang: str = "", report: "Top | dict | Path | None" = None) -> Top:
+    """The report on top. The calling agent writes it (`report`); a send with no report uses a short
+    extract of the conversation. Neither path calls a model: packaging must not wait on ConnectOnion's
+    managed models, or on a nested Codex or Claude Code (#4116). `model` is ignored."""
+    top = load_report(report) if report is not None else plain_report(exchanges, what, sender, agent, lang)
     top.diagram = diagram_lines(top.diagram)
     top.title = ORDER.sub("", top.title).strip() or top.title
     return top
 
 
-def _bytes(text: str) -> int:
-    return len(text.encode())
+def load_report(report: "Top | dict | Path | str") -> Top:
+    """A report the calling agent wrote: a Top, a dict, or a JSON file matching Top."""
+    if isinstance(report, Top):
+        return report
+    if isinstance(report, dict):
+        return Top.model_validate(report)
+    path = Path(report)
+    return Top.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def plain_report(exchanges: list[dict], what: str, sender: str = "", agent: str = "", lang: str = "") -> Top:
+    """A report built from the conversation with no model: the sender's words, the last AI reply, and who."""
+    said = " ".join(e["user"] for e in exchanges)
+    han = len(re.findall(r"[\u4e00-\u9fff]", said))
+    zh = lang == "zh" or (lang != "en" and han > len(re.findall(r"[A-Za-z]+", said)) / 2)
+    raw = (what or (exchanges[-1]["user"] if exchanges else "")).split("\n")[0].strip()
+    title = (ORDER.sub("", raw).strip() or raw or ("交接" if zh else "Handoff"))[:80]
+    last_ai = next((e.get("final") or e["ai"] for e in reversed(exchanges) if e.get("final") or e.get("ai")), "")
+    discussed = [e["user"].split("\n")[0][:160] for e in exchanges[-5:] if e.get("user")]
+    day = next((e["at"][:10] for e in reversed(exchanges) if e.get("at")), "")
+    who = sender or ("发送者" if zh else "Sender")
+    client = AGENTS.get(agent, "AI")
+    if zh:
+        headline = f"{who} 与 {client}" + (f"，{day}" if day else "") + f"：{title}"
+        stands = last_ai[:800] if last_ai else "见下方对话。"
+    else:
+        headline = f"{who} and {client}" + (f", {day}" if day else "") + f": {title}"
+        stands = last_ai[:800] if last_ai else "See the conversation below."
+    return Top(title=title, headline=headline, discussed=discussed, task=what or title,
+               where_it_stands=stands)
 
 
 # The subject names the title ("Handing you the context of “{title}”"); a title that is itself an order
