@@ -227,3 +227,81 @@ def test_release_close_as_chat_arrives(project_page, width):
     page.mouse.up()
     assert abs(restored["y"] - box["y"]) <= 1
     assert not panel.is_visible()
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.parametrize("scenario", ["recover", "close", "deny", "reverse", "late"])
+def test_wechat_window_recovers_in_place(project_page, width, scenario):
+    from urllib.parse import parse_qs, urlsplit
+
+    page, _ = project_page
+    title = _live_chat(page, width)
+    reads, held = [], []
+
+    def message(n):
+        return {"id": f"wechat:{n:012x}", "source": "wechat", "sender": "Ada",
+                "thread": "wechat:" + "a" * 64, "excerpt": f"Review note {n}"}
+
+    def reply(route):
+        query = parse_qs(urlsplit(route.request.url).query)
+        if "view" not in query:
+            return route.fulfill(json=message(3))
+        side = query.get("side", ["initial"])[0]
+        reads.append(side)
+        if scenario == "late":
+            held.append(route)
+            return
+        if scenario == "deny":
+            return route.fulfill(status=403, body="")
+        if reads.count(side) == 1:
+            return route.fulfill(status=503, body="")
+        # Put the quote in the middle, away from both automatic paging thresholds.
+        initial = [*range(4, 16), 3, *range(16, 28)]
+        numbers = {"initial": initial, "after": range(28, 31), "before": range(90, 93)}[side]
+        route.fulfill(json={"messages": [message(n) for n in numbers],
+                            "before": scenario == "reverse" and side == "initial",
+                            "after": side == "initial"})
+
+    page.route("**/rem/source?**", reply)
+    title.click()
+    panel = page.locator("#evidence-panel")
+    current = panel.locator(".wechat-history [aria-current]")
+    current.wait_for(timeout=3000)
+    assert current.inner_text().endswith("Review note 3")
+    status = panel.locator(".evidence-top")
+    if scenario == "late":
+        page.wait_for_function("() => document.querySelector('.wechat-history [aria-current]')")
+        assert held
+        page.locator(".evidence-close").click()
+        held[0].fulfill(json={"messages": [message(3), message(4)]})
+        page.wait_for_timeout(150)
+        assert not panel.is_visible() and panel.locator("article").count() <= 1
+        return
+    if scenario == "deny":
+        status.get_by_text("Access to more messages is restricted.").wait_for(timeout=2000)
+        page.wait_for_timeout(950)
+        assert reads == ["initial"] and current.is_visible()
+    else:
+        status.get_by_text("Connection interrupted. Reconnecting…").wait_for(timeout=2000)
+    if scenario in ("close", "deny"):
+        page.locator(".evidence-close").click()
+        page.wait_for_timeout(950)
+        assert reads == ["initial"] and not panel.is_visible()
+        return
+    rows = panel.locator(".wechat-history article")
+    rows.nth(24).wait_for(timeout=3500)
+    panel.evaluate("p=>p.scrollTop=p.scrollHeight")
+    if scenario == "reverse":
+        status.get_by_text("Connection interrupted. Reconnecting…").wait_for(timeout=2000)
+        panel.evaluate("p=>p.scrollTop=0")
+        first = panel.locator('article[data-message="wechat:000000000004"]')
+        top = first.bounding_box()["y"]
+        rows.nth(30).wait_for(timeout=5000)
+        assert abs(first.bounding_box()["y"] - top) < 2
+        assert reads == ["initial", "initial", "after", "after", "before", "before"]
+        assert current.count() == 1 and rows.count() == 31
+        return
+    rows.nth(27).wait_for(timeout=3500)
+    assert reads == ["initial", "initial", "after", "after"]
+    assert rows.count() == 28 and current.count() == 1
+    assert "Saved messages" in status.inner_text()

@@ -65,8 +65,9 @@ Only enter the displayed code for a sign-in you initiated. No client secret is n
 Use `co auth microsoft` to replace the reader with full access. The existing
 `--core` option includes write and send permissions.
 
-Use `--folder` alone for your own account. A folder or mailbox selection with
-`--since` follows all pages unless `-n` limits the newest messages. The interval
+Use `--folder` alone for your own account. `co outlook inbox --since` returns
+the whole window, with or without a folder or mailbox, unless `-n` limits it to
+the newest messages. A numbered list holds 500 rows; `--json` has no limit. The interval
 includes the start and excludes the end. After processing the complete JSON array
 successfully, use the previous end time as your next start. Overlap a small interval
 and deduplicate by mailbox and immutable `id` to tolerate delayed arrivals.

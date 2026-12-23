@@ -20,9 +20,10 @@ instance (both use ~/.co/browser_profile, so only one can run at a time):
      the shared 'main' tab.
   2. DAEMON — `co browser <verb>` talks to a persistent background daemon
      (cli/browser_agent/daemon.py) that owns ONE BrowserAutomation and arbitrates
-     tabs/ownership/lifecycle itself (`-t <tab>` targets a tab; bare = 'main').
-     This is the path for remote control: RemoteAgent.call("bash",
-     command="co browser take_screenshot"). See docs/network/remote-call.md.
+     tabs/ownership/lifecycle itself (every page command needs `-t <tab>`, opened
+     first with `tab open <tab> --who --for`). This is the path for remote control:
+     RemoteAgent.call("bash", command="co browser -t <tab> take_screenshot").
+     See docs/network/remote-call.md.
 
 This module provides a browser automation agent that understands natural language
 requests for browser operations via the ConnectOnion CLI.
@@ -295,7 +296,7 @@ def headless_without_a_display(headless: bool) -> bool:
         launch(headless=True)  -> ok
 
     The headed message names nothing actionable, and the documented remote
-    browser path (`co call <address> co browser take_screenshot`) goes straight
+    browser path (`co call <address> co browser -t <tab> take_screenshot`) goes straight
     through it, so it was unusable on every deployed agent.
 
     Applied here, where headless becomes effective, rather than in the CLI: the
@@ -1858,6 +1859,15 @@ class BrowserAutomation:
         """
         if not self.page:
             return "Browser not open"
+
+        focused = self._focused_element()
+        if not focused.get("is_editable", False):
+            return (
+                "Refused to type: the focused element is not editable, so the text would go "
+                "nowhere or somewhere unintended. Click the field you mean, then type; or use "
+                "type_text_by_selector, which clicks and types in one step.\n"
+                + json.dumps(focused, ensure_ascii=False, sort_keys=True)
+            )
 
         humanize.type_text(self.page, text, human)
 

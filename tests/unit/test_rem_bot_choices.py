@@ -345,3 +345,37 @@ def test_pasted_decision_envelope_is_not_an_answer(choice):
     record = SimpleNamespace(session={"messages": [{"role": "user", "content": text}]})
     routes = dict(rem_root=root, bot_storage={"bot-code": record}, bot_registry={})
     assert bot_conversation(routes, "bots/code")["messages"] == [{"role": "user", "text": text}]
+
+
+def test_bot_attachment_batch_reaches_one_turn_with_exact_contents(choice):
+    from pathlib import Path
+    from connectonion.rem.work import MARK
+
+    root, _ = choice
+    turns = []
+
+    def inspect_files(session, prompt, **kwargs):
+        caption, paths = prompt.split(MARK)
+        contents = [(path.name, path.read_bytes()) for path in map(Path, json.loads(paths))]
+        turns.append((session, caption, contents))
+
+    routes = dict(rem_root=root, trust_agent=SimpleNamespace(is_admin=lambda who: who == 'owner'),
+                  ensure_bot_owner=lambda session: session == 'bot-code', bot_turn=inspect_files)
+
+    def submit(second):
+        replies = []
+
+        async def collect(frame):
+            replies.append(frame)
+
+        files = [{"name": "Plan.txt", "data": "b25l"}, {"name": second, "data": "dHdv"}]
+        command = dict(type="REM_BOT_SAY", request_id=second, bot="bots/code",
+                       text="Compare both", files=json.dumps(files))
+        conn = dict(authenticated=True, signed_commands=True, agent_address="owner")
+        asyncio.run(rem.handle_rem_answer(command, collect, conn, routes))
+        return replies[0]
+
+    assert not submit("plan.TXT")["ok"]
+    assert not turns and not list(root.rglob("chat-files"))
+    assert submit("notes.txt")["result"]["sent"]
+    assert turns == [("bot-code", "Compare both", [("Plan.txt", b"one"), ("notes.txt", b"two")])]
