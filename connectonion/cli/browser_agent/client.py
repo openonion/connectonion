@@ -827,7 +827,10 @@ def _request_with_identity(
                 return 0, ('No tabs: no browser is open. Next: '
                            'co browser tab open my-tab --who <your-name> --for "<what you are doing>"')
             verb = words[:1]
-            if target is None and verb and verb[0] in READ_VERBS and not _owner_alive(sock_path):
+            # Tabs saved by a daemon whose browser died are the exception: the new
+            # one opens them again, so the read has a page to answer from (#2884).
+            if (target is None and verb and verb[0] in READ_VERBS and not _owner_alive(sock_path)
+                    and not os.path.exists(transport.tabs_path(sock_path))):
                 # With no daemon there is no browser, and the answer is the one
                 # the daemon would give. Starting a daemon to give it also
                 # fixed its window mode: `get_current_url` started a headed

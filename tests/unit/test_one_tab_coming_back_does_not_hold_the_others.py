@@ -426,6 +426,27 @@ def test_close_with_no_daemon_also_drops_a_kept_board(tmp_path, monkeypatch):
     assert not os.path.exists(path), "close ends every tab, kept ones too"
 
 
+def test_a_read_after_a_crash_starts_the_browser_that_has_the_kept_tabs(tmp_path, monkeypatch):
+    sock = str(tmp_path / "b.sock")
+    monkeypatch.setenv("CO_BROWSER_SOCK", sock)
+    monkeypatch.setattr(browser_client, "_ensure_browser_ready", lambda line: None)
+
+    class Started(Exception):
+        pass
+
+    def spawn(*args, **kwargs):
+        raise Started
+
+    monkeypatch.setattr(browser_client, "_spawn_daemon", spawn)
+    code, payload = browser_client._request("get_text", tab="a", engine_mode="system")
+    assert code == 3 and "not open" in payload
+
+    with open(transport.tabs_path(sock), "w", encoding="utf-8") as handle:
+        json.dump({"saved_at": time.time(), "tabs": [{"name": "a", "url": "https://a.example/"}]}, handle)
+    with pytest.raises(Started):
+        browser_client._request("get_text", tab="a", engine_mode="system")
+
+
 @pytest.mark.asyncio
 async def test_a_kept_tab_never_starts_a_paid_browser_by_itself(monkeypatch):
     core = AsyncBrowserCore(headless=True, engine_mode="onion")
